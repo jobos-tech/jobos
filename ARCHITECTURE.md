@@ -3107,8 +3107,9 @@ with the server its records, which an older JobOS could not open afterward, and 
 agents, and with the recorder the Mac's helper application, about which macOS would ask again. The
 command says so, with the path of that Python and the line that takes the role over. An entry whose
 Python is gone or has no JobOS is nobody's and is written anew, as after JobOS was installed anew in
-another place. The two have one journal, and a role that an update of the other one has ended stays
-named in it for that one's `jobos update --finish`.
+another place. An older JobOS does not know whose an entry is, and on Windows the first half of an
+update, which is the older one's, ends the roles. So a role of the other JobOS that an update has
+ended is started again by its entry as that stands, and runs from the other one as before.
 
 A second copy of JobOS on the account ([Start at login](#start-at-login)) runs from the same
 installed files. An update replaces them for both copies and brings the one that it was run for in

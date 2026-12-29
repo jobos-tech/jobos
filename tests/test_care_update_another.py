@@ -410,50 +410,87 @@ class LastWords(Another):
         self.assertNotIn("The recorder does not run", out)
 
 
-class TheOthersJournal(Another):
-    """An update of the other JobOS has ended a role and did not come to its end. The journal of
-    the two is one, and the other's `jobos update --finish` starts the role again."""
+class WhatAnUpdateHasEnded(Another):
+    """A role of the other JobOS can have been ended by an update: by one of a JobOS that is older
+    than this rule, as on Windows, where the older one ends both before uv is asked, or by one of
+    the other JobOS that broke off. It runs again at the end, and from the other JobOS."""
 
     def setUp(self):
         super().setUp()
-        self.has("client", runs=False)
-        self.ended = {"jobos": OTHERS, "ends": {"client": 5.5, "server": None}}
+        self.started_with = []
 
-    def left_there(self):
-        """The journal is written as the other JobOS left it, and the account has a server of this
-        JobOS."""
-        files.write_json(update.journal_file(self.dirs), self.ended)
-        self.entry("server")
-        self.starts("server")
+    def detached(self, words):
+        self.started_with.append(words)
+        return super().detached(words)
 
-    def assert_the_other_goes_on(self):
-        self.assertEqual(self.journal()["ends"], {"client": 5.5})
-        self.assertNotIn("client", self.roles)
-        self.python, self.installed = self.theirs, OTHERS
-        code, out, err = self.run_command("--finish")
-        self.assertEqual((code, err, self.journal()), (0, "", None))
-        self.assertTrue(out.startswith(f"Installed: JobOS {OTHERS}.\n"), out)
-        self.assertEqual(self.roles["client"], "entry")
-
-    def test_an_update_leaves_the_role_ended_and_the_note_of_it(self):
-        self.left_there()
+    def ended(self, *roles):
+        """The other JobOS has the entries for these roles, and the journal names them as ended."""
+        self.has(*roles, runs=False)
+        files.write_json(update.journal_file(self.dirs),
+                         {"jobos": OLD, "ends": {role: self.now - 5 for role in roles}})
         self.installed = NEW
-        code, out, err = self.run_command("--finish")
-        self.assertEqual((code, err), (0, ""))
-        self.assertEqual(self.events, ["end server", "start server"])
-        self.assertIn(self.left_at_the_end("client"), out)
-        self.assertNotIn("does not run", out)
-        self.assert_the_other_goes_on()
 
-    def test_so_does_one_that_comes_to_nothing(self):
-        self.left_there()
+    def test_it_is_started_again_by_its_entry_as_that_stands(self):
+        for system in SYSTEMS:
+            with self.on(system):
+                self.fill()
+                self.ended("server", "client")
+                held, entries, *_ = self.standing()
+                out = self.finish()
+                self.assertEqual(self.events, ["start client", "start server"])
+                after, entries_after, *_ = self.standing()
+                self.assertEqual(entries_after, entries)
+                changed = {name for name in {*held, *after} if held.get(name) != after.get(name)}
+                self.assertEqual({Path(name).name for name in changed} - {
+                    "update.json", "server.json", "status.json", "server.log.pid",
+                    "client.log.pid"}, set())
+                self.assertEqual([words[0] for words in self.started_with],
+                                 [self.python_of_the_entry()] * 2 if system == "win32" else [])
+                self.assertEqual(out, (
+                    f"Installed: JobOS {NEW}, in the place of {OLD}.\n"
+                    f"{self.left_at_the_end('server')}{self.left_at_the_end('client')}"))
+                self.started_with.clear()
+                self.forget()
+
+    def test_one_that_an_older_jobos_only_meant_to_end_runs_on(self):
+        """As on Linux and a Mac, where the first half ends nothing."""
+        for system in SYSTEMS:
+            with self.on(system):
+                self.has("server", "client")
+                before = self.standing()
+                files.write_json(update.journal_file(self.dirs),
+                                 {"jobos": OLD, "ends": {"server": None, "client": None}})
+                self.installed = NEW
+                self.finish()
+                self.assert_untouched(before)
+                self.forget()
+
+    def test_settings_that_this_jobos_refuses_are_no_matter_of_the_other(self):
+        self.ended("client")
+        with mock.patch.object(autostart, "_refusal", return_value="refused"):
+            self.finish()
+        self.assertEqual(self.events, ["start client"])
+
+    def test_one_that_does_not_start_is_named_and_stays_in_the_journal(self):
+        for system in SYSTEMS:
+            with self.on(system):
+                self.ended("client")
+                self.falls.add("client")
+                _, err = self.fails()
+                self.assertTrue(err.startswith("jobos: the recorder was not started again: it "
+                                               "ended right after its start. "), err)
+                self.assertEqual(list(self.journal()["ends"]), ["client"])
+                self.forget()
+
+    def test_before_the_update_it_is_said_what_becomes_of_it(self):
+        self.ended("client")
         with mock.patch.object(update, "_ask_uv", return_value=2):
             code, out, err = self.run_command()
         self.assertEqual((code, self.events), (1, []))
-        self.assertIn(self.left("client"), out)
-        self.assertNotIn("was ended by an update", out)
-        self.assertNotIn("`jobos update --finish` starts", err)
-        self.assert_the_other_goes_on()
+        self.assertIn(f"{self.left('client')} The recorder was ended by an update that did not "
+                      "come to its end; it is started again after this one.\n", out)
+        self.assertIn("`jobos update --finish` starts the recorder again", err)
+        self.assertEqual(list(self.journal()["ends"]), ["client"])
 
 
 class OnWindows(Another):

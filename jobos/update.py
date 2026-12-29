@@ -20,6 +20,7 @@ whose entry starts the other one (`_other`) is that one's: it is neither ended n
 belongs to it stays as it is. With the server those are the records, which a server of an older
 JobOS cannot read in a newer form, and the plugin of the agents, which talks to that server. With
 the recorder it is the application of a Mac, about which macOS asks the person again after a build.
+Where an update has ended such a role all the same, it is started again as its entry has it.
 
 What was found, and which roles the update ends, is written into a journal in the state directory
 before anything is changed. An update that did not come to its end is gone on with from there.
@@ -373,24 +374,6 @@ def _write_journal(dirs: paths.Dirs, journal: dict) -> None:
     files.write_json(journal_file(dirs), journal, private=True)
 
 
-def _ended(journal: dict, others: bool = False) -> dict[str, float]:
-    """The roles that the journal of this update names as ended, each with the moment: those of
-    this JobOS, or the `others`, which an update of another JobOS has ended."""
-    return {role: at for role, at in journal["ends"].items()
-            if at is not None and bool(journal["roles"][role]["other"]) == others}
-
-
-def _close_journal(dirs: paths.Dirs, journal: dict) -> None:
-    """Remove the journal of an update that is through or has changed nothing. A role that an update
-    of another JobOS has ended stays named in it: that one's `jobos update --finish` starts it."""
-    others = _ended(journal, others=True)
-    if others:
-        # Which JobOS that one had before its update is not known here.
-        _write_journal(dirs, {**journal, "jobos": None, "ends": others})
-    else:
-        files.remove(journal_file(dirs))
-
-
 def _begin(dirs: paths.Dirs, found: Found, ends: list[str], jobos: str | None = None,
            copy: bool = False) -> dict:
     """Write the journal of an update that ends the roles `ends`, and return it. A role that an
@@ -472,10 +455,10 @@ def _plan(found: Found) -> str:
         elif state.runs and not state.by_entry:
             said.append(f"The {noun} runs and was started by hand, so it is left running: it goes "
                         "on with the JobOS that it was started from until you start it again.")
-        elif state.ended is not None:
+        if state.ended is not None:
             said.append(f"The {noun} was ended by an update that did not come to its end; it is "
                         "started again after this one.")
-        elif state.entry and not state.runs:
+        elif state.entry and not state.runs and not state.other:
             said.append(f"The {noun} does not run, and the update does not start it.")
     if len(said) == 1:
         said.append("Neither the server nor the recorder runs, and the update starts neither.")
@@ -644,23 +627,29 @@ def _end(way) -> None:
         way.stop()
 
 
-def _start(way) -> None:
-    """Have an entry that is there start its role. One that is switched off stays so."""
+def _start(way, others: bool = False) -> None:
+    """Have an entry that is there start its role. One that is switched off stays so, and one of
+    another JobOS, as `others` says, stays as that one has written it."""
     if isinstance(way, autostart._Systemd):
         # `install` would enable the unit as well. Why `restart` and not `start` is said there.
         autostart._do("systemctl", "--user", "restart", way.unit)
-    else:
+    elif not others:
         way.install(start=True, active=False)
+    elif isinstance(way, autostart._Launchd):
+        autostart._do("launchctl", "bootstrap", way.domain, str(way.path))
+    else:
+        way.process = autostart._detached(uninstall._words_of_windows(way.value()))
 
 
-def _started(role: str) -> bool:
+def _started(role: str, others: bool = False) -> bool:
     """Have the entry of a role start it. Returns whether the role has come up; False says that it
-    is slower than that. Raises `autostart.Failed` where it cannot start, or has ended again."""
+    is slower than that. Raises `autostart.Failed` where it cannot start, or has ended again. The
+    settings are read first as this JobOS reads them, which tells nothing of the `others`."""
     way = autostart._way(role)
-    refused = autostart._refusal(role)
+    refused = None if others else autostart._refusal(role)
     if refused:
         raise autostart.Failed(refused)
-    _start(way)
+    _start(way, others)
     if autostart._came_up(role):
         return True
     if way.alive() is False:
@@ -849,7 +838,7 @@ class _Finish:
         # The records and the plugin of the agents go with the server, whosever it is.
         has_server = not self.found.roles["server"].other
         withheld = (self.copy_records() or self.open_records()) if has_server else None
-        ended = _ended(self.journal)
+        ended = [role for role, at in self.journal["ends"].items() if at is not None]
         gaps: dict[str, float | None] = {}
         if builds:
             # The build takes up to a minute, and the server does not wait for it: a recorder of
@@ -909,7 +898,7 @@ class _Finish:
         """Forget the journal, or say that the update is not finished. Returns the status of the
         command."""
         if self.whole:
-            _close_journal(self.dirs, self.journal)
+            files.remove(journal_file(self.dirs))
             return 0
         # On a disk that is full the journal stays as it is. It names every role that was ended, and
         # one that runs again by now is passed over.
@@ -1109,8 +1098,13 @@ class _Finish:
     def start(self, role: str, withheld: str | None) -> float | None:
         """Have the entry of a role start it, where the update has ended the role and nothing is
         `withheld` from it, the reason for which is given then. Returns for how many seconds the
-        role had stopped, and None where it was not started or has not come up."""
-        ended, noun, gap = _ended(self.journal).get(role), _NOUN[role], None
+        role had stopped, and None where it was not started or has not come up.
+
+        A role of another JobOS that was ended starts again from that one, and None is returned of
+        it: it is no role that this update brings in line. An older JobOS that does not know whose
+        an entry is ends it before this one takes over, as in the first half on Windows."""
+        ended, noun, gap = self.journal["ends"].get(role), _NOUN[role], None
+        others = bool(self.found.roles[role].other)
         if ended is None or role == "server" and self.newer:
             return None
         with self.trying(f"the {noun} was not started again", role):
@@ -1122,8 +1116,8 @@ class _Finish:
                       f"more. So it was not started: `{starts}` starts it.")
             elif withheld:
                 raise autostart.Failed(withheld)
-            elif _started(role):
-                gap = _now() - ended
+            elif _started(role, others):
+                gap = None if others else _now() - ended
             else:
                 print(f"The {noun} was started again and had not come up within "
                       f"{autostart.STARTED_SECONDS} seconds. `{autostart._switch(role)} status` "
@@ -1285,9 +1279,9 @@ def _not_done(dirs: paths.Dirs, journal: dict, why: str, whole: bool = False) ->
     install line needs one as well. It is for a JobOS that uv has damaged, and for a computer on
     which this command cannot do its work. Returns the status of the command."""
     # Of a role that an earlier update ended, the journal alone tells that it is to be started.
-    ended = _ended(journal)
+    ended = [role for role, at in journal["ends"].items() if at is not None]
     if not ended:
-        _close_journal(dirs, journal)
+        files.remove(journal_file(dirs))
     if whole:
         said = (f"jobos: {why} Nothing was changed, and what runs goes on. If this computer has no "
                 f"network now, run {_again_with(journal['copy_records'])} again once it has one.")
