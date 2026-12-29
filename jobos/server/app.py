@@ -225,6 +225,7 @@ _STATUS = {
     "no_picture": 404, "several_clients": 409, "no_ffmpeg": 503, "timeout": 504,
     "not_kept": 410, "no_meeting": 404, "no_ffprobe": 503,
     "bad_note": 400, "bad_query": 400, "no_note": 404, "other_kind": 409, "stale": 409,
+    "other_words": 409,
     "bad_request": 400, "not_found": 404, "not_allowed": 409,
 }
 

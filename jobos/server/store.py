@@ -27,8 +27,6 @@ from jobos.server import variables
 from jobos.server import usage
 from jobos.server import statements
 
-SCHEMA = 8
-
 PAIRING_SECONDS = 15 * 60
 """How long a pairing code can be used."""
 
@@ -231,6 +229,24 @@ _STEPS = {
         # How many statements a deletion took. NULL for one from before there were any.
         "ALTER TABLE deletions ADD COLUMN statements INTEGER",
     ],
+    9: [
+        # The table as it was before this step, for a file from before there were notes.
+        """CREATE TABLE IF NOT EXISTS notes (
+            job     TEXT NOT NULL,
+            id      TEXT NOT NULL,
+            kind    TEXT NOT NULL,
+            title   TEXT NOT NULL,
+            meeting TEXT,
+            input   TEXT,
+            day     TEXT,
+            created REAL NOT NULL,
+            changed REAL NOT NULL,
+            text    TEXT NOT NULL,
+            PRIMARY KEY (job, id)
+        )""",
+        # Which words the record of a meeting was written from. NULL where it says nothing of them.
+        "ALTER TABLE notes ADD COLUMN wording TEXT",
+    ],
 }
 """What brings a file from the schema before to each later one, in the order it is applied.
 
@@ -244,6 +260,9 @@ So a step that adds a column to a table which came without a step first makes th
 was before the column: a file from before the table does not have it when the step runs. The
 table is written out in the step, because the one in `_TABLES` has the column already.
 """
+
+SCHEMA = max(_STEPS)
+"""The newest schema, which is the one that the last step leads to."""
 
 
 class StoreError(Exception):
@@ -370,7 +389,7 @@ class Store:
             if isinstance(error, sqlite3.Error):
                 raise unusable(self.path, error) from error
             raise
-        self.notes = notes.Notes(self._connection, self._lock, clock)
+        self.notes = notes.Notes(self._connection, self._lock, clock, self)
         self.tasks = tasks.Tasks(self._connection, self._lock, clock, matching.answered)
         self.screen_text = screen_text.Texts(self._connection, self._lock, clock)
         self.heard = hearing.Heard(self)

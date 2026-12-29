@@ -7,7 +7,9 @@ agent writes them through the owner's addresses. There are five kinds:
     brief      what the job is about, in the person's own words. A job has one.
     meeting    the record of one meeting. A meeting has one, and it names the `input` of
                the meeting that it was made from (`jobos.server.meetings.shown`). It is
-               written only while the transcript made from that `input` is in force.
+               written only while the transcript made from that `input` is in force. One
+               that names the `wording` of the words that it was made from as well is
+               written while the meeting still begins with these words, also where it goes on.
     day        the record of one day. A day has one.
     fact       something that holds for the job. Any number.
     document   a text the person added. Any number.
@@ -79,8 +81,9 @@ characters then takes 360,000 bytes, and a title of `TITLE_LIMIT` of them 2,400 
 # first three indexes hold a job to one brief, one note of a meeting and one note of a day,
 # whatever writes the row, and find that note: SQLite counts no two NULLs as equal, so the
 # notes of the other kinds are left alone. The last index gives the notes of a job in the
-# order of a list. The text stands last in a row, so that a question for the other columns
-# does not read through it.
+# order of a list. The text stands behind all columns but one in a row, so that a question for
+# these does not read through it. `wording` is set for the kind `meeting` alone, and is NULL
+# for a record that names none.
 TABLES = """
 CREATE TABLE IF NOT EXISTS notes (
     job     TEXT NOT NULL,
@@ -93,6 +96,7 @@ CREATE TABLE IF NOT EXISTS notes (
     created REAL NOT NULL,
     changed REAL NOT NULL,
     text    TEXT NOT NULL,
+    wording TEXT,
     PRIMARY KEY (job, id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS notes_one_brief ON notes (job) WHERE kind = 'brief';
@@ -104,9 +108,11 @@ CREATE INDEX IF NOT EXISTS notes_by_job_changed ON notes (job, changed, id);
 _NOTE = "SELECT * FROM notes WHERE job = ? AND id = ?"
 
 # What a request to write a note of each kind holds besides `kind`, `title` and `text`. A
-# fact and a document may leave their `id` out, and every other key is required.
-_TAKES = {"brief": (), "meeting": ("meeting", "input"), "day": ("day",),
+# fact and a document may leave their `id` out, and the note of a meeting its `wording`. Every
+# other key is required.
+_TAKES = {"brief": (), "meeting": ("meeting", "input", "wording"), "day": ("day",),
           "fact": ("id",), "document": ("id",)}
+_MAY_LACK = ("id", "wording")
 
 # The kinds of which a job has one note for one thing, each with the condition that finds
 # that note among the job's and the keys whose values the condition takes.
@@ -122,7 +128,7 @@ _SPACE = re.compile(r"\s+")
 
 class NotesError(Exception):
     """A request the notes do not allow. `code` is a stable word for the caller: `bad_note`,
-    `bad_query`, `no_note`, `no_meeting`, `stale` or `other_kind`."""
+    `bad_query`, `no_note`, `no_meeting`, `stale`, `other_words` or `other_kind`."""
 
     def __init__(self, code: str, message: str):
         super().__init__(message)
@@ -154,7 +160,7 @@ def _bad(message: str) -> NotesError:
 def _checked(body: Any) -> dict:
     """The note that a request to write one describes, held to every rule that needs no
     look at the records: `kind`, `title` and `text` as they are stored, and `meeting`,
-    `input`, `day` and `id`, each None where the request has none."""
+    `input`, `wording`, `day` and `id`, each None where the request has none."""
     if not isinstance(body, dict):
         raise _bad("a note is an object with kind, title and text")
     kind = body.get("kind")
@@ -168,10 +174,10 @@ def _checked(body: Any) -> dict:
         if key not in takes:
             raise _bad(f"a note of kind {kind} has no key {key}: it takes "
                        f"{', '.join(takes)}")
-    note = dict.fromkeys(("meeting", "input", "day", "id"))
+    note = dict.fromkeys(("meeting", "input", "wording", "day", "id"))
     for key in takes:
         if key not in body:
-            if key == "id":
+            if key in _MAY_LACK:
                 continue
             raise _bad(f"a note of kind {kind} needs {key}")
         value = body[key]
@@ -232,13 +238,17 @@ class Notes:
     `connection` is the server's own connection to its SQLite file, and `lock` is the lock
     that guards it. Every change is one transaction that takes the write lock at its start,
     so that what it read still holds when it writes, also against another process.
+
+    `store` is the records of the server, which know the words of its meetings. Notes that
+    were given none take no record that names a wording.
     """
 
     def __init__(self, connection: sqlite3.Connection, lock: threading.RLock,
-                 clock: Callable[[], float] = time.time):
+                 clock: Callable[[], float] = time.time, store=None):
         self._connection = connection
         self._lock = lock
         self.clock = clock
+        self._store = store
 
     @contextlib.contextmanager
     def _write(self):
@@ -270,8 +280,9 @@ class Notes:
 
         `body` holds `kind`, `title` and `text`, and by kind: nothing more for the brief;
         `meeting`, the identifier of a meeting of the job, and `input`, 64 hexadecimal
-        digits in lower case, for the note of a meeting; `day`, a date `YYYY-MM-DD` that
-        exists, for the note of a day; and for a fact or a document, where it is to
+        digits in lower case, for the note of a meeting, and the `wording` of the words that
+        it was written from, where the transcript came with one; `day`, a date `YYYY-MM-DD`
+        that exists, for the note of a day; and for a fact or a document, where it is to
         replace one, the `id` of that note. Each value is text. The title is taken without
         the white space around it and the text without the white space at its end.
 
@@ -282,47 +293,64 @@ class Notes:
         `TEXT_LIMIT` characters, and a NUL in either. `no_note` refuses an `id` that no note
         of the job has, and `other_kind` one whose note is of another kind than the body says.
 
-        `no_meeting` refuses the note of a meeting that the job does not have, and `stale` one of
-        a meeting that may still be going on, and one whose `input` is not that of a transcript
-        which is ready. All of it is asked in the transaction that writes. A deletion takes a
-        transcript out of force in the transaction that takes the recordings out, so an agent that
-        has read what was said and writes its record of it afterward does not bring that back.
+        `no_meeting` refuses the note of a meeting that the job does not have. One that names a
+        `wording` is refused with `other_words` where the meeting does not begin with those words
+        any more (`transcribe.has`). That more was said since is no reason: the note holds nothing
+        that is gone, and it is marked as older (`marked`). `stale` refuses one without a wording
+        whose meeting may still be going on, or whose `input` is not that of a transcript which is
+        ready. All of it is asked in the transaction that writes. A deletion takes the words out in
+        the transaction that takes the recordings out, so an agent that has read what was said and
+        writes its record of it afterward does not bring that back.
         """
         note = _checked(body)
         kind = note["kind"]
         with self._write() as db:
             if kind == "meeting":
-                meeting = db.execute(
-                    "SELECT state, sound, open FROM meetings WHERE job = ? AND id = ?",
-                    (job, note["meeting"])).fetchone()
+                meeting = db.execute("SELECT * FROM meetings WHERE job = ? AND id = ?",
+                                     (job, note["meeting"])).fetchone()
                 if meeting is None:
                     raise NotesError("no_meeting", f"the job {job} has no meeting "
                                                    f"{note['meeting']}")
-                if meeting["open"]:
-                    raise NotesError(
-                        "stale", f"the meeting {note['meeting']} still goes on, as far as the "
-                        "server can tell; write its record once it is over")
-                if (meeting["state"], meeting["sound"]) != ("ready", note["input"]):
-                    raise NotesError(
-                        "stale", f"the transcript of the meeting {note['meeting']} was made anew "
-                        "or is being made anew since this record was written from it; read the "
-                        "transcript again and write the record from that")
+                self._holds(meeting, note)
             held = self._held(db, job, note)
             now = self.clock()
             if held is None:
                 identifier = self._free(db, job)
                 db.execute(
-                    "INSERT INTO notes (job, id, kind, title, text, meeting, input, day, "
-                    "created, changed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO notes (job, id, kind, title, text, meeting, input, wording, "
+                    "day, created, changed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (job, identifier, kind, note["title"], note["text"], note["meeting"],
-                     note["input"], note["day"], now, now))
+                     note["input"], note["wording"], note["day"], now, now))
             else:
                 identifier = held["id"]
-                db.execute("UPDATE notes SET title = ?, text = ?, input = ?, changed = ? "
-                           "WHERE job = ? AND id = ?",
-                           (note["title"], note["text"], note["input"], now, job, identifier))
+                db.execute("UPDATE notes SET title = ?, text = ?, input = ?, wording = ?, "
+                           "changed = ? WHERE job = ? AND id = ?",
+                           (note["title"], note["text"], note["input"], note["wording"], now,
+                            job, identifier))
             row = db.execute(_NOTE, (job, identifier)).fetchone()
         return _given(row), held is not None
+
+    def _holds(self, meeting: sqlite3.Row, note: dict) -> None:
+        """That the words which the note of a meeting was written from are still the meeting's."""
+        from jobos.server import transcribe     # which imports the records, and they this module
+
+        if note["wording"] is not None:
+            if self._store is None or not transcribe.has(
+                    self._store, self._store.path.parent, dict(meeting), note["wording"]):
+                raise NotesError(
+                    "other_words", f"the meeting {note['meeting']} has other words now than those "
+                    "that this record was written from: a recording of it was deleted, replaced or "
+                    "heard anew since, or one came late. Nothing was written. Read its transcript "
+                    "again from the beginning and write the record from that")
+        elif meeting["open"]:
+            raise NotesError(
+                "stale", f"the meeting {note['meeting']} still goes on, as far as the "
+                "server can tell; write its record once it is over")
+        elif (meeting["state"], meeting["sound"]) != ("ready", note["input"]):
+            raise NotesError(
+                "stale", f"the transcript of the meeting {note['meeting']} was made anew "
+                "or is being made anew since this record was written from it; read the "
+                "transcript again and write the record from that")
 
     @staticmethod
     def _held(db: sqlite3.Connection, job: str, note: dict) -> sqlite3.Row | None:
@@ -454,15 +482,16 @@ class Notes:
         the notes say of it in two more keys.
 
         `record` is `none` where the job has no note of the meeting, `current` where its
-        note names the `input` that the meeting has now, and `older` where it names
-        another: the record was then made from other sound than the meeting is made of
-        now. `note` is the identifier of that note, or None. The notes are asked once,
-        however many meetings there are.
+        note names the `wording` of the words that the meeting has now, and `older` where
+        it names another: more was said since, or a stretch without words has some by now.
+        A note without a wording is held against the `input` of the meeting in the same
+        way: it is older once the meeting is made of other sound. `note` is the identifier
+        of that note, or None. The notes are asked once, however many meetings there are.
         """
         with self._lock:
             rows = self._connection.execute(
-                "SELECT meeting, id, input FROM notes WHERE job = ? AND meeting IS NOT NULL",
-                (job,)).fetchall()
+                "SELECT meeting, id, input, wording FROM notes "
+                "WHERE job = ? AND meeting IS NOT NULL", (job,)).fetchall()
         held = {row["meeting"]: row for row in rows}
         marked = []
         for meeting in meetings:
@@ -470,7 +499,20 @@ class Notes:
             if row is None:
                 record, note = "none", None
             else:
-                record = "current" if row["input"] == meeting["input"] else "older"
-                note = row["id"]
+                same = (row["input"] == meeting["input"] if row["wording"] is None
+                        else row["wording"] == self._words_of(job, meeting))
+                record, note = "current" if same else "older", row["id"]
             marked.append({**meeting, "record": record, "note": note})
         return marked
+
+    def _words_of(self, job: str, meeting: dict) -> str | None:
+        """The wording of the words that a meeting of a list has now. An asker who does not know
+        of meetings that may still be going on is told of none for as long as a file of the
+        meeting waits to be heard."""
+        from jobos.server import transcribe
+
+        if meeting.get("wording") is not None or self._store is None:
+            return meeting.get("wording")
+        row = self._store._one("SELECT * FROM meetings WHERE job = ? AND id = ?",
+                               (job, meeting["id"]))
+        return row and transcribe.wording(self._store, self._store.path.parent, dict(row), True)

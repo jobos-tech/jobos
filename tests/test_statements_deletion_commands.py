@@ -165,6 +165,7 @@ class ByAnOlderServer(CommandCase, statements_case.Case):
             for change in ("DROP TRIGGER deletions_name_statements", "DROP TABLE statements",
                            "DROP TABLE statement_changes", "DROP TABLE statement_readings",
                            "ALTER TABLE deletions DROP COLUMN statements",
+                           "ALTER TABLE notes DROP COLUMN wording",
                            "UPDATE meta SET value = '7' WHERE key = 'schema'"):
                 raw.execute(change)
         Store(self.store.path).close()
