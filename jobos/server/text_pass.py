@@ -653,6 +653,7 @@ class Pass:
         if self.clock() >= self._expires:
             if self.keep_days:
                 self.texts.expire(self.keep_days)
+                self.store.front.expire(self.keep_days)     # its titles are such words too
             self._expires = self.clock() + HOUR     # where it fails, the next look does it
         if self.child is not None:
             self._look_after()

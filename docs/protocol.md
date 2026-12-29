@@ -374,6 +374,14 @@ a request that is sent twice changes nothing. Of the seconds that two stretches 
 began later tells. A stretch that says more than 10 seconds beyond the end of its period is cut
 there, as no recording goes on for longer. Of each text the first 300 characters are kept.
 
+Of two times the server keeps nothing, and a stretch of them counts as taken all the same:
+
+- the time around a stretch that a person [had deleted](#what-was-deleted-stays-deleted). It is whole
+  periods, from the beginning of the first to 10 seconds past the end of the last one of which a
+  recording can hold a moment of the deleted stretch;
+- what is longer ago than the server keeps the words that it reads on the screens. It keeps them for
+  good unless its owner has set a number of days.
+
 | Status | Body | When |
 |---|---|---|
 | 200 | `{"taken": <n>}` | The server has taken the stretches, and the client has nothing more to send of them. |
@@ -412,8 +420,10 @@ with these three fields and no others:
 Whole recordings are deleted: every one of this pairing that may hold a moment of the stretch. A
 recording holds every second from its start to its end, both included. Its end is the one that
 its delivery reported, and a recording whose end the server does not know may reach 10 seconds
-past the end of its period. The words that were read on the screens in these recordings go with
-them, and so do the transcripts of the meetings that were heard in them and the records that were
+past the end of its period. What this client [noted of its windows](#post-v1front) goes with them: for
+the stretch, for the time of these recordings, and for the rest of the periods around the stretch
+where no recording of the picture stays. The words that were read on the screens in these recordings
+go too, and so do the transcripts of the meetings that were heard in them and the records that were
 written of those meetings. A statement goes as well where its quote was heard in one of them or may
 have been: it is a sentence that was written down about the job, with words of a meeting as its
 quote. A download, which is a stretch that the server's owner keeps as video files, goes whole where

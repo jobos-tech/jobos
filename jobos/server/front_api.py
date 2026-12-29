@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from jobos.server import text_engines
 from jobos.server.front import Stretch
 from jobos.server.refused import Refused
 from jobos.server.store import Client
@@ -33,7 +34,9 @@ def delivery(handler, client: Client) -> tuple[int, dict]:
 
     One stretch that cannot be read does not hold up the others, which are kept. The computer lets
     go of its files with the answer, also of the one that `damaged` names by its place in the
-    request, counted from 0: the same bytes could not be read another time either.
+    request, counted from 0: the same bytes could not be read another time either. A stretch counts
+    as taken where nothing of it is kept, because its time was deleted or is past the days for which
+    the words on the screens are kept.
     """
     sent = handler._json(BODY_BYTES).get("stretches")
     if not isinstance(sent, list):
@@ -42,7 +45,9 @@ def delivery(handler, client: Client) -> tuple[int, dict]:
     if len(sent) > STRETCHES:
         raise Refused(413, "too_large", f"one request brings at most {STRETCHES} stretches")
     read = [_stretch(one) for one in sent]
-    handler.service.store.front.take(client.id, [one for one in read if one is not None])
+    handler.service.store.front.take(
+        client.id, [one for one in read if one is not None],
+        text_engines.options(handler.service.settings).get("keep_days", 0))
     damaged = [place for place, one in enumerate(read) if one is None]
     answer: dict[str, Any] = {"taken": len(read) - len(damaged)}
     if damaged:

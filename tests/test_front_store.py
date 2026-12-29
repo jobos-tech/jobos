@@ -1,5 +1,5 @@
-"""The log of the windows in the server's records (`jobos.server.front`): how a stretch is taken,
-what is given of a time, and what a deletion takes out."""
+"""The log of the windows in the server's records (`jobos.server.front`): how a stretch is taken and
+what is given of a time. How it goes away again is in `tests/test_front_deletion.py`."""
 
 import ast
 import contextlib
@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import ring
-from jobos.server import deletion
+from jobos.server import front
 from jobos.server import store as store_module
 from jobos.server.store import Store, StoreError
 from tests import front_case
@@ -141,6 +141,22 @@ class Taking(front_case.Case):
             self.assertEqual(found, seconds)
 
 
+class Without(unittest.TestCase):
+    def test_it_is_what_is_left_of_a_time_in_its_order(self):
+        """Held against the single seconds, whatever the spans are and however they lie."""
+        rng = random.Random(5)
+        for _ in range(2000):
+            first, last = sorted(rng.sample(range(5, 15), 2))
+            spans = [(begins, begins + rng.randrange(6))
+                     for begins in (rng.randrange(20) for _ in range(rng.randrange(5)))]
+            left = front.without(first, last, iter(spans))
+            seconds = [second for begins, ends in left for second in range(begins, ends)]
+            with self.subTest(first=first, last=last, spans=spans, left=left):
+                self.assertEqual(seconds, [second for second in range(first, last) if not any(
+                    begins <= second < ends for begins, ends in spans)])
+                self.assertTrue(all(begins < ends for begins, ends in left))
+
+
 class Between(front_case.Case):
     def between(self, start: float, end: float, *clients) -> list[tuple]:
         return [(one["start"] - T0, one["until"] - T0, one["title"], one["left_out"])
@@ -183,91 +199,6 @@ class Between(front_case.Case):
         self.take(self.log((0, SHEET), end=reach))
         self.assertEqual(self.between(reach - 0.5, reach + 60, self.client),
                          [(reach - 0.5, reach, S, False)])
-
-
-class Deleting(front_case.Case):
-    def test_a_deletion_takes_the_rows_of_its_stretch_and_cuts_those_that_reach_out_of_it(self):
-        """Where the server has no recording of that time as well."""
-        self.take(self.log((0, SHEET), (100, MAIL), (150, NOTES), (200, SHEET)))
-        self.assertIsNone(self.delete(T0 + 90, T0 + 220)["removed"])
-        self.assertEqual(self.kept(), [(0, 90, S), (220, 300, S)])
-        self.delete(T0 + 20, T0 + 30)
-        self.assertEqual(self.kept(), [(0, 20, S), (30, 90, S), (220, 300, S)])
-
-    def test_the_windows_go_that_were_in_front_in_the_time_of_a_removed_recording(self):
-        """A recording holds the second in which it ended, and one of which nobody said when it
-        ended can reach ten seconds past its period."""
-        for ended, reach in ((T0 + 250, 251), (None, P + ring.LATE_SECONDS + 1)):
-            for track in (ring.VIDEO, ring.AUDIO):
-                with self.subTest(ended=ended, track=track):
-                    client = self.paired(f"computer {ended} {track}")
-                    self.deliver(client, T0 + 20, ended, track)
-                    self.take(self.log((0, SHEET), (15, MAIL)),
-                              self.log((300, NOTES), start=300, end=600), client=client)
-                    self.delete(T0 + 100, T0 + 110, clients=[client.id])
-                    after = [(max(reach, 300), 600, N)]
-                    self.assertEqual(self.kept(client), [
-                        (0, 15, S), (15, 20, M), *([(reach, 300, M)] if reach < 300 else []),
-                        *after])
-
-    def test_only_the_computers_that_a_deletion_covers_lose_their_windows(self):
-        """A computer whose recordings go does not cost another one more than the stretch itself."""
-        other = self.paired("desk")
-        self.store.add_job("globex", "Globex")
-        elsewhere = self.paired("tablet", job="globex")
-        everyone = (self.client, other, elsewhere)
-        for client in everyone:
-            self.take(self.log((0, SHEET)), client=client)
-        self.deliver(self.client, T0, T0 + 299)
-        self.delete(T0 + 100, T0 + 200, clients=[other.id])
-        whole, cut = [(0, 300, S)], [(0, 100, S), (200, 300, S)]
-        self.assertEqual([self.kept(client) for client in everyone], [whole, cut, whole])
-        self.delete(T0 + 50, T0 + 60)
-        self.assertEqual([self.kept(client) for client in everyone],
-                         [[], [(0, 50, S), (60, 100, S), (200, 300, S)], whole])
-
-    def test_a_computer_takes_out_what_its_own_pairing_noted(self):
-        other = self.paired("desk")
-        for client in (self.client, other):
-            self.take(self.log((0, SHEET)), client=client)
-        self.asks(self.client, T0 + 100, T0 + 200)
-        self.assertEqual((self.kept(), self.kept(other)),
-                         ([(0, 100, S), (200, 300, S)], [(0, 300, S)]))
-
-    def test_a_deletion_that_is_only_shown_or_is_refused_takes_nothing(self):
-        self.take(self.log((0, SHEET)))
-        self.deliver(self.client, T0, T0 + 299)
-        self.plan(T0 + 100, T0 + 200)
-        with self.assertRaises(deletion.DeletionError) as refused:
-            self.deletions.by_owner("acme", {"from": T0 + 100, "to": T0 + 200,
-                                             "within": {"from": T0 + 100, "to": T0 + 200}})
-        self.assertEqual(refused.exception.code, "changed")
-        self.assertEqual(self.kept(), [(0, 300, S)])
-
-    def test_no_title_of_a_deleted_time_can_be_read_in_the_files_of_the_records(self):
-        """Also where rows beside it were cut, taken out or taken anew before: SQLite moves what is
-        left of a page to another one then."""
-        rng = random.Random(3)
-        spoken = {}
-
-        def noted(period: int) -> None:
-            rows = []
-            for at in sorted(rng.sample(range(P), 8)):
-                title = f"zq{len(spoken):05d}" + " word" * rng.randrange(40)
-                spoken[title[:7]] = title
-                rows.append((period * P + at, ("editor", "Text Editor", title)))
-            self.take(self.log(*rows, start=period * P, end=(period + 1) * P))
-
-        for period in range(60):
-            noted(period)
-        for _ in range(6):
-            noted(rng.randrange(60))
-            first = rng.randrange(59 * P)
-            self.delete(T0 + first, T0 + first + rng.choice((40, 700, 2500)))
-        kept = {title[:7] for _, _, title in self.kept()}
-        written = b"".join(path.read_bytes() for path in self.data.glob("server.db*"))
-        self.assertGreater(len(spoken) - len(kept), 100)
-        self.assertEqual([one for one in spoken if (one.encode() in written) != (one in kept)], [])
 
 
 class TheRecordsForm(unittest.TestCase):

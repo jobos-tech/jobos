@@ -468,7 +468,7 @@ class Service:
             if deletion.turned_away(self.store, client.job, client.id, name, parsed[1], end):
                 while length > 0 and (block := source.read(min(DROPPED_BYTES, length))):
                     length -= len(block)
-                return self._turn_away(client, name, total)
+                return self._turn_away(client, name, total, end)
             if first is None:
                 held = self.archive.received(client.id, name, sha256)
                 # An upload that holds every byte and is asked about was left unfinished, and
@@ -492,7 +492,7 @@ class Service:
                     lambda: self.archive.place(client.job, client.id, name, sha256),
                     resumed=first is None):
                 # The deletion was made while the last piece arrived.
-                return self._turn_away(client, name, total)
+                return self._turn_away(client, name, total, end)
             if parsed[0] == ring.AUDIO and self.sound_arrived is not None:
                 self.sound_arrived()
             # An upload of other bytes is one of the file as it was before it changed. Its client
@@ -506,16 +506,19 @@ class Service:
                             paths.refused(error) or error)
             return 201, {"complete": True, "received": total}
 
-    def _turn_away(self, client: Client, name: str, total: int) -> tuple[int, dict]:
+    def _turn_away(self, client: Client, name: str, total: int,
+                   ended: int | None) -> tuple[int, dict]:
         """The answer to a delivery that a deletion turns away. What the archive holds of the
         recording goes first: the uploads that were not finished, and a file that no row names.
         A row that is there is of an earlier upload that ended before the deleted stretch
         began. It keeps its file, and the upload of its own bytes where the move of that into
-        the archive was cut off."""
+        the archive was cut off. Which windows were in front in the time of the recording that is
+        turned away goes last, because the files that went first may have made the room for it."""
         known = self.store.segment(client.id, name)
         self.archive.drop(client.id, name, known and known["sha256"])
         if known is None:
             self.archive.remove(client.job, client.id, name)
+        deletion.let_go(self.store, client.id, ring.parse_name(name)[1], ended)
         return 200, {"complete": True, "received": total, "deleted": True}
 
     # What the owner asks

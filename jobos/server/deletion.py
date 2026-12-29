@@ -27,6 +27,9 @@ hour whose recording is gone.
 A reply that an agent drafted for a colleague rests on such recordings, notes and statements. Where
 one of them goes, the words of the reply go, and the task stays (`forgetting.gone_with`).
 
+Which windows were in front goes too: in the stretch, in the time of the recordings that go, and in
+the time `around` the stretch where no recording of the picture stays.
+
 The words that were read on the screens and those that were heard in the sound go with the rows of
 their recordings. Where one of these recordings is being read, the process that reads it is ended,
 and the pictures that it was given go (`text_pass.Pass.forget`). Where one is being heard, that
@@ -82,7 +85,7 @@ from typing import Any, Callable
 
 from jobos import files, ring
 from jobos.hermes_plugin.tools import pictures_dir
-from jobos.server import (clock, forgetting, meetings, play, statements, text_pass, timeline,
+from jobos.server import (clock, forgetting, front, meetings, play, statements, text_pass, timeline,
                           work)
 from jobos.server.archive import Archive
 from jobos.server.downloads import Downloads
@@ -199,6 +202,47 @@ def turned_away(store: Store, job: str, client: str, name: str, start: int,
     It does where a deletion removed the segment of that name, whatever end is reported for it
     now, and where one that covers the pairing was asked for a stretch of which the segment, as
     it is described, may hold a moment. A segment that ended before the stretch is taken.
+    """
+    made, same = _covering(store, job, client)
+    return bool(made) and (store.deleted(same, name) or any(
+        ring.may_hold(start, ended, one["first"], one["last"]) for one in made))
+
+
+def let_go(store: Store, client: str, start: int, ended: int | None) -> None:
+    """Take out of the log which windows of the pairing `client` were in front in the time of a
+    recording that is turned away, which is described as for `turned_away`. The log can have come
+    before it, and before the deletion."""
+    with store.transaction() as db:
+        gone = store.front.take_out(db, client, *_held(start, ended))
+    if gone:
+        store.settle()
+
+
+def around(first: int, last: int) -> tuple[int, int]:
+    """From when to when a recording can reach that goes with the stretch from `first` up to `last`,
+    because it may hold a moment of it (`ring.may_hold`): from the beginning of the earliest period
+    to the last second that one of the latest period may hold.
+
+    Such a recording goes whole, also where the server has not got it. It is turned away when it
+    comes. Or it never comes, because it was deleted on the computer that recorded it, and that
+    computer names the stretch alone."""
+    return ((first - ring.LATE_SECONDS - 1) // ring.PERIOD * ring.PERIOD,
+            _held(last - 1, None)[1])
+
+
+def passed_over(store: Store, client: str) -> list[tuple[int, int]]:
+    """The times of which no log of the windows is taken any more from the pairing `client`: what
+    lies `around` each stretch that a person had deleted of its computer.
+
+    Nothing in the records says which recordings of that time were turned away. So this can pass
+    over some minutes whose recordings stay."""
+    made, _ = _covering(store, store.client(client).job, client)
+    return [around(one["first"], one["last"]) for one in made]
+
+
+def _covering(store: Store, job: str, client: str) -> tuple[list[dict], set[str]]:
+    """The deletions of the job that cover the computer of the pairing `client`, and every pairing
+    of that computer.
 
     Pairings are judged by their computer, as `timeline.computers` groups them. A computer that was
     paired anew is covered by a deletion that names its earlier pairing, and a deletion of the whole
@@ -206,13 +250,17 @@ def turned_away(store: Store, job: str, client: str, name: str, start: int,
     """
     made = store.deletions(job)
     if not made:
-        return False
+        return [], set()
     stands = timeline.computers(store.clients())
     same = {pairing for pairing, computer in stands.items() if computer == stands[client]}
-    if store.deleted(same, name):
-        return True
-    return any((one["clients"] is None or not same.isdisjoint(one["clients"]))
-               and ring.may_hold(start, ended, one["first"], one["last"]) for one in made)
+    return [one for one in made
+            if one["clients"] is None or not same.isdisjoint(one["clients"])], same
+
+
+def _held(start: int, ended: int | None) -> tuple[int, int]:
+    """From when up to when a recording may hold a moment, by the rule of `ring.may_hold`: the
+    second in which it ended is one that it holds."""
+    return start, (ring.period_end(start) + ring.LATE_SECONDS if ended is None else ended) + 1
 
 
 def listed(store: Store, job: str) -> list[dict]:
@@ -354,18 +402,9 @@ class _Plan:
         may hold; None where none goes."""
         if not self.rows:
             return None
-        return min(row["start"] for row in self.rows), max(map(_reaches, self.rows))
-
-    def times(self, clients: list[str], first: int, last: int) -> dict[str, tuple[int, int]]:
-        """For each of these pairings the time of which nothing stays in its log of the windows: the
-        stretch from `first` up to `last`, and that of its recordings that go, up to the end of the
-        last second that one of them may hold. A title of that second can have stood on a removed
-        picture, and `removed` does not say whether the end that it has was reported."""
-        found = dict.fromkeys(clients, (first, last))
-        for row in self.rows:
-            begins, ends = found.get(row["client"], (first, last))
-            found[row["client"]] = min(begins, row["start"]), max(ends, _reaches(row) + 1)
-        return found
+        return (min(row["start"] for row in self.rows),
+                max(ring.period_end(row["start"]) + ring.LATE_SECONDS if row["ended"] is None
+                    else row["ended"] for row in self.rows))
 
     @property
     def told(self) -> list[dict]:
@@ -412,12 +451,6 @@ class _Plan:
                 "replies": {key: self.replied[key]
                             for key in ("of", "tasks", "unnamed", "unnamed_tasks")},
                 "copies": self.copies}
-
-
-def _reaches(row: dict) -> int:
-    """The last second of which a recording may hold a moment (`ring.may_hold`)."""
-    return (ring.period_end(row["start"]) + ring.LATE_SECONDS if row["ended"] is None
-            else row["ended"])
 
 
 def _bytes(rows: list[dict]) -> int:
@@ -744,8 +777,15 @@ class Deletions:
                        [(one["number"],) for one in plan.downloads])
         work.take_out(db, job, plan.worked)
         forgetting.take_out(self.store, db, plan.replied, now)
-        for client, (begins, ends) in plan.times(covered, first, last).items():
-            self.store.front.take_out(db, client, begins, ends)
+        # Around the stretch a title stays with the picture that shows it: the rows of the pictures
+        # that go are gone. A recording that goes takes all that was in front in its time.
+        begins, ends = around(first, last)
+        stay = self.store.segments(job, begins - front.REACH, ends, ring.VIDEO)
+        for client in covered:
+            stays, goes = ([_held(row["start"], row["ended"]) for row in rows
+                            if row["client"] == client] for rows in (stay, plan.rows))
+            for span in (*front.without(begins, ends, stays), *goes):
+                self.store.front.take_out(db, client, *span)
         # From here on no transcript of these meetings is given to anybody, until each was looked
         # for again in the sound that is left (`_meetings`). Its row names the sound that was
         # there until then, and a record that was written from the removed words names that too.

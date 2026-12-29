@@ -187,7 +187,8 @@ def settings(dirs: paths.Dirs) -> dict:
                  7 without the setting
     `keep_days`  for how many days the words are kept, a whole number; 0 or no setting keeps
                  them until their recordings are deleted. They stay when `keep_video_days`
-                 takes the pictures.
+                 takes the pictures. It counts for the titles of the windows that were in front
+                 as well, whatever the engine is (`jobos.server.front`).
     `skip_jobs`  a list of the short names of jobs whose screens are not read
     `skip_computers`  a list of computers whose screens are not read, by their names or by the
                       identifiers of their pairings

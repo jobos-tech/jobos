@@ -9,14 +9,20 @@ moment, and a time of which nobody noted anything has no row.
 While something was open that is not recorded, the log says so and not what it was. Such a row has
 no application, no name and no title.
 
-A title is a word that stood on the screen, and goes as such a word does. The deletion of a stretch
-takes out the rows of that time and of the time of every recording that goes with it
-(`jobos.server.deletion`). A row that reaches out of it is cut there, since its other part is of
-recordings that stay.
+A title is a word that stood on the screen, and goes as such a word does:
+
+- The deletion of a stretch takes out the rows of that time and of every recording that goes with
+  it, also of one that the server has not got (`jobos.server.deletion.around`). A row that reaches
+  into the time of a picture that stays is cut there and keeps that part.
+- A log that comes after the deletion brings nothing back (`Front.take`).
+- The rows of a recording go that is turned away because of a deletion (`deletion.let_go`).
+- The setting `screen_text.keep_days`, which limits for how long the words on the screens are kept,
+  counts for the log as well (`Front.expire`).
 """
 
 from __future__ import annotations
 
+import math
 import sqlite3
 from typing import Collection, Iterable, NamedTuple
 
@@ -24,6 +30,8 @@ from jobos import ring
 
 REACH = ring.PERIOD + ring.LATE_SECONDS
 """No stretch, and so no row, is longer than this many seconds: as long as a recording can be."""
+
+DAY = 24 * 3600
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS front (
@@ -57,6 +65,19 @@ def install(connection: sqlite3.Connection) -> None:
         connection.execute(statement)
 
 
+def without(first: float, last: float,
+            spans: Iterable[tuple[float, float]]) -> list[tuple[float, float]]:
+    """What is left of the time from `first` up to `last` without these spans, in its order."""
+    left = []
+    for begins, ends in sorted(spans):
+        if first < min(begins, last):
+            left.append((first, min(begins, last)))
+        first = max(first, ends)
+    if first < last:
+        left.append((first, last))
+    return left
+
+
 class Front:
     """The log of the windows of one server, asked for by the pairings of its computers. `store` is
     the server's records, whose one connection and lock everything here goes over."""
@@ -64,9 +85,19 @@ class Front:
     def __init__(self, store):
         self._store = store
 
-    def take(self, client: str, stretches: Iterable[Stretch]) -> None:
+    def _ago(self, days: int) -> float:
+        """The moment that lies `days` days back, and before every other one for 0, which is no
+        limit."""
+        return self._store.clock() - days * DAY if days else -math.inf
+
+    def take(self, client: str, stretches: Iterable[Stretch], keep_days: int = 0) -> None:
         """Keep what these stretches of a pairing say, in the place of all that was kept of their
         time. To take the same ones a second time changes nothing.
+
+        Two times are passed over without a word: what lies around a stretch that was deleted
+        (`deletion.passed_over`), and what is past `keep_days` (`expire`). What is kept of them
+        stays as it is. The deletions are asked for in the transaction that writes the rows, so a
+        deletion either is there by then, or finds the rows and takes them out.
 
         Two files of a computer can share the seconds in which the later one was begun. They are
         taken in the order in which they begin, so what the later one says of these counts. So it
@@ -77,29 +108,43 @@ class Front:
         computer that slept writes in the file that it had open once more when it wakes, and the
         window that was in front as it fell asleep was not in front until then.
         """
+        # That module imports the records, which import this one, so it is looked up when it is
+        # needed.
+        from jobos.server import deletion
+
         with self._store.transaction() as db:
+            passed = [(-math.inf, self._ago(keep_days)), *deletion.passed_over(self._store, client)]
             for first, last, rows in sorted(stretches, key=lambda stretch: stretch.first):
                 last = min(last, ring.period_end(first) + ring.LATE_SECONDS)
-                self.take_out(db, client, first, last)
-                until = last
-                for at, *window in reversed(rows):
-                    begins = max(at, first)
-                    if begins < until:
-                        db.execute(_PUT, (client, begins, until, *window))
-                        until = begins
+                for begins, ends in without(first, last, passed):
+                    self.take_out(db, client, begins, ends)
+                    for at, *window in reversed(rows):
+                        start = max(at, begins)
+                        if start < ends:
+                            db.execute(_PUT, (client, start, ends, *window))
+                            ends = start
 
-    def take_out(self, db: sqlite3.Connection, client: str, first: float, last: float) -> None:
+    def expire(self, keep_days: int) -> int:
+        """Delete every row that is past `keep_days`: its window came longer ago than that many
+        days, 0 being no limit. Returns of how many windows."""
+        with self._store.transaction() as db:
+            return db.execute("DELETE FROM front WHERE start < ?",
+                              (self._ago(keep_days),)).rowcount
+
+    def take_out(self, db: sqlite3.Connection, client: str, first: float, last: float) -> int:
         """Take what was kept of a pairing from `first` up to `last` out of the records, in the
-        transaction of the caller. A row that reaches out of that time keeps what lies outside."""
+        transaction of the caller. A row that reaches out of that time keeps what lies outside.
+        Returns how many windows were in front in it."""
         there = "client = ? AND start > ? AND start < ? AND until > ?"
         its = client, first - REACH, last, first
         cut = db.execute(f"SELECT * FROM front WHERE {there} AND (start < ? OR until > ?)",
                          (*its, first, last)).fetchall()
-        db.execute(f"DELETE FROM front WHERE {there}", its)
+        gone = db.execute(f"DELETE FROM front WHERE {there}", its).rowcount
         for _, start, until, *window in cut:
             for begins, ends in ((start, first), (last, until)):
                 if begins < ends:
                     db.execute(_PUT, (client, begins, ends, *window))
+        return gone
 
     def between(self, clients: Collection[str], start: float, end: float) -> list[dict]:
         """The windows that were in front of the computers of these pairings from `start` up to
