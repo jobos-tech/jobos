@@ -524,7 +524,9 @@ class ChangedSince(Account):
                 self.assertEqual(self.servers(agent)["jobos-acme"]["startup"], 10)
                 self.assertIn(" already, ", self.connected(agent))
                 before = self.text(agent)
-                self.edit(agent, "10", "99")
+                # By its key: the path of the temporary directory in the entry can have a 10 too.
+                key = "startup = " if agent == "codex" else '"startup": '
+                self.edit(agent, f"{key}10", f"{key}99")
                 for words in (("connect", "acme", agent), ("disconnect", "acme", agent)):
                     status, _, err = self.jobos(*words)
                     self.assertEqual(status, 1)
