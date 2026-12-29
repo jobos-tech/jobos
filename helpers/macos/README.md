@@ -16,7 +16,9 @@ Tried on macOS 27.2 on Apple silicon, in a virtual machine: `jobos client helper
 offer of `jobos setup` to run it, the questions of macOS about JobOS and about a terminal,
 recordings by a recorder that starts at login and by one that was started in a terminal, Stop
 Sharing in the menu bar, and builds that differ from the one before them, signed ad hoc and signed
-with one certificate. The microphone heard nothing there. A Mac that is not a virtual machine has
+with the certificate that JobOS makes. macOS asked once more at the first build with that
+certificate and nothing at the next ones, one of them after a restart, by an update over SSH with
+nobody at the screen. The microphone heard nothing there. A Mac that is not a virtual machine has
 not been tried, and neither has a second screen.
 
 ## Building
@@ -69,23 +71,54 @@ and with a directory as its argument it writes `JobOS.app` into that directory.
 
 macOS ties what a person has allowed to the signature of the application.
 
-- Without further settings the build signs ad hoc (`codesign -s -`), which needs no certificate.
-  An ad hoc signature stands for one exact build, and what was allowed to one build does not hold
-  for another. macOS does not even ask about the new one while it has its entry for the old one,
-  whose switch in System Settings stands at on and has no effect. So where a build differs from
-  the application that was there, the command has macOS forget that entry and ask about the new
-  one. After a build that changes nothing, what was allowed stays.
+- Without further settings the build signs with a certificate that JobOS makes on this Mac, once.
+  macOS then goes by the certificate and not by the one build. What was allowed holds for every
+  later build, and macOS asks nothing when the application changes.
 - With `JOBOS_SIGN_IDENTITY` the build signs with that identity from your keychain, given by its
-  name or its SHA-1 fingerprint (`security find-identity -p codesigning` lists them):
+  name or its SHA-1 fingerprint (`security find-identity -p codesigning` lists them), and JobOS
+  makes none:
 
   ```
   JOBOS_SIGN_IDENTITY="JobOS signing" jobos client helper build
   ```
 
-  A self-signed code-signing certificate is enough. As long as every build is signed with the
-  same certificate, the permissions stay, and the command leaves macOS's entries alone. The first
-  build with the certificate is the exception where an ad hoc one was allowed before it: run
-  `tccutil reset ScreenCapture tech.jobos.recorder` once, then `jobos client allow`.
+  A self-signed code-signing certificate is enough. As long as every build is signed with the same
+  certificate, the permissions stay.
+- With `JOBOS_SIGN_IDENTITY=-` the build signs ad hoc (`codesign -s -`), which needs no certificate.
+  An ad hoc signature stands for one exact build, and what was allowed to one build does not hold
+  for another. The build is signed in this way as well where JobOS can make no certificate, and the
+  command says why.
+
+`jobos update` and `jobos setup` build the application in the same way. The variable has to be set
+for each command that builds.
+
+While macOS has its entry for the application before, it does not even ask about the new one, and
+the switch of that entry in System Settings stands at on and has no effect. So where macOS goes by
+something else after a build than before it, the command has macOS forget that entry and ask about
+the new application. That is so after an ad hoc build that differs from the one before, and once
+where the kind of signature changes, as at the first build with the certificate.
+
+JobOS keeps its certificate, with the key, in a keychain file of its own,
+`jobos-signing.keychain-db` in the directory `~/Library/Application Support/JobOS/config/signing`.
+The password of that file lies beside it, and only your account can open the directory. The file is
+not in your list of keychains. Where it cannot be used any more JobOS makes another certificate, and
+macOS asks once more.
+
+That key has a price. Another program that runs as you can use it too and sign itself as JobOS, and
+macOS then gives it the screen and the microphone without asking you. Such a program can already
+read what JobOS has recorded on this Mac. Even without the key it can have JobOS's application
+record the screen, because macOS goes by the application and not by who starts it. With
+`JOBOS_SIGN_IDENTITY=-` no key is made, and macOS asks you after every update that changes the
+application. These lines remove a key that is there:
+
+```
+signing=~/Library/"Application Support"/JobOS/config/signing
+security delete-keychain "$signing/jobos-signing.keychain-db"
+rm -r "$signing"
+```
+
+The application that is installed goes on recording with what you have allowed it. The next build
+makes another certificate, unless the variable says otherwise.
 
 The application is not notarized. Gatekeeper refuses such an application when a browser has
 downloaded it, which is one more reason to build it where it runs.
@@ -207,4 +240,5 @@ tccutil reset All tech.jobos.recorder
 defaults delete tech.jobos.recorder
 ```
 
-Then delete the application, `~/Applications/JobOS.app`.
+Then delete the application, `~/Applications/JobOS.app`. The certificate that it was signed with is
+no part of it: [The signature](#the-signature) says how to remove that.

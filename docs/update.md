@@ -39,13 +39,20 @@ Up to date already: the systemd user unit jobos-server.service and the systemd u
 - On macOS the helper application is built again unless JobOS has noted that it was made from the
   sources of the installed version. Only an update makes that note, so the first one builds the
   application also where nothing in it has changed. The build takes about a minute. The recorder is
-  ended for it, and a server that the update has ended starts again before it. Where the new
-  application differs from the one that was there, macOS asks for the screen and the microphone
-  again. The server and the recorder run again by then, the command waits for your answers, and
-  nothing is recorded until you have given them. If macOS does not let JobOS record the screen in
-  the end, the command says so and how to change it, and ends with status 1, and so does every later
-  update until it is allowed. Beside a recorder that you started in a terminal the application is
-  left as it is, and the command says how to have it built.
+  ended for it, and a server that the update has ended starts again before it. JobOS signs the
+  application with a certificate that it makes on the Mac, once. macOS goes by that certificate, so
+  what you have allowed stays when the application changes, and an update asks you nothing. The
+  first one that signs with the certificate is the exception: macOS asks for the screen and the
+  microphone once more. The server and the recorder run again by then, the command waits for your
+  answers, and nothing is recorded until you have given them. If macOS does not let JobOS record the
+  screen in the end, the command says so and how to change it, and ends with status 1, and so does
+  every later update until it is allowed. Beside a recorder that you started in a terminal the
+  application is left as it is, and the command says how to have it built. The certificate has a
+  price: another program that runs as you can use it too, sign itself as JobOS, and have the screen
+  and the microphone without a question of macOS. Even without the certificate such a program can
+  have JobOS's application record the screen, because macOS goes by the application and not by who
+  starts it. How to do without the certificate, and how to be rid of it, is in [the application's
+  README](../helpers/macos/README.md#the-signature).
 - Each Hermes agent that JobOS was installed for gets the plugin of the newer JobOS, and a gateway
   that is running has it once you have started it again ([Giving a Hermes agent the
   recordings](agents.md#giving-a-hermes-agent-the-recordings)). Another agent that has the tools of `jobos

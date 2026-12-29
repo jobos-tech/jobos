@@ -13,7 +13,9 @@ import os
 import re
 import shutil
 import stat
+import subprocess
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from jobos import files, paths
@@ -574,6 +576,24 @@ class Removing(Signing):
         self.assertEqual(refused, ["`security` said: the stand-in for delete-keychain fails",
                                    f"{self.place} cannot be used: Not permitted"])
         self.assertTrue(self.keychain.exists())
+
+
+@on_a_stand_in_mac
+class TheReadme(Signing):
+    """The README of the helper application tells a person how to be rid of the certificate."""
+
+    def test_its_lines_remove_what_was_made(self):
+        text = (Path(__file__).parents[1] / "helpers/macos/README.md").read_text(encoding="utf-8")
+        [lines] = re.findall(r"^```\n(signing=.+?)^```$", text, re.M | re.S)
+        self.place = paths.dirs({}, "darwin", self.home).config / "signing"
+        self.dirs = paths.dirs({"JOBOS_HOME": str(self.place.parents[1])})
+        own = self.identity()
+        self.assertEqual(own.keychain.parent, self.place)
+        done = subprocess.run(["sh", "-e"], input=lines, env={**os.environ, "HOME": str(self.home)},
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertIn(["security", "delete-keychain", str(own.keychain)], self.mac.kept["calls"])
+        self.assertFalse(self.place.exists())
 
 
 class OnEverySystem(unittest.TestCase):
