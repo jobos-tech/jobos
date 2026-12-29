@@ -403,16 +403,21 @@ class OnMacOSInTheRecordersLoop(MacOSInTheRecordersLoop):
         """A deletion that pauses once the picture's feeder has ended with `code`, or while it runs,
         and that ends its pause as soon as the recorder has closed its files. Returns what the
         status says after that, and how many writers were started since."""
+        def older():
+            """The status has to be newer than the flag, and a pass takes a millisecond. Where the
+            temporary files are in memory, both have the same time after it."""
+            earlier = time.time() - 60
+            os.utime(pairing.paused_flag(self.dirs), (earlier, earlier))
+
         def pauses():
             self.assertEqual(len(self.started), 2)
             if code is not None:
                 self.made.writers[0].feeder.poll.return_value = code
             self.assertTrue(pairing.pause_for(self.dirs, DELETION))
-            # The status of the next pass has to be newer, and that pass takes a millisecond.
-            earlier = time.time() - 60
-            os.utime(pairing.paused_flag(self.dirs), (earlier, earlier))
+            older()
 
         def ends():
+            older()     # the pass that learned of a person's stop has written the flag anew
             self.assertTrue(client_run.closed_for_a_pause(self.dirs))
             pairing.end_pause_of(self.dirs, DELETION)
 
