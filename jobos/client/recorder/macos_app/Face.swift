@@ -27,6 +27,8 @@ final class Face: NSObject, UNUserNotificationCenterDelegate {
     private let writes: Int32
     private var rest = Data()
     private var notifications = ""
+    /// Whether the question of macOS waits for the person, nil until that is known.
+    private var asks: Bool?
 
     /// The ends of the two pipes to the program of the icon.
     init(_ reads: Int32, _ writes: Int32) {
@@ -53,7 +55,20 @@ final class Face: NSObject, UNUserNotificationCenterDelegate {
         send(["place": true])
         // macOS asks the person at the first start and never again. Its question waits for as long
         // as this program runs. If the program ends before the answer, macOS takes that for a no.
-        center.requestAuthorization(options: [.alert]) { _, _ in self.look() }
+        // An answer of an earlier start comes back at once, so after a second without one the
+        // question stands.
+        center.requestAuthorization(options: [.alert]) { _, _ in
+            DispatchQueue.main.async { [self] in
+                asks = false
+                look()
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in
+            if asks == nil {
+                asks = true
+                look()
+            }
+        }
         let clock = DispatchSource.makeTimerSource(queue: .main)
         clock.schedule(deadline: .now(), repeating: Face.tellSeconds)
         clock.setEventHandler { [self] in
@@ -67,21 +82,19 @@ final class Face: NSObject, UNUserNotificationCenterDelegate {
     }
 
     /// Tell whether macOS shows the notifications of this application, if that has changed. The
-    /// person can change it at any time in System Settings.
+    /// person can change it at any time in System Settings. The settings call an application denied
+    /// while its question waits as well, so they do not tell the two apart.
     private func look() {
         center.getNotificationSettings { settings in
-            let now = settings.authorizationStatus == .notDetermined ? "asked"
-                : Face.shows(settings) ? "allowed" : "refused"
+            let shown = settings.authorizationStatus == .authorized && settings.alertStyle != .none
             DispatchQueue.main.async { [self] in
+                guard let asks else { return }
+                let now = shown ? "allowed" : asks ? "asked" : "refused"
                 if now == notifications { return }
                 notifications = now
                 send(["notifications": now])
             }
         }
-    }
-
-    private static func shows(_ settings: UNNotificationSettings) -> Bool {
-        settings.authorizationStatus == .authorized && settings.alertStyle != .none
     }
 
     private func take(_ line: Data) {

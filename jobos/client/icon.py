@@ -68,9 +68,10 @@ as long as it runs, and what it says of itself."""
 
 NOTIFICATIONS = {
     "allowed": "",
-    "asked": ("macOS asks whether JobOS may give notifications, at the top right of the screen. "
-              "Put the mouse on the question, choose Options, and then Allow. A question that "
-              "nobody has answered counts as a no once the icon ends."),
+    "asked": ("macOS asks whether JobOS may give notifications. The question stands at the top "
+              "right of the screen, maybe between others, with the title \"JobOS\" Notifications. "
+              "Put the mouse on it, choose Options, and then Allow. A question that nobody has "
+              "answered counts as a no once the icon ends."),
     "refused": ("macOS shows no notifications of JobOS, so its icon alone says when nothing is "
                 "recorded. To change that, open System Settings, Notifications, JobOS, and switch "
                 "on Allow notifications."),

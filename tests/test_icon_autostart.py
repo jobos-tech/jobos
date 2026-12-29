@@ -24,9 +24,10 @@ ON = "JobOS's icon is there, and starts at login from now on.\n"
 OFF = ("JobOS's icon is gone and does not come back at login. Nobody tells you now when the "
        "recording stops. `jobos client icon on` brings it back.\n")
 STANDS = "The icon runs, and starts at login.\n"
-ASKS = ("macOS asks whether JobOS may give notifications, at the top right of the screen. Put the "
-        "mouse on the question, choose Options, and then Allow. A question that nobody has "
-        "answered counts as a no once the icon ends.\n")
+ASKS = ("macOS asks whether JobOS may give notifications. The question stands at the top right of "
+        "the screen, maybe between others, with the title \"JobOS\" Notifications. Put the mouse "
+        "on it, choose Options, and then Allow. A question that nobody has answered counts as a "
+        "no once the icon ends.\n")
 SHOWS_NONE = ("macOS shows no notifications of JobOS, so its icon alone says when nothing is "
               "recorded. To change that, open System Settings, Notifications, JobOS, and switch on "
               "Allow notifications.\n")
