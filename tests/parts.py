@@ -43,6 +43,7 @@ SECONDS = {
     "test_building": 30,
     "test_client_cli": 30,
     "test_recorder_listening": 30,
+    "test_recorder_x11": 30,
     "test_care_update_macos": 29,
     "test_hermes_install_screens": 28,
     "test_plugin_clock": 28,
