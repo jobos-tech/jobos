@@ -1,6 +1,7 @@
 """The look at the windows of an X display, asked of an X server that draws nothing
 (`x_stand_in`)."""
 
+import json
 import os
 import sys
 import tempfile
@@ -14,6 +15,7 @@ from jobos.client.recorder import front, linux
 from jobos.client.recorder import front_x11 as X
 from tests import x_stand_in
 
+OWN = json.loads(Path(front.__file__).with_name("password_managers.json").read_text("utf-8"))
 SCREEN = 1920, 1080
 FRAME = {"_NET_FRAME_EXTENTS": (5, 6, 29, 7)}       # left, right, top, bottom
 GONE = {"_NET_WM_STATE": ("_NET_WM_STATE_HIDDEN",)}
@@ -210,6 +212,17 @@ class Names(Case):
         for listed in ("crx_vault", "google-chrome"):
             self.assertEqual([one.lower() for one in self.left_out(listed)], [listed])
         self.assertEqual(self.left_out("chrome"), [])
+
+    def test_a_password_manager_of_jobos_s_own_list_is_found_by_its_window(self):
+        """The two words of each class stood so on the windows of KeePassXC 2.7.10 and Seahorse
+        47.0.1, on Debian 13 with Xfce."""
+        for name, *words in (("KeePassXC", "keepassxc", "KeePassXC"),
+                             ("Passwords and Keys", "org.gnome.seahorse.Application", "Seahorse")):
+            with self.subTest(name):
+                self.server.windows.clear()
+                self.server.manage(self.server.add(*words))
+                [listed] = [one["linux"] for one in OWN if one["name"] == name]
+                self.assertEqual(len(self.left_out(*listed)), 1)
 
     def test_what_is_in_front_is_said_once(self):
         window = self.server.add("Navigator", "firefox")
