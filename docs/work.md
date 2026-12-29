@@ -42,6 +42,9 @@ its two times. Two things that you do in one program can have nearly the same wo
 and JobOS takes them for one stretch then. The cut is only a proposal: you can name any time of the
 day.
 
+The view Work of the server's page shows the same list and changes the same names, and each time in
+it opens the recording ([Looking at a day](page.md)).
+
 ## Giving time a name
 
 A name belongs to a *piece of work*. That is something you work on, over as many days as it takes.

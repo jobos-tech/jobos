@@ -156,6 +156,29 @@ bars opens a table of the keys.
 On a recorded computer the sound that the page plays is recorded like any other sound, so about a
 minute of it is listed as a meeting. Turn the player's sound off where you do not want that.
 
+Work says what a day went to. Its first line has the hours, as in `6 h 10 min of work in 6 pieces`.
+Below it stands each piece of work: its title, how long it took on this day, a sentence for what was
+done, and the times at which it was worked on. Every time is a link that opens the Timeline with it
+as the chosen stretch, so you can hold each length against the recording. What is in no piece stands
+under that: time without a name, with what stood on the screen then, and what you took out of a
+piece. Not counted is what was not recorded, and time in which nothing changed on the screen ([What
+is counted](work.md#what-is-counted)). A length says for how long the recordings show this work. It
+says nothing about how well or how hard somebody worked.
+
+"Name it" beside a time opens a field that proposes the pieces of the last weeks. Choose one, or
+give a new one a title of two to eight words. "Count it" does the same for time in which nothing
+changed on the screen, such as a quarter of an hour in which you read. "Change" opens the title and
+the sentence of a piece. There you can also take a single time out of it, join it to another piece,
+and say that it was no work, which leaves it out of the sums on every day. A change is saved at
+once. A line at the lower edge of the window says what was done, and its button Undo takes that back
+until you change something else or go to another day.
+
+Week and Month show the hours as a table with a row for each piece and a column for each day. A
+number leads to its day. "Copy the table" copies it for a spreadsheet, and "Copy with sentences" a
+line for each day and piece, for a report. The server works these hours out when you ask for them,
+which can take some seconds. A title leads to the piece of work itself: where it stopped, with the
+picture of its last minute, then its days, the newest first, and what was joined to it.
+
 Search has one field and two lists: the places at which your words stood on the recorded screens,
 and those at which they were said in the meetings, the newest first. The key `/` leads to the field
 from every view, unless you are typing in another one. The words are found as the command `jobos

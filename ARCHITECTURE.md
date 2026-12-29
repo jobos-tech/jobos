@@ -1036,6 +1036,19 @@ GET  /v1/owner/jobs/<job>/clock           the job's clock: how far it is from UT
                                           which moment on
 GET  /v1/owner/jobs/<job>/usage?edges=... what the models of the job's agent took between the
                                           moments that the request names
+GET  /v1/owner/jobs/<job>/work?day=...    what a day went to: its pieces of work, the time that has
+                                          no name, and what does not count
+GET  /v1/owner/jobs/<job>/work/hours?from=...&to=...
+                                          how many minutes each piece took on each of up to 31 days
+GET  /v1/owner/jobs/<job>/work/piece?of=...
+                                          one piece, by its number or by words, with its days and
+                                          where it stopped
+POST /v1/owner/jobs/<job>/work/names      what an agent calls the time of a day
+POST /v1/owner/jobs/<job>/work/set        give a piece another title or another sentence for a day,
+                                          or say whether it is work
+POST /v1/owner/jobs/<job>/work/join       have a piece count to another one, or to itself again
+POST /v1/owner/jobs/<job>/work/put        put time into a piece or into a new one, out of every one,
+                                          or back to what has no name
 GET  /v1/owner/jobs/<job>/search?words=...
                                           when words stood on the recorded screens
 GET  /v1/owner/jobs/<job>/said?words=...  when words were said in the job's meetings
@@ -2645,7 +2658,10 @@ meetings, the screen at a chosen moment, the recording played from there, a meet
 transcript, and the stretches that were asked for as files.
 The picture of a moment and the button that plays from there are in sight together: the
 script gives the picture the height that the window leaves under the bars, and where that is too
-little it moves the page to them. The view of the search finds words that stood on the screens and
+little it moves the page to them. The view of the work says what a day went to, as pieces of work
+with their hours, gives the hours of a week or of a month as a table, shows one piece over its
+days, and has the buttons by which the person gives time a name and changes what was named.
+The view of the search finds words that stood on the screens and
 words that were said in the meetings, and each place that it shows is a link to its moment on the
 timeline. The view of the tasks lists the job's open tasks, each ready draft
 with a button that copies it, and what the job's readers reported last. One task at a time opens in
@@ -2672,9 +2688,9 @@ installed ones under a server that runs, and a newer page expects answers that t
 not give.
 
 `page.js` is the entry module: it signs in, asks the server, writes the address and has the player.
-No other file has the key or sends a request. `timeline.js`, `search.js`, `tasks.js`, `memory.js`,
-`settings.js`, `computers.js`, `variables.js` and `usage.js` are the views. Each exports `init`,
-`show` and `leave`, and gets
+No other file has the key or sends a request. `timeline.js`, `work.js`, `search.js`, `tasks.js`,
+`memory.js`, `settings.js`, `computers.js`, `variables.js` and `usage.js` are the views. Each
+exports `init`, `show` and `leave`, and gets
 from `page.js` one object with all that it may call. `common.js` has what several files use, and
 `clock.js` alone reads a clock and writes times. A further view is a file with those three
 functions, an entry in `VIEWS`, its addresses in `ADDRESSES`, a line in `page.FILES` and an empty
@@ -2923,6 +2939,26 @@ passage, because the document has another text by now or is gone, the view shows
 kept. For a chat the view names the statements in the order in which they were chosen, forty at the
 most, and says that unread ones may be among them only where the person ticked the box of one. The
 text goes from the page when the choice changes or one of its statements does.
+
+The view of the work shows a day, a week, a month or one piece of work, which the address names, and
+asks for each with a request of its own. `jobos/server/work_api.py` answers these and makes the
+changes. A page key opens every request for the work but that with the names an agent gives, and
+what it changes is the person's. No line of the server's log has a word of a question or of a title.
+
+A block of the view that is made of the same answer as before stays the same element, so nobody
+loses the keyboard's place or what is marked. The list of today is asked for again when it is about
+five minutes old, but not while a field is open or a part of the list is marked. After a change the
+day is asked for again, and the button Undo sends the opposite change with what stood there before.
+The last time of a piece on a day takes the sentence of that day along, and its last time of all
+takes the piece. So the change that gives such a time back has the sentence with it, and where the
+piece is gone it begins a new one with the title. What is typed stays in the memory of the tab until
+it is saved, left, or another job is chosen.
+
+The server works out the hours of several days and of a piece when it is asked, which can take some
+seconds. The view says so and shows no list meanwhile, because the list that stood there belongs to
+another question. The table is copied as text with a tab between two cells. A title that begins like
+a formula gets an apostrophe there: an agent made it from what stood on a screen, and a program for
+tables would work it out.
 
 What stands after the `#` of the address names the job, the view and the words of all views, such as
 the day, the moment and the open task. A moment without a day is shown in the last hours where it
@@ -4021,5 +4057,6 @@ Speech recognition, which is heavy, then runs only on the stretches that were fo
 | A job's settings and its clock | built: the time zone, the description and the names of a job are set, shown and cleared by `jobos server job` and in a view of the server's page, and the server answers requests for them and for the job's clock; the page, the commands of a job and the agent's tools go by that clock, and a chat of the agent begins with the description and the names; the commands were tried on Debian 13 beside a real server, with records made for the test, for a zone of the system's database whose clock never changes and for one around the two days of a year on which its clock changes; the page was tried there in Chrome 159 and Firefox ESR 153 without a window; the tools were asked by scripts there, beside a real server and through `jobos mcp`; not yet tried: Hermes or a model with any of that, Safari and Edge, an installation that brings `tzdata`, and anything on Windows or macOS |
 | Environment variables | built: the server keeps them for each environment of a job, with four requests, the commands of `jobos server env` and a view of the server's page; tried on Debian 13 by scripts, with a real server and without one, and at a terminal at which a script typed: a value that was typed was not shown, and one of more than 512 bytes was refused, also where the terminal had cut it; a program that `run` started found the values as they were set, ended with a status of its own and by Ctrl-C; and a value stood readable in the files of the records, which were closed to other accounts by then, and was in none of them once it was replaced or removed; on macOS 27.2 on Apple silicon the tests of the commands pass, in which `run` starts programs and a script types at a terminal; on Windows 11, in a virtual machine, the tests of the commands pass too, and `run` starts programs in them, but the tests at a terminal do not run there; the view was tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, beside a real server and its commands: a value that was typed there was shown, copied and pasted as it was typed, was changed in one tab after another tab had changed it, was removed, and stood in no line of the server's log; a copy of the view with the same field for a value was used by a script in windows on macOS 27.2, in Safari 27.2, Chrome 159 and Firefox 162: what was typed or pasted was hidden from the first character on, none of them offered to keep it, nothing of it came back when the browser was started again, and runs of two to six blanks arrived as they were typed, in Safari not always when no time lay between the keys; with a field for passwords each of the three offered to keep the value; not yet tried: a command that a person types at a terminal window on macOS or at a console on Windows, Ctrl-C in a console on Windows while `run` waits, an agent that uses them, and the view in the hands of a person, on Windows and in a browser that does not know the style; no tool of an agent reads a value |
 | AI usage on the page | built: a view of the server's page with a bar for each day or each hour, what each part of the agent took, the models that its requests went to, and why one got no answer; tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, with a real server and its commands and with 27,000 requests over 90 days that were made for the test: the sums of a week were those that `jobos server usage` printed, a day was opened by its hours with the keyboard, and one of 25 hours with the mouse, one part was left alone, and requests that the server had not taken in yet were said to wait and joined the sums as it took them in; it was shown in a window 500 pixels wide, in a dark color scheme, after the sign-in that only reads, and for a job of which nothing was counted; not yet tried: requests that a running agent left, the view in the hands of a person, a screen reader, Safari and Edge, and anything on macOS or Windows |
+| The work on the page | built: a view of the server's page that says what a day went to, gives the hours of a week or of a month as a table that can be copied, shows one piece of work over its days, and has the buttons with which a person gives time a name, corrects what was named and takes each change back; tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, with the made-up recordings of one day in the records of a server that a test starts: a title was changed, a stretch was named and a day was opened from the table with the keyboard alone, and nothing was wider than a window of 360 pixels in Chrome and of 500 in Firefox; not yet tried: with the recordings of a real recorder, in the hands of a person, the copied table in a program for spreadsheets, a screen reader, Safari and Edge, and anything on macOS or Windows |
 | Memory on the page | built: a view of the server's page that lists a job's statements with the words that each rests on, finds words in them and in the facts among the notes, has the buttons by which the person accepts, corrects, withdraws and brings back a statement, and makes one text for a chat of up to forty of them; tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, with a real server, with three meetings and a document that were made for the test, and with 97 statements, 45 of which `jobos server statement add` wrote and 52 a script over HTTP as an agent would: words were looked for and the quotes of a document and of a meeting opened with the keyboard, one statement and those of a meeting were accepted, one was withdrawn with a double click, brought back and corrected, and each of these had its line in `jobos server changes`; one that a command wrote meanwhile stood in the list at the next press of a button; two were put into a text for a chat, which was the one that `jobos server statement chat` printed, and what was pasted after Copy was that text; the time of a statement led to its moment on the timeline, and the way back to the statement; in Chrome a word that was composed as an input method does it was asked for once it was whole; the view was shown in a window 500 pixels wide, in a dark color scheme, after the sign-in that only reads, and for a job without a memory; not yet tried: statements that an agent wrote in a real job, the view in the hands of a person, a real input method, a screen reader, Safari and Edge, and anything on macOS or Windows |
 | Memory | built: the server keeps notes of five kinds for each job in its records and serves them at the owner's addresses, with `jobos server brief` and `jobos server note` as the person's commands for them; the list of a job's meetings says of each whether the notes hold a record of it and whether that record is of the words the meeting has now, or of its sound where the record names no words; the server says when the record of a meeting is due, also while the meeting may still go on, and hands the meeting to one agent alone, and nothing asks for that yet; the plugin's tools find, read and write notes, and its daily pass writes the records of meetings and days; no note is forgotten by its age, no earlier text of a note is kept, and nothing limits how many a job has; the two commands were tried on Debian 13 with GNOME 48, on macOS 27.2 and on Windows 11, there with files that Windows PowerShell 5.1 wrote; a Hermes agent with a model used the plugin's tools for notes on Debian 13 with Xfce: it wrote a fact that it was asked to keep and answered from it in a later chat, and its daily pass wrote the records of three meetings and of the days; handing out a meeting whose record is due was tried on Debian 13 with the built-in recognizer, read speech that arrived in real time and two programs in the place of an agent: a call of 21 minutes was handed out four minutes after its last word, one that paused for six minutes was handed out in the pause and again when the server took it for over, and only one of the two programs got it each time; not yet tried with an agent on macOS or Windows |
