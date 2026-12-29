@@ -106,7 +106,7 @@ class TheCommand(unittest.TestCase):
 
     def installed(self, role):
         self.asked.append(role)
-        return {"installed": self.entry}
+        return {"installed": self.entry, "starts": self.entry}
 
     def said(self, found, json_too=False):
         """What the command prints between its first line, about the pairing, and the one about
@@ -129,9 +129,13 @@ class TheCommand(unittest.TestCase):
         self.assertEqual(self.said(status(written=time.time())),
                          [RECORDING, another("jobos client run", OLDER)])
 
-    def test_a_recorder_of_the_same_jobos_has_nothing_asked_of_the_system(self):
-        self.assertEqual(self.said(status(INSTALLED, written=time.time())), [RECORDING])
-        self.assertEqual(self.asked, [])
+    def test_a_recorder_of_the_same_jobos_is_told_of_in_one_line(self):
+        """macOS and Windows are asked once, whether the next login starts it. Linux is not."""
+        for system, asked in (("linux", []), ("darwin", ["client"]), ("win32", ["client"])):
+            with self.subTest(system), mock.patch.object(client_cli, "_system", lambda: system):
+                self.asked.clear()
+                self.assertEqual(self.said(status(INSTALLED, written=time.time())), [RECORDING])
+                self.assertEqual(self.asked, asked)
 
     def test_the_version_is_read_only_for_a_recorder_that_runs(self):
         """Reading it takes longer than most commands take for everything else."""
