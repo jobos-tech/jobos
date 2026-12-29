@@ -150,7 +150,8 @@ class TheCommand(unittest.TestCase):
         shown = self.said(found, json_too=True)
         self.assertEqual(shown["recorder"], found)
         self.assertEqual(set(shown), {"client", "paused", "ring", "waiting", "recorder",
-                                      "pairing", "deletions", "deletions_unreadable"})
+                                      "pairing", "deletions", "deletions_unreadable",
+                                      "agent_entries"})
         self.assertEqual((self.versions, self.asked), (0, []))
 
 

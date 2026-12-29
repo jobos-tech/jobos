@@ -185,7 +185,8 @@ class InJson(support.Computer):
     def test_nothing_is_said_where_there_is_none(self):
         status, found, err = self.json()
         self.assertEqual((status, err), (0, ""))
-        self.assertEqual(found.keys(), self.KEYS | {"deletions", "deletions_unreadable"})
+        self.assertEqual(found.keys(), self.KEYS | {"deletions", "deletions_unreadable",
+                                                    "agent_entries"})
         self.assertEqual((found["deletions"], found["deletions_unreadable"]), ([], None))
         self.deletion(FIRST, LAST, request=deletions.DONE)
         self.assertEqual(self.deletions(), [], "no recording of it is here, whatever was noted")

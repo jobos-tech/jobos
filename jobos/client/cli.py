@@ -636,6 +636,8 @@ def _what_went_there(answer: dict, now: float) -> str:
 
 
 def _status(args: argparse.Namespace) -> int:
+    from jobos import connect       # which uses the server's modules
+
     dirs = paths.dirs()
     known = pairing.load(dirs)
     found = run.report(dirs)
@@ -649,6 +651,8 @@ def _status(args: argparse.Namespace) -> int:
                 deletions.as_they_stand(dirs), time.time(), pairing.ring_unknown(dirs))
         except deletions.Unreadable as error:
             shown["deletions_unreadable"], unreadable = describe.unreadable(error), error
+        shown["agent_entries"] = [{"agent": one.agent, "job": one.job, "file": one.file}
+                                  for one in connect.entries(dirs)]
         print(json.dumps(shown, indent=2))
         return 0 if unreadable is None else _without_the_list(unreadable)
     if known is None:
@@ -714,6 +718,9 @@ def _status(args: argparse.Namespace) -> int:
         print(amiss)
     print("The reader of your chats is on; `jobos client reader status` says how it goes."
           if reader_run.switch(dirs).on else "The reader of your chats is off.")
+    entered = connect.told(dirs)
+    if entered:
+        print(entered)
     if outdated := newer.line(dirs):
         print(outdated)
     return 0

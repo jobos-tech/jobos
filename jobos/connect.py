@@ -114,9 +114,14 @@ class Agent:
         """Whether the agent is on this computer."""
         return self.file().parent.is_dir()
 
-    def hindrance(self) -> str:
+    def unable(self) -> str:
         """Why JobOS cannot change the settings, as a sentence. Empty where it can try."""
-        return "" if self.is_here() else f"{_capital(self.name)} was not found on this computer."
+        return ""
+
+    def hindrance(self) -> str:
+        """Why JobOS does not enter a job here, in the same way."""
+        return (self.unable() if self.is_here() else
+                f"{_capital(self.name)} was not found on this computer.")
 
     def read(self, file: Path) -> dict:
         """The entries in the settings, each by its name. Raises `Unexpected` for a file that is
@@ -167,10 +172,10 @@ class _ByCommand(Agent):
     def is_here(self) -> bool:
         return program(self.command) is not None or self.file().is_file()
 
-    def hindrance(self) -> str:
-        return super().hindrance() or ("" if program(self.command) else (
+    def unable(self) -> str:
+        return "" if program(self.command) else (
             f"The command `{self.command}`, with which {self.name} changes its settings, was not "
-            "found."))
+            "found.")
 
     def added(self, name: str, made: dict) -> list[str]:
         """The words of the command that adds an entry. Those behind `--` are the entry's: they
@@ -196,7 +201,7 @@ class _ByCommand(Agent):
     def _run(self, file: Path, *words: str) -> str:
         start = program(self.command)
         if start is None:
-            raise NotDone(self.hindrance())
+            raise NotDone(self.unable())
         changed = {**os.environ, **self.for_file(file)}
         said = f"`{' '.join((self.command, *words[:2]))}`"
         try:
@@ -253,17 +258,16 @@ class _ClaudeApp(Agent):
             return super().place()
         roaming, *_, package = self._directories()
         return ("the file that the application opens under Settings, Developer, Edit Config ("
-                + _either([str(directory / "claude_desktop_config.json") for directory in (
-                    roaming, package / "LocalCache" / "Roaming" / "Claude")]) + ")")
+                + _in_a_row([str(directory / "claude_desktop_config.json") for directory in (
+                    roaming, package / "LocalCache" / "Roaming" / "Claude")], "or") + ")")
 
     def is_here(self) -> bool:
         return any(directory.is_dir() for directory in self._directories())
 
-    def hindrance(self) -> str:
-        if self.is_here() and self.file() is None:
-            return ("The pages of its maker name more than one place for the settings of the "
-                    "Claude application on Windows, and JobOS cannot tell which of them counts.")
-        return super().hindrance()
+    def unable(self) -> str:
+        return "" if self.file() else (
+            "The pages of its maker name more than one place for the settings of the Claude "
+            "application on Windows, and JobOS cannot tell which of them counts.")
 
     @staticmethod
     def _directories() -> list[Path]:
@@ -365,11 +369,13 @@ AGENTS: dict[str, Agent] = {agent.word: agent for agent in (
 """The agents that JobOS knows, each by the word that names it in a command."""
 
 
-def _either(names: list[str]) -> str:
-    return f"{', '.join(names[:-1])} or {names[-1]}"
+def _in_a_row(names: list[str], word: str) -> str:
+    """Several names in a sentence, with `word` in front of the last one."""
+    *before, last = names
+    return f"{', '.join(before)} {word} {last}" if before else last
 
 
-EVERY_ONE = _either([agent.name for agent in AGENTS.values()])
+EVERY_ONE = _in_a_row([agent.name for agent in AGENTS.values()], "or")
 """Their names, for a sentence."""
 
 
@@ -558,7 +564,7 @@ def take_out(dirs: paths.Dirs, entry: Entry) -> Taken:
     """Take an entry out of the agent's settings and off the list. Prints nothing and raises
     nothing."""
     agent = AGENTS[entry.agent]
-    where = f"the settings of {agent.name}, {entry.file}"
+    where = _settings(entry)
     try:
         before = stand(dirs, entry)
         if before is Stand.OTHER:
@@ -569,13 +575,86 @@ def take_out(dirs: paths.Dirs, entry: Entry) -> Taken:
                 raise NotDone(f"{said}, and the entry is still there.")
         _forget(dirs, entry)
     except (NotDone, Unexpected, OSError) as error:
-        return Taken([], [], [
-            f"The entry `{entry.name}` could not be taken out of {where}. {_why(entry, error)} To "
-            f"take it out yourself, {agent.by_hand(entry.name, entry.file)}."])
+        return Taken([], [], [_not_out(entry, "could not", _why(entry, error))])
     if before is Stand.NONE:
         return Taken([f"There was no entry `{entry.name}` any more in {where}."], [], [])
     return Taken([f"The entry `{entry.name}` is out of {where}. {_capital(agent.name)} has the "
                   "tools of JobOS until it is started anew."], [], [])
+
+
+class Entered(NamedTuple):
+    goes: list[Entry]
+    stays: list[str]
+    """Of each other entry why it stays, in sentences that say how a person takes it out."""
+
+
+def entered(dirs: paths.Dirs) -> Entered:
+    """What `take_out` will do with the entries of the list, for a plan that a person reads before
+    they agree. It looks into the settings and changes nothing. An entry that is no longer there
+    is in neither of the two lists."""
+    goes, stays = [], []
+    for entry in entries(dirs):
+        why = AGENTS[entry.agent].unable()
+        try:
+            now = stand(dirs, entry)
+        except (Unexpected, OSError) as error:
+            now, why = None, _why(entry, error)
+        if now is Stand.OTHER:
+            stays.append(_of_another(entry))
+        elif now is not Stand.NONE:
+            if why:
+                stays.append(_not_out(entry, "cannot", why))
+            else:
+                goes.append(entry)
+    return Entered(goes, stays)
+
+
+def refresh(dirs: paths.Dirs, entry: Entry) -> str:
+    """Have an entry of the list start this JobOS, and return the sentence to print about it. One
+    that the person has changed is left as it is, and one that they have taken out is taken off the
+    list. Raises `NotDone` where it cannot be told or changed."""
+    try:
+        before = stand(dirs, entry)
+        if before is Stand.OLDER:
+            enter(dirs, entry)
+        elif before is Stand.NONE:
+            _forget(dirs, entry)
+    except (Unexpected, OSError) as error:
+        raise NotDone(_why(entry, error)) from None
+    what, name = f"The entry `{entry.name}`", AGENTS[entry.agent].name
+    return {
+        Stand.CURRENT: f"{what} in the settings of {name} starts this JobOS. A session that is "
+                       "open has it once it is started anew.",
+        Stand.OLDER: f"{what} in {entry.file} was written anew, because it started JobOS in "
+                     f"another way. {_capital(name)} has this JobOS once it is started anew.",
+        Stand.OTHER: f"{what} in {entry.file} was changed since JobOS made it, and is left as it "
+                     f"is. `jobos mcp {entry.job}` prints what it has to start now.",
+        Stand.NONE: f"{what} is no longer in {entry.file}, so JobOS has taken it off its list.",
+    }[before]
+
+
+def told(dirs: paths.Dirs) -> str:
+    """Which jobs JobOS has entered into which agents, in a sentence for the status of this
+    computer. It goes by the list alone. Empty where nothing is entered."""
+    into: dict[str, dict[str, None]] = {}       # names, each once, in the order of the list
+    for entry in entries(dirs):
+        into.setdefault(entry.job, {})[AGENTS[entry.agent].name] = None
+    if not into:
+        return ""
+    *before, last = (f"the job {job} into {_in_a_row([*names], 'and')}"
+                     for job, names in sorted(into.items()))
+    jobs = f"{', '.join(before)}, and {last}" if before else last
+    return f"JobOS has entered {jobs}. `jobos connect` says how these entries stand."
+
+
+def _settings(entry: Entry) -> str:
+    return f"the settings of {AGENTS[entry.agent].name}, {entry.file}"
+
+
+def _not_out(entry: Entry, could: str, why: str) -> str:
+    """That an entry stays although it is JobOS's, why, and how a person takes it out."""
+    return (f"The entry `{entry.name}` {could} be taken out of {_settings(entry)}. {why} To take "
+            f"it out yourself, {AGENTS[entry.agent].by_hand(entry.name, entry.file)}.")
 
 
 def _of_another(entry: Entry) -> str:
@@ -599,7 +678,7 @@ def _why(entry: Entry, error: Exception) -> str:
 
 def add_parsers(commands: argparse._SubParsersAction) -> None:
     """Register `jobos connect` and `jobos disconnect`."""
-    known = f"the agent: {_either(list(AGENTS))}"
+    known = f"the agent: {_in_a_row(list(AGENTS), 'or')}"
     connect = commands.add_parser(
         "connect", help="let an AI agent, such as Claude Code or Codex, look into a job's "
                         "recordings",

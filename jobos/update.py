@@ -62,7 +62,7 @@ import time
 from pathlib import Path
 from typing import Collection, Iterator, NamedTuple
 
-from jobos import about, autostart, files, hermes, newer, paths, uninstall
+from jobos import about, autostart, connect, files, hermes, newer, paths, uninstall
 from jobos.client import cli as client_cli
 from jobos.client import deletions, describe, pairing
 from jobos.client.icon import NOT_THERE
@@ -863,6 +863,7 @@ class _Finish:
         self.say_others()
         if has_server:
             self.refresh_agents()
+        self.refresh_entries()
         # A build has the recorder started again, so it is in no list of what is up to date.
         if refused:
             self.same = [what for what in self.same if what != f"the {_NOUN['client']}"]
@@ -956,7 +957,8 @@ class _Finish:
         that was to be started, say as well when its entry starts it."""
         try:
             yield
-        except (autostart.Failed, autostart.Unsupported, store.StoreError, OSError) as error:
+        except (autostart.Failed, autostart.Unsupported, store.StoreError, connect.NotDone,
+                OSError) as error:
             why = _refused(error) if isinstance(error, OSError) else error
             later = role and _starts_at_login(role)
             self.fails(f"{what}: {str(why).rstrip('.')}."
@@ -1245,6 +1247,13 @@ class _Finish:
                   "hermes install JOB` puts it on the list. An agent of another profile from that "
                   "time is not known here, and has the older plugin until `jobos hermes install "
                   "JOB --profile NAME`.")
+
+    def refresh_entries(self) -> None:
+        """The entries of `jobos connect` name the Python of the JobOS that made them."""
+        for entry in connect.entries(self.dirs):
+            with self.trying(f"the entry `{entry.name}` in the settings of "
+                             f"{connect.AGENTS[entry.agent].name} could not be brought up to date"):
+                print(connect.refresh(self.dirs, entry))
 
 
 # -- uv's part, and the command ---------------------------------------------------------------

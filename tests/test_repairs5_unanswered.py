@@ -236,8 +236,8 @@ class TheServerThatDoesNotAnswer(Computers):
         code, out, err = self.client("status", "--json")
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(sorted(json.loads(out)), [
-            "client", "deletions", "deletions_unreadable", "pairing", "paused", "recorder", "ring",
-            "waiting"])
+            "agent_entries", "client", "deletions", "deletions_unreadable", "pairing", "paused",
+            "recorder", "ring", "waiting"])
 
 
 if __name__ == "__main__":
