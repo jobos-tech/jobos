@@ -14,7 +14,7 @@ import re
 import sys
 import time
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Sequence
 from dataclasses import asdict
 
 from jobos import paths
@@ -86,6 +86,8 @@ def _on(args: argparse.Namespace) -> int:
     print("It works while `jobos client run` runs, and looks once a minute.")
     print(f"Your own messages are known by the name {_names(switched)}. A colleague whose name "
           "is written the same would be taken for you.")
+    for line in _shorter(switched.names):
+        print(line)
     found = _browser(dirs).describe()
     if found["error"]:
         print(f"The reader cannot work yet: {found['message']}\n"
@@ -112,12 +114,8 @@ def _status(args: argparse.Namespace) -> int:
     if switched.on:
         print(f"The reader is on since {_at(switched.since / 1000)}. Your own messages are known "
               f"by the name {_names(switched)}.")
-        if _full_alone(switched.names):
-            given = " ".join(f'--name "{name}"' for name in switched.names)
-            print("A question in a group that calls you by a shorter name is set aside. If "
-                  "colleagues do that, give that name as well: jobos client reader on "
-                  f"{given} --name SHORTER\n"
-                  "It counts anew then: what is sent before and not read yet becomes no task.")
+        for line in _shorter(switched.names):
+            print(line)
         whose = pairing.whose_pause(dirs)
         until = pairing.ends_at(whose)
         if until is not None:
@@ -246,14 +244,20 @@ def _section(kind: str) -> str:
     return kind if _KIND.fullmatch(kind) else "another"
 
 
-def _full_alone(names: Iterable[str]) -> bool:
-    """Whether one of the person's names has several words and none of the others is a part of it.
+def _shorter(names: Sequence[str]) -> list[str]:
+    """What it costs that one of the person's names has several words and none of the others is a
+    part of it, and the command that mends it. Empty where that is not so.
 
     In a group a message is for the person where one of these names stands in it, and nobody who
     calls them by a part of their name says the whole.
     """
     parts = [{word.strip(",.") for word in name.casefold().split()} for name in names]
-    return any(len(whole) > 1 and not any(part < whole for part in parts) for whole in parts)
+    if not any(len(whole) > 1 and not any(part < whole for part in parts) for whole in parts):
+        return []
+    given = " ".join(f'--name "{name}"' for name in names)
+    return ["A question in a group that calls you by a shorter name is set aside. If colleagues "
+            f"do that, give that name as well: jobos client reader on {given} --name SHORTER",
+            "It counts anew then: what was sent until then and is not read yet becomes no task."]
 
 
 def _names(switched: run.Switch) -> str:

@@ -55,8 +55,8 @@ Unread marks that it took: 1 given back, 0 lost.
 Frames of the reader's tab since it began: 31 asked, 0 late, the slowest 0.4 seconds.
 ```
 
-If you gave your full name alone, it also says that a question in a group which calls you by a
-shorter name is set aside, with the command that adds that name.
+If you gave your full name alone, `status` and `on` also say that a question in a group which calls
+you by a shorter name is set aside, with the command that adds that name.
 
 The second switches the reader off, and it closes its tab. `jobos client pause` stops it too, until
 `jobos client resume`, and `jobos client leave` switches it off for good. Switched on again, it

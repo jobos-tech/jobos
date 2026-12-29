@@ -231,8 +231,18 @@ class TheShortName(Case):
         self.assertIn("\nA question in a group that calls you by a shorter name is set aside. If "
                       "colleagues do that, give that name as well: jobos client reader on "
                       '--name "User Name" --name SHORTER\n', out)
-        self.assertIn("\nIt counts anew then: what is sent before and not read yet becomes no "
-                      "task.\n", out)
+        self.assertIn("\nIt counts anew then: what was sent until then and is not read yet "
+                      "becomes no task.\n", out)
+
+    def test_switching_on_says_the_same_right_after_the_names(self):
+        """That is the moment at which the person can put it right."""
+        out = self.reader("on", "--name", "User Name")
+        self.assertIn("would be taken for you.\nA question in a group that calls you by a shorter "
+                      "name is set aside. If colleagues do that, give that name as well: jobos "
+                      'client reader on --name "User Name" --name SHORTER\nIt counts anew then: ',
+                      out)
+        self.assertNotIn("by a shorter name",
+                         self.reader("on", "--name", "User Name", "--name", "User"))
 
     def test_it_is_said_where_a_name_of_several_words_has_no_part_among_the_others(self):
         for names, says in ((("User Name",), True), (("Name, User", "User Name"), True),
