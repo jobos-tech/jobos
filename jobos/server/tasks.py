@@ -254,6 +254,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     UNIQUE (job, source, conversation, message, version)
 );
 CREATE INDEX IF NOT EXISTS tasks_by_job_state ON tasks (job, state);
+CREATE INDEX IF NOT EXISTS tasks_by_part_of ON tasks (part_of);
 CREATE TABLE IF NOT EXISTS drafts (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     job          TEXT NOT NULL,
@@ -900,9 +901,10 @@ class Tasks:
                at: float) -> None:
         """Have the task of a message wait, or set it aside where the message is not meant for
         the person or is too short to ask anything."""
-        his = (row["text"] for row in db.execute(
+        # Only a quote is held against them, and there can be years of them.
+        his = (row["text"] for row in (db.execute(
             "SELECT text FROM messages WHERE job = ? AND source = ? AND conversation = ? "
-            "AND own = 1 AND waiting = 0 ORDER BY id DESC", key))
+            "AND own = 1 AND waiting = 0 ORDER BY id DESC", key) if message["quote"] else ()))
         why = addressing.meant(message, chat, chat["names"], his)
         self.put(db, identifier, "aside" if why else "new", at, why=why or None)
 
@@ -1101,17 +1103,18 @@ class Tasks:
             place |= {"why": None, "own_message": None, "aside_at": None}
         place |= {name: columns[name] for name in _PLACE if name in columns}
         said = {name: columns[name] for name in _SAID if name in columns}
-        for values, which in ((place, "? IN (id, part_of)"), (said, "id = ?")):
+        for values, which in ((place, "id = ?1 OR part_of = ?1"), (said, "id = ?1")):
             if values:
-                db.execute(f"UPDATE tasks SET {', '.join(f'{name} = ?' for name in values)} "
-                           f"WHERE {which}", (*values.values(), identifier))
+                sets = ", ".join(f"{name} = ?{at}" for at, name in enumerate(values, 2))
+                db.execute(f"UPDATE tasks SET {sets} WHERE {which}",
+                           (identifier, *values.values()))
 
     def _retire(self, db, identifier: int, at: float) -> None:
         """The draft of a task that awaited the person stops awaiting at this moment, and so
         does that of a part of the task."""
-        db.execute("UPDATE drafts SET state = 'superseded', replaced_at = ? WHERE state = 'ready' "
-                   "AND task IN (SELECT id FROM tasks WHERE ? IN (id, part_of))",
-                   (at, identifier))
+        db.execute("UPDATE drafts SET state = 'superseded', replaced_at = ?2 WHERE state = 'ready' "
+                   "AND task IN (SELECT id FROM tasks WHERE id = ?1 OR part_of = ?1)",
+                   (identifier, at))
 
     # Asking
 

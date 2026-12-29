@@ -419,6 +419,51 @@ class TwoDays(WritingCase):
         self.assertEqual(self.stands(5), [("new", None)])
 
 
+class Listening:
+    """A connection that keeps every statement with its values."""
+
+    def __init__(self, connection):
+        self.connection, self.asked = connection, []
+
+    @property
+    def in_transaction(self):
+        return self.connection.in_transaction
+
+    def execute(self, statement, values=()):
+        self.asked.append((statement, values))
+        return self.connection.execute(statement, values)
+
+
+class ByAnIndex(WritingCase):
+    def test_a_delivery_never_reads_every_task_or_every_message(self):
+        """The tasks of years are kept, and a delivery holds the records for as long as it
+        takes."""
+        self.listening = Listening(self.connection)
+        self.tasks = Tasks(self.listening, threading.RLock(), self.clock, matching.answered)
+        gone = {**said(8, "", author=""), "gone": True}
+        self.deliver(read(said(5, COUNT), said(6, INVOICE), said(8, INVOICE)))
+        self.tasks.draft("acme", self.task(6)["id"], "It is attached.")
+        self.tasks.card("acme", self.task(8)["id"], "card-1", "working")
+        self.deliver(read(said(5, COUNT + " Now?"), said(6, INVOICE + " Now?"), gone,
+                          said(9, "Why?", quote=QUOTE), own(10, "yes")))
+        self.deliver(read(said(8, INVOICE), own(11, "No, it did not.", quote=QUOTE)))
+        self.tasks.mine("acme", self.task(8)["id"])
+        self.tasks.close("acme", self.task(8)["id"], "done")
+        self.assertGreater(len(self.listening.asked), 60)
+        for statement, values in self.listening.asked:
+            if statement.startswith(("SELECT", "UPDATE", "INSERT")):
+                for step in self.connection.execute("EXPLAIN QUERY PLAN " + statement, values):
+                    self.assertNotRegex(step["detail"], r"^SCAN (tasks|t|messages|m)\b", statement)
+
+    def test_his_messages_are_asked_for_only_where_something_is_quoted(self):
+        for quote, times in (("", 0), (QUOTE, 1)):
+            listening = Listening(self.connection)
+            self.tasks = Tasks(listening, threading.RLock(), self.clock, matching.answered)
+            self.deliver(read(said(5 + times, INVOICE, quote=quote), kind="group"))
+            self.assertEqual(sum("AND own = 1" in statement for statement, _ in listening.asked),
+                             times)
+
+
 class ThePlan(WritingCase):
     def test_the_chats_in_which_he_alone_is_at_work_come_behind(self):
         chats = [f"19:{number}@thread.v2" for number in range(6)]
