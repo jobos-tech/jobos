@@ -469,8 +469,8 @@ one, and a message that only might have been deleted has no `gone`.
 In a chat of two people, and in one whose `kind` is empty, every message of somebody else is for the
 person. In a group and in the chat of a meeting it is one that mentions or names them, or that
 quotes one of their messages. The task of any other is set aside, and so is that of a message with
-one or two words and no question mark. A message that is `gone` closes its task. Where a later read
-has its words again, the task is what it was.
+one or two words and no question mark, unless they are the person's name. A message that is `gone`
+closes its task. Where a later read has its words again, the task is what it was.
 
 A message that the server has already changes nothing when it comes again. Where its words, its
 quote or its files are others than before, it was edited. So a program gives the newest messages of

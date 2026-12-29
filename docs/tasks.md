@@ -65,7 +65,8 @@ stands in the tab group `✦ JobOS`.
 
 If the reader works and finds nothing any more, Teams may have changed its page. `jobos client
 reader check --page` says what the reader sees there, in counts and without a word of a chat, so
-you can put it into a report.
+you can put it into a report. The line `Kinds of chats` says how many are of two people, of a group
+and of a meeting, and of how many the reader cannot tell.
 
 ## The list
 
@@ -127,7 +128,8 @@ JobOS sets a message aside for one of three reasons:
   is for you, and so is every message of a chat of which the reader cannot tell whether it has two
   people or more.
 - **It is only a word or two.** A message of fewer than three words without a question mark asks
-  nothing, and neither does a picture alone.
+  nothing, and neither does a picture alone. One that is nothing but your name calls you, and stays
+  on the list.
 - **You answered in your own words.** You wrote in the chat after the message: with one other person
   whatever it was, and in a group directly after the one who asked, or with a quote of them. This is
   a guess, because what you wrote can be about something else. So your words stand beside the
