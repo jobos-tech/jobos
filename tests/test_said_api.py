@@ -2,7 +2,6 @@
 asked of a real listener: what it answers, that it refuses what the search of the screens refuses,
 who may ask it, and that the server's log gets no word that somebody searched for."""
 
-import json
 import unittest
 from unittest import mock
 from urllib.parse import urlencode

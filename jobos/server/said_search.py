@@ -203,8 +203,8 @@ def _places(root: Path | str, meeting: dict, words: list[str], plain: list[bytes
             return None
         return [_place(meeting, talk) for talk in _talks(document.get("turns") or [], words, first,
                                                          last)]
-    except (OSError, AttributeError, KeyError, TypeError):
-        # The last three are raised for a file in which somebody left something else than turns.
+    except (OSError, AttributeError, KeyError, TypeError, ValueError, OverflowError):
+        # All but the first are raised for a file in which somebody left something else than turns.
         return None
 
 
@@ -238,6 +238,9 @@ def _talks(turns: list[dict], words: list[str], first: float,
         has = {word for word in words if word in text}
         if not has:
             continue
+        # JSON can hold a time that is no moment, and a place that begins at none has no order.
+        if not (math.isfinite(turn["start"]) and math.isfinite(turn["end"])):
+            raise ValueError("a turn has a time that is no moment")
         if turn["start"] - ended > TOGETHER:
             talks.append([])
         talks[-1].append((turn, has))

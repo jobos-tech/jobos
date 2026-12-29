@@ -2,6 +2,7 @@
 which of its turns are given, in which order the places come, and what is said to be missing."""
 
 import json
+import math
 import random
 import threading
 import unittest
@@ -397,6 +398,11 @@ class WhatIsMissing(SaidCase):
                     ("a turn without a text", [{"start": T0, "end": T0 + 1, "side": "me"}]),
                     ("a turn that is none", ["One."]), ("turns that are no list", 7),
                     ("a moment that is none", [turn(T0, "me", "One.") | {"start": "10:14"}]),
+                    ("a moment that is no number", [turn(T0, "me", "One.") | {"start": math.nan}]),
+                    ("an end that is no number", [turn(T0, "me", "One.") | {"end": math.nan}]),
+                    ("a moment before all time", [turn(T0, "me", "One.") | {"start": -math.inf}]),
+                    ("an end after all time", [turn(T0, "me", "One.") | {"end": math.inf}]),
+                    ("a moment of 400 digits", [turn(10 ** 400, "me", "One.")]),
                     ("words that are none", [turn(T0, "me", "One.") | {"text": None}])))):
             path.write_bytes(damaged)
             with self.subTest(name):
