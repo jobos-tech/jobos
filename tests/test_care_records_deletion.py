@@ -578,7 +578,7 @@ class ThePlan(Case):
         self.assertEqual({key: answer[key] for key in answer if key != "plan"}, {
             "number": None, "removed": {"from": T0 + 9, "to": T0 + P}, "recordings": 3,
             "bytes": 250, "meetings": 0, "notes": 0, "statements": 0, "downloads": 0, "work": 0,
-            "unfinished": 0})
+            "replies": 0, "unfinished": 0})
         # Both were paired in the same second, so nothing says which is listed first.
         self.assertEqual({one.pop("id"): one for one in answer["plan"]["clients"]}, {
             client.id: {"name": "laptop", "removed": {"from": T0 + 9, "to": T0 + P},

@@ -1,6 +1,7 @@
 """For a test that makes a file of an earlier form out of the records of today: the statements that
-take out what the step with the states of a task brought. The step makes the four tables anew, as
-they were before it, and adds its columns to them."""
+take out what the step with the states of a task brought, and the table of a later step that refers
+to the tasks. The step makes the four tables anew, as they were before it, and adds its columns to
+them."""
 
 from jobos.server import store
 
@@ -8,8 +9,9 @@ STEP = next(number for number, statements in store._STEPS.items()
             if any("ADD COLUMN follow" in statement for statement in statements))
 """The number of the step, found by what it brings."""
 
-TABLES = ("DROP TABLE drafts", "DROP TABLE tasks", "DROP TABLE messages",
-          "DROP TABLE conversations")
+TABLES = ("DROP TABLE draft_sources", "DROP TABLE drafts", "DROP TABLE tasks",
+          "DROP TABLE messages", "DROP TABLE conversations")
 
-ALL = (*TABLES, "ALTER TABLE deletions DROP COLUMN replies")
+ALL = (*TABLES, "DROP TRIGGER deletions_name_replies",
+       "ALTER TABLE deletions DROP COLUMN replies")
 """With the column of the deletions, for a file that keeps their table."""

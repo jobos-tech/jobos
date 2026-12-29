@@ -202,9 +202,10 @@ class ByAnOlderServer(CommandCase, statements_case.Case):
                 "POST", "/v1/owner/jobs/acme/deletions", self.service.owner_token,
                 {"from": first, "to": last, "within": {"from": 0, "to": last + P}}),
                 (500, {"error": "server", "message": "the server failed on this request"}))
-        # Of the work it says nothing either, and SQLite does not say which of the two comes first.
+        # Of the work and the replies it says nothing either, and SQLite does not say which of the
+        # three comes first.
         self.assertRegex("".join(logged.output), "this deletion does not say what it did with the "
-                                                 "(statements|names of the work)")
+                                                 "(statements|names of the work|replies)")
         self.assertEqual(self.everything(), before)
 
     def test_the_request_of_a_recorded_computer_waits_there_for_the_next_server(self):
@@ -227,8 +228,8 @@ class ByAnOlderServer(CommandCase, statements_case.Case):
     def test_without_the_trigger_it_would_delete_and_leave_the_statement(self):
         first, last = self.stands()
         with self.store.transaction() as db:
-            db.execute("DROP TRIGGER deletions_name_statements")
-            db.execute("DROP TRIGGER deletions_name_work")
+            for named in ("statements", "work", "replies"):
+                db.execute(f"DROP TRIGGER deletions_name_{named}")
         answer = self.service.deletions.by_client(self.client, {
             "id": "0" * 32, "from": first, "to": last})
         self.assertEqual((answer["recordings"], answer["statements"],

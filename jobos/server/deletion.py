@@ -141,6 +141,7 @@ KEPT = {
     "messages": "as `conversations`",
     "tasks": "as `conversations`, with what was done about it",
     "drafts": "as `conversations`, with what an agent wrote for it",
+    "draft_sources": "as `drafts`, with what that rests on",
     "readers": "how the readers of the chats are doing",
     "reader_events": "as `readers`",
     "reader_since": "as `readers`",
@@ -231,11 +232,11 @@ def copies(records: Path) -> list[str]:
 
 def _answer(made: dict) -> dict:
     """What the one who asked is told of a deletion, from its entry: numbers and times alone.
-    `statements` and `work`, how many pieces of work lost time, are each None for a deletion from
-    before there were any."""
+    `statements`, `work`, how many pieces of work lost time, and `replies`, how many replies lost
+    their words, are each None for a deletion from before there were any."""
     return {"number": made["number"], "removed": _whole(made["removed"]),
-            **{key: made[key] for key in ("recordings", "bytes", "meetings", "notes",
-                                          "statements", "downloads", "work", "unfinished")}}
+            **{key: made[key] for key in ("recordings", "bytes", "meetings", "notes", "statements",
+                                          "downloads", "work", "replies", "unfinished")}}
 
 
 def _removed(rows: list[dict]) -> dict[str, list[int]]:
@@ -362,7 +363,8 @@ class _Plan:
         return {"recordings": len(self.rows), "bytes": _bytes(self.rows),
                 "meetings": len(self.told), "notes": len(self.notes) + len(gone),
                 "statements": len(self.stated["statements"]), "downloads": len(self.taken),
-                "work": sum(bool(piece["days"]) for piece in self.worked["pieces"])}
+                "work": sum(bool(piece["days"]) for piece in self.worked["pieces"]),
+                "replies": 0}
 
     def shown(self) -> dict:
         """The plan as the owner is given it."""
@@ -672,13 +674,13 @@ class Deletions:
         number = db.execute(
             "INSERT INTO deletions (job, clients, first, last, keep_notes, day_notes, asked_by, "
             "request, asked_at, state, removed, recordings, bytes, meetings, notes, statements, "
-            "downloads, work) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'started', ?, ?, ?, ?, ?, ?, ?, ?)",
+            "downloads, work, replies) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'started', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (job, json.dumps(clients) if clients is not None else None, first, last, keep_notes,
              json.dumps(days), asked_by.id if asked_by else None, request, now,
              json.dumps(plan.removed), counted["recordings"], counted["bytes"],
              counted["meetings"], counted["notes"], counted["statements"],
-             counted["downloads"], counted["work"])).lastrowid
+             counted["downloads"], counted["work"], counted["replies"])).lastrowid
         # Every pairing that the deletion covers has its directories looked through, also one
         # that had delivered nothing of the stretch that the records name.
         covered = clients if clients is not None else [

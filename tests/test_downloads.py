@@ -162,8 +162,9 @@ class Plans(Case):
         with self.store.transaction() as db:
             db.execute("DELETE FROM segments")
             db.execute("INSERT INTO deletions (job, first, last, keep_notes, day_notes, asked_at, "
-                       "state, removed, recordings, bytes, meetings, notes, statements, work) "
-                       "VALUES ('acme', ?, ?, 0, '[]', 1.0, 'done', ?, 1, 100, 0, 0, 0, 0)",
+                       "state, removed, recordings, bytes, meetings, notes, statements, work, "
+                       "replies) "
+                       "VALUES ('acme', ?, ?, 0, '[]', 1.0, 'done', ?, 1, 100, 0, 0, 0, 0, 0)",
                        (T0, T0 + P, json.dumps({self.one.id: [T0, T0 + P]})))
         for clients in ((), (self.one,)):
             self.assertIn("no longer kept", str(self.refused(404, "nothing_recorded", self.plan, 0,

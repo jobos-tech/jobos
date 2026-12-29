@@ -274,7 +274,8 @@ class WhatIsTold(DeletionCase):
         answer = self.asks(self.client, at(50), at(60))
         self.assertEqual((sorted(answer), answer["work"]),
                          (sorted(("number", "removed", "recordings", "bytes", "meetings", "notes",
-                                  "statements", "downloads", "work", "unfinished")), 1))
+                                  "statements", "downloads", "work", "replies",
+                                  "unfinished")), 1))
         self.assertEqual([one["work"] for one in deletion.listed(self.store, "acme")], [1, 2])
 
     def test_the_log_of_the_server_counts_them_and_has_no_title(self):
@@ -516,6 +517,9 @@ class ByAnOlderServer(CommandCase, DeletionCase):
     def test_an_older_server_cannot_delete_without_the_names(self):
         self.recorded("0 10")
         self.sentence(self.piece(RULES, "0 10"), "Wrote the exception.", "0 10")
+        # It says nothing of the replies either, and that alone would end the deletion.
+        with self.store.transaction() as db:
+            db.execute("DROP TRIGGER deletions_name_replies")
         before = list(self.store._connection.iterdump())
         for ask in (lambda: self.service.deletions.by_client(self.client, {
                         "id": "0" * 32, "from": at(0), "to": at(10)}),

@@ -32,7 +32,7 @@ class Tables(Case):
 
     def filled(self, table: str) -> None:
         """Have the table hold a row, whatever its columns mean."""
-        values = {"job": "acme", "client": self.client.id, "task": 1}
+        values = {"job": "acme", "client": self.client.id, "task": 1, "kind": "chat"}
         columns = self.store._connection.execute(f"PRAGMA table_info({table})").fetchall()
         row = [values.get(name, 1 if kind in ("INTEGER", "REAL") else "x")
                for _, name, kind, *_ in columns]

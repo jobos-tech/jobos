@@ -57,7 +57,7 @@ from dataclasses import dataclass
 from datetime import date
 from itertools import accumulate
 from pathlib import Path
-from typing import Any, Iterable, Iterator, NamedTuple
+from typing import Any, Callable, Iterable, Iterator, NamedTuple
 
 from jobos import ring
 from jobos.server import changes
@@ -463,6 +463,36 @@ def reaches(db: sqlite3.Connection, row: dict) -> float:
     return max(ended, row["start"] + (heard and heard["seconds"] or 0))
 
 
+def losing(db: sqlite3.Connection, rows: Iterable[dict], track: str) -> Callable[..., bool]:
+    """What tells whether words go with the recordings of `track` among `rows`, the oldest first."""
+    of: dict[str, list[dict]] = {}
+    for row in rows:
+        if row["track"] == track:
+            of.setdefault(row["client"], []).append(row)
+    # When these recordings of a pairing began, and beside each beginning the last moment that this
+    # one or one before it reaches.
+    times = {client: ([row["start"] for row in its],
+                      list(accumulate((reaches(db, row) for row in its), max)))
+             for client, its in of.items()}
+
+    def lost(client: str, first: float, last: float, earliest: float | None = None) -> bool:
+        """Whether one of these recordings may hold a moment from `first` up to `last`, or began
+        from `earliest` on up to `last`."""
+        starts, reached = times.get(client, ([], []))
+        before = bisect_left(starts, last)      # so many of them began before that
+        return before > 0 and (reached[before - 1] >= first
+                               or earliest is not None and starts[before - 1] >= earliest)
+
+    return lost
+
+
+def around(client: str, at: float, until: float,
+           earliest: float | None) -> tuple[str, float, float, float | None]:
+    """What `losing` is asked of a quote: its pairing, and its stretch with the seconds on both
+    sides by which its time can be off."""
+    return (client, math.floor(at) - OFF_SECONDS, math.floor(until) + 1 + OFF_SECONDS, earliest)
+
+
 def gone_with(db: sqlite3.Connection, job: str, rows: list[dict], left: list[dict]) -> dict:
     """What goes with the recordings `rows` of a job, the oldest first: under `statements` each one
     with its `id`, `kind` and `text`, in the order of their times, and under `readings` each with
@@ -477,31 +507,13 @@ def gone_with(db: sqlite3.Connection, job: str, rows: list[dict], left: list[dic
     left in its time. One that lost a part stays read: the statements whose words are left are still
     there.
     """
-    sound: dict[str, list[dict]] = {}
-    for row in rows:
-        if row["track"] == ring.AUDIO:
-            sound.setdefault(row["client"], []).append(row)
-    # When these recordings of a pairing began, and beside each beginning the last moment that this
-    # one or one before it reaches.
-    times = {client: ([row["start"] for row in its],
-                      list(accumulate((reaches(db, row) for row in its), max)))
-             for client, its in sound.items()}
-
-    def lost(client: str, first: float, last: float, earliest: float | None = None) -> bool:
-        """Whether one of these recordings may hold a moment from `first` up to `last`, or began
-        from `earliest` on up to `last`."""
-        starts, reached = times.get(client, ([], []))
-        before = bisect_left(starts, last)      # so many of them began before that
-        return before > 0 and (reached[before - 1] >= first
-                               or earliest is not None and starts[before - 1] >= earliest)
-
+    lost = losing(db, rows, ring.AUDIO)
     return {
         "statements": [
             {key: one[key] for key in ("id", "kind", "text")} for one in db.execute(
                 "SELECT * FROM statements WHERE job = ? AND source = 'meeting' ORDER BY at, id",
                 (job,))
-            if lost(one["client"], math.floor(one["at"]) - OFF_SECONDS,
-                    math.floor(one["until"]) + 1 + OFF_SECONDS, one["earliest"])],
+            if lost(*around(one["client"], one["at"], one["until"], one["earliest"]))],
         "readings": [
             {key: one[key] for key in ("client", "wording")} for one in db.execute(
                 "SELECT * FROM statement_readings WHERE job = ?", (job,))

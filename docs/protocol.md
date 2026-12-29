@@ -371,7 +371,7 @@ server's owner can delete it. What the client delivers of the stretch later
 ```json
 {"number": 7, "removed": {"from": 1773483300, "to": 1773484199}, "recordings": 6,
  "bytes": 5347812, "meetings": 1, "notes": 1, "statements": 3, "downloads": 0, "work": 1,
- "unfinished": 0}
+ "replies": 2, "unfinished": 0}
 ```
 
 `removed` reaches from the start of the first recording that went to the end of the last, which is
@@ -381,9 +381,10 @@ records, the meetings that lost their transcript, the records of meetings that w
 downloads that went. `unfinished` counts the things that the server has not removed yet, such as a
 file that another program has open or a deleted recording that is being played at that moment. It
 goes on trying by itself. `number` is what the server's owner finds the deletion under. `statements`
-counts the statements that went, and `work` the pieces of work that lost time. Each of the two is
-`null` for a deletion that the server carried out before it knew them. The server of an older JobOS
-leaves out `statements`, `downloads` and `work`.
+counts the statements that went, `work` the pieces of work that lost time, and `replies` the drafted
+replies that lost their words. Each of the three is `null` for a deletion that the server carried
+out before it knew them. The server of an older JobOS leaves out `statements`, `downloads`, `work`
+and `replies`.
 
 The owner's agent can be writing the record of one of these meetings at that moment. The server
 refuses that record when it comes, because its words are gone, but the message with which the agent

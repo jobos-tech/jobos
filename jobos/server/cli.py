@@ -640,9 +640,11 @@ def _deletion(dirs: paths.Dirs, job: str, body: dict) -> tuple[int, dict]:
     finally:
         connection.close()
     refusal = answer.get("error")
-    # A server from before the work had names says nothing of them. It cannot delete either: this
-    # command has brought the records to the form in which that fails (`work.NAMED`).
-    if refusal == "not_found" or refusal in (None, "changed") and "work" not in answer:
+    # A server from before the work had names, or from before replies said what they rest on, says
+    # nothing of them. It cannot delete either: this command has brought the records to the form in
+    # which that fails (`work.NAMED`, `forgetting.NAMED`).
+    if refusal == "not_found" or refusal in (None, "changed") and not (
+            {"work", "replies"} <= answer.keys()):
         raise ValueError("the server that runs was started from an older JobOS, which cannot "
                          "delete a stretch. Start it again: with `jobos server autostart on` "
                          "where it starts at login, and otherwise with `jobos server stop` and "
