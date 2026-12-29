@@ -22,6 +22,7 @@ from jobos import about, autostart, files, paths
 from jobos.client import icon, watch
 from jobos.client import recorder as recorder_package
 from jobos.client.recorder import linux, macos, windows
+from tests.test_icon_watch import Clock
 
 ROOT = Path(__file__).resolve().parents[1]
 LINES = json.loads((ROOT / "tests" / "face_lines.json").read_text(encoding="utf-8"))
@@ -114,7 +115,7 @@ class TheLines(unittest.TestCase):
         self.face.chosen(PATIENCE)
         now = time.monotonic()
         for later, age in ((50, 700), (70, None)):
-            with mock.patch.object(icon.time, "monotonic", lambda: now + later):
+            with mock.patch.object(icon, "time", Clock(monotonic=lambda: now + later)):
                 self.assertEqual(self.face.idle(), age)
 
     def test_the_end_of_the_face_comes_after_what_it_told(self):
@@ -183,7 +184,7 @@ class ThePasses(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dirs = paths.prepare(paths._under(Path(tmp.name)))
         self.face, self.looks, self.word = Shows(), [], None
-        for change in (mock.patch.object(icon.time, "monotonic", lambda: self.face.now),
+        for change in (mock.patch.object(icon, "time", Clock(monotonic=lambda: self.face.now)),
                        mock.patch.object(icon, "_locked", lambda: False),
                        mock.patch.object(watch.Watch, "look", self.look)):
             change.start()

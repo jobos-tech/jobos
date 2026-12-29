@@ -18,6 +18,7 @@ from jobos import autostart, files, paths
 from jobos.client import icon
 from jobos.client.recorder import macos
 from tests import test_autostart as stand_ins
+from tests.test_icon_watch import Clock
 
 ON = "JobOS's icon is there, and starts at login from now on.\n"
 OFF = ("JobOS's icon is gone and does not come back at login. Nobody tells you now when the "
@@ -329,8 +330,8 @@ class OnLinux(Account):
         return self.UNIT in (self.manager() or {"active": []})["active"]
 
     def test_on_has_systemd_start_it(self):
-        with mock.patch.object(icon.time, "sleep", side_effect=AssertionError(
-                "no icon here ever tells of its notifications")):
+        waits = mock.Mock(side_effect=AssertionError("no icon here tells of its notifications"))
+        with mock.patch.object(icon, "time", Clock(sleep=waits)):
             self.assertEqual(self.icon("on"), self.tells(0, ON))
         unit = self.home / ".config" / "systemd" / "user" / self.UNIT
         self.assertEqual(unit.read_text(encoding="utf-8"), """[Unit]

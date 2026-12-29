@@ -50,11 +50,11 @@ def clock(at):
 
 
 class Clock:
-    """The clock of a module, which the test moves. The rest of the module `time` is the real
-    one."""
+    """What one module has as `time`: these functions of the test's, and the rest of the real one.
+    Every other module keeps the real one, `subprocess` among them, which waits by it."""
 
-    def __init__(self, desk):
-        self.time = lambda: desk.now
+    def __init__(self, **functions):
+        vars(self).update(functions)
 
     def __getattr__(self, name):
         return getattr(time, name)
@@ -77,7 +77,7 @@ class Desk(unittest.TestCase):
         for change in (mock.patch.dict(os.environ, {"JOBOS_HOME": tmp.name}),
                        # Whether a pause is over is told by the clock of `pairing` once that knows
                        # one with an end.
-                       mock.patch.object(pairing, "time", Clock(self)),
+                       mock.patch.object(pairing, "time", Clock(time=lambda: self.now)),
                        mock.patch.object(supervisor, "LOCK_PAUSE", 0),
                        mock.patch.object(files.os, "fsync"),        # there are many small files
                        mock.patch.object(describe, "word", word, create=True)):
