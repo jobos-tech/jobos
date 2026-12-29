@@ -96,6 +96,12 @@ class InUsage(Settled):
         return one.textContent;
       });
     }
+    /* The table of the models, row by row and cell by cell. */
+    function table() {
+      return Array.from(document.querySelectorAll("#view-usage .models tr")).map(function (row) {
+        return Array.from(row.children).map(function (cell) { return cell.textContent; });
+      });
+    }
     /* The lines of a list: the name, what it took, and the sentences under them. */
     function uses(selector) {
       return Array.from(document.querySelectorAll(selector)).filter(visible).map(function (one) {
@@ -129,6 +135,8 @@ class InUsage(Settled):
         back: sees(holder, ".days button:not([aria-pressed])").join(),
         sums: sees(holder, ".sums").filter(Boolean), heads: sees(holder, "h2, h3"),
         used: uses("#view-usage .used .use"), idle: uses("#view-usage .unused .use"),
+        alone: sees(holder, ".use button[aria-pressed=true] .called"), table: table(),
+        press: sees(holder, ".part > .hint").join(),
         scale: sees(holder, ".scale").join(), bars: bars(), under: sees(holder, ".under").join(),
         none: sees(holder, ".none > p:not(.command), .none code, .none .hint"),
         counting: sees(holder, ".counting .hint")
@@ -353,7 +361,7 @@ class Week(InUsage):
         later plugin named."""
         week = self.seen["week"]
         self.assertEqual(week["heads"], ["What it was for", "Not used in this period",
-                                         "How this is counted"])
+                                         "Models and tokens", "How this is counted"])
         (chats, does), (daily, records), (scheduled, runs) = usage.WHAT.values()
         self.assertEqual([one[:2] for one in week["used"]],
                          [[chats, "72,372+ tokens in 8 requests"],
@@ -368,7 +376,7 @@ class Week(InUsage):
         month = self.seen["30 days"]
         self.assertEqual([one[0] for one in month["used"]], [chats, daily, scheduled, "heartbeat"])
         self.assertEqual((month["idle"], month["heads"]),
-                         ([], ["What it was for", "How this is counted"]))
+                         ([], ["What it was for", "Models and tokens", "How this is counted"]))
         self.assertEqual(month["used"][3][1:], ["2+ tokens in 1 request", [
             f"Last used on {self.timed(at('2026-02-27 08:00'))}."]])
 
@@ -557,6 +565,8 @@ class Nothing(InUsage):
                          ([], ["What it was for", "Not used in this period",
                                "How this is counted"]))
         self.assertEqual([one["bars"] for one in (never, lately)], [[], []], "nothing is drawn")
+        self.assertEqual([one["press"] for one in (never, lately)], ["", ""],
+                         "and nothing can be pressed to have it alone")
         self.assertEqual([one[0] for one in lately["idle"]],
                          [name for name, _ in usage.WHAT.values()])
         self.assertEqual([one[2][-1] for one in lately["idle"]],
@@ -800,6 +810,138 @@ class Bars(InUsage):
                                  list(range((days - 1) % 7, days, 7)))
                 self.assertEqual(under[-1:] + under[-8:-7] + under[-15:-14],
                                  ["Sat 14", "Sat 7", "Sat 28"])
+
+
+HEADS = ["Provider", "Model", "Requests", "New input", "Cached input", "Output"]
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Alone(InUsage):
+    """One part of the agent alone in the chart and in the table."""
+
+    LARGE, SMALL = {"provider": "<b>api</b>", "model": "large-1"}, {"model": "<i>small</i>"}
+
+    HAS = (*(took("2026-03-10 10:00", 1_000 * number, 10 * number, number, **model)
+             for number, model in ((4, LARGE), (2, SMALL))),
+           {**took("2026-03-11 10:00", 500, 0, **LARGE), "output": None},
+           {**took("2026-03-11 11:00", 0, 0, 3, provider="", model=""), "new": None,
+            "cached": None},
+           took("2026-03-10 22:00", 3_000, 7, 5, what="daily_pass", **SMALL),
+           took("2026-03-12 22:00", 1_500, 0, 5, what="daily_pass", **SMALL),
+           took("2026-02-20 10:00", 90, what="scheduled", **SMALL))
+
+    STEPS = """
+    const holder = byId("view-usage");
+    /* Press the line of a part, and say what stands there then and what was asked for. */
+    async function part(name) {
+      const line = Array.from(holder.querySelectorAll(".use button")).filter(function (one) {
+        return one.querySelector(".called").textContent === name;
+      })[0];
+      edges();
+      line.focus();
+      line.click();
+      const same = document.activeElement === line;
+      await sleep(500);
+      return Object.assign(usage(), { asked: edges(), same: same });
+    }
+    const details = holder.querySelector("details");
+    seen.open = [details.open];
+    seen.all = usage();
+    seen.kinds = [holder.querySelectorAll(".models tbody th[scope=row]").length,
+                  holder.querySelectorAll(".models thead th[scope=col]").length,
+                  holder.querySelectorAll(".models b, .models i").length];
+    details.querySelector("summary").click();
+    seen.daily = await part("The daily pass");
+    seen.marks = Array.from(holder.querySelectorAll(".use button")).map(function (one) {
+      return [one.getAttribute("aria-pressed"), getComputedStyle(one).boxShadow !== "none"];
+    });
+    seen.chats = await part("Your chats");
+    seen.twice = await part("Your chats");
+
+    await part("The daily pass");
+    seen.month = await press("30 days");
+    seen.open.push(details.open);
+    /* On this day the daily pass asked for nothing. */
+    seen.day = await led("job=acme&view=usage&days=30&on=2026-03-11&what=daily_pass");
+    seen.back = await press("Back to 30 days");
+    seen.address = await led("job=acme&view=usage&what=chats");
+    seen.unknown = await led("job=acme&view=usage&what=nothing_of_it");
+    await led("job=acme&view=usage&what=chats");
+    await job("globex");
+    seen.other = usage();
+    await job("acme");
+    seen.come = usage();
+    """
+
+    def test_one_part_alone_is_shown_in_the_chart_and_in_the_table_until_a_second_press(self):
+        """The sums and the lists stay those of all, and nothing is asked for again. The button
+        keeps the keyboard's place."""
+        everything, daily, chats = (self.seen[name] for name in ("all", "daily", "chats"))
+        self.assertEqual((everything["alone"], everything["scale"]), ([], "9,011 tokens"))
+        self.assertEqual(everything["press"], "Press one to have it alone in the chart and in the "
+                                              "table, and once more for all.")
+        self.assertEqual((daily["alone"], daily["scale"]), (["The daily pass"], "3,005 tokens"))
+        self.assertEqual([(one["says"].partition(": ")[2], one["parts"]) for one in daily["bars"]
+                          if one["parts"]], [
+            ("3,005 tokens in 1 request. The daily pass 3,005.", [["fill daily_pass", 0, 100]]),
+            ("1,505 tokens in 1 request. The daily pass 1,505.",
+             [["fill daily_pass", 0, 100 * 1_505 / 3_005]])])
+        self.assertEqual(self.seen["marks"], [["false", False], ["true", True]])
+        self.assertEqual((chats["alone"], chats["scale"]), (["Your chats"], "6,006 tokens"))
+        self.assertEqual([[part[0] for part in one["parts"]] for one in chats["bars"]
+                          if one["parts"]], [["fill chats"], ["fill chats"]])
+        for step in (daily, chats, self.seen["twice"]):
+            self.assertEqual((step["asked"], step["same"]), ([], True))
+            for key in ("sums", "used", "idle", "counting", "heads"):
+                self.assertEqual(step[key], everything[key], key)
+        self.assertEqual({key: value for key, value in self.seen["twice"].items()
+                          if key in everything}, everything)
+
+    def test_the_table_has_the_models_and_is_closed_at_first(self):
+        """The largest first, with a + behind a sum that lacks a count. It stays open once it was
+        opened. What Hermes said of a name is text, and what it left out is said to have none."""
+        self.assertEqual(self.seen["open"], [False, True])
+        self.assertEqual(self.seen["all"]["table"], [
+            HEADS, ["example-api", "<i>small</i>", "3", "6,500", "27", "12"],
+            ["<b>api</b>", "large-1", "2", "4,500", "40", "4+"],
+            ["not named", "not named", "1", "0+", "0+", "3"]])
+        self.assertEqual(self.seen["kinds"], [3, 6, 0])
+        self.assertEqual(self.seen["daily"]["table"], [
+            HEADS, ["example-api", "<i>small</i>", "2", "4,500", "7", "10"]])
+        self.assertEqual(self.seen["chats"]["table"], [
+            HEADS, ["<b>api</b>", "large-1", "2", "4,500", "40", "4+"],
+            ["example-api", "<i>small</i>", "1", "2,000", "20", "2"],
+            ["not named", "not named", "1", "0+", "0+", "3"]])
+
+    def test_the_numbers_of_the_table_are_those_that_the_command_prints(self):
+        lines = self.printed("acme")
+        models = lines[lines.index("By model") + 1:]
+        found = [re.split(r" {2,}", line) for line in models[:models.index("")]]
+        self.assertEqual(found, [
+            [f"{provider} {model}".replace("not named not named", "not named"), *sums]
+            for provider, model, *sums in self.seen["all"]["table"][1:]])
+
+    def test_a_part_stays_alone_with_another_period_and_all_are_shown_where_it_asked_for_nothing(
+            self):
+        month, day = self.seen["month"], self.seen["day"]
+        self.assertEqual((month["alone"], month["words"]), (["The daily pass"], {
+            "job": "acme", "view": "usage", "days": "30", "what": "daily_pass"}))
+        self.assertEqual({part[0] for one in month["bars"] for part in one["parts"]},
+                         {"fill daily_pass"})
+        self.assertEqual((day["alone"], len(day["table"]), day["scale"]),
+                         ([], 3, "500+ tokens"))
+        self.assertEqual({part[0] for one in day["bars"] for part in one["parts"]},
+                         {"fill chats"})
+        self.assertEqual(self.seen["back"], month)
+
+    def test_the_address_opens_the_same_part_and_another_job_shows_all(self):
+        chats, address = self.seen["chats"], self.seen["address"]
+        self.assertEqual(address["words"], {"job": "acme", "view": "usage", "what": "chats"})
+        self.assertEqual({key: value for key, value in chats.items() if key in address}, address)
+        self.assertEqual((self.seen["unknown"]["alone"], self.seen["unknown"]["bars"]),
+                         ([], self.seen["all"]["bars"]))
+        self.assertNotIn("what", self.seen["other"]["words"])
+        self.assertEqual(self.seen["come"], self.seen["all"])
 
 
 LABELS = """
@@ -1190,9 +1332,11 @@ class Placed(InUsage, Sized):
     # How many of the days or hours stand under the bars.
     DAYS = {"week": 7, "month": 5, "quarter": 13, "hours": 8}
 
-    # A bar of the month that says as much as one can, and a part with a long name.
+    # A bar of the month that says as much as one can, a part with a long name, and a model whose
+    # name cannot be broken into lines.
     HAS = (*WEEK, took("2026-02-23 10:00", 44_000_000,
                        what="a_word_of_a_later_plugin_that_is_long"),
+           took("2026-02-24 10:00", 1, model="a_name_that_has_no_place_to_break"),
            *({**took("2026-02-25 10:00", 1_000_000 * number, what=word), "output": None}
              for number, word in enumerate(
                  ("heartbeat", "scheduled", "daily_pass", "chats"), 121)))
@@ -1209,7 +1353,8 @@ class Placed(InUsage, Sized):
       return lies(words);
     }
     /* What of the view has not the room that it needs, or lies outside the window, and which words
-       lie over a button that they are not in. */
+       lie over a button that they are not in. The table can be moved to the side within its own
+       room, so what is in it may lie outside. */
     function placed() {
       const all = Array.from(byId("view-usage").querySelectorAll("*")).filter(visible);
       const words = all.filter(function (one) {
@@ -1232,7 +1377,11 @@ class Placed(InUsage, Sized):
           return lies(one)[0] < 0 || lies(one)[2] > width + 0.5;
         }).concat(words.filter(function (one) {
           return written(one)[0] < 0 || written(one)[2] > width + 0.5;
-        })).map(says),
+        })).filter(function (one) { return !one.matches(".wide *"); }).map(says),
+        /* By how much the table is wider than its room. */
+        more: all.filter(function (one) { return one.matches(".wide"); }).map(function (one) {
+          return one.scrollWidth - one.clientWidth;
+        }),
         buttons: all.filter(function (one) { return one.tagName === "BUTTON"; }).map(says),
         scale: all.filter(function (one) { return one.matches(".scale"); }).map(says),
         /* In how many lines it stands what each part took. */
@@ -1259,6 +1408,7 @@ class Placed(InUsage, Sized):
           })
       };
     }
+    byId("view-usage").querySelector("details").open = true;
     seen.week = placed();
     await press("30 days");
     seen.month = placed();
@@ -1281,8 +1431,10 @@ class Placed(InUsage, Sized):
     """
 
     def test_nothing_is_cut_and_nothing_lies_outside_the_window_or_over_a_button(self):
-        for name, buttons in (("week", 4 + 7), ("month", 4 + 30), ("quarter", 4 + 90),
-                              ("hours", 5 + 24), ("never", 6)):
+        # The periods, the bars and the parts of the agent. For an hour that is the button which
+        # leads back as well, and for a job without a count the one that copies the command.
+        for name, buttons in (("week", 4 + 7 + 2), ("month", 4 + 30 + 5), ("quarter", 4 + 90 + 5),
+                              ("hours", 5 + 24 + 1), ("never", 6)):
             with self.subTest(view=name):
                 step = self.seen[name]
                 self.assertEqual(len(step["buttons"]), buttons)
@@ -1306,6 +1458,10 @@ class Placed(InUsage, Sized):
                 self.assertLessEqual(days[-1][2], chart[2] + 0.5)
                 for (before, _, ends), (after, begins, _) in zip(days, days[1:]):
                     self.assertLessEqual(ends + 3, begins, f"{before} and {after}")
+
+    def test_the_table_fits_with_common_numbers_and_has_a_room_of_its_own_for_others(self):
+        self.assertEqual(self.seen["week"]["more"], [0])
+        self.assertEqual(self.seen["month"]["more"][0] > 0, self.WINDOW[0] < 704)
 
     def test_nothing_below_moves_with_the_pointer(self):
         """The line has as much room as the longest that a bar says."""

@@ -41,8 +41,8 @@ SIZES = {
     "timeline.js": 40_000,
     "computers.js": 8_000,
     "computers.css": 1_000,
-    "usage.css": 4_000,
-    "usage.js": 23_000,
+    "usage.css": 5_000,
+    "usage.js": 26_000,
     "variables.css": 4_000,
     "variables.js": 34_000,
 }

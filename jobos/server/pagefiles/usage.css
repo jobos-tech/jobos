@@ -161,6 +161,31 @@
   gap: 0.125rem 1rem;
 }
 
+/* The line of one that is in the chart is a button. The one that is alone there has a bar of ink
+   before it. */
+.use button {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.625rem;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.use button:hover,
+.use button[aria-pressed="true"] {
+  background: var(--surface);
+}
+
+.use button[aria-pressed="true"] {
+  box-shadow: inset 3px 0 0 var(--ink);
+}
+
+.used .hint {
+  padding-inline: 0.625rem;
+}
+
 .use .called {
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -170,9 +195,65 @@
   margin-top: 1.25rem;
 }
 
+/* The models and what each took. In a narrow window the table is set smaller, so that common
+   numbers fit, and one that is wider still is moved to the side within its own room. */
+.models summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.models h2 {
+  display: inline;
+}
+
+.wide {
+  max-width: 60rem;
+  margin-top: 0.75rem;
+  overflow-x: auto;
+}
+
+.wide table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+}
+
+.wide th,
+.wide td {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
+  text-align: left;
+  vertical-align: baseline;
+}
+
+.wide th + *,
+.wide td + * {
+  padding-left: 0.5rem;
+}
+
+.wide thead th {
+  color: var(--muted);
+}
+
+.wide thead th:nth-child(n + 3),
+.wide .count {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 @media (min-width: 44rem) {
   .gives {
     visibility: visible;
+  }
+
+  .wide table {
+    font-size: 0.9375rem;
+  }
+
+  .wide th + *,
+  .wide td + * {
+    padding-left: 1.5rem;
   }
 
   .chart .under {

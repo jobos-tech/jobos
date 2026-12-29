@@ -1,6 +1,6 @@
 /* The view of what the models of the job's agent took: how many requests the agent made in a period
-   and how many tokens these took, day by day or on one day hour by hour, what they were for, and
-   why one of them got no answer.
+   and how many tokens these took, day by day or on one day hour by hour, what they were for, by
+   which models they were answered, and why one of them got no answer.
 
    The server has a row for each request and sums the rows between the moments that it is asked for
    (`jobos.server.usage`). Which moments these are the page's clock says, because a day is one of
@@ -43,6 +43,12 @@ const OPENS = " Press a day to see its hours.";
 /* The keys that lead from a bar to the one behind it or before it, as they do on the timeline. */
 const WAYS = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 };
 
+const ALONE = "Press one to have it alone in the chart and in the table, and once more for all.";
+
+/* The columns of the table of the models: what each is called and which sum it holds. */
+const SUMS = [["Requests", "requests"], ["New input", "new"], ["Cached input", "cached"],
+              ["Output", "output"]];
+
 /* The first sentences of how this is counted. */
 const TOKENS = "These are tokens, not money: a provider says to no one what a request takes from " +
   "a plan. Input that came from the provider's cache is counted apart. ";
@@ -55,6 +61,13 @@ let page = null;
 /* How many days are shown, and the one day of which the hours are shown in their place, or null. */
 let days = USUAL;
 let on = null;
+
+/* The word for what a request was for that is alone in the chart and in the table, or null for all.
+   It stays with another period or day. Where nothing was asked for it then, all are shown. */
+let what = null;
+
+/* The answer that is shown, with what it was asked for (`daysOf`). */
+let last = null;
 
 /* The elements of the view, which are filled with each answer. Null while the view is empty. */
 let parts = null;
@@ -78,12 +91,13 @@ export function show(words) {
   const named = PERIODS.filter(function (one) {
     return String(one.days) === String(words.days);
   })[0];
+  what = words.what;
   return load(named ? named.days : USUAL, words.on);
 }
 
 /* Nothing stays, whether the job and the sign-in go on or not. */
 export function leave(over) {
-  parts = null;
+  parts = last = null;
   empty(byId("view-usage"));
 }
 
@@ -138,6 +152,11 @@ function hoursOf(day) {
   };
 }
 
+/* Write into the address what is chosen. The usual period needs no word there. */
+function noted() {
+  page.note({ days: days === USUAL ? null : days, on: on, what: what });
+}
+
 /* The button of the period that is chosen. */
 function period() {
   return parts.periods[PERIODS.findIndex(function (one) { return one.days === days; })];
@@ -163,7 +182,7 @@ async function load(chosen, day) {
     parts.back.textContent = "Back to " + lowered(period().textContent);
     parts.back.hidden = false;
   }
-  page.note({ days: days === USUAL ? null : days, on: on });
+  noted();
   const shown = on || days === 1 ? hoursOf(on || dayOf()) : daysOf();
   const edges = shown.bars.map(function (bar) { return bar.start; }).concat(shown.end);
   let found;
@@ -178,6 +197,7 @@ async function load(chosen, day) {
     return;
   }
   page.say("");
+  last = { found: found, shown: shown };
   told(found, shown);
   returned(parts.chart.hidden ? -1 : shown.bars.findIndex(function (bar) {
     return bar.day === before;
@@ -311,25 +331,25 @@ function counting(found) {
 
 /* Showing the answer */
 
+/* The parts of the agent that asked for something. */
+function busy(found) {
+  return found.what.filter(function (entry) { return entry.requests; });
+}
+
 function told(found, shown) {
   const nothing = found.since === null;
-  const used = found.what.filter(function (entry) { return entry.requests; });
+  const used = busy(found);
   const idle = nothing ? [] : found.what.filter(function (entry) { return !entry.requests; });
   put(parts.sums, used.length ? summed(found.all, shown.when) : "");
   empty(parts.none);
   if (nothing) {
     uncounted(found);
   } else if (!used.length) {
-    const last = Math.max(...idle.map(function (entry) { return entry.last; }));
+    const newest = Math.max(...idle.map(function (entry) { return entry.last; }));
     parts.none.appendChild(make("p", "", "No request in this period. The last was on " +
-      dated(last) + "."));
+      dated(newest) + "."));
   }
-  parts.chart.hidden = !used.length;
-  drawBars(shown.bars, found.bars.map(function (bar) {
-    return used.filter(function (entry) { return bar.what[entry.what]; }).map(function (entry) {
-      return Object.assign({ word: entry.what, name: entry.name }, bar.what[entry.what]);
-    });
-  }));
+  parts.chart.hidden = parts.models.hidden = parts.alone.hidden = !used.length;
   parts.what.hidden = parts.how.hidden = nothing;
   filled(parts.used, used, about);
   filled(parts.idle, idle, function (entry) {
@@ -338,7 +358,41 @@ function told(found, shown) {
   });
   parts.unused.hidden = !idle.length;
   lines(parts.counting, "p", "hint", nothing ? [] : counting(found));
+  narrowed();
   parts.shown.hidden = false;
+}
+
+/* Draw the chart and fill the table, for all parts of the agent or for the one that is chosen. */
+function narrowed() {
+  const found = last.found;
+  const used = busy(found);
+  const alone = used.filter(function (entry) { return entry.what === what; });
+  const seen = alone.length ? alone : used;
+  Array.from(parts.used.children).forEach(function (item, index) {
+    item.firstChild.setAttribute("aria-pressed", String(used[index] === alone[0]));
+  });
+  drawBars(last.shown.bars, found.bars.map(function (bar) {
+    return seen.filter(function (entry) { return bar.what[entry.what]; }).map(function (entry) {
+      return Object.assign({ word: entry.what, name: entry.name }, bar.what[entry.what]);
+    });
+  }));
+  tabled(alone.length ? alone[0].models : found.all.models);
+}
+
+/* The rows of the table. What a provider and a model are called Hermes says, or leaves out. */
+function tabled(models) {
+  empty(parts.rows);
+  models.forEach(function (one) {
+    const row = parts.rows.appendChild(make("tr"));
+    const named = make("th");
+    named.scope = "row";
+    named.appendChild(quoted("", one.model || "not named"));
+    row.appendChild(make("td")).appendChild(quoted("", one.provider || "not named"));
+    row.appendChild(named);
+    SUMS.forEach(function (column) {
+      row.appendChild(make("td", "count", number(one[column[1]], one.missing[column[1]] > 0)));
+    });
+  });
 }
 
 /* The chart */
@@ -489,7 +543,9 @@ function lined(all) {
 }
 
 /* Fill a list with a line for each of these parts of the agent, and under it what `says` gives. One
-   that is in the chart has its fill before its name. */
+   that is in the chart has its fill before its name, and its line is a button that narrows the
+   chart and the table to it. The list stays as it is then, so the button keeps the keyboard's
+   place. */
 function filled(list, entries, says) {
   empty(list);
   entries.forEach(function (entry) {
@@ -497,12 +553,19 @@ function filled(list, entries, says) {
       ? [make("span", "took", tokens(entry) + " in " + counted(entry.requests, "request"))] : [];
     const item = list.appendChild(make("li", "use"));
     const name = quoted("called", entry.name);
+    const line = make(entry.requests ? "button" : "p", "sum");
     if (entry.requests) {
       const swatch = drawing("swatch");
       swatch.appendChild(fill(entry.what, 0, 100));
       name.prepend(swatch);
+      line.type = "button";
+      line.addEventListener("click", function () {
+        what = what === entry.what ? null : entry.what;
+        noted();
+        narrowed();
+      });
     }
-    item.append(joined(make("p", "sum"), [name].concat(took)), lined(says(entry)));
+    item.append(joined(line, [name].concat(took)), lined(says(entry)));
   });
 }
 
@@ -536,12 +599,29 @@ function made() {
   parts.bars = parts.chart.appendChild(make("ol", "columns"));
   parts.under = parts.chart.appendChild(make("p", "hint under"));
   parts.what = part("What it was for");
+  parts.alone = parts.what.appendChild(make("p", "hint", ALONE));
   parts.used = parts.what.appendChild(make("ul", "uses used"));
   parts.unused = parts.what.appendChild(make("div", "unused"));
   parts.unused.appendChild(make("h3", "", "Not used in this period"));
   parts.idle = parts.unused.appendChild(make("ul", "uses"));
+  madeTable();
   parts.how = part("How this is counted");
   parts.counting = parts.how.appendChild(make("div", "counting"));
+}
+
+/* The table of the models, which its heading opens. */
+function madeTable() {
+  const holder = parts.shown.appendChild(make("details", "part models"));
+  const table = make("table");
+  const heads = table.appendChild(make("thead")).appendChild(make("tr"));
+  holder.appendChild(make("summary")).appendChild(make("h2", "", "Models and tokens"));
+  holder.appendChild(make("div", "wide")).appendChild(table);
+  ["Provider", "Model"].concat(SUMS.map(function (column) { return column[0]; })).forEach(
+    function (name) {
+      heads.appendChild(make("th", "", name)).scope = "col";
+    });
+  parts.models = holder;
+  parts.rows = table.appendChild(make("tbody"));
 }
 
 /* A part of the view under a heading of its own. */
