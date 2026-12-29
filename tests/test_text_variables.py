@@ -48,8 +48,10 @@ class WhichTheyAre(test_text_store.Case):
         for environment, job in (("default", "acme"), ("dev", "acme"), ("prod", "acme"),
                                  ("default", "other")):
             added(self.store, "DB_PASSWORD", f"{environment}-of-{job}", environment, job)
+        # Both ways, because the identifier of either pairing can be the greater one.
+        theirs = self.paired("laptop", "other")
         self.assertEqual(self.secret(), {"default-of-acme", "dev-of-acme", "prod-of-acme"})
-        self.assertEqual(self.secret(self.paired("laptop", "other")), {"default-of-other"})
+        self.assertEqual(self.secret(theirs), {"default-of-other"})
         self.assertEqual(self.store.variables.secret("c_nobody"), [])
 
 
@@ -101,9 +103,7 @@ class WhenTheyChange(test_text_store.Case):
     def setUp(self):
         super().setUp()
         self.first, self.second = (made.run(random.Random(self.id() + at), 14) for at in "ab")
-        some = mock.patch.object(screen_text, "RENEWED", 2)
-        some.start()
-        self.addCleanup(some.stop)
+        self.texts.kept["screen_text"] = self.texts.kept["screen_text"]._replace(at_once=2)
         self.recordings = []
         for place in range(3):
             begun = self.recorded(T0 + place * P)

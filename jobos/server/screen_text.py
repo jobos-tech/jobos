@@ -33,7 +33,8 @@ the first thing that is written of it. Every later go reads what is left of that
 
 `Texts.write` is the only thing that writes a row of what was read. `Texts.renew` leaves out of the
 rows that are there what is secret by forms, or as the value of a variable, that were not known yet
-when they were written. How the reading stands as a whole is no matter of one recording: `meta`
+when they were written. It does the same for the rows of any other table that has words of the
+screens (`Texts.kept`). How the reading stands as a whole is no matter of one recording: `meta`
 holds it, under the key `screen_text`, without any word that was read.
 """
 
@@ -45,7 +46,7 @@ import math
 import sqlite3
 import threading
 import zlib
-from typing import Any, Callable, Collection, Iterable, Iterator
+from typing import Any, Callable, Collection, Iterable, Iterator, NamedTuple
 
 from jobos import ring
 from jobos.server import notes, scrub
@@ -65,7 +66,7 @@ TRIES = 2
 """How often it is tried to get the pictures out of a recording before it is given up."""
 
 RENEWED = 25
-"""How many recordings `Texts.renew` goes over at a time."""
+"""How many recordings `Texts.renew` goes over in one step."""
 
 DAY = 24 * 3600
 
@@ -98,6 +99,10 @@ _KEY = "screen_text"
 
 _FORMS = "screen_text_forms"
 """The key of `meta` under which it stands how far `Texts.renew` is."""
+
+_BEFORE = ("SELECT start, client, name, seen FROM screen_text WHERE (start, client, name) < "
+           "(?, ?, ?) ORDER BY start DESC, client DESC, name DESC LIMIT ?")
+"""The statement of `Kept` for the recordings."""
 
 _JOINED = "LEFT JOIN screen_text t ON t.client = s.client AND t.name = s.name"
 
@@ -221,6 +226,25 @@ def _words(seen: dict) -> str:
                                    for word in searched(text).split()))
 
 
+class Kept(NamedTuple):
+    """A table whose rows have words of the screens in them, for `Texts.renew`."""
+
+    rows: str
+    """The statement that gives the next rows, the newest first. A row begins with its key and has
+    its `client`. The values of the statement are the key of the row that was the last one, and how
+    many rows are wanted."""
+
+    first: list
+    """The key that lies before the newest row."""
+
+    at_once: int
+    """How many rows are gone over in one step."""
+
+    renewed: Callable[[sqlite3.Row, Collection[str]], bool]
+    """Leaves out of one row what is secret in it, given what is secret besides the forms, and
+    returns whether that changed the row."""
+
+
 class Texts:
     """What is kept of the words on the screens of one server.
 
@@ -239,6 +263,9 @@ class Texts:
         self._lock = lock
         self.clock = clock
         self._variables = variables
+        # What `renew` goes over, one after the other, each under the name that `meta` has for it.
+        # A table of another module that has words of the screens in it is one more entry.
+        self.kept = {"screen_text": Kept(_BEFORE, [math.inf, "", ""], RENEWED, self._renewed)}
 
     @contextlib.contextmanager
     def _write(self):
@@ -509,32 +536,35 @@ class Texts:
         return True
 
     def renew(self) -> int:
-        """Go over the next `RENEWED` recordings whose words were kept before the present forms
+        """Go over the next rows of a table in `kept` whose words were kept before the present forms
         (`scrub.FORMS`) or before the last change to a secret variable, the newest first, and leave
         out what is secret now. Returns how many rows that changed.
 
-        How far it is stands in `meta`, so a server that ended goes on from there. What a row had
-        before can be read in the log of the records until that is emptied (`Store.settle`).
+        How far it is stands in `meta` for each table, so a server that ended goes on from there,
+        and a table that is not named there is gone over whole. What a row had before can be read
+        in the log of the records until that is emptied (`Store.settle`).
         """
         revision = self._variables.secret_revision()
         row = self._one("SELECT value FROM meta WHERE key = ?", (_FORMS,))
         noted = json.loads(row["value"]) if row is not None else {}
         # A variable that was removed takes its revision with it, and brings no word back.
         goes_on = noted.get("forms") == scrub.FORMS and noted.get("variables", 0) >= revision
-        before = noted["before"] if goes_on else [math.inf, "", ""]
-        if before is None:
+        places = noted.get("places", {}) if goes_on else {}
+        name = next((name for name, table in self.kept.items()
+                     if places.get(name, table.first) is not None), None)
+        if name is None:
             return 0
-        rows = self._all(
-            "SELECT start, client, name, seen FROM screen_text WHERE (start, client, name) < "
-            "(?, ?, ?) ORDER BY start DESC, client DESC, name DESC LIMIT ?", (*before, RENEWED))
+        table = self.kept[name]
+        rows = self._all(table.rows, (*places.get(name, table.first), table.at_once))
         secret = {client: self._variables.secret(client)
                   for client in {row["client"] for row in rows}}
-        changed = sum(self._renewed(row, secret[row["client"]]) for row in rows)
-        before = [*rows[-1]][:3] if len(rows) == RENEWED else None
+        changed = sum(table.renewed(row, secret[row["client"]]) for row in rows)
+        more = len(rows) == table.at_once
+        places[name] = [*rows[-1]][:len(table.first)] if more else None
         with self._write() as db:
             db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
                        (_FORMS, json.dumps({"forms": scrub.FORMS, "variables": revision,
-                                            "before": before})))
+                                            "places": places})))
         return changed
 
     def _renewed(self, row: sqlite3.Row, secret: Collection[str]) -> bool:

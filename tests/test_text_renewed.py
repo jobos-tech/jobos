@@ -2,6 +2,7 @@
 forms (`screen_text.Texts.renew`), and when the server goes over them (`text_pass.Pass`)."""
 
 import json
+import math
 import random
 import unittest
 import zlib
@@ -26,6 +27,13 @@ class Case(test_text_store.Case):
         super().setUp()
         self.r = random.Random(self.id())
         self.key = made.keys(self.r)["ghp_"]
+
+    def few_at_once(self) -> None:
+        """Have two rows gone over in a step, also by a server that is started later."""
+        some = mock.patch.object(screen_text, "RENEWED", 2)
+        some.start()
+        self.addCleanup(some.stop)
+        self.texts.kept["screen_text"] = self.texts.kept["screen_text"]._replace(at_once=2)
 
     def old(self, place: int, *pictures, **more) -> dict:
         """A recording whose words an older JobOS kept, by its place in the order of time."""
@@ -52,7 +60,7 @@ class Case(test_text_store.Case):
         """Have all rows gone over. In how many steps that was."""
         for steps in range(1, 20):
             self.texts.renew()
-            if self.noted()["before"] is None:
+            if self.noted()["places"] == dict.fromkeys(self.texts.kept):
                 return steps
         self.fail("it comes to no end")
 
@@ -152,16 +160,14 @@ class OneRow(Case):
 class HowFarItIs(Case):
     def setUp(self):
         super().setUp()
-        some = mock.patch.object(screen_text, "RENEWED", 2)
-        some.start()
-        self.addCleanup(some.stop)
+        self.few_at_once()
 
     def test_the_newest_come_first_and_some_at_a_time(self):
         recordings = self.with_a_key(5)
         for changed, clean in ((2, 2), (2, 4), (1, 5)):
             self.assertEqual(self.texts.renew(), changed)
             self.assertEqual(self.clean(recordings), [False] * (5 - clean) + [True] * clean)
-            self.assertEqual(self.noted()["before"] is None, clean == 5)
+            self.assertEqual(self.noted()["places"]["screen_text"] is None, clean == 5)
         self.assertEqual(self.texts.renew(), 0)
 
     def test_recordings_that_began_at_the_same_moment_are_all_gone_over(self):
@@ -206,7 +212,113 @@ class HowFarItIs(Case):
 
     def test_a_new_server_has_nothing_to_go_over_and_does_not_ask_again(self):
         self.assertEqual(self.texts.renew(), 0)
-        self.assertEqual(self.noted(), {"forms": scrub.FORMS, "variables": 0, "before": None})
+        self.assertEqual(self.noted(), {"forms": scrub.FORMS, "variables": 0,
+                                        "places": {"screen_text": None}})
+
+
+class AnotherTable(Case):
+    """A further table with words of the screens is one more entry (`Texts.kept`)."""
+
+    def setUp(self):
+        super().setUp()
+        self.few_at_once()
+        self.recordings = self.with_a_key(3)
+        self.store._connection.execute(
+            "CREATE TABLE titles (client TEXT, at REAL, title TEXT, PRIMARY KEY (client, at))")
+        for place in range(7):
+            self.put(place, f"{place}: {self.key}")
+        self.given = []
+
+    def put(self, at: float, title: str, client=None) -> None:
+        self.store._connection.execute("INSERT INTO titles VALUES (?, ?, ?)",
+                                       ((client or self.studio).id, at, title))
+
+    def add(self, at_once: int = 4) -> None:
+        self.texts.kept["titles"] = screen_text.Kept(
+            "SELECT at, client, title FROM titles WHERE (at, client) < (?, ?) "
+            "ORDER BY at DESC, client DESC LIMIT ?", [math.inf, ""], at_once, self.one)
+
+    def one(self, row, secret) -> bool:
+        self.given.append((row["client"], sorted(secret)))
+        [title] = scrub.cleaned([row["title"]], secret)
+        self.store._connection.execute("UPDATE titles SET title = ? WHERE client = ? AND at = ?",
+                                       (title, row["client"], row["at"]))
+        return title != row["title"]
+
+    def titles(self) -> list[bool]:
+        """Of each title, in the order of time, whether the key has gone out of it."""
+        return [KEY in title and self.key not in title for title, in self.store._connection.execute(
+            "SELECT title FROM titles ORDER BY at, client")]
+
+    def test_it_is_gone_over_behind_the_words_in_steps_of_its_own(self):
+        self.add()
+        steps = []
+        for _ in range(5):
+            changed = self.texts.renew()
+            steps.append((changed, sum(self.clean(self.recordings)), sum(self.titles())))
+        self.assertEqual(steps, [(2, 2, 0), (1, 3, 0), (4, 3, 4), (3, 3, 7), (0, 3, 7)])
+        self.assertEqual(self.noted()["places"], {"screen_text": None, "titles": None})
+        self.assertEqual(len(self.given), 7)
+
+    def test_the_newest_come_first_and_its_place_is_noted(self):
+        self.add()
+        for _ in range(3):
+            self.texts.renew()
+        self.assertEqual(self.titles(), [False] * 3 + [True] * 4)
+        self.assertEqual(self.noted()["places"],
+                         {"screen_text": None, "titles": [3.0, self.studio.id]})
+
+    def test_a_server_that_ended_goes_on_in_it(self):
+        self.add()
+        for _ in range(3):
+            self.texts.renew()
+        self.store.close()
+        self.store = Store(self.path, clock=lambda: self.now)
+        self.addCleanup(self.store.close)
+        self.texts = self.store.screen_text
+        self.add()
+        with mock.patch.object(screen_text, "_opened", side_effect=AssertionError("opened")):
+            self.assertEqual(self.texts.renew(), 3)
+        self.assertEqual(self.titles(), [True] * 7)
+        self.assertEqual(len(self.given), 7)
+
+    def test_one_that_an_update_brings_is_gone_over_although_the_words_are_done(self):
+        self.renewed()
+        self.add()
+        with mock.patch.object(screen_text, "_opened", side_effect=AssertionError("opened")):
+            self.renewed()
+        self.assertEqual(self.titles(), [True] * 7)
+
+    def test_other_forms_and_another_value_count_for_each_table(self):
+        self.add(at_once=20)
+        self.renewed()
+        with mock.patch.object(scrub, "FORMS", scrub.FORMS + 1):
+            self.renewed()
+            self.assertEqual(len(self.given), 14)
+            self.store.variables.set("acme", "default", "SHOP_PASSWORD", "page", 0, "north-26")
+            self.renewed()
+        self.assertEqual(len(self.given), 21)
+
+    def test_each_row_is_given_the_values_of_its_own_pairing(self):
+        self.store.add_job("beacon")
+        other = self.paired("tower", job="beacon")
+        self.put(3, "north-26 or south-26", other)
+        for job, value in (("acme", "north-26"), ("beacon", "south-26")):
+            self.store.variables.set(job, "default", "SHOP_PASSWORD", "page", 0, value)
+        self.add()
+        self.renewed()
+        self.assertEqual({tuple(map(str, one)) for one in self.given},
+                         {(self.studio.id, "['north-26']"), (other.id, "['south-26']")})
+        self.assertEqual([title for title, in self.store._connection.execute(
+            "SELECT title FROM titles WHERE client = ?", (other.id,))],
+            ["north-26 or [variable left out]"])
+
+    def test_a_note_in_another_form_is_none(self):
+        self.store._connection.execute(
+            "INSERT INTO meta (key, value) VALUES ('screen_text_forms', ?)",
+            (json.dumps({"forms": scrub.FORMS, "before": None}),))
+        self.renewed()
+        self.assertEqual(self.clean(self.recordings), [True] * 3)
 
 
 class BetweenTwoRecordings(text_pass_case.Reading):
@@ -215,9 +327,8 @@ class BetweenTwoRecordings(text_pass_case.Reading):
     def setUp(self):
         super().setUp()
         self.key = made.keys(random.Random(self.id()))["ghp_"]
-        some = mock.patch.object(screen_text, "RENEWED", 2)
-        some.start()
-        self.addCleanup(some.stop)
+        kept = self.store.screen_text.kept
+        kept["screen_text"] = kept["screen_text"]._replace(at_once=2)
 
     def old(self, period: int, text: str | None = None) -> str:
         """A recording that an older JobOS has read whole."""
