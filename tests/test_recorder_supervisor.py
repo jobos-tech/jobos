@@ -767,8 +767,10 @@ class Commands(Case):
         video.encoder = "libx264"
         self.assertEqual(
             video.video_command("v.mkv"),
-            base + grab + ("-c:v libx264 -preset veryfast -crf 28 -g 150 -keyint_min 150 "
-                           "-pix_fmt yuv420p -vf scale=trunc(iw/2)*2:trunc(ih/2)*2").split()
+            base + "-color_primaries bt709 -color_trc bt709".split() + grab
+            + ("-c:v libx264 -preset veryfast -crf 28 -g 150 -keyint_min 150 -pix_fmt yuv420p "
+               "-vf scale=trunc(iw/2)*2:trunc(ih/2)*2:out_color_matrix=bt709:out_range=tv "
+               "-colorspace bt709 -color_range tv -color_primaries bt709 -color_trc bt709").split()
             + out + ["v.mkv"])
         self.assertEqual(
             audio.audio_command("a.mkv"),

@@ -187,7 +187,11 @@ What it writes has one of two forms:
 
 - **Raw pictures**, one after the other, with nothing between them. The arguments say what one
   is: `-f rawvideo -pix_fmt nv12 -video_size 1280x720`. ffmpeg counts bytes, so every picture
-  has to be whole. With `-use_wallclock_as_timestamps 1` a picture gets the time at which it
+  has to be whole. It takes the colors for BT.601 where it is not told otherwise. Where the
+  feeder codes them by BT.709 in limited range, as the recorder does on every system, the
+  arguments have `shared.COLORS` in front of `-i` and once more behind it. The colors are then
+  taken as they are, and the film says how they are coded, so that a player does not guess.
+  With `-use_wallclock_as_timestamps 1` a picture gets the time at which it
   arrives, and then the feeder need not keep a rate. It writes the last picture again after a
   second in which nothing has changed: no picture means no key frame, and a file that does not
   grow for `stall_seconds` counts as a writer that hangs.

@@ -1272,12 +1272,14 @@ def pipeline(fd, node, fps, gop, crf, preset) -> list[str]:
     is made constant, because ffmpeg, which cuts the files, dates pictures by counting them.
     Nothing is held back for a better encode (`zerolatency`), so a file grows within the
     second. The description of the pictures is sent with every key frame, so that each file can
-    begin with one and a change of the picture's size shows in the stream.
+    begin with one and a change of the picture's size shows in the stream. The colors are coded as
+    in the films of the other systems (`shared.COLORS`). By itself GStreamer would code a small
+    picture by BT.601.
     """
     return ["gst-launch-1.0", "-q", "pipewiresrc", f"fd={fd}", f"path={node}",
             "do-timestamp=true", "keepalive-time=100",
             "!", "videorate", "!", f"video/x-raw,framerate={fps}/1",
-            "!", "videoconvert", "!", "video/x-raw,format=I420",
+            "!", "videoconvert", "!", "video/x-raw,format=I420,colorimetry=bt709",
             "!", "x264enc", f"speed-preset={preset}", "tune=zerolatency",
             "pass=qual", f"quantizer={crf}", f"key-int-max={int(float(gop) * float(fps))}",
             "!", "h264parse", "config-interval=-1",

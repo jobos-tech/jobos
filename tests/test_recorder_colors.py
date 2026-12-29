@@ -1,0 +1,117 @@
+"""A color on the screen is the same color in the film, and the film says how its colors are coded.
+
+The real ffmpeg gets a picture of eight patches by the arguments that the recorder has for each
+system, and the film is read again.
+"""
+
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from jobos.client.recorder import linux, macos, supervisor, windows
+from tests.color_patches import MARKS, PATCHES, coded, marks, middles, nv12, tiled
+
+FFMPEG = shutil.which("ffmpeg")
+
+WIDTH, HEIGHT = 320, 180
+
+SETTINGS = {"ffmpeg": FFMPEG, "fps": 10, "gop_seconds": 5, "video_crf": 28,
+            "video_preset": "veryfast", "display": ":7"}
+
+SCREEN = tiled([bytes((blue, green, red, 255)) for red, green, blue in PATCHES], WIDTH, HEIGHT)
+"""The screen as Windows, an X display and a Wayland desktop hand it over: blue, green, red and a
+byte that means nothing."""
+
+
+def raw(form) -> list[str]:
+    """The words of ffmpeg that take a picture from its standard input, in place of the words
+    that grab one from a screen."""
+    return ["-f", "rawvideo", "-pix_fmt", form, "-video_size", f"{WIDTH}x{HEIGHT}",
+            "-framerate", "10", "-i", "-"]
+
+
+def capture(module, **known):
+    """The capture module of a system, which has not looked at this computer. `known` is what it
+    would have learned there."""
+    made = object.__new__(module.Capture)
+    vars(made).update(known, cfg=SETTINGS)
+    return made
+
+
+@unittest.skipUnless(FFMPEG, "needs ffmpeg")
+class TheFilmOf(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.film = Path(directory.name) / "v.mkv"
+
+    @staticmethod
+    def run_program(command, given=b"") -> bytes:
+        return subprocess.run(command, input=given, stdout=subprocess.PIPE, check=True,
+                              timeout=60).stdout
+
+    def write(self, arguments, picture):
+        """The writer's ffmpeg makes the film of what a feeder has delivered."""
+        self.run_program([FFMPEG, "-v", "error", *arguments, *supervisor.FLUSHED, self.film],
+                         picture)
+
+    def shows_the_screen(self):
+        with self.subTest("what the film says"):
+            self.assertEqual(marks(self.film), MARKS)
+        planes = self.run_program([FFMPEG, "-v", "error", "-i", self.film, "-frames:v", "1",
+                                   "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"])
+        for patch, (across, down) in zip(PATCHES, middles(WIDTH, HEIGHT)):
+            blue = WIDTH * HEIGHT + down // 2 * (WIDTH // 2) + across // 2
+            found = (planes[down * WIDTH + across], planes[blue],
+                     planes[blue + WIDTH * HEIGHT // 4])
+            with self.subTest(patch):
+                for value, wanted in zip(found, coded(patch)):
+                    self.assertAlmostEqual(value, wanted, delta=3)
+
+    def test_windows(self):
+        """A program of its own codes the picture. The writer gets it raw and takes it as it is."""
+        grab = windows.grab_command(FFMPEG, WIDTH, HEIGHT, 0, 10, "gdigrab", once=True)
+        grab[grab.index("gdigrab") - 1:grab.index("desktop") + 1] = raw("bgra")
+        writer = capture(windows, mode=(WIDTH, HEIGHT, 0), encoder="libx264")
+        self.write(writer.video_arguments()[1], self.run_program(grab, SCREEN))
+        self.shows_the_screen()
+
+    def test_macos(self):
+        """macOS codes the picture as the helper application asks it to (`colorMatrix`)."""
+        arguments = capture(macos, shape=(1, WIDTH, HEIGHT)).video_arguments()[1]
+        if sys.platform != "darwin":
+            # Apple's encoder is on a Mac alone. What comes before it is the same with another.
+            arguments[arguments.index("-c:v"):arguments.index("-bf")] = ["-c:v", "libx264"]
+        self.write(arguments, nv12(WIDTH, HEIGHT))
+        self.shows_the_screen()
+
+    def test_an_x_display_that_x264_encodes(self):
+        """ffmpeg grabs the display, codes the picture and encodes it."""
+        writer = supervisor.Writer("video", "v", SETTINGS, None)
+        writer.encoder = "libx264"
+        command = writer.video_command(str(self.film))
+        command[command.index("x11grab") - 1:command.index(":7") + 1] = raw("bgr0")
+        self.run_program(command, SCREEN)
+        self.shows_the_screen()
+
+    def test_wayland(self):
+        """GStreamer codes the picture and encodes it, and ffmpeg copies the stream."""
+        if not shutil.which("gst-launch-1.0") or not shutil.which("gst-inspect-1.0"):
+            self.skipTest("needs GStreamer")
+        for element in ("rawvideoparse", "videorate", "videoconvert", "x264enc", "h264parse"):
+            if subprocess.run(["gst-inspect-1.0", "--exists", element]).returncode:
+                self.skipTest(f"needs GStreamer's {element}")
+        feeder = linux.pipeline(0, 0, 10, 5, 28, "veryfast")
+        feeder[feeder.index("pipewiresrc"):feeder.index("!")] = [
+            "fdsrc", "fd=0", "!", "rawvideoparse", "format=bgrx", f"width={WIDTH}",
+            f"height={HEIGHT}", "framerate=10/1"]
+        writer = capture(linux, session=("1", "wayland"))
+        self.write(writer.video_arguments()[1], self.run_program(feeder, SCREEN * 3))
+        self.shows_the_screen()
+
+
+if __name__ == "__main__":
+    unittest.main()

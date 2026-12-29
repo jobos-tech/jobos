@@ -353,7 +353,8 @@ class Capture(shared.Capture):
         # the feeder sends them when the screen changes, not at the rate named here.
         return self.encoder, [
             "-f", "rawvideo", "-pix_fmt", "nv12", "-video_size", f"{width & ~1}x{height & ~1}",
-            "-framerate", str(self.cfg["fps"]), "-use_wallclock_as_timestamps", "1", "-i", "-",
+            "-framerate", str(self.cfg["fps"]), *shared.COLORS,
+            "-use_wallclock_as_timestamps", "1", "-i", "-",
             "-fps_mode", "passthrough", *self.encoder_arguments(self.encoder)]
 
     def encoder_arguments(self, name, gop=None):

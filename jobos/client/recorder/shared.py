@@ -66,17 +66,24 @@ UNABLE_SECONDS = 10.0
 counts as one that could not begin. One that ends later was silent before a screen on which
 nothing changed, and has lost that screen: it is started again like any other."""
 
-QUALITY = (
-    "-g", "600", "-force_key_frames", "expr:gte(t,n_forced*{gop})",
-    "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-    "-color_range", "tv",
-)
+SCREEN_COLORS = ("-color_primaries", "bt709", "-color_trc", "bt709")
+"""What the red, the green and the blue of a screen are, in the words of ffmpeg. They stand in front
+of the input. Behind it they do not reach the film (ffmpeg 7.1 and 9.0)."""
+
+COLORS = ("-colorspace", "bt709", "-color_range", "tv", *SCREEN_COLORS)
+"""How the picture of a film is coded: by BT.709 in limited range, on every system.
+
+The words stand behind the input, for the film. They stand in front of it as well where a feeder
+writes pictures that are coded so already. ffmpeg knows nothing of a raw picture, takes it for
+BT.601 and converts it to what the words behind the input ask for, so the colors would be converted
+twice."""
+
+QUALITY = ("-g", "600", "-force_key_frames", "expr:gte(t,n_forced*{gop})", *COLORS)
 """Arguments that follow the encoder's own on both systems. The capture module fills in `{gop}`.
 
 Pictures come when the screen changes, so a keyframe every so many pictures would fall at no
 fixed time. The expression forces one every `gop` seconds of the stream instead, and `-g` is an
-upper bound that stays out of its way. The color arguments name what the feeders deliver,
-BT.709 in limited range, so that a player does not have to guess."""
+upper bound that stays out of its way."""
 
 UNSTUDIED = ("-analyzeduration", "0", "-probesize", "32")
 """Arguments in front of a raw input of a writer that lasts (`Capture.lasting`): ffmpeg is to

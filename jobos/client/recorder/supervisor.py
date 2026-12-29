@@ -50,7 +50,7 @@ from typing import Callable
 
 from jobos import about, files, paths, programs, ring
 from jobos.client import pairing
-from jobos.client.recorder import AlreadyRunning, helper_environment, modules, needs
+from jobos.client.recorder import AlreadyRunning, helper_environment, modules, needs, shared
 from jobos.client.recorder.listening import Listening
 
 VERSION = "1"
@@ -928,11 +928,13 @@ class Writer:
             return (self._ffmpeg() + ["-vaapi_device", cfg["vaapi_device"]] + grab
                     + ["-vf", VAAPI_FILTERS, "-c:v", "h264_vaapi", "-rc_mode", "CQP",
                        "-qp", str(cfg["video_qp"]), "-bf", "0", "-g", gop] + out)
-        # The scaling makes both dimensions even, which 4:2:0 H.264 needs.
-        return self._ffmpeg() + grab + [
+        # The scaling makes both dimensions even, which 4:2:0 H.264 needs. It codes the colors as
+        # well, and by itself it would take BT.601 and not say so.
+        return self._ffmpeg() + [*shared.SCREEN_COLORS, *grab] + [
             "-c:v", "libx264", "-preset", cfg["video_preset"], "-crf", str(cfg["video_crf"]),
-            "-g", gop, "-keyint_min", gop, "-pix_fmt", "yuv420p",
-            "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2"] + out
+            "-g", gop, "-keyint_min", gop, "-pix_fmt", "yuv420p", "-vf",
+            "scale=trunc(iw/2)*2:trunc(ih/2)*2:out_color_matrix=bt709:out_range=tv",
+            *shared.COLORS] + out
 
     def audio_command(self, target: str) -> list[str]:
         """The audio encoder's command: the two sides as two mono Opus streams of one file,

@@ -41,7 +41,7 @@ from pathlib import Path
 
 from jobos.client import pairing
 from jobos.client.recorder import helper, shared
-from jobos.client.recorder.shared import NO_PICTURE, QUALITY, UNSTUDIED, feed_screen
+from jobos.client.recorder.shared import COLORS, NO_PICTURE, QUALITY, UNSTUDIED, feed_screen
 
 BUNDLE, PROGRAM = "JobOS.app", "Contents/MacOS/JobOS"
 """The application's bundle as its build names it, and the program inside the bundle."""
@@ -326,8 +326,8 @@ class Capture(shared.Capture):
         return "h264_videotoolbox", [
             *UNSTUDIED,
             "-f", "rawvideo", "-pix_fmt", "nv12", "-video_size", f"{width}x{height}",
-            "-framerate", str(self.cfg["fps"]), "-use_wallclock_as_timestamps", "1", "-i", "-",
-            "-fps_mode", "passthrough",
+            "-framerate", str(self.cfg["fps"]), *COLORS,
+            "-use_wallclock_as_timestamps", "1", "-i", "-", "-fps_mode", "passthrough",
             # allow_sw: a virtual machine has no hardware encoder, and macOS then encodes in
             # software.
             "-c:v", "h264_videotoolbox", "-allow_sw", "1", "-profile:v", "high",
