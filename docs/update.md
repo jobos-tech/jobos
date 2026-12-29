@@ -66,7 +66,10 @@ Up to date already: the systemd user unit jobos-server.service and the systemd u
 - Each Hermes agent that JobOS was installed for gets the plugin of the newer JobOS, and a gateway
   that is running has it once you have started it again ([Giving a Hermes agent the
   recordings](agents.md#giving-a-hermes-agent-the-recordings)). Another agent that has the tools of `jobos
-  mcp` has the newer ones once it is started again.
+  mcp` has the newer ones once it is started again. An entry that `jobos connect` made is written
+  anew where it does not start the installed JobOS any more, and the command names one that you have
+  changed yourself ([Giving another agent the
+  recordings](agents.md#giving-another-agent-the-recordings)).
 
 Where a step fails, the command says which and why and starts again what it can. It ends with status
 1 then, and `jobos update --finish` goes on from there. That fetches nothing, so it is also the

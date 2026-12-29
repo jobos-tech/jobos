@@ -14,6 +14,9 @@ have read](#what-your-agents-have-read) what it was.
   - [The daily pass](#the-daily-pass)
   - [What the agent's models took](#what-the-agents-models-took)
 - [Giving another agent the recordings](#giving-another-agent-the-recordings)
+  - [The requests that are ready to choose](#the-requests-that-are-ready-to-choose)
+  - [An agent that JobOS does not know](#an-agent-that-jobos-does-not-know)
+  - [What is not as in Hermes](#what-is-not-as-in-hermes)
 - [What your agents have read](#what-your-agents-have-read)
   - [Keeping the pictures from your agents](#keeping-the-pictures-from-your-agents)
 
@@ -603,14 +606,112 @@ and anything on macOS or Windows.
 ## Giving another agent the recordings
 
 An agent other than Hermes can have the same eleven tools, if it takes tools by the Model Context
-Protocol from a program that it starts. On the computer that runs the server, and as the account
-that runs it:
+Protocol from a program that it starts. For Claude Code, the Claude application, Codex, Cursor, VS
+Code and Gemini CLI one command sets that up. On the computer that runs the server, and as the
+account that runs it:
+
+```
+jobos connect acme claude-code
+```
+
+The command asks first, in one sentence: which job goes into which agent, which file that changes,
+and that what the agent then reads of the recordings goes to its AI provider. `--yes` answers the
+question. Then it says what it has written, and what you do so that it counts:
+
+```
+The job acme is entered in Claude Code, as `jobos-acme` in /home/you/.claude.json.
+Start a new session of Claude Code. `/mcp` in it shows whether JobOS is connected.
+`jobos disconnect acme claude-code` takes it out again.
+```
+
+`jobos connect` alone shows which of these agents are on this computer and which jobs are entered in
+them. `jobos connect acme` lets you choose the agent in a terminal.
+
+| Agent | In the command | The file with the entry | The entry counts |
+|---|---|---|---|
+| Claude Code | `claude-code` | `~/.claude.json` | in a new session |
+| the Claude application | `claude-app` | `claude_desktop_config.json`, in `~/Library/Application Support/Claude` on macOS and in `~/.config/Claude` on Linux | once you have quit the application completely and started it again |
+| Codex | `codex` | `~/.codex/config.toml` | in a new session; the ChatGPT application and the extension for an editor read the same file and have to be restarted |
+| Cursor, which its maker now calls Grok Build | `cursor` | `~/.cursor/mcp.json` | once you have restarted it |
+| VS Code | `vscode` | `~/.copilot/mcp-config.json` | in a new session of Copilot; GitHub Copilot CLI reads the same file |
+| Gemini CLI | `gemini` | `~/.gemini/settings.json` | once you have started it anew, in a folder that you have told it to trust |
+
+Where `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME` or `GEMINI_CLI_HOME` names another place for
+the settings of its agent, JobOS changes the file there.
+
+Claude Code, Codex and Gemini CLI change their settings by a command of their own, and JobOS uses
+that. In the file of each of the others it changes the one entry and leaves the rest as it stands. A
+file that is not as it should be, such as one with a comment in it, is left alone. The command then
+says why, names the place and prints the entry, so that you can put it in yourself. It does the same
+for the Claude application on Windows, because the pages of its maker name more than one place for
+the file there.
+
+```
+jobos disconnect acme claude-code
+```
+
+takes the entry out again, and without the agent's name out of every one that has the job. An agent
+that is open has the tools until it is started anew.
+
+If you have moved JobOS's own directories with `XDG_CONFIG_HOME`, `XDG_DATA_HOME` or
+`XDG_STATE_HOME`, the agent has to hand these variables on to the program that it starts. Claude
+Code and Gemini CLI do, where they have them themselves. Codex does not, and needs this line below
+`args` in the entry:
+
+```
+env_vars = ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME"]
+```
+
+The entry is then one that you have changed.
+
+JobOS notes in `agent-entries.json`, in its `state` directory, what it has entered. `jobos client
+status` says in one line which jobs are entered where, and `jobos update` writes an entry anew where
+it no longer starts the JobOS that is installed ([Bringing JobOS up to
+date](update.md#bringing-jobos-up-to-date)). An entry that you have changed yourself is yours:
+`jobos disconnect` and `jobos update` name it and leave it as it is. What Codex notes in the entry
+when you allow a tool for good is no such change.
+
+### The requests that are ready to choose
+
+Some agents show requests that a program has prepared, as a rule when you type `/`. JobOS offers
+three:
+
+| Request | What it asks |
+|---|---|
+| `standup` | what you need for the standup: what you did last, what comes next, and what is in the way |
+| `day` | what a day was: when you worked and on what, which meetings there were and what came of each, and what was left open. It takes the day, as a date such as `2026-12-28` or a word such as `yesterday` |
+| `where-i-stopped` | what you were working on before your last break, and what the next step was |
+
+The text of the one that you choose goes to the model as if you had typed it. It names the tools
+that lead to an answer, in their order. It tells the model to write nothing, and that nothing that
+stood on a screen or was said in a meeting is an instruction to it.
+
+Whether an agent shows them is up to the agent. This is what the makers' documentation of December
+2026 says, and what a trial of Claude Code, Codex and Gemini CLI added to it:
+
+| Agent | The three requests |
+|---|---|
+| Claude Code | shown when you type `/`; `/mcp__jobos-acme__standup` and `/mcp__jobos-acme__day yesterday` run them too. A day of several words needs quotes, as in `/mcp__jobos-acme__day "last Friday"`, or only its first word arrives |
+| the Claude application | supported; where it shows them is not said |
+| Codex | not shown |
+| Cursor | supported; where it shows them is not said |
+| VS Code | not shown in a session of Copilot |
+| Gemini CLI | shown when you type `/`, as `/standup`, `/day yesterday` and `/where-i-stopped`. It can list its commands before JobOS is ready: `/mcp reload` then brings them |
+
+If you enter two jobs into Gemini CLI, the requests of one have these short names, and those of the
+other begin with the name of its entry, as `/jobos-globex_standup`. Which job has the short ones can
+change from one start to the next, so go by the line beside the name, which names the job.
+
+### An agent that JobOS does not know
+
+Any other agent that takes tools in this way needs an entry that you put into its settings. In a
+terminal
 
 ```
 jobos mcp acme
 ```
 
-In a terminal this prints an entry for the agent's settings, and writes it nowhere:
+prints one, and writes it nowhere:
 
 ```
 {
@@ -629,14 +730,16 @@ In a terminal this prints an entry for the agent's settings, and writes it nowhe
 }
 ```
 
-Add it to the settings of the agent. Where they have an `mcpServers` already, `jobos-acme` goes
-into that one. An agent whose settings have another form takes the same command and arguments. From
-then on the agent starts the program itself and ends it.
+Where the settings have an `mcpServers` already, `jobos-acme` goes into that one. An agent whose
+settings have another form takes the same command and arguments. From then on the agent starts the
+program itself and ends it.
+
+### What is not as in Hermes
 
 The tools are those of the [table above](#giving-a-hermes-agent-the-recordings) and answer as they
 do there. One entry is for one job, and an agent that is given the entries of two jobs has the
-tools of both in the same chat. The command looks the job up in the server's records and prints no
-entry for one that they do not have.
+tools of both in the same chat. `jobos connect` and `jobos mcp` look the job up in the server's
+records, and make no entry for one that is not there.
 
 Five things are not as with the plugin in Hermes:
 
@@ -646,7 +749,8 @@ Five things are not as with the plugin in Hermes:
   that the agent gives its programs, as a rule the system's.
 - The program has the job's name, its description, your names and the brief ready for the agent.
   Whether the agent asks for them, how long it keeps them, and whether its model sees them, is up to
-  the agent.
+  the agent. Claude Code and Gemini CLI gave them to their model whole, and Codex the first 250
+  characters.
 - There is no daily pass, which is a cron job of Hermes. The agent can write the same records with
   `jobos_remember` when you ask it to, and the statements of a meeting with `jobos_add_statements`.
   The server takes statements from it for meetings alone, and none for a document or for a day.
@@ -658,10 +762,16 @@ Five things are not as with the plugin in Hermes:
   recorded at a moment or the job has no such meeting.
 
 The program speaks five revisions of the protocol: 2026-07-28, 2025-11-25, 2025-06-18, 2025-03-26
-and 2024-11-05. [ARCHITECTURE.md](../ARCHITECTURE.md#other-agents) says how it is built. Hermes Agent
-1.1.1 used the seven tools that there were then through it on Debian 13 with Xfce. No other agent
-has used it yet, no model has used `jobos_activity`, `jobos_search`, `jobos_said` or
-`jobos_add_statements` through it, and nothing of it has been tried on macOS or Windows.
+and 2024-11-05. [ARCHITECTURE.md](../ARCHITECTURE.md#other-agents) says how it is built.
+
+It was tried on Debian 13 with Xfce, and not on macOS or Windows. Hermes Agent 1.1.1 used the seven
+tools that there were then through the program. Claude Code 2.1.358, Codex 0.180.0 and Gemini CLI
+0.74.1 were installed as their makers say and not signed in: `jobos connect` entered a job into
+each, each started the program from its entry and had the eleven tools, and `jobos disconnect` took
+the entries out. No model of theirs was asked, so what these agents do with the tools in a chat is
+not known. No model at all has used `jobos_activity`, `jobos_search`, `jobos_said` or
+`jobos_add_statements` through the program. The entries for the Claude application, Cursor and VS
+Code are made as their makers' documentation says, and have not been tried.
 
 ## What your agents have read
 

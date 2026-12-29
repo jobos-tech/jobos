@@ -89,8 +89,8 @@ now shows within about ten minutes.
 - [Keep what is known about a job](docs/notes.md): what it is about, who is who, how things are done.
 - [Keep what was decided and promised](docs/memory.md), with the words that each sentence rests on.
 - [Let an AI agent answer from the recordings and the notes](docs/agents.md): Hermes Agent, which
-  can also write a record of each meeting and each day, or another that takes tools by the Model
-  Context Protocol.
+  can also write a record of each meeting and each day, or one that you use already. For Claude
+  Code, the Claude application, Codex, Cursor, VS Code and Gemini CLI one command does it.
 - [See who awaits your answer](docs/tasks.md) in the chats of Microsoft Teams on the web.
 - [Set what holds for a job](docs/job.md): its time zone, your names there, and the passwords and
   keys that its programs read.

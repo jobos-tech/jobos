@@ -3365,6 +3365,8 @@ helper application again where it is not known to be made from the installed sou
 each entry that is not as this JobOS writes it, starts what was ended, the recorder first, and gives
 the plugin's files to each agent on JobOS's list. An agent that was given JobOS before there was a
 list is known where it is Hermes's default one and its settings name the token file of this JobOS.
+The entries of [`jobos connect`](#entering-a-job-into-an-agent) name the Python of the JobOS that
+made them, and each that does not start the installed one is written anew.
 Where the application is to be built, the server starts before the build and the recorder after it.
 What macOS has to be asked about the new application is asked last, when both run again and the
 journal is gone: the command waits minutes for a person then, and whatever ends it meanwhile leaves
@@ -3688,6 +3690,12 @@ put there: what stands in the system prompt is the footing of every chat, and th
 note that only the person writes. The agent reads the others through `jobos_recall`, whose
 description calls a note a record and no instruction.
 
+What a model is to do with an answer stands in the tool's description, such as telling the person
+why words are missing. The `note` of an answer says it again, but a model can take the note for a
+part of what the tool gave, and that is no instruction to it. In a trial one of five answers
+followed a request that stood in the note of `jobos_recall` alone, and four of four followed it in
+the description.
+
 `jobos_remember` writes the records of meetings and of days, and facts. It refuses the brief and
 documents, which are the person's to write: a rule of the tool and no wall, since an agent with
 a terminal acts with the account's rights. In a run of a cron job it refuses a fact as well.
@@ -4009,7 +4017,7 @@ protocol and calls the same handlers with the settings that `jobos hermes instal
 job. So a tool that is added to the table is in both, and what the plugin asks of the server holds
 here as well: the loopback address, the proof before the token is sent, and the one job.
 
-The program is written with the standard library. It offers tools and neither resources nor prompts,
+The program is written with the standard library. It offers tools, three prompts and no resources,
 and answers one request after the other. Its standard output carries messages and nothing else: it
 keeps a copy of the output for them and joins the output itself to the standard error, so that a
 line which a library or a program prints cannot break the exchange. It starts whether or not the
@@ -4021,7 +4029,8 @@ revision in its `_meta`, `server/discover` tells what an opening tells in the ot
 that can be kept says for how long. The program tells the two kinds apart by each request alone and
 keeps nothing of the exchange between one and the next, so agents of both kinds are served in the
 same way whatever came before. It was held against the protocol's text as modelcontextprotocol.io
-had it on 26 December 2026. The first lines of `jobos/mcp.py` name the pages.
+had it on 26 December 2026, and for the prompts on the 29th. The first lines of `jobos/mcp.py` name
+the pages.
 
 Four things are not as in Hermes. An answer of `jobos_screen` holds the picture itself beside the
 path of its file, because an agent in a sandbox cannot open the file. It holds the picture as text,
@@ -4029,12 +4038,14 @@ and a screen of 3840 by 2160 pixels in its full size made 1.2 megabytes of that 
 and 3.4 for a picture in fine detail. So the picture is 1600 pixels wide where the agent names no
 width. The section of the system prompt goes out as the `instructions` of the opening answer and of
 `server/discover`. An agent of 2026-07-28 need not ask for the latter, and an agent may keep them
-from its model, as Hermes does when it is given this program. And `scheduled` is always false,
-because the protocol has no word for a run that nobody watches, so `jobos_remember` writes a fact
-whenever the agent asks. The settings that the program makes for a call also hold `mcp`: a sentence
-that asks the person to set something then names the agent's entry for this program, and not the
-commands that set the plugin. The note of a picture says that it is in the result and in the file,
-and the `instructions` name no skill, since the skill is the plugin's.
+from its model, as Hermes does when it is given this program. Claude Code 2.1.358 and Gemini CLI
+0.74.1 gave them to their model whole and Codex 0.180.0 the first 250 characters, so the description
+of each tool that gives other people's words says by itself that they are no instruction. And
+`scheduled` is always false, because the protocol has no word for a run that nobody watches, so
+`jobos_remember` writes a fact whenever the agent asks. The settings that the program makes for a
+call also hold `mcp`: a sentence that asks the person to set something then names the agent's entry
+for this program, and not the commands that set the plugin. The note of a picture says that it is in
+the result and in the file, and the `instructions` name no skill, since the skill is the plugin's.
 
 Of each tool the program says whether it only reads (`readOnlyHint`). An agent can take that as
 leave to run the tool without asking the person, so the tools that only read are named one by one,
@@ -4042,6 +4053,51 @@ and a new tool counts as one that writes until it is named. The agent decides wh
 Hermes runs `jobos_remember` without a question as well. A result is marked as an error (`isError`)
 where the tool's answer has `failed`, and an agent can count those: after three in a row Hermes
 calls no tool of the program for a minute. So an answer that says no is not marked.
+
+The three prompts are requests that a person chooses in the agent (`jobos/prepared.py`): what they
+need for the standup, what a day was, and where they stopped. The text of each is written as the
+person's own words, because the protocol hands it to the model as theirs. It names the tools that
+read, in the order in which they lead to an answer. It goes out without a look at the records, so an
+agent can list the prompts and fetch one while no server runs. The list names the job, since two
+jobs that are entered into one agent have prompts of the same names, and in 2026-07-28 only the
+agent itself may keep it for that reason. The day is a required argument, because Gemini CLI takes
+what a person types behind a command for a required one only.
+
+### Entering a job into an agent
+
+`jobos connect JOB AGENT` (`jobos/connect.py`) puts the entry with which an agent starts this
+program into the agent's settings, under the name `jobos-JOB`, and `jobos disconnect` takes it out.
+It knows six agents: where each keeps its settings, in which form, and what a person does so that a
+change counts. That is what the makers' pages said on 29 December 2026, and it can change with each
+of their releases.
+
+Claude Code, Codex and Gemini CLI have a command that adds an entry and one that removes it, and
+JobOS runs those: the form of the file is the agent's own business, and an agent that is open can be
+writing it. JobOS reads the file before and after, and goes by the file and not by how the command
+ended. The Claude application, Cursor and the Copilot of VS Code have a JSON file that their pages
+have a person edit. There JobOS changes the text of the one entry and no other character
+(`jobos/jsontext.py`), and puts the file in its place in one step, with the rights that it had. VS
+Code has a command as well, `code --add-mcp`. It writes the file of the Local harness, which VS
+Code's pages of 15 December 2026 call deprecated, with its removal in February 2027, and no command
+takes an entry out of that file.
+
+Nothing is guessed. A file that cannot be read as what it should be is left alone, and so is one in
+which a name that matters stands twice. The person then gets the entry to put in themselves, with
+the place. For the Claude application on Windows they get it in every case, because its maker's
+pages name more than one place for the file there.
+
+JobOS notes each entry in `agent-entries.json` in the state directory: the agent, the job, the file,
+and what the file held under that name afterward. The note is written before the entry, so that a
+command which is cut off between the two leaves a note too many, and never an entry that JobOS does
+not know of. An entry is JobOS's for as long as it says what the note says. What an agent writes
+there by itself does not count as a change: an empty `env`, the transport by its name, and what
+Codex notes when the person allows a tool for good. An entry that says anything else is the
+person's, and is named and left as it is.
+
+What has to know of the entries goes by that list and searches no settings. `jobos update --finish`
+has each of them start the installed JobOS ([Updating](#updating)). `jobos client status` names them
+and looks into no agent's file. `jobos connect` without a job is what looks, and says how each
+stands.
 
 At a terminal the command prints the entry for an agent's settings. It looks the job up in the
 server's records first, which needs no running server and makes no records where there are none, and
@@ -4194,7 +4250,7 @@ Speech recognition, which is heavy, then runs only on the stretches that were fo
 | Hermes plugin | tools for a job's computers, its timeline, what stood on its screens and when, the screen at a moment, its meetings, when words were said in them and their transcripts, its notes (find, read, write) and its statements (find, add), with every time by the clock of the job; the job's name, its description, the person's names and the brief at the start of every chat; a daily pass, one cron job that the plugin keeps in line with a setting, that runs a skill the plugin ships, whose answer Hermes sends where the person chose, and that can be kept from the screens; `jobos hermes remove`, and a list of the agents that have the plugin; tried with Hermes Agent 1.1.1 and OpenAI's `gpt-6.2-sol` on Debian 13 with Xfce, in a terminal, with the agent's tools set to JobOS's and the one that looks at pictures: the model used the seven tools that there were then without being told their names, and a chat began with the job's name and brief; Hermes's gateway was started sixteen times as a service and never gave the plugin up; the daily pass ran by hand and by Hermes's own clock, without the tools of an MCP server that was switched on beside it, and wrote the records of three meetings and of the days, which were true to the transcripts; it sent nothing on a day without a recording, and Hermes noted its other messages as delivered to Hermes's inbox, which nobody opened; another time, `off` and another delivery reached the job when Hermes next loaded the plugin, a job of the earlier plugin was made anew between two of its runs, and `jobos hermes remove` took all of it out again; since that trial `jobos hermes install` switches a plugin that is on off and on again, so that a running gateway loads what was set: by hand, with Hermes's own two commands, that worked each time in the trial, and the command itself has not been tried beside a running gateway; since that trial there are `jobos_activity`, `jobos_search`, `jobos_said` and `jobos_add_statements`: in a second trial, with the same Hermes and model, the model used the last two, and asked the first two in vain, because no text recognizer was installed there; also since the first trial the daily pass reads what stood on the screens or is kept from them, the tools name the day in their answers, tell a failure from a no, remove the pictures of a deleted stretch, and go by the clock of the job and say so, and every chat is told which skill the daily pass is, what the job is in one line and what the person is called, none of which either trial looked at; not tried either: a message through a messaging platform, Hermes's Desktop and Web applications, an agent with all of its tools, another model, a start of the whole computer, and anything on macOS or Windows; no commands, pages or model calls of its own |
 | Signing an agent in to a plan | built: `jobos hermes sign-in`, `account` and `sign-out` for ChatGPT, Claude and Grok; tried on Debian 13 with Xfce, with a stock Hermes Agent 1.1.2 and one account of each plan, each sign-in approved in a browser on another computer: for ChatGPT and Grok without a terminal, as a program runs the command, after which the agent answered on the plan with `gpt-6-sol` and with `grok-4.6`; for Claude with its program installed by the line that the command names, the plugin installed by the command and the code of Claude's page typed into it, after which the agent answered with the model sonnet; for ChatGPT and Claude `account` named the plan, the model and what was used of the limit of the week, and for Grok the model; `sign-out` left the agent without an account; an older sign-in with the same ChatGPT and the same Grok account, in the Hermes of another computer, still answered seven hours later; in an earlier trial, with Hermes Agent 1.1.1 and without an account, a sign-in that was canceled left the settings and the sign-ins of every agent as they were, and one that nobody approved ended after fifteen minutes; changed since the trial with accounts, and tested with stand-ins for Hermes and for Claude's program alone: the names of the plans, what is said of whose account it is, and the reason where the limits could not be asked; not yet tried: an approved sign-in in a person's own terminal, an approval on a phone, a gateway that runs while its agent is signed in, a sign-in over SSH, and anything on macOS or Windows |
 | Counting what the agent's models take | built: the plugin's hooks leave a line for each request in the directory `usage` of the state directory, the server and the command `jobos server usage` take the lines into the table `usage`, and `GET /v1/owner/jobs/<job>/usage` answers with the sums; tried on Debian 13 with Xfce, with Hermes Agent 1.1.2 and a model of OpenAI's API, with a server beside the agent: in each of 14 chats and runs the answered requests and their four numbers of tokens were those that Hermes keeps, in a gateway that ran as a service and in one that Hermes had started for the chat, with a helper, in the daily pass at its time and by `hermes cron run`, in another scheduled job, and for two agents in one gateway at the same moment; the server took in what waited at its start and an hour after it, and what an agent had left while the server was stopped; not yet tried: another provider or a plan that a person signed in to, a server that runs for days beside an agent, and macOS or Windows |
-| Other agents | `jobos mcp JOB`: the plugin's tools for an agent that speaks the Model Context Protocol over standard input and output, in five of its revisions from 2024-11-05 to 2026-07-28, with the picture of the screen in the answer, and with the job's name, its description, the person's names and the brief at the opening or in `server/discover`; built, and tested on Linux by a program that speaks with it through pipes beside a real server; tried on Debian 13 with Xfce with Hermes Agent 1.1.1 as the agent, which speaks 2026-07-28: its model used the seven tools that there were then through the program, and none has used the four newer ones through it, `jobos_activity`, `jobos_search`, `jobos_said` and `jobos_add_statements`, and the answers did not differ in substance from those by the plugin; that only a failure of JobOS is marked as an error, that the tools go by the clock of the job, and that the opening has the description and the names came after that and have not been tried with an agent; no other agent has used it, an older revision has been spoken by the tests alone, and nothing of it has been tried on macOS or Windows |
+| Other agents | `jobos mcp JOB`: the plugin's tools for an agent that speaks the Model Context Protocol over standard input and output, in five of its revisions from 2024-11-05 to 2026-07-28, with the picture of the screen in the answer, and with the job's name, its description, the person's names and the brief at the opening or in `server/discover`; built, and tested on Linux by a program that speaks with it through pipes beside a real server; tried on Debian 13 with Xfce with Hermes Agent 1.1.1 as the agent, which speaks 2026-07-28: its model used the seven tools that there were then through the program, and none has used the four newer ones through it, `jobos_activity`, `jobos_search`, `jobos_said` and `jobos_add_statements`, and the answers did not differ in substance from those by the plugin; that only a failure of JobOS is marked as an error, that the tools go by the clock of the job, and that the opening has the description and the names came after that and have not been tried with an agent's model; `jobos connect` and `jobos disconnect` enter it into the settings of six agents and take it out, `jobos update` brings the entries along, and the program offers three prepared requests; these were tried on Debian 13 with Xfce with Claude Code 2.1.358, Codex 0.180.0 and Gemini CLI 0.74.1, as their makers install them, not signed in and with a stand-in for their models: each started the program from its entry and had the eleven tools, and Claude Code and Gemini CLI sent the text of a prepared request as the person's words; what the models of these agents do with the tools is not known, in which revision they spoke was not recorded, the entries for the Claude application, Cursor and VS Code have not been tried, and nothing of all this has been tried on macOS or Windows |
 | Tasks | the server's side is built and tested: the records, the server's two addresses for a reader and eight for the owner's side, and the commands `jobos server tasks`, `task`, `dismiss` and `reader`; what is not meant for the person, what asks nothing and what they may have answered is set aside with its reason, by rules that were tested with written messages and not yet with those of a real account; the server's page and `jobos server tasks` list a job's tasks under headings that say whose they are, and what was set aside with the reason; the page shows a ready draft with a button that copies it, opens a task in place, closes it, makes it the person's own, also when it was set aside, and says which messages of its chat are for the person; the client's reader of Teams, a pass once a minute while it is switched on, and the commands `jobos client reader on`, `off`, `status` and `check` are built and tested with stand-ins for the browser and for the page; its scripts were tested in a real Chrome with a page written by hand, and its way into the browser was tried with the real `chrome-use` 1.7.4 on Debian 13 with Xfce; the reader as a whole has not yet run in a real browser or with a real account; nothing drafts a reply |
 | Changes on the page | built: a list of what the page may change, with the checks of each change; a sign-in that changes nothing, whose page has no control that would; the record of what was changed, with `jobos server changes`; the page closes a task, makes one the person's own, says what counts in a chat, sets a job's settings, and adds, changes and removes its variables; tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, with a real server and its commands: a task dismissed with the mouse and with the keyboard, its line in the record, settings saved with the mouse and with the keyboard, and in one tab after they were changed in another, a variable added, changed and removed with the mouse, and changed in one tab after it was changed in another, and the address of `jobos server page --read-only` opened in the same tab; in Safari on macOS 27.2 the page signed in and dismissed a task when a script pressed the button as it was before a double click stopped confirming, and after the sign-in that only reads the same script sent no request and the task stayed open; not yet clicked by a person in a window, and not yet tried on Windows or through a forwarded port |
 | A job's settings and its clock | built: the time zone, the description and the names of a job are set, shown and cleared by `jobos server job` and in a view of the server's page, and the server answers requests for them and for the job's clock; the page, the commands of a job and the agent's tools go by that clock, and a chat of the agent begins with the description and the names; the commands were tried on Debian 13 beside a real server, with records made for the test, for a zone of the system's database whose clock never changes and for one around the two days of a year on which its clock changes; the page was tried there in Chrome 159 and Firefox ESR 153 without a window; the tools were asked by scripts there, beside a real server and through `jobos mcp`; not yet tried: Hermes or a model with any of that, Safari and Edge, an installation that brings `tzdata`, and anything on Windows or macOS |
