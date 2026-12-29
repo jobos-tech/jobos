@@ -1,0 +1,438 @@
+"""What a click in the icon's menu does, and what is said once its program has ended."""
+
+import contextlib
+import io
+import os
+import subprocess
+import sys
+import tempfile
+import textwrap
+import time
+import unittest
+import urllib.parse
+import zoneinfo
+from pathlib import Path
+from unittest import mock
+
+from jobos import files
+from jobos.client import icon_menu, pairing
+from jobos.server import page, running
+from jobos.server.run import store_path
+from jobos.server.store import Store, StoreError
+from tests import care_client_support as support
+from tests import icon_case as case
+from tests.icon_case import FIREFOX, NOW, SIGNAL, Listed
+
+T0 = support.T0
+
+DENIED = PermissionError(13, "Permission denied", "/home/you/a-file")
+REFUSED = "/home/you/a-file cannot be used: Permission denied"
+
+
+class Program:
+    """A program that a click has started. It ends when the test says so."""
+
+    def __init__(self, started, command):
+        self.command, self.result, self.was_told_to_end = command, None, False
+        started.append(self)
+
+    def ends(self, status=0, out="", err=""):
+        self.result = status, out, err
+
+    def ended(self):
+        return self.result
+
+    def end(self):
+        self.was_told_to_end = True
+
+
+class Case(case.Computer):
+    def setUp(self):
+        super().setUp()
+        self.said, self.started = [], []
+        self.menu = icon_menu.Menu(self.dirs, lambda *word: self.said.append(word),
+                                   clock=lambda: self.now, system=self.system)
+        self.enterContext(mock.patch.object(icon_menu, "_Program",
+                                            lambda command: Program(self.started, command)))
+
+    def keys(self, menu=None):
+        """The key of every item of the menu and of the menus below it, by its text."""
+        found = {}
+        for item in self.menu.shown().menu if menu is None else menu:
+            found |= {item.text: item.key} if item.key else {}
+            found |= self.keys(item.items)
+        return found
+
+    def click(self, text):
+        """Choose the item with this text, as the menu has it at this moment."""
+        self.menu.choose(self.keys()[text])
+
+
+class AtOnce(Case):
+    """What a click does without a program of its own."""
+
+    def test_a_pause_lasts_for_as_long_as_its_item_says(self):
+        for text, seconds in (("For 5 minutes", 300), ("For 15 minutes", 900),
+                              ("For 30 minutes", 1800), ("For an hour", 3600)):
+            with self.subTest(text):
+                self.click(text)
+                self.assertEqual(self.flag.read_text("utf-8"),
+                                 f"until {int(NOW) + seconds} since {int(NOW)}")
+                self.assertEqual(self.menu.shown().state, "paused")
+        self.click("Until I resume")
+        self.assertEqual(self.flag.read_text("utf-8"), "")
+        self.assertEqual((self.said, self.started), ([], []))
+
+    def test_resume_now_ends_the_pause(self):
+        pairing.pause(self.flag, NOW + 300)
+        self.click("Resume now")
+        self.assertFalse(self.flag.exists())
+        self.assertEqual(self.menu.shown().state, "recording")
+
+    def test_the_application_in_front_is_left_out_and_recorded_again(self):
+        self.click("Leave out Firefox from now on")
+        self.assertEqual(self.leave_out.added, [Listed(FIREFOX, "Firefox")])
+        self.click("Record Firefox again")
+        self.assertEqual(self.leave_out.added, [])
+        self.assertIn("Leave out Firefox from now on", self.keys())
+
+    def test_the_application_is_the_one_that_the_menu_named(self):
+        """A menu can be open for a while, and another window has come to the front meanwhile."""
+        key = self.keys()["Leave out Firefox from now on"]
+        self.front_is("org.example.notes", "Notes")
+        self.menu.shown()
+        self.menu.choose(key)
+        self.assertEqual(self.leave_out.added, [Listed(FIREFOX, "Firefox")])
+
+    def test_what_cannot_be_done_is_said(self):
+        self.leave_out.added.append(Listed(SIGNAL, "Signal"))
+        self.menu.shown()
+        damaged = ValueError("the list is damaged")
+        for key, module, function, error, title, text in (
+                ("pause 300", pairing, "pause", DENIED, "JobOS is not paused", REFUSED),
+                ("resume", files, "remove", DENIED, "JobOS is still paused", REFUSED),
+                (f"leave-out {FIREFOX}", self.leave_out, "add", damaged,
+                 "JobOS still records Firefox", "the list is damaged"),
+                (f"record {SIGNAL}", self.leave_out, "remove", DENIED,
+                 "JobOS still leaves out Signal", REFUSED)):
+            with self.subTest(key), mock.patch.object(module, function, side_effect=error):
+                self.said.clear()
+                self.menu.choose(key)
+                self.assertEqual(self.said, [(title, text)])
+
+    def test_a_key_that_no_item_has_does_nothing(self):
+        for key in ("open", "", "nothing", "delete-all", "pauses"):
+            with self.subTest(key):
+                self.menu.choose(key)
+        self.assertFalse(self.flag.exists())
+        self.assertEqual((self.said, self.started), ([], []))
+
+
+class ThePasswordManagers(Case):
+    """JobOS's own list takes a name off, whichever identifier the click was about."""
+
+    def test_no_click_records_one_that_has_another_identifier_by_now(self):
+        self.front_is("com.1password.another", "1Password")
+        self.click("Leave out 1Password from now on")
+        self.assertEqual(self.leave_out.added, [Listed("com.1password.another", "1Password")])
+        self.assertFalse([text for text in self.keys() if text.startswith("Record ")])
+        self.assertNotIn("Leave out 1Password from now on", self.keys())
+
+
+class OfItsOwn(Case):
+    """The clicks whose work takes longer than a moment."""
+
+    COMMANDS = {
+        "Delete the last 5 minutes": ["jobos", "client", "delete", "--last", "5m", "--yes"],
+        "Delete the last 15 minutes": ["jobos", "client", "delete", "--last", "15m", "--yes"],
+        "Delete the last hour": ["jobos", "client", "delete", "--last", "1h", "--yes"],
+        "Open the page of today": ["jobos.client.icon_menu"],
+        "Allow it now": ["jobos", "client", "allow"],
+        "Start recording": ["jobos", "client", "autostart", "on"],
+    }
+
+    def offers(self, text):
+        """Bring the computer into the state in which the menu has this item."""
+        self.recorder_says("consent_needed" if text == "Allow it now" else "recording")
+        self.held = text != "Start recording"
+
+    def test_each_has_its_command_and_nothing_waits_for_it(self):
+        for text, command in self.COMMANDS.items():
+            with self.subTest(text):
+                self.offers(text)
+                self.click(text)
+                self.assertEqual(self.started[-1].command, command)
+        self.menu.shown()
+        self.assertEqual(self.said, [])
+
+    def test_what_went_well_is_seen_and_not_said(self):
+        for text in ("Open the page of today", "Allow it now", "Start recording"):
+            self.offers(text)
+            self.click(text)
+            self.started[-1].ends(0, out="It was done.\n")
+            self.menu.shown()
+        self.assertEqual((self.said, len(self.started)), ([], 3))
+
+    def test_what_failed_is_said_once_with_the_sentences_of_the_command(self):
+        for text, title in (("Open the page of today", "JobOS could not open the page"),
+                            ("Allow it now", "JobOS is not recording"),
+                            ("Start recording", "JobOS is not recording")):
+            with self.subTest(text):
+                self.said.clear()
+                self.offers(text)
+                self.click(text)
+                self.started[-1].ends(1, out="The entry is installed.\n",
+                                      err="jobos: ffmpeg is not found.\r\nInstall it first.\n")
+                self.menu.shown()
+                self.menu.shown()
+                self.assertEqual(self.said, [(title, "ffmpeg is not found. Install it first.")])
+
+    def test_a_program_that_was_ended_without_a_word_is_said_all_the_same(self):
+        self.click("Delete the last 5 minutes")
+        self.started[-1].ends(-9, out="This deletes what this computer recorded.\n")
+        self.menu.shown()
+        self.assertEqual(self.said, [("JobOS has not deleted everything",
+                                      "It ended with the status -9 and did not say why.")])
+
+    def test_a_program_that_the_system_does_not_start_is_said_at_once(self):
+        with mock.patch.object(icon_menu, "_Program", side_effect=DENIED):
+            self.click("Open the page of today")
+        self.assertEqual(self.said, [("JobOS could not open the page", REFUSED)])
+        self.click("Open the page of today")
+        self.assertEqual(len(self.started), 1, "and the next click tries it again")
+
+    def test_a_second_click_starts_nothing_while_the_first_is_at_work(self):
+        for text in ("Delete the last 5 minutes", "Open the page of today", "Start recording"):
+            with self.subTest(text):
+                self.started.clear()
+                self.offers(text)
+                self.click(text)
+                self.click(text)
+                self.assertEqual(len(self.started), 1)
+                self.started[0].ends()
+                self.click(text)
+                self.assertEqual(len(self.started), 2)
+
+    def test_a_deletion_of_more_does_not_wait_for_one_that_is_at_work(self):
+        self.click("Delete the last 5 minutes")
+        self.click("Delete the last hour")
+        self.assertEqual([one.command[4] for one in self.started], ["5m", "1h"])
+
+    def test_the_question_about_the_screen_comes_again_with_every_click(self):
+        """The program of the first click waits for minutes, also after the person has closed the
+        question. What it says of its end is not said: another one asks."""
+        self.offers("Allow it now")
+        self.click("Allow it now")
+        self.click("Allow it now")
+        first, second = self.started
+        self.assertEqual((first.was_told_to_end, second.was_told_to_end), (True, False))
+        first.ends(-15)
+        self.menu.shown()
+        self.assertEqual(self.said, [])
+        second.ends(1, err="jobos: macOS does not let JobOS record the screen.\n")
+        self.menu.shown()
+        self.assertEqual(self.said, [("JobOS is not recording",
+                                      "macOS does not let JobOS record the screen.")])
+
+
+class ADeletion(support.Computer):
+    """What is said of a deletion, from what the command itself prints."""
+
+    def setUp(self):
+        super().setUp()
+        self.recording("v", T0 + 600)
+        self.server.kept[self.recording("v", T0 + 300)] = T0 + 300, T0 + 600
+
+    def word(self, *more, status=0):
+        found, out, err = self.delete("--last", "15m", "--yes", *more)
+        self.assertEqual(found, status, err)
+        return icon_menu._word("delete 15m", found, out, err)
+
+    def minute(self, seconds):
+        return self.at(seconds)[:-3]
+
+    def test_a_click_on_a_deletion_says_what_the_command_said(self):
+        title, text = self.word()
+        self.assertEqual(title, "JobOS")
+        self.assertRegex(text, r"\ADeleted: what was recorded from [-\d: ]+ to [-\d: ]+, here and "
+                               r"on the server\.\Z")
+        self.assertIn(f"from {self.minute(T0 + 300)} to ", text)
+
+    def test_the_times_are_the_first_and_the_last_of_both_places(self):
+        for here, there, stretch in (
+                (("14:10:00", "14:21:09"), ("14:05:30", "14:15:00"), "14:05 to 14:21"),
+                (("14:05:00", "14:15:09"), ("14:10:00", "14:21:59"), "14:05 to 14:21"),
+                (("00:00:00", "00:06:00"), ("2026-03-13 23:55:00", "00:05:00"),
+                 "2026-03-13 23:55 to 00:06"),
+                (("2026-03-13 23:50:00", "2026-03-13 23:55:00"),
+                 ("2026-03-13 23:55:00", "00:00:00"), "2026-03-13 23:50 to 00:00")):
+            with self.subTest(stretch):
+                out = ("This deletes what this computer recorded from 14:06:00 to now.\n"
+                       "Deleted here: 2 recordings from {} to {}.\n"
+                       "Deleted on the server: 1 recording from {} to {}.\n"
+                       "Recording goes on.\nThe logs of this computer are kept.\n").format(
+                           *here, *there)
+                self.assertEqual(icon_menu._word("delete 15m", 0, out, ""), (
+                    "JobOS", f"Deleted: what was recorded from {stretch}, here and on the "
+                             "server."))
+
+    def test_what_a_meeting_loses_stands_behind_it(self):
+        out = ("Deleted here: 2 recordings from 14:05:00 to 14:21:09.\n"
+               "Deleted on the server: 1 recording from 14:05:00 to 14:10:00; 1 meeting loses its "
+               "transcript; 1 record of a meeting is deleted.\n")
+        self.assertEqual(icon_menu._word("delete 15m", 0, out, "")[1],
+                         "Deleted: what was recorded from 14:05 to 14:21, here and on the server; "
+                         "1 meeting loses its transcript; 1 record of a meeting is deleted.")
+
+    def test_a_computer_without_a_server_has_deleted_it_here(self):
+        pairing.clear(self.dirs)
+        title, text = self.word()
+        self.assertEqual(title, "JobOS")
+        self.assertRegex(text, r"\ADeleted: what was recorded from .+ to .+, here\.\Z")
+
+    def test_where_there_was_nothing_the_command_says_so(self):
+        for one in self.in_the_ring():
+            (self.root / one).unlink()
+        self.server.kept.clear()
+        self.assertEqual(self.word(), ("JobOS", "Nothing of that time was on this computer. The "
+                                                "server had nothing of that time."))
+        pairing.clear(self.dirs)
+        title, text = self.word(status=1)
+        self.assertEqual(title, "JobOS has not deleted everything")
+        self.assertIn("There is no recording at all in ", text)
+        self.recording("v", T0 - 7200)
+        self.assertEqual(self.word(), (
+            "JobOS", "This computer has no recording of that time, and it is not paired with a "
+                     "server that could have one. Nothing is to be deleted."))
+
+    def test_a_server_that_is_away_is_said_with_what_is_gone_here(self):
+        self.server.away = True
+        title, text = self.word(status=1)
+        self.assertEqual(title, "JobOS has not deleted everything")
+        self.assertRegex(text, r"\ADeleted here: 2 recordings from .+ to .+?\. \S")
+        self.assertIn("The server still has its recordings of that time.", text)
+        for not_said in ("This deletes", "The logs of", "Recording goes on", "jobos: "):
+            self.assertNotIn(not_said, text)
+
+
+@contextlib.contextmanager
+def a_module_that_prints(program):
+    """The module `a_module` with this program, in a directory in which Python looks for modules."""
+    with tempfile.TemporaryDirectory() as directory:
+        Path(directory, "a_module.py").write_text(textwrap.dedent(program), "utf-8")
+        with mock.patch.dict(os.environ, {"PYTHONPATH": directory}):
+            yield
+
+
+class ARealProgram(unittest.TestCase):
+    def setUp(self):
+        made, make = [], tempfile.TemporaryFile
+        self.enterContext(mock.patch.object(icon_menu.tempfile, "TemporaryFile",
+                                            lambda: made.append(make()) or made[-1]))
+        self.addCleanup(lambda: self.assertEqual([one.closed for one in made], [True] * 2))
+
+    def ended(self, program):
+        until = time.monotonic() + 60
+        while (found := program.ended()) is None:
+            self.assertLess(time.monotonic(), until, "the program does not end")
+            time.sleep(0.05)
+        return found
+
+    def test_it_is_a_process_of_its_own_and_its_two_outputs_are_read_at_its_end(self):
+        with a_module_that_prints("""
+                import os, sys
+                alone = not hasattr(os, "getsid") or os.getsid(0) == os.getpid()
+                print(sys.argv[1:], repr(sys.stdin.read()), alone)
+                print(os.environ["PYTHONPATH"].split(os.pathsep)[0])
+                print("x" * 200000)
+                print("jobos: \\u00e9", file=sys.stderr)
+                sys.exit(3)
+                """), mock.patch.dict(os.environ, {"PYTHONIOENCODING": "utf-8"}), \
+                mock.patch.object(subprocess, "Popen", wraps=subprocess.Popen) as start:
+            status, out, err = self.ended(icon_menu._Program(["a_module", "client", "allow"]))
+        self.assertEqual(start.call_args.kwargs["stdin"], subprocess.DEVNULL)
+        first, root, long = out.splitlines()
+        self.assertEqual((status, first), (3, "['client', 'allow'] '' True"))
+        self.assertEqual(Path(root), Path(icon_menu.__file__).resolve().parents[2])
+        self.assertEqual((len(long), err.strip()), (200000, "jobos: \u00e9"))
+
+    def test_one_that_is_told_to_end_is_gone_when_that_returns(self):
+        with a_module_that_prints("import time; time.sleep(600)"):
+            program = icon_menu._Program(["a_module"])
+            self.assertIsNone(program.ended())
+            program.end()
+        self.assertFalse(running.alive(program.child.pid))
+
+    def test_a_program_that_cannot_be_started_leaves_no_file_open(self):
+        with mock.patch.object(sys, "executable", os.path.join(tempfile.gettempdir(), "no-such")), \
+                self.assertRaises(OSError):
+            icon_menu._Program(["jobos", "client", "allow"])
+
+
+class ThePage(case.Computer):
+    """The program that opens the page. What `jobos server page --open` does before that is held
+    by the tests of that command."""
+
+    def setUp(self):
+        super().setUp()
+        store = Store(store_path(self.dirs))
+        self.addCleanup(store.close)
+        store.add_job("acme", "Acme Ltd")
+        self.settings, self.opened = store.job_settings, []
+        self.enterContext(mock.patch.object(
+            page, "address", lambda *where: f"http://{where[0]}:{where[1]}/#ticket=a-ticket"))
+        self.enterContext(mock.patch.object(running, "find", return_value={"host": "0.0.0.0",
+                                                                           "port": 8760}))
+        self.enterContext(mock.patch(
+            "webbrowser.open", lambda address: self.opened.append(address) or True))
+
+    def opens(self, status=0):
+        err = io.StringIO()
+        with mock.patch.object(icon_menu, "time", case.Clock(self)), \
+                contextlib.redirect_stderr(err):
+            self.assertEqual(icon_menu.open_the_page(self.dirs), status)
+        return err.getvalue()
+
+    def words(self):
+        """What stands behind the # in the address that was opened last."""
+        address, _, words = self.opened[-1].partition("#")
+        self.assertEqual(address, "http://127.0.0.1:8760/")
+        return dict(urllib.parse.parse_qsl(words))
+
+    def test_it_opens_the_timeline_of_today_for_the_job_of_this_computer(self):
+        self.assertEqual(self.opens(), "")
+        self.assertEqual(self.words(), {"ticket": "a-ticket", "job": "acme", "view": "timeline",
+                                        "day": time.strftime("%Y-%m-%d", time.localtime(NOW))})
+
+    @unittest.skipUnless({"Etc/GMT+12", "Etc/GMT-14"} <= zoneinfo.available_timezones(),
+                         "this system has no database of time zones")
+    def test_today_is_the_day_of_the_jobs_clock(self):
+        """By which the page reads it. These two are never on the same day."""
+        days = set()
+        for zone in ("Etc/GMT+12", "Etc/GMT-14"):
+            self.settings.change("acme", {"zone": zone}, "command")
+            self.opens()
+            days.add(self.words()["day"])
+        self.assertEqual(len(days), 2)
+
+    def test_what_keeps_it_from_opening_is_one_line_and_a_status(self):
+        here = "the server does not run on this computer, or does not answer"
+        for what, stands, line in (
+                ("no server", mock.patch.object(running, "find", return_value=None), here),
+                ("no pairing", mock.patch.object(pairing, "load", return_value=None), here),
+                ("no ticket", mock.patch.object(page, "address",
+                                                side_effect=ValueError("no ticket")), "no ticket"),
+                ("no records", mock.patch("jobos.server.store.Store",
+                                          side_effect=StoreError("records", "damaged")),
+                 "damaged"),
+                ("a file that is refused", mock.patch("jobos.server.run.owner_token",
+                                                      side_effect=DENIED), REFUSED),
+                ("no browser", mock.patch("webbrowser.open", return_value=False),
+                 "no browser could be started. `jobos server page` prints an address to open in "
+                 "one")):
+            with self.subTest(what), stands:
+                self.assertEqual(self.opens(status=1), f"jobos: {line}\n")
+
+
+if __name__ == "__main__":
+    unittest.main()

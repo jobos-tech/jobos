@@ -1,9 +1,9 @@
-"""The menu of the icon: every word of it, and how things stand while it is shown.
+"""The menu of the icon: every word of it, how things stand, and what a click does.
 
 `icon.py` is the process of the icon, and a face draws it on each system. Neither knows a word of
 the menu. `Menu.shown` reads how things stand from the files that other programs write, and gives
 the state, by which a face chooses its picture, together with the whole menu. An item that does
-something has a key, by which the face says that it was chosen:
+something has a key, by which the face says that it was chosen, and `Menu.choose` does it:
 
     pause SECONDS     pause the recording for so long
     pause             pause it until the person resumes it
@@ -18,19 +18,28 @@ something has a key, by which the face says that it was chosen:
 An item without a key says something or has a menu below it, and one without a text is the line
 between two groups.
 
-Nothing is kept from one look to the next but what the running recorder can leave out, which its
-capture module says and which takes longer to ask for than a file to read.
+Deleting, starting, allowing and opening the page take longer than a moment. Each is a program of
+its own, a command of JobOS but for the page, for which this module is the program
+(`open_the_page`).
+
+Of how things stand nothing is kept from one look to the next but what the running recorder can
+leave out, which its capture module says and which takes longer to ask for than a file to read.
 """
 
 from __future__ import annotations
 
+import os
+import re
+import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
-from jobos import files, paths
+import jobos
+from jobos import files, paths, talk
 from jobos.client import describe, pairing, run
 
 FRONT_SECONDS = 30
@@ -50,6 +59,12 @@ WHAT_GOES = ("Whole recordings of five minutes go, here and on the server. It ca
 NOT_PAIRED = "Not paired. Pair this computer with: jobos client join SERVER CODE"
 """The sentence of `jobos client status`."""
 
+FAILED = {"delete": "JobOS has not deleted everything", "start": "JobOS is not recording",
+          "allow": "JobOS is not recording", "page": "JobOS could not open the page"}
+"""The title over what the program of a click has said where it did not do its work. Every title has
+the name in it, because Windows signs a notification with the program that gives it, and that is
+Python."""
+
 
 def _item(text: str, key: str = "", items: tuple | list = ()):
     from jobos.client.icon import Item      # which uses this module itself
@@ -58,13 +73,67 @@ def _item(text: str, key: str = "", items: tuple | list = ()):
 
 
 class Menu:
-    """The menu for the copy of JobOS whose files are in `dirs`. `clock` is the time, and `system`
-    names the system as `sys.platform` does."""
+    """The menu for the copy of JobOS whose files are in `dirs`. `say` gives the person a word of
+    the system with a title and a text. `clock` is the time, and `system` names the system as
+    `sys.platform` does. Whoever has a menu calls it from one thread, and `say` is called there."""
 
-    def __init__(self, dirs: paths.Dirs, *, clock: Callable[[], float] = time.time,
-                 system: str = sys.platform):
-        self.dirs, self.clock, self.system = dirs, clock, system
+    def __init__(self, dirs: paths.Dirs, say: Callable[[str, str], None], *,
+                 clock: Callable[[], float] = time.time, system: str = sys.platform):
+        self.dirs, self.say, self.clock, self.system = dirs, say, clock, system
         self._can: tuple[object, str, list[str]] | None = None
+        self._names: dict[str, str] = {}
+        self._at_work: dict[str, _Program] = {}
+
+    def choose(self, key: str) -> None:
+        """Do what the item with this key says, without waiting for it: `shown` says what came of
+        a program once that has ended. What cannot be done at once is said here. A key that no
+        item has does nothing, as `open` does, which a face sends when its menu is about to be
+        seen."""
+        from jobos.client import leave_out
+
+        what, _, of = key.partition(" ")
+        flag, name = pairing.paused_flag(self.dirs), self._names.get(of, of)
+        if what == "pause":
+            until = self.clock() + int(of) if of else None
+            self._do("JobOS is not paused", pairing.pause, flag, until)
+        elif what == "resume":
+            self._do("JobOS is still paused", files.remove, flag)
+        elif what == "leave-out":
+            self._do(f"JobOS still records {name}", leave_out.add, self.dirs, of, name)
+        elif what == "record":
+            self._do(f"JobOS still leaves out {name}", leave_out.remove, self.dirs, name)
+        elif what in FAILED:
+            self._do(FAILED[what], self._begin, key)
+
+    def _do(self, title: str, action: Callable, *arguments: Any) -> None:
+        try:
+            action(*arguments)
+        except (OSError, ValueError) as error:
+            self.say(title, _refusal(error))
+
+    def _begin(self, key: str) -> None:
+        """Start the program of a click. While that of an earlier click on the same item is at
+        work, nothing is started.
+
+        The question about the screen is asked again with every click. A person can have closed it,
+        and the program of the click before waits for their answer for minutes."""
+        what, _, last = key.partition(" ")
+        if key in self._at_work:
+            if what != "allow":
+                return
+            self._at_work.pop(key).end()
+        self._at_work[key] = _Program({
+            "delete": ["jobos", "client", "delete", "--last", last, "--yes"],
+            "start": ["jobos", "client", "autostart", "on"],
+            "allow": ["jobos", "client", "allow"],
+            "page": ["jobos.client.icon_menu"]}[what])
+
+    def _say_what_has_ended(self) -> None:
+        for key, program in list(self._at_work.items()):
+            if (ended := program.ended()) is not None:
+                del self._at_work[key]
+                if (word := _word(key, *ended)) is not None:
+                    self.say(*word)
 
     def shown(self):
         """The state and the menu at this moment, as `icon.Shown`. A file that the system refuses,
@@ -72,6 +141,7 @@ class Menu:
         from jobos.client.cli import _held
         from jobos.client.icon import Shown
 
+        self._say_what_has_ended()
         now, known = self.clock(), _asked(pairing.load, self.dirs)
         status, front = _asked(self._status, otherwise={}), self._front(now)
         # A flag that is there and cannot be read pauses all the same: the recorder looks only
@@ -134,12 +204,36 @@ class Menu:
         if listed is None:
             return [None, _item("What is left out", items=said) if said else None]
         names = list(dict.fromkeys(one.name for one in listed.brought))
-        items = [_again(one) for one in listed.added]
+        items = [item for one in listed.added if (item := self._again(one, listed)) is not None]
         items += [_item(_brought(names))] * bool(names)
         items += [_item("")] * bool(items and said) + said
         looked = state in ("recording", "left_out")     # nobody looks while nothing is recorded
-        return [_in_front(front, listed) if looked else None,
+        return [self._in_front(front, listed) if looked else None,
                 _item("What is left out", items=items)]
+
+    def _in_front(self, front: dict, listed):
+        """The item for the application in front, None where nobody knows which it is."""
+        one = front.get("front")
+        app, name = (one.get("app"), one.get("name")) if isinstance(one, dict) else (None, None)
+        if not (isinstance(app, str) and app and isinstance(name, str) and name):
+            return None
+        for left in (*listed.added, *listed.brought):
+            if left.app.casefold() == app.casefold():
+                return self._again(left, listed)
+        self._names[app] = name
+        return _item(f"Leave out {name} from now on", f"leave-out {app}")
+
+    def _again(self, one, listed):
+        """The item that takes an application off the person's list.
+
+        One of JobOS's own has none, nor has one that the person has added under such a name. With
+        a single click a password manager would be recorded. `jobos client leave-out remove` does
+        it too, and says what that means.
+        """
+        if one.name.casefold() in {brought.name.casefold() for brought in listed.brought}:
+            return None
+        self._names[one.app] = one.name
+        return _item(f"Record {one.name} again", f"record {one.app}")
 
     def _can_leave_out(self, status: dict) -> tuple[str, list[str]]:
         """How the recorder that wrote `status` leaves something out, empty where it does not, and
@@ -233,31 +327,143 @@ def _delete():
         _item(WHAT_GOES), *(_item(text, f"delete {last}") for text, last in DELETIONS)])
 
 
-def _in_front(front: dict, listed):
-    """The item for the application in front, None where nobody knows which it is.
-
-    One that JobOS brings has none. With a single click a password manager would be recorded, and
-    `jobos client leave-out remove` says first what that means.
-    """
-    one = front.get("front")
-    app, name = (one.get("app"), one.get("name")) if isinstance(one, dict) else (None, None)
-    if not (isinstance(app, str) and app and isinstance(name, str) and name):
-        return None
-    for added in listed.added:
-        if added.app.casefold() == app.casefold():
-            return _again(added)
-    if any(brought.app.casefold() == app.casefold() for brought in listed.brought):
-        return None
-    return _item(f"Leave out {name} from now on", f"leave-out {app}")
-
-
-def _again(one):
-    """The item that takes an application off the person's list."""
-    return _item(f"Record {one.name} again", f"record {one.app}")
-
-
 def _brought(names: list[str]) -> str:
     """What JobOS leaves out by itself, in one line: two names, and the number of the others."""
     said = (f"{names[0]}, {names[1]} and {len(names) - 2} more" if len(names) > 2
             else " and ".join(names))
     return f"{said}, which JobOS brings"
+
+
+# -- the programs of the clicks --------------------------------------------------------------
+
+class _Program:
+    """A module of this JobOS that runs as a program of its own, for a click.
+
+    It has a session of its own, because launchd ends whatever is left of an agent's process group
+    when the agent ends, and a deletion goes on without the icon. What it prints goes into files
+    that have no name. So it never waits for somebody to read it, and what it leaves running, as
+    the start of a recorder does on Windows, keeps nobody waiting for the end of its output."""
+
+    def __init__(self, module: list[str]):
+        environment = dict(os.environ)
+        # So that it finds this JobOS also where that was not installed but is run from a directory.
+        environment["PYTHONPATH"] = os.pathsep.join(filter(None, [
+            str(Path(jobos.__file__).resolve().parent.parent), environment.get("PYTHONPATH")]))
+        self._outputs = tempfile.TemporaryFile(), tempfile.TemporaryFile()
+        try:
+            self.child = subprocess.Popen(
+                [sys.executable, "-P", *(["-B"] if sys.dont_write_bytecode else []), "-m",
+                 *module],
+                stdin=subprocess.DEVNULL, stdout=self._outputs[0], stderr=self._outputs[1],
+                env=environment, **talk.own_group())
+        except OSError:
+            self._close()
+            raise
+
+    def ended(self) -> tuple[int, str, str] | None:
+        """Its status and what it has printed to its output and to its error output. None while it
+        is at work. It can be asked once."""
+        status = self.child.poll()
+        if status is None:
+            return None
+        for output in self._outputs:
+            output.seek(0)
+        out, err = (output.read().decode("utf-8", "replace") for output in self._outputs)
+        self._close()
+        return status, out, err
+
+    def end(self) -> None:
+        """End it now. A program that waits for the person does nothing first when it is told to
+        end, so this returns at once."""
+        self.child.terminate()
+        self.child.wait()
+        self._close()
+
+    def _close(self) -> None:
+        for output in self._outputs:
+            output.close()
+
+
+def _word(key: str, status: int, out: str, err: str) -> tuple[str, str] | None:
+    """The title and the text that are said once the program of a click has ended: what the command
+    itself printed. None where nothing is said, because the person sees what came of the click."""
+    what = key.partition(" ")[0]
+    trouble = " ".join(line.removeprefix("jobos: ") for line in err.splitlines())
+    if what == "delete":
+        lines = out.splitlines()
+        # What it was about to do stands before these lines, and what stays as it was behind them.
+        came = [line for line in lines if line.startswith(_CAME_OF_IT)]
+        if status == 0:
+            return "JobOS", _in_one_sentence(came) or " ".join(came or lines)
+        trouble = " ".join(filter(None, [*came, trouble]))
+    elif status == 0:
+        return None
+    return FAILED[what], trouble or f"It ended with the status {status} and did not say why."
+
+
+_CAME_OF_IT = "Deleted ", "Nothing of that time ", "The server had nothing "
+"""How the lines of `jobos client delete` begin that say what it has deleted, here and on the
+server."""
+
+_MINUTE = r"((?:\d{4}-\d\d-\d\d )?\d\d:\d\d):\d\d"
+
+_DELETED = re.compile(
+    rf"Deleted (?:here|on the server): \d+ recordings? from {_MINUTE} to {_MINUTE}(.*)\.")
+
+
+def _in_one_sentence(came: list[str]) -> str:
+    """What a deletion that is complete has deleted, from the first to the last minute of what went
+    here and on the server. Behind it stands what the command says of meetings. Empty where nothing
+    was deleted."""
+    found = [match.groups() for line in came if (match := _DELETED.fullmatch(line))]
+    if not found:
+        return ""
+    begins, ends, more = zip(*found)
+
+    def by_time(minute: str) -> tuple[bool, str]:
+        return " " not in minute, minute        # one with a date is of a day before today
+
+    where = "here and on the server" if any("server" in line for line in came) else "here"
+    return (f"Deleted: what was recorded from {min(begins, key=by_time)} to "
+            f"{max(ends, key=by_time)}, {where}{''.join(more)}.")
+
+
+def _refusal(error: Exception) -> str:
+    """What a person is told of an error, in the system's own words where it is the system's."""
+    return isinstance(error, OSError) and paths.refused(error) or str(error)
+
+
+def open_the_page(dirs: paths.Dirs) -> int:
+    """The program of "Open the page of today": have this computer's browser open the server's page
+    as `jobos server page --open` does, at the timeline of this computer's job. The day is today by
+    the clock of the job, because the page reads it by that one. Returns the status."""
+    import sqlite3
+    import webbrowser
+
+    from jobos.server import clock, page, running
+    from jobos.server import run as server_run
+    from jobos.server.store import Store, StoreError
+
+    try:
+        known, found = pairing.load(dirs), running.find(dirs)
+        if known is None or found is None:
+            raise ValueError("the server does not run on this computer, or does not answer")
+        store = Store(server_run.store_path(dirs))
+        try:
+            today = clock.of(store, known.job["slug"]).date(time.time())
+        finally:
+            store.close()
+        address = page.address(running.reach(found.get("host")), found["port"],
+                               server_run.owner_token(dirs))
+        words = urlencode({"job": known.job["slug"], "view": "timeline", "day": today})
+        if not webbrowser.open(f"{address}&{words}"):
+            raise ValueError("no browser could be started. `jobos server page` prints an address "
+                             "to open in one")
+    except (OSError, ValueError, StoreError, sqlite3.Error) as error:
+        print(f"jobos: {_refusal(error)}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(open_the_page(paths.dirs()))

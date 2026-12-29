@@ -53,7 +53,8 @@ class Case(case.Computer):
     def setUp(self):
         super().setUp()
         self.leave_out.added.append(Listed(SIGNAL, "Signal"))
-        self.menu = icon_menu.Menu(self.dirs, clock=lambda: self.now, system=self.system)
+        self.menu = icon_menu.Menu(self.dirs, self.fail, clock=lambda: self.now,
+                                   system=self.system)
 
     def assertMenu(self, state, text):
         shown = self.menu.shown()

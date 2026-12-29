@@ -23,7 +23,7 @@ from unittest import mock
 
 import jobos
 from jobos import autostart, files, paths, ring
-from jobos.client import recorder
+from jobos.client import icon_menu, recorder
 from jobos.client.recorder import linux, supervisor
 from jobos.server import text_pass, transcribe
 from jobos.server.archive import Archive
@@ -140,6 +140,17 @@ class Starts(AmongNamesakes):
                 code, errors = self.runs(recorder.helper(module, *words), env)
                 self.assertEqual((code != 0, said in errors), (True, True), errors)
                 self.assertEqual(self.loaded(), [])
+
+    def test_what_a_click_in_the_menu_of_the_icon_starts(self):
+        """It is given a command that JobOS does not have."""
+        with contextlib.chdir(self.there):
+            program = icon_menu._Program(["jobos", "client", "no-such-command"])
+            deadline = time.monotonic() + 120
+            while (ended := program.ended()) is None:
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.05)
+        self.assertEqual((ended[0], "no-such-command" in ended[2]), (2, True), ended)
+        self.assertEqual(self.loaded(), [])
 
     def test_the_question_whether_an_interpreter_can_hold_a_share_of_the_screen(self):
         with contextlib.chdir(self.there):
