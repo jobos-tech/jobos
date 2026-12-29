@@ -92,8 +92,17 @@ class Heads(Stretches):
         one = shows((50, []), pairings=[["c_1", T0, T0 + 3000]], pictures=[
             shot(10 * number, 10 * number + 8, window("testserver - Console", "The import runs"))
             for number in range(5)])
-        self.assertEqual(self.told(one), [{"head": "testserver - Console", "rows": [
-            "  40 min  testserver - Console", "  = The import runs"]}])
+        console = [{"head": "testserver - Console", "rows": [
+            "  40 min  testserver - Console", "  = The import runs"]}]
+        self.assertEqual(self.told(one), console)
+        for number, picture in enumerate(one["pictures"]):
+            picture["lines"] = [line("Activities", top=-20),
+                                line(f"Tue 10 Mar 15:{number}5", top=-20, left=700),
+                                *picture["lines"]]
+        self.assertEqual(self.told(one), console, "the row with the clock is the panel")
+        for number, picture in enumerate(one["pictures"]):
+            picture["lines"] = [line(f"15:{number}5")]
+        self.assertEqual(self.told(one)[0]["head"], "15:05", "nothing else stands there")
 
     def test_a_title_with_a_clock_is_one_title(self):
         others = [(10, window(name, f"{name} has a row of its own")) for name in ("Mail", "Notes")]

@@ -129,10 +129,13 @@ class _View:
                        for title in [_title(self.rows(scene[0]))] for picture in scene]
 
     def rows(self, picture: dict) -> list[_Row]:
-        """The rows of a picture without the desktop's own lines, or with them where no other word
-        stands on the screen. On a computer that shows one window all day nothing tells the two
-        apart."""
-        return _rows(picture["lines"], self._desktop) or _rows(picture["lines"], {})
+        """The rows of a picture without the desktop's own lines. On a computer that shows one
+        window all day all of them seem to be the desktop's. Its rows are told but for the one with
+        the clock, which is the panel."""
+        if rows := _rows(picture["lines"], self._desktop):
+            return rows
+        rows = _rows(picture["lines"], {})
+        return [row for row in rows if not _TIME_OF_DAY.search(row.text)] or rows
 
     def between(self, begins: float, ends: float) -> Iterator[tuple[dict, str, float]]:
         """The pictures that stood there between two moments, each with its title and its seconds.
