@@ -40,7 +40,8 @@ import { chosen, whose } from "./clock.js";
 const VIEWS = [
   { name: "timeline", label: "Timeline", file: "./timeline.js",
     words: ["day", "client", "at", "from", "to", "clients"], lasting: ["day"] },
-  { name: "search", label: "Search", file: "./search.js", words: [], lasting: [] },
+  { name: "search", label: "Search", file: "./search.js", words: ["since", "until", "of"],
+    lasting: [] },
   { name: "tasks", label: "Tasks", file: "./tasks.js", words: ["task"], lasting: [] },
   { name: "variables", label: "Environment variables", file: "./variables.js",
     words: ["environment"], lasting: [] },
@@ -966,14 +967,22 @@ video.addEventListener("error", function () {
   }
 });
 
-/* The keys of the view that is shown. In a field a key is what the person types. With Alt, Ctrl or
-   the command key it is the browser's. A sign for which a keyboard needs AltGr is no such key,
-   although a browser can say of it that Alt and Ctrl are held down. */
+/* The keys of the view that is shown. In a field a key is what the person types, but not in one
+   that is a choice. With Alt, Ctrl or the command key it is the browser's. A sign for which a
+   keyboard needs AltGr is no such key, although a browser can say of it that Alt and Ctrl are held
+   down. `/` leads to the search from every view, as a press on its link would, and that view takes
+   the key then. */
 document.addEventListener("keydown", function (event) {
   const sign = event.getModifierState("AltGraph") || !(event.altKey || event.ctrlKey);
-  if (sign && !event.metaKey && !document.activeElement.matches("input, select, textarea") &&
-      state.view && state.view.pressed) {
-    state.view.pressed(event);
+  const typed = document.activeElement.matches("input:not([type=radio]), select, textarea");
+  if (sign && !event.metaKey && !typed && state.key && state.view) {
+    if (event.key === "/") {
+      location.hash = viewOf("search").link.hash;
+      follow();
+    }
+    if (state.view.pressed) {
+      state.view.pressed(event);
+    }
   }
 });
 

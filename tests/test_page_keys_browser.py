@@ -388,6 +388,8 @@ class Table(Pressed):
       document.querySelector(".bar").focus();
       seen.taken[sign] = key(/*SIGNS*/[sign] || sign);
     });
+    /* The last one led to another view. */
+    await chosen("Timeline");
     """
 
     @classmethod
@@ -409,11 +411,12 @@ class Table(Pressed):
             [["→", "↑"], "On a bar: a minute forward, and ten with Shift."],
             [["←", "↓"], "On a bar: a minute back, and ten with Shift."],
             [["Home", "End"], "On a bar: its first and its last picture."],
-            [["Enter", "Space"], "On a bar: the screen of the moment anew."]])
+            [["Enter", "Space"], "On a bar: the screen of the moment anew."],
+            [["/"], "The search, from every view."]])
 
     def test_each_key_of_the_table_works(self):
         self.assertEqual(self.seen["taken"], dict.fromkeys(self.seen["taken"], True))
-        self.assertEqual(len(self.seen["taken"]), 16)
+        self.assertEqual(len(self.seen["taken"]), 17)
 
 
 # Steps that put a text under the pointer which no type sets in one line of a window, the page's own

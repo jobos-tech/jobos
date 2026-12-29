@@ -4,7 +4,10 @@
    What a person looks for is on the page and nowhere else. It is not in the address, because a
    browser keeps that in its history, and the field asks the browser neither to complete nor to
    check what is typed. The question and its places stay while another view is shown, so that the
-   way back from the timeline leads to them, and are forgotten with the job or the sign-in.
+   way back from the timeline leads to them, and are forgotten with the job or the sign-in. The
+   address has the stretch of time that is searched, where that is not everything: from its second
+   `since` on, up to `until`, and `of` which pairings, or of all without that. One day is a stretch
+   as well.
 
    What is found is the server's to say. The page marks the words in the lines that it is given, by
    the rule by which the server compares them (`letters`). A line in which it finds nothing to mark
@@ -18,7 +21,7 @@
 import {
   Trouble, byId, drawn, empty, joined, line, lines, make, put, quoted, sentence
 } from "./common.js";
-import { fromTo } from "./clock.js";
+import { dayOf, fromTo, moved, startOf } from "./clock.js";
 
 const HINT = "All of the words have to have stood on one screen at the same time, or to have " +
   "been said within a minute of each other. A word is also found inside of a longer one, " +
@@ -58,6 +61,11 @@ let parts = null;
 /* The words that are looked for, each as it was typed and as it is compared, or null. */
 let question = null;
 
+/* The stretch that is searched, as `{ since, until, of }`, or null for all that was recorded, and
+   the last one that the address named and that is not a day. */
+let stretch = null;
+let linked = null;
+
 /* The link of the place that was opened last. */
 let opened = null;
 
@@ -77,28 +85,37 @@ let asked = null;
 export function init(given) {
   page = given;
   page.minute(heard);
-  sight = new IntersectionObserver(moved);
+  page.keys(pressed);
+  sight = new IntersectionObserver(sighted);
 }
 
 /* The places of before are there again, with their times by the clock that the job has now. The
    keyboard's place goes to the one that was opened, and to the field where there is none. What was
-   asked for when the view was left never came, so it is asked for again. */
+   asked for when the view was left never came, so it is asked for again. Where the address names
+   another stretch than before, the question is asked anew for that one. */
 export function show(words) {
   const comes = away;
+  const other = stretchOf(words);
+  let answers = null;
   away = false;
   if (!parts) {
     made();
   }
+  if (JSON.stringify(other) !== JSON.stringify(stretch)) {
+    stretch = other;
+    answers = question && asks();
+  }
+  dated();
   parts.lists.forEach(told);
   if (!comes) {
-    return null;
+    return answers;
   }
   if (opened) {
     page.focus(opened);
   } else if (!parts.lists.some(function (list) { return list.found.length; })) {
     page.focus(parts.field);
   }
-  return Promise.all(parts.lists.map(resumed).concat(pictures()));
+  return answers || Promise.all(parts.lists.map(resumed).concat(pictures()));
 }
 
 export function leave(over) {
@@ -112,6 +129,7 @@ export function leave(over) {
     unpictured();
     parts = null;
     question = null;
+    linked = null;
     opened = null;
     people = [];
     empty(byId("view-search"));
@@ -123,7 +141,18 @@ function heard(found) {
   people = found.clients.filter(function (one) {
     return one.job === page.job().slug;
   });
+  spelled();
   parts.lists.forEach(told);
+}
+
+/* The key that leads to this view gives its field the keyboard's place, with what stands there
+   chosen, so that it is typed over. */
+function pressed(event) {
+  if (event.key === "/") {
+    event.preventDefault();
+    page.focus(parts.field);
+    parts.field.select();
+  }
 }
 
 /* Making the view */
@@ -151,9 +180,46 @@ function made() {
   button.type = "button";
   button.addEventListener("click", asks);
   row.setAttribute("role", "search");
-  parts = { field: field, lists: [SCREENS, MEETINGS].map(listOf) };
+  parts = { field: field, when: chooser(), lists: [SCREENS, MEETINGS].map(listOf) };
   both.append(...parts.lists.map(function (list) { return list.block; }));
-  byId("view-search").append(joined(row, [label, field, button]), hint, both);
+  byId("view-search").append(joined(row, [label, field, button]), hint, parts.when.block, both);
+}
+
+/* When: everything, one day, or the stretch that the address named. What is chosen is searched at
+   once. */
+function chooser() {
+  const when = { block: make("fieldset", "period"), day: make("input"), says: make("span") };
+  const one = make("span", "one-day");
+  /* The day in the field, where it is one of those that can be searched. While a year is typed, its
+     first digits are a year as well. */
+  function typed() {
+    return when.day.checkValidity() ? when.day.value : "";
+  }
+  when.block.appendChild(make("legend", "visually-hidden", "When"));
+  [["all", make("span", "", "All that was recorded")], ["one", make("span", "", "One day")],
+   ["linked", when.says]].forEach(function (choice) {
+    const button = when[choice[0]] = make("input");
+    const label = make("label");
+    button.type = "radio";
+    button.name = "when";
+    button.addEventListener("change", function () {
+      return within(choice[0] === "all" ? null : choice[0] === "linked" ? linked
+        : dayLong(typed() || dayOf()));
+    });
+    when.block.appendChild(joined(label, [button, choice[1]]));
+  });
+  when.day.type = "date";
+  /* The server takes a moment from 1970 on and before the year 3000, and these days lie within that
+     by every clock. */
+  when.day.min = "1970-01-02";
+  when.day.max = "2999-12-30";
+  when.day.setAttribute("aria-label", "The day");
+  when.day.addEventListener("change", function () {
+    return typed() ? within(dayLong(typed())) : null;
+  });
+  when.one.parentNode.replaceWith(one);
+  joined(one, [when.one.parentNode, when.day]);
+  return when;
 }
 
 /* A list of places of one kind. `found` are the places with their elements, `next` is the word with
@@ -186,6 +252,72 @@ function fresh(list) {
   list.older.hidden = true;
   list.trouble.textContent = "";
   [list.count, list.places, list.read].forEach(empty);
+}
+
+/* When */
+
+/* The stretch that these words of the address name, or null. */
+function stretchOf(words) {
+  const seconds = [words.since, words.until].map(function (text) {
+    return /^\d{1,11}$/.test(text || "") ? Number(text) : null;
+  });
+  return seconds[0] !== null && seconds[0] < seconds[1]
+    ? { since: seconds[0], until: seconds[1], of: (words.of || "").split(",").filter(Boolean) }
+    : null;
+}
+
+/* The words of the address for the stretch that is searched. */
+function wordsOf() {
+  return stretch ? { since: stretch.since, until: stretch.until, of: stretch.of.join(",") } : {};
+}
+
+/* A day as a stretch: from its first second to the first of the next day. */
+function dayLong(day) {
+  return { since: startOf(day), until: startOf(moved(day, 1)), of: [] };
+}
+
+/* Search this stretch from now on. */
+function within(other) {
+  stretch = other;
+  page.note(wordsOf());
+  dated();
+  return asks();
+}
+
+/* Show which stretch is searched. One that is a day by the clock of the job counts as that day. */
+function dated() {
+  const when = parts.when;
+  const day = stretch && dayOf(stretch.since);
+  const whole = Boolean(stretch) && JSON.stringify(dayLong(day)) === JSON.stringify(stretch);
+  if (whole) {
+    when.day.value = day;
+  } else if (stretch) {
+    linked = stretch;
+  }
+  when.all.checked = !stretch;
+  when.one.checked = whole;
+  when.linked.checked = Boolean(stretch) && !whole;
+  spelled();
+}
+
+/* Write from when to when the stretch of a link is, and of which computers. */
+function spelled() {
+  parts.when.linked.parentNode.hidden = !linked;
+  if (linked) {
+    const names = Array.from(new Set(linked.of.map(nameOf)));
+    parts.when.says.replaceChildren(fromTo(linked.since, linked.until),
+      ...names.flatMap(function (name) { return [", ", quoted("", name)]; }));
+  }
+}
+
+/* What a request has to say of the stretch. */
+function bounds() {
+  return stretch ? { start: stretch.since, end: stretch.until, client: stretch.of } : {};
+}
+
+/* What a sentence says of it. */
+function thatTime() {
+  return stretch ? " in that time" : "";
 }
 
 /* Asking */
@@ -223,7 +355,9 @@ function asks() {
 async function look(list, which) {
   const turn = ++list.turn;
   const older = which === "older";
-  const asked = { words: question.map(function (word) { return word.typed; }).join(" ") };
+  const asked = Object.assign({
+    words: question.map(function (word) { return word.typed; }).join(" ")
+  }, bounds());
   if (older) {
     asked.next = list.next;
   }
@@ -264,12 +398,12 @@ function resumed(list) {
 }
 
 /* Ask how far the server has read the screens. Without a beginning it would answer for the last
-   days alone, and the search is about everything. */
+   days alone, and a search without a stretch is about everything. */
 async function measured(list, turn) {
   let far;
   list.waits = "far";
   try {
-    far = await content(await list.kind.measure({ start: 0 }));
+    far = await content(await list.kind.measure(Object.assign({ start: 0 }, bounds())));
   } catch (found) {
     far = sentence(found);
   }
@@ -306,12 +440,13 @@ function added(list, places) {
   }
 }
 
-/* A place, which is a link to the moment `at` on the timeline. `holds` are the elements of what
+/* A place, which is a link to the moment `at` on the timeline. The address keeps the stretch that
+   is searched, so that the link of this view leads back to it. `holds` are the elements of what
    stood there or was said, and `more` says how many others there are, each of them a `thing`. */
 function placeOf(place, at, holds, more, thing) {
   const one = { place: place, link: make("a", "place"), when: make("span", "when"),
                 computer: quoted("computer") };
-  one.link.href = page.link("timeline", { client: place.client, at: at });
+  one.link.href = page.link("timeline", Object.assign(wordsOf(), { client: place.client, at: at }));
   one.link.addEventListener("click", function () {
     opened = one.link;
   });
@@ -389,7 +524,7 @@ function framed(place) {
 }
 
 /* Places have come into sight, or have gone out of it before their pictures were asked for. */
-function moved(seen) {
+function sighted(seen) {
   seen.forEach(function (entry) {
     waiting = waiting.filter(function (one) { return one.link !== entry.target; });
     waiting.push(...pictured.filter(function (one) {
@@ -529,22 +664,23 @@ function counted(list) {
   const number = list.found.length;
   const together = question.length > 1 ? " together" : "";
   if (!number) {
-    return [list.kind.none, ...named(), together + "."];
+    return [list.kind.none, ...named(), together + thatTime() + "."];
   }
   return [...named(), list.kind.some + together + (list.next !== null
-    ? " more than " + number + " times. These are the newest " + number + "."
-    : number === 1 ? " once." : " " + number + " times, the newest first.")];
+    ? " more than " + number + " times" + thatTime() + ". These are the newest " + number + "."
+    : number === 1 ? " once" + thatTime() + "."
+      : " " + number + " times" + thatTime() + ", the newest first.")];
 }
 
 /* How many meetings have no transcript, and what the server lacks to make one. */
 function unheard(far) {
   const job = page.job().slug;
   return (far.sentence ? [[far.sentence]] : []).concat([[
-    !far.meetings ? "No meetings are found for " + job + " yet."
-      : !far.without ? "Every meeting has a transcript."
+    !far.meetings ? "No meetings are found for " + job + (thatTime() || " yet") + "."
+      : !far.without ? "Every meeting" + thatTime() + " has a transcript."
         : far.without + " of " + far.meetings + (far.meetings === 1 ? " meeting" : " meetings") +
-          (far.without === 1 ? " has" : " have") + " no transcript. Why: jobos server meetings " +
-          job
+          thatTime() + (far.without === 1 ? " has" : " have") +
+          " no transcript. Why: jobos server meetings " + job
   ]]);
 }
 
@@ -561,12 +697,20 @@ function howFar(far) {
   });
   const lacks = far.reading.sentence ? [[far.reading.sentence]] : [];
   if (!computers.length) {
-    return lacks.concat([["No computer is paired for " + page.job().slug + " yet. Make a pairing " +
-      "code with: jobos server invite " + page.job().slug]]);
+    return lacks.concat([[nobody()]]);
   }
   return lacks.concat(computers.every(function (one) {
     return one.numbers.recordings && !one.missing.length;
-  }) ? [["All that was recorded of the screens is read."]] : computers.map(farOf));
+  }) ? [["All that was recorded of the screens" + thatTime() + " is read."]]
+    : computers.map(farOf));
+}
+
+/* Why there is no computer whose screens could be read. A link can name one of another job. */
+function nobody() {
+  const job = page.job().slug;
+  return stretch && stretch.of.length ? "The link names no computer of " + job + "."
+    : "No computer is paired for " + job + " yet. Make a pairing code with: jobos server invite " +
+      job;
 }
 
 /* What of the recordings of a computer is not read, each kind with its number. */
@@ -590,7 +734,8 @@ function farOf(computer) {
   const all = computer.missing;
   const said = all.slice(0, -1).join(", ") + (all.length > 1 ? " and " : "") + all.slice(-1);
   if (!computer.numbers.recordings) {
-    return ["Nothing is recorded of ", name, " yet."];
+    return stretch ? ["Nothing was recorded of ", name, thatTime() + "."]
+      : ["Nothing is recorded of ", name, " yet."];
   }
   if (its.read_from === null) {
     return ["The screen of ", name, " is not read: " + (its.skipped

@@ -12,6 +12,43 @@
   margin-top: 0;
 }
 
+#view-search .period {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1.25rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  border: 0;
+  overflow-wrap: anywhere;
+}
+
+#view-search .one-day {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+#view-search .period label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2rem;
+  cursor: pointer;
+}
+
+#view-search .period input {
+  accent-color: var(--ink);
+}
+
+#view-search .period input[type="date"] {
+  min-height: 2.25rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.375rem;
+  background: var(--surface);
+}
+
 /* A line of a screen, a name and a word that is looked for can be longer than the window is
    wide. */
 #view-search .found {

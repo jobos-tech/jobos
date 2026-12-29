@@ -35,14 +35,14 @@ SIZES = {
     "common.js": 11_000,
     "index.html": 9_000,
     "page.css": 25_000,
-    "page.js": 36_000,
+    "page.js": 37_000,
     "settings.js": 12_000,
     "tasks.js": 21_000,
     "timeline.js": 50_000,
     "computers.js": 8_000,
     "computers.css": 1_000,
     "search.css": 4_000,
-    "search.js": 23_000,
+    "search.js": 28_000,
     "usage.css": 5_000,
     "usage.js": 29_000,
     "variables.css": 4_000,
@@ -311,9 +311,10 @@ class Files(unittest.TestCase):
         self.assertEqual(sorted(pattern.pattern for pattern in met),
                          sorted(pattern.pattern for pattern in sum(lists.values(), [])),
                          "one address for each pattern of the two lists")
-        # No address is written anywhere else, and nothing is asked for in another way.
+        # No address is written anywhere else, and nothing is asked for in another way. A slash
+        # alone is the key that leads to the search.
         named = dict(re.findall(r'(\w+): "([^"]*)"', block))
-        self.assertEqual(sorted(re.findall(r'"(/[^"]*)"', self.script)), sorted(named.values()))
+        self.assertEqual(sorted(re.findall(r'"(/[^"]+)"', self.script)), sorted(named.values()))
         asked = re.findall(r"fetch\((.+?), \{", self.script)
         self.assertEqual(asked, ["address(name, parts, query)", "address(name, parts)",
                                  "ADDRESSES.session"])

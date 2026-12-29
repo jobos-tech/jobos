@@ -87,9 +87,9 @@ class Modules(unittest.TestCase):
             with self.subTest(script=name):
                 text = code(name)
                 # Every text of a script stands between two double quotes, so that the search
-                # for addresses sees them all.
+                # for addresses sees them all. A slash alone is a key.
                 self.assertNotRegex(re.sub(r'"[^"\n]*"', "", text), "[`']")
-                self.assertEqual(re.findall(r'"(/[^"]*)"', text),
+                self.assertEqual(re.findall(r'"(/[^"]+)"', text),
                                  listed if name == "page.js" else [])
         for name, _ in page.FILES.values():
             with self.subTest(file=name):

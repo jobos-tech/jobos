@@ -149,6 +149,25 @@ class Searched(Settled):
     function field() {
       return one("input[type=text]");
     }
+    /* When is searched: the choices that are there with the one that is chosen first, and the day
+       that stands in its field. */
+    function when() {
+      const all = every(".period label").filter(function (label) { return !label.hidden; });
+      const texts = all.map(function (label) { return label.textContent.trim(); });
+      const chosen = all.findIndex(function (label) { return label.firstChild.checked; });
+      return [texts[chosen]].concat(texts, one("input[type=date]").value);
+    }
+    function choose(text) {
+      every(".period label").filter(function (label) {
+        return !label.hidden && label.textContent.trim().indexOf(text) === 0;
+      })[0].firstChild.click();
+      return rested();
+    }
+    function onDay(day) {
+      one("input[type=date]").value = day;
+      one("input[type=date]").dispatchEvent(new Event("change", { bubbles: true }));
+      return rested();
+    }
     /* A text of the view with its marked words between brackets. */
     function marks(element) {
       return element && Array.from(element.childNodes).map(function (part) {
@@ -196,6 +215,7 @@ class Searched(Settled):
       const lists = every(".found").map(stood);
       return Object.assign({}, lists[0], {
         said: lists[1], field: field() && field().value,
+        when: field() && when(),
         placed: placed(), words: words(), title: byId("title").textContent, tab: document.title,
         requests: requests.splice(0)
       });
@@ -409,6 +429,10 @@ class Asking(Searched):
                 self.assertEqual(self.seen[step]["words"], {"job": "acme", "view": "search"})
                 self.assertNotRegex(self.seen[step]["tab"].lower(), "budget|north")
         self.assertNotRegex(self.seen["kept"].lower(), "budget|north|nowhere")
+
+    def test_everything_that_was_recorded_is_searched_at_first(self):
+        self.assertEqual(self.seen["first"]["when"],
+                         ["All that was recorded", "All that was recorded", "One day", ""])
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -860,6 +884,319 @@ class OneComputer(Searched):
 
     def test_what_lasted_over_midnight_has_the_day_of_both_its_ends(self):
         self.assertEqual(self.places("found")[0]["when"], " to ".join(self.seen["night"]))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class When(Several):
+    """One day, and a stretch that the address names. The clock of the job is twelve hours behind
+    UTC, so that its days begin at noon there."""
+
+    SET = {"zone": NOBODYS_ZONE}
+    MISSING = {"budget": {"meetings": 14, "without": 2, "sentence": None}}
+
+    STEPS = """
+    const at = /*AT*/;
+    const own = Object.assign({}, words());
+    /* Have the address name this, as a link does. */
+    async function linked(more) {
+      location.hash = new URLSearchParams(Object.assign({}, own, more)).toString();
+      return rested();
+    }
+    /* Choose one day, and say whether that is today. */
+    async function onToday() {
+      const writes = new Intl.DateTimeFormat("en-CA",
+        { timeZone: ZONE, year: "numeric", month: "2-digit", day: "2-digit" });
+      const before = writes.format(new Date());
+      const found = await choose("One day");
+      return [before, writes.format(new Date())].includes(found.when.slice(-1)[0]);
+    }
+    seen.all = await asks("budget");
+    seen.is_today = [await onToday()];
+    seen.day = await onDay("2026-03-13");
+    seen.next = await onDay("2026-03-14");
+    seen.typing = [await onDay("0202-03-14"), await onDay("1970-01-01"), await onDay(""),
+                   await onDay("2999-12-31"), await onDay("9999-12-31")];
+    seen.bounds = [await onDay("1970-01-02"), await onDay("2999-12-30")];
+    await onDay("2026-03-14");
+    /* The minute's answer comes while a day is typed. */
+    let release = null;
+    late.clients = new Promise(function (resolve) { release = resolve; });
+    await chosen("Tasks");
+    await chosen("Search");
+    one("input[type=date]").value = "";
+    late.clients = null;
+    release();
+    seen.typed = await rested();
+    seen.anything = await choose("All that was recorded");
+    seen.mistyped = await onDay("0226-03-14");
+    seen.is_today.push(await onToday());
+    await choose("All that was recorded");
+
+    seen.stretch = await linked({ since: at, until: at + 300, of: /*STUDIO*/ });
+    seen.lasts = lasts(at, at + 300, ZONE);
+    seen.without = await choose("All that was recorded");
+    seen.again = await choose(seen.lasts);
+    seen.two = await linked({ since: at, until: at + 300, of: /*STUDIO*/ + "," + /*LAPTOP*/ });
+    seen.everybody = await linked({ since: at, until: at + 300 });
+    seen.unmet = await asks("a word that nobody said");
+    await asks("budget");
+    seen.link = await linked({ since: /*DAY*/ - 43200, until: /*DAY*/ + 43200 });
+    seen.wrong = [];
+    for (const wrong of [{ since: at }, { until: at }, { since: at + 300, until: at },
+                         { since: at, until: at }, { since: "noon", until: at },
+                         { since: "-5", until: at }, { since: at + ".5", until: at + 300 },
+                         { since: 999999999998, until: 999999999999 }]) {
+      const found = await linked(wrong);
+      seen.wrong.push([found.when[0], found.places.length]);
+    }
+    seen.nobody = await linked({ since: at, until: at + 300, of: "c_000000000000" });
+
+    /* To a place and back by the link of the row, which leads to the same stretch. */
+    seen.before = await linked({ since: at, until: at + 300, of: /*LAPTOP*/ });
+    await after(function () { every(".place")[0].click(); });
+    seen.led = words();
+    requests.length = 0;
+    await chosen("Search");
+    seen.back = stands();
+    await job("globex");
+    seen.other = stands();
+    """
+    AT = DAY + 8 * HOUR
+
+    @classmethod
+    def words(cls):
+        cls.recorded("laptop", "32:00", "32:05")
+        cls.read("studio", "08:00", (0, ["Notes", "a budget of studio"]))
+        cls.read("laptop", "08:00", (0, ["Notes", "a budget of laptop"]))
+        cls.read("laptop", "32:00", (0, ["Notes", "a budget of the next day"]))
+
+    @classmethod
+    def given(cls):
+        return {"AT": cls.AT, "DAY": DAY, "STUDIO": cls.who["studio"],
+                "LAPTOP": cls.who["laptop"]}
+
+    def found(self, step):
+        return sorted(place["lines"][0].partition(" of ")[2] for place in self.places(step))
+
+    def asked(self, step, more):
+        """That a step asked all three requests about the same stretch."""
+        for name, first in (("search", "words=budget&"), ("said", "words=budget&"), ("text", "")):
+            with self.subTest(step=step, name=name):
+                self.assertEqual(self.queries(step, name), [first + more])
+
+    def test_a_day_is_that_of_the_clock_of_the_job(self):
+        noon = DAY - 12 * HOUR
+        self.asked("day", f"start={noon}&end={noon + 24 * HOUR}")
+        self.asked("next", f"start={noon + 24 * HOUR}&end={noon + 48 * HOUR}")
+        self.assertEqual([self.found(step) for step in ("all", "day", "next")], [
+            ["laptop", "studio", "the next day"], ["laptop", "studio"], ["the next day"]])
+        self.assertEqual(self.seen["day"]["when"],
+                         ["One day", "All that was recorded", "One day", "2026-03-13"])
+        self.assertEqual(self.seen["is_today"], [True, True],
+                         "with no day in the field, and with one long ago, the choice is today")
+
+    def test_the_address_has_the_stretch_and_not_the_words(self):
+        noon = DAY - 12 * HOUR
+        for step, more in (
+                ("all", {}), ("day", {"since": str(noon), "until": str(noon + 24 * HOUR)}),
+                ("anything", {}), ("again", {"since": str(self.AT), "until": str(self.AT + 300),
+                                             "of": self.who["studio"]})):
+            with self.subTest(step=step):
+                self.assertEqual(self.seen[step]["words"],
+                                 {"job": "acme", "view": "search", **more})
+
+    def test_a_day_that_is_not_typed_to_its_end_or_that_the_server_does_not_take_is_no_day(self):
+        for step in self.seen["typing"]:
+            self.assertEqual([one for one in step["requests"] if "/acme/" in one], [])
+            self.assertEqual(step["words"], self.seen["next"]["words"])
+        self.assertEqual((self.seen["mistyped"]["when"][0], self.seen["mistyped"]["words"]),
+                         ("All that was recorded", self.seen["anything"]["words"]))
+        for step in self.seen["bounds"]:
+            self.assertEqual((step["trouble"], step["places"]), ("", []))
+            self.assertIn("in that time", step["count"])
+        self.assertEqual(self.seen["typed"]["when"][-1], "", "what is typed stays as it is")
+        self.assertEqual(self.seen["typed"]["when"][0], "One day")
+
+    def test_a_stretch_of_the_address_is_searched_and_can_be_chosen_again(self):
+        at, whole = self.AT, "All that was recorded"
+        label = f"{self.seen['lasts']}, studio"
+        only = f"start={at}&end={at + 300}&client={self.who['studio']}"
+        self.asked("stretch", only)
+        self.assertEqual(self.found("stretch"), ["studio"])
+        for step in ("stretch", "again"):
+            with self.subTest(step=step):
+                self.assertEqual(self.seen[step]["when"][:4], [label, whole, "One day", label])
+        self.assertEqual(self.seen["without"]["when"][:4], [whole, whole, "One day", label])
+        self.assertEqual(len(self.found("without")), 3)
+        self.asked("again", only)
+
+    def test_the_stretch_of_a_link_can_be_that_of_several_pairings_or_of_all(self):
+        at = self.AT
+        self.asked("two", f"start={at}&end={at + 300}&client={self.who['studio']}"
+                          f"&client={self.who['laptop']}")
+        self.assertEqual(self.seen["two"]["when"][0], f"{self.seen['lasts']}, studio, laptop")
+        self.asked("everybody", f"start={at}&end={at + 300}")
+        self.assertEqual(self.seen["everybody"]["when"][0], self.seen["lasts"])
+
+    def test_a_stretch_that_is_a_day_is_one_day(self):
+        self.assertEqual((self.seen["link"]["when"][0], self.seen["link"]["when"][-1]),
+                         ("One day", "2026-03-13"))
+
+    def test_an_address_that_names_no_stretch_is_about_everything(self):
+        self.assertEqual(self.seen["wrong"], [["All that was recorded", 3]] * 8)
+
+    def test_a_link_that_names_no_computer_of_the_job_says_so(self):
+        self.assertEqual(self.seen["nobody"]["read"], ["The link names no computer of acme."])
+        self.assertEqual(self.places("nobody"), [])
+
+    def test_the_sentences_are_about_that_time(self):
+        found = self.seen["stretch"]
+        self.assertEqual(found["count"], "“budget” stood on the screen once in that time.")
+        self.assertEqual(self.seen["everybody"]["count"],
+                         "“budget” stood on the screen 2 times in that time, the newest first.")
+        self.assertEqual(found["read"],
+                         ["All that was recorded of the screens in that time is read."])
+        self.assertEqual(found["said"]["count"], "No transcript has “budget” in that time.")
+        self.assertEqual(found["said"]["read"], [
+            "2 of 14 meetings in that time have no transcript. Why: jobos server meetings acme"])
+        self.assertEqual(self.seen["unmet"]["said"]["read"],
+                         ["No meetings are found for acme in that time."])
+
+    def test_a_place_leads_back_to_the_stretch_in_which_it_was_found(self):
+        stretch = {"since": str(self.AT), "until": str(self.AT + 300), "of": self.who["laptop"]}
+        self.assertLessEqual(stretch.items(), self.seen["led"].items())
+        back = self.seen["back"]
+        self.assertEqual((back["words"], back["places"], back["placed"]),
+                         ({"job": "acme", "view": "search", **stretch,
+                           **{key: self.seen["led"][key] for key in ("client", "at", "day")
+                              if key in self.seen["led"]}}, self.places("before"), 0))
+        self.assertEqual(self.queries("back", "search"), [])
+
+    def test_nothing_of_the_stretch_stays_with_another_job(self):
+        """The day of the timeline does."""
+        self.assertEqual((self.seen["other"]["when"], self.seen["other"]["words"]),
+                         (["All that was recorded", "All that was recorded", "One day", ""],
+                          {"job": "globex", "view": "search", "day": "2026-03-13"}))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Linked(Searched):
+    """The page is opened by a link that names a stretch of a computer that was paired anew."""
+
+    STEPS = """
+    seen.first = stands();
+    seen.lasts = lasts(/*AT*/, /*AT*/ + 300, "UTC");
+    seen.found = await asks("budget");
+    """
+    AT = DAY + 8 * HOUR
+
+    @classmethod
+    def records(cls):
+        cls.paired("before", "laptop", "a10000", end="revoke")
+        super().records()
+        cls.START = (f"job=acme&view=search&since={cls.AT}&until={cls.AT + 300}"
+                     f"&of={cls.who['before']},{cls.who['laptop']}")
+
+    @classmethod
+    def words(cls):
+        cls.read("laptop", "08:00", (0, ["Notes", "a budget"]))
+        cls.read("laptop", "08:10", (0, ["Notes", "a budget"]))
+
+    @classmethod
+    def given(cls):
+        return {"AT": cls.AT}
+
+    def test_the_stretch_is_chosen_and_has_the_name_of_its_computer_once(self):
+        first = self.seen["first"]
+        self.assertEqual((first["when"][0], first["placed"], first["shown"]),
+                         (f"{self.seen['lasts']}, laptop", "field", 0))
+        self.assertEqual(len(self.places("found")), 1)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Key(Searched):
+    """The key that leads to the search from every view."""
+
+    STEPS = """
+    function press(sign, held) {
+      const event = new KeyboardEvent("keydown",
+        Object.assign({ key: sign, bubbles: true, cancelable: true }, held));
+      document.activeElement.dispatchEvent(event);
+      return event.defaultPrevented;
+    }
+    /* Whether the page took the key, and where the person is then. */
+    async function pressed(sign, held) {
+      const taken = press(sign, held);
+      const at_once = [words().view, placed()];
+      await sleep(300);
+      return [taken].concat(at_once, words().view, placed());
+    }
+    const from = links().map(function (link) { return link.textContent; });
+    seen.views = {};
+    for (const label of from) {
+      await chosen(label);
+      document.activeElement.blur();
+      const view = words().view;
+      seen.views[view] = await pressed("/");
+      history.back();
+      await sleep(300);
+      seen.views[view].push(words().view);
+    }
+    await chosen("Tasks");
+    byId("job").focus();
+    seen.field = await pressed("/");
+    document.activeElement.blur();
+    seen.held = [await pressed("/", { ctrlKey: true }), await pressed("/", { metaKey: true })];
+    seen.other = await pressed("7", { shiftKey: true });
+    seen.shift = await pressed("/", { shiftKey: true });
+    await asks("budget");
+    every(".place")[0].focus();
+    seen.letter = await pressed("x");
+    seen.within = await pressed("/");
+    seen.selected = [field().selectionStart, field().selectionEnd, every(".place").length];
+    every(".period input")[0].focus();
+    seen.choice = await pressed("/");
+    one("input[type=date]").focus();
+    seen.date = await pressed("/");
+    window.fetch = async function () {
+      return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
+    };
+    await asks("budget");
+    document.activeElement.blur();
+    seen.out = await pressed("/");
+    """
+
+    @classmethod
+    def words(cls):
+        cls.read("laptop", "08:00", (0, ["Notes", "a budget"]))
+
+    def test_the_key_leads_to_the_field_from_every_view_and_the_way_back_leads_there_again(self):
+        views = re.findall(r'\{ name: "(\w+)",', page.file("page.js").decode())
+        self.assertEqual(list(self.seen["views"]), views)
+        for view, found in self.seen["views"].items():
+            with self.subTest(view=view):
+                self.assertEqual(found[:-1], [True, "search", "field", "search", "field"])
+                if view != "search":
+                    self.assertEqual(found[-1], view)
+
+    def test_in_a_field_with_ctrl_or_the_command_key_the_key_is_the_browsers(self):
+        for found in (self.seen["field"], *self.seen["held"], self.seen["other"]):
+            self.assertEqual((found[0], found[3]), (False, "tasks"))
+        self.assertEqual(self.seen["shift"][0], True, "some keyboards have the sign with Shift")
+
+    def test_no_other_key_moves_the_keyboards_place(self):
+        self.assertEqual(self.seen["letter"], [False, "search", 0, "search", 0])
+
+    def test_with_places_it_has_the_question_of_before_ready_to_be_typed_over(self):
+        self.assertEqual(self.seen["within"], [True, "search", "field", "search", "field"])
+        self.assertEqual(self.seen["selected"], [0, len("budget"), 1])
+
+    def test_a_choice_is_no_field_in_which_a_person_types(self):
+        self.assertEqual(self.seen["choice"], [True, "search", "field", "search", "field"])
+        self.assertEqual(self.seen["date"][0], False)
+
+    def test_it_leads_nowhere_once_the_page_is_signed_out(self):
+        self.assertEqual(self.seen["out"][0], False)
 
 
 class Pictures(Searched):
@@ -1482,6 +1819,22 @@ class NotAllRead(HowFar):
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class InThatTime(HowFar):
+    """How far the screens of a stretch are read."""
+
+    SINCE, UNTIL = DAY + 8 * HOUR + 300, DAY + 8 * HOUR + 1200
+    START = f"job=acme&view=search&since={SINCE}&until={UNTIL}"
+    COMPUTERS = {"atlas": (30, [READ, READ, None, READ, None, None]), "desk": (5, [READ]),
+                 "quiet": (0, [])}
+
+    def test_each_computer_has_the_sentence_that_the_command_prints_for_the_stretch(self):
+        sentences = self.sentences(True, self.SINCE, self.UNTIL)
+        self.assertEqual(self.seen["found"]["read"], sentences)
+        self.assertIn("Nothing was recorded of desk in that time.", sentences)
+        self.assertIn("but for 1 recording that waits.", " ".join(sentences))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class PassedOver(HowFar):
     """The recordings are older than those that the server reads by itself."""
 
@@ -1572,7 +1925,7 @@ class Wide(Sized):
       return { left: box.left, top: box.top, right: box.right, bottom: box.bottom,
                width: box.width, height: box.height };
     }
-    location.hash = "job=acme&view=search";
+    location.hash = "job=acme&view=search&since=/*SINCE*/&until=/*UNTIL*/&of=/*LONG*/";
     await until("the field", function () { return one("#view-search input"); });
     const field = one("#view-search input");
     field.value = "budget";
@@ -1582,8 +1935,9 @@ class Wide(Sized):
     const root = document.documentElement;
     seen.view = [root.clientWidth, root.scrollWidth];
     seen.boxes = {};
-    ["input", ".asks button", ".found", ".place", ".shot", ".words", ".title", ".lines li",
-     ".count", ".read p"].forEach(function (name) {
+    ["input[type=text]", ".asks button", ".period label", "input[type=date]", ".found", ".place",
+     ".shot", ".words", ".when", ".computer", ".title", ".lines li", ".count",
+     ".read p"].forEach(function (name) {
       seen.boxes[name] = all("#view-search " + name).map(lies);
     });
     /* As narrow as the smallest telephones are. */
@@ -1591,6 +1945,12 @@ class Wide(Sized):
     seen.small = ["#view-search", "#view-search input", "#view-search .asks button"].map(
       function (name) { return lies(one(name)); });
     """
+
+    @classmethod
+    def steps(cls):
+        start = DAY + 8 * HOUR
+        return (super().steps().replace("/*SINCE*/", str(start))
+                .replace("/*UNTIL*/", str(start + HOUR)).replace("/*LONG*/", cls.who["long"]))
 
     @classmethod
     def records(cls):
@@ -1618,7 +1978,8 @@ class Wide(Sized):
                     self.assertLessEqual(box["right"], width + 0.5)
 
     def test_the_field_and_its_button_are_in_one_line_and_as_high_as_each_other(self):
-        (field,), (button,) = self.seen["boxes"]["input"], self.seen["boxes"][".asks button"]
+        (field,), (button,) = (self.seen["boxes"][name]
+                               for name in ("input[type=text]", ".asks button"))
         self.assertLess(field["right"], button["left"])
         self.assertAlmostEqual(field["top"], button["top"], delta=1)
         self.assertAlmostEqual(field["height"], button["height"], delta=1)
@@ -1626,6 +1987,14 @@ class Wide(Sized):
         view, field, button = self.seen["small"]
         self.assertLessEqual(button["right"], view["right"] + 0.5)
         self.assertGreater(field["width"], 100)
+
+    def test_the_day_stands_beside_its_choice_and_a_choice_that_fits_is_one_line(self):
+        [every, one, _], [day] = (self.seen["boxes"][name]
+                                  for name in (".period label", "input[type=date]"))
+        self.assertLess(every["height"], 40)
+        self.assertLess(one["right"], day["left"])
+        self.assertLess(day["top"], one["top"] + one["height"] / 2)
+        self.assertGreater(day["bottom"], one["top"] + one["height"] / 2)
 
     def test_the_lists_are_beside_each_other_or_below_each_other_in_a_narrow_window(self):
         screens, meetings = self.seen["boxes"][".found"]
