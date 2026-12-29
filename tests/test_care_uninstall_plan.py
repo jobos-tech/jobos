@@ -98,9 +98,9 @@ class Look(Plan):
             f"the last 2 recordings, which stay in {self.dirs.data / 'ring'} unless you have the "
             "recordings deleted. To have it do its part first, answer no, start it with `jobos "
             "server run` in a terminal of its own, and run `jobos uninstall` again.",
-            "A computer is still paired with this server: laptop (acme). It goes on recording and "
-            "can no longer deliver. `jobos client leave` ends that, typed on that computer and "
-            "not on this one.", ELSEWHERE))
+            "A computer is still paired with this server: laptop (acme). It goes on recording "
+            "after this and can no longer deliver. `jobos client leave` ends that, typed on that "
+            "computer and not on this one.", ELSEWHERE))
         self.assertEqual((plan.sharing, plan.tool), ("", uninstall.Tool(
             self.prefix, tuple(self.a_program("uv")))))
 
@@ -122,8 +122,8 @@ class Look(Plan):
         self.assertEqual(plan.data, ("the recordings", "the records", "the settings"))
         self.assertEqual(plan.notes, (
             "2 computers are still paired with this server: desk (acme) and laptop (acme). They go "
-            "on recording and can no longer deliver. `jobos client leave` ends that, typed on each "
-            "of them and not on this one.", ELSEWHERE))
+            "on recording after this and can no longer deliver. `jobos client leave` ends that, "
+            "typed on each of them and not on this one.", ELSEWHERE))
         self.hermes = None
         self.assertNotIn(ELSEWHERE, self.look().notes, "this computer has no agents")
 
@@ -218,7 +218,7 @@ class Look(Plan):
         """What the plan says of the notes about the ring where the server is offered some of it, or
         has some."""
         size = pairing.recorded_for_file(self.dirs).stat().st_size
-        return f"the notes of which of them a server has, {size} bytes in {self.dirs.state}"
+        return f"the notes of which recordings a server has, {size} bytes in {self.dirs.state}"
 
     def test_what_an_earlier_pairing_has_left_in_the_ring_is_offered_to_no_server(self):
         """A pass of the recorder sets that aside. It is delivered under no pairing."""
@@ -809,18 +809,22 @@ class List(Plan):
         path.write_text(text, encoding="utf-8")
         return path
 
-    def not_known(self, why, begins=None):
+    def not_known(self, why, begins=None, waits=False):
         """That nothing works on the recordings is said once, and nothing is promised of what is
         there. With `begins`, which is the beginning of what is said, their place is known, and a
-        link keeps the command away from it."""
+        link keeps the command away from it. That no deletion goes on is said where one `waits`."""
         plan = self.look()
         self.assertIsNone(plan.ring.place)
-        nothing = "no deletion goes on."
-        said = (f"{begins}, because {why}, and {nothing}" if begins else
-                f"Where the recorder keeps its recordings is not known, because {why}. Recordings "
-                f"outside JobOS's directories are not counted or deleted, nothing is delivered, "
-                f"and {nothing}")
-        self.assertEqual([note for note in plan.notes if nothing in note], [said])
+        first = begins or "Where the recorder keeps its recordings is not known"
+        said = f"{first}, because {why}"
+        if begins:
+            said += ", and no deletion goes on." if waits else "."
+        else:
+            said += (". Recordings outside JobOS's directories are not counted or deleted, "
+                     + ("nothing is delivered, and no deletion goes on." if waits else
+                        "and nothing is delivered."))
+        self.assertEqual([note for note in plan.notes if note.startswith(first)], [said])
+        self.assertEqual("no deletion goes on" in "\n".join(plan.notes), waits)
         told = " ".join(map(str, plan.removed))
         self.assertIn("the pairing with Acme Ltd (the server is told)", told)
         self.assertNotIn("which you have had deleted", told)
@@ -838,7 +842,7 @@ class List(Plan):
             with self.subTest(text):
                 self.settings(text)
                 plan = self.not_known(f"its settings name {told} as `root`, which is not a whole "
-                                      "path")
+                                      "path", waits=True)
                 # What is in JobOS's own directories is told by its name there. The deletion does
                 # not go on, and its list stays whatever is answered: there can be more of what it
                 # covers in a place that nobody knows.
@@ -847,7 +851,7 @@ class List(Plan):
         for text in ("{", "[]", "7", "\x00"):
             with self.subTest(text):
                 path = self.settings(text)
-                self.not_known(f"its settings in {path} cannot be read")
+                self.not_known(f"its settings in {path} cannot be read", waits=True)
         for text in ("{}", '{"fps": 5}', f'{{"root": "{(self.dirs.data / "ring").as_posix()}"}}'):
             with self.subTest(text):
                 self.settings(text)
@@ -1615,8 +1619,9 @@ class Questions(Plan):
                 self.assertEqual(lines[0],
                                  "Nothing of JobOS can be removed from this computer now.")
                 self.assertIn("Mine starts it.", out)
+                again = uninstall._go_on(words[1:])
                 self.assertEqual(lines[-1], "Nothing was removed. Once what stands above is put "
-                                            "right, `jobos uninstall` goes on.")
+                                            f"right, {again} goes on.")
         self.uninstall("--yes", "--delete-data")
         self.assertFalse(kept.exists())
 

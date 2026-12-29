@@ -187,6 +187,10 @@ class Ring:
     or stay with the others."""
 
 
+AWAY = "that directory is not there now, as where a disk is not attached"
+"""Why nobody works on a ring that the settings name and that is not found (`Ring.why`)."""
+
+
 @dataclass(frozen=True)
 class Unheld:
     """Why the recorder is not ended where its recordings stay: nothing would keep it from taking
@@ -256,6 +260,8 @@ class Plan:
     """What keeps this command from telling whether `agents` are all, in sentences."""
     in_agents: str = ""
     """Why the plugin stays in `agents`, as sentences (`_not_taken_out`)."""
+    typed: tuple[str, ...] = ()
+    """The options of this run that the line to go on with repeats (`_go_on`)."""
 
     @property
     def waits(self) -> bool:
@@ -277,7 +283,7 @@ class Plan:
             one.error or one.kind is Kind.LINK and one.path == one.top for one in self.found))
 
 
-def look(dirs: paths.Dirs) -> Plan:
+def look(dirs: paths.Dirs, typed: tuple[str, ...] = ()) -> Plan:
     """What JobOS has put on this computer for the home `dirs`, and what becomes of it. Changes
     nothing itself. It asks `uv` and `hermes`, and what those write when they are asked is theirs.
 
@@ -298,7 +304,7 @@ def look(dirs: paths.Dirs) -> Plan:
                     None)
     shut, link = _no_lock(dirs), _link_in_the_way(dirs, _for_deletions(dirs))
     unheld = shut if known is not None and recorder else None
-    stuck = _stuck(dirs, known, unheld)
+    stuck, again = _stuck(dirs, known, unheld, typed), _go_on(typed)
     blocked = f"{link} is a link" if link else shut.why if shut else ""
     held = {role.name for role in roles if role.stays}
     server = next((role for role in roles if role.name == "server"), Role("server", False, ""))
@@ -309,7 +315,7 @@ def look(dirs: paths.Dirs) -> Plan:
             if not (unheld and role is recorder or serves_on and role is server)]
     (agents, untold, unlisted), tool = _agents(dirs), _tool(dirs, settings)
     sharing, on = _sharing(dirs, pids, listed), reader_run.switch(dirs).on
-    in_agents = _not_taken_out(dirs, agents, sharing)
+    in_agents = _not_taken_out(dirs, agents, sharing, again)
     theirs = [(agent, *_whose_plugin(dirs, agent)) for agent in agents]
     go = [] if in_agents else [(agent, daily) for agent, another, daily in theirs if not another]
     unsent, earlier = _unsent(dirs, ring_, known)
@@ -330,7 +336,8 @@ def look(dirs: paths.Dirs) -> Plan:
     says = [_serves_on(server.runs, server.entry)] if serves_on else []
     # A server that has to be started stands above the line that ends the pairing.
     first, then = ([], says) if not away else (says or _server_is_off(
-        ring_, unsent, [one for one in waiting if one.of(known)]), [])
+        ring_, unsent, [one for one in waiting if one.of(known)], again, not held), [])
+    data = () if stuck else _data(stays, ringed, asked)
     sessions = _sessions(dirs, known if on else None)
     shared = (*(() if unheld else _about_reader(dirs, on, sessions)),
               *([] if unheld or "client" in held else _about_application(settings)),
@@ -352,7 +359,7 @@ def look(dirs: paths.Dirs) -> Plan:
             dirs, stays, ringed,
             _undelivered(dirs, ring_, [] if known else unsent, earlier, deleted),
             notes, lasting)),
-        data=() if stuck or held else _data(stays, ringed, asked),
+        data=() if held else data,
         foreign=_foreign(settings, roles, agents, tool),
         others=(*_others(found), *_beside_the_plugin(agent for agent, _ in go)),
         system=tuple(_system_keeps(dirs, settings, roles)),
@@ -360,13 +367,14 @@ def look(dirs: paths.Dirs) -> Plan:
                *([_not_ended(unheld, recorder.runs, recorder.entry)] if unheld else []),
                *([stuck] if stuck else []),
                *(then if serves_on else _still_paired(computers or [], known)),
-               *_about_entries(dirs, roles, known is not None and not stuck),
+               *_about_entries(dirs, roles, known is not None and not stuck, again,
+                               data if "--delete-data" in typed else ()),
                *([in_agents] if in_agents else []), *_plugins_of_others(theirs),
                *(said for agent, _, daily in theirs for said in (
                    hermes.pictures_behind_a_link if (agent, daily) in go
                    else _pictures_stay)(agent)),
                *_pictures_elsewhere(agents), *untold,
-               *unlisted, *_unknown_places(settings, ring_),
+               *unlisted, *_unknown_places(settings, ring_, any(one.here for one in noted)),
                *_moved_files(settings, dirs), *_about_links(dirs, found), *_unread(found),
                *_builds()[1], *([] if sharing or "client" in held else _allowed_still(settings)),
                # A recorder that goes on, because the same disk is away, delivers.
@@ -375,7 +383,7 @@ def look(dirs: paths.Dirs) -> Plan:
                *(_not_carried_out(blocked) if blocked and unfinished and not (stuck or held)
                  else [])),
         stuck=stuck, blocked=blocked, unused=unused, unheld=unheld, untold=untold,
-        in_agents=in_agents)
+        in_agents=in_agents, typed=typed)
 
 
 def _and(words: Iterable[str]) -> str:
@@ -443,14 +451,22 @@ def _about_stale_links(roles: Iterable[str]) -> list[Thing]:
             for role in roles if (link := _stale_link(role))]
 
 
-def _about_entries(dirs: paths.Dirs, roles: Iterable[Role], paired: bool) -> list[str]:
+def _about_entries(dirs: paths.Dirs, roles: Iterable[Role], paired: bool, again: str,
+                   undeleted: tuple[str, ...] = ()) -> list[str]:
     """What this command leaves that can start a role of this home at login, and what stays with
-    it, as sentences. The pairing of a computer that is `paired` ends all the same."""
-    held = [f"{' '.join(role.stays)} {_until(role.name)}" for role in roles if role.stays]
+    it, as sentences. The pairing of a computer that is `paired` ends all the same. `again` is the
+    line that goes on (`_go_on`), and `undeleted` is what the person has asked to have deleted with
+    the first question."""
+    held = [f"{' '.join(role.stays)} {_until(role.name, again)}" for role in roles if role.stays]
     there = [str(one) for one in dict.fromkeys(_three(dirs)) if one.exists()]
     if held and there:
         held.append(f"So JobOS's directories stay for now, with everything "
                     f"{'but the pairing ' * paired}in them: {_and(there)}.")
+    if held and undeleted:
+        them = " or the ".join(_NOUN[role.name] for role in roles if role.stays)
+        held.append(f"{_capital(_and(undeleted))} {'is' if undeleted == (LIST,) else 'are'} not "
+                    f"deleted now, although `--delete-data` was typed, because the {them} needs "
+                    "JobOS's files as long as something starts it at login.")
     return held
 
 
@@ -494,15 +510,16 @@ def _takes_none(number: int) -> str:
             else "does not take the last recording")
 
 
-def _server_is_off(ring_: Ring, unsent: list[ring.Segment],
-                   waiting: list[deletions.Deletion]) -> list[str]:
+def _server_is_off(ring_: Ring, unsent: list[ring.Segment], waiting: list[deletions.Deletion],
+                   again: str, deletes: bool) -> list[str]:
     """What the person reads before the question where the server that this computer is paired with
     is the one of this home, does not run, and has something to do before the pairing ends. This
-    command starts no server: somebody has ended it."""
+    command starts no server: somebody has ended it. `again` is the line that goes on (`_go_on`),
+    and `deletes` is whether this run can delete the recordings."""
     does, number = [], len(unsent)
     if number:
         does.append(f"it {_takes_none(number)}, which {'stay' if number > 1 else 'stays'} in "
-                    f"{ring_.place} unless you have the recordings deleted.")
+                    f"{ring_.place}{' unless you have the recordings deleted' * deletes}.")
     if waiting:
         does.append("it carries out no deletion that waits.")
     if not does:
@@ -512,7 +529,7 @@ def _server_is_off(ring_: Ring, unsent: list[ring.Segment],
         f"The server that this computer is paired with does not run now, so {first}",
         *map(_capital, more),
         f"To have it do its part first, answer no, start it with `{_jobos('server', 'run')}` in a "
-        f"terminal of its own, and run `{_jobos('uninstall')}` again."])]
+        f"terminal of its own, and run {again} again."])]
 
 
 def _about_deletions(unfinished: Iterable[tuple[deletions.Deletion, list[deletions.Held]]]
@@ -957,10 +974,11 @@ def _stale_link(role: str) -> Path | None:
     return link if paths.is_one_place(leads_to, way.path) else None
 
 
-def _until(role: str) -> str:
-    """What follows on what keeps a role from being ended for good."""
-    return (f"Until then everything that the {_NOUN[role]} uses stays. `{_jobos('uninstall')}` "
-            "then goes on with it.")
+def _until(role: str, again: str) -> str:
+    """What follows on what keeps a role from being ended for good. `again` is the line that goes
+    on (`_go_on`)."""
+    return (f"Until then everything that the {_NOUN[role]} uses stays. {again} then goes on with "
+            "it.")
 
 
 def _sharing(dirs: paths.Dirs, pids: frozenset[int], listed: list[Process] | None) -> str:
@@ -1137,10 +1155,11 @@ def _agents(dirs: paths.Dirs) -> tuple[tuple[dict, ...], tuple[str, ...], tuple[
     return tuple(known), tuple(untold), _unlisted_agents(dirs, home, known)
 
 
-def _not_taken_out(dirs: paths.Dirs, agents: Iterable[dict], sharing: str) -> str:
+def _not_taken_out(dirs: paths.Dirs, agents: Iterable[dict], sharing: str, again: str) -> str:
     """Why the plugin stays in the Hermes agents, as a sentence, and nothing where it goes. Whose it
     is stands in the settings of the agent, for which `hermes` is asked. Without that command it can
-    be the plugin of another JobOS, where the account has one (`_sharing`)."""
+    be the plugin of another JobOS, where the account has one (`_sharing`). `again` is the line that
+    goes on (`_go_on`)."""
     homes = [f"the Hermes agent at {one['home']}" for one in agents]
     if not homes:
         return ""
@@ -1151,7 +1170,7 @@ def _not_taken_out(dirs: paths.Dirs, agents: Iterable[dict], sharing: str) -> st
     if sharing and hermes.program() is None:
         return (f"The plugin stays in {where}: the `hermes` command was not found, and without it "
                 f"nothing tells whether the plugin is for this JobOS or for {sharing}. Once the "
-                f"command is there, `{_jobos('uninstall')}` takes out what is for this one.")
+                f"command is there, {again} takes out what is for this one.")
     return ""
 
 
@@ -1472,15 +1491,16 @@ def _serves_on(runs: bool | None, entry: str) -> str:
               "one that does not run takes no recordings and is not told that the computer leaves.")
 
 
-def _stuck(dirs: paths.Dirs, known: pairing.Pairing | None, unheld: Unheld | None) -> str:
+def _stuck(dirs: paths.Dirs, known: pairing.Pairing | None, unheld: Unheld | None,
+           typed: tuple[str, ...] = ()) -> str:
     """Why the pairing `known` is not ended by this command, as sentences, with the commands that go
     on, in their order. Empty where it is. `unheld` is why the recorder goes on, where it does: no
     pairing ends beside a recorder that nothing keeps from the ring."""
     link = known is not None and _link_in_the_way(dirs, _for_leaving(dirs))
     if not (link or unheld):
         return ""
-    stop, leave, again = (f"`{_jobos(*words)}`" for words in (
-        ("client", "stop"), ("client", "leave"), ("uninstall",)))
+    stop, leave = (f"`{_jobos('client', word)}`" for word in ("stop", "leave"))
+    again = _go_on(typed)
     stays, then = "JobOS's directories and the recordings stay as they are", f"{again} goes on."
     lost = link and _lost(dirs)
     needs = [*([f"files can be made in {unheld.refuses}"] if unheld and unheld.refuses else []),
@@ -1631,7 +1651,7 @@ def _ring(dirs: paths.Dirs, settings: dict | None, found: Iterable[Entry]) -> Ri
         return Ring(None, f"{links[0]} is a link", behind=place, listed=any(
             one.kind is Kind.DIRECTORY and os.path.realpath(one.path) == real for one in found))
     if "root" in settings and not place.is_dir():
-        return Ring(None, "that directory is not there", behind=place)
+        return Ring(None, AWAY, behind=place)
     return Ring(place, outside=tuple(one for one in beside if one.what is Class.RECORDINGS))
 
 
@@ -1654,18 +1674,19 @@ def _outside(place: Path) -> list[Entry]:
     return found
 
 
-def _unknown_places(settings: dict | None, ring_: Ring) -> list[str]:
+def _unknown_places(settings: dict | None, ring_: Ring, waits: bool) -> list[str]:
     """What there is to say of the places that the recorder's settings do not tell, or at which a
-    link keeps this command away. Recordings in the three directories are on the list whatever the
-    settings say."""
-    nothing = "no deletion goes on."
+    link keeps this command away, or which are not there. Recordings in the three directories are on
+    the list whatever the settings say. `waits` is whether a deletion was to go on there."""
     said = [] if ring_.place else [
         f"Where the recorder keeps its recordings is not known, because {ring_.why}. Recordings "
-        "outside JobOS's directories are not counted or deleted, nothing is delivered, and "
-        f"{nothing}" if ring_.behind is None else
+        "outside JobOS's directories are not counted or deleted, "
+        + ("nothing is delivered, and no deletion goes on." if waits else
+           "and nothing is delivered.") if ring_.behind is None else
         f"The recordings in {ring_.behind} are not "
         f"{'delivered' if ring_.listed else 'counted, delivered or deleted'}, because "
-        f"{ring_.why}, and {nothing}"]
+        f"{ring_.why}{', and no deletion goes on' * waits}."
+        + (" They stay as they are." if ring_.why == AWAY else "")]
     return said + [
         f"The recorder's settings name {settings[key]} as `{key}`, which is not a whole path. "
         "JobOS cannot tell where that is and leaves what is there."
@@ -1715,13 +1736,18 @@ def _not_deleted(plan: Plan, still: Iterable[str]) -> str:
     return (f"The {_recordings(len(there))} in {plan.ring.place} {_is(there)} not deleted, because "
             f"JobOS's files stay as long as the {roles} runs or starts at login; "
             + (f"no later pairing sends {them}, and " if _is_never_sent(plan.dirs) else "")
-            + f"`{_jobos('uninstall', '--delete-data')}` deletes {them} after that.")
+            + f"{_go_on(plan.typed, '--delete-data')} deletes {them} after that.")
 
 
-def _ring_stays(ring_: Ring) -> list[str]:
-    """What the summary says of recordings that this command did not look at."""
+def _ring_stays(ring_: Ring, delete: bool = False) -> list[str]:
+    """What the summary says of recordings that this command did not look at, with the line that
+    deletes them later where the person wants to `delete` them and their disk is away."""
     if ring_.place or ring_.listed:
         return []
+    if ring_.why == AWAY:
+        return [f"The recordings in {ring_.behind} stay as they are, because {AWAY}."
+                + (f" Once it is there again, `{_recordings_by_hand(ring_.behind)}` deletes them, "
+                   "and leaves the directory itself and whatever else is in it." if delete else "")]
     if ring_.behind:
         return [f"The recordings in {ring_.behind} stay, because {ring_.why}."]
     return [f"Where the recorder keeps its recordings is not known, because {ring_.why}. "
@@ -1918,7 +1944,7 @@ def _list_that_stays(dirs: paths.Dirs, found: Iterable[Entry], ring_: Ring) -> G
     return Group(f"{LIST}, which {keeps}", Path(those[0].top), those)
 
 
-NOTES = "the notes of which of them a server has"
+NOTES = "the notes of which recordings a server has"
 
 
 def _notes_that_stay(dirs: paths.Dirs, found: Iterable[Entry], ring_: Ring,
@@ -2355,8 +2381,8 @@ def _still_paired(computers: Iterable[dict], known: pairing.Pairing | None) -> l
         return []
     return [f"{'A computer is' if len(names) == 1 else f'{len(names)} computers are'} still paired "
             f"with this server: {_and(names)}. {'It goes' if len(names) == 1 else 'They go'} on "
-            "recording and can no longer deliver. `jobos client leave` ends that, typed on "
-            f"{'that computer' if len(names) == 1 else 'each of them'} and not on this one."]
+            "recording after this and can no longer deliver. `jobos client leave` ends that, typed "
+            f"on {'that computer' if len(names) == 1 else 'each of them'} and not on this one."]
 
 
 # -- what the person reads and answers ---------------------------------------------------------
@@ -2388,16 +2414,17 @@ def _command(args: argparse.Namespace) -> int:
         # is in another directory (`_remove`), from which a path that is not whole leads elsewhere.
         os.environ["JOBOS_HOME"] = str(Path(os.environ["JOBOS_HOME"]).expanduser().absolute())
     try:
-        plan = look(paths.dirs())
+        plan = look(paths.dirs(), (*(["--keep-tool"] if args.keep_tool else []),
+                                   *(["--delete-data"] if args.delete_data else [])))
         for line in _told(plan, args.delete_data, args.keep_tool):
             terminal.say(line)
         if not plan.set_up and not _tool_goes(plan, args.keep_tool):
             return 0
         if _nothing_goes(plan, args.keep_tool, args.delete_data):
             terminal.say(NOTHING + (
-                f" Once what stands above is put right, `{_jobos('uninstall')}` goes on."
+                f" Once what stands above is put right, {_go_on(plan.typed)} goes on."
                 if plan.waits else
-                f" `{_jobos('uninstall', '--delete-data')}` deletes {_and(plan.data)}."
+                f" {_go_on(plan.typed, '--delete-data')} deletes {_and(plan.data)}."
                 if plan.data else ""))
             return 1 if plan.waits else 0
         if not args.yes and not _agrees(terminal, _first_question(
@@ -2493,14 +2520,15 @@ def _told(plan: Plan, delete: bool, keep_tool: bool) -> list[str]:
         said += [f"This stays for {plan.sharing}:",
                  *(_item(str(one)) for one in (*plan.shared, _about_tool(plan.tool)))]
     elif plan.untold and not keep_tool:
-        said.append(_for_untold_agents(plan.tool))
+        said.append(_for_untold_agents(plan.tool, _go_on(plan.typed)))
     return said
 
 
-def _for_untold_agents(tool: Tool, shared: bool = False) -> str:
-    """Why the tool stays for agents, with the line that removes it, unless it is `shared`."""
+def _for_untold_agents(tool: Tool, again: str, shared: bool = False) -> str:
+    """Why the tool stays for agents, with the line that goes on (`_go_on`) and the one that removes
+    it, unless it is `shared`."""
     return ("The tool stays, because it could not be told whether every Hermes agent that has "
-            f"JobOS's plugin was found, and `{_jobos('uninstall')}` looks for them again."
+            f"JobOS's plugin was found, and {again} looks for them again."
             + ("" if shared else f" `{_uninstall(tool)}` removes it."))
 
 
@@ -2599,11 +2627,11 @@ def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> in
     except KeyboardInterrupt as pressed:
         print()         # below the sign that the terminal wrote for the Ctrl-C
         _let_go(pressed)
-        report.left.append(f"The command was ended before it was done. {_again()}")
+        report.left.append(f"The command was ended before it was done. {_again(plan)}")
     except OSError as error:
         # Every step notes what is refused in it. This is for what none of them expects: the person
         # still reads what was done, and the tool stays.
-        report.left.append(f"The command could not go on: {_why(error)}. {_again()}")
+        report.left.append(f"The command could not go on: {_why(error)}. {_again(plan)}")
     finally:
         held.close()
     if report.unkept and (_in_the_ring(plan) or plan.ring.place is None):
@@ -2638,10 +2666,17 @@ def _let_go(pressed: KeyboardInterrupt) -> None:
         sys.unraisablehook = told
 
 
-def _again() -> str:
+def _go_on(typed: Iterable[str], *more: str) -> str:
+    """The line with which a person goes on once this command has ended: with the options that they
+    had `typed`, so that it does no less and no more than was asked for, and with `more`. A `--yes`
+    is not repeated, because the next plan can name something else."""
+    return f"`{_jobos('uninstall', *dict.fromkeys((*typed, *more)))}`"
+
+
+def _again(plan: Plan) -> str:
     """What a further run does. It cannot make up for what is gone without its step being done: a
     pairing that is forgotten is not there to be ended."""
-    return f"Run again, `{_jobos('uninstall')}` removes what is still there."
+    return f"Run again, {_go_on(plan.typed)} removes what is still there."
 
 
 def _may_remove_the_tool(plan: Plan, keep_tool: bool, report: Report) -> bool:
@@ -2660,11 +2695,12 @@ def _may_remove_the_tool(plan: Plan, keep_tool: bool, report: Report) -> bool:
     if keep_tool:
         report.kept.append("The tool stays, as `--keep-tool` says." + (removes and f"{removes}."))
     elif report.left:
-        report.left.append(f"The tool stays, so that `{_jobos('uninstall')}` can go on once what "
-                           "is named here is put right."
+        report.left.append(f"The tool stays, so that {_go_on(plan.typed)} can go on once what is "
+                           "named here is put right."
                            + (removes and f"{removes} without that."))
     elif plan.untold:
-        report.kept.append(_for_untold_agents(plan.tool, bool(shared_with)))
+        report.kept.append(_for_untold_agents(
+            plan.tool, _go_on(plan.typed), bool(shared_with)))
     elif shared_with:
         report.kept.append(f"The tool stays for {shared_with}.")
     else:
@@ -2811,7 +2847,8 @@ def _leave(plan: Plan, delete: bool, report: Report, terminal: Terminal) -> bool
 
     What is in the ring when the pairing goes is kept from every later one (`_keep_the_ring`). Where
     the pairing had ended before, that is done at once, unless a recorder still runs."""
-    stuck = plan.stuck or report.unheld and _stuck(plan.dirs, plan.known, report.unheld)
+    stuck = plan.stuck or report.unheld and _stuck(
+        plan.dirs, plan.known, report.unheld, plan.typed)
     if not stuck and plan.known and _running("client", plan)[0] is not False:
         stuck = _waits_for_the_recorder(plan, delete)
     if stuck:
@@ -2819,9 +2856,13 @@ def _leave(plan: Plan, delete: bool, report: Report, terminal: Terminal) -> bool
         return False
     def still_there(undone: Iterable[deletions.Deletion]) -> None:
         for one in undone:
-            is_own = plan.own_server and one.server == plan.known.server
-            (report.own_server if is_own else report.server).extend(
-                describe.undeleted([replace(one, here=False)], time.time()))
+            said = describe.undeleted([replace(one, here=False)], time.time())
+            if plan.own_server and one.server == plan.known.server:
+                # Its owner reads this, and deletes nothing with JobOS once the tool is gone.
+                report.own_server += [line.replace(
+                    deletions.OWNERS, "is with the records on this computer") for line in said]
+            else:
+                report.server += said
 
     if plan.known is None and _running("client", plan)[0] is False:
         try:
@@ -2838,8 +2879,11 @@ def _leave(plan: Plan, delete: bool, report: Report, terminal: Terminal) -> bool
         delivers = plan.ring.place is not None and not plan.unused
         offered = client_run.unsent(plan.dirs) if plan.known and delivers else []
         if offered:
-            terminal.say("Offering the last recordings to the server first, for at most "
-                         f"{leaving.LEAVE_SECONDS} seconds.")
+            off = plan.own_server and not any(
+                role.name == "server" and role.runs is not False for role in plan.roles)
+            terminal.say("Offering the last recordings to the server "
+                         + ("all the same, because it can run again by now" if off else "first")
+                         + f", for at most {leaving.LEAVE_SECONDS} seconds.")
             done = _deliver(plan, delete)
             report.taken.update(done.sent)
             of_the_server.append(_took(offered, done, stay=not delete))
@@ -2852,11 +2896,11 @@ def _leave(plan: Plan, delete: bool, report: Report, terminal: Terminal) -> bool
         if plan.known is None or _is_paired(plan.dirs):
             report.left.append(
                 f"This computer is still paired: {_why(error)}. `{_jobos('client', 'leave')}` ends "
-                f"the pairing, and `{_jobos('uninstall')}` then goes on.")
+                f"the pairing, and {_go_on(plan.typed)} then goes on.")
             return False
         report.removed.append(f"This computer no longer records for {_job(plan.known)}.")
         report.left.append(f"What was noted of the pairing is not all removed: {_why(error)}. "
-                           f"{_again()}")
+                           f"{_again(plan)}")
         return False
     if left.known is not None:
         report.removed.append(f"This computer no longer records for {_job(left.known)}.")
@@ -2910,10 +2954,10 @@ def _waits_for_the_recorder(plan: Plan, delete: bool) -> str:
     """That the pairing waits for a recorder which was asked to end and has not, as sentences. When
     this command ends, nothing keeps that recorder from the ring any more, and it removes what it
     has delivered. A person who keeps the recordings has to know that."""
-    (unsent, _), again = _unsent(plan.dirs, plan.ring, plan.known), _jobos("uninstall")
+    (unsent, _), again = _unsent(plan.dirs, plan.ring, plan.known), _go_on(plan.typed)
     return (f"This computer stays paired with {_job(plan.known)} until the recorder has ended."
             + (f" {_recordings(len(unsent))} that no server has {_is(unsent)} offered to it when "
-               f"`{again}` goes on." if unsent else "")
+               f"{again} goes on." if unsent else "")
             + ("" if delete else " As long as it runs it delivers as before, and what the server "
                                  "has then leaves this computer."))
 
@@ -3081,7 +3125,7 @@ def _end(role: str, plan: Plan, report: Report, terminal: Terminal) -> bool:
                         "from there systemd is not reached.")
     if why:
         said.append(_sentence(f"The reason: {'; '.join(why)}"))
-    report.left.append(" ".join([*said, *stays, _until(role)]))
+    report.left.append(" ".join([*said, *stays, _until(role, _go_on(plan.typed))]))
     return False
 
 
@@ -3128,9 +3172,10 @@ def _started_since(plan: Plan, still: set[str], gone: bool, report: Report) -> N
     for role in ROLES:
         runs, pid = (False, None) if role in still - ended else _running(role, plan)
         if runs:
-            without, then = ("", _until(role)) if not gone else (
+            again = _go_on(plan.typed)
+            without, then = ("", _until(role, again)) if not gone else (
                 "It works without the files that are named above as removed, and what it writes "
-                "now stays. ", f"`{_jobos('uninstall')}` then removes what is left.")
+                "now stays. ", f"{again} then removes what is left.")
             report.left.append(
                 f"The {_NOUN[role]} runs: it was started after this command had looked for one. "
                 f"{without}End it with Ctrl-C in the terminal that it runs in"
@@ -3234,7 +3279,7 @@ def _end_reader(plan: Plan, report: Report) -> None:
                     "The reader's tab in Chrome, and what `chrome-use` runs for it: "
                     f"{_sentence(error.message)} With Chrome open, "
                     f"`{_end_by_hand(start[0], chrome.session)}` ends both, and so does "
-                    f"`{_jobos('uninstall')}`, for which {chrome.directory} and {switch} stay.")
+                    f"{_go_on(plan.typed)}, for which {chrome.directory} and {switch} stay.")
                 report.needed += [chrome.directory, switch]
                 if not plan.stuck:      # else the pairing is there, and the switch as it was
                     files.write_json(switch, {"on": False, "left_open": True}, private=True)
@@ -3320,7 +3365,8 @@ def _leave_agents(plan: Plan, report: Report, terminal: Terminal) -> None:
     or its settings are gone, nothing else tells that the agent had it. So an agent that is not on
     the list is written onto it first."""
     listed = hermes.agents_file(plan.dirs)
-    stays = (_not_taken_out(plan.dirs, plan.agents, _shared_with(plan, report)) if plan.agents
+    stays = (_not_taken_out(plan.dirs, plan.agents, _shared_with(plan, report),
+                            _go_on(plan.typed)) if plan.agents
              else "")
     if stays:
         report.left.append(stays)
@@ -3338,7 +3384,7 @@ def _leave_agents(plan: Plan, report: Report, terminal: Terminal) -> None:
                 report.left.append(
                     f"The plugin stays in the Hermes agent at {agent['home']}, because the agent "
                     f"could not be written onto JobOS's list first: {_why(error)}. Once that is "
-                    f"put right, `{_jobos('uninstall')}` goes on with it.")
+                    f"put right, {_go_on(plan.typed)} goes on with it.")
                 report.kept += _pictures_stay(agent)
                 continue
         another, _ = _whose_plugin(plan.dirs, agent)
@@ -3355,7 +3401,7 @@ def _leave_agents(plan: Plan, report: Report, terminal: Terminal) -> None:
             named = ["--profile", agent["profile"]] if agent["profile"] else []
             report.left.append(
                 f"{' '.join(map(_sentence, left))} Once that is put right, "
-                f"`{_jobos('uninstall')}` or "
+                f"{_go_on(plan.typed)} or "
                 f"`{_jobos('hermes', 'remove', *named)}` goes on with it.")
     if _why_no_list(plan.dirs, hermes.known_agents(plan.dirs)):
         report.needed.append(listed)
@@ -3397,7 +3443,7 @@ def _remove_files(plan: Plan, delete: bool, report: Report) -> None:
         why = _why_no_list(dirs, hermes.known_agents(dirs))
         report.kept.append(f"JobOS's list of agents stays in {listed}, " + (
             f"because it cannot be used ({why}) and can name an agent that has the plugin. Once it "
-            f"is put right or deleted, `{_jobos('uninstall')}` goes on." if why
+            f"is put right or deleted, {_go_on(plan.typed)} goes on." if why
             else "for the agents in which something is left."))
 
     def is_needed(path: str) -> bool:
@@ -3424,7 +3470,7 @@ def _remove_files(plan: Plan, delete: bool, report: Report) -> None:
     report.left += list(refused.values())[:NAMED]
     if len(refused) > NAMED:
         report.left.append(f"{len(refused) - NAMED} more files were refused as well. "
-                           f"`{_jobos('uninstall')}` names them once these are put right.")
+                           f"{_go_on(plan.typed)} names them once these are put right.")
     _remove_named(_sockets(), "The recorder's working files", report)
     _remove_temporary(plan, report)
     if delete:
@@ -3442,7 +3488,7 @@ def _remove_files(plan: Plan, delete: bool, report: Report) -> None:
     came = [one.path for one in _without(
         [*_files(now, *goes), *(there.outside if delete else ())], lasting, notes)
             if one.path not in refused and not is_needed(one.path)]
-    report.left += _came_since(came)
+    report.left += _came_since(came, _go_on(plan.typed))
     for thing, group in _kept(dirs, now, there, undelivered, notes, lasting):
         # With `delete` what is left was refused or came since, but for what a pass keeps and the
         # list of the deletions.
@@ -3450,7 +3496,7 @@ def _remove_files(plan: Plan, delete: bool, report: Report) -> None:
             report.kept.append(f"{_capital(str(thing))}.{_how_to_find(dirs, now, group)}")
     if plan.unused and (lasting or _out_of_reach(deletions.deletions_file(dirs))):
         report.kept.append(_not_used(dirs, plan.unused))
-    report.kept += [*_ring_stays(plan.ring), *_moved_files(plan.settings, dirs)]
+    report.kept += [*_ring_stays(plan.ring, delete), *_moved_files(plan.settings, dirs)]
     for one in now:
         if one.error:
             (report.left if one.what in goes else report.kept).extend(_unread([one]))
@@ -3551,14 +3597,15 @@ def _went_with_the_pairing(plan: Plan, delete: bool) -> list[str]:
             if (said := _went(group, there))]
 
 
-def _came_since(there: Iterable[str]) -> list[str]:
-    """What there is to say of files that came after the plan was shown, by their directories."""
+def _came_since(there: Iterable[str], again: str) -> list[str]:
+    """What there is to say of files that came after the plan was shown, by their directories, with
+    the line that goes on (`_go_on`)."""
     names: dict[str, list[str]] = {}
     for path in there:
         above, name = os.path.split(path)
         names.setdefault(above, []).append(name)
     return [f"{_named(those)} in {above} came after the plan was shown, and "
-            f"{'stays' if len(those) == 1 else 'stay'}. `{_jobos('uninstall')}` goes on with "
+            f"{'stays' if len(those) == 1 else 'stay'}. {again} goes on with "
             f"{'it' if len(those) == 1 else 'them'}." for above, those in names.items()]
 
 
@@ -3593,6 +3640,15 @@ def _links_there(dirs: paths.Dirs, now: Iterable[Entry]) -> list[str]:
                else "") for one in links[:NAMED]]
     more = len(links) - NAMED
     return [*said, *([f"{more} more links in JobOS's directories."] if more > 0 else [])]
+
+
+def _recordings_by_hand(ring_: Path) -> str:
+    """The command that removes the recordings of a directory into which nobody can look now. It
+    goes by their names, because that can be a whole disk with other things of the person's."""
+    if autostart._system() == "win32":
+        return (f"Get-ChildItem -LiteralPath {_in_quotes(str(ring_))} | Where-Object Name -Match "
+                r"'^[av]-20\d{6}T\d{6}\.mkv$' | Remove-Item -Force")
+    return f"rm {_quoted(str(ring_))}/[av]-20??????T??????.mkv"
 
 
 def _how_to_find(dirs: paths.Dirs, now: Iterable[Entry], group: Group | None) -> str:

@@ -217,7 +217,8 @@ desktop's own terminal: with either answer to the second question and with each 
 server on the same computer, and in a second home of the account in the place of another computer;
 with a link in the place of the state directory, and with one to a disk that was away; with two
 agents; beside a second copy of JobOS; and ended with Ctrl-C at several of its steps and run again.
-That was before its last changes, among them what the plan says of a server that was ended before,
-the question that is not asked where nothing can go, the notes that stay with recordings that are
-kept, and the pictures that go with `jobos hermes remove`. On macOS and Windows its tests ran, with
+That was before its last changes, among them what stays noted of a deletion while the disk with the
+recordings is away, the counts of an agent's requests, what keeps a later pairing from sending
+recordings where the command does not come to its end, and the line that deletes the recordings of a
+disk that is not attached. On macOS and Windows its tests ran, with
 stand-ins for the systems' own tools, and nobody has removed JobOS with it there yet.

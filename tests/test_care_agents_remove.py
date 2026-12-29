@@ -208,6 +208,8 @@ class Remove(Stock):
     GATEWAY = ("A gateway that is running drops the JobOS tools at once, and a session that is "
                "started from now on has none. A gateway that still answers with them has none "
                "after {}.")
+    TERMINAL = (" One that was started in a terminal runs from then on in the terminal in which "
+                "that is typed.")
 
     def said(self, home):
         """What the command prints of an agent that it took everything out of, while no gateway
@@ -278,6 +280,7 @@ class Remove(Stock):
                     self.assertEqual((status, home), (0, self.named))
                     self.assertIn(self.GATEWAY.format(line) if runs else self.NO_GATEWAY, out)
                     self.assertEqual("gateway restart" in out, runs)
+                    self.assertEqual(self.TERMINAL in out, "in a terminal" in out)
         for at in (self.root, self.named):
             self.write(at, "gateway.pid", here)
         self.install("--profile", "acme-agent")
@@ -285,6 +288,38 @@ class Remove(Stock):
                       self.remove("--profile", "acme-agent")[1])
         self.install()
         self.assertIn(self.GATEWAY.format(default), self.remove()[1])
+
+    def test_where_the_gateway_goes_on_is_said_of_one_that_is_no_service(self):
+        """The command that restarts it does not come back then: it is the gateway from there on."""
+        line = self.GATEWAY.format("`hermes -p default gateway restart`")
+        for can, ends in ((True, self.TERMINAL), (False, "")):
+            with self.subTest(can), mock.patch.object(
+                    hermes, "_can_have_a_terminal", return_value=can) as asked:
+                self.install()
+                self.write(self.root, "gateway.pid", {"pid": os.getpid()})
+                self.assertIn(f"{line}{ends}\n", self.remove()[1])
+                asked.assert_called_with(os.getpid())
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "asks what only Linux tells")
+    def test_a_service_has_no_terminal(self):
+        import pty
+
+        waits = [sys.executable, "-c", "import sys; print('there', flush=True); sys.stdin.read()"]
+        service = subprocess.Popen(waits, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   start_new_session=True)
+        self.addCleanup(service.communicate)
+        service.stdout.readline()
+        self.assertFalse(hermes._can_have_a_terminal(service.pid))
+        pid, end = pty.fork()
+        if not pid:
+            os.execv(waits[0], waits)
+        try:
+            os.read(end, 7)
+            self.assertTrue(hermes._can_have_a_terminal(pid))
+        finally:
+            os.close(end)       # which ends it
+            os.waitpid(pid, 0)
+        self.assertTrue(hermes._can_have_a_terminal(pid), "nobody can tell any more")
 
     def test_a_named_agent_is_the_only_one_that_is_touched(self):
         home, default = self.install("--profile", "acme-agent"), self.install()

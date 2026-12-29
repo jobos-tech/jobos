@@ -235,11 +235,10 @@ class Last(Ends):
         """With a yes to everything the damaged list stays as well: the next run would else find
         nothing amiss and remove the tool, with which the plugin is taken out of an agent."""
         self.agent()
-        path, said = hermes.agents_file(self.dirs), (
+        path, said, typed = hermes.agents_file(self.dirs), *(
             "The tool stays, because it could not be told whether every Hermes agent that has "
-            "JobOS's plugin was found, and `jobos uninstall` looks for them again. "
-                f"`{self.uvs_line}` "
-            "removes it.")
+            f"JobOS's plugin was found, and `{line}` looks for them again. `{self.uvs_line}` "
+            "removes it." for line in ("jobos uninstall", "jobos uninstall --delete-data"))
         path.write_text("{", encoding="utf-8")
         for number in range(2):
             with self.subTest(number=number):
@@ -247,13 +246,13 @@ class Last(Ends):
                 self.assertEqual(kept[0], (
                     f"JobOS's list of agents stays in {path}, because it cannot be used (it does "
                     "not hold a list of agents) and can name an agent that has the plugin. Once it "
-                    "is put right or deleted, `jobos uninstall` goes on."))
-                self.assertEqual(kept[-1], said)
+                    "is put right or deleted, `jobos uninstall --delete-data` goes on."))
+                self.assertEqual(kept[-1], typed)
                 self.assertEqual([one.name for one in self.dirs.config.iterdir()], [path.name])
         path.unlink()
         with mock.patch.dict(os.environ, {"FAKE_HERMES_FAILS": "config path"}):
             self.server_is_here()
-            self.stays("--delete-data", title=THE_TOOL_STAYS, said=said)
+            self.stays("--delete-data", title=THE_TOOL_STAYS, said=typed)
             status, out, _ = self.uninstall("--yes")
             self.assertIn("JobOS is not set up on this computer: ", out)
             self.assertNotIn("The installed tool can be removed", out)
@@ -281,7 +280,7 @@ class Last(Ends):
         self.assertEqual(len(self.group(lines, "Removed:")), 1)
         self.assertEqual(self.group(lines, "Could not be removed:"), [
             "The command could not go on: /x/y cannot be used: Permission denied. Run again, "
-            "`jobos uninstall` removes what is still there."])
+            "`jobos uninstall --delete-data` removes what is still there."])
         self.assertTrue((self.dirs.data / "server.db").exists())
 
     def test_a_uv_that_cannot_be_started_is_said(self):
@@ -320,8 +319,8 @@ class Last(Ends):
         self.server_is_here()
         look, found = uninstall.look, self.a_program
 
-        def looks(dirs):
-            plan = look(dirs)
+        def looks(*given):
+            plan = look(*given)
             self.enterContext(mock.patch.object(uninstall, "program", lambda name: (
                 ["/another/uv"] if name == "uv" else found(name))))
             return plan
@@ -544,8 +543,8 @@ class Words(Ends):
             self.assertTrue(out.startswith("Nothing of JobOS runs on this computer or starts at "
                                            "login.\nKept, unless you say otherwise:\n"), out)
             self.assertEqual(out.splitlines()[-1], (
-                "Nothing was removed. `jobos uninstall --delete-data` deletes the recordings, the "
-                "records and the settings."))
+                "Nothing was removed. `jobos uninstall --keep-tool --delete-data` deletes the "
+                "recordings, the records and the settings."))
         third = self.ends("--delete-data")
         self.assertEqual(third[0], BUT_THE_TOOL)
         self.assertEqual([path for path in self.home.rglob("*") if path.is_file()], [])
@@ -741,7 +740,8 @@ class Mac(Ends):
         left = self.group(lines, "Could not be removed:")
         self.assertIn(named, left[0])
         self.assertEqual((lines[0], len(left)), (NOT_WHOLLY, 2), left)
-        self.assertTrue(left[1].startswith("The tool stays, so that `jobos uninstall` can go on "))
+        self.assertTrue(left[1].startswith(
+            "The tool stays, so that `jobos uninstall --delete-data` can go on "))
         self.whole(*self.beside)
 
     def goes_on(self):
@@ -969,8 +969,8 @@ class Windows(Ends):
         self.assertIn(
             f"The value \"JobOS server\" of the registry key HKCU\\{RUN} does not run the server "
             "as JobOS has it run, so it can be yours and is left as it is. Remove it, or give it a "
-            "name of its own. Until then everything that the server uses stays. `jobos uninstall` "
-            "then goes on with it.", out.splitlines())
+            "name of its own. Until then everything that the server uses stays. `jobos uninstall "
+            "--delete-data` then goes on with it.", out.splitlines())
         self.assertTrue((self.dirs.data / "server.db").exists())
 
     def test_a_value_by_another_path_to_this_home_is_named_with_the_line_that_removes_it(self):
@@ -986,7 +986,8 @@ class Windows(Ends):
             f"The value \"{way.name}\" of the registry key HKCU\\{RUN} starts the recorder of this "
             f"home too, which it names as {home}. In PowerShell, `Remove-ItemProperty -Path "
             f"'HKCU:\\{RUN}' -Name '{way.name}'` removes it. Until then everything that the "
-            "recorder uses stays. `jobos uninstall` then goes on with it.", out.splitlines())
+            "recorder uses stays. `jobos uninstall --delete-data` then goes on with it.",
+            out.splitlines())
         self.assertIn(way.name, self.registry.keys[RUN])
 
     def test_a_value_that_cannot_be_taken_apart_counts_by_its_name(self):

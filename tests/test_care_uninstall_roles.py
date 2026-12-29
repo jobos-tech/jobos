@@ -355,7 +355,7 @@ class Leaving(Steps):
                         "and this command changes nothing at a link or behind one. JobOS's "
                         "directories and the recordings stay as they are until the pairing has "
                         f"ended. `{uninstall._jobos('client', 'leave')}` ends it, and "
-                        f"`{uninstall._jobos('uninstall')}` then goes on.\n")
+                        f"`{uninstall._jobos('uninstall', '--delete-data')}` then goes on.\n")
                 self.assertTrue(out.startswith("Nothing of JobOS can be removed from this "
                                                "computer now.\n"), out)
                 self.assertIn(said, out)
@@ -757,7 +757,7 @@ class Unheld(Steps):
         self.assertTrue(plan.startswith("Nothing of JobOS can be removed from this computer now."))
         self.assertTrue(plan.endswith(
             "\nNothing was removed. Once what stands above is put right, "
-            f"`{uninstall._jobos('uninstall')}` goes on.\n"), plan)
+            f"`{uninstall._jobos('uninstall', *words)}` goes on.\n"), plan)
         for untrue in ("the recorder, which runs now", "the pairing with", "working files",
                        "the tool `jobos` of uv"):
             self.assertNotIn(untrue, plan)
@@ -771,7 +771,7 @@ class Unheld(Steps):
         for line in lines:
             with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.chdir(self.here):
                 words = shlex.split(line)[1:]
-                status = cli.main([*words, *["--yes"] * (words[-1] == "uninstall")])
+                status = cli.main([*words, *["--yes"] * ("uninstall" in words)])
             self.assertEqual(status, 0, f"{line}\n{out.getvalue()}")
 
     def of_another_server(self):
@@ -820,7 +820,7 @@ class Unheld(Steps):
                 [stays] = [line for line in plan.splitlines() if line.startswith(self.PAIRED)]
                 self.assertIn(f"{said}{stays}\n", plan)
                 self.assertNotIn("no recording is delivered any more", plan)
-                ends = "pairing" if leave else "recorder"
+                ends, again = "pairing" if leave else "recorder", " ".join(("uninstall", *words))
                 self.assertIn(f"{self.STAY} until the {ends} has ended. ", stays)
                 first, once, then = stays.partition(f" Once {away} is there again, ")
                 self.assertEqual(bool(once), bool(leave))
@@ -828,13 +828,14 @@ class Unheld(Steps):
                     self.goes_on(first, "client stop")
                     self.assertEqual((recorder.poll(), has()), (0, []))
                     disk.rename(away)
-                    self.goes_on(then, "client leave", "uninstall")
+                    self.goes_on(then, "client leave", again)
                 else:
-                    self.goes_on(stays, "client stop", "uninstall")
+                    self.goes_on(stays, "client stop", again)
                 self.assertEqual((recorder.poll(), pairing.load(self.dirs)), (0, None))
-                # A deletion does not go on behind a link. What it is for stays with the list.
+                # A deletion does not go on behind a link. What it is for stays with the list, and
+                # goes where the recordings were to be deleted.
                 self.assertEqual((has(), deleted.exists(), kept.exists()),
-                                 ([kept.name], True, False) if leave else ([], True, True))
+                                 ([kept.name], not words, False) if leave else ([], True, True))
 
     @unittest.skipUnless(os.name == "posix" and os.getuid() != 0, "needs a directory that is shut")
     def test_a_state_directory_that_takes_no_file(self):
@@ -984,7 +985,8 @@ class StillRuns(Steps):
                     mock.patch.object(client_cli, "STOP_SECONDS", 0.5):
                 self.paired()
                 recorded = [self.recording(start=T0 + 300 * one) for one in range(2)]
-                recorder, again = self.recorder(minds=False), uninstall._jobos("uninstall")
+                recorder = self.recorder(minds=False)
+                again = uninstall._jobos("uninstall", *words)
                 self.listed = [uninstall.Process(recorder.pid, 1, "client", self.dirs)]
                 before = {path: known[0::3] for path, known in listing(home).items()}
                 status, out, asked, told = self.runs_beside(*words)
@@ -1017,7 +1019,8 @@ class StillRuns(Steps):
                 self.assertEqual((status, asked, told), (1, [], 0))
                 self.assertIsNotNone(pairing.load(self.dirs))
                 self.assertIn(f"{self.WAITS}1 recording that no server has is offered to it when "
-                              f"`jobos uninstall` goes on.{'' if words else self.LATE}\n", out)
+                              f"`{uninstall._jobos('uninstall', *words)}` goes on."
+                              f"{'' if words else self.LATE}\n", out)
 
     def test_a_recorder_that_has_ended_does_not_keep_it_whatever_can_start_it_again(self):
         """It is asked to end while the computer is still paired, and while it can make no pass of
@@ -1802,7 +1805,7 @@ class Command(Steps):
                     self.ended(recorder)
                 again = [line for line in re.findall("`(jobos [^`]*)`", re.search(
                     "(?m)^ *This computer .*$", summary or plan)[0])]
-                self.assertTrue(again[-1].endswith(" uninstall"), again)
+                self.assertTrue(again[-1].endswith(" ".join((" uninstall", *words))), again)
                 for line in again[:-1]:
                     self.assertEqual(self.run_command(*shlex.split(line)[1:])[::2], (0, ""), line)
                 status, out, _ = self.uninstall("--yes")
@@ -1867,7 +1870,7 @@ class Command(Steps):
                     f"{' '.join(does)} To have it do its part first, answer no, start it with "
                     f"`{uninstall._jobos('server', 'run')}` in a terminal of its own, and run "
                     f"`{uninstall._jobos('uninstall')}` again."] * bool(does))
-                self.assertNotIn("the notes of which of them", str(plan.kept), "it takes none")
+                self.assertNotIn(uninstall.NOTES, str(plan.kept), "it takes none")
                 if does:
                     self.assertIn("To have it do its part first, ", plan.notes[0])
                 before = listing(self.dirs.data)
@@ -1878,7 +1881,8 @@ class Command(Steps):
                                       or one == "Nothing was removed."], [
                         f"  {said[0]}", *(f"  {one}" for one in said
                                           if one.startswith("a deletion that waits ")),
-                        *(one for one in plan.notes if "does not run now" in one),
+                        *(one for one in uninstall.look(self.dirs, words).notes
+                          if "does not run now" in one),
                         "Nothing was removed."])
 
     def test_a_deletion_for_the_server_before_is_not_this_ones_to_carry_out(self):
@@ -1988,7 +1992,7 @@ class Command(Steps):
         self.paired("http://127.0.0.1:9", own.id, token)
         self.recording(where=self.dirs.data / "jobs" / "acme" / "recordings" / own.id / "20260314")
         self.dirs.state.rename(self.tmp / "disk")
-        told = "laptop (acme). It goes on recording and can no longer deliver."
+        told = "laptop (acme). It goes on recording after this and can no longer deliver."
         for link in (False, True):
             if link:
                 os.symlink(self.tmp / "disk", self.dirs.state)
@@ -2115,7 +2119,7 @@ class Command(Steps):
                 self.assertTrue(left.startswith(self.SINCE.format(
                     uninstall._NOUN[role], "It works without the files that are named above as "
                     "removed, and what it writes now stays. ", process.pid,
-                    f"`{uninstall._jobos('uninstall')}` then removes what is left.")), left)
+                    f"{uninstall._go_on(words)} then removes what is left.")), left)
                 self.put(self.dirs.state / f"{role}.log", 20)       # which it has written since
                 process.terminate()
                 process.wait(10)
@@ -2139,7 +2143,8 @@ class Command(Steps):
         with mock.patch.object(uninstall, "_leave_agents", happens), \
                 mock.patch.object(leaving, "leave", side_effect=refused):
             status, out, _ = self.uninstall("--yes")
-        said = self.SINCE.format("server", "", processes[0].pid, uninstall._until("server"))
+        said = self.SINCE.format("server", "", processes[0].pid, uninstall._until(
+            "server", uninstall._go_on(())))
         self.assertEqual((status, out.count(said), out.count("The server runs")), (1, 1, 1), out)
         with self.copy(self.tmp / "another"):
             self.server_is_here()

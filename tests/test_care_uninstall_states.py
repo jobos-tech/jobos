@@ -14,6 +14,7 @@ no, with a yes and a no, and with two yeses. What it promises is held each time:
 3. What the summary calls removed is gone, what it calls kept or left is there, and whatever is
    gone or still there is said.
 4. A line that the summary gives for the shell removes what its sentence names, and nothing else.
+   One of JobOS is for this home, and one that goes on repeats the options that were typed.
 5. The plan has named what is not JobOS's before anything is asked, and the second question names
    every kind of thing that its yes deletes.
 
@@ -270,6 +271,7 @@ class State:
         self.silent = None      # a deletion that the person is told nothing of any more
         self.is_out = False     # whether the server that it is paired with does not answer
         self.cut = None         # the step at which the person ends the command, and at which call
+        self.typed = []         # the options that the command is given
         self.began = T0 - 86400 # when the pairing began
         self.moved = {}         # where the recordings of an earlier one were moved, by their names
         self.waits_at = None    # the ring in which the recorder is, where the settings name another
@@ -1167,7 +1169,8 @@ class Promises(Computer):
                 before = seen(state.at)
                 answers = [one[0] for one in given.split(", ")]
                 # Where an entry holds the files, there is no second question.
-                words = ["--delete-data"] if HELD < state.seed <= CUT and given == "yes, yes" else []
+                state.typed = words = (
+                    ["--delete-data"] if HELD < state.seed <= CUT and given == "yes, yes" else [])
                 try:
                     with self.recorder_of(state), self.in_use(state), state.disk(), \
                             self.cut_off(state):
@@ -1190,6 +1193,7 @@ class Promises(Computer):
                 for held in (self.stays, self.goes_on, self.serves_on, self.is_said,
                              self.is_named) if not is_cut else (self.stays,):
                     broken += [f"{one} ({given})" for one in held(state, given, before, after, out)]
+                broken += [f"{one} ({given})" for one in self.commands(state, out)]
                 if given == "yes, no" and state.seed > KEPT or given != "no" and state.seed > HELD:
                     broken += [f"{one} ({given}, joined)" for one in self.joined(state, out)]
                 elif given != "no" and POSIX:
@@ -1358,7 +1362,7 @@ class Promises(Computer):
         waits = out.startswith("Nothing of JobOS can be removed from this computer now.\n")
         if status != waits or not (out.startswith("JobOS is not set up on ") or re.search(
                 r"\nNothing was removed\. Once what stands above is put right, "
-                r"`jobos (--home .+ )?uninstall` goes on\.\n$" if waits else
+                r"`jobos (--home .+ )?uninstall( --delete-data)?` goes on\.\n$" if waits else
                 r"\nNothing was removed\.( `jobos (--home .+ )?uninstall --delete-data` deletes "
                 r"the .+\.)?\n$", out)):
             yield f"3: nothing can go, and the end does not say how to go on: {out[-300:]}"
@@ -1515,9 +1519,9 @@ class Promises(Computer):
                    for one in (state.dirs.config, state.dirs.data, state.dirs.state))
 
     KINDS = (("working files", (WORKING, NOTE, LIST, DAMAGED)),
-             ("notes of which of them", (NOTE,)), ("list of what you asked", (LIST, DAMAGED)),
+             ("notes of which recordings", (NOTE,)), ("list of what you asked", (LIST, DAMAGED)),
              ("files of a pairing", (PAIRING,)),
-             ("recordings?", (RECORDING, DELETED)), ("records", (RECORD,)),
+             ("(?<!notes of which )recordings?", (RECORDING, DELETED)), ("records", (RECORD,)),
              ("settings", (SETTING,)), ("passes", (PASS,)), ("pictures", (PICTURE,)))
 
     def kinds(self, words):
@@ -1644,7 +1648,7 @@ class Promises(Computer):
                 continue
             own = {LIST: "The list of what you asked to be deleted, ",
                    DAMAGED: "The list of what you asked to be deleted, ",
-                   NOTE: "The notes of which of them a server has, "}.get(what)
+                   NOTE: "The notes of which recordings a server has, "}.get(what)
             if own and any(one.startswith(own) and f" in {os.path.dirname(path)}." in one
                            for one in kept):
                 continue
@@ -1870,12 +1874,14 @@ class Promises(Computer):
                         what in self.kinds(word) for word in asked.split()):
                     yield f"5: a {what} is gone, and was not asked about: {asked or 'nothing was'}"
 
-    def lines(self, state, after, out):
-        """The fourth: each line that removes something, run in a shell of the account, and each
-        command of JobOS that is given names the home that this run was for."""
+    def commands(self, state, out):
+        """The fourth, of the commands of JobOS that are given: each names the home that this run
+        was for, and one that goes on has the options that were typed."""
         for sentence in out.splitlines():
             for line in re.findall("`(jobos [^`]*)`", sentence):
                 words = shlex.split(line)
+                if words[1:3] == ["server", "revoke"] and not state.is_own:
+                    continue        # typed on another computer, the server's
                 here = (["--home", state.environment["JOBOS_HOME"]]
                         if "JOBOS_HOME" in state.environment else [])
                 if (words[1:3] != here and ("--home" in words or here)
@@ -1883,6 +1889,12 @@ class Promises(Computer):
                                           "typed on (that computer|each of them) and not on this",
                                           sentence)):
                     yield f"4: {line} is for another home: {sentence}"
+                if ("uninstall" in words and "which an earlier `" not in sentence
+                        and not {*state.typed} <= {*words}):
+                    yield f"4: {line} goes on without {state.typed}: {sentence}"
+
+    def lines(self, state, after, out):
+        """The fourth: each line that removes something, run in a shell of the account."""
         for line in re.findall("(?:`|^    )([^`]*) tool uninstall jobos(?:`|$)", out, re.M):
             if state.tool and shlex.split(line) != [str(state.at / "uv")]:
                 yield f"4: not the uv that was found is named: {line}"

@@ -7,6 +7,7 @@ import itertools
 import json
 import os
 import re
+import shlex
 import shutil
 import socket
 import stat
@@ -19,14 +20,15 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from jobos import cli, files, hermes, own_files, paths, ring, uninstall
-from jobos.client import api, deletions, describe, pairing, uploader
+from jobos import autostart, cli, files, hermes, own_files, paths, ring, uninstall
+from jobos.client import api, deletions, describe, leaving, pairing, uploader
 from jobos.client import cli as client_cli
 from jobos.client import run as client_run
 from jobos.client.reader import run as reader_run
 from jobos.client.recorder import supervisor
 from jobos.server.store import Store
-from tests.care_uninstall_support import T0, Computer, listing, placed_one_by_one
+from tests.care_uninstall_support import (
+    POWERSHELLS, T0, Computer, in_powershell, listing, placed_one_by_one)
 
 STATE = {
     "what the running server wrote about itself": "server.json",
@@ -415,7 +417,7 @@ class Moved(Files):
             out = self.removed("--delete-data")
         self.assertEqual([self.segment.exists(), later[0].exists()], [False, True])
         self.assertIn(f"  {later[0].name} in {self.ringed} came after the plan was shown, and "
-                      "stays. `jobos uninstall` goes on with it.\n", out)
+                      "stays. `jobos uninstall --delete-data` goes on with it.\n", out)
 
     def test_a_setting_that_names_the_records_or_a_file_of_the_persons_removes_neither(self):
         """The records as the recorder's status, and a file of the person's as its log."""
@@ -1500,7 +1502,7 @@ class Notes(Files):
     """With a no, what says which of the recordings a server has stays with them, for a later plan
     and for a JobOS that comes again."""
 
-    NOTES = "the notes of which of them a server has"
+    NOTES = "the notes of which recordings a server has"
 
     def setUp(self):
         super().setUp()
@@ -1974,6 +1976,77 @@ class Covered(Files):
                                                                  else lambda known: None),
                                      [] if words else [other.name])
 
+    def away(self, ring_):
+        return (f"The recordings in {ring_} stay as they are, because that directory is not there "
+                "now, as where a disk is not attached.")
+
+    def put_away(self, name="usb"):
+        """The recordings of this home are on a disk that is taken away, with a file of the person's
+        beside them. Returns that directory, and what puts the disk back."""
+        disk, away = self.tmp / name, self.tmp / f"{name} that is away"
+        files.write_json(paths.prepare(self.dirs).config / "recorder.json",
+                         {"root": str(disk / "ring")})
+        for number in range(2):
+            self.recording(start=T0 + 300 * number)
+        self.recording(start=T0, track="a")
+        for mine in ("v-Trip.mkv", "a-film.mkv", "v-20260314T101500.mkv.txt", "notes"):
+            self.put(disk / "ring" / mine, 10)
+        disk.rename(away)
+        return disk / "ring", lambda: away.rename(disk)
+
+    MINE = ["a-film.mkv", "notes", "v-20260314T101500.mkv.txt", "v-Trip.mkv"]
+
+    def test_no_deletion_is_spoken_of_where_none_waits(self):
+        ring_, _ = self.put_away()
+        self.assertIn(f"The recordings in {ring_} are not counted, delivered or deleted, because "
+                      "that directory is not there now, as where a disk is not attached. They stay "
+                      "as they are.", uninstall.look(self.dirs).notes)
+        files.write_json(self.dirs.config / "recorder.json", {"root": "ring"})
+        self.assertIn("Where the recorder keeps its recordings is not known, because its settings "
+                      "name ring as `root`, which is not a whole path. Recordings outside JobOS's "
+                      "directories are not counted or deleted, and nothing is delivered.",
+                      uninstall.look(self.dirs).notes)
+
+    def line_of(self, said, ring_):
+        """The line that deletes what is on the disk once that is there again."""
+        begins, line, ends = said.split("`")
+        self.assertEqual((begins, ends), (
+            f"{self.away(ring_)} Once it is there again, ",
+            " deletes them, and leaves the directory itself and whatever else is in it."))
+        return line
+
+    @unittest.skipUnless(os.name == "posix", "runs the line of a shell")
+    def test_with_a_yes_a_line_deletes_the_recordings_once_the_disk_is_there_again(self):
+        """What else is in that directory nobody can tell before. It can be the whole disk."""
+        for name in ("usb", "a disk's [name]"):
+            with self.subTest(name), self.copy(self.tmp / f"home of {name}"):
+                ring_, back = self.put_away(name)
+                kept = self.group(self.removed("--delete-data"), "Kept:")
+                line = self.line_of(*[one for one in kept if str(ring_) in one], ring_)
+                self.assertEqual(line, f"rm {shlex.quote(str(ring_))}/[av]-20??????T??????.mkv")
+                back()
+                subprocess.run(["/bin/sh", "-c", line], check=True, env={"PATH": "/usr/bin:/bin"})
+                self.assertEqual(sorted(os.listdir(ring_)), self.MINE)
+
+    def test_and_so_does_the_one_for_powershell(self):
+        for number, powershell in enumerate(["", *POWERSHELLS]):
+            with self.subTest(powershell), self.copy(self.tmp / f"home {number}"):
+                ring_, back = self.put_away(f"a disk's [name] {number}")
+                found = uninstall.look(self.dirs).ring
+                with mock.patch.object(autostart, "_system", return_value="win32"):
+                    line = self.line_of(*uninstall._ring_stays(found, delete=True), ring_)
+                self.assertEqual(line, "Get-ChildItem -LiteralPath '{}' | Where-Object Name -Match "
+                                       r"'^[av]-20\d{{6}}T\d{{6}}\.mkv$' | Remove-Item -Force"
+                                       .format(str(ring_).replace("'", "''")))
+                back()
+                if powershell:
+                    in_powershell(powershell, line)
+                    self.assertEqual(sorted(os.listdir(ring_)), self.MINE)
+
+    def test_a_no_leaves_them_without_a_line(self):
+        ring_, _ = self.put_away()
+        self.assertIn(self.away(ring_), self.group(self.removed(), "Kept:"))
+
     def test_the_list_stays_for_recordings_on_a_disk_that_is_not_attached(self):
         """Whatever is answered: they are there again once it is."""
         for words in ((), ("--delete-data",)):
@@ -1986,13 +2059,15 @@ class Covered(Files):
                 disk.rename(away)
                 plan = uninstall.look(self.dirs)
                 self.assertIn(f"The recordings in {disk / 'ring'} are not counted, delivered or "
-                              "deleted, because that directory is not there, and no deletion goes "
-                              "on.", plan.notes)
+                              "deleted, because that directory is not there now, as where a disk "
+                              "is not attached, and no deletion goes on. They stay as they are.",
+                              plan.notes)
                 self.assertIn(self.sentence(), map(str, plan.kept))
                 self.assertNotIn(self.LIST, plan.data)
                 kept = self.group(self.removed(*words), "Kept:")
-                self.assertIn(f"The recordings in {disk / 'ring'} stay, because that directory is "
-                              "not there.", kept)
+                [said] = [one for one in kept if str(disk) in one]
+                self.assertTrue(said.startswith(self.away(disk / "ring")), said)
+                self.assertEqual("Once it is there again, " in said, bool(words))
                 self.assertIn(self.sentence()[1:], " ".join(kept))
                 self.assertEqual(deletions.deletions_file(self.dirs).read_bytes(), held)
                 away.rename(disk)
@@ -2749,6 +2824,85 @@ class Said(Files):
                 out = self.removed("--delete-data")
                 self.assertNotIn("as well.", out)
                 self.assertNotIn("not deleted", out)
+
+
+class Asked(Files):
+    """What the command says of the options that it was given."""
+
+    def is_paired(self):
+        """This computer is paired with its own server, which does not run, and one recording waits
+        for it."""
+        [(own, token)] = self.server_is_here(["desk"])
+        self.paired("http://127.0.0.1:9", own.id, token)
+        self.recording()
+
+    def told(self, *words, held=("server",), answers=("y",)):
+        """The plan and the summary of a run with these words, where an entry that the command
+        leaves can start the roles `held`."""
+        with mock.patch.object(uninstall, "_at_login", lambda role, _: (
+                "", ("It has to go first.",) if role in held else ())):
+            _, out, _ = self.uninstall(*words, answers=list(answers))
+        plan, _, summary = out.partition("Offering the last recordings")
+        self.assertTrue(summary, out)
+        return plan, summary
+
+    UNLESS = " unless you have the recordings deleted"
+
+    def test_the_plan_says_what_a_deletion_that_was_asked_for_does_there(self):
+        """It is said before the question: nothing is deleted now, and why."""
+        for number, (words, held, needs) in enumerate((
+                (("--delete-data",), ("server",), "server"),
+                (("--delete-data",), ("client",), "recorder"),
+                (("--delete-data",), uninstall.ROLES, " or the ".join(
+                    uninstall._NOUN[role] for role in uninstall.ROLES)),
+                ((), ("server",), ""), ((), (), ""), (("--delete-data",), (), ""))):
+            with self.subTest(words, held=held), self.copy(self.tmp / f"copy {number}"):
+                self.is_paired()
+                plan, _ = self.told(*words, held=held, answers=("y", "n"))
+                self.assertIn(f", which stays in {pairing.ring_dir(self.dirs)}"
+                              f"{'' if held else self.UNLESS}. ", plan)
+                said = ("\nThe recordings, the records and the settings are not deleted now, "
+                        f"although `--delete-data` was typed, because the {needs} needs JobOS's "
+                        "files as long as something starts it at login.\n")
+                self.assertEqual((said in plan, "not deleted now" in plan),
+                                 (bool(needs), bool(needs)), plan)
+
+    def test_a_line_to_go_on_with_repeats_what_was_typed(self):
+        """Without `--yes`, because the next plan can name something else."""
+        both = ("--keep-tool", "--delete-data")
+        for number, (typed, repeats) in enumerate((
+                ((), ()), (("--delete-data", "--yes"), both[1:]), (("--keep-tool",), both[:1]),
+                (("--delete-data", "--keep-tool"), both))):
+            with self.subTest(typed), self.copy(self.tmp / f"copy {number}"):
+                self.is_paired()
+                out = "\n".join(self.told(*typed, answers=("y", "n")))
+                given = re.findall("`(jobos [^`]*uninstall[^`]*)`", out)
+                self.assertGreater(len(given), 2, out)
+                self.assertEqual({*given}, {uninstall._jobos("uninstall", *repeats)}, out)
+
+    def test_a_second_run_that_keeps_the_tool_is_told_so_as_well(self):
+        """The recordings were kept in the first."""
+        self.is_paired()
+        self.removed("--keep-tool")
+        _, out, _ = self.uninstall("--keep-tool")
+        line = uninstall._jobos("uninstall", "--keep-tool", "--delete-data")
+        self.assertTrue(out.endswith(f"Nothing was removed. `{line}` deletes the recordings, the "
+                                     "records and the settings.\n"), out)
+
+    def test_its_own_server_that_does_not_run_is_asked_all_the_same(self):
+        """The plan says that it takes nothing. It can have been started since."""
+        self.is_paired()
+        self.assertTrue(self.told()[1].startswith(
+            f" to the server all the same, because it can run again by now, for at most "
+            f"{leaving.LEAVE_SECONDS} seconds.\n"))
+
+    def test_what_its_own_server_has_of_a_deletion_is_with_the_records(self):
+        """The person who reads that is its owner."""
+        self.is_paired()
+        deletions.add(self.dirs, T0 - 900, T0 - 600, pairing.load(self.dirs))
+        [said] = [line for line in self.told()[1].splitlines() if " has not deleted what " in line]
+        self.assertTrue(said.endswith(": this computer is no longer paired with it. What it has of "
+                                      "that time is with the records on this computer."), said)
 
 
 class Held(Files):

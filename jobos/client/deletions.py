@@ -55,6 +55,9 @@ stretch that begins so early; the stretch is none; or the pairing has ended."""
 NOT_SERVED = "not_served"
 """The reason noted for a server that does not know the request, as that of an older JobOS."""
 
+OWNERS = "stays there until its owner deletes it"
+"""What becomes of the recordings that a server has where it has refused a deletion for good."""
+
 UNPAIRED = "unpaired"
 """The reason noted where the pairing that a deletion was made for is no longer in force here. The
 token to ask with went with it, whether or not the server knows that it has ended."""
@@ -160,7 +163,7 @@ class Deletion:
             why = f": {run.ENDED[self.reason]}"
         else:
             why = f" and says: {self.words}"
-        return f"{why}. What it has of that time stays there until its owner deletes it."
+        return f"{why}. What it has of that time {OWNERS}."
 
     def of(self, current: pairing.Pairing | None) -> bool:
         """Whether it was made for the pairing `current`."""
