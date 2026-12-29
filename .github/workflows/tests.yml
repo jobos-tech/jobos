@@ -13,7 +13,8 @@ permissions:
   contents: read
 
 # One after another the tests take a quarter of an hour on Linux and twice that on Windows, most of
-# it waiting. So the test modules are dealt out to several jobs, the `part` of each matrix.
+# it waiting. So the test modules are dealt out to several jobs, the `part` of each matrix, by the
+# time that they take (`tests/parts.py`).
 #
 # A job that hangs, or whose packages come slowly, ends at its limit and not after the six hours a
 # job may otherwise run. The slowest part is to stay well below it. The suite grows: raise the

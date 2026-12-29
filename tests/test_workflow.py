@@ -18,6 +18,7 @@ import textwrap
 import tomllib
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from jobos.server import engines
 from tests import parts
@@ -130,7 +131,7 @@ class Parts(unittest.TestCase):
                 self.assertEqual(numbers[job],
                                  [str(part) for part in range(1, int(asked[1]) + 1)])
 
-    def test_the_parts_have_every_test_module_once_and_as_many_each(self):
+    def test_the_parts_have_every_test_module_once_and_take_as_long_each(self):
         # What unittest finds by itself from the root: a file named `test*.py`, wherever it is.
         every = []
         for place, below, files in os.walk(ROOT):
@@ -141,7 +142,29 @@ class Parts(unittest.TestCase):
             with self.subTest(parts=count):
                 dealt = [parts.modules(part, count) for part in range(1, count + 1)]
                 self.assertEqual(sorted(sum(dealt, [])), sorted(every))
-                self.assertLessEqual(max(map(len, dealt)) - min(map(len, dealt)), 1)
+                self.assertEqual(dealt, [sorted(part) for part in dealt])
+                takes = [sum(parts.SECONDS.get(Path(name).stem, parts.OTHERS) for name in part)
+                         for part in dealt]
+                # The modules of the last seconds, which are many, level what the long ones leave.
+                self.assertLessEqual(max(takes) - min(takes), parts.OTHERS)
+
+    def test_the_longest_module_is_dealt_first_and_each_into_the_part_that_has_the_least(self):
+        seconds = {"test_b": 50, "test_a": 50, "test_c": 40, "test_d": 20}
+        names = [f"{name}.py" for name in ("test_e", *seconds, "test_f")]
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(parts, "SECONDS", seconds), \
+                mock.patch.object(parts, "__file__", str(Path(directory, "parts.py"))):
+            for name in (*names, "support.py"):
+                Path(directory, name).touch()
+            self.assertEqual([[Path(name).stem for name in parts.modules(part, 3)]
+                              for part in (1, 2, 3)],
+                             [["test_a", "test_e"], ["test_b", "test_f"], ["test_c", "test_d"]])
+
+    def test_the_table_names_modules_of_the_tree_that_take_long(self):
+        """A name that no module has any more would deal out seconds that nothing takes."""
+        there = {path.stem for path in (ROOT / "tests").glob("test*.py")}
+        self.assertEqual(sorted(parts.SECONDS.keys() - there), [])
+        self.assertGreaterEqual(min(parts.SECONDS.values()), 15)
 
     def test_a_part_that_there_is_not_is_refused(self):
         for part, count in ((0, 3), (4, 3)):
