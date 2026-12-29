@@ -6,7 +6,7 @@ import json
 import os
 import threading
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from unittest import mock
 
 from jobos import cli, files, paths, ring
@@ -37,10 +37,21 @@ def at(moment: float, form: str = "%Y-%m-%d %H:%M:%S", sure: bool = False) -> st
     return f"{shown.strftime(form)} {shown.isoformat()[-6:]}"
 
 
-def span(first: float, last: float, sure: bool = False) -> str:
+def span(first: float, last: float, sure: bool = False, form: str = "%H:%M:%S") -> str:
+    """A stretch as a command prints it by this computer's clock, with `form` for the time of
+    each end. The end has its day where that is another one, and whether it is depends on the
+    clock: half an hour that lies within a day by one clock crosses midnight by another."""
     same = at(first, "%Y-%m-%d") == at(last, "%Y-%m-%d")
-    until = "%H:%M:%S" if same else "%Y-%m-%d %H:%M:%S"
-    return f"{at(first, sure=sure)} to {at(last, until, sure)}"
+    until = form if same else f"%Y-%m-%d {form}"
+    return f"{at(first, f'%Y-%m-%d {form}', sure)} to {at(last, until, sure)}"
+
+
+def table(*rows: tuple[str, ...]) -> list[str]:
+    """The lines of a table as a command prints them: each column is as wide as its widest text,
+    and a stretch is wider where it has the day of its end."""
+    wide = [max(len(row[column]) for row in rows) for column in range(len(rows[0]))]
+    return ["  " + "  ".join(text.ljust(width) for text, width in zip(row, wide)).rstrip()
+            for row in rows]
 
 
 class Keyboard(io.StringIO):
@@ -106,7 +117,9 @@ class ThePlan(CommandCase):
         self.deliver(self.other, T0 + 8 * P + 3, None, size=2_000_000)
         self.note = self.written("meeting", "The plan", meeting=self.shorter["id"],
                                  input=self.shorter["sound"])
-        self.saturday = self.written("day", "Saturday", day=at(T0, "%Y-%m-%d"))
+        # The record of the day on which the stretch begins by this computer's clock, which by
+        # some clocks is the day after that of `T0`.
+        self.saturday = self.written("day", "Saturday", day=at(T0 + 8 * P, "%Y-%m-%d"))
         (self.data / "server.db.before-0.0.1").write_bytes(b"")
         # The last period of the longer meeting, all of the shorter one, and what is between.
         self.asked = (T0 + 8 * P + 60, T0 + 15 * P)
@@ -116,22 +129,22 @@ class ThePlan(CommandCase):
         """The plan as it is printed."""
         gone = span(T0 + 8 * P, T0 + 15 * P - 1, sure=True)
         tower = span(T0 + 8 * P + 3, T0 + 9 * P, sure=True)
-        minute = "%Y-%m-%d %H:%M"
         lines = [
             f"This deletes what was recorded for acme from {gone}: 8 recordings (2.0 MB) "
             "and the words read from them.",
             f"Whole recordings of five minutes are deleted, so it {wider} than you asked.",
-            *sorted([
-                f"  laptop ({self.client.id})  {gone}  7 recordings (0.0 MB)",
-                f"  tower ({self.other.id})   {tower}  1 recording "
-                "(2.0 MB), 1 without a known end"],
+            *sorted(table(
+                (f"laptop ({self.client.id})", gone, "7 recordings (0.0 MB)"),
+                (f"tower ({self.other.id})", tower,
+                 "1 recording (2.0 MB), 1 without a known end")),
                 key=lambda line: self.order.index(line.split("(")[1].split(")")[0])),
             "A recording without a known end counts to the end of its five minutes.",
             "The transcripts of these meetings are deleted:",
-            f"  {self.longer['id']}  {at(T0 + 3 * P, minute, True)} to "
-            f"{at(T0 + 9 * P, '%H:%M', True)}  laptop  made again from the sound that is left",
-            f"  {self.shorter['id']}  {at(T0 + 11 * P, minute, True)} to "
-            f"{at(T0 + 16 * P, '%H:%M', True)}  laptop  not made again: what is left is no meeting",
+            *table(
+                (self.longer["id"], span(T0 + 3 * P, T0 + 9 * P, True, "%H:%M"), "laptop",
+                 "made again from the sound that is left"),
+                (self.shorter["id"], span(T0 + 11 * P, T0 + 16 * P, True, "%H:%M"), "laptop",
+                 "not made again: what is left is no meeting")),
             *records, *days,
             "These copies of the server's records keep what they hold of that time:",
             f"  {self.data / 'server.db.before-0.0.1'}",
@@ -354,8 +367,11 @@ class TheStretch(CommandCase):
             with self.subTest(said=said):
                 self.assertEqual(self.refused(f"--last={said}"),
                                  f"not a duration: {said} (try 15m, 90s or 2h)")
+        # The day that the refusal offers is the one before today by the clock of the job, which
+        # is this computer's own for a job without a time zone.
+        yesterday = datetime.fromtimestamp(NOW).date() - timedelta(days=1)
         for words, said in (
-                (["--day", "yesterday"], "not a day: yesterday (try 2026-03-13)"),
+                (["--day", "yesterday"], f"not a day: yesterday (try {yesterday})"),
                 (["--day", at(NOW + 86400, "%Y-%m-%d")],
                  f"{at(NOW + 86400, '%Y-%m-%d')} is still to come"),
                 (["--from", "noon"], "not a moment: noon (try 2026-03-14T10:17:30)"),
