@@ -448,9 +448,11 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
         configured.get("downloads_gb", downloads.LIMIT_GB))
     # What a server that was ended in the middle of a deletion left of it goes before anybody
     # is answered: until then a reader could be given what a person had deleted. The files that
-    # an earlier server made to be played go first, whatever they are of. The transcripts are
-    # held against the meetings last, as the deletions leave them.
+    # an earlier server made to be played go first, whatever they are of, and those of the
+    # download that it was building. The transcripts are held against the meetings last, as the
+    # deletions leave them.
     play.begin(dirs.state)
+    service.downloads.begin()
     service.deletions.finish(stop)
     maker.sweep()
     store.settle()      # what was replaced goes out of a log that could not be emptied before
@@ -463,6 +465,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     unfinished = deletion.start(service.deletions, stop)
     counting = usage.start(store.usage, dirs.state, stop)
     newer.start(stop, dirs)
+    building = downloads.start(service.downloads, stop)
     # What installed packages add and the settings name, each in a thread of its own.
     added = passes.start(configured, store, service.archive, service.ffmpeg,
                          f"http://{reach(bound_host)}:{bound_port}", service.owner_token, stop)
@@ -476,6 +479,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
         # of packages may not end, and the server then ends without them.
         stop.set()
         watch.join()
+        building.join()
         server.shutdown()
         server.server_close()
         # The threads of the requests are abandoned here. What one of them was having

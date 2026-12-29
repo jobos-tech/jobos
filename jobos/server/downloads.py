@@ -3,7 +3,8 @@
 A person asks for a stretch of one computer. Before that he is told what its files would hold: the
 moment at which they begin and end, how much room they need, and what is left out because it has no
 picture (`Downloads.plan`). What keeps a stretch from being built is refused then already, with the
-same sentence as by the asking itself.
+same sentence as by the asking itself. The server builds one download at a time, the one that was
+asked for first (`Downloads.run`), and keeps it until the person deletes it.
 
 A download is a row of `downloads` in the records. Its `state` says where it stands:
 
@@ -15,7 +16,16 @@ A download is a row of `downloads` in the records. Its `state` says where it sta
 - `removing`: its files are to go. That is written down before the first of them is removed, and
   the row is the last to go. So a file that cannot be removed now is known, and is tried again.
 
-`download_recordings` names the recordings that a download is made from.
+`download_recordings` names the recordings that a download is made from. It is written anew when
+its build begins, and the build reads no other.
+
+The files of a job lie in `<data>/jobs/<job>/downloads`, on the disk of the archive, as
+`<number>-<file>.mp4`. Each build has a directory of its own beside them, whose name ends in
+`.part`. As long as a build can still write there the row has a `mark`, which names the process of
+the server. Whoever removes a download waits until the mark is gone, so nothing comes back behind
+him. A row is `ready` only once its files are in their place, and a file that no such row names is
+removed when a server starts (`Downloads.begin`). So a server that is ended at any moment leaves no
+copy that nobody knows of, and the next one builds the download again.
 
 All downloads together take no more room than the setting `downloads_gb` allows. A row counts with
 all that its build can take from the moment on at which it is asked for, once it is ready with the
@@ -30,7 +40,10 @@ import json
 import logging
 import os
 import re
+import secrets
 import sqlite3
+import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -38,7 +51,7 @@ from jobos import files, ring
 from jobos.client import describe
 from jobos.server import building, changes, clock, pieces, play, timeline
 from jobos.server.archive import GIGABYTE, Archive
-from jobos.server.building import BuildError, Piece
+from jobos.server.building import BuildError, Made, Piece
 from jobos.server.refused import Refused
 from jobos.server.store import Store
 
@@ -48,6 +61,17 @@ not say it."""
 
 SHORTEST_SECONDS = 20
 """The shortest stretch of which a file is made."""
+
+EVERY = 1.0
+"""Seconds from one look for a download that waits to the next."""
+
+AGAIN = 60.0
+"""Seconds until a file is tried again that could not be removed, and until the server looks again
+after an error of its records."""
+
+LET_GO_SECONDS = 10.0
+"""How long whoever removes a download waits for its build to end. A program of a build is ended
+within a second, and its directory goes then."""
 
 _SHOWN = ("number", "clients", "first", "last", "state", "bytes", "count", "done", "files",
           "pieces", "asked_at", "ended_at", "reason")
@@ -59,6 +83,13 @@ _LISTS = ("clients", "files", "pieces")
 _ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/downloads(?:/([1-9][0-9]{0,17})/(cancel|delete))?")
 
 _REQUEST = re.compile(r"[0-9a-f]{32}")
+
+_OURS = re.compile(r"([1-9][0-9]*)-(?:[1-9][0-9]*\.mp4|[0-9a-f]{8}\.part)")
+"""What JobOS makes in the directory of a job's downloads: a finished file and the directory of a
+build, each with the number of its download in front."""
+
+_OFF = "this server builds no downloads: downloads_gb in its server.json is 0"
+_FAILED = "the server could not build it: its log says more"
 
 _IS = {"waiting": "waits", "running": "is being built", "ready": "is finished",
        "failed": "has failed"}
@@ -88,28 +119,37 @@ class _Plan:
         """The moment at which it ends, as far as the computer said when its recordings ended."""
         return min(self.last, max(pieces.span(piece.picture)[1] for piece in self.pieces))
 
-    @property
-    def size(self) -> int:
-        """How many bytes its files take at the most. Its recordings count whole, because each is
-        made into a piece as a whole before the join cuts the first one and the last."""
-        return sum(building.size(piece.picture) for piece in self.pieces)
-
-    @property
-    def reserves(self) -> int:
-        """How many bytes its build can take: the pieces, the files that are joined from them, a
-        tenth more, and 10 MB for what is little."""
-        return self.size * 22 // 10 + 10_000_000
-
-    @property
-    def recordings(self) -> set[tuple[str, str]]:
-        """What it is made from: the pairing and the name of each picture and sound recording."""
-        return {(row["client"], row["name"])
-                for piece in self.pieces for row in (piece.picture, *piece.sounds)}
-
     def shown(self) -> dict:
         return {"from": self.first, "to": self.last, "clients": self.clients,
                 "begins": self.begins, "ends": self.ends, "pieces": len(self.pieces),
-                "size": self.size, "reserves": self.reserves, "gaps": self.gaps}
+                "size": _size(self.pieces), "reserves": _reserves(self.pieces), "gaps": self.gaps}
+
+
+def _size(made_from: list[Piece]) -> int:
+    """How many bytes the files of a download take at the most. Its recordings count whole, because
+    each is made into a piece as a whole before the join cuts the first one and the last."""
+    return sum(building.size(piece.picture) for piece in made_from)
+
+
+def _reserves(made_from: list[Piece]) -> int:
+    """How many bytes its build can take: the pieces, the files that are joined from them, a tenth
+    more, and 10 MB for what is little."""
+    return _size(made_from) * 22 // 10 + 10_000_000
+
+
+@dataclass(frozen=True)
+class _Work:
+    """A download that is being built here."""
+
+    number: int
+    job: str
+    clients: list[str]
+    first: int
+    last: int
+    mark: str
+    pieces: list[Piece]
+    most: int
+    """How many bytes the build may take."""
 
 
 class Downloads:
@@ -154,7 +194,7 @@ class Downloads:
         recorded then.
         """
         plan = self._plan(job, first, last, clients)
-        self._has_room(plan.reserves)
+        self._has_room(_reserves(plan.pieces))
         return plan.shown()
 
     def ask(self, job: str, first: int, last: int, clients: list[str] | None, way: str,
@@ -174,15 +214,15 @@ class Downloads:
             made = self._asked_before(job, request)
             if made is not None:
                 return made, False          # its first request came at the same moment
-            self._has_room(plan.reserves)
+            needs = _reserves(plan.pieces)
+            self._has_room(needs)
             now = self.store.clock()
             number = db.execute(
                 "INSERT INTO downloads (job, request, clients, first, last, state, bytes, count, "
                 "done, asked_at) VALUES (?, ?, ?, ?, ?, 'waiting', ?, ?, 0, ?)",
-                (job, request, json.dumps(plan.clients), first, last, plan.reserves,
-                 len(plan.pieces), now)).lastrowid
-            db.executemany("INSERT INTO download_recordings (download, client, name) "
-                           "VALUES (?, ?, ?)", [(number, *one) for one in plan.recordings])
+                (job, request, json.dumps(plan.clients), first, last, needs, len(plan.pieces),
+                 now)).lastrowid
+            _note(db, number, plan.pieces)
             changes.made(db, now, way, "download_asked", job, str(number))
         return _shown(self._row(job, number)), True
 
@@ -194,8 +234,7 @@ class Downloads:
 
     def _plan(self, job: str, first: int, last: int, clients: list[str] | None) -> _Plan:
         if not self.limit:
-            raise Refused(409, "downloads_off",
-                          "this server builds no downloads: downloads_gb in its server.json is 0")
+            raise Refused(409, "downloads_off", _OFF)
         if last - first < SHORTEST_SECONDS:
             raise Refused(400, "bad_stretch", f"a file is {SHORTEST_SECONDS} seconds long at the "
                                               f"least, and this stretch has {last - first}")
@@ -218,8 +257,11 @@ class Downloads:
             raise Refused(404, "nothing_recorded", "the picture of that stretch is no longer kept, "
                                                    "and a file needs one" if gone else
                           f"no picture was recorded for {job} in that stretch")
-        return _Plan(clients, first, last, round(begins, 3),
-                     [Piece(row, play._sounds(self.store, job, row)) for row in kept], gaps)
+        return _Plan(clients, first, last, round(begins, 3), self._pieces(job, kept), gaps)
+
+    def _pieces(self, job: str, pictures: list[dict]) -> list[Piece]:
+        """Picture recordings with the sound that lies under each, as a build takes them."""
+        return [Piece(row, play._sounds(self.store, job, row)) for row in pictures]
 
     def _computer(self, job: str, first: int, last: int, named: list[str] | None) -> list[str]:
         """The pairings of the one computer that is meant: of those that are `named`, or without
@@ -282,6 +324,201 @@ class Downloads:
                                           + (f"{kept} GB stay free there for recordings" if kept
                                              else "that much is not free there"))
 
+    # Building
+
+    def begin(self) -> None:
+        """What a server does before it answers anybody: what an earlier one was building waits
+        again, and no file of it stays."""
+        self._none_in_hand()
+        self._sweep()
+
+    def _none_in_hand(self) -> None:
+        """Note that nothing is being built, and have wait again what was."""
+        with self.store.transaction() as db:
+            db.execute("UPDATE downloads SET state = 'waiting', done = 0 WHERE state = 'running'")
+            db.execute("UPDATE downloads SET mark = NULL WHERE mark IS NOT NULL")
+
+    def _sweep(self) -> None:
+        """Remove what no finished download names, and the rows of those that are `removing` with
+        it. A file that cannot be removed is logged, and stays for the next time. While something
+        is being built this is not called: its files are in no row."""
+        named = {(row["job"], file["name"]) for row in self.store._all(
+                     "SELECT job, files FROM downloads WHERE state = 'ready'")
+                 for file in json.loads(row["files"])}
+        for job in self.store.jobs():
+            for path, number in self._ours(job["slug"]):
+                if (job["slug"], path.name) not in named:
+                    _drop(path, number)
+        for row in self.store._all("SELECT job, number FROM downloads WHERE state = 'removing' "
+                                   "ORDER BY number"):
+            self.removed(row["job"], row["number"])
+
+    def run(self, stop: threading.Event, every: float = EVERY, again: float = AGAIN) -> None:
+        """Build what waits, one after the other, until `stop` is set. An error of the records can
+        leave a row that says something else than what is so, and everything is begun anew then."""
+        while not stop.is_set():
+            try:
+                self._none_in_hand()
+                swept = time.monotonic()
+                while not stop.is_set():
+                    if time.monotonic() - swept >= again:
+                        self._sweep()
+                        swept = time.monotonic()
+                    if not self.build(stop):
+                        stop.wait(every)
+            except Exception:
+                log.exception("the downloads could not be looked at; the server tries it again")
+                stop.wait(again)
+
+    def build(self, stop: threading.Event) -> bool:
+        """Build the download that was asked for first. Returns whether one waited.
+
+        One that cannot be built is `failed` afterward, with one sentence as its reason. One that
+        was taken back meanwhile stays as it is, and one whose server ends (`stop`) waits again. Of
+        all of these no file is left, and of one that is ready its files alone.
+        """
+        work = self._claimed()
+        if work is None:
+            return False
+        ready = False
+        try:
+            made = self._made(work, stop)
+            ready = self._ready(work, self._placed(work, made), self._told(work, made))
+        except BuildError as error:
+            if error.code != "gone":
+                self._failed(work, str(error))
+        except OSError as error:
+            # Its text has a path, which the log is not to hold.
+            log.error("a file of the download %d of %s could not be written: %s", work.number,
+                      work.job, error.strerror)
+            self._failed(work, _FAILED)
+        except Exception:
+            log.exception("the download %d of %s could not be built", work.number, work.job)
+            self._failed(work, _FAILED)
+        finally:
+            self._let_go(work, ready)
+        return True
+
+    def _claimed(self) -> _Work | None:
+        """Take the download in hand that was asked for first, and None where none waits. Its
+        recordings are looked up as they are now: some can have been deleted since it was asked
+        for, and others can have come."""
+        if self.store._one("SELECT 1 FROM downloads WHERE state = 'waiting'") is None:
+            return None             # a look every second does not hold up who writes
+        with self.store.transaction() as db:
+            row = db.execute("SELECT * FROM downloads WHERE state = 'waiting' ORDER BY number "
+                             "LIMIT 1").fetchone()
+            if row is None:
+                return None
+            job, first, last = row["job"], row["first"], row["last"]
+            clients = json.loads(row["clients"])
+            made_from = self._pieces(job, pieces.found(self.store, job, clients, first,
+                                                       last)["pieces"])
+            work = _Work(row["number"], job, clients, first, last,
+                         f"{os.getpid()}-{secrets.token_hex(4)}", made_from, _reserves(made_from))
+            db.execute("UPDATE downloads SET state = 'running', mark = ?, bytes = ?, count = ?, "
+                       "done = 0 WHERE number = ?",
+                       (work.mark, work.most, len(made_from), work.number))
+            db.execute("DELETE FROM download_recordings WHERE download = ?", (work.number,))
+            _note(db, work.number, made_from)
+        return work
+
+    def _made(self, work: _Work, stop: threading.Event) -> list[Made]:
+        """Make the files of a download in a directory of this build alone. A program of a server
+        that was killed can still write into another one. Raises `BuildError`, with `gone` where
+        the server ends or the download is no longer to be built."""
+        if not self.limit:
+            raise BuildError("downloads_off", _OFF)
+        if self.taken() > self.limit:
+            raise BuildError("downloads_full", f"the downloads may take {self.limit // GIGABYTE} "
+                                               "GB together, and there is no room left")
+
+        def gone() -> bool:
+            return stop.is_set() or self.store._one(
+                "SELECT 1 FROM downloads WHERE number = ? AND state = 'running' AND mark = ?",
+                (work.number, work.mark)) is None
+
+        def spare(length: int) -> None:
+            if not self.archive.spares(length):
+                raise BuildError("no_room", "the server's disk has no room left beside what it "
+                                            "keeps for recordings")
+
+        def done(count: int) -> None:
+            with self.store.transaction() as db:
+                db.execute("UPDATE downloads SET done = ? WHERE number = ? AND mark = ?",
+                           (count, work.number, work.mark))
+
+        where = files.private_dir(
+            self._where(work.job) / f"{work.number}-{work.mark.partition('-')[2]}.part")
+        return building.build(self.archive, work.job, work.pieces, work.first, work.last, where,
+                              work.most, self.ffmpeg, gone, spare, done)
+
+    def _placed(self, work: _Work, made: list[Made]) -> list[dict]:
+        """Move the finished files into their place, and give what the row says of them. Their
+        bytes are on the disk before it says so."""
+        placed = []
+        for file, one in enumerate(made, 1):
+            target = self._where(work.job) / f"{work.number}-{file}.mp4"
+            # Windows writes no file to the disk that is opened for reading alone.
+            with files.patiently(open, one.path, "r+b") as finished:
+                os.fsync(finished.fileno())
+                size = os.fstat(finished.fileno()).st_size
+            files.patiently(os.replace, one.path, target)
+            placed.append({"name": target.name, "bytes": size, "begins": round(one.begins, 3),
+                           "ends": round(one.ends, 3)})
+        return placed
+
+    def _told(self, work: _Work, made: list[Made]) -> list[dict]:
+        """What is in the files, piece by piece: the number of its file, the second of the file at
+        which it begins, the moment that it shows there, and what of the stretch is missing before
+        it. What was recorded after one that reaches the end of the stretch is in no file, and is
+        not missing."""
+        told, reached = [], work.first
+        for file, one in enumerate(made, 1):
+            ends = [moment + after - second for (second, moment), (after, _)
+                    in zip(one.pieces, one.pieces[1:])] + [one.ends]
+            for (second, moment), end in zip(one.pieces, ends):
+                told.append({"file": file, "second": round(second, 3), "moment": round(moment, 3),
+                             "gap": pieces.missing(self.store, work.job, work.clients, reached,
+                                                   round(moment), ())})
+                reached = max(reached, round(end))
+        return told
+
+    def _ready(self, work: _Work, placed: list[dict], told: list[dict]) -> bool:
+        """Note that a download is ready, unless it was taken back since. Returns whether it is."""
+        with self.store.transaction() as db:
+            now = self.store.clock()
+            ready = db.execute(
+                "UPDATE downloads SET state = 'ready', bytes = ?, files = ?, pieces = ?, "
+                "ended_at = ? WHERE number = ? AND state = 'running' AND mark = ?",
+                (sum(file["bytes"] for file in placed), json.dumps(placed), json.dumps(told), now,
+                 work.number, work.mark)).rowcount == 1
+            if ready:
+                changes.made(db, now, "server", "download_ready", work.job, str(work.number))
+        if ready:
+            log.info("the download %d of %s is ready: %d bytes", work.number, work.job,
+                     sum(file["bytes"] for file in placed))
+        return ready
+
+    def _failed(self, work: _Work, reason: str) -> None:
+        with self.store.transaction() as db:
+            db.execute("UPDATE downloads SET state = 'failed', bytes = 0, reason = ?, "
+                       "ended_at = ? WHERE number = ? AND state = 'running' AND mark = ?",
+                       (reason, self.store.clock(), work.number, work.mark))
+        log.info("the download %d of %s was not built: %s", work.number, work.job, reason)
+
+    def _let_go(self, work: _Work, ready: bool) -> None:
+        """Remove what a build leaves, and note that nothing is written for the download any more.
+        One that is still said to be built waits again: its server ends."""
+        for path in self._files(work.job, work.number):
+            if not ready or path.suffix == ".part":
+                _drop(path, work.number)
+        with self.store.transaction() as db:
+            for change in ("state = 'waiting', done = 0 WHERE state = 'running' AND",
+                           "mark = NULL WHERE"):
+                db.execute(f"UPDATE downloads SET {change} number = ? AND mark = ?",
+                           (work.number, work.mark))
+
     # Taking back
 
     def cancel(self, job: str, number: int, way: str) -> dict:
@@ -318,34 +555,58 @@ class Downloads:
     def removed(self, job: str, number: int) -> bool:
         """Remove the files of a download that is `removing`, and with the last of them its row.
         Returns whether all of it is gone. It is safe to do again."""
-        gone = True
-        for path in self._files(job, number):
-            try:
-                files.remove(path)
-            except OSError as error:
-                log.warning("a file of the download %d stays for now: it could not be removed "
-                            "(%s)", number, error.strerror)
-                gone = False
+        if self._is_in_hand(number):
+            return False
+        gone = all([_drop(path, number) for path in self._files(job, number)])
         if gone:
             with self.store.transaction() as db:
                 db.execute("DELETE FROM download_recordings WHERE download = ?", (number,))
                 db.execute("DELETE FROM downloads WHERE number = ?", (number,))
         return gone
 
-    # Its files
+    def _is_in_hand(self, number: int) -> bool:
+        """Whether a build can still write a file of a download, after a wait for its end. A server
+        that was killed writes none, whatever its mark says."""
+        # That module imports the one that starts a server, which imports this one.
+        from jobos.server import running
+
+        until = time.monotonic() + LET_GO_SECONDS
+        while True:
+            row = self.store._one("SELECT mark FROM downloads WHERE number = ?", (number,))
+            if row is None or row["mark"] is None or not running.alive(
+                    int(row["mark"].partition("-")[0])):
+                return False
+            if time.monotonic() >= until:
+                return True
+            time.sleep(0.1)
+
+    # The files
 
     def _where(self, job: str) -> Path:
         """The directory that has the files of a job's downloads."""
         return self.archive.root / "jobs" / job / "downloads"
 
-    def _files(self, job: str, number: int) -> list[Path]:
-        """The files of a download that are there now."""
+    def _ours(self, job: str) -> list[tuple[Path, int]]:
+        """What JobOS has made there, each with the number of its download."""
         try:
             names = os.listdir(self._where(job))
         except FileNotFoundError:
             return []
-        return [self._where(job) / name for name in names
-                if re.fullmatch(rf"{number}-[0-9]+\.mp4", name)]
+        return [(self._where(job) / name, int(found[1])) for name in names
+                if (found := _OURS.fullmatch(name))]
+
+    def _files(self, job: str, number: int) -> list[Path]:
+        """What is there of one download: its finished files, and the directories of its builds."""
+        return [path for path, of in self._ours(job) if of == number]
+
+
+def start(downloads: Downloads, stop: threading.Event) -> threading.Thread:
+    """Run `Downloads.run` in a thread of its own. Returns the thread, which ends soon after `stop`
+    is set and which the caller joins before it closes the records."""
+    thread = threading.Thread(target=downloads.run, args=(stop,), name="jobos-downloads",
+                              daemon=True)
+    thread.start()
+    return thread
 
 
 def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | None:
@@ -418,6 +679,32 @@ def _takes(body: dict, keys: tuple[str, ...]) -> None:
     if others:
         raise Refused(400, "bad_request", f"this request takes {', '.join(keys) or 'nothing'} and "
                                           f"not: {', '.join(others)}")
+
+
+def _note(db: sqlite3.Connection, number: int, made_from: list[Piece]) -> None:
+    """Write down the recordings of a download, each by its pairing and its name."""
+    db.executemany("INSERT INTO download_recordings (download, client, name) VALUES (?, ?, ?)",
+                   {(number, row["client"], row["name"])
+                    for piece in made_from for row in (piece.picture, *piece.sounds)})
+
+
+def _drop(path: Path, number: int) -> bool:
+    """Remove a file of a download, or the directory of a build. Returns whether it is gone. The
+    log names no path."""
+    try:
+        if path.suffix == ".part":
+            for name in os.listdir(path):
+                files.remove(path / name)
+            files.patiently(os.rmdir, path)
+        else:
+            files.remove(path)
+    except FileNotFoundError:
+        pass            # somebody else has removed it
+    except OSError as error:
+        log.warning("a file of the download %d stays for now: it could not be removed (%s)",
+                    number, error.strerror)
+        return False
+    return True
 
 
 def _shown(row: sqlite3.Row) -> dict:
