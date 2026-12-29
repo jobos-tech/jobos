@@ -147,6 +147,21 @@ def display_mode() -> tuple[int, int, int]:
     return number(172), number(176), number(84)
 
 
+def look(cfg: dict) -> tuple[list, tuple[int, int]]:
+    """The windows on the screen, from front to back (`front.Window`), and the width and the height
+    of the main screen, which is the one that is recorded. For a command that has to say what is
+    open. Raises OSError with a sentence where Windows does not tell it."""
+    from jobos.client.recorder import front_windows
+
+    width, height, _ = display_mode()
+    if not width:
+        raise OSError("Windows names no screen that could be recorded.")
+    try:
+        return front_windows.look(), (width, height)
+    except OSError as error:
+        raise OSError(f"Windows did not tell which windows are open: {error.strerror}") from error
+
+
 def microphone_allowed() -> bool:
     """Whether Windows lets desktop apps use the microphone: Settings, Privacy & security,
     Microphone. The switch exists for the computer, for the account and for its desktop apps;

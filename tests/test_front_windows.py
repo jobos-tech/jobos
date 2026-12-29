@@ -1,0 +1,504 @@
+"""The look at the windows of a desktop on Windows.
+
+`Desktop` stands in for the system, so that every rule of the look runs on every system. The class
+`OnWindows` at the end opens windows of its own on a real one and reads no other.
+"""
+
+import ctypes
+import itertools
+import subprocess
+import sys
+import textwrap
+import time
+import unittest
+from unittest import mock
+
+from jobos.client.recorder import front, windows
+from jobos.client.recorder import front_windows as W
+
+SCREEN = 1920, 1080
+FRAME, LAYERED, THROUGH = 0x00000100, 0x00080000, 0x00000020
+"""WS_EX_WINDOWEDGE, which most windows have, WS_EX_LAYERED and WS_EX_TRANSPARENT."""
+HANDLES = itertools.count(0x10010, 2)
+IN_SMALL = {"XamlExplorerHostIslandWindow", "MultitaskingViewFrame", "TaskListThumbnailWnd"}
+"""The windows in which Windows shows others in small, as their classes were read off Windows 11 and
+as they are called on Windows 10."""
+
+
+class Made:
+    """A window of a `Desktop`. `process` is the number of the one that made it."""
+
+    def __init__(self, process, title="", box=(0, 0, 800, 600), *, kind="Editor", style=FRAME,
+                 visible=True, minimized=False, cloaked=0, affinity=0, region=0, inside=None,
+                 behind=None):
+        self.process, self.title, self.box, self.kind = process, title, box, kind
+        self.style, self.visible, self.minimized = style, visible, minimized
+        self.cloaked = cloaked
+        self.affinity = affinity    # where the window is shown, None where Windows does not tell
+        self.region = region        # the kind of the region to which it is cut, 0 for none
+        self.inside = inside        # the window that an application of the Store has in its frame
+        self.behind = behind        # the one that does not answer, for which this one stands
+        self.gone, self.handle = False, next(HANDLES)
+
+
+class Desktop:
+    """What the system answers to a look. `windows` stand from front to back, and `apart` are those
+    of Windows itself that its list of windows leaves out. `programs` has the path of the file for
+    the number of each process."""
+
+    def __init__(self, *windows):
+        self.windows, self.ahead, self.fails = list(windows), None, 0
+        self.apart = []
+        self.programs = {10: "C:\\Apps\\Editor.exe", 20: "C:\\Apps\\Vault.exe"}
+        self.descriptions = {"C:\\Apps\\Editor.exe": "Example Editor"}
+        self.refused = set()        # the numbers of processes that nobody may open
+        self.open, self.calls, self.kept = {}, [], []
+
+    def __call__(self, library, name, result, *kinds):
+        method = getattr(self, name)
+
+        def call(*given):
+            assert len(given) == len(kinds), (name, given)
+            for kind, value in zip(kinds, given):
+                kind.from_param(value)
+            self.calls.append((library, name))
+            return method(*given)
+        return call
+
+    def called(self, name):
+        return sum(called == name for _, called in self.calls)
+
+    def window(self, handle):
+        inside = [one.inside for one in self.windows if one.inside]
+        behind = [one.behind for one in self.windows if one.behind]
+        return next((one for one in [*self.windows, *self.apart, *inside, *behind]
+                     if one.handle == handle and not one.gone), None)
+
+    # The windows.
+
+    def EnumWindows(self, each, extra):
+        for one in self.windows:
+            assert each(one.handle, extra), "the list ends where the caller says no"
+        return 0 if self.fails else 1
+
+    def GetForegroundWindow(self):
+        return self.ahead.handle if self.ahead else None
+
+    def IsWindow(self, handle):
+        return int(bool(self.window(handle)))
+
+    def IsWindowVisible(self, handle):
+        return int(self.window(handle).visible)
+
+    def IsIconic(self, handle):
+        return int(self.window(handle).minimized)
+
+    def GetWindowLongW(self, handle, index):
+        assert index == -20, "GWL_EXSTYLE"
+        return self.window(handle).style
+
+    def GetWindowDisplayAffinity(self, handle, value):
+        affinity = self.window(handle).affinity
+        value._obj.value = affinity or 0
+        return int(affinity is not None)
+
+    def GetWindowRgnBox(self, handle, box):
+        return self.window(handle).region
+
+    def GetClassNameW(self, handle, room, size):
+        room.value = self.window(handle).kind[:size - 1]
+        return len(room.value)
+
+    def GetWindowTextW(self, handle, room, size):
+        room.value = self.window(handle).title[:size - 1]
+        return len(room.value)
+
+    def GetWindowThreadProcessId(self, handle, number):
+        number._obj.value = self.window(handle).process
+        return 1
+
+    def FindWindowExW(self, parent, after, kind, title):
+        if parent is None:
+            there = [one.handle for one in [*self.apart, *self.windows] if one.kind == kind]
+            return next(iter(there[there.index(after) + 1 if after else 0:]), None)
+        inside = self.window(parent).inside
+        return inside.handle if inside and inside.kind == kind else None
+
+    def HungWindowFromGhostWindow(self, handle):
+        behind = self.window(handle).behind
+        return behind.handle if behind else None
+
+    def DwmGetWindowAttribute(self, handle, number, value, size):
+        one = self.window(handle)
+        if one is None or one.box is None and number == 9:
+            return -2147024890      # E_HANDLE
+        if number == 14:            # DWMWA_CLOAKED
+            assert size == 4
+            value._obj.value = one.cloaked
+        else:
+            assert (number, size) == (9, 16)        # DWMWA_EXTENDED_FRAME_BOUNDS
+            left, top, width, height = one.box
+            value._obj[:] = [left, top, left + width, top + height]
+        return 0
+
+    # The programs.
+
+    def OpenProcess(self, access, inherit, number):
+        assert (access, inherit) == (0x1000, 0), "PROCESS_QUERY_LIMITED_INFORMATION"
+        if number in self.refused or number not in self.programs:
+            return None
+        handle = next(HANDLES)
+        self.open[handle] = number
+        return handle
+
+    def CloseHandle(self, handle):
+        del self.open[handle]
+        return 1
+
+    def QueryFullProcessImageNameW(self, handle, form, room, size):
+        path = self.programs[self.open[handle]]
+        assert form == 0 and size._obj.value > len(path)
+        room.value, size._obj.value = path, len(path)
+        return 1
+
+    def GetFileVersionInfoSizeW(self, path, ignored):
+        return 8 if self.descriptions.get(path) is not None else 0
+
+    def GetFileVersionInfoW(self, path, ignored, size, room):
+        self.about = self.descriptions[path]
+        return 1
+
+    def VerQueryValueW(self, room, key, value, length):
+        said = {"\\VarFileInfo\\Translation": b"\x09\x04\xb0\x04",
+                "\\StringFileInfo\\040904b0\\FileDescription":
+                (self.about + "\0").encode("utf-16-le")}.get(key)
+        if said is None:
+            return 0
+        self.kept.append(ctypes.create_string_buffer(said, len(said)))
+        value._obj.value = ctypes.addressof(self.kept[-1])
+        # In bytes for the languages, and in characters for a text.
+        length._obj.value = len(said) if "Translation" in key else len(said) // 2
+        return 1
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.desktop = Desktop()
+        self.enterContext(mock.patch.object(W, "function", self.desktop))
+        self.enterContext(mock.patch.dict(W.PROGRAMS, clear=True))
+        if not hasattr(ctypes, "WINFUNCTYPE"):
+            self.enterContext(mock.patch.object(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE,
+                                                create=True))
+
+    def look(self, *windows):
+        self.desktop.windows = list(windows)
+        return W.look()
+
+    def seen(self, *windows):
+        """The titles of those that can be seen."""
+        return [one.title for one in front.seen(self.look(*windows), SCREEN)]
+
+
+class Windows(Case):
+    def test_a_look_has_the_windows_from_front_to_back_with_all_that_is_known_of_them(self):
+        first = Made(20, "Example Bank - Vault", (100, 50, 700, 500))
+        self.desktop.ahead = first
+        self.assertEqual(self.look(first, Made(10, "Untitled", (-8, 0, 1936, 1040))), [
+            front.Window("Vault.exe", "Vault", "Example Bank - Vault", (100, 50, 700, 500), True,
+                         True),
+            front.Window("Editor.exe", "Example Editor", "Untitled", (-8, 0, 1936, 1040), True,
+                         False)])
+
+    def test_a_minimized_a_hidden_and_a_cloaked_window_are_not_in_a_look(self):
+        """A window on another virtual desktop is cloaked: there, and drawn nowhere."""
+        found = self.look(Made(20, "minimized", minimized=True), Made(20, "hidden", visible=False),
+                          Made(20, "by itself", cloaked=1), Made(20, "elsewhere", cloaked=2),
+                          Made(20, "there"))
+        self.assertEqual([one.title for one in found], ["there"])
+
+    def test_a_window_that_shows_what_is_behind_it_covers_nothing(self):
+        vault = Made(20, "vault", (300, 300, 200, 200))
+        for style, titles in ((FRAME, ["over it"]), (FRAME | LAYERED, ["over it", "vault"]),
+                              (FRAME | THROUGH, ["over it", "vault"])):
+            self.assertEqual(self.seen(Made(10, "over it", (0, 0, *SCREEN), style=style), vault),
+                             titles, hex(style))
+
+    def test_a_window_that_no_picture_has_covers_nothing_in_a_picture(self):
+        """A program can keep a window of its own out of every picture of the screen. The picture
+        has what is behind it, or a black place."""
+        vault, whole = Made(20, "vault", (300, 300, 200, 200)), (0, 0, *SCREEN)
+        for affinity, titles in ((0x11, ["over it", "vault"]), (None, ["over it", "vault"]),
+                                 (0x1, ["over it"])):
+            self.assertEqual(self.seen(Made(10, "over it", whole, affinity=affinity), vault),
+                             titles, affinity)
+
+    def test_a_window_that_is_cut_to_a_shape_covers_nothing(self):
+        """As the notifications of Windows, whose box is larger than what is shown of them."""
+        vault = Made(20, "vault", (300, 300, 200, 200))
+        for region in (1, 2, 3):        # an empty one, a rectangle and any other shape
+            self.assertEqual(self.seen(Made(10, "over it", (0, 0, *SCREEN), region=region), vault),
+                             ["over it", "vault"], region)
+
+    def test_a_window_that_goes_during_the_look_is_passed_over(self):
+        gone, there = Made(20, "gone"), Made(10, "there")
+        real = self.desktop.IsIconic
+
+        def minimized(handle):
+            answer = real(handle)
+            gone.gone = gone.gone or handle == gone.handle
+            return answer
+        with mock.patch.object(self.desktop, "IsIconic", minimized):
+            self.assertEqual([one.title for one in self.look(gone, there)], ["there"])
+
+    def test_a_window_whose_place_is_not_told_can_be_seen_and_covers_nothing(self):
+        self.assertEqual(self.seen(Made(10, "somewhere", None), Made(20, "vault")),
+                         ["somewhere", "vault"])
+        # A window over the whole screen covers it wherever it is, and no smaller one does.
+        for width, titles in ((1920, ["over it"]), (1919, ["over it", "vault"])):
+            self.assertEqual(self.seen(Made(10, "over it", (0, 0, width, 1080)),
+                                       Made(20, "vault", None)), titles)
+
+    def test_what_windows_does_not_tell_is_an_error_with_its_words(self):
+        self.desktop.fails = 1
+        with mock.patch.object(ctypes, "WinError", create=True,
+                               side_effect=lambda code: OSError(code, "Access is denied.")), \
+                mock.patch.object(W, "last_error", return_value=5):
+            with self.assertRaises(OSError) as raised:
+                self.look(Made(10))
+        self.assertEqual((raised.exception.errno, raised.exception.strerror),
+                         (5, "Access is denied."))
+
+
+class Gone(unittest.TestCase):
+    def test_a_picture_waits_a_third_longer_than_one_was_seen_to_show_a_window_that_had_gone(self):
+        """The next computer can be slower than the one on which 0.87 seconds were measured."""
+        self.assertGreaterEqual(W.GONE_SECONDS, 0.87 * 4 / 3)
+
+
+class SmallPictures(Case):
+    """Alt+Tab, the task view and the task bar show each window in small, also one that is
+    minimized, behind another one or on another virtual desktop."""
+
+    WINDOWS = (("over it", {}), ("covered", {}), ("minimized", {"minimized": True}),
+               ("elsewhere", {"cloaked": 2}), ("in the tray", {"visible": False}))
+
+    def titles(self, *before):
+        whole = (0, 0, *SCREEN)
+        return self.seen(*before, *(Made(10, title, whole, **how) for title, how in self.WINDOWS))
+
+    def test_each_window_can_be_seen_while_windows_shows_small_pictures_of_them(self):
+        self.assertEqual(self.titles(), ["over it"])
+        for kind in sorted(IN_SMALL):
+            pictures = Made(30, "small", (0, 0, 9, 9), kind=kind)
+            for self.desktop.apart, before in (([pictures], ()), ([], (pictures,))):
+                self.assertEqual([title for title in self.titles(*before) if title != "small"],
+                                 ["over it", "covered", "minimized", "elsewhere"], kind)
+
+    def test_such_a_window_that_is_not_shown_makes_no_difference(self):
+        (kind, *_) = IN_SMALL
+        hidden = [Made(30, kind=kind, visible=False), Made(30, kind=kind, cloaked=1)]
+        self.desktop.apart = hidden
+        self.assertEqual(self.titles(), ["over it"])
+        self.desktop.apart = [*hidden, Made(30, kind=kind)]
+        self.assertEqual(len(self.titles()), 4)
+
+
+class Front(Case):
+    def test_the_task_bar_and_the_desktop_leave_the_last_window_in_front(self):
+        editor = Made(10, "Untitled")
+        for kind in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd", "NotifyIconOverflowWindow",
+                     "TopLevelWindowForOverflowXamlIsland", "Progman", "WorkerW", *IN_SMALL):
+            surface = Made(10, "", kind=kind)
+            for ahead, there in ((editor, [True, False]), (surface, [False, False])):
+                self.desktop.ahead = ahead
+                self.assertEqual([one.front for one in self.look(editor, surface)], there, kind)
+        self.assertEqual(len(W.SURFACES), 9)
+
+    def test_no_window_is_in_front_while_a_hidden_one_takes_what_is_typed(self):
+        """As the one that owns the menu of an icon in the tray."""
+        owner = Made(10, "owner", visible=False)
+        self.desktop.ahead = owner
+        self.assertEqual([one.front for one in self.look(owner, Made(20))], [False])
+        self.desktop.ahead = None
+        self.assertEqual([one.front for one in self.look(Made(20))], [False])
+
+
+class Programs(Case):
+    def apps(self, *windows):
+        return [(one.app, one.name) for one in self.look(*windows)]
+
+    def test_a_program_that_says_nothing_of_itself_is_named_by_its_file(self):
+        for said in (None, "", "  "):
+            self.desktop.descriptions["C:\\Apps\\Vault.exe"] = said
+            W.PROGRAMS.clear()
+            self.assertEqual(self.apps(Made(20)), [("Vault.exe", "Vault")])
+
+    def test_a_store_application_is_told_by_its_own_process_and_not_by_its_frame(self):
+        self.desktop.programs |= {30: "C:\\Windows\\System32\\ApplicationFrameHost.exe",
+                                  40: "C:\\Program Files\\WindowsApps\\Vault\\VaultApp.exe"}
+        inside = Made(40, kind="Windows.UI.Core.CoreWindow")
+        frame = Made(30, "Vault", kind="ApplicationFrameWindow", inside=inside)
+        self.assertEqual(self.apps(frame), [("VaultApp.exe", "VaultApp")])
+        # While it starts, its window is not in the frame yet.
+        frame.inside = None
+        self.assertEqual(self.apps(frame), [("ApplicationFrameHost.exe", "ApplicationFrameHost")])
+
+    def test_a_window_that_stands_for_one_that_does_not_answer_is_that_programs(self):
+        """Windows shows what stood in it last, in a window of its own."""
+        self.desktop.programs[50] = "C:\\Windows\\System32\\dwm.exe"
+        ghost = Made(50, "Vault (Not Responding)", kind="Ghost", behind=Made(20, "Vault"))
+        self.assertEqual(self.apps(ghost), [("Vault.exe", "Vault")])
+        ghost.behind = None
+        self.assertEqual(self.apps(ghost), [("dwm.exe", "dwm")])
+
+    def test_the_file_of_a_program_is_asked_for_once_while_it_has_a_window(self):
+        for _ in range(3):
+            self.assertEqual(self.apps(Made(20), Made(20), Made(10)),
+                             [("Vault.exe", "Vault")] * 2 + [("Editor.exe", "Example Editor")])
+        self.assertEqual(self.desktop.called("QueryFullProcessImageNameW"), 2)
+        self.assertEqual(self.desktop.called("GetFileVersionInfoSizeW"), 2)
+
+    def test_a_number_that_windows_gives_to_another_process_is_that_processs(self):
+        """Windows gives it away once nobody holds a handle of the old one, so the look holds one
+        for as long as the process has a window."""
+        self.look(Made(20), Made(10))
+        self.assertEqual(sorted(self.desktop.open.values()), [10, 20])
+        self.look(Made(10))
+        self.assertEqual(sorted(self.desktop.open.values()), [10])
+        self.desktop.programs[20] = "C:\\Apps\\Browser.exe"
+        self.assertEqual(self.apps(Made(20)), [("Browser.exe", "Browser")])
+
+    def test_a_program_that_nobody_may_open_has_no_name(self):
+        self.desktop.refused = {20}
+        self.assertEqual(self.apps(Made(20), Made(10)),
+                         [("", ""), ("Editor.exe", "Example Editor")])
+        self.assertEqual(sorted(self.desktop.open.values()), [10])
+
+
+class ForACommand(Case):
+    """`windows.look`, by which the commands print what is open."""
+
+    def test_the_windows_and_the_screen_that_is_recorded(self):
+        self.desktop.windows = [Made(20, "vault", (0, 0, 10, 10))]
+        with mock.patch.object(windows, "display_mode", return_value=(2560, 1440, 1)):
+            found, screen = windows.look({"fps": 15})
+        self.assertEqual(([one.app for one in found], screen), (["Vault.exe"], (2560, 1440)))
+
+    def test_a_sentence_where_windows_does_not_tell(self):
+        refused = OSError(5, "Access is denied.")
+        for mode, side_effect, sentence in (
+                ((1920, 1080, 0), refused,
+                 "Windows did not tell which windows are open: Access is denied."),
+                ((0, 0, 0), None, "Windows names no screen that could be recorded.")):
+            with mock.patch.object(windows, "display_mode", return_value=mode), \
+                    mock.patch.object(W, "look", side_effect=side_effect, return_value=[]):
+                with self.assertRaises(OSError) as raised:
+                    windows.look({})
+            self.assertEqual(str(raised.exception), sentence)
+
+
+OPENS = textwrap.dedent('''
+    """Opens a window for the test that started it and does with it what the test writes."""
+    import ctypes, sys, threading
+    from ctypes import c_int, c_uint32, c_void_p, c_wchar_p
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    make = user32.CreateWindowExW
+    make.restype = c_void_p
+    make.argtypes = (c_uint32, c_wchar_p, c_wchar_p, c_uint32, c_int, c_int, c_int, c_int, c_void_p,
+                     c_void_p, c_void_p, c_void_p)
+    user32.ShowWindow.argtypes = c_void_p, c_int
+    user32.SetWindowDisplayAffinity.argtypes = c_void_p, c_uint32
+    user32.SetWindowRgn.argtypes = c_void_p, c_void_p, c_int
+    region = ctypes.WinDLL("gdi32").CreateRectRgn
+    region.restype = c_void_p
+    does = {"show": user32.ShowWindow, "keep": user32.SetWindowDisplayAffinity,
+            "cut": lambda window, side: user32.SetWindowRgn(window, region(0, 0, side, side), 1)}
+    # A visible window without a border, which takes the front from nobody (WS_EX_NOACTIVATE).
+    window = make(0x08000000 | int(sys.argv[2], 16), "STATIC", sys.argv[1], 0x90000000,
+                  40, 30, 200, 100, None, None, None, None)
+    print("made" if window else f"refused: {ctypes.get_last_error()}", flush=True)
+    def obey():
+        for line in sys.stdin:
+            what, number = line.split()
+            does[what](window, int(number))
+            print("done", flush=True)
+    threading.Thread(target=obey, daemon=True).start()
+    message = (ctypes.c_ubyte * 48)()
+    while user32.GetMessageW(message, None, 0, 0) > 0:
+        user32.DispatchMessageW(message)
+''')
+
+
+@unittest.skipUnless(sys.platform == "win32", "needs Windows")
+class OnWindows(unittest.TestCase):
+    def open(self, title, style="0"):
+        child = subprocess.Popen([sys.executable, "-B", "-c", OPENS, title, style],
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+        def end():
+            child.kill()
+            child.communicate()
+        self.addCleanup(end)
+        said = child.stdout.readline().strip()
+        if said != "made":
+            self.skipTest(f"this session has no desktop for a window ({said})")
+        return child
+
+    def tell(self, child, command):
+        child.stdin.write(f"{command}\n")
+        child.stdin.flush()
+        self.assertEqual(child.stdout.readline().strip(), "done")
+
+    def find(self, title, there=True, seconds=20):
+        """The test's own window in a look, once it is there, or gone."""
+        until = time.monotonic() + seconds
+        while True:
+            found = [one for one in W.look() if one.title == title]
+            if bool(found) == there or time.monotonic() > until:
+                return found
+            time.sleep(0.05)
+
+    def test_a_window_is_in_the_look_while_it_is_on_the_screen(self):
+        child = self.open("JobOS test window")
+        (one,) = self.find("JobOS test window")
+        self.assertRegex(one.app.lower(), r"^python.*\.exe$")
+        self.assertTrue(one.name)
+        self.assertEqual((one.solid, one.front), (True, False))
+        self.assertGreater(one.box[2] * one.box[3], 0)
+        self.tell(child, "show 0")      # SW_HIDE
+        self.assertEqual(self.find("JobOS test window", there=False), [])
+        self.tell(child, "show 4")      # SW_SHOWNOACTIVATE
+        self.assertEqual(len(self.find("JobOS test window")), 1)
+        self.tell(child, "show 7")      # SW_SHOWMINNOACTIVE
+        self.assertEqual(self.find("JobOS test window", there=False), [])
+
+    def test_a_window_that_shows_what_is_behind_it_is_not_solid(self):
+        self.open("JobOS layered test window", "80000")
+        (one,) = self.find("JobOS layered test window")
+        self.assertFalse(one.solid)
+
+    def test_a_window_that_no_picture_has_and_one_that_is_cut_are_not_solid(self):
+        child = self.open("JobOS kept test window")
+        for command, solid in (("keep 0", True), ("keep 1", True), ("keep 17", False),
+                               ("keep 0", True), ("cut 50", False)):
+            self.tell(child, command)       # WDA_MONITOR is 1, WDA_EXCLUDEFROMCAPTURE is 17
+            (one,) = self.find("JobOS kept test window")
+            self.assertIs(one.solid, solid, command)
+
+    def test_a_look_costs_little_and_leaves_no_handle_behind(self):
+        count = ctypes.c_uint32()
+        kernel32 = ctypes.WinDLL("kernel32")
+        me = ctypes.c_void_p(-1)
+        W.look()
+        kernel32.GetProcessHandleCount(me, ctypes.byref(count))
+        before, began = count.value, time.perf_counter()
+        for _ in range(100):
+            W.look()
+        spent = time.perf_counter() - began
+        kernel32.GetProcessHandleCount(me, ctypes.byref(count))
+        self.assertLess(count.value, before + 20)
+        self.assertLess(spent / 100, 0.1)
+
+
+if __name__ == "__main__":
+    unittest.main()
