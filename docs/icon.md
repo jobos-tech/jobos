@@ -82,9 +82,9 @@ deletion takes some seconds, and then JobOS says what it has deleted, such as "D
 recorded from 14:10 to 14:21, here and on the server." If something is left, it says what that is
 and who goes on with it. It also says why a click did not do what its item says.
 
-While a Mac records its screen, macOS shows no notification unless you have allowed that in System
-Settings, and JobOS cannot see that one was held back. So the icon says these words itself: they
-stand in a bubble under it for some seconds, and the menu opens with them once.
+The icon says these words itself: they stand in a bubble under it for some seconds, and the menu
+begins with them when you open it the next time. macOS gets them as a notification too, but shows
+none while the screen is recorded, unless you have allowed that in System Settings.
 
 ## Without a mouse
 

@@ -42,13 +42,15 @@ final class StatusItem: NSObject, NSMenuDelegate {
     private var state = ""
     private var items: [Any] = []
     private var isAnswered = false
+    /// The last word that macOS did not show, and beside it what came of the last click.
     private var word: Word?
+    private var answer: Word?
 
-    /// A word that macOS did not show, and whether JobOS recorded when it was said.
+    /// A word that the icon says itself. The menu opens with it `once`, or until JobOS records again.
     private struct Word {
         let title: String
         let text: String
-        let whileRecording: Bool
+        let once: Bool
     }
 
     /// `send` takes the object of each line for the Python program.
@@ -59,8 +61,9 @@ final class StatusItem: NSObject, NSMenuDelegate {
         item.menu = menu
     }
 
-    /// Whether the screen is recorded. macOS shows no notification then unless the person has
-    /// allowed that in System Settings, and it does not say so to the program that gave one.
+    /// Whether the icon shows that the screen is recorded, which can be two seconds old. macOS shows no
+    /// notification while it is recorded unless the person has allowed that in System Settings, and it
+    /// does not say so to the program that gave one (seen on macOS 27.2).
     var records: Bool { state == "recording" || state == "left_out" }
 
     /// Show a state and its menu: the object of a line `show`. A menu that is open stays as it is,
@@ -70,18 +73,24 @@ final class StatusItem: NSObject, NSMenuDelegate {
         items = shown["menu"] as? [Any] ?? []
         isAnswered = true
         // What was said because nothing was recorded is over once JobOS records again.
-        if records, let word, !word.whileRecording { self.word = nil }
+        if records, word?.once == false { word = nil }
         draw()
     }
 
-    /// Say a word that macOS does not show as a notification, because the person has not allowed
-    /// it or because the screen is recorded. A bubble under the icon has it for some seconds, and
-    /// the menu opens with it: once if it was said while JobOS recorded, and otherwise until JobOS
-    /// records again. For so long the bar also says in words that nothing is recorded.
-    func refused(_ title: String, _ text: String) {
+    /// Say a word of which macOS was asked for a notification, where the person does not see that one:
+    /// they have not allowed it (`isRefused`), or the screen is recorded. What came of a click (`keep`)
+    /// is said always. After a deletion macOS records again and holds the notification back while the
+    /// icon still shows the pause.
+    ///
+    /// A bubble under the icon has the word for some seconds, and the menu opens with it: once if it
+    /// came of a click or was said while JobOS recorded, and otherwise until JobOS records again. For
+    /// so long the bar also says in words that nothing is recorded.
+    func say(_ title: String, _ text: String, keep: Bool, isRefused: Bool) {
+        guard keep || isRefused || records else { return }
         // The line with the state that belongs to this word can be the next one.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in
-            word = Word(title: title, text: text, whileRecording: records)
+            let said = Word(title: title, text: text, once: keep || records)
+            if keep { answer = said } else { word = said }
             draw()
             // The bubble points at the icon, which moves first where the text beside it is new.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [self] in
@@ -96,7 +105,7 @@ final class StatusItem: NSObject, NSMenuDelegate {
         button.image = NSImage(systemSymbolName: StatusItem.symbols[state] ?? "circle",
                                accessibilityDescription: sentence)
         button.imagePosition = .imageLeading
-        button.title = word?.whileRecording == false ? "not recording" : ""
+        button.title = word?.once == false ? "not recording" : ""
         button.toolTip = sentence
         // VoiceOver reads this in the place of the text above, which says less.
         button.setAccessibilityLabel(sentence)
@@ -115,10 +124,11 @@ final class StatusItem: NSObject, NSMenuDelegate {
             RunLoop.current.run(mode: .default, before: end)
         }
         menu.removeAllItems()
-        if let word {
-            fill(menu, [[word.title, "", [Any]()], [word.text, "", [Any]()], ["", "", [Any]()]])
-            if word.whileRecording { self.word = nil }
+        for said in [answer, word].compactMap({ $0 }) {
+            fill(menu, [[said.title, "", [Any]()], [said.text, "", [Any]()], ["", "", [Any]()]])
         }
+        answer = nil
+        if word?.once == true { word = nil }
         fill(menu, items)
     }
 

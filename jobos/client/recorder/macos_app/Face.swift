@@ -4,7 +4,9 @@
 // has the words for it. This application starts it as its child and exchanges lines of one JSON
 // object each with it:
 //
-//   {"say": {"title": "...", "text": "..."}}    to this program: give a notification
+//   {"say": {"title": "...", "text": "...", "keep": true}}
+//                                               to this program: give a notification. `keep` marks
+//                                               what came of a click, which the icon says as well
 //   {"show": {...}}                             to it: the icon and its menu (Menu.swift, where the
 //                                               line that answers it is, too)
 //   {"idle": 3.2}                               from it, every fifteen seconds: those since the last
@@ -106,19 +108,17 @@ final class Face: NSObject, NSApplicationDelegate, UNUserNotificationCenterDeleg
         if let shown = line["show"] as? [String: Any] { icon.show(shown) }
         if let said = line["say"] as? [String: Any],
            let title = said["title"] as? String, let text = said["text"] as? String {
-            say(title, text)
+            say(title, text, keep: said["keep"] as? Bool ?? false)
         }
     }
 
-    private func say(_ title: String, _ text: String) {
+    private func say(_ title: String, _ text: String, keep: Bool) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = text
-        // The icon says what macOS does not show. While the screen is recorded that is everything:
-        // macOS keeps the notifications back then, and tells nobody (seen on macOS 27.2).
         center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)) { error in
             DispatchQueue.main.async { [self] in
-                if error != nil || notifications != "allowed" || icon.records { icon.refused(title, text) }
+                icon.say(title, text, keep: keep, isRefused: error != nil || notifications != "allowed")
             }
         }
     }

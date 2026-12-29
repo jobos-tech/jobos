@@ -347,6 +347,12 @@ A notification says what is missing, why, and at its end what the person can do.
 four lines and Windows after 255 characters, so the watch holds each text to the room that its
 system has, and lets the least useful words go first.
 
+While the screen is recorded macOS shows no notification, unless the person has allowed that, and
+tells the program nothing of it. So on a Mac the icon says the words itself, in a bubble and at the
+head of its menu: what the watch says while the icon shows that JobOS records or where the person has
+not allowed the notifications, and what came of a click always. A deletion ends with JobOS recording
+again, up to two seconds before the icon shows that.
+
 What a person sees is the work of a face, a program for each system that knows no rule and no word
 of JobOS. The two talk over pipes in lines of one JSON object each, which the head of `icon.py`
 lists. `tests/face_lines.json` holds lines of every kind, and the tests of both sides read it. On a

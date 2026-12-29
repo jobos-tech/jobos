@@ -21,7 +21,8 @@ from tests import icon_case as case
 from tests.icon_case import FIREFOX, NOW, SIGNAL
 
 LINES = Path(__file__).with_name("face_lines.json")
-MENU = Path(icon_menu.__file__).parent / "recorder" / "macos_app" / "Menu.swift"
+HELPER = Path(icon_menu.__file__).parent / "recorder" / "macos_app"
+FACE, MENU = HELPER / "Face.swift", HELPER / "Menu.swift"
 
 
 def lines(kind):
@@ -89,6 +90,13 @@ class TheSwift(unittest.TestCase):
             with self.subTest(text):
                 self.assertNotIn(text, self.source)
 
+    def test_it_reads_every_field_of_a_word(self):
+        face = FACE.read_text(encoding="utf-8")
+        for field in {field for said in lines("say") for field in said}:
+            with self.subTest(field):
+                self.assertIn(f'said["{field}"]', face)
+        self.assertIn("icon.say(title, text, keep: keep, ", face)
+
 
 SHOWN = """
 import AppKit
@@ -100,7 +108,7 @@ guard CGSessionCopyCurrentDictionary() != nil else {
 let data = try! Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
 let lines = try! JSONSerialization.jsonObject(with: data) as! [[String: Any]]
 let shows = lines.compactMap { $0["show"] as? [String: Any] }
-let words = lines.compactMap { $0["say"] as? [String: String] }
+let words = lines.compactMap { $0["say"] as? [String: Any] }
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 
@@ -197,10 +205,20 @@ for (at, show) in shows.enumerated() {
                   "records": status.records])
 }
 
-let (recording, stopped) = (shows[0], shows[4])
-let title = words[0]["title"]!
-// Several lines, as many a word of the system has.
-let text = Array(repeating: words[0]["text"]!, count: 5).joined(separator: " ")
+let (recording, paused, stopped) = (shows[0], shows[2], shows[4])
+
+/// A word of the file, with several lines, as many a word of the system has.
+typealias Word = (title: String, text: String, keep: Bool)
+let said: [Word] = words.map { one in
+    (one["title"] as! String,
+     Array(repeating: one["text"] as! String, count: 5).joined(separator: " "),
+     one["keep"] as? Bool ?? false)
+}
+let (ofTheWatch, ofAClick) = (said[0], said[1])
+
+func say(_ word: Word, isRefused: Bool = false) {
+    status.say(word.title, word.text, keep: word.keep, isRefused: isRefused)
+}
 
 answer = nil
 status.show(recording)
@@ -211,10 +229,11 @@ let waited = Date().timeIntervalSince(began)
 /// Say a word in the state `before`, with the line of the state `after` behind it. What stands in
 /// the bar then, whether there is a bubble, and how many items the menu has beside those of the
 /// state when it is opened by a click, and when it is opened again.
-func said(before: [String: Any], after: [String: Any]) -> [String: Any] {
+func tried(_ word: Word, before: [String: Any], after: [String: Any],
+           isRefused: Bool = false) -> [String: Any] {
     answer = before
     status.show(before)
-    status.refused(title, text)
+    say(word, isRefused: isRefused)
     answer = after
     status.show(after)
     wait(1.5)
@@ -228,14 +247,17 @@ func said(before: [String: Any], after: [String: Any]) -> [String: Any] {
             "text": Array(first.prefix(3))]
 }
 
-let whileRecording = said(before: recording, after: recording)
-let whileStopped = said(before: stopped, after: stopped)
+let whileRecording = tried(ofTheWatch, before: recording, after: recording)
+let whileStopped = tried(ofTheWatch, before: stopped, after: stopped, isRefused: true)
+let besideAWord = tried(ofAClick, before: stopped, after: stopped)
 answer = recording
 status.show(recording)
 let more = opened().count - (recording["menu"] as! [Any]).count
 let again: [String: Any] = ["bar": bar(), "more": more]
-let beforeItsState = said(before: stopped, after: recording)
-status.refused(title, text)
+let beforeItsState = tried(ofTheWatch, before: stopped, after: recording, isRefused: true)
+let shownByMacOS = tried(ofTheWatch, before: stopped, after: stopped)
+let ofADeletion = tried(ofAClick, before: paused, after: recording)
+say(ofTheWatch)
 // The time of the bubbles before this one ends meanwhile, and leaves it standing.
 wait(StatusItem.bubbleSeconds - 1)
 let last = stands()
@@ -244,7 +266,8 @@ wait(4)
 let found: [String: Any] = [
     "shown": shown, "unanswered": ["count": known, "waited": waited],
     "recording": whileRecording, "stopped": whileStopped, "again": again,
-    "beforeItsState": beforeItsState, "byItself": [last, isGone()]]
+    "beforeItsState": beforeItsState, "shownByMacOS": shownByMacOS, "ofADeletion": ofADeletion,
+    "besideAWord": besideAWord, "byItself": [last, isGone()]]
 print(String(data: try! JSONSerialization.data(withJSONObject: found), encoding: .utf8)!)
 """
 """The program of the tests on a Mac. It takes the path of the file with the lines and prints what
@@ -294,24 +317,40 @@ class OnAMac(unittest.TestCase):
         self.assertGreater(found["waited"], 0.4)
         self.assertLess(found["waited"], 5)
 
+    def is_said(self, word, case_, bar, first, second):
+        """The bubble has this word of the file and goes when the menu opens, which begins with it.
+        So many more items stand there at the first opening, and at the second."""
+        title, text = word["title"], " ".join([word["text"]] * 5)
+        with self.subTest(case_):
+            found = self.found[case_]
+            self.assertEqual((found["bubble"], found["gone"]), (True, True))
+            self.assertEqual(found["read"], [title, text])
+            self.assertTrue(found["whole"], "the bubble cuts its text off")
+            self.assertEqual(found["bar"], bar)
+            self.assertEqual((found["first"], found["second"]), (first, second))
+            self.assertEqual([[said.replace("\n", " "), *more] for said, *more in found["text"]],
+                             [[title, False, []], [text, False, []], ["", False, []]])
+
     def test_a_word_that_macos_does_not_show_is_said_by_the_icon(self):
         """Once while JobOS records, and until it records again where it does not."""
         word = lines("say")[0]
-        title, text = word["title"], " ".join([word["text"]] * 5)
-        for case_, bar, second in (("recording", "", 0), ("stopped", "not recording", 3),
-                                   ("beforeItsState", "", 0)):
-            with self.subTest(case_):
-                found = self.found[case_]
-                self.assertEqual((found["bubble"], found["gone"]), (True, True))
-                self.assertEqual(found["read"], [title, text])
-                self.assertTrue(found["whole"], "the bubble cuts its text off")
-                self.assertEqual(found["bar"], bar)
-                self.assertEqual((found["first"], found["second"]), (3, second))
-                self.assertEqual([[said.replace("\n", " "), *more]
-                                  for said, *more in found["text"]],
-                                 [[title, False, []], [text, False, []], ["", False, []]])
+        self.is_said(word, "recording", bar="", first=3, second=0)
+        self.is_said(word, "stopped", bar="not recording", first=3, second=3)
+        self.is_said(word, "beforeItsState", bar="", first=3, second=0)
         self.assertEqual(self.found["again"], {"bar": "", "more": 0})
         self.assertEqual(self.found["byItself"], [True, True], "a bubble goes after some seconds")
+
+    def test_what_came_of_a_click_is_said_by_the_icon_always(self):
+        """When a deletion ends, macOS records again and holds the notification back, and the icon
+        still shows the pause. What stands because nothing is recorded stays beside it."""
+        word = lines("say")[1]
+        self.is_said(word, "ofADeletion", bar="", first=3, second=0)
+        self.is_said(word, "besideAWord", bar="not recording", first=6, second=3)
+
+    def test_a_word_that_macos_shows_is_not_said_by_the_icon(self):
+        found = self.found["shownByMacOS"]
+        self.assertEqual((found["bubble"], found["bar"], found["first"], found["second"]),
+                         (False, "", 0, 0))
 
 
 if __name__ == "__main__":
