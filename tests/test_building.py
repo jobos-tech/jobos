@@ -85,7 +85,8 @@ class Case(unittest.TestCase):
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
+        # Windows can refuse for a moment to remove what a program that has ended had open.
+        self.addCleanup(files.patiently, tmp.cleanup)
         self.root = Path(tmp.name)
         self.store = Store(self.root / "server.db")
         self.addCleanup(self.store.close)
@@ -246,7 +247,7 @@ class Runner(unittest.TestCase):
         """End what a test has left running, by the numbers that were noted."""
         for number in self.numbers():
             if running.alive(number):
-                with contextlib.suppress(ProcessLookupError):
+                with contextlib.suppress(OSError):      # it has ended since
                     os.kill(number, getattr(signal, "SIGKILL", signal.SIGTERM))
 
     def numbers(self):
@@ -386,7 +387,8 @@ class Cut(Case):
             return round(building.cut(self.archive, "acme", picture, T0 + first, FFMPEG)
                          - picture["start"], 4)
         finally:
-            self.assertEqual(list(self.work.iterdir()), [], "a look leaves something behind")
+            if not files.WINDOWS:       # which can refuse for a moment, and then the times stay
+                self.assertEqual(list(self.work.iterdir()), [], "a look leaves something behind")
 
     def refused(self, code, picture, first):
         with self.assertRaises(BuildError) as caught:
@@ -583,7 +585,7 @@ class Files(Case):
         self.hold(made, last=18)
 
     def test_every_picture_up_to_the_end_is_there_where_none_is_stored_ahead_of_its_time(self):
-        """As the encoders of most graphics cards write a recording."""
+        """The recorder asks every encoder but x264 for such recordings."""
         self.picture(T0, seconds=8, keys=(0, 5), more=("-bf", "0"))
         made, = self.build(0, 7)
         times = [at for at, _ in pictures(made.path)]
@@ -662,7 +664,7 @@ duration 299.861333
 """The list for a stretch that begins inside its first recording. Each piece has 14056 frames of
 1024 samples."""
 
-JOIN = ("/programs/ffmpeg -v error -nostdin -y "
+JOIN = ("-v error -nostdin -y "
         "-f concat -protocol_whitelist file -i picture.txt "
         "-f concat -protocol_whitelist file -i sound.txt "
         "-map 0:v:0 -map 1:a:0 -c copy -copyts -map_metadata -1 -map_chapters -1 "
@@ -697,14 +699,16 @@ class Steps(Case):
     def worked(self, command, where, seconds, most, gone):
         """Does what each program of a build would do, and notes what it was given."""
         self.assertEqual((where, gone), (self.where, self.gone))
-        words = " ".join(command)
+        program = "ffprobe" if "-show_entries" in command else "ffmpeg"
+        self.assertEqual(command[0], os.path.abspath(f"/programs/{program}"))
+        words = " ".join(command[1:])
         name = Path(command[-1]).name
         if "-f concat" in words:
             step = "join"
             self.lists.append((words, *((where / f"{kind}.txt").read_text(encoding="utf-8")
                                         for kind in ("picture", "sound"))))
             (where / name).write_bytes(stated(self.fails.get("length", 400)) + bytes(100))
-        elif command[0].endswith("ffmpeg"):
+        elif program == "ffmpeg":
             step = "piece"
             (where / name).write_bytes(stated(self.fails.get(name, 299.84)) + bytes(500))
         elif "-show_data_hash" in words:
