@@ -44,7 +44,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from jobos import files, hermes, paths, setup, talk
+from jobos import about, files, hermes, paths, setup, talk
 from jobos.hermes import HermesFailed
 
 WINDOWS = files.WINDOWS
@@ -600,7 +600,7 @@ def _claude_by_hand(own: str, words: str) -> str:
     directory it would act on the sign-in that Claude Code uses."""
     if not own:
         return f"claude {words}"
-    return (f"$env:CLAUDE_CONFIG_DIR = '{own}'; claude {words}" if WINDOWS
+    return (f"$env:CLAUDE_CONFIG_DIR = {about.for_powershell(own)}; claude {words}" if WINDOWS
             else f"CLAUDE_CONFIG_DIR={shlex.quote(own)} claude {words}")
 
 

@@ -985,6 +985,16 @@ class Claude(Signing):
         self.assertTrue((own / "claude.json").exists())
         self.assertFalse((self.tmp / "claude.json").exists())
 
+    def test_an_apostrophe_in_the_directory_of_the_agents_own_does_not_end_it(self):
+        """The name of an account can hold one, and each shell takes it in a form of its own."""
+        for windows, own, command in (
+                (True, "C:\\Users\\o'user\\its own",
+                 "$env:CLAUDE_CONFIG_DIR = 'C:\\Users\\o''user\\its own'; claude auth login"),
+                (False, "/home/o'user/its own",
+                 """CLAUDE_CONFIG_DIR='/home/o'"'"'user/its own' claude auth login""")):
+            with self.subTest(windows=windows), mock.patch.object(accounts, "WINDOWS", windows):
+                self.assertEqual(accounts._claude_by_hand(own, "auth login"), command)
+
     def test_a_command_of_claudes_names_the_directory_of_the_agents_own(self):
         """Without it the command would act on the sign-in that Claude Code uses."""
         own = self.tmp / "its own"
