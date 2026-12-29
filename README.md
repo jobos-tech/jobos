@@ -2092,8 +2092,8 @@ records once a day ([The daily pass](#the-daily-pass)). Other scheduled jobs are
 Hermes at a time that somebody set. New input is what the provider did not read from its cache,
 cached input is what it read from there, and output is what the model wrote. The days are compared
 by new input and output together. JobOS knows no prices, so nothing here is a sum of money or a
-share of a plan: `jobos hermes account` says how much of a plan is used ([Signing the agent in to
-your plan](#signing-the-agent-in-to-your-plan)).
+share of a plan: `jobos hermes account` says how much of a plan is used, where the provider tells
+Hermes ([Signing the agent in to your plan](#signing-the-agent-in-to-your-plan)).
 
 The sentences under the sums are there only where there is something to say:
 
@@ -2118,25 +2118,29 @@ it has none gets one sentence in place of all this, which says so and names `job
 `--days N` shows 1 to 366 days up to today. `--day 2026-03-12` shows one day by its hours in place
 of the days. `--json` prints the numbers for a program, with every moment in seconds since 1970.
 The days and the hours are those of the job's clock ([What you set for a
-job](#what-you-set-for-a-job)), and the last line says whose clock it is. A day on which that clock
-is put forward or back has an hour less or an hour more, and an hour that comes twice is named both
-times with how far the clock is from UTC in it.
+job](#what-you-set-for-a-job)), and for a job with a time zone the last line says whose clock it
+is. A day on which that clock is put forward or back has an hour less or an hour more, and an hour
+that comes twice is named both times with how far the clock is from UTC in it.
 
 The command needs no running server. The agent's plugin leaves a small file for each request in the
 directory `usage` under `state`, and the server takes these in when it starts, once an hour after
 that, and each time a program asks it for the numbers. The command takes in what waits there before
 it prints, so a request whose file is there is in its sums.
 
-What the server keeps of a request is one row in its records: when the request ended, for which
-job, what it was for, the identifier of the chat in Hermes, the provider and the model as Hermes
-names them, how it ended, and four counts of tokens. No word of what was asked or answered is in
-it. A deletion of a stretch leaves these rows as they are ([Deleting a
-stretch](#deleting-a-stretch)), and the server removes a row 400 days after its request.
+What the server keeps of a request is one row in its records: an identifier that the plugin drew
+for it, when the request ended, for which job, what it was for, the name that Hermes gives a side
+request, the identifier of the chat in Hermes, the provider and the model as Hermes names them, how
+it ended, and four counts of tokens. No word of what was asked or answered is in it. A deletion of
+a stretch leaves these rows as they are ([Deleting a stretch](#deleting-a-stretch)), and the server
+removes a row 400 days after its request.
 
 Tried on Debian 13 with files that were written by hand in the form that the plugin is to give
-them, and with no agent: the command in a home of its own, which took such a file in, set aside one
-that was none, and printed the sums by the clock of the computer. Not tried: files that an agent
-left, a server that runs for longer than a test does, and anything on macOS or Windows.
+them, and with no agent. The command, in a home of its own, took such files in, set aside one that
+was none, left a directory of such a name where it was, and printed each of the sentences above by
+the clock of the computer. A server that was started as a program of its own took in 5,000 such
+files within half a minute of its start, answered while they waited, and ended within a second
+while most of them still waited. Not tried: files that an agent left, a server that runs for hours,
+and anything on macOS or Windows.
 
 ## Giving another agent the recordings
 

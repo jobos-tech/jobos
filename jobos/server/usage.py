@@ -288,7 +288,8 @@ def _row(data: bytes, identifier: str, jobs: set[str], now: float) -> tuple:
 
 def _sized(path: Path, size: int) -> None:
     """Give the file `waiting` this size. It is made where it is missing and lines lie there, and
-    left where it is no file: a link in its place is not followed."""
+    left where it is no file. A link in its place is not followed where the system can open a file
+    that way."""
     try:
         handle = os.open(path, os.O_WRONLY | _NOT_A_LINK | _BINARY | (os.O_CREAT if size else 0),
                          0o600)

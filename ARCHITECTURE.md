@@ -1614,9 +1614,9 @@ A line is a file `ID.json` in that directory, where ID is 32 hexadecimal digits 
 plugin writes it as `ID.tmp` and moves it into place, so a file of that name is whole. It holds one
 JSON object of 2,048 bytes at the most, with thirteen keys: `id`, `job`, `at`, `what`, `task`,
 `chat`, `provider`, `model`, `ended`, and the four counts of tokens `new`, `cached`, `written` and
-`output`. `KEYS` in the module says what each holds and in which form. The forms have room for
-numbers and for names, and for no word of a request, of an answer or of an error, and the server
-holds a line to them before it keeps it.
+`output`. `KEYS` in the module says what each holds and in which form: numbers, and names of a
+bounded length. The plugin puts no word of a request, of an answer or of an error into them, and the
+server holds a line to the forms before it keeps it.
 
 Three more files lie there, and the size of each is a number. `waiting` is the number of lines in
 the directory: the plugin adds a byte for each line and writes no further line while the size has
@@ -1678,8 +1678,10 @@ agent's chats and the times of their requests, so a copy or a backup of the reco
 person used the agent.
 
 Tried on Debian 13 with lines that were written by hand in the form that the plugin is to give them:
-the command in a home of its own, and the tests, which start the server and ask its listener. No
-line that an agent left has been taken in, and nothing of it was tried on macOS or Windows.
+the command and the server as programs of their own in a home of their own, with 5,000 lines that
+waited when the server started, with a command that looked beside the server's thread, and with a
+server that was told to end while lines waited. No line that an agent left has been taken in, the
+hourly look has run by a test's clock alone, and nothing of it was tried on macOS or Windows.
 
 ### The page
 
