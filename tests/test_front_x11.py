@@ -6,6 +6,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -31,7 +32,9 @@ class Case(unittest.TestCase):
         ends = threading.Timer(20, self.server.close)
         ends.start()
         self.addCleanup(ends.cancel)
-        self.enterContext(mock.patch.dict(os.environ, {"DISPLAY": self.server.name}))
+        # The session bus of the person who runs the tests is not asked for anything.
+        self.enterContext(mock.patch.dict(os.environ, {
+            "DISPLAY": self.server.name, "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nowhere"}))
 
     def display(self):
         display = X.Display()
@@ -365,6 +368,114 @@ class InSmall(Case):
         self.server.add("xfwm4", "Xfwm4", popup=True, mouse_only=True)
         self.server.add("xfwm4", "Xfwm4")
         self.assertEqual(self.apps(), ["Editor"])
+
+
+class TheShell(Case):
+    """GNOME and Cinnamon draw their view of all windows themselves. Whether it is open they say to
+    whoever asks for it on the session bus."""
+
+    def setUp(self):
+        super().setUp()
+        self.bus = self.new_bus()
+        self.own = self.server.manage(
+            self.server.add("vault", "Vault", box=(100, 100, 50, 50)),
+            self.server.add("editor", "Editor", box=(0, 0, *SCREEN)), name="GNOME Shell")
+
+    def new_bus(self, **says):
+        bus = x_stand_in.Bus()
+        self.addCleanup(bus.close)
+        ends = threading.Timer(20, bus.close)
+        ends.start()
+        self.addCleanup(ends.cancel)
+        bus.says = says
+        os.environ["DBUS_SESSION_BUS_ADDRESS"] = bus.address
+        return bus
+
+    def seen(self, display):
+        """Whether the covered window counts as seen."""
+        return bool(front.left_out(display.look(), SCREEN, {"apps": ["vault"], "titles": ()}))
+
+    def test_every_window_counts_as_shown_while_the_shell_shows_all_of_them(self):
+        for name, owner, path, views in (
+                ("GNOME Shell", "org.gnome.Shell", "/org/gnome/Shell", ["OverviewActive"]),
+                ("Mutter (Muffin)", "org.Cinnamon", "/org/Cinnamon",
+                 ["OverviewActive", "ExpoActive"])):
+            self.server.windows[self.own].holds["_NET_WM_NAME"] = name
+            display, before = self.display(), len(self.bus.clients)
+            for active in (*views, None):
+                with self.subTest(name, active=active):
+                    self.bus.says = {view: view == active for view in views}
+                    self.bus.asked.clear()
+                    self.assertEqual(self.seen(display), active is not None)
+                    self.assertEqual(self.bus.asked, [(owner, path, owner, view) for view in views])
+            self.assertEqual(len(self.bus.clients), before + 1)     # one connection for all looks
+
+    def test_another_window_manager_is_not_asked(self):
+        self.bus.says = {"OverviewActive": True, "ExpoActive": True}
+        for name in ("Xfwm4", "KWin", "Mutter", ""):
+            self.server.windows[self.own].holds["_NET_WM_NAME"] = name
+            self.assertFalse(self.seen(self.display()), name)
+        self.assertEqual(self.bus.clients, [])
+
+    def test_a_shell_that_does_not_answer_counts_as_showing_them(self):
+        display, self.bus.silent = self.display(), True
+        began = time.monotonic()
+        self.assertTrue(self.seen(display))
+        self.assertTrue(0.2 < time.monotonic() - began < 5)
+        # What it says later is no answer to the next question.
+        self.bus.silent = False
+        for yes in (True, False):
+            self.bus.says = {"OverviewActive": yes}
+            self.assertEqual(self.seen(display), yes)
+
+    def test_without_a_bus_or_a_shell_on_it_no_view_is_known(self):
+        """Each can come later than the recorder, and go away before it."""
+        display = self.display()
+        self.assertFalse(self.seen(display))
+        self.bus.says = {"OverviewActive": True}
+        self.assertTrue(self.seen(display))
+        self.bus.leaves = True
+        self.assertFalse(self.seen(display))
+        self.bus.close()
+        self.assertFalse(self.seen(display))
+        self.new_bus(OverviewActive=True)
+        self.assertTrue(self.seen(display))
+
+    def test_a_bus_that_does_not_let_the_recorder_in(self):
+        self.bus.says = {"OverviewActive": True}
+        with mock.patch.object(os, "getuid", side_effect=(4711, 4712)):
+            self.assertFalse(self.seen(self.display()))
+
+    def test_where_the_bus_is(self):
+        for address, place in (
+                ("unix:path=/run/user/1000/bus", "/run/user/1000/bus"),
+                ("unix:abstract=/tmp/dbus-Ab1,guid=12", "\0/tmp/dbus-Ab1"),
+                ("tcp:host=localhost,port=4;unix:guid=12,path=/tmp/a%20b;unix:path=/c", "/tmp/a b"),
+                ("", f"/run/user/{os.getuid()}/bus")):
+            os.environ["DBUS_SESSION_BUS_ADDRESS"] = address
+            self.assertEqual(X.bus_place(), place)
+        os.environ["DBUS_SESSION_BUS_ADDRESS"] = "tcp:host=localhost,port=4"
+        self.assertRaises(OSError, X.bus_place)
+        self.assertFalse(self.seen(self.display()))
+
+    def test_two_threads_ask_it_at_once(self):
+        """The judge looks with each picture, and ten times a second from a thread of its own."""
+        self.bus.says = {"OverviewActive": False}
+        display, found = self.display(), []
+        threads = [threading.Thread(target=lambda: found.extend(
+            self.seen(display) for _ in range(60))) for _ in range(3)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(60)
+        self.assertEqual((found, len(self.bus.clients)), ([False] * 180, 1))
+
+    def test_the_connection_ends_with_that_to_the_display(self):
+        self.bus.says = {"OverviewActive": True}
+        display = X.Display()
+        self.assertTrue(self.seen(display))
+        display.close()
+        self.assertTrue(self.bus.left())
 
 
 class WithoutAWindowManager(Case):

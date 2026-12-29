@@ -1,13 +1,15 @@
-"""An X server that draws nothing, for the tests of what JobOS asks of one.
+"""An X server that draws nothing, for the tests of what JobOS asks of one, and a session bus with
+the shell of a desktop on it (`Bus`).
 
-It speaks the protocol to the real `libxcb`, on a loopback port, and answers from what a test has
-put into it. So the tests need no display, and they see what becomes of an answer, of an error and
-of a server that goes away.
+The server speaks the protocol to the real `libxcb`, on a loopback port, and answers from what a
+test has put into it. So the tests need no display, and they see what becomes of an answer, of an
+error and of a server that goes away.
 """
 
 import contextlib
 import ctypes
 import itertools
+import os
 import socket
 import struct
 import sys
@@ -31,8 +33,8 @@ def there() -> bool:
 needs_xcb = unittest.skipUnless(there(), "needs libxcb, with which JobOS asks the X server")
 
 
-def padded(data):
-    return data + bytes(-len(data) % 4)
+def padded(data, step=4):
+    return data + bytes(-len(data) % step)
 
 
 @contextlib.contextmanager
@@ -234,3 +236,114 @@ class Server:
 
     def atom(self, name):
         return self.atoms.setdefault(name, 300 + len(self.atoms))
+
+
+class Bus:
+    """`address` is what a login says of it. `says` has the properties of the shell by their names,
+    each a truth value; one that is missing there is refused. Each question is in `asked`: whom it
+    is for, the path, and what is asked for. While it is `silent`, nobody gets an answer. With
+    `leaves` it ends the connection at a question.
+
+    It takes only what is in the form of the protocol, and closes the connection otherwise, as a
+    real one does."""
+
+    ORDER = b"l" if sys.byteorder == "little" else b"B"
+
+    def __init__(self):
+        self.says, self.asked, self.clients = {}, [], []
+        self.silent = self.leaves = False
+        self.listening = socket.socket(socket.AF_UNIX)
+        self.listening.bind("")             # The system gives it a name, and there is no file.
+        self.address = f"unix:abstract={self.listening.getsockname()[1:].decode()},guid=0"
+        self.listening.listen()
+        self.threads = [threading.Thread(target=self.accept, daemon=True)]
+        self.threads[0].start()
+
+    close, left = Server.close, Server.left
+
+    def accept(self):
+        while True:
+            try:
+                client, _ = self.listening.accept()
+            except OSError:
+                return
+            self.clients.append(client)
+            thread = threading.Thread(target=self.serve, args=(client,), daemon=True)
+            self.threads.append(thread)
+            thread.start()
+
+    def serve(self, client):
+        stream, last = client.makefile("rb"), 0
+        try:
+            who = str(os.getuid()).encode().hex()
+            right = stream.readline() == f"\0AUTH EXTERNAL {who}\r\n".encode()
+            client.sendall(b"OK 0123456789abcdef0123456789abcdef\r\n" if right else
+                           b"REJECTED EXTERNAL\r\n")
+            if stream.readline() != b"BEGIN\r\n" or not right:
+                raise ConnectionError
+            while True:
+                serial, fields, words = self.call(stream)
+                if serial <= last or (fields[3] == "Hello") != (last == 0):
+                    raise ConnectionError
+                last = serial
+                if fields[3] == "Hello":
+                    # The bus gives the client a name, and tells it so in a message of its own.
+                    client.sendall(self.message(2, serial, b"s", self.held(":1.5"))
+                                   + self.message(4, 0, b"s", self.held(":1.5")))
+                    continue
+                if (fields[2], fields[3], fields[8]) != (
+                        "org.freedesktop.DBus.Properties", "Get", "ss"):
+                    raise ConnectionError
+                self.asked.append((fields[6], fields[1], *words))
+                if self.leaves:
+                    raise ConnectionError
+                yes = self.says.get(words[1])
+                if not self.silent:
+                    client.sendall(
+                        self.message(3, serial, b"s", self.held("nobody has it")) if yes is None
+                        else self.message(2, serial, b"v", b"\x01b\0\0" + struct.pack("=I", yes)))
+        except (OSError, LookupError, struct.error):
+            client.close()
+
+    @staticmethod
+    def held(text):
+        return struct.pack("=I", len(text)) + text.encode() + b"\0"
+
+    def message(self, kind, answers, signature, body):
+        """A message of the bus: 2 for what a call returns, 3 for an error, 4 for a signal."""
+        fields = b"\x05\x01u\0" + struct.pack("=I", answers) if answers else b""
+        fields += b"\x08\x01g\0\x01" + signature + b"\0"
+        return struct.pack("=cBBBIII", self.ORDER, kind, 1, 1, len(body), 7, len(fields)) \
+            + padded(fields, 8) + body
+
+    def call(self, stream):
+        """The next call of a client: its number, its fields by theirs, and its arguments, which
+        are texts."""
+        def text(data, at):
+            [length] = struct.unpack_from("=I", data, at)
+            if data[at + 4 + length] != 0:
+                raise ConnectionError
+            return data[at + 4:at + 4 + length].decode(), at + 5 + length
+        head = stream.read(16)
+        order, kind, _flags, version, length, serial, size = struct.unpack("=cBBBIII", head)
+        if (order, kind, version) != (self.ORDER, 1, 1) or not serial:
+            raise ConnectionError
+        data, body, fields, words, at = stream.read(size), b"", {}, [], 0
+        if any(stream.read(-size % 8)):
+            raise ConnectionError
+        while at < size:
+            at += -at % 8
+            code, form, at = data[at], data[at + 1:at + 4], at + 4
+            if form == b"\x01g\0":
+                fields[code], at = data[at + 1:at + 1 + data[at]].decode(), at + 2 + data[at]
+            elif form == (b"\x01o\0" if code == 1 else b"\x01s\0"):
+                fields[code], at = text(data, at)
+            else:
+                raise ConnectionError
+        body, at = stream.read(length), 0
+        while at < length:
+            word, at = text(body, at + -at % 4)
+            words.append(word)
+        if fields.get(8, "") != "s" * len(words):
+            raise ConnectionError
+        return serial, fields, words

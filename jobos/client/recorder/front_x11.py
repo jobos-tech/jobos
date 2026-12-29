@@ -4,7 +4,8 @@ and how large that display is.
 The window manager keeps a list of the windows that it manages, from back to front. The X server
 says of each what it is, where it is, and whether something behind it shows through. Nobody has to
 grant that. A display without a window manager, as one can be that shows a single program, has no
-such list, and the X server's own tree of windows takes its place.
+such list, and the X server's own tree of windows takes its place. The shells of GNOME and Cinnamon
+are asked on the session bus as well, because the X server does not know of their views.
 
 `libxcb` opens the connection, because it knows where a display is and how it lets a program in. It
 is there wherever a program for X runs, and ffmpeg reads the display through it. The questions are
@@ -18,12 +19,16 @@ The library is loaded only once a display is opened, so the module imports on ev
 from __future__ import annotations
 
 import ctypes
+import itertools
 import os
+import re
 import socket
 import struct
+import sys
 import threading
 from ctypes import POINTER, Structure, byref, c_char_p, c_int, c_uint32, c_void_p
 from dataclasses import dataclass, replace
+from urllib.parse import unquote
 
 from jobos.client.recorder import front
 
@@ -56,6 +61,19 @@ PREVIEWS = frozenset({"kwin", "marco", "xfwm4"})
 """The classes of windows, in small letters, in which a desktop shows the others in small, as KDE,
 MATE and Xfce do for Alt+Tab. Such a window is no part of the window manager's list. GNOME and
 Cinnamon draw theirs without a window, and X11 tells nothing of it."""
+
+SHELLS = {"gnome shell": ("org.gnome.Shell", "/org/gnome/Shell", ("OverviewActive",)),
+          "muffin": ("org.Cinnamon", "/org/Cinnamon", ("OverviewActive", "ExpoActive"))}
+"""The shells of GNOME and Cinnamon by a word in the name of their window manager: what each is
+called on the session bus, and the properties that say that its view of all windows is open, or of
+all desktops."""
+
+ANSWER_SECONDS = 0.25
+"""How long a shell gets for an answer. The longest took 0.12 seconds, while the view opened beside
+eight programs that never wait."""
+
+YES = b"\x01b\0\0" + struct.pack("=I", 1)
+"""What the session bus returns for a property that is true."""
 
 GONE_SECONDS = 0.5
 """How long a picture can still show a window after the last look that had it (`front.Judge`). What
@@ -116,6 +134,7 @@ class Display:
         # The number of the requests about shapes. It is 0 on a server that has none, and then the
         # server refuses the question what shape a window has.
         self.shapes = self.ask([number_of("SHAPE", 98)])[0][9]
+        self.shell = Shell()
 
     def library(self, name, result, *arguments):
         """Call a function of `libxcb`. Each argument is given with its kind."""
@@ -124,6 +143,7 @@ class Display:
         return function(*(value for _, value in arguments))
 
     def close(self) -> None:
+        self.shell.close()
         self.socket.close()
         self.library("xcb_disconnect", None, (c_void_p, self.connection))
 
@@ -173,7 +193,7 @@ class Display:
     def windows(self) -> list[Shown]:
         """What is known of each window that is on the display, from front to back.
 
-        While the desktop shows the windows in small (`PREVIEWS`), one that is minimized or covered
+        While the desktop shows the windows in small (`in_small`), one that is minimized or covered
         can be seen in such a picture. Every window counts as shown on the whole display then, and
         none hides another."""
         root = self.root
@@ -230,12 +250,14 @@ class Display:
         manager frames, with their attributes, `name` that of the window manager.
 
         Such a view is in a window of its own (`PREVIEWS`), or KDE draws it over everything. Then
-        an invisible window lies over the whole screen and takes the mouse."""
+        an invisible window lies over the whole screen and takes the mouse. GNOME and Cinnamon draw
+        theirs without any window, and their shell is asked (`SHELLS`)."""
         said = self.ask([one for child, _ in popups
                          for one in (self.held(child, WM_CLASS), question(14, child))])
         return any(words(kind)[1].lower() in PREVIEWS if viewable(one) else
                    "kwin" in name and place is not None and extent(place) == screen
-                   for (_, one), kind, place in zip(popups, said[::2], said[1::2]))
+                   for (_, one), kind, place in zip(popups, said[::2], said[1::2])) \
+            or self.shell.shows_all(name)
 
     def about(self, window) -> list[bytes]:
         """The questions about a window whose answers `windows` takes together."""
@@ -261,6 +283,72 @@ class Display:
             for child in within.get(window, ()):
                 yield from those(child)
         return [one for window in windows for one in those(window)]
+
+
+class Shell:
+    """The shell of GNOME or of Cinnamon, asked on the session bus (D-Bus).
+
+    The shell also sends word when its view opens. But GNOME's does that when it has nothing else to
+    do, which was up to a quarter of a second after the first windows could be seen, and Cinnamon's
+    does not do it at all. A question is answered before the view is drawn."""
+
+    def __init__(self):
+        self.socket, self.stream, self.lock = None, None, threading.Lock()
+        self.serials = itertools.count(1)
+
+    def shows_all(self, name: str) -> bool:
+        """Whether the shell whose window manager has this name shows all windows at this moment.
+        One that does not answer in time counts as doing so. One that is not on the bus does not,
+        and neither does one that has no such view."""
+        asked = next((asked for word, asked in SHELLS.items() if word in name), None)
+        if asked is None:
+            return False
+        owner, path, views = asked
+        with self.lock:
+            try:
+                if self.socket is None:
+                    self.connect()
+                return YES in self.ask([(owner, path, "org.freedesktop.DBus.Properties", "Get",
+                                         owner, view) for view in views])
+            except OSError as error:
+                # The next look opens a new connection, so an answer that comes late is lost.
+                self.close()
+                return isinstance(error, TimeoutError)
+
+    def connect(self) -> None:
+        self.socket = socket.socket(socket.AF_UNIX)
+        self.socket.settimeout(ANSWER_SECONDS)
+        self.socket.connect(bus_place())
+        self.stream = self.socket.makefile("rb")
+        self.socket.sendall(f"\0AUTH EXTERNAL {str(os.getuid()).encode().hex()}\r\n".encode())
+        self.stream.readline()          # If it is a refusal, the bus ends the connection at BEGIN.
+        self.socket.sendall(b"BEGIN\r\n")
+        self.ask([("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                   "Hello")])
+
+    def close(self) -> None:
+        for one in (self.stream, self.socket):
+            if one:
+                one.close()
+        self.socket = self.stream = None
+
+    def ask(self, calls: list[tuple]) -> list[bytes]:
+        """What each call of a method (`call`) returned, or in its place a sentence why it did
+        not."""
+        self.socket.sendall(b"".join(call(next(self.serials), *one) for one in calls))
+        return [self.answer() for _ in calls]
+
+    def answer(self) -> bytes:
+        while True:
+            head = self.stream.read(16)
+            if len(head) < 16:
+                raise OSError("the session bus has gone")
+            length, _serial, fields = struct.unpack_from("=III", head, 4)
+            rest = self.stream.read(fields + -fields % 8 + length)
+            # 2 is what a call returned and 3 an error. Anything else is something that nobody
+            # asked for, as the name that the bus gives this program.
+            if head[1] in (2, 3):
+                return rest[len(rest) - length:]
 
 
 @dataclass(frozen=True)
@@ -301,6 +389,39 @@ def number_of(name: str, request: int = 16) -> bytes:
     """The request for the number that the X server gives a name, or with 98 an extension."""
     room = (len(name) + 3) // 4
     return struct.pack(f"=BxHHxx{4 * room}s", request, 2 + room, len(name), name.encode())
+
+
+def bus_place() -> str:
+    """Where the session bus listens: a path, or a name behind a NUL character. Raises OSError where
+    the login names no such place."""
+    address = os.environ.get("DBUS_SESSION_BUS_ADDRESS") or f"unix:path=/run/user/{os.getuid()}/bus"
+    found = re.search(r"unix:(?:[^;]*,)?(path|abstract)=([^,;]*)", address)
+    if found is None:
+        raise OSError(f"the session bus is not on this computer: {address}")
+    return ("\0" if found[1] == "abstract" else "") + unquote(found[2])
+
+
+def call(serial: int, owner: str, path: str, interface: str, method: str, *words: str) -> bytes:
+    """The call of a method on the session bus, with texts as its arguments. In a message each part
+    begins at a multiple of four or eight bytes, and `path`, `interface`, `method` and `owner` go by
+    the numbers 1, 2, 3 and 6."""
+    def padded(data, step):
+        return data + bytes(-len(data) % step)
+
+    def held(text):
+        return struct.pack("=I", len(text)) + text.encode() + b"\0"
+    fields = body = b""
+    for number, kind, value in ((1, b"o", path), (2, b"s", interface), (3, b"s", method),
+                                (6, b"s", owner)):
+        fields = padded(fields, 8) + bytes([number, 1]) + kind + b"\0" + held(value)
+    if words:
+        fields = padded(fields, 8) + b"\x08\x01g\0" + bytes([len(words)]) \
+            + b"s" * len(words) + b"\0"
+    for word in words:
+        body = padded(body, 4) + held(word)
+    order = b"l" if sys.byteorder == "little" else b"B"
+    return struct.pack("=cBBBIII", order, 1, 0, 1, len(body), serial, len(fields)) \
+        + padded(fields, 8) + body
 
 
 # What an answer of the X server says. One that is missing says nothing.

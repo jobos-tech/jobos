@@ -886,10 +886,12 @@ A look has each window with its program, its title and its place (`front_windows
 `front_x11.Display.look`). A window covers what is behind it only where that is known. While a
 desktop shows the windows in small, as with Alt+Tab, all of them count as seen, on Windows and where
 an X desktop has a window of its own for it, as Xfce, KDE and MATE do. GNOME and Cinnamon draw such
-a view without a window, and nothing in X11 tells of it, so it is recorded. A window that its
-program keeps out of every picture on Windows has no place in the look, and nothing is held back for
-it. On X11 the look goes through `libxcb`, because `libX11` ends the whole program when the X server
-goes away.
+views without a window. Of the view of all windows, and on Cinnamon also of that of the desktops,
+their shell tells on the session bus, so the look asks it with each picture, and no answer within a
+quarter of a second counts as a yes. Nothing tells of the small pictures that the two draw for
+Alt+Tab, so these are recorded. A window that its program keeps out of every picture on Windows has
+no place in the look, and nothing is held back for it. On X11 the look goes through `libxcb`,
+because `libX11` ends the whole program when the X server goes away.
 
 On X11 one ffmpeg reads the display and another encodes, so that the feeder has each picture in hand
 in between. The feeder gives each its time to the millisecond on both systems, by writing them as a

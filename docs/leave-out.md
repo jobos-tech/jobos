@@ -121,9 +121,9 @@ is minimized:
 
 - **On Xfce, KDE and MATE** the picture is gray while the small pictures of Alt+Tab are there, and
   on KDE also in its view of all windows. This happens only while the application has a window.
-- **On GNOME and Cinnamon** nobody can tell that they are there, so they are recorded. In their view
-  of all windows you can read what a window holds. Minimize or close your password manager there,
-  and do not leave it open behind another window.
+- **On GNOME and Cinnamon** it is gray while the view of all windows is open, and on Cinnamon also
+  while the view of all desktops is. The other small pictures there, such as those of Alt+Tab, are
+  recorded, because nobody can tell that they are open.
 
 These are recorded as well:
 
