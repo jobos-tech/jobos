@@ -335,7 +335,17 @@ class Capture:
         """The supervisor has stopped its writers and is about to end. Programs that the module
         has started end here."""
 
-    # What `jobos client check` asks.
+    # What the commands ask.
+
+    @classmethod
+    def leaves_out(cls, cfg: dict) -> str:
+        """How this module leaves an application out of the recording: "cut" where the system takes
+        its windows out of the picture and its sound out of the sound, "plain" where a plain picture
+        stands in the place of every one in which such a window can be seen, and "" where nothing is
+        left out. Asked of the class, with the settings that a recorder would have. What a person is
+        told goes by this answer (`jobos.client.recorder.front.sentences`), so it promises no more
+        than the module does on this desktop at this moment."""
+        return ""
 
     @classmethod
     def needs(cls, cfg: dict) -> list[tuple[str, bool, str]] | None:

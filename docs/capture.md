@@ -26,6 +26,7 @@ short file, made to be copied, and its README has the commands that install it.
 - [The gate](#the-gate)
 - [The kind of source](#the-kind-of-source)
 - [The check](#the-check)
+- [What is left out](#what-is-left-out)
 - [Programs of the module's own](#programs-of-the-modules-own)
 - [On Windows](#on-windows)
 - [What is promised](#what-is-promised)
@@ -128,6 +129,7 @@ A class that lacks one of the methods without a default is refused before the re
 | `write_status(report)` | writes `capture.json` | Nothing. The next object finds there when a picture was last recorded |
 | `close()` | does nothing | Nothing. The writers have ended, and what the module started itself ends here |
 | `needs(cfg)` | `None` | What the source needs on this computer ([The check](#the-check)). It is a class method |
+| `leaves_out(cfg)` | `""` | Whether applications that the person has put on the list of `jobos client leave-out` are left out of the recording ([What is left out](#what-is-left-out)). It is a class method |
 
 ### The attributes of the class
 
@@ -455,6 +457,21 @@ A module without the method is named in the command's answer with the remark tha
 check what it needs. An exception from the method is said as a need that is not met. `jobos setup`
 shows the same lines for what is missing and for what could not be checked, and the same last
 sentence.
+
+## What is left out
+
+A person can have applications left out of the recording, and `jobos client leave-out` and `jobos
+setup` tell them what that means here. What they are told goes by the module's answer to
+`leaves_out`, which like `needs` is a method of the class:
+
+- `""`: nothing is left out. That is the answer of the base class, and a person is told that a
+  password manager is recorded like everything else.
+- `"plain"`: a plain picture stands in the place of every one in which a window of such an
+  application can be seen. The sound goes on.
+- `"cut"`: the system takes such an application out of the picture, and its sound out of the sound.
+
+The answer is a promise to the person, so a module gives one of the last two only where it keeps it
+on the desktop of this moment. No built-in module leaves anything out so far.
 
 ## Programs of the module's own
 

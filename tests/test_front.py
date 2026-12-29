@@ -1,0 +1,155 @@
+"""Which windows can be seen, which of them are left out, and what a person is told about it.
+
+`front_cases.json` holds the answers that every program gives which judges a picture, in Python or
+in the Mac's helper application. No window of this computer is looked at here."""
+
+import dataclasses
+import json
+import random
+import re
+import shlex
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
+
+from jobos import cli
+from jobos.client.recorder import front, linux, macos, shared, windows
+from jobos.client.recorder.front import Window
+
+TABLE = json.loads(Path(__file__).with_name("front_cases.json").read_text("utf-8"))
+"""For each case the windows of a look from front to back, the recorded screen and the list. `seen`
+and `left_out` are the windows that can be seen and those that are left out, by their places from 0
+on."""
+
+FFMPEG = shutil.which("ffmpeg")
+
+
+def window(app="app", box=(0, 0, 100, 100), solid=True, title=""):
+    return Window(app, app, title, box, solid, False)
+
+
+class TheTable(unittest.TestCase):
+    def test_every_case_has_its_answers(self):
+        self.assertGreater(len(TABLE), 20)
+        for case in TABLE:
+            with self.subTest(case["case"]):
+                there = [Window(**{**one, "box": tuple(one["box"])}) for one in case["windows"]]
+                screen = tuple(case["screen"])
+                for name, found in (
+                        ("seen", front.seen(there, screen)),
+                        ("left_out", front.left_out(there, screen, case["list"]))):
+                    # By the object and not by its fields: two windows can be alike.
+                    self.assertEqual([next(place for place, one in enumerate(there) if one is each)
+                                      for each in found], case[name], name)
+
+    def test_a_program_in_another_language_can_read_it(self):
+        """Each case has the same fields, and each window those of `Window`."""
+        fields = [field.name for field in dataclasses.fields(Window)]
+        for case in TABLE:
+            with self.subTest(case["case"]):
+                self.assertEqual(list(case), ["case", "screen", "list", "windows", "seen",
+                                              "left_out"])
+                self.assertEqual(list(case["list"]), ["apps", "titles"])
+                for one in case["windows"]:
+                    self.assertEqual(list(one), fields)
+                self.assertLessEqual(set(case["left_out"]), set(case["seen"]))
+        names = [case["case"] for case in TABLE]
+        self.assertEqual(len(set(names)), len(names))
+
+    def test_the_list_is_in_small_letters(self):
+        """As `front/list.json` has it, so that no judge has to change it with each picture."""
+        for case in TABLE:
+            for word in case["list"]["apps"] + case["list"]["titles"]:
+                self.assertEqual(word, word.lower())
+                self.assertNotEqual(word, "")
+
+
+class Seen(unittest.TestCase):
+    WIDE, HIGH = 12, 9
+
+    def painted(self, there):
+        """Which of the windows show a pixel, by painting them from the back to the front. A window
+        that shows what is behind it takes no pixel from that one."""
+        found = []
+        for place, one in enumerate(there):
+            left, top, width, height = one.box
+            pixels = {(x, y) for x in range(max(left, 0), min(left + width, self.WIDE))
+                      for y in range(max(top, 0), min(top + height, self.HIGH))}
+            for before in there[:place]:
+                if before.solid:
+                    x0, y0, wide, high = before.box
+                    pixels -= {(x, y) for x, y in pixels
+                               if x0 <= x < x0 + wide and y0 <= y < y0 + high}
+            if pixels:
+                found.append(one)
+        return found
+
+    def test_it_agrees_with_windows_that_are_painted_pixel_by_pixel(self):
+        chance = random.Random(20261229)
+        for number in range(1500):
+            there = [window(str(place), (chance.randint(-4, 11), chance.randint(-4, 8),
+                                         chance.randint(0, 9), chance.randint(0, 7)),
+                            solid=chance.random() < 0.8)
+                     for place in range(chance.randint(1, 9))]
+            self.assertEqual(front.seen(there, (self.WIDE, self.HIGH)), self.painted(there),
+                             (number, there))
+
+    def test_a_desktop_with_many_windows_is_judged_at_once(self):
+        """Two hundred windows in steps, each of which leaves an edge of the next one open."""
+        there = [window(str(place), (place, place, 900, 600)) for place in range(200)]
+        self.assertEqual(front.seen(there, (1920, 1080)), there)
+
+
+class Plain(unittest.TestCase):
+    def test_it_is_one_picture_of_one_gray(self):
+        for wide, high in ((1920, 1080), (1366, 768), (2, 2)):
+            picture = front.plain(wide, high)
+            self.assertEqual(len(picture), wide * high * 3 // 2)
+            self.assertEqual(set(picture[:wide * high]), {48})
+            self.assertEqual(set(picture[wide * high:]), {128})
+
+    @unittest.skipUnless(FFMPEG, "needs ffmpeg")
+    def test_ffmpeg_reads_it_as_that_gray(self):
+        shown = subprocess.run(
+            [FFMPEG, "-v", "error", "-f", "rawvideo", "-pix_fmt", "nv12", "-video_size", "64x36",
+             "-i", "-", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+            input=front.plain(64, 36), capture_output=True, timeout=60, check=True).stdout
+        self.assertEqual(len(shown), 64 * 36 * 3)
+        self.assertLessEqual(max(shown) - min(shown), 1, "it has no color and no edge")
+        # 48 in the film's range of 16 to 235 is 37 in the full one, but for what ffmpeg rounds.
+        self.assertAlmostEqual(shown[0], 37, delta=3)
+
+
+class Sentences(unittest.TestCase):
+    def test_the_promise_is_made_where_something_is_left_out_and_nowhere_else(self):
+        """What the capture module answers decides alone, also on a desktop that tells no other
+        program its windows."""
+        for how, sound in (("plain", "sound"), ("cut", "sound_mac")):
+            for tells in (True, False):
+                self.assertEqual(front.sentences(how, tells), [
+                    front.PROMISE["picture"], front.PROMISE[sound], front.PROMISE["window"]])
+        self.assertEqual(front.sentences("", True), [front.NOT_YET])
+        self.assertEqual(front.sentences("", False), [front.NO_WINDOWS])
+
+    def test_where_nothing_is_left_out_no_sentence_promises_anything(self):
+        for said in (front.NOT_YET, front.NO_WINDOWS):
+            self.assertIn("leaves nothing out", said)
+            self.assertIn("your password manager is recorded like everything else", said)
+            self.assertNotIn("list", said)
+
+    def test_what_they_tell_a_person_to_type_can_be_typed(self):
+        for said in (front.NOT_YET, front.NO_WINDOWS):
+            [command] = re.findall("`(jobos [^`]+)`", said)
+            self.assertEqual(cli.build_parser().parse_args(shlex.split(command)[1:]).duration,
+                             "5m")
+
+
+class WhatAModuleLeavesOut(unittest.TestCase):
+    def test_none_leaves_anything_out_before_its_own_part_is_in(self):
+        for capture in (shared.Capture, linux.Capture, macos.Capture, windows.Capture):
+            self.assertEqual(capture.leaves_out({}), "", capture)
+
+
+if __name__ == "__main__":
+    unittest.main()

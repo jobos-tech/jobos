@@ -327,6 +327,11 @@ class Capture:
     audio_maps = ("0:a", "1:a")
     """Where ffmpeg finds the far and the near side among the inputs of `audio_inputs`."""
 
+    @classmethod
+    def leaves_out(cls, cfg: dict) -> str:
+        """As `shared.Capture` has it: nothing is left out on Linux so far."""
+        return ""
+
     def __init__(self, cfg, writers, die_with_parent):
         self.cfg = cfg
         self.video, self.audio = writers
