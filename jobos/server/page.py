@@ -132,12 +132,15 @@ class Change:
 
     path: re.Pattern
     keys: tuple[str, ...]               # the keys that the body may have
-    exactly: dict | None = None         # the one body that is taken, where there is only one
+    exactly: tuple[dict, ...] = ()      # the bodies that are taken, where no other one is
     most: int = 64 * 1024               # how many bytes the body may have
 
 
 CHANGES = (
-    Change(re.compile(r"/v1/owner/jobs/[^/]+/tasks/[^/]+/close"), ("why",), {"why": "dismissed"}),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/tasks/[^/]+/close"), ("why",),
+           ({"why": "dismissed"}, {"why": "done"})),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/tasks/[^/]+/mine"), (), ({},)),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/tasks/[^/]+/chat"), ("follow",)),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/settings"), ("revision", "settings")),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/variables"),
            ("environment", "name", "value", "description", "revision"), most=96 * 1024),
@@ -147,20 +150,21 @@ CHANGES = (
     Change(re.compile(r"/v1/owner/jobs/[^/]+/statements/accept"), ("ids",)),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/statements/[^/]+/correct"),
            ("text", "whose", "kind")),
-    Change(re.compile(r"/v1/owner/jobs/[^/]+/statements/[^/]+/(withdraw|restore)"), (), {}),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/statements/[^/]+/(withdraw|restore)"), (), ({},)),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/downloads"),
            ("from", "to", "clients", "request", "dry")),
-    Change(re.compile(r"/v1/owner/jobs/[^/]+/downloads/[^/]+/cancel"), (), {}),
-    Change(re.compile(r"/v1/owner/jobs/[^/]+/downloads/[^/]+/delete"), (), {}),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/downloads/[^/]+/cancel"), (), ({},)),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/downloads/[^/]+/delete"), (), ({},)),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/downloads/[^/]+/pass"), ("file",)),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/work/set"),
            ("piece", "title", "counts", "day", "sentence")),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/work/join"), ("piece", "into")),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/work/put"),
            ("times", "piece", "title", "out", "again", "sentence")),
-    Change(re.compile(r"/v1/owner/jobs/[^/]+/reads/clear"), (), {}),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/reads/clear"), (), ({},)),
 )
-"""What a page key that may change something can ask, each with `POST`: a task is dismissed,
+"""What a page key that may change something can ask, each with `POST`: a task is dismissed, is
+done or is made the person's own, the person says which messages of its chat are meant for them,
 settings of a job are set or cleared, a variable of a job is set or removed, statements of its
 memory are accepted, corrected, withdrawn and brought back, a download is asked for, canceled or
 deleted, and the list of what agents have read is cleared. No statement is added there and none
@@ -425,8 +429,9 @@ def admits(handler, method: str, path: str, forwarded: bool) -> bool:
 def _allowed(entry: Change, body: dict) -> dict:
     """The body of a change from the page, which is refused where its entry does not allow it."""
     others = sorted(set(body) - set(entry.keys))
-    if entry.exactly is not None and body != entry.exactly:
-        takes = f"`{json.dumps(entry.exactly)}` and nothing else"
+    if entry.exactly and body not in entry.exactly:
+        bodies = " or ".join(f"`{json.dumps(one)}`" for one in entry.exactly)
+        takes = f"{bodies} and nothing else"
     elif others:
         takes = f"{', '.join(entry.keys)} and not: {', '.join(others)}"
     else:

@@ -252,9 +252,10 @@ class TheOneChange(PageCase):
         self.assertEqual((status, set(theirs["task"]), task["why"]),
                          (200, served.LISTED, "dismissed"))
 
-    def test_the_page_closes_a_task_as_dismissed_and_sends_no_other_body(self):
+    def test_the_page_closes_a_task_as_dismissed_or_done_and_sends_no_other_body(self):
         """The owner token keeps the whole body that the request takes."""
-        only = 'from the page this request takes `{"why": "dismissed"}` and nothing else'
+        only = ('from the page this request takes `{"why": "dismissed"}` or `{"why": "done"}` '
+                "and nothing else")
         for body, theirs in (
                 ({"why": "no_reply"}, (200, "no_reply")),
                 ({"why": "dismissed", "note": "Not for me."}, (200, "dismissed")),
@@ -554,7 +555,7 @@ class EveryAddress(PageCase):
         "work", "work/hours", "work/piece", "reads",
     ))}
     CHANGES = {
-        f"{TASKS}/1/close", "/v1/owner/jobs/acme/settings",
+        f"{TASKS}/1/close", f"{TASKS}/1/mine", f"{TASKS}/1/chat", "/v1/owner/jobs/acme/settings",
         *(f"/v1/owner/jobs/acme/variables{what}" for what in ("", "/remove", "/value")),
         *(f"/v1/owner/jobs/acme/statements/{what}" for what in (
             "accept", "1/correct", "1/withdraw", "1/restore")),

@@ -1108,7 +1108,7 @@ class Closing(TasksCase):
 
     def test_a_closing_that_cannot_be_read_is_refused(self):
         task = self.filed()
-        for why in ("sent", "answered", "done", "", None, ["dismissed"]):
+        for why in ("sent", "answered", "gone", "", None, ["dismissed"]):
             with self.subTest(why=why):
                 self.refused("bad_request", self.tasks.close, "acme", task, why)
         self.refused("bad_request", self.tasks.close, "acme", task, "dismissed", None)

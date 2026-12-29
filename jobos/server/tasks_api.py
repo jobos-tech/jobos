@@ -20,12 +20,20 @@ The owner's side is the person, with commands and on the page, and the job's age
 through its tools. It asks at the owner's addresses, behind the listener's gate for them:
 
     GET  /v1/owner/jobs/<job>/tasks              the tasks, newest first (`Tasks.tasks`);
-                                                 `state` narrows them
+                                                 `state` narrows them. Beside them `aside`,
+                                                 how many are set aside for each reason
+                                                 (`Tasks.aside`), and `last`, when messages
+                                                 of the job were last read (`Tasks.last`)
     GET  /v1/owner/jobs/<job>/tasks/<id>         one task, whole (`Tasks.task`)
     POST /v1/owner/jobs/<job>/tasks/<id>/draft   store the reply that the person is to
                                                  send, `{"text"}` (`Tasks.draft`)
-    POST /v1/owner/jobs/<job>/tasks/<id>/close   close a task that needs no reply,
-                                                 `{"why", "note"}` (`Tasks.close`)
+    POST /v1/owner/jobs/<job>/tasks/<id>/close   close a task that needs no reply or is
+                                                 done, `{"why", "note"}` (`Tasks.close`)
+    POST /v1/owner/jobs/<job>/tasks/<id>/mine    make a task the person's own, also one that
+                                                 was set aside or closed, `{}` (`Tasks.mine`)
+    POST /v1/owner/jobs/<job>/tasks/<id>/chat    say which messages of its conversation are
+                                                 meant for the person, `{"follow"}`
+                                                 (`Tasks.follow`)
     POST /v1/owner/jobs/<job>/tasks/<id>/card    report the card on which an agent works
                                                  on a task, `{"card", "state", "note"}`
                                                  (`Tasks.card`)
@@ -62,11 +70,12 @@ another number."""
 
 _TASKS = re.compile(r"/v1/owner/jobs/([^/]+)/tasks")
 _TASK = re.compile(r"/v1/owner/jobs/([^/]+)/tasks/([^/]+)")
-_CHANGE = re.compile(r"/v1/owner/jobs/([^/]+)/tasks/([^/]+)/(draft|close|card)")
+_CHANGE = re.compile(r"/v1/owner/jobs/([^/]+)/tasks/([^/]+)/(draft|close|mine|chat|card)")
 _READER = re.compile(r"/v1/owner/jobs/([^/]+)/reader")
 
 # The keys that the body of each request that changes a task may hold.
-_KEYS = {"draft": ("text",), "close": ("why", "note"), "card": ("card", "state", "note")}
+_KEYS = {"draft": ("text",), "close": ("why", "note"), "mine": (), "chat": ("follow",),
+         "card": ("card", "state", "note")}
 
 
 def plan(handler, client, query: str) -> tuple[int, dict]:
@@ -89,7 +98,7 @@ def delivery(handler, client) -> tuple[int, dict]:
 
 
 def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | None:
-    """Answer a request to one of the owner's six addresses of tasks, and None for any
+    """Answer a request to one of the owner's eight addresses of tasks, and None for any
     other request. The listener has let the request through its gate for the owner's
     addresses before, and a page key through to what `jobos.server.page` lets it read and
     change.
@@ -100,7 +109,8 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
         match = _TASKS.fullmatch(path)
         if match:
             job = store.job(match.group(1))["slug"]
-            return 200, {"tasks": kept.tasks(job, _asked(query, "state"))}
+            return 200, {"tasks": kept.tasks(job, _asked(query, "state")),
+                         "aside": kept.aside(job), "last": kept.last(job)}
         match = _TASK.fullmatch(path)
         if match:
             job = store.job(match.group(1))["slug"]
@@ -119,6 +129,12 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
         if change == "close":
             return 200, {"task": kept.close(job, identifier, body.get("why"),
                                             body.get("note", ""), handler.way)}
+        if change == "mine":
+            return 200, {"task": kept.mine(job, identifier, handler.way)}
+        if change == "chat":
+            # Without the key it is not the same as with null, which takes the word back.
+            return 200, {"task": kept.follow(job, identifier, body.get("follow", ""),
+                                             handler.way)}
         return 200, {"task": kept.card(job, identifier, body.get("card"), body.get("state"),
                                        body.get("note", ""))}
     return None
@@ -130,7 +146,8 @@ def _body(handler, named: tuple) -> dict:
     body = handler._json()
     others = sorted(set(body) - set(named))
     if others:
-        raise tasks.TasksError("bad_request", f"this request takes {', '.join(named)} "
+        raise tasks.TasksError("bad_request", "this request takes "
+                                              f"{', '.join(named) or 'no key'} "
                                               f"and not: {', '.join(others)}")
     return body
 

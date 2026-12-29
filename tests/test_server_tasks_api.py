@@ -496,7 +496,7 @@ class OwnerCase(AddressCase):
 
     def listing(self, query="", job="acme"):
         status, answer = self.ask("GET", f"/v1/owner/jobs/{job}/tasks{query}")
-        self.assertEqual((status, set(answer)), (200, {"tasks"}), answer)
+        self.assertEqual((status, set(answer)), (200, {"tasks", "aside", "last"}), answer)
         return answer["tasks"]
 
     def one(self, identifier, job="acme"):
@@ -518,7 +518,7 @@ class OwnerCase(AddressCase):
 
 class Listing(OwnerCase):
     def test_the_tasks_of_a_job_are_answered_as_the_records_give_them(self):
-        self.assertEqual(self.ask("GET", TASKS), (200, {"tasks": []}))
+        self.assertEqual(self.ask("GET", TASKS), (200, {"tasks": [], "aside": {}, "last": None}))
         first = self.filed(5)
         self.clock.now += 60
         second = self.filed(6, "And the chart, please.", OTHER_CHAT)
@@ -676,9 +676,8 @@ class Changing(OwnerCase):
 
     def test_a_closing_that_the_records_do_not_allow_is_refused(self):
         identifier = self.filed()
-        for body, says in (({}, "why must be one of: dismissed, no_reply"),
-                           ({"why": "sent"}, "why must be one of: dismissed, no_reply"),
-                           ({"note": "Not for me."}, "why must be one of: dismissed, no_reply"),
+        words = "why must be one of: dismissed, no_reply, done"
+        for body, says in (({}, words), ({"why": "sent"}, words), ({"note": "Not for me."}, words),
                            ({"why": "dismissed", "note": None}, "note must be text"),
                            ({"why": "dismissed", "note": "n" * 1001},
                             "note has 1001 characters and may have 1000")):

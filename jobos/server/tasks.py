@@ -21,8 +21,8 @@ and nobody has looked at it), `working` (an agent has it), `ready` (a draft awai
 five are open. `Tasks.put` is the one place that writes a state.
 
 A task that is not open says why: `sent` (the person sent a draft), `answered` (the person
-answered without a draft), `no_reply` (there was nothing to send) or `dismissed` (the person
-said so).
+answered without a draft), `no_reply` (there was nothing to send), `dismissed` (the person said
+that it needs none) or `done` (the person, or an agent on their word, said that it is done).
 
 An edit of a message whose task still waits changes that task's words. An edit of one that was
 taken is a new version, and so a new task, because whoever took the first was given the old
@@ -131,8 +131,11 @@ _SAID = ("what", "missing", "to_do", "deadline", "whom", "part_of", "kept", "los
 """The columns that hold what an agent or the person said of a task."""
 CARD_STATES = ("queued", "working", "blocked", "ended")
 """What can be reported of the card on which an agent works on a task."""
-CLOSINGS = ("dismissed", "no_reply")
+CLOSINGS = ("dismissed", "no_reply", "done")
 """Why a task can be closed on request."""
+FOLLOWS = ("all", "named", "none")
+"""What the person can say of a conversation: that every message there is meant for them, only one
+in which they are named, or none."""
 
 # A message's id is the application's server time in milliseconds, which has 13 digits. The ids
 # of one conversation therefore sort as text in the order the messages were sent. A message
@@ -828,9 +831,10 @@ class Tasks:
               way: str = "program") -> dict:
         """Close a task on request. -> the task.
 
-        `dismissed` is the person's word and closes a task in any open state. `no_reply` is the
-        word of an agent that found nothing to send, which a task whose draft awaits the person
-        does not allow. Closing a closed task answers what it is and changes nothing. A note
+        `dismissed` and `done` are the person's word and close a task in any other state: it
+        needs no reply, or it is done. `no_reply` is the word of an agent that found nothing to
+        send, which a task that is the person's does not allow, whether a draft awaits them or
+        not. Closing a closed task answers what it is and changes nothing. A note
         that is not empty becomes the task's note; one of more than `NOTE_LIMIT` characters
         is refused with `bad_request`, in a sentence that says how long it is and how long it
         may be.
@@ -845,14 +849,51 @@ class Tasks:
         with self._write() as db:
             task = self._found(job, identifier)
             if task["state"] != "closed":
-                if why == "no_reply" and task["state"] == "ready":
-                    raise TasksError("not_allowed", "a draft of this task awaits the person, "
-                                                    "so it cannot be closed as no_reply")
+                if why == "no_reply" and who(task["state"]) == "you":
+                    has = ("a draft of this task awaits the person" if task["state"] == "ready"
+                           else "this task is the person's")
+                    raise TasksError("not_allowed", f"{has}, so it cannot be closed as no_reply")
                 if note:
                     db.execute("UPDATE tasks SET note = ? WHERE id = ?", (note, task["id"]))
                 at = self.clock()
                 self.put(db, task["id"], "closed", at, why=why)
                 changes.made(db, at, way, "task_closed", job, str(task["id"]))
+            return _task(self._found(job, identifier))
+
+    def mine(self, job: str, identifier: int | str, way: str = "program") -> dict:
+        """Make a task the person's own, from whatever state: one that was set aside or closed
+        is open again, and one that somebody has or that has a draft is done by the person
+        without it. -> the task.
+
+        It is `yours`, and `kept`: no later message of the person's own takes it off the list.
+        That leaves a line in the record of what was changed, as in `close`. A task that is so
+        already stays as it is and leaves none.
+        """
+        with self._write() as db:
+            task = self._found(job, identifier)
+            if task["state"] != "yours" or not task["kept"]:
+                at = self.clock()
+                self.put(db, task["id"], "yours", at, kept=1)
+                changes.made(db, at, way, "task_taken", job, str(task["id"]))
+            return _task(self._found(job, identifier))
+
+    def follow(self, job: str, identifier: int | str, how: str | None,
+               way: str = "program") -> dict:
+        """Keep the person's word on the conversation of a task: which of its messages are meant
+        for them (`FOLLOWS`), or None, which takes the word back. -> the task.
+
+        It holds for the messages that come from then on, and changes no task that is there. A
+        word that is another one than before leaves a line in the record of what was changed.
+        """
+        if how is not None and (not isinstance(how, str) or how not in FOLLOWS):
+            raise TasksError("bad_request", f"follow must be one of: {', '.join(FOLLOWS)}, or "
+                                            "null for none of these")
+        with self._write() as db:
+            task = self._found(job, identifier)
+            if task["follow"] != how:
+                db.execute("UPDATE conversations SET follow = ? WHERE job = ? AND source = ? "
+                           "AND id = ?", (how, job, task["source"], task["conversation"]))
+                changes.made(db, self.clock(), way, "task_chat", job, str(task["id"]))
             return _task(self._found(job, identifier))
 
     def put(self, db, identifier: int, state: str, at: float, **columns) -> None:
@@ -1011,6 +1052,19 @@ class Tasks:
         # Of the tasks that one delivery filed, the one of the later message is the newer.
         order = " ORDER BY t.filed_at DESC, t.message DESC, t.id DESC"
         return [_task(row) for row in self._all(query + order, values)]
+
+    def aside(self, job: str) -> dict[str, int]:
+        """How many tasks of the job are set aside, by the word that says why."""
+        rows = self._all("SELECT why, COUNT(*) AS many FROM tasks WHERE job = ? "
+                         "AND state = 'aside' GROUP BY why ORDER BY why", (job,))
+        return {row["why"]: row["many"] for row in rows}
+
+    def last(self, job: str) -> float | None:
+        """When the messages of a conversation of the job were last read, or None where none
+        were: the moment its pass began. A read that failed gave no message."""
+        [row] = self._all("SELECT MAX(read_at) AS at FROM conversations WHERE job = ? "
+                          "AND failed = 0", (job,))
+        return row["at"]
 
     def task(self, job: str, identifier: int | str) -> dict:
         """One task: what `tasks` lists of it, and with it `asked` (the message of its version

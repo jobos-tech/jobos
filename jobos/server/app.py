@@ -59,7 +59,13 @@ For the owner, with the owner token and from this computer only:
     POST /v1/owner/jobs/<job>/tasks/<id>/draft
                                               store the reply that the person is to send
     POST /v1/owner/jobs/<job>/tasks/<id>/close
-                                              close a task that needs no reply
+                                              close a task that needs no reply or is done
+    POST /v1/owner/jobs/<job>/tasks/<id>/mine
+                                              make a task the person's own, also one that was
+                                              set aside or closed
+    POST /v1/owner/jobs/<job>/tasks/<id>/chat
+                                              say which messages of its conversation are meant
+                                              for the person
     POST /v1/owner/jobs/<job>/tasks/<id>/card
                                               report the card on which an agent works on it
     GET  /v1/owner/jobs/<job>/reader          how the reading of chats goes on each computer,
@@ -171,7 +177,8 @@ timeline, frame, play, meetings, transcripts, tasks, the state of its readers, t
 what stood on its screens in a stretch of time, how far they are read, what was changed of it, its
 settings, what the models of its agent took, the statements of its memory, its downloads, what its
 days went to, what agents have read, and the list of its variables, which has no value. One that may
-change something closes a task as well, with `{"why": "dismissed"}` as the whole body, saves
+change something closes a task as well, with `{"why": "dismissed"}` or `{"why": "done"}` as the
+whole body, makes one the person's own, says which messages of a chat are meant for them, saves
 settings of a job, changes and removes a variable and is given its value, accepts, corrects,
 withdraws and brings back a statement, asks for a download, cancels it and deletes it, changes the
 pieces of work and their time, and clears the list of what agents have read. All of these are taken
