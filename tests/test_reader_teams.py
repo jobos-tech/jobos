@@ -85,6 +85,9 @@ def chat(cid, numbers=range(5), views=None, **more):
             "views": [list(view) for view in views or [numbers]], **more}
 
 
+UNKNOWN = {"kind": "", "link": ""}
+"""What the ids of the stand-in's chats say of them: they have none of the known forms."""
+
 FIVE = [message(number) for number in range(5)]
 """What a read of a chat of five messages gives where the server holds the first three: the
 two that are new, and the three it holds once more."""
@@ -416,7 +419,7 @@ class WhichChats(Case):
         result = teams.read(page, TAB, listed, plan, SINCE, self.clock)
         self.assertEqual(page.opened, [ids[199], ids[7]],
                          "the 200th chat is planned on, and no chat below it")
-        self.assertEqual(result["list"], page.rows()[:200],
+        self.assertEqual(result["list"], [{**entry, **UNKNOWN} for entry in page.rows()[:200]],
                          "a row without an id does not count among the 200")
 
     def test_the_list_is_given_as_it_was_listed_in_the_form_of_a_delivery(self):
@@ -424,7 +427,8 @@ class WhichChats(Case):
         listed = [{**entry, "badge": 3} for entry in page.rows()]
         listed.insert(1, {"id": "", "title": "", "section": "", "index": 1, "unread": False})
         result = teams.read(page, TAB, listed, self.plan(), SINCE, self.clock)
-        self.assertEqual(result, {"list": page.rows(), "reads": [], "shown": False})
+        self.assertEqual(result, {"list": [{**entry, **UNKNOWN} for entry in page.rows()],
+                                  "reads": [], "shown": False})
         self.assertEqual(page.steps, [], "with nothing to open the page is not asked")
 
 
@@ -436,9 +440,10 @@ class ReadingAChat(Case):
             ("open", A), ("frame",), ("state", A), ("bottom", None), ("frame",),
             ("messages", asked(A, at(2), 20))])
         self.assertEqual(self.clock.slept, [0.25])
-        self.assertEqual(result, {"list": page.rows(), "shown": False, "reads": [
-            {"id": A, "ok": True, "title": "Chat a", "complete": True, "mark": "",
-             "messages": FIVE}]})
+        self.assertEqual(result, {
+            "list": [{**entry, **UNKNOWN} for entry in page.rows()], "shown": False, "reads": [
+                {"id": A, "ok": True, **UNKNOWN, "title": "Chat a", "complete": True,
+                 "mark": "", "messages": FIVE}]})
 
     def test_a_chat_that_is_open_already_is_read_as_any_other(self):
         page = self.page(chat(A))
@@ -643,8 +648,8 @@ class OlderMessages(Case):
 
     def test_an_empty_chat_is_read_without_a_step_up(self):
         page = self.page(chat(A, numbers=[]))
-        self.assertEqual(self.one(A), {"id": A, "ok": True, "title": "Chat a", "complete": True,
-                                       "mark": "", "messages": []})
+        self.assertEqual(self.one(A), {"id": A, "ok": True, **UNKNOWN, "title": "Chat a",
+                                       "complete": True, "mark": "", "messages": []})
         self.assertEqual(page.names(), READ)
 
 
@@ -748,7 +753,8 @@ class AShownPage(Case):
         page = self.page(chat(A, unread=True), chat(B))
         page.visibility = "visible"
         result = self.read(A, B)
-        self.assertEqual(result, {"list": page.rows(), "reads": [], "shown": True})
+        self.assertEqual(result, {"list": [{**entry, **UNKNOWN} for entry in page.rows()],
+                                  "reads": [], "shown": True})
         self.assertEqual(page.names(), ["open"])
         self.assertEqual(page.opened, [])
 
@@ -779,7 +785,7 @@ class ATabThatComesToTheFront(Case):
         result = self.read(A, B, last={A: at(3)})
         self.assertEqual(result["shown"], True)
         self.assertEqual(result["reads"], [
-            {"id": A, "ok": True, "title": "Chat a", "complete": False, "mark": "",
+            {"id": A, "ok": True, **UNKNOWN, "title": "Chat a", "complete": False, "mark": "",
              "messages": [message(number) for number in range(6, 15)]}])
         self.assertEqual(page.names()[-5:], ["up", "frame", "state", "messages", "up"])
         self.assertEqual(page.opened, [A], "and no further chat is opened")
@@ -790,8 +796,8 @@ class ATabThatComesToTheFront(Case):
         result = self.read(A, B, last={A: at(2)})
         self.assertEqual(result["shown"], True)
         self.assertEqual(result["reads"], [
-            {"id": A, "ok": True, "title": "Chat a", "complete": True, "mark": "lost",
-             "messages": FIVE}])
+            {"id": A, "ok": True, **UNKNOWN, "title": "Chat a", "complete": True,
+             "mark": "lost", "messages": FIVE}])
         self.assertEqual(page.names(), READ + ["row", "row", "place", "hidden"])
         self.assertEqual((page.clicks(), page.keys(), page.opened), ([], [], [A]))
 
@@ -1013,8 +1019,8 @@ class TheUnreadMark(Case):
                 page.answers["click"] = clicks
                 result = self.read(A, B, last={A: at(2), B: at(4)})
                 self.assertEqual(result["reads"][0], {
-                    "id": A, "ok": True, "title": "Chat a", "complete": True, "mark": "lost",
-                    "messages": FIVE})
+                    "id": A, "ok": True, **UNKNOWN, "title": "Chat a", "complete": True,
+                    "mark": "lost", "messages": FIVE})
                 self.assertEqual((len(page.clicks()), page.keys()), (pressed, ["Escape"]))
                 self.assertIsNone(page.menu)
                 self.assertTrue(result["reads"][1]["ok"])
@@ -1106,7 +1112,8 @@ class OnThePage(unittest.TestCase):
         result = self.read(fixture.RELEASE, fixture.ADA, fixture.BEN,
                            last={fixture.RELEASE: fixture.at(8), fixture.ADA: fixture.at(1),
                                  fixture.BEN: fixture.at(20)})
-        self.assertEqual(result["list"], self.seen["rows"])
+        self.assertEqual(result["list"], [{**entry, **teams.about(entry["id"])}
+                                          for entry in self.seen["rows"]])
         self.assertEqual(result["shown"], False)
         release, ada, ben = result["reads"]
 

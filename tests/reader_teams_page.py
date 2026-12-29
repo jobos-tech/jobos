@@ -48,11 +48,18 @@ BASE = 1798000000000
 """When the first message of every chat here was sent, in milliseconds since 1970. A
 message's id is its time, as in the application."""
 
-RELEASE = "19:release@thread.v2"
-ADA = "19:ada-example_user@thread.v2"
-BEN = "19:ben-sample_user@thread.v2"
+PERSON = "11111111-1111-4111-8111-111111111111"
+COLLEAGUE = "22222222-2222-4222-8222-222222222222"
+OTHER = "33333333-3333-4333-8333-333333333333"
+"""What stands for the person and for two others in the id of a chat of two people."""
+
+RELEASE = "19:0a1b2c3d0a1b2c3d0a1b2c3d0a1b2c3d@thread.v2"
+ADA = f"19:{PERSON}_{COLLEAGUE}@unq.gbl.spaces"
+BEN = f"19:{OTHER}_{PERSON}@unq.gbl.spaces"
 SYNC = "19:meeting_weekly-sync@thread.v2"
 BUDGET = "19:budget@thread.v2"
+"""The ids of the page's chats: a group, two chats of two people, the chat of a meeting, and an
+id of a form that says nothing of its chat."""
 
 SENDING = "1798000600000123456"
 """The id a message shows while it is being sent: the sender's own number, of 19 digits."""

@@ -39,7 +39,7 @@ from __future__ import annotations
 
 import re
 import time
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from jobos.client.reader import teams_scripts as scripts
 from jobos.client.reader.plan import plan as choose
@@ -125,6 +125,19 @@ else."""
 
 MESSAGE_ID = re.compile(scripts.MESSAGE_ID)
 
+KINDS = {
+    "two": re.compile(r"19:[A-Za-z0-9:.-]+_[A-Za-z0-9:.-]+@unq\.gbl\.spaces"),
+    "group": re.compile(r"19:[0-9A-Fa-f]{32}@thread\.v2"),
+    "meeting": re.compile(r"19:meeting_[A-Za-z0-9_-]+@thread\.v2"),
+}
+"""The form that a conversation's id has in each kind of chat: a chat of two people, whose id
+names both, a group, and the chat of a meeting. The forms are those the service is known to
+give, and were not compared with the page of a real account."""
+
+CHAT_LINK = "https://teams.microsoft.com/l/chat/%s/0"
+"""The address that opens a chat, with the conversation's id in the place of `%s`. It was not
+tried with a real account either."""
+
 
 def place(address: str) -> str:
     """Whether `address` leads to the application, to its sign-in, or elsewhere. The name of
@@ -137,6 +150,21 @@ def place(address: str) -> str:
     if host in HOSTS:
         return APPLICATION
     return SIGN_IN_PAGE if host.startswith(SIGN_IN) else ELSEWHERE
+
+
+def about(cid: str) -> dict:
+    """What the id of a conversation says of its chat, as a delivery holds it: `kind`, which is
+    `two`, `group` or `meeting`, and `link`, the address that opens the chat.
+
+    Both are empty where the id has none of the forms in `KINDS`, and the server then goes by
+    the chat's title and by the words of a message. An ending alone decides nothing:
+    `@thread.v2` ends the ids of groups, of meetings and of others, and a chat of two people
+    that was taken for a group would have the messages set aside that do not name the person.
+    """
+    for kind, form in KINDS.items():
+        if form.fullmatch(cid):
+            return {"kind": kind, "link": CHAT_LINK % quote(cid)}
+    return {"kind": "", "link": ""}
 
 
 class _Failed(Exception):
@@ -178,12 +206,14 @@ def read(browser, tab, listed: list, plan: dict, since: int, clock=time) -> dict
     in milliseconds, is the moment from which on a message is work. `clock` is the `time`
     module, or anything else with its `monotonic` and `sleep`.
 
-    The answer has `list` and `reads` as a delivery to the server holds them. A read is
+    The answer has `list` and `reads` as a delivery to the server holds them. A chat of the
+    list has what `look` gave of it, and its `kind` and `link` (`about`). A read is
 
-    - `{"id", "ok": True, "title", "complete", "mark", "messages"}`. `complete` is false
-      when the read stopped before it reached back to the newest message the server holds
-      (at a first read: to `since`) without having reached the top of the chat, so that
-      messages in between may be missing. `mark` is `restored` when the read took the
+    - `{"id", "ok": True, "kind", "link", "title", "complete", "mark", "messages"}`. `kind`
+      and `link` are those of the list. `complete` is false when the read stopped before it
+      reached back to the newest message the server holds (at a first read: to `since`)
+      without having reached the top of the chat, so that messages in between may be
+      missing. `mark` is `restored` when the read took the
       person's unread mark and gave it back, `lost` when it could not make sure that the
       mark stands, and empty otherwise. A message has `id`, `author`, `sent` (the id as a
       number), `text`, `quote`, `files`, `images` and `context`, which is true for a
@@ -229,8 +259,8 @@ def read(browser, tab, listed: list, plan: dict, since: int, clock=time) -> dict
             watch.shown = True
         if watch.shown:
             break
-    given = [{key: row.get(key) for key in ("id", "title", "section", "index", "unread")}
-             for row in rows]
+    given = [{**{key: row.get(key) for key in ("id", "title", "section", "index", "unread")},
+              **about(row["id"])} for row in rows]
     return {"list": given, "reads": reads, "shown": watch.shown}
 
 
@@ -271,8 +301,8 @@ def _chat(browser, tab, pick: dict, listed_unread: bool, since: int, clock, watc
     mark = _keep_mark(browser, tab, cid, clock, watch) if opened["unread"] else ""
     if failed:
         return _failed(cid, failed, mark)
-    return {"id": cid, "ok": True, "title": found["title"], "complete": found["complete"],
-            "mark": mark, "messages": found["messages"]}
+    return {"id": cid, "ok": True, **about(cid), "title": found["title"],
+            "complete": found["complete"], "mark": mark, "messages": found["messages"]}
 
 
 def _failed(cid: str, error: str, mark: str = "") -> dict:
