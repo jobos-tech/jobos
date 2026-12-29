@@ -9,6 +9,7 @@ from unittest import mock
 
 from jobos import autostart, files, update
 from tests.care_update_support import NEW, OLD, PIDS, SYSTEMS, Computer
+from tests.documents import read
 
 PROGRAM = update.program
 PROGRAMS = update._programs
@@ -192,10 +193,11 @@ class Stops(Computer):
                              "installs it, and brings JobOS up to date as well:\n"
                              f"    {line}\n" + OTHER_MEANS.lstrip())
 
-    def test_the_install_lines_are_the_readmes(self):
-        readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
-        for line in update.INSTALL_LINES.values():
-            self.assertIn(f"```\n{line}\n```", readme)
+    def test_the_install_lines_are_the_guides(self):
+        for name in ("docs/install.md", "docs/update.md"):
+            for line in update.INSTALL_LINES.values():
+                with self.subTest(document=name, line=line):
+                    self.assertIn(f"```\n{line}\n```", read(name))
 
     def test_a_jobos_that_is_no_tool_of_uvs(self):
         self.set_up()

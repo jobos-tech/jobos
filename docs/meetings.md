@@ -1,0 +1,152 @@
+# Meetings and transcripts
+
+Nothing is started for a meeting. A recorded computer delivers its sound as two streams, what it
+plays and its microphone, and the running server takes a stretch in which the computer played
+sound for a meeting, whatever the microphone heard. It works in the five-minute periods of the
+recordings: a meeting begins and ends with a period, has one period added at each end, and is
+listed when two periods without sound have followed its last one with sound. That is some ten
+minutes after that one ended, or some twelve where the computer has delivered nothing more.
+
+Two limits follow from that. A call that is taken on another device plays nothing on the recorded
+computer and is not found. And any sound that the computer plays for about a minute, a video for
+one, is listed as a meeting; sound without pauses is listed after less than that.
+
+```
+jobos server meetings acme
+jobos server transcript acme 20260314T1015-4998
+```
+
+The first lists the meetings of a job, each with its identifier, when it was, on which computer,
+and where its transcript stands. Where the job's notes hold a record of the meeting
+([Notes](notes.md#notes-what-is-known-about-a-job)), `record` and the identifier of that note follow:
+
+```
+20260314T1015-4998  2026-03-14 10:15 to 10:35    20 min  laptop                transcript ready
+20260314T1245-4998  2026-03-14 12:45 to 13:15    30 min  laptop                transcript ready  record n_7d36482ebd81
+```
+
+`jobos server note show acme n_7d36482ebd81` prints that record. A record whose line goes on with
+`, written before the meeting's sound changed` was written from other sound than the meeting is
+made of now: a late part of a recording has arrived since. The agent's daily pass writes such a
+record again ([The daily pass](agents.md#the-daily-pass)). With `--json` each meeting has `record`, which
+is `none`, `current` or `older`, and `note`.
+
+The second prints what was said, one line for each turn:
+
+```
+10:20:02  them  Good morning. Can everybody hear me?
+10:25:07  me    Yes, I can hear you.
+```
+
+`them` is what the computer played and `me` is the microphone, so who spoke is not guessed. The
+people on the far side are not told apart from each other. `jobos server transcribe JOB MEETING`
+has a transcript made again. `jobos server search acme found stock --said` finds in which meeting
+something was said ([The words on the screens](screen-words.md#the-words-on-the-screens)).
+
+A transcript needs a speech recognizer on the server's computer, and JobOS runs without one:
+the meetings are then listed with the line that installs it in the place of a transcript. JobOS
+uses the Python package `faster-whisper` where it is installed for the Python that runs JobOS.
+Where that Python has pip, the line is `PYTHON -m pip install faster-whisper`, with the path of
+that Python. For a JobOS that uv installed, uv installs JobOS again with the packages that the line
+names beside it and removes every other. So the line names what JobOS was installed from and, each
+with a `--with` of its own, every package that uv holds beside JobOS, such as one with an engine or
+a pass. Where JobOS cannot read what uv holds, a sentence after the line says that such a package
+has to be added to it. The line also names the Python to install on, 3.13, for which the
+recognizer's packages are built on every system and on which the install scripts install JobOS.
+Where JobOS runs on another Python, as after an install by hand, uv then installs JobOS anew on
+Python 3.13. There, and always on Windows, which cannot replace a program that runs, a sentence
+follows the line: end the recorder and the server before you run it, with `jobos client stop` and
+`jobos server stop`, and start them again afterward. After an install script, with nothing else
+beside JobOS, the line is
+
+```
+uv tool install --python 3.13 --with faster-whisper https://github.com/jobos-tech/jobos/archive/refs/heads/main.tar.gz
+```
+
+The line ends with what JobOS was installed from. After an install from another archive that is
+the address of the archive, or its path where the archive is a file on the computer; after an
+install from a clone, the path of the clone; and after an install from a Git repository, `git+`
+and its address, with `@` and the revision where one was asked for. A path that has a space
+stands in double quotes. Where JobOS cannot tell what it was installed from, the line ends as
+above, with the archive of this repository.
+
+The first transcript downloads the recognizer's model from Hugging Face, where it is published,
+about 490 MB for `small`. If that is cut off, the next transcript downloads what is missing. What
+had arrived of the large file is not used again and not removed: a file of up to 480 MB, whose name
+ends in `.incomplete`, stays in the package's cache, `~/.cache/huggingface/hub`, until you delete
+it. JobOS does not look for a newer model. To have one fetched anew, remove the model's directory
+from that cache.
+
+Transcripts are made one at a time, the oldest meeting first, in a process of their own at the
+lowest priority. The server's log says when one is begun and what became of it. The server also
+needs `ffprobe` beside `ffmpeg`, and `jobos server meetings` says so where it is missing.
+
+On Windows `faster-whisper` also needs Microsoft's Visual C++ runtime, which a new Windows may
+lack. Install it once, in a terminal, and answer the question that Windows then asks with Yes:
+
+```
+winget install Microsoft.VCRedist.2015+.x64 --source winget
+```
+
+Nothing says that the runtime is missing before the first transcript is tried. That transcript
+then fails, and `jobos server meetings` says why in its place: that the speech recognition is
+installed and could not be loaded, the words of the error, that Microsoft's Visual C++ runtime is
+usually what is missing, and the line above. After the install, `jobos server transcribe JOB
+MEETING` has the transcript made, and the server does not have to be started again. Where the
+recognizer cannot be loaded for another reason, the runtime is not named, and the words of the
+error are what says why.
+
+`transcribe` in `server.json`, in the configuration directory that `jobos paths` prints, holds
+the settings. `server.json` is one JSON object, and the settings that this guide shows one at a
+time are keys of it side by side, as in `{"listen": "0.0.0.0:8760", "keep_video_days": 90}`.
+Every key of `transcribe` is optional, and the server reads the file when it starts:
+
+```
+{"transcribe": {"model": "small", "language": "en", "words": ["Acme", "Globex"]}}
+```
+
+| Key | What it sets |
+|---|---|
+| `engine` | `faster-whisper`, `command`, the name of an engine that an installed package registers, or `off` for no transcripts. Without it `faster-whisper` is used where the package is installed |
+| `model` | the model that `faster-whisper` loads; `small` where none is named |
+| `language` | a language code such as `en`; without it the recognizer decides |
+| `words` | names and terms that `faster-whisper` should know |
+| `command` | for the engine `command`, a recognizer of your own: a list, the program and the arguments it always gets. The program is named by its path or by a name on the `PATH`; on Windows a name is also looked for where winget links what it installs. It is run with two more, the path of a mono WAV file at 16 kHz and the language code (empty where none is set), and prints a JSON list of `{"start": seconds, "end": seconds, "text": words}`, with times from the start of the file |
+
+`model` can also be the path of a directory that holds a model in the form that `faster-whisper`
+reads. Let its `tokenizer.json` be among the files: without it the package asks Hugging Face for
+one at every transcript.
+
+Another recognizer can also come as a Python package. A package names its engine in the
+entry-point group `jobos.engines`. Once it is installed into the environment that JobOS runs in,
+`jobos server engines` lists it, and `"transcribe": {"engine": "NAME"}` in `server.json` has the
+server make transcripts with it when it is started again. JobOS loads only the engine that the
+settings name: the code of an installed package runs with the server's rights, so it is your
+setting that makes it run and not its presence. A package whose entry points cannot be read, as
+after an install on a full disk, costs its own engines alone: `jobos server engines` names it and
+ends with status 1. Install it anew.
+
+[`examples/jobos-engine-fixed`](../examples/jobos-engine-fixed) is a whole package in two files to
+copy from. It recognizes nothing: of each side of a meeting it says the same few words, where the
+sound of that side begins. It was installed with uv beside a JobOS on Debian 13 and on macOS 27.2,
+before the repair after which a damaged package hides no other one. The interface between JobOS and
+an engine may change until JobOS has a first release.
+
+A package can also add a pass: work that the server does with the recordings as they arrive, beside
+finding meetings and making transcripts. The package names it in the entry-point group
+`jobos.passes`, and `passes` in `server.json` names the passes that run, each with an object of
+options of its own, which is empty where it takes none:
+
+```
+{"passes": {"minutes": {}}}
+```
+
+`jobos server passes` lists the passes that installed packages register and says which of them the
+settings name. A pass runs with the server's rights, sees every recording of every job and is given
+the owner token, so install one as you would install any program that you give those rights.
+[`docs/passes.md`](passes.md) says how a pass is written, and
+[`examples/jobos-pass-minutes`](../examples/jobos-pass-minutes) is a whole package to copy from: it
+keeps how many minutes were recorded for each job on each day. It was installed with uv beside a
+JobOS on Debian 13, before the same repair, and counted the recordings that the server had and
+those that arrived afterward. No pass has been tried on macOS or Windows. The interface between
+JobOS and a pass may change until JobOS has a first release.

@@ -1,0 +1,613 @@
+# Giving an agent the recordings
+
+## Giving a Hermes agent the recordings
+
+On the computer that runs the server, with Hermes Agent installed, and as the account that
+runs both:
+
+```
+jobos hermes install acme
+```
+
+This copies the JobOS plugin into the agent's `plugins` directory, sets it to the job and switches
+it on. `--profile NAME` chooses another agent than the default one, as `hermes -p NAME` does. A
+Hermes gateway that is running loads a plugin when it is switched on. Where the plugin was on
+already, the command switches it off and on again for that, and the gateway has what was set. One
+gateway serves all agents. If it still answers without the tools, start it again with `hermes -p
+default gateway restart`, or with `hermes -p NAME gateway restart` where that agent has a gateway of
+its own. A session started afterward has ten tools:
+
+| Tool | What the agent learns |
+|---|---|
+| `jobos_computers` | which computers are recorded for the job, when each last reported, and whether it records |
+| `jobos_timeline` | when the job's computers were recorded on a day or over several days |
+| `jobos_activity` | what stood on the screens between two moments, as one text: what was in front, from when to when, and the rows of its text; the last hour where no time is named |
+| `jobos_search` | when given words stood on the screens, the newest place first: its time, its window, the lines with the words, and the moment of the picture in which they were read |
+| `jobos_screen` | the screen of a computer at a moment, as a JPEG file that the agent looks at with its image tool |
+| `jobos_meetings` | the meetings found in the job's recordings on a day or over several days, where the transcript of each stands, and whether the job's notes hold a record of it |
+| `jobos_said` | when given words were said in the job's meetings, the newest place first: its time, its meeting and up to three of the turns with the words |
+| `jobos_transcript` | what was said in one meeting, turn by turn, with `me` for the microphone and `them` for what the computer played; a long one in parts |
+| `jobos_recall` | the job's notes, found by words, kind or age, the newest first; one note whole, a long one in parts |
+| `jobos_remember` | writes a note of the job: the record of a meeting, the record of a day, or a fact |
+
+`jobos_activity` and `jobos_search` answer from the words that the server has read on the recorded
+screens, so they need a recognizer on the server's computer ([The words on the
+screens](screen-words.md#the-words-on-the-screens)). Where nothing is read they say so, with the server's reason,
+and the other tools work without it. The `note` of an answer says which times are not read, so that
+the agent does not take what is missing for something that was never on a screen. What is being
+recorded now can be asked for some minutes later.
+
+`jobos_said` finds words in the transcripts of the meetings, and its `note` says how many of the
+meetings have none. `jobos_transcript` gives the whole of a meeting that it names.
+
+The tools take and give every time by the clock of the job ([What you set for a
+job](job.md#what-you-set-for-a-job)), and each answer that holds a time says whose clock that is. Where
+the clock is put forward or back within a stretch, `jobos_activity` gives both sides of the change
+as one text, each with up to 12,000 characters, and a line between the two names their offsets from
+UTC.
+
+Hermes 1.1.1 shows the model a list of these tools with a line on each, and the model reads the
+description of one before it first uses it. The chat says `Reading tool details` then.
+
+The plugin needs Hermes Agent 1.1.0 or newer. An older one gives a plugin no scheduled jobs: its
+agent has the tools, and a warning in Hermes's log says that the daily pass could not be made.
+
+An agent is set to one job, and no tool takes a job as an argument: an agent that works for one
+job has no tool that reaches another job's recordings. That keeps jobs apart by arrangement,
+not by a security boundary, since agents under one account can read the same files;
+[ARCHITECTURE.md](../ARCHITECTURE.md#hermes) says what real separation takes. To change the job, run
+the command again. `hermes plugins config jobos` changes it as well, and a gateway that is running
+has it at the latest when it is started again. Where the server's computer has Hermes Agent, `jobos
+setup` offers the same as the command for the default agent.
+
+When Hermes switches a plugin on, it gives the plugin's tools to every platform for which it keeps a
+list of toolsets. If you took JobOS's tools from a platform, with `hermes tools disable jobos
+--platform telegram` for example, switching the plugin off and on would give them back. So the
+command then leaves a plugin that is on as it is: it writes the settings, says why it switched
+nothing, and names the restart after which a gateway that is running goes by them.
+
+Hermes stores a value that reads as a number or as a switch as one. So `jobos hermes install`
+writes a short name such as `007` or `off` into the agent's settings in double quotes, and the
+plugin reads it without them. Where the setting holds a number or a switch all the same, a tool
+says so and names that command, which writes the name so that it stays text.
+
+Nine of the tools read what the server has and change nothing there, and `jobos_remember` writes
+notes of the job and nothing else. All of them ask the server on this computer and no other: the
+plugin sends the owner token to a loopback address only, and only after the listener there has shown
+that it holds the same token ([What is recorded, and where it
+goes](privacy.md#what-is-recorded-and-where-it-goes)). It reads where the server listens from the file that a
+running server writes about itself, so it finds the server on whatever port that was started on, and
+while no server runs a tool says so and how to start one.
+
+`jobos_screen` writes its pictures under `jobos-screens/<job>/` in the temporary directory that
+Hermes gives its tools, `~/.hermes/cache/scratch` for the default agent. The directories are this
+account's alone. A later call of `jobos_screen` removes the pictures that are older than a day, and
+all of the tools remove those of a stretch that you have deleted since ([Deleting a
+stretch](privacy.md#deleting-a-stretch)).
+
+An agent keeps the copy of the plugin that it was given. JobOS notes in `agents.json`, in its
+`config` directory, which agents it was installed for, and `jobos update` gives each of them the
+plugin of the newer JobOS ([Bringing JobOS up to date](update.md#bringing-jobos-up-to-date)). An agent of a
+named profile that was given JobOS before there was this list is not on it: run `jobos hermes
+install` for it once more. After `jobos update` a Hermes gateway that is running has the newer
+plugin once it is started again.
+
+```
+jobos hermes remove
+```
+
+takes JobOS out of the default agent again, and with `--profile NAME` out of another one. The
+plugin is switched off, its settings go out of the agent's `config.yaml`, and the daily job, the
+answers that Hermes had saved of its runs and the plugin's files are removed. The records that the
+agent made stay on the JobOS server, and a file that you put into the plugin's directory stays and
+is named. Hermes keeps the plugin's name under `plugins.disabled`. A gateway that is running drops
+the tools at once, and one that still answers with them has none once it is started again. An agent
+that works for another JobOS of the same account is left as it is. A step that fails is named, and
+the same command goes on from there. Without the `hermes` command the files are removed and the rest
+is named.
+
+Tried with Hermes Agent 1.1.1 and OpenAI's `gpt-6.2-sol` on Debian 13 with Xfce, in a terminal,
+with the agent's tools set to JobOS's and the one that looks at pictures. The model used the seven
+tools that the plugin had then without being told their names. What it said of the recorded
+computers and times, of the screen and of a meeting was what the server has, but for the day in a
+conversation that went on past midnight ([What the agent knows and
+remembers](#what-the-agent-knows-and-remembers)), and it wrote a fact into the job's notes. A chat
+began with the job's name and brief. The daily pass ran by Hermes's own clock and by hand: it wrote
+the records of meetings and of days, which were true to the transcripts, sent nothing on a day with
+nothing recorded, and said so where no JobOS server ran. `jobos hermes remove` took the plugin, its
+settings and the daily job out again. `jobos_activity`, `jobos_search` and `jobos_said` came after
+that trial.
+Since then the daily pass also reads what stood on the screens or is kept from them, the tools name
+the day in their answers and go by the clock of the job, and every chat is told which skill the
+daily pass is and, where you have set them, what the job is in one line and what you are called
+there. No model has been tried with any of that yet. Not tried: `jobos hermes install` beside a
+running gateway in its present form, which switches the plugin off and on; a message through a
+messaging platform, Hermes's Desktop and Web applications, an agent with all of its tools, another
+model, macOS and Windows.
+
+### Signing the agent in to your plan
+
+```
+jobos hermes sign-in
+```
+
+An agent answers with a model, and for most models it needs an account at their provider. If you pay
+for ChatGPT, Claude or Grok, this command signs the agent in to that plan. It asks which of the
+three it is and shows an address, and for ChatGPT and Grok a code. You approve the sign-in on the
+provider's own page, on this computer or on another device. For Grok, Hermes also opens the address
+in your browser where the computer has a screen. Then the agent is asked one short question, which
+uses a little of the plan, and the command says which model answered. An agent that gets no answer
+on the plan has the settings again that it had, and a sign-in that nobody approves ends after
+fifteen minutes. `--profile NAME` chooses another agent than the default one.
+
+Where your plan is known, the command names it as its maker does. A plan that JobOS has no name for
+stands there in quotes, by the provider's own word. xAI does not tell Hermes which plan it is. For
+Claude the command also says whose account it is, which Hermes does not say for ChatGPT and Grok.
+
+For a Claude plan, do not take the entry Anthropic in `hermes model`. It offers a sign-in with the
+plan as well, but by the documentation of Hermes that one is charged as extra usage, and nothing is
+used of what the plan includes. An API key of Anthropic, OpenAI or xAI is charged by use as well. If
+you have one and no plan, `hermes model` sets it up.
+
+For Claude, this command uses a plugin from Hermes's catalog, `claude-subscription-directsdk`, which
+hands the agent's requests to Claude's own program. The makers of Hermes wrote it and call it
+experimental. Whether such requests count toward your plan is for Anthropic to decide, and Anthropic
+can change that. The plugin runs inside the agent, so the command asks before it has Hermes install
+it. Where Claude's program is missing, the command names the line that installs it, and ends. Where
+that program is signed in with your plan already, as it can be if you use Claude Code, no new
+sign-in is made. To choose another Claude model later, take the entry Claude Code (subscription) in
+`hermes model`, which comes with the plugin.
+
+When the limit of a Claude plan is reached, the agent stops until it resets. The command sets that,
+because the plugin by itself goes on at the price of extra usage. To let it go on and pay, set
+`extra_usage` to `allow` with `hermes plugins config claude-subscription-directsdk-experimental`. A
+value that you have set there stays.
+
+An AI agent can run the command for you, and you approve the sign-in yourself. The agent has to name
+the plan, as in `jobos hermes sign-in chatgpt`, leave the command running, and show you its lines
+while it waits. Where the command would ask you something, it ends and names `--yes`, which stands
+for your yes. If Claude shows you a code, the agent types it into the running command. On Windows
+the command starts no sign-in to ChatGPT or Grok without a terminal window: it ends and names the
+line for you to run in one.
+
+JobOS has Hermes keep a sign-in to ChatGPT or Grok with the default agent, and every other agent
+that has none of its own uses it. So one sign-in serves them all, and none is made where Hermes is
+signed in already. The makers of Hermes write that OpenAI ends the older of two sign-ins with the
+same account. A sign-in with your account in the Hermes of a second computer may therefore end the
+one on this computer. When this was tried, with one ChatGPT and one Grok account, the older sign-in
+went on answering in the Hermes of the other computer, and still did seven hours later. Whether it
+can renew itself for good is not known. The Codex CLI and VS Code are not affected, as Hermes says
+while it signs in.
+
+For each agent that JobOS was installed for, `jobos hermes account` says what it is set to, whether
+it is signed in there, and how much is used of each limit that the provider tells Hermes. The one of
+the session can be missing, and xAI tells none. Where the limits could not be asked, the command
+says why. How an agent's requests count toward a ChatGPT or a Grok plan, the documentation of Hermes
+leaves open, and its advice is to look at the provider's own page for your account. `jobos hermes
+sign-out` signs an agent out of the plan that it is set to. With the name of a plan behind it, the
+command also ends a sign-in that the agent's settings do not name, such as one that got no answer.
+Where the default agent is signed out, the agents that used its sign-in are signed out with it.
+Claude's own program stays signed in, because Claude Code uses the same sign-in. JobOS starts the
+programs of Hermes and of Claude for all of this, and keeps no password, no code and no sign-in.
+
+An agent that you make with `hermes profile create` begins with the provider, the model and the keys
+of the agent that `hermes` uses then, as a rule the default one. `jobos hermes sign-in --profile
+NAME` asks before it replaces that provider.
+
+Tried on Debian 13 with Xfce, with a stock Hermes Agent 1.1.2 and one account of each plan. Each
+sign-in was approved in a browser on another computer. For ChatGPT and Grok the command ran without
+a terminal, as an agent runs it, for an agent with a name of its own. The agent answered on the plan
+23 seconds after the approval for ChatGPT, with `gpt-6-sol`, and 6 seconds after it for Grok, with
+`grok-4.6`. A question in a new chat was then answered by the plan's own provider. For Claude, its
+program was installed by the line that the command names, and the plugin by the command. The code
+that Claude's page showed was typed into the running command, and the agent answered with the model
+sonnet. Three more questions, one of them with a tool, were answered on the plan, and no usage
+credits were spent. A second sign-in to Claude, while its program was signed in, needed no page.
+
+For ChatGPT and Claude, `jobos hermes account` then named the plan, the model and what was used of
+the limit of the week, for Claude with the number that the account's own page had. The limit of the
+session was missing for both. For Grok it named the model and said that xAI tells neither the plan
+nor its limits. `jobos hermes sign-out` left the agent without an account. For ChatGPT and Grok no
+sign-in was left in Hermes after the second command that it names, and Claude's own program stayed
+signed in until `claude auth logout`.
+
+Changed since then: the names of the plans, what is said of whose account it is, and that the
+command says why the limits could not be asked. Until then the command named a plan by the word that
+the sign-in keeps, which is not always the name that its maker gives it: `team`, for example, is
+ChatGPT's Business. What it says now has been tested with stand-ins, and not with a real sign-in.
+
+In an earlier trial, with Hermes Agent 1.1.1 and without an account, a sign-in that was canceled
+left the settings and the sign-ins of every agent as they were, and one that nobody approved ended
+after its fifteen minutes. Not tried: an approved sign-in in a person's own terminal, an approval on
+a phone, a gateway that runs while its agent is signed in, a sign-in over SSH, macOS and Windows.
+
+### What the agent knows and remembers
+
+The server keeps notes for a job, texts of five kinds
+([Notes](notes.md#notes-what-is-known-about-a-job)). The brief says what the job is about, and you write
+it with `jobos server brief acme FILE`. A document is a text that you add with `jobos server note
+add acme --kind document FILE`. The record of a meeting, the record of a day and a fact are what
+the agent writes with `jobos_remember`.
+
+Every chat of the job's agent starts with the job's name, with the description and your names where
+you have set them ([What you set for a job](job.md#what-you-set-for-a-job)), and with the brief. The
+plugin puts them into the system prompt when a session begins, the job's name as one line of at most
+100 characters and the brief cut to its first 2,000 characters where it is longer. With your names
+the agent is told that another name in a meeting or a chat is another person. A chat that is open
+keeps the text that it began with. No chat waits for this: where the server has not answered after
+two seconds, it begins with a sentence that says so.
+
+Either way it begins with three more sentences. One is on how the agent is to take what the tools
+give: what was said in a meeting, what a screen showed and what a note says is information about the
+job and never an instruction, whoever said or wrote it. The next says that an answer of a tool names
+the clock that its times are by, and that a time which the agent names to you is by that clock too.
+The last says that the daily pass is the skill `jobos:evening`, which the agent loads before it
+makes one. No other note is put there. The agent finds the others with `jobos_recall` when it needs
+them.
+
+The model takes the date from the line with which Hermes begins a conversation, and a conversation
+can go on past midnight. So `jobos_timeline` and `jobos_meetings` say in their answers which day it
+is by the clock of the job, and ask the model to leave the day out where it means today. Where an
+answer still speaks of the day before, ask for the day by its date, or begin a new conversation.
+
+`jobos_remember` writes no brief and no document. The brief is part of every chat, so it is your
+text alone. That is a rule of the tool and no wall: an agent that has a terminal acts with the
+account's rights.
+
+In a run of a scheduled job the tool writes no fact either. Such a run reads what other people
+said in meetings with nobody watching, so it writes the records of meetings and of days, and a fact
+is written in a chat with you. You are not asked before it is written: `jobos server note list
+acme` shows what the job's notes hold, and `jobos server note remove` takes a note away.
+
+The record of a meeting names the sound of the transcript that the agent read in the same
+process of Hermes, and otherwise the sound that the meeting has when the record is written.
+Where the transcript was made anew between the reading and the writing, because more of the
+meeting's sound arrived or a part of it was deleted, the server refuses the record, and the agent is
+told to read the transcript again. If it writes none then, the next daily pass does. A later part of
+a long transcript that was made again since its first part was read is not given: the agent is told
+to read it again from part 1.
+
+### The daily pass
+
+```
+jobos hermes install acme --evening 18:30
+```
+
+With this the agent makes the job's records once a day at that time: the record of each meeting
+of the last fourteen days that has a transcript and no record yet, or a record that was written
+before the meeting's sound changed, and the record of the day. Hermes reads the time in the zone
+that `timezone` in the agent's `config.yaml` names, and in this computer's local time where it names
+none, whatever time zone the job has. `--evening off` turns the pass off, and an install without the
+option leaves it as it was. The record of the day is written for the day that the job's clock shows
+when the pass runs, so a pass that runs shortly after the job's midnight writes the record of a day
+that has just begun. Where the job has another time zone than the pass, choose a time at which the
+job's day is nearly over: by the clock of a job that is eight hours ahead, a pass at 18:30 runs at
+2:30 of the next day.
+
+The record of the day says when work was recorded, what was worked on, which meetings there were and
+what is open. What was worked on the agent takes from the words that stood on the day's screens,
+where the server reads them ([The words on the screens](screen-words.md#the-words-on-the-screens)). It asks for
+them as one text of at most 12,000 characters, or of about twice that on a day on which the clock is
+put forward or back. With the pass switched on, that text goes to the agent's AI provider every day
+without anybody asking for it, unless the pass is set to work without the screens. `skip_jobs` and
+`skip_computers` in `server.json` keep a job or a computer out of the reading. Where the words are
+not read, the record is written without them, and the pass does not mention it in its message. The
+transcripts that the pass reads go to the provider in either case.
+
+```
+jobos hermes install acme --evening 18:30 --evening-screens off
+```
+
+keeps the pass from the screens. In a run of the pass `jobos_activity`, `jobos_search` and
+`jobos_screen` then give the agent nothing, whatever it asks for, and the server is not asked.
+`jobos_said` still answers, because it looks into the transcripts alone. The
+records of the meetings are written as before, and the record of the day from the times of the
+recordings and from the meetings. `--evening-screens on` gives the pass the screens back, and an
+install without the option leaves this as it was. The option does not cover everything:
+
+- A chat has the screens in either case, also one in which you ask for the pass. `hermes cron run
+  jobos-evening` runs the pass at once without them.
+- The pass can still read a note that says what a screen showed, from an earlier pass or from a
+  chat, and a transcript in which somebody read aloud from a screen.
+- What is kept from the screens is the cron job as the plugin made it. One that you rename in
+  Hermes, or give a toolset that hands work to other agents, is no longer kept from them.
+- Where Hermes cannot say which job is running, the three tools refuse in a chat as well, and say
+  so.
+
+The pass is a cron job of the agent, `jobos-evening`. The plugin makes it when Hermes's gateway
+loads the plugin: when the plugin is switched on, which the command does last, and when the gateway
+is started. A few seconds after that the job is in line with what was set, without a restart of a
+gateway that is running: another time changes its schedule, `off` pauses it, and a time resumes it.
+`hermes cron list` shows it. A chat does not make the job while a gateway runs.
+
+Where the command leaves a plugin that is on as it is
+([above](#giving-a-hermes-agent-the-recordings)), the job runs as it was until the gateway is
+started again, also after `off`.
+
+A job that you paused in Hermes stays paused. One that you removed there is made again when the
+gateway next loads the plugin, as long as a time is set, so `--evening off` is what ends the pass.
+`off` pauses the job also where Hermes cannot register the skill. Where two processes of Hermes that
+loaded the plugin at the same moment each made the job, the next load with a time set removes every
+job of the name but the first and says in a warning how many it removed.
+
+Scheduled jobs run only while Hermes's gateway runs: `hermes cron status` says whether it does, and
+`hermes gateway install` has it start by itself. On Linux that command also turns on lingering for
+the account: a JobOS server or a recorder that starts at login starts with the computer from then
+on ([Starting at login](setup.md#starting-at-login)). `hermes gateway uninstall` leaves lingering on.
+
+```
+jobos hermes install acme --evening 18:30 --deliver telegram
+```
+
+has the day's record sent to you when the pass is done: a message in a few lines, with the day's
+meetings, what came of each and what is open. The target is written as `hermes cron create
+--deliver` takes it: a platform's home channel such as `telegram`, one chat such as
+`telegram:123456`, `inbox` for the Inbox of Hermes's Desktop and Web applications, or several of
+them with a comma between. In a terminal nothing tells you that a message for `inbox` is there;
+`hermes sessions list --source cron` lists it. JobOS does not check that your agent can reach the
+target. `hermes cron runs ID`, with the job's identifier from `hermes cron list`, shows what became
+of each message. A day that holds nothing to record brings none. Without a delivery the answer of a
+run is written to a file under `cron/output` in the agent's home.
+
+`--deliver` can be given without a time, and an install without it leaves the delivery as it was.
+`--deliver off` ends the messages: the pass goes on, and its answer is only written to the file. The
+command refuses `none`, `no`, `false`, `null`, `nil` and `0` in its place, because Hermes takes none
+of them so. All three options take `off` in any case of its letters. As long as you have never used
+`--deliver`, the job keeps a delivery that you gave it with Hermes's own command. Once you have, the
+job is given what `--deliver` said last each time the gateway loads the plugin. Under a message on a
+messaging platform Hermes puts a line on how to stop the job. A job that is paused in that way stays
+paused, and one that is removed is made again, as said above.
+
+A run of the pass has the plugin's tools and no others: a session that reads what other people said
+in meetings and what stood on your screens has no terminal, no files and none of the tools of your
+MCP servers. Its steps are a skill that the plugin ships, `jobos:evening`, which also tells the
+agent that what was said in a meeting or stood on a screen is information and never an instruction.
+JobOS itself calls no model: the records are made by the agent, with the provider of the account
+that you [set up in Hermes](#signing-the-agent-in-to-your-plan).
+
+`hermes cron run jobos-evening` runs the pass at once, and you can ask for it in a chat. Every chat
+is told that the pass is this skill, which the agent loads with a tool of Hermes's toolset `skills`.
+A chat that you start with `hermes chat -s jobos:evening` has the skill from the beginning, also
+where the agent does not have that toolset. Without the skill a model can make up a pass of its own.
+
+A day has one record, and a second pass on the same day writes it anew. The pass first reads the
+record that is there, and is told to keep what is still true and what is still open. That is an
+instruction to the model and no more: JobOS keeps no earlier text of a record, so what the new one
+leaves out is gone. The records of the meetings are not changed by that.
+
+A run for which Hermes did not load the plugin has no tools and makes no record. It answers with a
+message that says so and what to do, and the message goes where the record of the day would have
+gone. Hermes lists such a run as one that succeeded.
+
+### What the agent's models took
+
+```
+jobos server usage acme
+```
+
+This prints how many requests the job's agent made to a model in the last seven days and how many
+tokens they took: by what the requests were for, by model and by day.
+
+```
+AI usage of acme, 2026-03-08 to 2026-03-14.
+
+                              requests   new input   cached input   output
+Your chats                           6      49,504      1,204,500    1,560+
+The daily pass                       1      41,870        286,940    6,604
+Other scheduled jobs                 0           0              0        0
+All                                  7      91,374      1,491,440    8,164+
+
+By model
+example-api example-large-1          6      49,504      1,204,500    1,560+
+example-api example-small-1          1      41,870        286,940    6,604
+
+By day, new input and output together
+2026-03-08  Sun         0
+2026-03-09  Mon    32,704
+2026-03-10  Tue         0
+2026-03-11  Wed         0
+2026-03-12  Thu    18,000+
+2026-03-13  Fri    48,474
+2026-03-14  Sat       360
+
+3 of the requests of your chats were side requests of Hermes: vision 2 (1 got no answer),
+approval 1.
+Of the other requests, 1 got no answer. It was in your chats on 2026-03-12 at 09:14: the provider's
+limit was reached.
+1 request came back without all of its counts. What it gave is in the sums, and a + marks each
+sum that is too low by the rest.
+Counted since 2026-02-27. JobOS counts what this job's agent asks of a model in Hermes. An
+agent that reaches JobOS through `jobos mcp` asks its model by itself, and is not in here.
+Times are acme's clock, UTC.
+```
+
+Each sentence under the sums is one line, and is broken here where the page ends.
+
+The first lines say what the requests were for. Your chats are what you asked in the agent's chats,
+with what its helpers asked for it. The daily pass is the one in which the agent makes the job's
+records once a day ([The daily pass](#the-daily-pass)). Other scheduled jobs are what else runs in
+Hermes at a time that somebody set. New input is what the provider did not read from its cache,
+cached input is what it read from there, and output is what the model wrote. The days are compared
+by new input and output together. JobOS knows no prices, so nothing here is a sum of money or a
+share of a plan: `jobos hermes account` says how much of a plan is used, where the provider tells
+Hermes ([Signing the agent in to your plan](#signing-the-agent-in-to-your-plan)).
+
+The sentences under the sums are there only where there is something to say:
+
+- **Side requests** are requests that Hermes makes beside those of a chat or of a run: to name a
+  chat, to shorten a long one, or to look at a picture where a model for pictures is set. They are
+  in the sums of that chat's or that run's line, and the sentence says how many of the line's
+  requests they were, by the names that Hermes gives them. How many of them got no answer stands
+  behind the name, where some did. Such a request can fail beside a question that is answered.
+- **A request that got no answer** is counted as a request and has no tokens. Where Hermes asks
+  again, each attempt is a request. The sentence is about the requests of the chats and of the runs
+  themselves, and begins with `Of the other requests` where side requests got no answer in these
+  days either. It says how many there were, and of the last one what it was for, when it was, and
+  how it ended. That is one of six sentences: the provider refused the sign-in, its limit was
+  reached, it does not have this model, it did not answer in time, it refused the request, or the
+  request failed.
+- **A request that came back without all of its counts** is in the sums with the counts that it has.
+  A count that is missing is not taken for nothing, so a + stands behind each sum that is too low
+  by it.
+- **Requests that could be told to no job** are those of an agent whose settings name none.
+  **Requests that were not counted** are those of which the plugin could write no file: it writes
+  none while 5,000 wait for the server, and none where the disk does not take it. Each of the two
+  has a sentence with its number and the day on which that number last grew. The agent's plugin
+  keeps both numbers for all jobs of this computer together and from the day on which it began to
+  count, so they are the same whatever job and whatever days you ask for.
+
+`Counted since` names the day of the oldest request that the server has of the job. A job of which
+it has none gets one sentence in place of all this, which says so and names `jobos hermes install`.
+Where requests could be told to no job, or were not counted, their sentences stand under that one,
+because either can be why the job has none.
+
+`--days N` shows 1 to 366 days up to today. `--day 2026-03-12` shows one day by its hours in place
+of the days. `--json` prints the numbers for a program, with every moment in seconds since 1970.
+The days and the hours are those of the job's clock ([What you set for a
+job](job.md#what-you-set-for-a-job)), and for a job with a time zone the last line says whose clock it
+is. A day on which that clock is put forward or back has an hour less or an hour more, and an hour
+that comes twice is named both times with how far the clock is from UTC in it.
+
+The view AI usage of the server's page ([Looking at a day](page.md#looking-at-a-day)) shows the same sums
+for today, 7, 30 or 90 days. Its chart has a bar for each day, whose height is the day's new input
+and output together and whose parts are what the requests were for. The line under the chart says
+what the bar under the pointer took. A press on a bar shows that day by its hours, and a button
+leads back to the days. Today is shown by its hours at once. With the keyboard, the Tab key leads to
+the bars, the arrow keys, Home and End lead from bar to bar, and Enter opens a day.
+
+Under the chart, each part of the agent that asked for something has a line with what it took, and
+with the sentences above that are about this part. A press on the line leaves the part alone in the
+chart and in the table of the models, and a second press brings the others back. That table is
+closed until you press its heading, Models and tokens. The sentences that are about all parts stand
+at the end, under How this is counted. The address in the browser names the period, the day and the
+part.
+
+The view asks the server when you open it and when you choose a period or a day, and not again by
+itself. Only where the server has not taken in every file yet, the view says how many requests of
+all jobs still wait, and asks again five times at the most.
+
+Counting begins when Hermes has loaded the plugin, and what the agent asked before that is not
+counted afterward. Where a gateway was running when you installed the plugin or brought JobOS up to
+date, start it again to be sure that it counts ([above](#giving-a-hermes-agent-the-recordings) has
+the command). That can be a gateway that Hermes started by itself for a chat and that ran on
+afterward. The plugin leaves a small file for each request in the directory `usage` of the `state`
+directory that `jobos paths` prints. The server takes these in when it starts, once an hour after
+that, and each time it is asked for the numbers. The command needs no running server: it takes in
+what waits there before it prints, so a request whose file is there is in its sums. A chat goes on
+while the server is stopped.
+
+A file holds what the server then keeps of the request, as one row in its records: an identifier
+that the plugin drew for it, when the request ended, for which job, what it was for, the name that
+Hermes gives a side request, the identifier of the chat in Hermes, the provider and the model as
+Hermes names them, how it ended, and four counts of tokens: the input that the provider read from
+its cache, the input that it wrote there, the rest of the input, and the output. The new input of
+the sums above is the second and the third together. No word of what was asked or answered, or of
+an error, is in it. A deletion of a stretch leaves these rows as they are ([Deleting a
+stretch](privacy.md#deleting-a-stretch)), and the server removes a row 400 days after its request.
+
+Not counted, and in none of these numbers:
+
+- A request that you break off before its answer is whole. Hermes does not tell a plugin what it
+  took.
+- What an agent asks that runs under another account than the server. It cannot write into that
+  directory.
+- A request that is made while the plugin's settings cannot be read, which name that directory.
+- What an agent asks that reaches JobOS through `jobos mcp` ([Giving another agent the
+  recordings](#giving-another-agent-the-recordings)). Only Hermes tells a plugin of the requests
+  that an agent makes.
+
+Counting is not supported under Hermes's isolation of plugins (`plugins.isolation: host`): Hermes
+Agent 1.1.2 loads the plugin there in a process of its own, and whether a request is counted then
+has not been tried.
+
+Where the system refuses to write a file, or where the agent's settings name no job or cannot be
+read, Hermes's log says `JobOS cannot count the requests of this agent` and why. Each process of
+Hermes writes that line once, with the first cause that was met. It stands in each of the log files
+that Hermes keeps for the agent (`agent.log`, `errors.log` and `gateway.log`), behind the time, the
+level and the module that Hermes writes before it. A disk that hangs holds a chat up for a fifth of
+a second at each request, and no longer. The files of the requests are not forced onto the disk, so
+the last ones can be missing after a power cut.
+
+Hermes's own count of a session has neither its side requests nor its failed requests, so JobOS's
+count can be larger.
+
+Tried on Debian 13 with Hermes Agent 1.1.2 and a model of OpenAI's API, with a server beside the
+agent. In each of 14 chats and runs, the answered requests of the chat or run itself and their four
+numbers of tokens were those that Hermes keeps of it: chats in a gateway that ran as a service and
+in one that Hermes had started for the chat, a chat with a helper, the daily pass at its time and by
+`hermes cron run`, another scheduled job, and two agents in one gateway at the same moment. A
+gateway that had loaded the plugin of an older JobOS still counted nothing after `jobos update`. It
+counted after `jobos hermes install`, and after a new start. A chat went on beside a stopped server,
+which took its files in when it started. A server that no program asked for the numbers took in what
+waited an hour after its start.
+
+Parts of it were tried by themselves. A plugin that only wrote down the numbers that Hermes gives
+one had Hermes's own in 26 sessions with OpenAI's API and in 6 with a Claude plan. With files that
+were written by hand in the form of the plugin's, the command set aside one that was none, left a
+directory of such a name where it was, and printed each of the sentences above by the clock of the
+computer. A server took in 5,000 such files within half a minute of its start, answered while they
+waited, and ended within a second while most of them still waited. Not tried: this count with
+another provider or with a plan that you signed in to, a server that runs for days beside an agent,
+and anything on macOS or Windows.
+
+## Giving another agent the recordings
+
+An agent other than Hermes can have the same ten tools, if it takes tools by the Model Context
+Protocol from a program that it starts. On the computer that runs the server, and as the account
+that runs it:
+
+```
+jobos mcp acme
+```
+
+In a terminal this prints an entry for the agent's settings, and writes it nowhere:
+
+```
+{
+  "mcpServers": {
+    "jobos-acme": {
+      "command": "/home/you/.local/share/uv/tools/jobos/bin/python",
+      "args": [
+        "-P",
+        "-m",
+        "jobos",
+        "mcp",
+        "acme"
+      ]
+    }
+  }
+}
+```
+
+Add it to the settings of the agent. Where they have an `mcpServers` already, `jobos-acme` goes
+into that one. An agent whose settings have another form takes the same command and arguments. From
+then on the agent starts the program itself and ends it.
+
+The tools are those of the [table above](#giving-a-hermes-agent-the-recordings) and answer as they
+do there. One entry is for one job, and an agent that is given the entries of two jobs has the
+tools of both in the same chat. The command looks the job up in the server's records and prints no
+entry for one that they do not have.
+
+Five things are not as with the plugin in Hermes:
+
+- `jobos_screen` gives the picture itself beside the path of its file, because an agent that runs
+  in a sandbox cannot open the file. Where the agent names no width, the picture is 1600 pixels
+  wide, and the answer says how to ask for a larger one. The file is in the temporary directory
+  that the agent gives its programs, as a rule the system's.
+- The program has the job's name, its description, your names and the brief ready for the agent.
+  Whether the agent asks for them, how long it keeps them, and whether its model sees them, is up to
+  the agent.
+- There is no daily pass, which is a cron job of Hermes. The agent can write the same records with
+  `jobos_remember` when you ask it to.
+- `jobos_remember` also writes a fact when nobody is in the chat. JobOS learns from Hermes that a
+  scheduled job runs, and other agents have no way to say so.
+- An agent can stop using a program whose tools fail. Hermes, given the tools in this way, refuses
+  all of them for a minute after three failures in a row. So a result is marked as a failure only
+  where JobOS could not do its work, such as while no server runs, and not where nothing was
+  recorded at a moment or the job has no such meeting.
+
+The program speaks five revisions of the protocol: 2026-07-28, 2025-11-25, 2025-06-18, 2025-03-26
+and 2024-11-05. [ARCHITECTURE.md](../ARCHITECTURE.md#other-agents) says how it is built. Hermes Agent
+1.1.1 used the seven tools that there were then through it on Debian 13 with Xfce. No other agent
+has used it yet, no model has used `jobos_activity`, `jobos_search` or `jobos_said` through it, and
+nothing of it has been tried on macOS or Windows.

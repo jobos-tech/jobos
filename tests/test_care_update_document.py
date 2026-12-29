@@ -8,14 +8,12 @@ from unittest import mock
 from jobos import cli, files, hermes, update
 from jobos.server import deletion
 from tests.care_update_support import NEW, Computer
-
-ROOT = Path(__file__).resolve().parents[1]
+from tests.documents import every, read
 
 
 def section(document, heading):
     """The text under a heading of a document, up to the next heading."""
-    text = (ROOT / document).read_text(encoding="utf-8")
-    return re.split(r"\n#{1,6} ", text.split(f"\n{heading}\n", 1)[1], maxsplit=1)[0]
+    return re.split(r"\n#{1,6} ", read(document).split(f"\n{heading}\n", 1)[1], maxsplit=1)[0]
 
 
 def flat(text):
@@ -25,7 +23,7 @@ def flat(text):
 class Document(Computer):
     def setUp(self):
         super().setUp()
-        self.readme = section("README.md", "## Bringing JobOS up to date")
+        self.guide = read("docs/update.md")
         self.architecture = section("ARCHITECTURE.md", "### Updating")
 
     def update(self, installs):
@@ -50,20 +48,21 @@ class Document(Computer):
                          [{"home": str(agent), "profile": None, "job": "acme"}])
         self.set_up()
         said = self.update(NEW).replace(str(agent), "/home/you/.hermes")
-        [example] = [block for block in re.findall(r"(?ms)^```\n(.*?)^```$", self.readme)
+        [example] = [block for block in re.findall(r"(?ms)^```\n(.*?)^```$", self.guide)
                      if "Asking uv" in block]
         self.assertEqual(re.sub(r"for \d+ s\)", "for 9 s)", said), example)
 
     def test_the_line_that_tells_of_an_update_without_a_newer_jobos(self):
         self.set_up()
         self.assertIn("\nInstalled as before: JobOS ", self.update(self.installed))
-        self.assertIn("`Installed as before:`", flat(self.readme))
+        self.assertIn("`Installed as before:`", flat(self.guide))
 
     def test_the_command_takes_every_form_in_which_it_is_written(self):
-        for document in ("README.md", "ARCHITECTURE.md", "helpers/macos/README.md"):
-            text = flat((ROOT / document).read_text(encoding="utf-8"))
-            forms = set(re.findall(r"`(jobos (?:--home DIR )?update[^`]*)`", text))
-            self.assertTrue(forms, document)
+        written = {document: set(re.findall(r"`(jobos (?:--home DIR )?update[^`]*)`",
+                                            flat(read(document)))) for document in every()}
+        for document in ("docs/update.md", "ARCHITECTURE.md", "helpers/macos/README.md"):
+            self.assertTrue(written[document], document)
+        for document, forms in written.items():
             for form in sorted(forms):
                 with self.subTest(document, form=form):
                     self.assertIs(cli.build_parser().parse_args(form.split()[1:]).run,
@@ -76,7 +75,7 @@ class Document(Computer):
         self.assertEqual((code, err), (0, ""))
         [copy] = deletion.copies(records)       # what `jobos server delete` names
         name = Path(copy).name
-        self.assertIn(f"`{name}`", self.readme)
+        self.assertIn(f"`{name}`", self.guide)
         self.assertIn(f"`{name.replace('0.0.1-a27b6a9', 'VERSION')}`", self.architecture)
 
     def test_the_files_that_an_update_keeps_have_the_names_that_are_given_for_them(self):

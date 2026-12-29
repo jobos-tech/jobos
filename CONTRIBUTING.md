@@ -25,7 +25,7 @@ A weakness, through which somebody could see what is not theirs, is reported in 
    before the work whether it fits.
 2. Write the test first and see it fail. Then write the change.
 3. Use the standard library alone: JobOS imports no other Python package, and the one that is
-   installed with it is data ([What it needs](README.md#what-it-needs)).
+   installed with it is data ([What it needs](docs/install.md#what-it-needs)).
 4. Keep lines to at most 100 characters.
 5. Run the tests in the directory of your clone, with Python 3.11 or newer. On Windows the program
    is called `python`:
@@ -39,7 +39,7 @@ A weakness, through which somebody could see what is not theirs, is reported in 
 
    They are to pass whatever the time zone of the computer. A test that holds a date or a time of
    day beside a moment reckons the one from the other, by the clock that JobOS goes by at that
-   place ([What you set for a job](README.md#what-you-set-for-a-job)), and does not write down
+   place ([What you set for a job](docs/job.md#what-you-set-for-a-job)), and does not write down
    what UTC has for it. On Linux and macOS, `TZ` in front of the command runs one module by
    another clock: `TZ=XXX-13 python3 -B -m unittest tests.test_care_records_commands` runs it
    thirteen hours ahead of UTC, and `XXX+11` is eleven hours behind, the sign being the other way

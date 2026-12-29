@@ -25,6 +25,6 @@ JobOS is at an early stage, and nobody can promise you by when a report is answe
 
 The connection between a recorded computer and a server on another computer is not encrypted yet:
 the server speaks plain HTTP. Use it between computers on a network you trust, or behind a proxy
-that adds TLS ([More computers](README.md#more-computers)). Where one computer is both, the
+that adds TLS ([More computers](docs/setup.md#more-computers)). Where one computer is both, the
 connection does not leave it. This needs no report. It is
 [issue 1](https://github.com/jobos-tech/jobos/issues/1).

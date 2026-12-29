@@ -1,0 +1,403 @@
+# Setting a computer up
+
+```
+jobos setup
+```
+
+says what JobOS records on this computer and how to stop it, and asks where the recordings are
+kept:
+
+- **On this computer, which is then the server too.** The setup asks what the job is called, or
+  which of the server's jobs is meant, offers to start the server and the recorder, and pairs the
+  two without showing a code. Then it waits for the first recording and saves a picture of the
+  screen from it:
+
+  ```
+  This is your screen as it was recorded at 10:15:02: /home/you/.local/state/jobos/acme-20260314T101502.jpg
+  ```
+
+  A recording is closed every five minutes on the clock and reaches the server shortly after. The
+  setup names the next two ends of a period: a recorder that begins its first recording only after
+  the first of them, as on a slow computer, closes it at the second. While it waits, one line of the
+  terminal counts down to the next end, and what the setup says when the wait is over takes the
+  place of that line. Ctrl-C ends the waiting and not the recorder, and two minutes after the second
+  end the setup stops waiting by itself, which is seven to twelve minutes after it began to wait. It
+  stops as well where the server no longer answers, and names the command that starts the server
+  again. The picture is written for your account alone. Where the recorder does not record within a
+  minute of its start or of your answer to the system's question, for one because no picture of the
+  screen has been written yet, and where you did not allow the recording, the setup says what the
+  recorder is doing, names `jobos client status` and `jobos client check` for later, and does not
+  wait for a first recording.
+- **On a JobOS server on another computer.** The setup asks for the line that `jobos server
+  invite JOB` printed there ([More computers](#more-computers)), pairs this computer with that
+  server and offers to start the recorder.
+
+In both cases the setup lists what the recorder needs and this computer lacks, and what JobOS
+cannot check, in the words of `jobos client check`, and installs none of it; on a Mac without the
+helper application it offers to build that. It offers to start the server and the recorder now and
+at every login ([Starting at login](#starting-at-login)), and asks neither about a server that
+answers already nor about a recorder that runs and starts at login already. Where you decline, or
+the system has no way to do that, it names the command to run in another terminal and waits five
+minutes for it. Where another program has the server's port, the setup ends with status 1 and names
+the setting `listen`, which gives the server another one ([More computers](#more-computers)).
+
+Where the system has to be asked before a program may see the screen, on Wayland and on macOS, the
+setup says what will appear and has the system asked, as `jobos client allow` does. GNOME's dialog
+says that an app wants to share your screen, without naming JobOS. With one screen that is chosen
+in it already, and Share is all it takes. After Cancel nothing is recorded until `jobos client
+allow` has brought the dialog up again. macOS is asked about the helper application, which it calls
+JobOS. Where you start the recorder yourself there, the setup names the line that has macOS ask
+about your terminal instead.
+
+Then the setup says what the recorder is doing, as `jobos client status` does. It ends with whether
+this computer records now, and why where it does not, with what starts at login, and with the
+commands you may need afterward, among them `jobos server timeline` and `jobos server page` for the
+server's computer.
+
+A computer that is paired already stays paired as it is. Where its recorder does not run, the setup
+says so and takes the steps that start one: what the recorder needs, the question whether to start
+it now and at every login, and the wait until it records. It then ends with status 0 where the
+recorder runs, and with 1 where it does not. With `--join` nothing is started, and the setup says
+that `jobos client leave` ends that pairing first.
+
+A settings file that is refused ([What is recorded, and where it
+goes](privacy.md#what-is-recorded-and-where-it-goes)) ends the setup with status 1 and a sentence that says
+what is wrong with the file. A refused `recorder.json` ends it before anything is started. A
+refused `server.json` ends it where it was to start the server, and the server's entry for the
+login may be installed by then. Correct the file and run `jobos setup` again. Where you start the
+server in another terminal instead, the server says there what is wrong with the file, and the
+setup goes on waiting for it.
+
+Options answer the questions beforehand:
+
+```
+jobos setup --job Acme
+jobos setup --join "http://192.0.2.10:8760 K5K7-A72W-8KGN"
+```
+
+`--join` takes the line that `jobos server invite` printed, or its address and its code alone.
+`--yes` asks nothing and takes every offer as its default, `--no-autostart` installs nothing that
+starts at login, and `--no-wait` does not wait for the first recording. A job has a name and a
+short name, which is made from the name and is what the other commands take: `Acme` gives `acme`,
+and `Acme Ltd` gives `acme-ltd`. A short name cannot be one of the names that Windows keeps for
+its devices: `con`, `prn`, `aux`, `nul`, `com1` to `com9` and `lpt1` to `lpt9`. A job's
+recordings are kept in a directory of its short name, and Windows makes no directory of such a
+name, so the server refuses these names on every system and says why. The setup refuses a name
+that gives such a short name and asks for another; with `--yes` it ends there and names `--job`.
+
+## The same by hand
+
+Each step of the setup is a command of its own. With the server and the recorder on one computer:
+
+1. `jobos server run` starts the server; leave it running. In a second terminal, add a job and
+   make a pairing code for it:
+
+   ```
+   jobos server job add acme --name "Acme"
+   jobos server invite acme
+   ```
+
+   The second command prints the line that pairs a computer with this server, with a code that
+   is good for fifteen minutes and for one computer:
+
+   ```
+   jobos client join http://127.0.0.1:8760 K5K7-A72W-8KGN
+   ```
+
+   Where no address is set that another computer can reach, a sentence after the line says that
+   this address reaches the server from this computer only, and names the settings file in which
+   `listen` and `url` set one ([More computers](#more-computers)).
+
+   `jobos server job list` lists the server's jobs, each with its short name and its name.
+
+2. Run that line. Then `jobos client run` starts the recorder; leave it running too. On Wayland
+   the desktop has to be asked for the screen once: while the recorder runs, run `jobos client
+   allow` in another terminal and share the whole screen in the dialog the desktop shows. The
+   desktop remembers the answer, and the recorder opens the share by itself from then on. On macOS
+   a recorder that is started this way has the permissions of its terminal, and the helper
+   application's [README](../helpers/macos/README.md#permissions) says how macOS is asked for them.
+
+3. `jobos client status` says what the recorder is doing, or why it is not recording:
+
+   ```
+   Paired with http://127.0.0.1:8760, recording for Acme.
+   The recorder is recording the screen and the sound.
+   2 recordings (141.5 KB) in the ring at /home/you/.local/share/jobos/ring, 2 still to be delivered.
+   The reader of your chats is off.
+   ```
+
+   While the ring holds no picture yet, as right after a recorder's first start, the second line
+   reads `The recorder has started, and no picture of the screen has been written yet.` In the first
+   seconds after a pause, a lock or the opening of a share it reads `The recorder runs and is
+   starting to record the picture and the sound.` The recorder takes up a pause and its end within a
+   few seconds, and until then the line says that it has not yet. Where the system does not let the
+   recorder see the screen, the line says so and names `jobos client allow`. Where the recorder does
+   not run, it ends with the command that starts it: `jobos client run`, or `jobos client autostart
+   on` where the entry of [Starting at login](#starting-at-login) is installed. The status notices
+   at once that a recorder was ended from outside, as with the Task Manager. Where the ring lies on
+   a file system that cannot lock a file, it notices once the recorder's last report is a minute
+   old.
+
+   Where the recorder was started from another JobOS than the installed one, as after an upgrade,
+   one more line says so and names the two commands that start it again.
+
+   Where the recorder's settings name another directory for the recordings now than at its start,
+   one more line says that it goes on in the earlier one: `It was started before its settings were
+   changed, and its ring is /home/you/.local/share/jobos/ring. It takes /mnt/jobos/ring, which they
+   name now, at its next start.` The line then names `jobos client stop`. End the recorder with it
+   before you start it again, because a second one would record beside the first.
+
+   The line about the ring says how many recordings are in it and how many of them are still to be
+   delivered, which includes those that are being recorded at the moment. Recordings from before the
+   computer was paired for its job are not in that second number, because they are not sent: where
+   there are any, one more line says how many ([More computers](#more-computers)). The newest
+   recording of the picture and of the sound stays in the ring also when the server has it. The
+   last line is about the reader of [Tasks](tasks.md#tasks), which is off until you switch it on.
+
+   Where the server has not answered this computer, one more line says since when, on this
+   computer's clock, and when the recorder tries again: `The server at http://192.0.2.10:8760 has
+   not answered since 2026-03-14 10:20. What is recorded waits in the ring until it does, and the
+   recorder tries again at 2026-03-14 10:26.` It tries at least every minute, so a server that is
+   back is known to be there within one. Where the server answers and refuses, as one whose disk
+   has too little room, the line gives the server's own words: `The server at
+   http://192.0.2.10:8760 has refused the recordings since 2026-03-14 10:20 and says: the server
+   takes this recording when there is more room: 3.1 GB are free on its disk, and it keeps 5 GB
+   free.` The recorder then waits longer after each refusal, up to five minutes. The line is gone
+   once the server has taken a recording or this computer's report again.
+
+4. A recording is closed every five minutes on the clock and delivered shortly after. After the
+   first one, the server can say when the job was recorded and show its screen at a moment:
+
+   ```
+   jobos server timeline acme
+   jobos server frame acme -o screen.jpg
+   jobos server frame acme --at 2026-03-14T10:17:30 -o then.jpg
+   ```
+
+   The timeline lists each stretch of unbroken recording, from the second it began to the second
+   the recording in its files ended, so a recorder that was stopped and started again shows as two
+   stretches. A picture is written for your account alone.
+
+5. `jobos client stop`, or Ctrl-C in the recorder's terminal, ends the recorder; it delivers
+   what it recorded last before it ends. `jobos server stop` ends the server. `jobos client
+   pause` and `jobos client resume` stop and allow recording while the recorder runs, and a
+   paused recorder delivers what it recorded last within seconds, once it has closed its files.
+   With `--for 30m`, `jobos client pause` ends by itself: the recorder goes on after half an hour.
+   A second `jobos client run` beside a running recorder says that a recorder already runs, and
+   ends.
+
+## Starting at login
+
+```
+jobos server autostart on
+jobos client autostart on
+```
+
+install an entry that starts the server or the recorder whenever you log in, and start it now.
+`jobos server autostart off` and `jobos client autostart off` stop what the entry started and
+remove the entry. With `status` in the place of `off`, the command says whether the entry is
+there and whether the server or the recorder runs, and names the entry, so that the system's own
+tools find it. On macOS it also says where you have switched the entry off in System Settings, as
+long as the helper application is there. The entry is the system's own way of starting a program
+for one account, and nothing here asks for elevated rights:
+
+| System | The entry |
+|---|---|
+| Linux | a systemd user unit, `jobos-server.service` or `jobos-client.service` |
+| macOS | a launchd agent, `tech.jobos.server` or `tech.jobos.client` |
+| Windows | a value of the `Run` key in the account's registry, `JobOS server` or `JobOS client` |
+
+A server or a recorder that you started by hand in a terminal is left running by `on` and by
+`off`. `on` installs the entry without starting a second one, and the entry takes over at the next
+login; `off` removes the entry and says which command ends what you started.
+
+`on` says what became of the start, and ends with status 1 where the server or the recorder could
+not be started or has ended again. Where the program refuses its settings, `on` installs the entry,
+starts nothing and says the program's own sentence about them: for one of a file that cannot be
+read, or of a capture module that no package registers or that cannot be loaded. The server or the
+recorder then starts once that is corrected, at the next login or when you run the command again.
+Where the program was started and has ended five seconds later, `on` says that it ended right after
+its start and where what it printed can be read: on Linux with `journalctl --user -u
+jobos-server.service` or `jobos-client.service`, on macOS and Windows in `server.log` or
+`client.log`. A program that needs longer than those five seconds to come up is no failure: `on`
+says so, and the command with `status` in the place of `on` says later whether it runs.
+
+On Linux and macOS the system starts the server or the recorder again when it fails, and not
+after `jobos server stop` or `jobos client stop`. On Linux a server that fails again is started
+after a longer wait each time, from ten seconds up to five minutes, so that a server that cannot
+start as it is set up, with a wrong value in its settings or with its address taken by another
+server, is not started every ten seconds. Once that is corrected, the next start brings the
+server back, at most five minutes later. `jobos server autostart on` starts it without that
+wait, and a server that fails later is then started again after ten seconds as at first. This was
+tried on Debian 13, whose systemd is 257, and with no older one. The longer wait needs systemd 254
+or later; an older systemd goes on starting the server every ten seconds, as macOS does. On Windows
+the entry starts it at login and at no other time.
+
+On Linux a recorder that refuses its settings is not started again: it would refuse them every ten
+seconds. It ends with status 78 and stays ended until the next login, or until `jobos client
+autostart on` once the settings are corrected. On an account that lingers a login starts nothing,
+so there it takes that command or a restart of the computer. On macOS the recorder is started every
+ten seconds until the settings are corrected.
+
+An entry that an earlier JobOS installed keeps the text it was written with until `jobos update`
+writes it anew ([Bringing JobOS up to date](update.md#bringing-jobos-up-to-date)). `jobos server autostart
+on` or `jobos client autostart on` does that too, and starts the server or the recorder again if the
+entry had started it.
+
+- **Linux:** a server that is started this way stops when you log out, unless the account
+  lingers. `jobos server autostart on` says so where it does not, and `loginctl enable-linger`
+  changes it.
+- **macOS:** the recorder's entry starts the helper application, which runs the recorder, so that
+  the permissions of that application count and not those of a terminal; `jobos client allow` has
+  macOS ask you for them. Without the helper application `jobos client autostart on` installs
+  nothing and names the command that builds it. An entry names the directory in which your terminal
+  finds ffmpeg, because launchd looks in the system's own directories alone. Where the shell finds
+  none, as can happen over SSH, `on` keeps the directory that the installed entry names. Where there
+  is none either, and the settings name no ffmpeg by its path, `on` changes nothing and says so.
+  macOS shows a notice for each entry and lists both in System Settings, under General, Login Items:
+  the recorder as JobOS, and the server under the name of its Python. What you switch off there ends
+  at once and does not start at the next login.
+- **Windows:** both are run through `pythonw.exe`, so that no window opens. Where the Python that
+  runs JobOS has no `pythonw.exe` beside it, `autostart on` installs nothing and says so. It changes
+  nothing either, and says so, where it was to start the server or the recorder and finds no ffmpeg,
+  neither through your terminal nor by a path in the settings. When an entry is installed, Windows
+  shows a notification that Python, and not JobOS, is set to run when you log in. While the recorder
+  runs, Windows shows its microphone sign in the taskbar.
+
+On macOS and Windows what the two would print goes to `server.log` and `client.log` in the `state`
+directory that `jobos paths` prints.
+
+## More computers
+
+One server takes the recordings of any number of computers, each paired for one job. The
+server listens on this computer only unless it is told otherwise. To let other computers
+reach it, name an address in `server.json`, in the configuration directory that `jobos paths`
+prints:
+
+```
+{"listen": "0.0.0.0:8760", "url": "http://192.0.2.10:8760"}
+```
+
+`listen` is where the server listens, and `url` is the address the pairing line gives to the
+other computers. The host in `listen` is an IPv4 address or a name. The server does not listen on
+an IPv6 address and says so when it is given one, in `listen` or with `--listen`; a proxy in
+front of it can serve IPv6. Then, for every computer, make a code on the server with `jobos
+server invite JOB` and run the line it prints on that computer, or paste it into `jobos setup`
+there. Without these two settings the line names an address that only the server's own computer
+reaches, and `jobos server invite` says so after the line.
+
+`jobos server clients` lists the paired computers and when each last reported, and after them the
+pairings that have ended, each with the day and with what ended it:
+
+```
+c_75d77cd5c7ad  acme             linux    tower                    reported 12 s ago
+c_4998dbfd0ef1  acme             linux    laptop                   reported 40 s ago
+c_2b34b9d951f5  acme             linux    laptop                   ended 2026-03-14 (left)
+```
+
+Where the server takes no recordings because its disk has too little room, a line under the list
+says so ([What is recorded, and where it goes](privacy.md#what-is-recorded-and-where-it-goes)).
+
+Where several computers of a job were recording at the same moment, `jobos server frame JOB
+--client NAME` says whose screen is meant. A computer that had stopped before that moment is not
+asked about. A name stands for the computer across its pairings: a computer that ended its pairing
+and was paired again has a new identifier, and its name still finds what it recorded before. Where
+the recordings of one pairing end and those of the next begin, the picture comes from the one that
+has the moment. Where the name cannot decide, because two computers share it or two of its pairings
+recorded at the same time, the command lists the identifiers, and `--client` takes one of them. Two
+computers that had one name at the same time share it for good, also after one of them has left.
+
+A computer records for one job at a time. `jobos client leave` ends its pairing on both sides: the
+computer tells its server, which lists the pairing as ended from then on (`left`) and takes nothing
+more from that computer, and then forgets the server and the switch of the reader of your chats. It
+can then be paired for another job or with another server. A computer that cannot reach its server
+leaves all the same and says that the server could not be told; `jobos server revoke` then ends the
+pairing on the server (`revoked`). Do that before you pair the computer anew: a computer that is
+paired beside an earlier pairing of its name counts as a second one from then on. A server that
+answers that it does not know the computer has no pairing left to end, and the command says that
+instead.
+
+Before it ends the pairing, `jobos client leave` has the recordings delivered that were not sent
+yet, and says so. A recorder that runs closes what it is recording, as after `jobos client pause`,
+and delivers it. Where no recorder runs, the command sends the recordings itself. That takes
+thirty seconds at most. If the terminal is closed in that time while a recorder runs, recording
+stays paused: `jobos client status` says so, and `jobos client resume` allows it again. Recordings
+that did not reach the server in that time stay on the computer. The command says how many, and why
+where that is known: that the server has not answered, or what it refused them with. `jobos client
+leave --delete-recordings` deletes them, and has none delivered first. Where the directory of the
+recordings is not there, as on a volume that is not attached, nothing in it is delivered or deleted,
+and the command says so, unless an empty directory lies in its place. With `--delete-recordings` it
+ends the pairing all the same and reports an error: give it once more when the volume is attached.
+With or without that option, the command looks only into the directory that the recorder's settings
+name now. What an earlier one still holds is neither delivered nor deleted, and the command does not
+mention it. A recorder that ran goes on running and waits for the next pairing.
+
+A deletion that still waits for the server ([Deleting a stretch](privacy.md#deleting-a-stretch)) is asked for
+once more before the pairing ends. Where the server does not take it, the command names the
+stretch, and only the server's owner can delete it there. It also names a deleted stretch of which
+something is still on this computer. The recorder deletes that when it can, also after the pairing
+has ended.
+
+What becomes of recordings that stayed on the computer when a pairing ended, by `jobos client
+leave` or by `jobos server revoke`, depends on the next pairing. One for the same job on the same
+server, at the same address, sends them. One for another job or with another server does not:
+`jobos client join` moves them to `set-aside` in the computer's data directory and says so, and
+nothing sends them from there. Where they lie on another volume than that directory, it copies them,
+which can take minutes, and says nothing meanwhile. It does so only as long as two gigabytes stay
+free there. Where there is less room, the computer is not paired and the code is used up. Make room
+then, or delete the recordings with `jobos client leave --delete-recordings`, and use a new code.
+
+`jobos client join` looks for them only in the directory that the recorder's settings name at that
+moment, and says so where that one is not there. What turns up later, on a volume that is attached
+again or in a directory that the settings name again, is not sent to the new server either: a
+recording is sent only if it began after the computer was paired for the job. The recorder moves an
+older one to `set-aside` as well, and until then `jobos client status` says how many there are.
+After an update from an earlier JobOS, which did not note that moment, recordings that had waited
+across a new pairing for the same job are set aside too, and not sent.
+
+The name of a recording says when it began, by the clock of this computer, and JobOS goes by nothing
+else here. If the clock was ahead when you paired the computer and has been set right since, what is
+recorded until it shows that moment again is set aside and not sent. `jobos client leave` and `jobos
+client join` pair the computer anew, and what is recorded from then on is sent. The other way round,
+a recording that was made for an earlier job can still be sent for the new one. That takes a clock
+that was ahead while it was recorded, or behind when you paired the computer for the new job, and a
+directory into which `jobos client join` did not look. So attach the volume before you change jobs.
+
+A directory of recordings is for one computer. Where two computers, or two systems of one computer,
+record into the same one for different jobs, each also sends the recordings of the other for its own
+job: those that began after it was paired itself. Give each a directory of its own.
+
+A pairing that the computer cannot save, as on a full disk, is ended on the server at once: `jobos
+client join` says that the computer was not paired and that the code is used up. A paired computer
+holds a credential with which it can deliver recordings and have those deleted that it delivered,
+within the limits under [Deleting a stretch](privacy.md#deleting-a-stretch). It can read none.
+
+The connection is not encrypted yet: the server speaks plain HTTP. Use it between computers on a
+network you trust, or put it behind what you already use for Hermes: a private network between your
+machines, or a reverse proxy that adds TLS. A client accepts an `https://` address and checks the
+certificate, which has not been tried against a real proxy yet. A proxy in front of the server has
+two things to do:
+
+- Pass on the addresses of a client, and no others: `/v1/health`, `/v1/pair`, `/v1/status`,
+  `/v1/leave`, `/v1/delete`, what is under `/v1/segments/`, and the two for the reader of chats,
+  `/v1/reader/plan` and `/v1/reader/pass`. What the reader delivers comes in one request of at most
+  4 MiB. A recording arrives under `/v1/segments/` in requests of up to 4 MiB, each with a
+  `Content-Length`; the server refuses a body that is sent in chunks.
+- Mark what it passes on with an `X-Forwarded-For` or a `Forwarded` header. What is under
+  `/v1/owner/` is for the owner alone, and the server answers there only for a request that
+  arrives over loopback from the server's own computer and has neither of the two headers. Such a
+  request also has to carry the owner token, or, for what the server's page shows and changes, the
+  sign-in of that page; one address alone asks for neither, and there the server shows that it holds
+  the token. A proxy on that computer connects over loopback too, so the header is what tells a
+  request it passed on from one of your own.
+
+With a proxy on the server's computer the server goes on listening on that computer only, and
+`url` is the proxy's address: `{"url": "https://jobos.example.com"}`.
+
+Recordings can also come from a program that is not the JobOS client. Whatever pairs as a client
+does and delivers as a client does is a client to the server, and
+[`docs/protocol.md`](protocol.md) describes every request that this takes. The two of the
+reader of chats are not in it yet. A short script with `wget`, written from the document, was tried
+on Debian 13: it paired, reported, delivered a file in two pieces and left. That was before the
+document told a client what to do about a deletion and about a server whose disk has too little
+room.

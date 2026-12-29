@@ -1,7 +1,7 @@
 """`docs/agent-install.md`, which a person's coding agent follows to install JobOS.
 
 The agent runs what the file says on that person's computer. So a command in it is one that JobOS
-takes and that the README gives, the file is short enough to be followed whole, and the person is
+takes and that the guide gives, the file is short enough to be followed whole, and the person is
 told what is recorded before the command that starts the recording.
 """
 
@@ -10,13 +10,12 @@ import io
 import re
 import shlex
 import unittest
-from pathlib import Path
 
 from jobos import cli
-from tests.test_readme import README, fenced, slug
+from tests.documents import ROOT, fenced, flat, guide, headings, read
 
-ROOT = Path(__file__).resolve().parent.parent
 FILE = ROOT / "docs" / "agent-install.md"
+INSTALL = read("docs/install.md")
 MOST_LINES = 150
 WIDEST_LINE = 100
 MOST_QUOTED = 6         # lines in which the person is told where the recordings go
@@ -44,11 +43,6 @@ def section(text, heading):
     return re.split(rf"\n#{{1,{level}}} ", text.split(f"\n{heading}\n")[1])[0]
 
 
-def headings(text):
-    return {slug(line.lstrip("#").strip()) for line in fenced(text)[1].split("\n")
-            if re.match(r"#{1,6} ", line)}
-
-
 def refused(command):
     """What the `jobos` command says against the command line `command`; nothing where it takes
     it."""
@@ -67,7 +61,9 @@ class AgentInstall(unittest.TestCase):
         cls.text = FILE.read_text(encoding="utf-8")
         cls.codes = codes(cls.text)
         cls.commands = [code for code in cls.codes if code.split()[0] == "jobos"]
-        cls.given = set(codes(README))
+        # The guide without the file itself, which its list names as well.
+        cls.guide = [name for name in guide() if name != "docs/agent-install.md"]
+        cls.given = {code for name in cls.guide for code in codes(read(name))}
         # The one command of the file that starts a recording.
         [cls.records] = [line for line in fenced(cls.text)[0] if "jobos setup" in line]
 
@@ -77,8 +73,8 @@ class AgentInstall(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(refused(command), "")
 
-    def test_the_readme_gives_every_command_of_jobos(self):
-        """As it stands, or without options at its end that the README gives by themselves. An
+    def test_the_guide_gives_every_command_of_jobos(self):
+        """As it stands, or without options at its end that the guide gives by themselves. An
         option that is only the beginning of one is taken by the parser and is not among them."""
         for command in self.commands:
             words = command.split()
@@ -88,7 +84,7 @@ class AgentInstall(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIn(" ".join(words), self.given)
 
-    def test_everything_else_in_code_stands_in_the_readme_word_for_word(self):
+    def test_everything_else_in_code_stands_in_the_guide_word_for_word(self):
         others = [code for code in self.codes if code not in self.commands]
         for shape in (r"curl .*install\.sh \| sh", r"irm .*install\.ps1 \| iex", "sudo apt .*"):
             self.assertTrue([code for code in others if re.fullmatch(shape, code)], shape)
@@ -103,7 +99,7 @@ class AgentInstall(unittest.TestCase):
 
     def test_every_link_leads_to_a_file_of_the_repository_and_to_a_heading_in_it(self):
         links = re.findall(r"\]\(([^)]+)\)", self.text)
-        self.assertIn("../README.md#removing-jobos", links)
+        self.assertIn("install.md#removing-jobos", links)
         for link in links:
             name, _, heading = link.partition("#")
             target = FILE.parent / name
@@ -112,19 +108,19 @@ class AgentInstall(unittest.TestCase):
                 if heading:
                     self.assertIn(heading, headings(target.read_text(encoding="utf-8")))
 
-    def test_it_says_of_each_system_what_the_readme_says_jobos_was_tried_on(self):
+    def test_it_says_of_each_system_what_the_guide_says_jobos_was_tried_on(self):
         rows = re.findall(r"^\| ([^|]+) \| [^|]+ \| ([^|]+) \|$",
-                          section(README, "## What it needs"), re.MULTILINE)[1:]
+                          section(INSTALL, "## What it needs"), re.MULTILINE)[1:]
         self.assertGreaterEqual(len(rows), 4)
         self.assertEqual(re.findall(r"^ *- ((?:Linux|Windows|macOS)[^:]*): (.+)$",
                                     section(self.text, "## 1. Look at the computer"),
                                     re.MULTILINE), rows)
 
     def test_the_person_is_told_what_is_recorded_before_the_command_that_records(self):
-        """In at most six lines, whose sentences are the README's."""
+        """In at most six lines, whose sentences are the guide's."""
         quoted = re.findall(r"^> (.+)$", self.text, re.MULTILINE)
         self.assertTrue(0 < len(quoted) <= MOST_QUOTED, len(quoted))
-        readme = " ".join(README.split())
+        told = " ".join(flat(name) for name in self.guide)
         sentences = re.split(r"(?<=\.) ", " ".join(quoted))
         self.assertTrue(sentences[0].startswith("A recorded computer records its screen"))
         self.assertIn("In a call, that includes what the other people say.", sentences)
@@ -132,7 +128,7 @@ class AgentInstall(unittest.TestCase):
                       sentences)
         for sentence in sentences:
             with self.subTest(sentence=sentence):
-                self.assertIn(sentence, readme)
+                self.assertIn(sentence, told)
         self.assertLess(self.text.index(quoted[-1]), self.text.index(self.records))
 
     def test_it_names_no_command_that_prints_what_was_recorded(self):
@@ -142,10 +138,10 @@ class AgentInstall(unittest.TestCase):
                                           command))
 
 
-class InTheReadme(unittest.TestCase):
+class InTheGuide(unittest.TestCase):
     def test_the_sentence_for_an_agent_follows_the_install_lines_and_names_the_file(self):
         """By its address beside that of the scripts, on the pages that give a file as it is."""
-        installing = section(README, "## Installing")
+        installing = section(INSTALL, "## Installing")
         lines = fenced(installing)[0]
         scripts = [line for line in lines if "/install." in line]
         self.assertEqual(len(scripts), 3)
@@ -155,7 +151,7 @@ class InTheReadme(unittest.TestCase):
         self.assertGreater(installing.index(address), max(map(installing.index, scripts)))
 
     def test_jobos_takes_the_commands_that_remove_it(self):
-        lines = fenced(section(README, "### Removing JobOS"))[0]
+        lines = fenced(section(INSTALL, "## Removing JobOS"))[0]
         self.assertEqual(lines[-1], "uv tool uninstall jobos", "the program goes last")
         self.assertGreater(len(lines), 1)
         for line in lines[:-1]:
@@ -167,7 +163,7 @@ class InTheReadme(unittest.TestCase):
             self):
         """Whether the recordings go is the person's to decide, also where an agent removes the
         program for them."""
-        for name, text in (("README.md", section(README, "### Removing JobOS")),
+        for name, text in (("install.md", section(INSTALL, "## Removing JobOS")),
                            ("agent-install.md", FILE.read_text(encoding="utf-8"))):
             with self.subTest(name):
                 self.assertIn("jobos paths", codes(text))

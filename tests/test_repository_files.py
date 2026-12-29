@@ -7,13 +7,10 @@ nowhere, an address that takes no private report, and a promise that nobody made
 
 import re
 import unittest
-from pathlib import Path
 
-from tests.test_agent_install import headings
-from tests.test_readme import README, fenced
+from tests.documents import ROOT, fenced, headings, read
 
-ROOT = Path(__file__).resolve().parent.parent
-REPOSITORY = re.search(r"^git clone (https://\S+)$", README, re.MULTILINE)[1]
+REPOSITORY = re.search(r"^git clone (https://\S+)$", read("docs/install.md"), re.MULTILINE)[1]
 PRIVATE_FORM = f"{REPOSITORY}/security/advisories/new"
 PAGES = ("SECURITY.md", "CONTRIBUTING.md")
 FORMS = ("fault.yml", "question.yml")
@@ -33,10 +30,6 @@ OWN_KEYS = {"name", "description", "title", "labels", "assignees", "projects", "
 ATTRIBUTES = {"markdown": {"value"},
               "input": {"label", "description", "placeholder", "value"},
               "textarea": {"label", "description", "placeholder", "value", "render"}}
-
-
-def read(name):
-    return (ROOT / name).read_text(encoding="utf-8")
 
 
 def form(name):

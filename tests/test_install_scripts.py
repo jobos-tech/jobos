@@ -24,6 +24,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos.server import engines
+from tests.documents import flat, guide, read
 
 ROOT = Path(__file__).resolve().parents[1]
 WINDOWS = os.name == "nt"
@@ -1201,11 +1202,11 @@ class WhatTheScriptsAre(unittest.TestCase):
 
     def test_what_uv_is_given_on_a_mac_without_the_tools_is_said_before_a_run(self):
         """The script prints nothing of it, so a person learns it in the comment at the top of
-        the script and in the README: why, what uv is given and what that does, and which warning
+        the script and in the guide: why, what uv is given and what that does, and which warning
         of uv's remains."""
-        readme = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
-        installing = readme.split(" ## Installing ")[1].split(" ## ")[0]
-        for name, text in (("install.sh", self.head("install.sh")), ("README.md", installing)):
+        installing = flat("docs/install.md").split(" ## Installing ")[1].split(" ## ")[0]
+        for name, text in (("install.sh", self.head("install.sh")),
+                           ("docs/install.md", installing)):
             with self.subTest(name):
                 self.assertRegex(text, ".*".join((
                     "On a Mac without Xcode's command line tools", "`python3` of macOS",
@@ -1318,19 +1319,19 @@ class WhatTheScriptsAre(unittest.TestCase):
                 mock.patch.object(engines, "PYTHON", "3.99"):
             self.assertIn("uv tool install --python 3.99 --with ", engines.install_line())
 
-    def test_the_readme_gives_its_two_lines_for_uv_with_that_python(self):
+    def test_the_guide_gives_its_two_lines_for_uv_with_that_python(self):
         """The line for an install by hand from a clone, and the line that JobOS prints for
         the recognizer after an install script."""
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn(f"\nuv tool install --python {PYTHON} ./jobos\n```\n", readme)
+        self.assertIn(f"\nuv tool install --python {PYTHON} ./jobos\n```\n",
+                      read("docs/install.md"))
         with mock.patch.object(engines, "_importable", lambda name: False), \
                 mock.patch.object(engines, "_source", lambda: REPOSITORY):
-            self.assertIn(f"\n```\n{engines.install_line()}\n```\n", readme)
+            self.assertIn(f"\n```\n{engines.install_line()}\n```\n", read("docs/meetings.md"))
 
-    def test_the_readme_names_the_upgrade_as_the_scripts_ask_for_it(self):
-        readme = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
-        self.assertIn(f"`{UPGRADE}`", readme)
-        self.assertEqual(readme.count("uv tool upgrade"), 1, "named once, with all its words")
+    def test_the_guide_names_the_upgrade_as_the_scripts_ask_for_it(self):
+        self.assertIn(f"`{UPGRADE}`", flat("docs/update.md"))
+        self.assertEqual(sum(flat(name).count("uv tool upgrade") for name in guide()), 1,
+                         "named once, with all its words")
         for name, text in self.texts.items():
             with self.subTest(name):
                 self.assertIn(UPGRADE[len("uv "):], text)

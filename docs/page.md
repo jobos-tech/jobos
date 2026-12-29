@@ -1,0 +1,181 @@
+# Looking at a day
+
+```
+jobos server page
+```
+
+prints an address that opens the server's page in a browser on the same computer, and `jobos
+server page --open` hands it to that computer's browser. The page shows one job in several views,
+and a link under its head leads to each. Timeline shows the last twelve hours or one day: a bar for
+each computer, on which you see what was recorded, where the computer played sound and which
+meetings there were, the screen at any moment, the recording played from there with its sound, and
+the transcript of a meeting beside the player ([Meetings and
+transcripts](meetings.md#meetings-and-transcripts)). Tasks shows what awaits your answer. Environment
+variables lists the variables of the job, shows a value when you ask for it, and lets you change
+them ([The variables of a job](job.md#the-variables-of-a-job)). AI usage shows what the models of the
+job's agent took, for each day or hour ([What the agent's models
+took](agents.md#what-the-agents-models-took)). Computers says what each computer does
+now. Settings shows what you have set for the job and lets you change it ([What you set for a
+job](job.md#what-you-set-for-a-job)).
+
+The page opens on the last twelve hours, so the call of an evening is still there after midnight.
+The first hour of a day has its date under it. From there the left arrow leads to yesterday and the
+right one to today. The field between them leads to any day, and the button Last 12 hours leads
+back. While the last hours are shown and the tab is in front, the page asks for them again once a
+minute. A recording comes to the server when its file is closed, every five minutes, so what is
+recorded now shows within about ten minutes. Where nothing was recorded in the last twelve hours,
+the page names the day of the job's newest recording, with a link to it.
+
+The address in the browser names the job, the view, the day, the moment and the task that is open.
+You can keep it and open it again in a tab that is signed in, and the browser's Back button leads to
+the view before. An address without a day shows the last twelve hours, or the day of its moment
+where that lies before them. When you choose another job, the page stays on the last hours or on the
+day that you looked at.
+
+Every time on the page is by the clock of the job ([What you set for a
+job](job.md#what-you-set-for-a-job)), and so are the day and the hours under the bars. A line under the
+title says so: `Times are acme's clock (UTC).` Where the job has no time zone, the page goes by the
+clock of the computer on which your browser runs. The line says that instead and, unless the sign-in
+only reads, has a link to where you set one. When a command sets a time zone while the page is open,
+load the page again.
+
+On a bar, a low block is where the computer was recorded, and a high one is where it played sound:
+somebody spoke in a call, or a video played. The server judges each recording of five minutes as a
+whole, by how much sound the computer played in it. So it cannot tell a voice from a video, a high
+block can begin or end some minutes beside the voice, and what the microphone alone heard makes no
+block high. It takes for silence what the recordings of a computer hold most often. As long as a
+computer has recorded hardly anything but sound, as on its first morning, a call can therefore show
+as quiet. A mark above is a meeting. The line under the bars says what is under the pointer. Without
+a pointer, and after a key until the pointer moves again, it says what the chosen moment is, such as
+`10:17, somebody spoke or a video played, meeting 10:10 to 11:05`. It says `quiet` only where the
+sound was measured, and has other words for sound that is not measured and for a picture without
+sound.
+
+A computer that ended its pairing and was paired again has one bar, with what it recorded under
+each pairing. A recording that is played goes on from one pairing to the next where the next one
+began to record within ten seconds. Only its name says that it is the same computer. So two
+computers that are paired under one name have a bar each, with an identifier beside the name, and
+so has each pairing of a name on a day on which two of them recorded at the same time.
+
+A click on a bar chooses the moment under the pointer. On the bar of a whole day one pixel is
+about a minute, so where that moment was not recorded and the pixel shows a recorded one, the
+click chooses the nearest recorded moment of that pixel.
+
+After a click the bar has the focus, and its keys move the moment: an arrow key by a minute, or with
+Shift by ten, passing over what was not recorded. Home and End lead to the first and the last
+picture on the bar, or to the first and the last second of a recording that has sound alone there.
+Page Up and Page Down scroll the page. A key that is pressed with Alt, Ctrl or the command key is
+the browser's, as Alt with an arrow key, which leads back and forward in most browsers.
+
+Drag over a bar to choose a stretch of it, or click a meeting, which chooses the stretch from its
+beginning to its end. You can also type the two ends into the fields above the bars, by the clock of
+the job. A time that comes twice, on a day on which that clock is put back, stands beside the field
+in both of its forms, and you choose one. A stretch is one minute long at the least and 25 hours at
+the most. A click on the bar still chooses a moment, and the stretch stays. Close takes it back, and
+so do another day and another job. The address in the browser names the stretch too.
+
+The panel This stretch under the bars says which computer it is of, from when to when it goes and
+how long it is. Its buttons move the beginning and the end by a minute. It lists the meetings that
+lie in the stretch or reach into it, and a click on one shows its transcript. Six pictures show the
+stretch, one from the middle of each sixth of it, and a click on one shows that moment large. Where
+there is no picture its place says why, such as `no recording` or `no longer kept`. For the last ten
+minutes it says `not here yet`, because what was recorded then can still be on its way to the
+server.
+
+Watch plays the recordings of the stretch one after the other, from its first moment to its last,
+and the mark on the bar goes with them. A recording is five minutes long at the most, and at the end
+of each the page waits until the server has made the next one ready. What was not recorded, what has
+sound and no picture, and what was deleted is passed over, and a line under the player says from
+when to when that was and why. To move within the stretch, click its bar or one of the six pictures.
+A click beside the stretch ends the watching, and so does the button, which says Stop meanwhile. The
+speed that you set in the browser's player stays for the recordings that follow.
+
+Some keys need no bar with the focus. `j` chooses the next meeting and `k` the one before, and both
+choose the last one where none is chosen. For a chosen stretch, `w` watches it or stops, `[` and `]`
+move its beginning by a minute, back and forth, `{` and `}` do the same with its end, and Esc stops
+the watching or else takes the stretch back. While you type in a field, none of them does this. The
+line Keys under the bars opens a table of the keys.
+
+On a recorded computer the sound that the page plays is recorded like any other sound, so about a
+minute of it is listed as a meeting. Turn the player's sound off where you do not want that.
+
+Tasks lists the messages of the job's chats that you owe an answer to ([Tasks](tasks.md#tasks)), and its
+link says how many drafts are ready. A click on a message opens it in place, with what was said
+before it and after it. Under an open task stands the button Dismiss, which does what `jobos server
+dismiss` does. A click makes it ask "Dismiss?", and a second click closes the task, if it comes
+within three seconds and not within the first half second, so that a double click does not close
+one. Nothing opens a closed task again. The list is asked for again once a minute while the tab is
+in front. Where the last delivery of a reader failed, the page says so with the reader's reason, and
+until the reader of a computer has delivered for that job, it says there `Nothing is read for this
+job yet: no reader has delivered its chats.`
+
+Settings has a field for each thing that can be set for the job, and under them the newest 20
+changes of the job. The field of the time zone offers the names that your browser lists. While it is
+empty, a button writes the browser's own zone into it. Nothing is changed before you press Save.
+What you typed and did not save stays while you look at another view, and is gone when you choose
+another job or load the page again. Where the settings were changed since the page read them, by a
+command or in another tab, Save changes nothing at first: the page shows what is set now, keeps what
+you typed, and saves it when you press again.
+
+Computers has a block for each computer that is paired for the job. It says what the computer does
+now, such as `It records.`, `Recording is paused there.` or `Its screen is locked, so nothing is
+recorded.`, when it reported last, and how many recordings wait there to be sent. A computer reports
+once a minute and the page asks once a minute, so a change shows after a minute or two. One that has
+not reported for three minutes is off, asleep or offline, or JobOS does not run there. While the
+last twelve hours are shown, a few words stand behind the name of a computer on its bar where it
+does not record, such as `studio · paused now`. They are about now and do not say why an earlier
+stretch was not recorded. Nothing can be changed in this view. It has commands to copy instead: one
+that pauses the recording or lets it go on, to be typed on that computer, one that ends its pairing,
+and one that pairs another computer.
+
+The address signs one browser in, once, within two minutes. The sign-in lasts twelve hours and
+ends when the server starts again; `jobos server page` then prints a new address. Opened in a tab
+that shows the page already, an address begins a clean page there, and one that was used before
+signs that tab out. The page loads nothing from another computer, and the server shows it to a
+browser on its own computer only. On a computer that other people have accounts on, paste the
+address and leave `--open` out: a browser that is started with an address shows it to the other
+accounts until the page has used it.
+
+Before you show your screen to others, sign the browser in with `jobos server page --read-only`.
+With that sign-in nothing can be changed and no value of a variable can be read. The page says
+"reads only" beside its name then. In the place of the button Dismiss it shows the command that
+dismisses the task, Settings shows what is set as text, and Environment variables has the names and
+the descriptions alone.
+
+```
+jobos server changes acme
+```
+
+lists what was changed of the job, the newest first, with the time and the way: `page` for the page,
+`command` for a command in a terminal, and `program` for a program that holds the owner token. There
+is a line for each task that was dismissed or that a program closed because it needs no reply, for
+each setting of the job that was set or cleared, and for each of its variables that was added,
+changed or removed. It names a task by its number and the others by their names, and holds no word
+of a task and no value. Without a job the command lists the changes of every job. It gives the
+newest 50, or as many as `--limit` says, up to 1000. What was deleted is in a list of its own
+([Deleting a stretch](privacy.md#deleting-a-stretch)).
+
+To see the page from another computer, forward the server's port to yours with the same number
+on both sides, run `jobos server page` on the server's computer and open the address it prints
+on yours:
+
+```
+ssh -L 8760:127.0.0.1:8760 SERVER
+```
+
+The page was tried with the recordings of a real recorder in Firefox ESR on Debian 13 with GNOME,
+in Safari on macOS 27.2 and in Microsoft Edge on Windows 11: the day and its bars, the screen at a
+moment that was clicked, the recording played from there, and a meeting with its transcript beside
+the player. In Chrome on macOS all of this but the meeting was tried. In that Firefox the bar of a
+computer that was paired several times, the keys of a bar, an older link to a moment, and a
+recording that plays on into the next one were tried as well, before the repair that leaves a key
+with Alt, Ctrl or the command key to the browser. What the page has gained since has run without a
+window only, in Chrome and in Firefox on Debian 13 and against recordings, tasks, variables and
+requests that were made for the test: a recording that plays on over a new pairing, the views and
+their addresses, the clock of a job, the views Settings, Environment variables and AI usage, the
+button Dismiss, the sign-in that only reads, the last twelve hours, the high blocks, the keys `j`
+and `k`, a chosen stretch, which was dragged, typed, trimmed and watched to its end over a break,
+and the view Computers, beside which a real recorder of a test picture was paused, resumed and
+stopped. In Safari on macOS 27.2 the page signed in, and the button as it was before its last change
+dismissed a task when a script pressed it. Nobody has clicked it in a window yet, and none of this
+was tried on Windows. The page has not been tried through a forwarded port.

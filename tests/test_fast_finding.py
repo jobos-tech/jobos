@@ -18,6 +18,7 @@ from jobos.server import meetings, transcribe
 from jobos.server import store as store_module
 from jobos.server.store import Store
 from tests import care_records_case
+from tests.documents import flat
 from tests.test_server_arrivals import SCHEMA_2
 from tests.test_server_meetings import LOUD, QUIET, T0, P, PassCase, quiet_hours, row
 from tests.test_server_store import SCHEMA_1
@@ -585,10 +586,9 @@ class TheRecordsForm(unittest.TestCase):
 
 class WhatTheDocumentsSay(unittest.TestCase):
     def test_the_times_of_the_rule_are_those_of_the_code(self):
-        root = Path(__file__).resolve().parents[1]
-        readme, architecture, protocol = (
-            " ".join((root / document).read_text(encoding="utf-8").split())
-            for document in ("README.md", "ARCHITECTURE.md", "docs/protocol.md"))
+        guide, architecture, protocol = (
+            flat(document)
+            for document in ("docs/meetings.md", "ARCHITECTURE.md", "docs/protocol.md"))
         late, clock = ring.LATE_SECONDS, meetings.DELIVERY
         self.assertIn(f"reaches the period's end to within {late} seconds, or once {clock} seconds "
                       "have passed since that end", protocol)
@@ -599,7 +599,7 @@ class WhatTheDocumentsSay(unittest.TestCase):
         silence = (meetings.GAP_PERIODS + 1) * P
         self.assertEqual((silence, silence + clock), (10 * 60, 12 * 60))
         self.assertIn("some ten minutes after that one ended, or some twelve where the computer "
-                      "has delivered nothing more", readme)
+                      "has delivered nothing more", guide)
 
 
 if __name__ == "__main__":

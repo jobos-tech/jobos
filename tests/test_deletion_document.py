@@ -10,24 +10,19 @@ from unittest import mock
 from jobos import logfile, paths
 from jobos.client import deletions
 from jobos.server import app, deletion, play
-
-ROOT = Path(__file__).resolve().parents[1]
-
-
-def flat(document):
-    return " ".join((ROOT / document).read_text(encoding="utf-8").split())
+from tests.documents import flat
 
 
 class Deletion(unittest.TestCase):
     def setUp(self):
-        self.readme, self.architecture = flat("README.md"), flat("ARCHITECTURE.md")
+        self.guide, self.architecture = flat("docs/privacy.md"), flat("ARCHITECTURE.md")
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
     def test_the_list_of_the_deletions_has_the_name_that_is_given_for_it(self):
         dirs = paths.dirs({"JOBOS_HOME": str(self.root)})
         path = deletions.deletions_file(dirs)
         self.assertEqual(path.parent, dirs.state)
-        self.assertIn(f"are listed in `{path.name}` in the `state` directory", self.readme)
+        self.assertIn(f"are listed in `{path.name}` in the `state` directory", self.guide)
         self.assertIn(f"is written to `{path.name}` in the client's state directory",
                       self.architecture)
 
@@ -38,7 +33,7 @@ class Deletion(unittest.TestCase):
             play.begin(self.root / "state")
             where = play._where
         self.assertEqual(where.parent, self.root / "state")
-        self.assertIn(f"in the directory `{where.name}` under `state`", self.readme)
+        self.assertIn(f"in the directory `{where.name}` under `state`", self.guide)
         self.assertIn(f"in the directory `{where.name}` below the state directory",
                       self.architecture)
 
@@ -46,13 +41,13 @@ class Deletion(unittest.TestCase):
         log = logfile.Log(self.root / "server.log")
         self.addCleanup(log.close)
         self.assertIn(f"delete `{log.path.name}`, and `{log.older.name}` where there is one",
-                      self.readme)
+                      self.guide)
 
     def test_the_times_that_are_given_are_those_of_the_code(self):
         self.assertEqual((deletions.CLOSE_SECONDS, deletions.AT_WORK_SECONDS,
                           deletion.WRITING_SECONDS), (20, 60, 60))
-        self.assertIn("has not closed its file within twenty seconds", self.readme)
-        self.assertIn("goes on with the deletion after about a minute", self.readme)
+        self.assertIn("has not closed its file within twenty seconds", self.guide)
+        self.assertIn("goes on with the deletion after about a minute", self.guide)
         self.assertIn("is left alone until a minute after its last change", self.architecture)
 
     def test_a_record_that_comes_too_late_is_refused_with_the_words_that_are_named(self):

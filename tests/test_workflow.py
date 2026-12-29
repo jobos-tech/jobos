@@ -17,6 +17,7 @@ from pathlib import Path
 
 from jobos.server import engines
 from tests import parts
+from tests.documents import read
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / ".github" / "workflows" / "tests.yml"
@@ -80,7 +81,7 @@ class Pythons(unittest.TestCase):
         self.assertEqual(sorted(matrices()), ["linux", "macos", "windows"])
 
     def test_every_system_runs_the_python_that_the_install_scripts_install(self):
-        # A person who follows the README gets JobOS on this Python on each of the three
+        # A person who follows the guide gets JobOS on this Python on each of the three
         # systems, so each of them runs the tests on it.
         for job, pythons in matrices().items():
             with self.subTest(job=job):
@@ -98,10 +99,10 @@ class Pythons(unittest.TestCase):
 
 
 class Systems(unittest.TestCase):
-    def test_macos_runs_the_oldest_version_that_the_readme_allows_and_the_newest(self):
-        allowed = re.search(r"^\| macOS (\d+) or later \|",
-                            (ROOT / "README.md").read_text(encoding="utf-8"), re.MULTILINE)
-        self.assertIsNotNone(allowed, "the README's table of systems")
+    def test_macos_runs_the_oldest_version_that_the_guide_allows_and_the_newest(self):
+        allowed = re.search(r"^\| macOS (\d+) or later \|", read("docs/install.md"),
+                            re.MULTILINE)
+        self.assertIsNotNone(allowed, "the guide's table of systems")
         chosen = re.search(r"^    runs-on: (.*macos.*)$", WORKFLOW.read_text(encoding="utf-8"),
                            re.MULTILINE)
         older, newer = matrices()["macos"]

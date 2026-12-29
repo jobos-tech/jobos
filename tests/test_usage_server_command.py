@@ -13,13 +13,13 @@ import os
 import tempfile
 import unittest
 from datetime import date, timedelta
-from pathlib import Path
 from unittest import mock
 
 from jobos import cli, files, paths
 from jobos.server import run, usage, usage_cli
 from jobos.server.store import Store
 from tests.clock_case import CASES, NOBODYS_ZONE
+from tests.documents import read
 from tests.test_clock import own_clock, package, zone_file, zones
 from tests.test_usage_server import COUNTS, DAY, NOW, Running, counted, leave, lie, line
 
@@ -68,7 +68,7 @@ SHOWN = (
     "1 request came back without all of its counts. What it gave is in the sums, and a + marks "
     "each sum that is too low by the rest.\n"
     f"Counted since 2026-02-27. {COUNTED}{UTC}")
-"""What the command prints of the requests of `WhatItPrints`, which the README shows as well."""
+"""What the command prints of the requests of `WhatItPrints`, which the guide shows as well."""
 
 
 def small(**values):
@@ -189,11 +189,10 @@ class WhatItPrints(Command):
         self.assertEqual(self.printed("acme"), SHOWN)
         self.assertEqual(os.listdir(self.directory), ["waiting"], "every line was taken in")
 
-    def test_the_readme_shows_these_lines_as_the_command_prints_them(self):
+    def test_the_guide_shows_these_lines_as_the_command_prints_them(self):
         """Its example is the output above. A sentence that is longer than the page is broken
         there, and a line that goes on begins with a small letter and has no columns."""
-        readme = Path(__file__).resolve().parent.parent.joinpath("README.md")
-        block = readme.read_text(encoding="utf-8").split("```\nAI usage of acme,", 1)[1]
+        block = read("docs/agents.md").split("```\nAI usage of acme,", 1)[1]
         lines = []
         for shown in f"AI usage of acme,{block.split('```', 1)[0]}".split("\n"):
             if shown[:1].islower() and "  " not in shown:

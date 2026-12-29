@@ -1,0 +1,229 @@
+# The words on the screens
+
+The server reads the words that stood on the recorded screens and keeps them, so that you can find
+later when something was on a screen. It does so without being asked where the Python packages
+`rapidocr` and `onnxruntime` are installed for the Python that runs JobOS: for every job and every
+recorded computer, and also for what was recorded in the seven days before. JobOS brings no
+recognizer, so after an install script nothing is read until you install one. This in
+`server.json`, in the `config` directory that `jobos paths` prints, switches the reading off:
+
+```
+{"screen_text": {"engine": "off"}}
+```
+
+The server reads the file when it starts, so start it again: `jobos server stop`, and then `jobos
+server autostart on` where it starts at login, or `jobos server run`. The words that were read
+before stay and can still be searched. With `"keep_days": 1` beside `off` the server deletes those
+that are more than a day old, when it starts and then once an hour, so that none are left after a
+day and an hour.
+
+To leave out a job or a computer and go on reading the others, name it:
+
+```
+{"screen_text": {"skip_jobs": ["globex"], "skip_computers": ["laptop"]}}
+```
+
+A job is named by its short name. A computer is named by its own, which stands for all the pairings
+of that name, or by the identifier of one pairing; `jobos server clients` lists both. What was read
+of them before stays. When the server starts, its log names every entry of the two lists that fits
+no job or no computer. The settings are the server's: a recorded computer has none for this, and
+`jobos client status` does not say whether its screens are read.
+
+```
+jobos server text acme
+```
+
+says with what the words are read, or why they are not, and how many recordings of each computer
+are read. Without a job the command goes by the settings alone.
+
+```
+The words on the screen are read with rapidocr 3.10.1, at a quarter of one processor.
+laptop  84 recordings in the last 7 days: 81 read, 1 read in part, 2 waiting
+```
+
+`rapidocr` is the recognizer that is used where the settings name none. Where it is missing, `jobos
+server text` prints the line that installs it. The line is made as the one for the speech
+recognizer is, and what is said of that one holds for it ([Meetings and
+transcripts](meetings.md#meetings-and-transcripts)). After an install script, with nothing else beside JobOS,
+it has `--with rapidocr==3.10.1 --with onnxruntime` in the place of `--with faster-whisper`. Leave
+the version in it: JobOS is made for that one. A server that runs looks for the recognizer again
+every ten minutes.
+
+With what they need, the two packages take about 380 MB on the disk, and they took up to 590 MB of
+memory while they read, both measured on Debian 13. Not all of them are built for Windows on ARM.
+The models come in the package. JobOS holds them against the package's own checksums first: where
+one is missing or damaged, nothing is read and none is fetched, and `jobos server text acme` prints
+the line that installs the package again.
+
+Tesseract, a program, is the other recognizer that JobOS knows. It needs about a quarter of that
+memory and less of the processor, and reads small type and names less well. It is used only where
+the settings name it. Install it with your system's packages and choose it:
+
+```
+{"screen_text": {"engine": "tesseract"}}
+```
+
+These are the keys of `screen_text`. Every one is optional, and the server reads the file when it
+starts:
+
+| Key | What it sets |
+|---|---|
+| `engine` | `rapidocr`, `tesseract`, the name of an engine that an installed package registers, or `off` for no reading. Without it `rapidocr` is used where its packages are installed |
+| `program` | for `tesseract`: the program, by its path or by a name on the `PATH`; on Windows a name is also looked for where winget links what it installs. Without it the name is `tesseract` |
+| `language` | for `tesseract`: the data that it reads with, or several with `+` between them; `eng` without it. The data is installed with your system's packages |
+| `share` | how many percent of one processor the reading is to take, from 5 to 100; 25 without it |
+| `back_days` | how many days back recordings are read, 1 or more; 7 without it |
+| `keep_days` | for how many days the words are kept; without it, or with `0`, there is no such limit |
+| `skip_jobs` | the short names of the jobs whose screens are not read, a list |
+| `skip_computers` | the computers whose screens are not read, a list of names or of identifiers of pairings |
+
+The server reads one recording at a time, the newest first, in a process of its own at the lowest
+priority. Of each it first reads five pictures at most, and the others once no recording waits for
+that. After each picture it rests, so that the reading takes a quarter of one processor, or what
+`share` says. That is an aim and no bound: while a picture is read, one processor is busy. So the
+words can come some minutes after their recording, and later on a busy computer. What began longer
+ago than `back_days` says is not read any more. Reading also needs room on the disk of the `state`
+directory, 0.2 gigabytes beside those that `min_free_gb` keeps free, and waits while that is
+missing.
+
+Not every moment is read. The server looks at one picture for every five seconds of a recording and
+reads those that show something new, up to 20 of a recording. A screen that never stands still, as
+in a film, it reads every thirty seconds. What stood there for some seconds only can be missing.
+
+The words lie in the server's records, the file `server.db` under `data`: each line with its time
+and its place on the screen. JobOS does not sort them: a password that was read on a screen is kept
+like any other word, and a backup or any other copy of that file holds them too. When
+`keep_video_days` deletes the pictures, the words stay. They go when you delete the stretch in
+which they were recorded ([Deleting a stretch](privacy.md#deleting-a-stretch)), when a computer delivers the
+same recording again with other content, which is then read anew, and when they are older than
+`keep_days`. While a recording is read, its pictures lie in the directory `screen-text` under
+`state`, for your account alone. A server that is killed leaves them there until it is started
+again.
+
+```
+jobos server search acme found stock
+```
+
+finds when words stood on a recorded screen of the job and, under that, when they were said in its
+meetings, the newest place first:
+
+```
+"found" and "stock" stood on the screen together 2 times, the newest first:
+
+2026-03-14 10:17:00 to 10:20:00  laptop  north-shelves-count.md - Notes
+    Agreed: the pallets are booked as found stock on Friday.
+2026-03-14 10:10:00 to 10:15:00  laptop  Weekly planning - Call
+    Found stock
+
+The screen of laptop is read from 2026-03-14 09:00:04 to 10:20:00, but for 1 recording that waits.
+See the first of these screens with:
+jobos server frame acme --client laptop --at 2026-03-14T10:17:05.204
+
+"found" and "stock" came up in meetings together once:
+
+2026-03-14 12:58:07 to 12:58:45  laptop  20260314T1245-4998
+    12:58:07  them  And the seven pallets that we found?
+    12:58:40  me    They are booked as stock on Friday.
+
+1 of 3 meetings has no transcript. Why: jobos server meetings acme
+Read the first of these meetings with:
+jobos server transcript acme 20260314T1245-4998
+```
+
+All the words have to have stood on one screen at the same time, in any order. A word is also found
+inside of a longer one: `ledger_07` finds `intake_ledger_07.csv`. Upper and lower case do not
+count, and an accent does: `CAFÉ` finds `café`, and `cafe` does not. A place lasts for as long as
+all the words stand there, whatever window has them, so a line that was typed over ten minutes is
+one place. It is given with its time, its computer, the title of the window that stood there last,
+and up to three lines of that screen that hold one of the words.
+
+Under the places the answer says how far the screens are read: a word that is not found can also be
+one that was not read. The command that it prints saves the first of these screens as a picture.
+With a fraction of a second, also with `.000`, `jobos server frame --at` gives the picture that was
+read at that moment.
+
+What was said is found in the transcripts ([Meetings and
+transcripts](meetings.md#meetings-and-transcripts)), and the words are compared in the same way. All of them
+have to have been said in one meeting, by either side, with a minute at the most from the end of a
+turn that has one of them to the beginning of the next. A place is given with its time, its
+computer, the identifier of its meeting and up to three of these turns. A meeting without a
+transcript cannot be searched, so the answer says how many there are. `--screens` prints only what
+stood on the screens, and `--said` only what was said.
+
+An answer has up to twenty places of each kind, or as many as `--limit` says, up to 100. Where there
+are older ones it names the `--next` that asks for them, behind the `--screens` or the `--said` that
+it belongs to. `--last 2h`, `--day 2026-03-14`, or `--from` and `--to` narrow the search to a
+stretch of time, and `--client` to one computer.
+
+```
+jobos server activity acme --last 1h
+```
+
+tells in one text what stood on the screens in a stretch of time, the last hour where you name none
+and 25 hours at the most:
+
+```
+10:10:00 to 10:12:30  Booking found stock: a short guide - Browser
+  = https://example.com/stock/1
+  = Keep the photograph of its label with the line.
+10:12:30 to 10:15:00  Weekly planning - Call
+  = Found stock
+10:15:00 to 10:20:00  north-shelves-count.md - Notes
+  = Counted on Monday: seven pallets.
+  + Agreed: the pallets are booked as found stock on Friday.
+10:20:00 to 11:10:00  (no recording of the screen)
+```
+
+Under the title of a window, `=` marks what stood there when it came to the front, and `+` what was
+first seen later. Each row is told once, where it was first seen. Beside the windows the text tells
+the meetings and the times without a recording, those that were deleted and those that were not
+read. The text has 12,000 characters at most. Of a longer stretch it says less about each window
+and counts what it leaves out. The stretch and the computer are named as for the search.
+
+Where the clock is put forward or back within the stretch, there are two texts of up to 12,000
+characters each, one for each side of the change. The times in a text have no offset from UTC, so a
+line above each says from when to when it goes, with the offset. A text with a time that comes twice
+has that line as well.
+
+In both answers the title is the topmost row of the screen, which is mostly that of a window. A
+panel with a clock, which stands there whatever window is in front, is left out once the window in
+front has changed a few times. Before that, as in the first minutes of a day, the panel can stand
+in the place of the title. What stands at one height is one row, with ` | ` between its parts, so
+two windows side by side are read across. [The text of a
+stretch](../ARCHITECTURE.md#the-text-of-a-stretch) has the rules.
+
+The three commands read the records themselves, beside a server that runs and without one. With
+`--json` they print what the server answers a program that has the owner token, at
+`/v1/owner/jobs/acme/search?words=found%20stock`, `/v1/owner/jobs/acme/activity?start=...&end=...`
+and `/v1/owner/jobs/acme/text` ([Asking for the words](../ARCHITECTURE.md#asking-for-the-words)). A
+place has `client` and `moment` there, and `/v1/owner/jobs/acme/frame?client=...&at=...` gives its
+picture when it is given the two as they stand. With `--said` beside `--json` the search prints the
+answer of `/v1/owner/jobs/acme/said?words=found%20stock`. The server's page has no search yet. An
+agent has three tools for the words, `jobos_activity`, `jobos_search` and `jobos_said`, in the
+Hermes plugin and through `jobos mcp` ([Giving a Hermes agent the
+recordings](agents.md#giving-a-hermes-agent-the-recordings)).
+
+A Python package can add another recognizer. It names its engine in the entry-point group
+`jobos.text_engines`, and `"screen_text": {"engine": "NAME"}` in `server.json` has the server use
+it when it is started again. `jobos server text` then names it. JobOS loads only the engine that
+the settings name. Its code runs with the server's rights and is given the pictures of your
+screens, so what becomes of them there is up to that package.
+[`examples/jobos-text-engine-fixed`](../examples/jobos-text-engine-fixed) is a whole package to copy
+from. It recognizes nothing: it gives the same four lines for every picture. The interface between
+JobOS and an engine may change until JobOS has a first release.
+
+A recording is read once. When the settings name another recognizer, what is read already stays as
+it is, and only what still waits is read with the new one. So do not try the example on the JobOS
+that holds your recordings: its four lines would stay in the place of your words. Try it in a
+second copy of JobOS, `jobos --home DIR` ([What is recorded, and where it
+goes](privacy.md#what-is-recorded-and-where-it-goes)).
+
+The reading was tried on Debian 13 with Tesseract 5.5.0 and with recordings of plain pages of text
+that ffmpeg had made: a server read them, one that was killed meanwhile went on after its next
+start, a deletion ended the reading of its recording, and the pictures of the places that a search
+found were those that had been read. `rapidocr` has read pictures on Debian 13 that were made for
+it, and nothing yet for a server. Not tried yet: a real screen and a whole day of it, macOS and
+Windows, the line that installs a recognizer beside an installed JobOS, and what the reading takes
+of the processor and of the disk over a day. [The words on the
+screens](../ARCHITECTURE.md#the-words-on-the-screens) in ARCHITECTURE.md says how the reading is
+built.
