@@ -2,16 +2,17 @@
 who may do it, and what becomes of what is refused, beside the server that has the invented
 Tuesday."""
 
+import contextlib
 import json
 import unittest
 from unittest import mock
 
-from jobos import mcp, paths, ring
+from jobos import mcp, paths
 from jobos.hermes_plugin import evening, tools, work
 from jobos.server import work_names
 from tests import work_plugin_case
 from tests.test_work_cli import CommandCase
-from tests.work_case import DESK, NOW, at
+from tests.work_case import DESK, at
 from tests.work_plugin_case import CLOCK, OTHER, PASS
 
 SAID = {"today": "2026-03-10", "clock": CLOCK, "job": "acme"}
@@ -153,19 +154,38 @@ class ADay(Case):
 class WhatWasListed(Case):
     """A name is for the time that the agent was shown, however the day is cut by then."""
 
-    def cut_anew(self):
-        """Have more of the day be there than when it was listed: a computer delivers late."""
-        for start in range(at("16:30"), at("16:40"), 60):
-            self.store.record_segment(DESK, "acme", ring.segment_name("v", start), "v", start, 10,
-                                      f"{start:064x}", start + 59)
-        self.now += 900
+    @contextlib.contextmanager
+    def before_all_is_read(self):
+        """In it the last ten minutes are not read yet, so that the stretch from 16:12 ends at
+        16:20. Behind it that goes on until 16:30."""
+        late = "16:20", "16:30"
+        rows = self.store._all("SELECT * FROM screen_text WHERE (client, name) IN (SELECT client, "
+                               "name FROM segments WHERE track = 'v' AND start >= ? AND start < ?)",
+                               [*map(at, late)])
+        self.forget(*late)
+        yield
+        with self.store.transaction() as db:
+            db.executemany(f"INSERT INTO screen_text VALUES ({', '.join('?' * len(rows[0]))})",
+                           map(tuple, rows))
 
     def test_the_time_that_is_named_is_that_of_the_list(self):
-        self.work(chat="s1")
-        self.cut_anew()
+        with self.before_all_is_read():
+            self.work(chat="s1")
         self.name({"stretches": ["16:12"], "piece": 9}, chat="s1")
-        self.assertEqual(self.has("16:12", "16:29", "16:30"),
-                         {"16:12": (9, "chat"), "16:29": (9, "chat"), "16:30": None})
+        self.assertEqual(self.has("16:12", "16:19", "16:20"),
+                         {"16:12": (9, "chat"), "16:19": (9, "chat"), "16:20": None})
+
+    def test_two_chats_with_the_same_day_do_not_take_each_other_s_stretches(self):
+        with self.before_all_is_read():
+            self.work(chat="s1")
+        self.work(chat="s2")
+        self.name({"stretches": ["16:12"], "piece": 14}, chat="s2")
+        self.assertEqual(self.has("16:12", "16:19", "16:20", "16:29"),
+                         {one: (14, "chat") for one in ("16:12", "16:19", "16:20", "16:29")})
+        self.name({"stretches": ["16:12"], "piece": 9}, chat="s1")
+        self.assertEqual(self.has("16:12", "16:19", "16:20", "16:29"),
+                         {"16:12": (9, "chat"), "16:19": (9, "chat"),
+                          "16:20": (14, "chat"), "16:29": (14, "chat")})
 
     def test_another_chat_and_one_without_a_name_go_by_the_day_as_it_is(self):
         self.work(chat="s1")
@@ -219,7 +239,7 @@ class WhatWasListed(Case):
 class Refusals(Case):
     """What is refused reaches the agent as a sentence, and costs the other entries nothing."""
 
-    def test_a_time_at_which_no_stretch_begins(self):
+    def test_a_time_at_which_no_stretch_begins_names_those_at_which_one_does(self):
         self.work()
         self.asked()
         answer = self.name({"stretches": ["09:02", "09:00", "10:10"], "piece": 14},
@@ -435,7 +455,7 @@ class ThePass(Case):
 
 
 class AnotherRun(Case):
-    def test_no_scheduled_run_but_the_pass_writes_anything(self):
+    def test_another_scheduled_run_names_nothing(self):
         """Nor does one of which Hermes does not say what it is. The person is told of no reading:
         the agent is given nothing of the day."""
         self.timed(14, "09:02 09:48", writer="chat")

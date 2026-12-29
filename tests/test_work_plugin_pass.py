@@ -106,7 +106,8 @@ class AsTheSkillSays(work_plugin_case.Case):
         self.assertTrue(answer["note"].endswith("Leave this step out."))
         self.assertEqual({*answer}, {"today", "clock", "job", "note"})
 
-    def test_without_the_screens_the_answer_has_the_words_of_the_skill(self):
+    def test_the_pass_without_the_screens_gets_neither_tool(self):
+        """The answer has the words by which the skill has the run go on."""
         self.context.settings["evening_screens"] = "without"
         for answer in (self.work(PASS), self.names()):
             self.assertIn("is set to work without the screens", answer["error"])
