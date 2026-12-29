@@ -325,14 +325,19 @@ class Activity(CommandCase):
         self.stretch = ["--from", str(T0), "--to", str(T0 + HOUR)]
 
     def test_it_prints_the_text_of_the_stretch(self):
-        self.assertEqual(self.printed("activity", "acme", *self.stretch), [
-            f"{at(T0 + 5, '%H:%M:%S')} to {at(T0 + 605, '%H:%M:%S')}  north.md - Notes",
-            "  = The count began at eight.",
-            f"{at(T0 + 605, '%H:%M:%S')} to {at(T0 + 1205, '%H:%M:%S')}  "
-            "Mail - user@example.com",
-            "  = Two pallets went out.",
-            f"{at(T0 + 1205, '%H:%M:%S')} to {at(T0 + HOUR, '%H:%M:%S')}  (no recording of the "
-            "screen)"])
+        told = [(T0 + 5, T0 + 605, "north.md - Notes", ["  = The count began at eight."]),
+                (T0 + 605, T0 + 1205, "Mail - user@example.com", ["  = Two pallets went out."]),
+                (T0 + 1205, T0 + HOUR, "(no recording of the screen)", [])]
+        # By a clock whose midnight falls into the hour, the stretch has two days, and the date
+        # then stands before what is told first of each.
+        two_days = at(T0, "%Y-%m-%d") != at(T0 + HOUR - 1, "%Y-%m-%d")
+        rows, day = [], None
+        for begins, ends, said, below in told:
+            if two_days and at(begins, "%Y-%m-%d") != day:
+                day = at(begins, "%Y-%m-%d")
+                rows.append(day)
+            rows += [f"{at(begins, '%H:%M:%S')} to {at(ends, '%H:%M:%S')}  {said}", *below]
+        self.assertEqual(self.printed("activity", "acme", *self.stretch), rows)
 
     def test_with_json_it_prints_what_the_request_answers(self):
         laptop = self.paired("laptop")
