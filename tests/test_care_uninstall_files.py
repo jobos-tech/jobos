@@ -88,6 +88,10 @@ class Files(Computer):
                        for directory in (self.dirs.config, self.dirs.data, self.dirs.state)
                        for name in ("mine.txt", "jobos.txt", "jobos-mine/notes.txt",
                                     ".jobos/notes.txt")]
+        # What is said of them: on Windows and on a Mac the three are in one directory of JobOS's.
+        around = {path.parent for path in (self.dirs.config, self.dirs.data, self.dirs.state)}
+        self.near = [f".jobos, jobos-mine, jobos.txt and mine.txt in {one}." for one in around
+                     if len(around) == 1]
 
     def removed(self, *words):
         """Run the removal, and check that what is beside JobOS's files is as it was, to the
@@ -1104,8 +1108,8 @@ class Since(Files):
                 self.put(self.dirs.state / "server.log")
                 self.recorded = self.recording(where=place)
                 self.beside = [self.neighbor(self.recorded, name) for name in ("1.jpg", "a/2.jpg")]
-                self.assertEqual(uninstall.look(self.dirs).others, (
-                    f"screen-text in {self.dirs.state}",))
+                self.assertEqual([f"{one}." for one in uninstall.look(self.dirs).others],
+                                 [*self.near, f"screen-text in {self.dirs.state}."])
                 with self.meanwhile(change):
                     out = self.removed(*words)
                 self.assertFalse(self.recorded.exists())
@@ -2741,7 +2745,7 @@ class Said(Files):
         self.beside.append(self.neighbor(self.dirs.state / "x"))
         for words in ((), ("--delete-data",)):
             self.assertEqual(self.others(self.removed(*words)), [
-                f"mine.txt in {self.dirs.data / 'jobs'}.", f"y in {self.dirs.data}.",
+                *self.near, f"mine.txt in {self.dirs.data / 'jobs'}.", f"y in {self.dirs.data}.",
                 f"mine.txt in {self.dirs.state}."])
 
     def test_where_many_directories_hold_something_the_first_are_named_and_the_rest_counted(self):
@@ -2751,7 +2755,7 @@ class Said(Files):
         for name in names:
             self.neighbor(aside / name / "x")
         self.assertEqual(self.others(self.removed()), [
-            *(f"mine.txt in {aside / name}." for name in names[:uninstall.NAMED]),
+            *self.near, *(f"mine.txt in {aside / name}." for name in names[:uninstall.NAMED]),
             "more in 3 other directories of JobOS."])
 
     def test_what_the_settings_name_outside_is_said_to_stay(self):
@@ -2779,21 +2783,21 @@ class Said(Files):
         os.symlink(disk, self.dirs.data)
         os.symlink(disk, self.dirs.state / "x")
         self.assertEqual(self.others(self.removed("--delete-data")), [
-            f"{self.dirs.data}, a link to {disk}. {uninstall.NOT_FOLLOWED}",
+            *self.near, f"{self.dirs.data}, a link to {disk}. {uninstall.NOT_FOLLOWED}",
             f"{self.dirs.state / 'x'}, a link to {disk}."])
         self.dirs.data.unlink()
         inside = Path(os.path.realpath(self.dirs.state)) / "deep"
         self.recording(where=inside)
         os.symlink(inside, self.dirs.data)
         self.assertEqual(self.others(self.removed("--delete-data")), [
-            f"deep in {self.dirs.state}.", f"{self.dirs.data}, a link to {inside}.",
+            *self.near, f"deep in {self.dirs.state}.", f"{self.dirs.data}, a link to {inside}.",
             f"{self.dirs.state / 'x'}, a link to {disk}."])
         self.assertEqual(os.listdir(inside), [])
         for number in range(uninstall.NAMED):
             os.symlink(disk, self.dirs.state / f"y{number:02}")
         said = self.others(self.removed())
         self.assertEqual((len(said), said[-1]), (
-            uninstall.NAMED + 2, "2 more links in JobOS's directories."))
+            len(self.near) + uninstall.NAMED + 2, "2 more links in JobOS's directories."))
 
     @unittest.skipUnless(os.name == "posix" and os.getuid() != 0, "needs a directory that is shut")
     def test_what_cannot_be_read_is_said_to_be_not_known(self):
