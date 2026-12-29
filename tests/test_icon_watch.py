@@ -167,8 +167,14 @@ class Desk(unittest.TestCase):
         return [found for found in words if found is not None]
 
 
-def since(at, what="Nothing"):
-    return f"{what} has been recorded since {clock(at)}, while you were at the computer. "
+def since(at, what="Nothing", there=", while you were at the computer"):
+    """How a text begins."""
+    return f"{what} has been recorded since {clock(at)}{there}. "
+
+
+def on_a_mac(at, what="Nothing"):
+    """How it begins there beside a longer reason."""
+    return since(at, what, there="")
 
 
 BY_ITSELF = ("The recorder has ended by itself. Choose Start recording in the menu of the icon, or "
@@ -181,7 +187,7 @@ class NothingIsRecorded(Desk):
         self.ended()
         self.assertEqual(self.nothing(285), [])
         self.assertEqual(self.nothing(15), [
-            ("JobOS is not recording", since(T0 + 120) + BY_ITSELF)])
+            ("JobOS is not recording", on_a_mac(T0 + 120) + BY_ITSELF)])
         self.assertEqual(self.nothing(HOUR - 15), [])
 
     def test_it_is_said_again_after_each_further_hour_at_the_computer(self):
@@ -191,7 +197,7 @@ class NothingIsRecorded(Desk):
         self.assertEqual([at for at, _word in self.said],
                          [360, 360 + HOUR, 360 + 2 * HOUR, 360 + 3 * HOUR])
         self.assertEqual({found for _at, found in self.said},
-                         {("JobOS is not recording", since(T0 + 60) + BY_ITSELF)})
+                         {("JobOS is not recording", on_a_mac(T0 + 60) + BY_ITSELF)})
 
     def test_an_hour_in_which_nobody_is_there_is_none_of_these(self):
         self.passes(60)
@@ -277,7 +283,7 @@ class NothingIsRecorded(Desk):
         self.ended()
         self.now += 3 * 24 * HOUR
         [found] = self.nothing(300)
-        self.assertIn(time.strftime("since %Y-%m-%d %H:%M,", time.localtime(T0 + 60)), found.text)
+        self.assertIn(time.strftime("since %Y-%m-%d %H:%M.", time.localtime(T0 + 60)), found.text)
 
     def test_a_computer_on_which_nothing_was_ever_recorded(self):
         self.ended()
@@ -298,7 +304,7 @@ class WhatCountsAsARecording(Desk):
         self.look(picture=False, sound=False)
         self.assertEqual(self.nothing(285), [])
         [found] = self.nothing(15)
-        self.assertIn(f"since {clock(T0)},", found.text)
+        self.assertIn(f"since {clock(T0)}.", found.text)
 
     def test_files_that_hold_no_picture_and_no_sound_are_no_recording(self):
         """A writer that is started again and again leaves one with its header each time."""
@@ -311,7 +317,7 @@ class WhatCountsAsARecording(Desk):
                 os.utime(path, (self.now, self.now))
             found = self.watch.look(self.now, True)
         self.assertEqual(found.title, "JobOS is not recording")
-        self.assertIn(f"since {clock(T0 + 60)},", found.text)
+        self.assertIn(f"since {clock(T0 + 60)}.", found.text)
 
     def test_a_recording_that_goes_is_none_that_comes(self):
         """The recorder deletes the oldest ones, and a deletion takes the newest too."""
@@ -367,7 +373,7 @@ class TheReason(Desk):
 
     def test_macos_does_not_let_jobos_record_the_screen(self):
         self.status(capture={"gate": "consent_needed"})
-        self.assertEqual(self.said_after(), ("JobOS is not recording", since(T0 + 60) + (
+        self.assertEqual(self.said_after(), ("JobOS is not recording", on_a_mac(T0 + 60) + (
             "macOS does not let JobOS record the screen. Choose Allow it now in the menu of the "
             "icon, or run `jobos client allow`.")))
 
@@ -378,14 +384,16 @@ class TheReason(Desk):
         first = "The recorder runs and records nothing, because its ring is not found."
         self.assertTrue(said.startswith(first))
         self.assertEqual(self.said_after(), ("JobOS is not recording", (
-            f"{since(T0 + 60)}{first} `jobos client status` says more.")))
+            f"{on_a_mac(T0 + 60)}{first} `jobos client status` says more.")))
 
     def test_ffmpeg_does_not_start(self):
         said = self.running(video={"state": "waiting"}, audio={"state": "idle"}, capture={
             "gate": "recording", "error": "macOS gave no picture of the screen."})
-        self.assertIn("the picture and the sound are not being written", said)
-        self.assertIn("It reports: macOS gave no picture of the screen.", said)
-        self.assertEqual(self.said_after(), ("JobOS is not recording", since(T0 + 60) + said))
+        first = ("The recorder runs, but the picture and the sound are not being written at the "
+                 "moment.")
+        self.assertEqual(said, f"{first} It reports: macOS gave no picture of the screen.")
+        self.assertEqual(self.said_after(), ("JobOS is not recording", (
+            f"{on_a_mac(T0 + 60)}{first} `jobos client status` says more.")))
 
     def test_a_recorder_that_says_it_records_and_writes_nothing_is_noticed(self):
         self.passes(60)
@@ -393,9 +401,9 @@ class TheReason(Desk):
             self.status()
             self.look(picture=False, sound=False)
         [(_at, found)] = self.said
-        self.assertEqual(found, ("JobOS is not recording", since(T0 + 60) + (
-            "The recorder runs, but its files do not grow. `jobos client stop` ends it, and `jobos "
-            "client autostart on` starts it again.")))
+        self.assertEqual(found, ("JobOS is not recording", on_a_mac(T0 + 60) + (
+            "The recorder runs and writes nothing. `jobos client stop` ends it, and `jobos client "
+            "autostart on` starts it again.")))
 
     def test_the_sentence_that_is_not_repeated_then_is_the_one_of_the_status(self):
         self.status()
@@ -417,10 +425,9 @@ class TheReason(Desk):
         """Its file grows, and what is said of the windows has an error in it."""
         front = {"error": "macOS answers nothing"}
         self.assertEqual(self.said_after(picture=True, sound=True, front=front), (
-            "JobOS is not recording the picture", since(T0 + 60, "No picture") + (
+            "JobOS is not recording the picture", on_a_mac(T0 + 60, "No picture") + (
                 "JobOS cannot tell which windows are open (macOS answers nothing), so no picture "
-                "is recorded. The sound goes on. `jobos client leave-out` says what is left "
-                "out.")))
+                "is recorded. `jobos client status` says more.")))
 
     def test_what_is_said_of_the_windows_is_where_the_recorders_settings_have_it(self):
         """In the directory that they name as `state_dir`. Without settings that can be read no
@@ -462,11 +469,13 @@ class TheReason(Desk):
     def test_a_deletion_whose_pause_does_not_end(self):
         """One that the recorder would end is not over while no recorder runs."""
         files.write_atomic(self.flag, DELETION)
-        self.assertEqual(self.said_after().text, since(T0 + 60) + describe.PAUSED_FOR_A_DELETION)
+        first = describe.PAUSED_FOR_A_DELETION.partition(" The recorder ")[0]
+        self.assertEqual(self.said_after().text,
+                         f"{since(T0 + 60)}{first} `jobos client status` says more.")
         self.now += HOUR
         self.ended()
         [found] = self.nothing(HOUR)
-        self.assertEqual(found.text, since(T0 + 60) + BY_ITSELF)
+        self.assertEqual(found.text, on_a_mac(T0 + 60) + BY_ITSELF)
 
     def test_a_pause_that_is_over_and_that_the_recorder_does_not_let_go_of(self):
         """A recorder of an earlier JobOS knows no pause that ends by itself. After an update it
@@ -480,7 +489,7 @@ class TheReason(Desk):
     def test_a_status_that_cannot_be_read_is_none(self):
         """The lock then tells whether there is a recorder."""
         for text in ("", "{", "[]"):
-            for ends, said in ((lambda: None, "The recorder runs, but its files do not grow."),
+            for ends, said in ((lambda: None, "The recorder runs and writes nothing."),
                                (self.ended, "The recorder has not run yet.")):
                 with self.subTest(text, said=said):
                     self.watch = watch.Watch(self.dirs, self.SYSTEM)
@@ -501,7 +510,7 @@ class OneOfTheTwo(Desk):
         self.ended()
         [found] = self.nothing(300)
         self.assertEqual((self.said[0][0], found.title), (60 + 300, "JobOS is not recording"))
-        self.assertIn(f"since {clock(T0 + 75)},", found.text)
+        self.assertIn(f"since {clock(T0 + 75)}.", found.text)
 
     def test_what_stops_later_is_said_of_both(self):
         self.passes(60)
@@ -611,7 +620,7 @@ class Pauses(Desk):
         self.ended()
         self.assertEqual(self.nothing(600 + 270), [])
         [found] = self.nothing(15)
-        self.assertEqual(found.text, since(T0 + 60) + BY_ITSELF)
+        self.assertEqual(found.text, on_a_mac(T0 + 60) + BY_ITSELF)
 
     def test_another_pause_takes_the_place_of_one_with_an_end(self):
         self.passes(60)
@@ -704,9 +713,9 @@ class Pauses(Desk):
         self.nothing(1800)
         self.lock = supervisor.claim(self.root)
         self.assertEqual(self.nothing(285), [])
-        self.assertEqual(self.nothing(15), [("JobOS is not recording", since(T0 + 60) + (
-            "The recorder runs, but its files do not grow. `jobos client stop` ends it, and `jobos "
-            "client autostart on` starts it again."))])
+        self.assertEqual(self.nothing(15), [("JobOS is not recording", on_a_mac(T0 + 60) + (
+            "The recorder runs and writes nothing. `jobos client stop` ends it, and `jobos client "
+            "autostart on` starts it again."))])
 
     def test_a_pause_that_goes_on_after_the_recorder_was_stopped_is_one_stretch(self):
         self.passes(60)
@@ -796,9 +805,11 @@ class AWindowOfTheList(Desk):
 
 
 class ItsSize(Desk):
-    """Windows cuts a longer notification off, and the end of it says what to do. Every word is
-    tried at its longest: with the moment of another day, and with names that have no end."""
+    """Windows and macOS cut a longer notification off, and the end of it says what to do. Every
+    word is tried at its longest: with the moment of another day, and with names that have no
+    end."""
 
+    ROOM = {"win32": 255, "linux": 255, "darwin": 167}
     NAME = "\N{GRINNING FACE} An application with a long name" * 5
     AWAY = RING_AWAY.replace("/a/volume", "/" + "a directory with a long name/" * 9)
 
@@ -807,10 +818,10 @@ class ItsSize(Desk):
         self.passes(60)
         self.now += 24 * HOUR
 
-    def fits(self, found):
+    def fits(self, found, system="win32"):
         size = [len(text.encode("utf-16-le")) // 2 for text in found]
         self.assertLessEqual(size[0], 63, found)
-        self.assertLessEqual(size[1], 255, found)
+        self.assertLessEqual(size[1], self.ROOM[system], found)
         return found.text
 
     def test_each_reason(self):
@@ -824,15 +835,18 @@ class ItsSize(Desk):
                 ("darwin", None, {}, None, "starts it again."),
                 ("darwin", None, {"ring_away": self.AWAY}, None, "status` says more."),
                 ("darwin", None, {"capture": {"gate": "locked"}}, None, "nothing is recorded."),
-                ("darwin", None, {"video": {"state": "idle"}, "audio": {"state": "idle"},
-                                  "capture": {"gate": "recording", "error": self.NAME}}, None,
+                ("win32", None, {"video": {"state": "idle"}, "audio": {"state": "idle"},
+                                 "capture": {"gate": "recording", "error": self.NAME}}, None,
                  "status` says more."),
                 ("darwin", None, {"capture": {"gate": "x"}, "sentences": {"x": sentence * 4}},
                  None, "`jobos client status` says why."),
-                ("darwin", None, {}, {"error": "macOS answers nothing"}, "what is left out."),
-                ("darwin", None, {}, {"error": "macOS says that it has no answer to this now"},
+                ("win32", None, {}, {"error": "Windows answers nothing"}, "what is left out."),
+                ("win32", None, {}, {"error": "Windows says that it has no answer to this now, "
+                                              "and the next look has none either"},
                  "is recorded. `jobos client status` says more."),
-                ("darwin", None, {}, {"error": self.NAME}, "`jobos client status` says why.")):
+                ("darwin", None, {}, {"error": "macOS answers nothing"},
+                 "`jobos client status` says why."),
+                ("win32", None, {}, {"error": self.NAME}, "`jobos client status` says why.")):
             with self.subTest(more, system=system, front=front):
                 files.remove(self.dirs.state / "front" / "now.json")
                 self.status(**more)
@@ -843,35 +857,59 @@ class ItsSize(Desk):
                 self.now += 24 * HOUR
                 [found] = self.passes(300, picture=front is not None, sound=front is not None,
                                       front=front)
-                self.assertIn(says, self.fits(found))
+                self.assertIn(says, self.fits(found, system))
                 self.assertIn(time.strftime("%Y-%m-%d", time.localtime(self.now - 24 * HOUR)),
                               found.text)
                 if end:
                     self.starts()
 
-    def test_a_text_that_just_fits_is_whole(self):
-        room = 255 - len(since(T0).replace(clock(T0), "2026-03-14 10:15"))
-        for sentence, fits in (("n" * room, True), ("n" * (room + 1), False),
-                               ("n" * (room - 2) + "\N{GRINNING FACE}", True),
-                               ("n" * (room - 1) + "\N{GRINNING FACE}", False)):
-            with self.subTest(sentence[-2:], fits=fits):
-                self.status(capture={"gate": "x"}, sentences={"x": sentence})
-                self.watch = watch.Watch(self.dirs, self.SYSTEM)
-                self.look(), self.look()
-                self.now += 24 * HOUR
-                self.assertEqual(sentence in self.fits(self.nothing(300)[0]), fits)
+    def test_what_gives_way_where_not_everything_fits(self):
+        """First that the person was at the computer, then all of the reason but its first
+        sentence, and at last that one too."""
+        def said(system, sentence):
+            self.status(capture={"gate": "x"}, sentences={"x": sentence})
+            self.watch = watch.Watch(self.dirs, system)
+            self.look(), self.look()
+            self.now += 24 * HOUR
+            text = self.fits(self.nothing(300)[0], system)
+            return text.replace(time.strftime("%Y-%m-%d %H:%M", time.localtime(
+                self.now - 24 * HOUR - 300)), "MOMENT")
+
+        whole = "Nothing has been recorded since MOMENT, while you were at the computer. "
+        less = "Nothing has been recorded since MOMENT. "
+        more, why = " `jobos client status` says more.", "`jobos client status` says why."
+        for system in ("win32", "darwin"):
+            with self.subTest(system):
+                room = self.ROOM[system] - len(whole) - len("2026-03-14 10:15") + len("MOMENT")
+                gained = len(whole) - len(less)
+                for sentence, text in (
+                        ("n" * room, whole + "n" * room),
+                        ("n" * (room - 2) + "\N{GRINNING FACE}",
+                         whole + "n" * (room - 2) + "\N{GRINNING FACE}"),
+                        ("n" * (room - 1) + "\N{GRINNING FACE}",
+                         less + "n" * (room - 1) + "\N{GRINNING FACE}"),
+                        ("n" * (room + gained), less + "n" * (room + gained)),
+                        ("n" * (room + gained + 1), whole + why),
+                        ("n" * 20 + ". " + "m" * 255, f"{whole}{'n' * 20}.{more}"),
+                        ("n" * (room + gained - len(more) - 1) + ". " + "m" * 255,
+                         f"{less}{'n' * (room + gained - len(more) - 1)}.{more}"),
+                        ("n" * (room + gained - len(more)) + ". " + "m" * 255, whole + why)):
+                    self.assertEqual(said(system, sentence), text)
 
     def test_a_pause_of_a_deletion(self):
         files.write_atomic(self.flag, DELETION)
+        self.watch = watch.Watch(self.dirs, "win32")
+        self.look(picture=False, sound=False)
         self.assertIn(describe.PAUSED_FOR_A_DELETION, self.fits(self.nothing(300)[0]))
 
     def test_what_was_forgotten(self):
         files.write_atomic(self.flag, "")
-        self.assertIn("`jobos client resume`.", self.fits(self.nothing(HOUR)[0]))
+        self.assertIn("`jobos client resume`.", self.fits(self.nothing(HOUR)[0], "darwin"))
         files.remove(self.flag)
         self.passes(60)
         self.stopped()
-        self.assertIn("`jobos client autostart on`.", self.fits(self.nothing(HOUR)[0]))
+        self.assertIn("`jobos client autostart on`.",
+                      self.fits(self.nothing(HOUR)[0], "darwin"))
 
     def test_the_windows_of_the_list(self):
         for names in ([self.NAME], [self.NAME] * 2, [self.NAME] * 3, [self.NAME] * 9):

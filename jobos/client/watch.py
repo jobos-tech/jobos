@@ -53,6 +53,10 @@ TEXT_MOST = 255
 """How many characters the text of a notification has room for on Windows. A longer one would lose
 its end, which says what to do."""
 
+TEXT_MOST_ON_A_MAC = 167
+"""The same on a Mac, which gives it four lines. So long a text stood there whole on macOS 27.2, and
+one of 188 characters lost the command at its end."""
+
 RECORDS = "The recorder is recording the screen and the sound."
 """What `describe.lines` says of a recorder by whose own account nothing is missing."""
 
@@ -81,6 +85,7 @@ class Watch:
 
     def __init__(self, dirs: paths.Dirs, system: str = sys.platform) -> None:
         self.dirs, self.system = dirs, system
+        self.text_most = TEXT_MOST_ON_A_MAC if system == "darwin" else TEXT_MOST
         self.recordings = _Recordings()
         self.there = 0          # seconds at the computer so far, by which the hours are counted
         self.told: dict[str, int] = {}      # when each kind of word was last said, by these seconds
@@ -134,11 +139,13 @@ class Watch:
             return None
         plain = seen.blind and gone == (ring.VIDEO,)        # its file grows all the same
         last = self.picture_at if plain else self.recordings.last(*gone)
-        began = (f"{what} is recorded, and you are at the computer." if last is None else
-                 f"{what} has been recorded since {_moment(last, seen.now)}, while you were at "
-                 "the computer.")
+        if last is None:
+            began, there = f"{what} is recorded", ", and you are at the computer"
+        else:
+            began = f"{what} has been recorded since {_moment(last, seen.now)}"
+            there = ", while you were at the computer"
         self._say(title, *stretches)
-        return Word(title, _within(began, seen.why(plain, self.system)))
+        return Word(title, _within(self.text_most, began, there, seen.why(plain, self.system)))
 
     def _window(self, seen: _Seen) -> Word | None:
         """A window of the list has kept the picture from being recorded for a long time."""
@@ -305,8 +312,8 @@ class _Seen:
             said = describe.lines(self.status, self.now, system, entry=True, held=self.held,
                                   paused=False)
         if said[0] == RECORDS:
-            return ("The recorder runs, but its files do not grow. `jobos client stop` ends it, "
-                    f"and `{describe.AT_LOGIN}` starts it again.")
+            return ("The recorder runs and writes nothing. `jobos client stop` ends it, and "
+                    f"`{describe.AT_LOGIN}` starts it again.")
         return " ".join(said)
 
 
@@ -386,13 +393,15 @@ def _read(path: Path) -> dict:
     return found if isinstance(found, dict) else {}
 
 
-def _within(began: str, why: str) -> str:
-    """Both sentences, in as many characters as a notification takes. Of a reason that is too long,
-    as with the path of a ring in it, the first sentence is said, and where the rest stands."""
-    first = why.partition(". ")[0]
-    said = (why, f"{first}. `jobos client status` says more.", "`jobos client status` says why.")
-    return next((text for text in (f"{began} {one}" for one in said[:-1])
-                 if _size(text) <= TEXT_MOST), f"{began} {said[-1]}")
+def _within(most: int, began: str, there: str, why: str) -> str:
+    """What is missing and why, in `most` characters. The reason ends with what the person can do,
+    so that they were at the computer (`there`) gives way to it first. Of a reason that is too long
+    all the same, as with the path of a ring in it, the first sentence is said, and where the rest
+    stands."""
+    more = f"{why.partition('. ')[0]}. `jobos client status` says more."
+    return next((text for text in (f"{began}{there}. {why}", f"{began}. {why}",
+                                   f"{began}{there}. {more}", f"{began}. {more}")
+                 if _size(text) <= most), f"{began}{there}. `jobos client status` says why.")
 
 
 def _size(text: str) -> int:
