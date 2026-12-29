@@ -18,8 +18,9 @@ import AppKit
 
 final class StatusItem: NSObject, NSMenuDelegate {
     /// The system's symbol for each state. The menu bar gives all of them its own color, so it is
-    /// their shape that tells them apart.
-    static let symbols = ["recording": "record.circle", "left_out": "eye.slash.circle",
+    /// their shape that tells them apart. At the size that they have there, an eye with a ring
+    /// around it looks like the disc of `recording`.
+    static let symbols = ["recording": "record.circle", "left_out": "eye.slash",
                           "paused": "pause.circle", "cannot": "exclamationmark.triangle",
                           "stopped": "circle"]
 
