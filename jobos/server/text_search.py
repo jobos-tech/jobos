@@ -200,7 +200,8 @@ def asked(store: Store, job: str, settings: dict, start: float, end: float, now:
     """What `digest.tell` makes its text of, for the stretch from `start` to `end`: it says what is
     in it. `offset` is the asker's distance from UTC in minutes.
 
-    The `meetings` of a computer are those that overlap the stretch, as `meetings.shown` gives them.
+    The `meetings` of a computer are those that overlap the stretch, as `meetings.shown` gives them,
+    without one that may still be going on.
     `around` has the pictures of the `AROUND` seconds before the stretch and after it.
     """
     missing = engines.choose(settings)[1]

@@ -150,11 +150,12 @@ def text(document: dict, by: clock.Clock) -> str:
     return "\n".join([head, *filter(None, [by.said()]), "", *body]) + "\n"
 
 
-def published(root: Path | str, meeting: dict) -> dict | None:
+def published(root: Path | str, meeting: dict, open: bool = False) -> dict | None:
     """The transcript of a meeting as the records have it now, None where there is none to
     give: the meeting's transcript is not ready, or what is kept was made from other sound
-    than the meeting has."""
-    if meeting["state"] != "ready":
+    than the meeting has, or the meeting may still be going on and the asker does not say with
+    `open` that it knows of such meetings."""
+    if meeting["state"] != "ready" or (meeting["open"] and not open):
         return None
     document = read(root, meeting["job"], meeting["id"])
     if not isinstance(document, dict) or document.get("input") != meeting["sound"]:
@@ -163,13 +164,16 @@ def published(root: Path | str, meeting: dict) -> dict | None:
 
 
 def shown(store: Store, root: Path | str, job: str, identifier: str,
-          settings: dict | None = None) -> dict:
+          settings: dict | None = None, open: bool = False) -> dict:
     """A meeting with the turns of its transcript, as the owner's address gives it. A
-    meeting whose transcript is not ready has no turns, and `meeting` says where it stands."""
+    meeting whose transcript is not ready has no turns, and `meeting` says where it stands.
+    Without `open` one that may still be going on is answered for in the same way, whatever
+    there is of it (`meetings.shown`)."""
     store.job(job)
     meeting = store.meeting(job, identifier)
-    document = published(root, meeting) or {}
-    return {"meeting": meetings.shown(meeting, engines.choose(settings or {})[1]),
+    document = published(root, meeting, open) or {}
+    return {"meeting": meetings.shown(meetings.so_far(store, meeting),
+                                      engines.choose(settings or {})[1], open),
             "engine": document.get("engine"), "model": document.get("model"),
             "language": document.get("language"), "made_at": document.get("made_at"),
             "turns": document.get("turns") or []}

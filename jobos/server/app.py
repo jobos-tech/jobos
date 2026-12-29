@@ -486,14 +486,20 @@ class Service:
 
     def meetings(self, job: str, query: dict[str, list[str]],
                  identifier: str | None = None) -> dict:
-        # Each meeting comes with what the job's notes say of it: `record` and `note`.
+        """The meetings of a job, or one of them with its transcript. Each comes with what the
+        job's notes say of it: `record` and `note`.
+
+        With `open=1` the asker says that it knows of meetings that may still be going on. A
+        program that does not would drop the key that marks one, and take it for a meeting that
+        is over: an older copy of the plugin in an agent's home, or a script of the person's."""
+        open = query.get("open") == ["1"]
         if identifier is not None:
             answer = transcribe.shown(self.store, self.archive.root, job, identifier,
-                                      self.settings)
+                                      self.settings, open)
             [answer["meeting"]] = self.store.notes.marked(job, [answer["meeting"]])
             return answer
         found = meetings.listed(self.store, job, _number(query, "start"),
-                                _number(query, "end"), self.settings)
+                                _number(query, "end"), self.settings, open)
         return {"meetings": self.store.notes.marked(job, found)}
 
     # A job's notes: `jobos.server.notes` has every rule, and these hand over to it.
