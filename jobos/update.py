@@ -51,7 +51,7 @@ import time
 from pathlib import Path
 from typing import Collection, Iterator, NamedTuple
 
-from jobos import about, autostart, files, hermes, paths
+from jobos import about, autostart, files, hermes, newer, paths
 from jobos.client import cli as client_cli
 from jobos.client import deletions, describe, pairing
 from jobos.server import cli as server_cli
@@ -104,7 +104,10 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     update.add_argument("--copy-records", action="store_true",
                         help="copy the server's records before the installed JobOS opens them: a "
                              "newer one can bring them to a form that an older one cannot read")
-    update.set_defaults(run=_command)
+    update.add_argument("--look", nargs="?", const=True, choices=("on", "off"),
+                        help="update nothing, and say whether JobOS looks once a day for a newer "
+                             "one and when it last did; `on` and `off` switch that")
+    update.set_defaults(run=_command, refuse=update.error)
 
 
 class Role(NamedTuple):
@@ -792,6 +795,9 @@ class _Finish:
             print(client_cli.MACOS_REFUSES if not autostart.runs("client") else
                   ANSWER_MACOS if asked else ASK_MACOS, file=sys.stderr, flush=True)
             return 1
+        # Somebody whose output goes into a file would not see what the command waits for.
+        if status == 0 and client_cli._at_a_terminal() and sys.stdout.isatty():
+            newer.ask(self.dirs)
         return status
 
     def close(self) -> int:
@@ -1386,6 +1392,10 @@ def _command(args: argparse.Namespace) -> int:
 
 def _run(args: argparse.Namespace) -> int:
     dirs = paths.dirs()
+    if args.look:
+        if args.finish or args.copy_records:
+            args.refuse("--look goes with no other option")
+        return newer.command(dirs, args.look)
     try:
         if args.finish:
             return _Finish(paths.prepare(dirs)).run(args.copy_records)

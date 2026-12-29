@@ -191,6 +191,82 @@ def line(dirs: paths.Dirs) -> str | None:
     return f"There is a newer JobOS, from {found}. `jobos update` brings it." if found else None
 
 
+QUESTION = "May JobOS ask GitHub daily for a newer one? It sends nothing about you. [Y/n]"
+"""The one question. With the blank behind it, it is one row of a terminal of 80 columns."""
+
+ON = ("JobOS asks GitHub once a day whether there is a newer one, while its server or its recorder "
+      "runs. `jobos update --look off` ends that.")
+OFF = ("JobOS does not look for a newer one. `jobos update --look on` has it ask GitHub once a "
+       "day, and that sends nothing about you or this computer.")
+
+
+def unsaid(dirs: paths.Dirs) -> bool:
+    """Whether the person is still to be asked: nobody has said anything so far, and a look means
+    something for the installed JobOS."""
+    return wanted(dirs) is None and installed() is not None
+
+
+def ask(dirs: paths.Dirs, terminal=None) -> None:
+    """Ask the person whether JobOS shall look, where that is still to be asked, and keep the
+    answer. Enter is a yes. Whoever leaves the question with a Ctrl-C has given no answer and is
+    asked the next time, and what the command has done before stays done. `terminal` is the one of
+    the setup (`jobos.setup.Terminal`)."""
+    from jobos.setup import Terminal        # which uses this module itself
+
+    terminal = terminal or Terminal()
+    if not terminal.interactive() or not unsaid(dirs):
+        return
+    try:
+        while (answer := terminal.line(QUESTION).lower()) not in ("", "y", "yes", "n", "no"):
+            terminal.say("Type y or n, or press Enter for y.")
+    except (KeyboardInterrupt, EOFError):
+        print()     # below the question
+        return
+    want(dirs, answer not in ("n", "no"))
+    terminal.say(ON if wanted(dirs) else OFF)
+
+
+def _why_not() -> str | None:
+    """Why no look is made for the installed JobOS, as a part of a sentence. None where one is."""
+    from jobos import update        # which uses this module itself
+
+    if installed() is not None:
+        return None
+    commit = update._fixed_commit()
+    if commit:
+        return f"it was installed from one fixed commit, {commit[:7]}, and stays at it"
+    if "dir_info" in about.origin():
+        return "it was installed from a directory of this computer"
+    return "it was not installed from the archive that the install line takes"
+
+
+def _account(dirs: paths.Dirs) -> list[str]:
+    """Whether JobOS looks, or why not, when it last did, and what came of it."""
+    why = _why_not()
+    if why:
+        return [f"JobOS does not look for a newer one: {why}."]
+    if not wanted(dirs):
+        return [OFF]
+    found = last(dirs)
+    if found is None:
+        return [ON, "It has not looked yet. The first look comes within about an hour."]
+    came = (", and got no answer that it could use" if not found.answered else
+            ", before this JobOS was installed" if found.installed != installed() else
+            ", and this JobOS was the newest" if found.newest == found.installed else "")
+    at = time.strftime("%H:%M", time.localtime(found.at))
+    return [ON, f"It last looked on {_date(found.at)} at {at}{came}.",
+            *filter(None, [line(dirs)])]
+
+
+def command(dirs: paths.Dirs, switch: str | bool) -> int:
+    """`jobos update --look`: with `on` or `off` keep that as the person's answer, and in every case
+    say how it stands. Returns the status of the command."""
+    if switch in ("on", "off"):
+        want(paths.prepare(dirs), switch == "on")
+    print("\n".join(_account(dirs)))
+    return 0
+
+
 # -- GitHub ----------------------------------------------------------------------------------
 
 def _connection() -> http.client.HTTPSConnection:
