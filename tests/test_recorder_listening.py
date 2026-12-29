@@ -305,6 +305,41 @@ class WhatCannotBeFollowed(Ring):
         self.assertEqual(self.listening.taken, {T0 + 400: TALK})
 
 
+class WhenASideHasLostItsInput(Ring):
+    def test_it_is_known_when_the_next_file_begins(self):
+        """ffmpeg writes on without it, from file to file."""
+        for far, near, seconds, known in ((SILENCE, None, 11, True), (None, SILENCE, 11, True),
+                                          (SILENCE, None, 10, False),
+                                          (SILENCE, SILENCE, 300, False)):
+            with self.subTest(far=far, near=near, seconds=seconds):
+                self.setUp()
+                self.play(300 - seconds)
+                self.assertEqual(self.listening.ended, "")
+                file = os.path.basename(self.file)
+                self.play(seconds, far=far, near=near)
+                self.assertEqual(self.listening.ended, file if known else "")
+                self.play(300)
+                self.assertEqual(self.listening.ended, "")
+
+    def test_a_side_that_got_nothing_from_the_beginning_is_one(self):
+        file = os.path.basename(self.file)
+        self.play(300, near=None)
+        self.assertEqual(self.listening.ended, file)
+
+    def test_a_file_that_cannot_be_followed_says_nothing_of_its_sides(self):
+        self.play(200, near=None)
+        self.add(bytes(100))
+        self.play(100)
+        self.assertEqual(self.listening.ended, "")
+
+    def test_nor_does_one_without_a_packet(self):
+        self.look()
+        self.t += 20
+        self.begin()
+        self.play(5)
+        self.assertEqual((self.listening.file.path, self.listening.ended), (self.file, ""))
+
+
 class WhatIsRead(unittest.TestCase):
     def read(self, content, pieces=()):
         """The bytes of the far side by the second of the file, which grows at these places."""
@@ -430,7 +465,7 @@ class WhatTheRecorderDoes(recorders.Case):
         heard = []
         self.made.listening = SimpleNamespace(
             hear=lambda paths: heard.append([os.path.basename(path) for path in paths]),
-            close_now=lambda t: t == T0 + 150, report=lambda t: {})
+            close_now=lambda t: t == T0 + 150, report=lambda t: {}, ended="")
         self.t += 45
         self.one_pass()
         self.assertIs(audio.proc, encoder)
@@ -510,6 +545,24 @@ class WhatTheRecorderDoes(recorders.Case):
         self.made.listening.report = lambda t: {"quiet_since": T0 + 50}
         self.assertEqual(self.one_pass()["audio"]["quiet_since"], T0 + 50)
         self.assertNotIn("quiet_since", self.one_pass(sig="")["audio"])
+
+    def test_a_side_that_has_ended_is_read_anew_with_the_next_file(self):
+        """The ffmpeg of a writer that lasts would write on without it for days. The one that
+        begins the next file reads both sides anew where the writer does not last, and where new
+        programs were started meanwhile."""
+        audio = self.made.writers[1]
+        self.one_pass()
+        self.begins(100)
+        self.one_pass()
+        for ended, anew in ((40, False), (100, True), (100, False)):
+            with self.subTest(ended=ended, anew=anew):
+                encoder, feeder = audio.proc, audio.feeder
+                self.t += 60
+                self.made.listening.ended = ring.segment_name("a", T0 + ended)
+                self.one_pass()
+                self.assertEqual((audio.proc is not encoder, audio.feeder is not feeder),
+                                 (anew, anew))
+                self.assertEqual(self.made.listening.ended, "")
 
     def test_a_pause_and_a_lock_close_the_files_as_before(self):
         self.one_pass()

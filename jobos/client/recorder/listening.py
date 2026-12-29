@@ -54,6 +54,10 @@ STALE_SECONDS = 10
 """Where the newest second in the file is further from the clock than this, nothing is known of the
 present."""
 
+ENDED_SECONDS = 10
+"""A side that got nothing in the last so many seconds of a file, while the other one did, has lost
+its input."""
+
 SEGMENT, INFO, TIMESTAMP_SCALE = 0x18538067, 0x1549A966, 0x2AD7B1
 TRACKS, TRACK_ENTRY, TRACK_NUMBER, NAME = 0x1654AE6B, 0xAE, 0xD7, 0x536E
 CLUSTER, TIMESTAMP = 0x1F43B675, 0xE7
@@ -95,6 +99,7 @@ class SoundFile:
         self.tracks: list[dict] = []
         self.cluster = 0        # the time of the cluster that is being read
         self.first: int | None = None       # the time of its first packet
+        self.newest: dict[bytes, int] = {}  # the time of the newest packet of each side
 
     def more(self) -> list[tuple[int, int]]:
         """The second and the size of each packet of the far side that was added since the last
@@ -161,9 +166,17 @@ class SoundFile:
         time = self.cluster + int.from_bytes(content[at:at + 2], "big", signed=True)
         if self.first is None:
             self.first = time
+        self.newest[side] = time
         if side == b"far":
             second = self.start + (time - self.first) * self.scale // 1_000_000_000
             found.append((second, len(content) - at - 3))
+
+    def one_sided(self) -> bool:
+        """Whether one side has lost its input (`ENDED_SECONDS`). ffmpeg writes on without it."""
+        if self.lost or self.first is None:
+            return False
+        ends = [self.newest.get(side, self.first) for side in (b"far", b"near")]
+        return (max(ends) - min(ends)) * self.scale > ENDED_SECONDS * 1_000_000_000
 
 
 class Listening:
@@ -178,6 +191,7 @@ class Listening:
         self.quiet_since: int | None = None
         self.closed_at = 0                  # when a file was closed for a quiet after talk
         self.again = False                  # whether the second close of that quiet is to come
+        self.ended = ""                     # the file before this one, where it was one-sided
 
     def hear(self, paths: Iterable[str]) -> None:
         """Read what the files of the sound have got since the last call, over a change of files as
@@ -211,6 +225,7 @@ class Listening:
             for second in range(self.end + 1, file.start):
                 self.taken[second] = 0
         self._note(self._due(file.start), file.start)
+        self.ended = self.file.name if self.file and self.file.one_sided() else ""
         self.file = file
 
     def _loud(self, second: int) -> bool:

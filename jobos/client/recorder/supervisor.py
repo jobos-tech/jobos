@@ -1606,6 +1606,11 @@ class Ring:
         others in a call have fallen silent (`listening`)."""
         sound = self.writers[1]
         self.listening.hear(path for path, *_ in listing.segments(sound.prefix))
+        ended, self.listening.ended = self.listening.ended, ""
+        if ended and sound.alive() and sound.encoders[-1][1] <= ended:
+            # The ffmpeg that wrote this file goes on without one side, whose input has ended. A
+            # writer that does not last reads both sides anew with each file, so this one does now.
+            sound.renew = True
         if sound.alive() and self.listening.close_now(now()):
             log(self.logfh, "audio: a new file, because the far side is quiet")
             sound.cut = True
