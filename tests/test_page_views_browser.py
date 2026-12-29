@@ -321,6 +321,11 @@ class Addresses(Viewed):
         self.assertEqual(self.words("across"), {"job": "acme", "view": "timeline",
                                                 "day": "2026-03-14"})
 
+    def test_the_row_leads_to_the_views_in_this_order(self):
+        """As a person reads the row. No other test holds it whole, so a view that is added is given
+        its place here."""
+        self.assertEqual(self.seen["alone"]["row"], ["Timeline", "Tasks", "Computers", "Settings"])
+
     def test_the_row_has_a_link_for_each_view_and_marks_the_one_that_is_shown(self):
         for name, label in (("alone", "Timeline"), ("task", "Tasks"), ("back", "Timeline")):
             with self.subTest(step=name):
