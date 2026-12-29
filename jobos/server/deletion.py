@@ -132,6 +132,8 @@ KEPT = {
     "variables": "what the person keeps for the job's tools; it is not made of recordings",
     "usage": "how many tokens the agent's models took and when, which holds no word of a "
              "recording or of a chat",
+    "handouts": "when the record of a meeting was handed out to be written, and the times of its "
+                "words, which are none of these words",
 }
 """The tables that a deletion leaves alone, each with why. A table that stands in neither list fails
 a test (`tests/test_care_records_tables.py`): whoever adds one that is filled from recordings has to

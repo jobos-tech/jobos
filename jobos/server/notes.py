@@ -327,6 +327,8 @@ class Notes:
                            "changed = ? WHERE job = ? AND id = ?",
                            (note["title"], note["text"], note["input"], note["wording"], now,
                             job, identifier))
+            if kind == "meeting" and self._store is not None:
+                self._store.records.written(db, job, dict(meeting), note["wording"])
             row = db.execute(_NOTE, (job, identifier)).fetchone()
         return _given(row), held is not None
 

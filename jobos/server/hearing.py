@@ -312,6 +312,10 @@ class Heard:
                                (client, name))
         return dict(row) if row is not None else None
 
+    def files(self, meeting: dict | sqlite3.Row) -> list[sqlite3.Row]:
+        """The sound files of a meeting in the order of time, each with its words."""
+        return self._files(meeting, words=True)
+
     def _files(self, meeting: dict | sqlite3.Row, words: bool = False) -> list[sqlite3.Row]:
         """The sound files that begin within a meeting, in the order of time, each with what is
         kept of the delivery that is there. The words themselves come along with `words` alone."""
@@ -333,7 +337,7 @@ class Heard:
         The turns are in the order of time. Each lies at the moment that its own file has for it.
         One that goes on over a border of two files begins where the first says and ends where the
         second does."""
-        files = self._files(meeting, words=True)
+        files = self.files(meeting)
         if not any(file["known"] for file in files):
             return None
         if wording is not None:
@@ -366,7 +370,7 @@ class Heard:
         It is for a search, which reads the JSON only of what can have a word. A word that is
         nowhere in this text is in no turn of the transcript: where two files meet, words are left
         out, and those that are joined have a blank between them (`_mend`)."""
-        files = self._files(meeting, words=True)
+        files = self.files(meeting)
         if not any(file["known"] for file in files):
             return None
         return "".join(file["turns"] for file in files if file["heard"])
@@ -383,7 +387,7 @@ class Heard:
         behind them those in which nobody spoke. What is there behind these does not matter. None
         where the words are others by now: one of the files was deleted, replaced or heard anew
         since, or one came late."""
-        return _named(self._files(meeting), meeting, wording)
+        return _named(self.files(meeting), meeting, wording)
 
     def said_until(self, meeting: dict) -> int | None:
         """Up to when the words of a meeting go, None where there are none yet. Those of one whose

@@ -1,4 +1,4 @@
-"""The record of a meeting, which an agent writes: when it is due.
+"""The record of a meeting, which an agent writes: when it is due, and who is to write it.
 
 The words of a meeting are there within a minute or two of the last one, and what the meeting came
 to is worth most then. So the server says when the record of a meeting is due (`due`), and the job's
@@ -9,14 +9,34 @@ A person is told of a meeting twice at the most. The first message comes when ne
 a word for a while. That is well before the server can tell by the bytes of the recordings that the
 meeting is over (`jobos.server.meetings`), and it can be wrong: people pause. So there is a second
 one where much was said after the first, once the meeting is over.
+
+A meeting whose record is due is handed out to the one who asks (`Records.next`), and to nobody else
+while that one can be at work on it. The table `handouts` has a row for each message that a meeting
+can get. What it says of a message belongs to a computer and to the stretch of time of the words
+that it covers. The identifier of a meeting can change with a recording that comes late, and nothing
+is told twice for that. The row holds times and no word of what was said.
+
+A handout goes on until its message is out, for `TRIES` tries at the most. It ends in one of four
+ways, which its row says in `how`:
+
+    written     a record of the meeting was written that reaches as far as the words that were
+                handed out, whoever wrote it
+    given_up    none of the tries brought such a record. The last try has this from its beginning
+                on, unless a record comes, so that nobody has to note that its time is over
+    deleted     a recording of the meeting was deleted
+    gone        the meeting has another identifier now, ends earlier or is none any more, and the
+                words that were handed out are not the words of a meeting. So their record was
+                refused and nothing was told. This is the one that counts as no message
 """
 
 from __future__ import annotations
 
 import math
+import re
 import sqlite3
 
 from jobos.server import hearing
+from jobos.server.refused import Refused
 from jobos.server.statements import words
 
 TOOK_PART = 10
@@ -40,6 +60,62 @@ reading: about forty seconds of talk. A goodbye that took a while is less."""
 RECENT = 24 * 3600
 """How many seconds ago the sound of a meeting ended at the most, where its record is due by itself.
 After an absence the older ones are the daily pass's."""
+
+TRY_SECONDS = 15 * 60
+"""How long a meeting that was handed out is left to the one who got it. An agent begins within two
+minutes or not at all, and has written its record after a few more."""
+
+TRIES = 3
+"""How often a meeting is handed out for one message. Every try is a run of a model that the person
+pays for."""
+
+TABLES = """
+CREATE TABLE IF NOT EXISTS handouts (
+    id      INTEGER PRIMARY KEY,
+    job     TEXT NOT NULL REFERENCES jobs(slug),
+    client  TEXT NOT NULL REFERENCES clients(id),
+    meeting TEXT NOT NULL,          -- its identifier when it was handed out
+    wording TEXT,                   -- of the words that were handed out the last time
+    first   REAL NOT NULL,          -- when the first word began that the message covers
+    last    REAL NOT NULL,          -- when the last one ended
+    tries   INTEGER NOT NULL,       -- how often it was handed out
+    began   REAL,                   -- when the try began that is at work, NULL where none is
+    ended   REAL,
+    how     TEXT,                   -- NULL while the handout goes on
+    record  TEXT                    -- the wording of the record that ended it
+);
+CREATE INDEX IF NOT EXISTS handouts_by_client_last ON handouts (client, last);
+"""
+
+_ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/records/next")
+
+
+def install(connection: sqlite3.Connection) -> None:
+    """Create the table in the file that `connection` has open. Safe to run again."""
+    for statement in filter(None, map(str.strip, TABLES.split(";"))):
+        connection.execute(statement)
+
+
+def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | None:
+    """Answer the request, and None for any other one. The listener has let it through its gate for
+    the owner's addresses before, which lets no page key through to this one.
+
+    An agent asks many times a minute whether there is something to write. An answer that hands
+    out nothing leaves no line in the server's log."""
+    match = _ADDRESS.fullmatch(path)
+    if method != "POST" or not match:
+        return None
+    body, store = handler._json(), handler.service.store
+    job = store.job(match.group(1))["slug"]
+    if set(body) - {"not_made"} or not isinstance(body.get("not_made", ""), str):
+        raise Refused(400, "bad_request", "this request has an empty object, or not_made with the "
+                                          "identifier of a meeting to give back")
+    if body:
+        store.records.give_back(job, body["not_made"])
+        return 200, {"meeting": None}
+    answer = store.records.next(job)
+    handler.quiet = answer["meeting"] is None
+    return 200, answer
 
 
 def stretch(files: list[sqlite3.Row]) -> tuple[float, float] | None:
@@ -80,3 +156,131 @@ def due(files: list[sqlite3.Row], open: bool, current: bool, told: list[dict],
     # begun by then. What ends later was said in the files behind.
     return (len(told) == 1 and not open
             and _count(files, "them", told[0]["last"]) >= MORE_WORDS)
+
+
+class Records:
+    """Which meetings of one server are handed out to have their record written. `store` is its
+    records, whose connection and lock everything here goes over."""
+
+    def __init__(self, store):
+        self._store = store
+
+    def next(self, job: str) -> dict:
+        """Hand out the meeting of the job whose record is to be written next: `meeting`, as the
+        list of meetings gives it to who knows of open ones, with the `first` and the `last` moment
+        of its words, and `again`, up to when the record goes that the person was told of before,
+        None where there was none. `meeting` is None where nothing is due, or where somebody is at
+        work on a meeting of the job. Nothing is written then.
+
+        The meetings come in the order of time, and behind the others those that were handed out
+        before without a record. All of it is one transaction that writes, so two who ask at the
+        same moment never get the same meeting, also from two processes."""
+        from jobos.server import meetings       # which imports the records, and they this module
+
+        with self._store.transaction() as db:
+            now = self._store.clock()
+            if db.execute("SELECT 1 FROM handouts WHERE job = ? AND abs(? - began) < ?",
+                          (job, now, TRY_SECONDS)).fetchone():
+                return {"meeting": None}
+            tried = {row["meeting"]: row for row in db.execute(
+                "SELECT * FROM handouts WHERE job = ? AND how IS NULL", (job,))}
+            # The rule looks at the end of the sound, which can lie a little behind that of the
+            # meeting. This only leaves out what is far too old.
+            found = sorted((dict(row) for row in db.execute(
+                "SELECT * FROM meetings WHERE job = ? AND state = 'ready' AND \"end\" > ? "
+                "ORDER BY start, client", (job, now - 2 * RECENT))),
+                key=lambda one: one["id"] in tried)
+            listed = self._store.statements.marked(job, self._store.notes.marked(
+                job, [meetings.given(self._store, one, None, True) for one in found]))
+            for meeting, given in zip(found, listed):
+                files, told = self._store.heard.files(meeting), self._told(db, meeting)
+                if due(files, given["so_far"], given["record"] == "current", told, now):
+                    first, last = stretch(files)
+                    self._hand_out(db, job, given, first, last, tried.get(meeting["id"]), now)
+                    return {"meeting": {**given, "first": first, "last": last},
+                            "again": told[0]["last"] if told and told[0]["how"] == "written"
+                            else None}
+        return {"meeting": None}
+
+    @staticmethod
+    def _told(db: sqlite3.Connection, meeting: dict) -> list[dict]:
+        """The messages of the stretch of time in which a meeting lies, whatever identifier it had
+        then."""
+        return [dict(row) for row in db.execute(
+            "SELECT * FROM handouts WHERE client = ? AND last >= ? AND first < ? "
+            "AND how IN ('written', 'given_up', 'deleted') ORDER BY last",
+            (meeting["client"], meeting["start"], meeting["end"]))]
+
+    @staticmethod
+    def _hand_out(db: sqlite3.Connection, job: str, meeting: dict, first: float, last: float,
+                  before: sqlite3.Row | None, now: float) -> None:
+        """Note that a meeting is handed out with the words that it has. `before` is its row from
+        the tries before, None at the first one."""
+        tries = before["tries"] + 1 if before else 1
+        ends = tries == TRIES
+        db.execute(
+            "INSERT OR REPLACE INTO handouts (id, job, client, meeting, wording, first, last, "
+            "tries, began, ended, how) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (before["id"] if before else None, job, meeting["client"], meeting["id"],
+             meeting["wording"], first, last, tries, now, now + TRY_SECONDS if ends else None,
+             "given_up" if ends else None))
+
+    def give_back(self, job: str, identifier: str) -> None:
+        """Take back that a meeting was handed out, because who got it could not begin. That was no
+        try, and the next who asks can have the meeting."""
+        with self._store.transaction() as db:
+            for row in filter(self._at_work, self._open(db, job, identifier)):
+                if row["tries"] == 1:
+                    db.execute("DELETE FROM handouts WHERE id = ?", (row["id"],))
+                else:
+                    db.execute("UPDATE handouts SET tries = tries - 1, began = NULL, ended = NULL, "
+                               "how = NULL WHERE id = ?", (row["id"],))
+
+    @staticmethod
+    def _open(db: sqlite3.Connection, job: str, identifier: str) -> list[sqlite3.Row]:
+        """The handouts of a meeting that no record has ended, also one that was given up."""
+        return db.execute("SELECT * FROM handouts WHERE job = ? AND meeting = ? "
+                          "AND (how IS NULL OR how = 'given_up')", (job, identifier)).fetchall()
+
+    def _at_work(self, row: sqlite3.Row) -> bool:
+        """Whether somebody can be at work on a handout: its last try began and is not over."""
+        return (row["began"] is not None
+                and abs(self._store.clock() - row["began"]) < TRY_SECONDS)
+
+    # What ends a handout, or a try of it
+
+    def written(self, db: sqlite3.Connection, job: str, meeting: dict, wording: str | None) -> None:
+        """A record of `meeting` was written in the transaction `db`, from the words that `wording`
+        stands for, or without one from all that there are. It ends the handouts whose words it
+        has as well, or where it has all that there are now."""
+        heard = self._store.heard
+        now = heard.wording(meeting)
+        files = heard.files(meeting) if wording is None else heard.up_to(meeting, wording) or []
+        for row in self._open(db, job, meeting["id"]):
+            first, last = stretch(files) or (row["first"], row["first"])
+            if last >= row["last"] or wording in (None, now):
+                db.execute("UPDATE handouts SET first = ?, last = ?, began = NULL, ended = ?, "
+                           "how = 'written', record = ? WHERE id = ?",
+                           (first, last, self._store.clock(), wording or now, row["id"]))
+
+    def refused(self, job: str, identifier: str) -> None:
+        """The record of a meeting was refused because its words are others by now. A try ends
+        with that where the words that were handed out are others as well: the record of who is at
+        work on it was the one, or will be refused in the same way."""
+        with self._store.transaction() as db:
+            meeting = self._store._one("SELECT * FROM meetings WHERE job = ? AND id = ?",
+                                       (job, identifier))
+            for row in self._open(db, job, identifier):
+                if meeting is None or self._store.heard.up_to(meeting, row["wording"]) is None:
+                    db.execute("UPDATE handouts SET began = NULL WHERE id = ?", (row["id"],))
+
+    def gone(self, db: sqlite3.Connection, job: str, identifier: str,
+             left: dict | None = None) -> None:
+        """A meeting is none any more in the transaction `db`, or what is left of it, `left`, ends
+        earlier. Its handout ends where the words that were handed out are not its own any more.
+        One that was given up before stays: that counts as a message."""
+        for row in self._open(db, job, identifier):
+            if (row["how"] is None or self._at_work(row)) and (
+                    left is None or self._store.heard.up_to(left, row["wording"]) is None):
+                db.execute("UPDATE handouts SET began = NULL, ended = ?, how = 'gone' "
+                           "WHERE id = ?", (self._store.clock(), row["id"]))

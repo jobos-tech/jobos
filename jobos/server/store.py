@@ -26,6 +26,7 @@ from jobos.server import job_settings
 from jobos.server import variables
 from jobos.server import usage
 from jobos.server import statements
+from jobos.server import records
 
 PAIRING_SECONDS = 15 * 60
 """How long a pairing code can be used."""
@@ -229,6 +230,8 @@ _STEPS = {
         # How many statements a deletion took. NULL for one from before there were any.
         "ALTER TABLE deletions ADD COLUMN statements INTEGER",
     ],
+    # The table of the handouts is new as well. A JobOS that does not know it would leave a meeting
+    # handed out that it takes out.
     9: [
         # The table as it was before this step, for a file from before there were notes.
         """CREATE TABLE IF NOT EXISTS notes (
@@ -399,6 +402,7 @@ class Store:
         self.variables = variables.Variables(self)
         self.usage = usage.Usage(self._connection, self._lock, clock)
         self.statements = statements.Statements(self)
+        self.records = records.Records(self)
 
     def _prepare(self) -> None:
         """Create what a new file lacks and bring an older file up to date.
@@ -444,6 +448,7 @@ class Store:
             variables.install(db)
             usage.install(db)
             statements.install(db)
+            records.install(db)
             db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?)",
                        (str(SCHEMA),))
             db.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (str(SCHEMA),))
@@ -896,6 +901,9 @@ class Store:
                         'UPDATE meetings SET "end" = ?, sound = ?, state = \'waiting\', '
                         "reason = NULL, changed_at = ? WHERE job = ? AND id = ?",
                         (meeting["end"], meeting["sound"], now, row["job"], row["id"]))
+                    if meeting["end"] < row["end"]:
+                        self.records.gone(db, row["job"], row["id"],
+                                          {**dict(row), "end": meeting["end"]})
                     done["changed"].append(row["id"])
                 if row["open"] != going:
                     db.execute("UPDATE meetings SET open = ?, over_at = ? WHERE job = ? AND id = ?",
@@ -903,6 +911,7 @@ class Store:
             for row in known.values():
                 db.execute("DELETE FROM meetings WHERE job = ? AND id = ?",
                            (row["job"], row["id"]))
+                self.records.gone(db, row["job"], row["id"])
                 done["removed"].append(row["id"])
             if until is None:
                 db.execute("UPDATE sound SET taken = 1 WHERE client = ? AND taken = 0 "

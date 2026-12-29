@@ -126,6 +126,9 @@ For the owner, with the owner token and from this computer only:
                                               bring back a statement that was withdrawn
     POST /v1/owner/jobs/<job>/statements/<id>/remove
                                               remove a statement for good
+    POST /v1/owner/jobs/<job>/records/next    hand out the meeting whose record is to be written
+                                              next, to one asker alone; with `not_made` give back
+                                              one that was handed out
 
 For the page, to a browser on this computer (`jobos.server.page` has the rules):
 
@@ -193,6 +196,7 @@ from jobos.server import usage
 from jobos.server import pieces
 from jobos.server import said_search
 from jobos.server import statements, statements_api
+from jobos.server import records
 from jobos.server.archive import Archive, ArchiveError
 from jobos.server.refused import Refused
 from jobos.server.store import PAIRING_SECONDS, Client, Store, StoreError, out_of_reach
@@ -231,12 +235,12 @@ _STATUS = {
 
 
 OWNERS = (tasks_api.owner, text_api.owner, changes.owner, job_settings.owner, variables.owner,
-          usage.owner, pieces.owner, said_search.owner, statements_api.owner)
+          usage.owner, pieces.owner, said_search.owner, statements_api.owner, records.owner)
 """The functions of other modules that answer the owner's addresses, in the order in which they are
 asked: for a job's tasks and its readers, for the words of its recorded screens, for what was
 changed of it, for its settings and its clock, for its variables, for what the models of its agent
-took, for what a stretch of it has to play, for what was said in its meetings, and for the
-statements of its memory. Each takes the
+took, for what a stretch of it has to play, for what was said in its meetings, for the statements
+of its memory, and for the meetings whose record is due. Each takes the
 handler, the method, the path and the query of a request that was let through. It gives the status
 and the body of the answer, or None for a request that is not its own, and the first answer holds. A
 refusal is raised, as `Refused` where the module has no error of its own."""
@@ -586,7 +590,12 @@ class Service:
 
     def write_note(self, job: str, body: dict) -> tuple[int, dict]:
         self.store.job(job)
-        note, replaced = self.store.notes.write(job, body)
+        try:
+            note, replaced = self.store.notes.write(job, body)
+        except notes.NotesError as refusal:
+            if refusal.code == "other_words":
+                self.store.records.refused(job, body["meeting"])
+            raise
         return (200 if replaced else 201), {"note": note, "replaced": replaced}
 
     def remove_note(self, job: str, identifier: str) -> dict:
@@ -640,6 +649,7 @@ class Handler(BaseHTTPRequestHandler):
     timeout = 120          # a peer that goes silent does not hold a thread for ever
     disable_nagle_algorithm = True      # the body of an answer does not wait for the head's receipt
     service: Service       # set by `make_server`
+    quiet = False          # set for an answer that leaves no line in the log
 
     def do_GET(self) -> None:
         self._handle("GET")
@@ -761,9 +771,12 @@ class Handler(BaseHTTPRequestHandler):
             # learn whether this is the server its token belongs to, before it sends it.
             if (method, path) == ("GET", "/v1/owner/proof"):
                 # For this end of the connection that the question came over, which is not
-                # what the listener is bound to where it listens on every address.
-                return 200, service.proof(parse_qs(url.query), self.client_address[0],
-                                          forwarded, *self.connection.getsockname()[:2])
+                # what the listener is bound to where it listens on every address. One comes
+                # before every request of a program, and that one has a line in the log.
+                proof = service.proof(parse_qs(url.query), self.client_address[0],
+                                      forwarded, *self.connection.getsockname()[:2])
+                self.quiet = True
+                return 200, proof
             # A page key is let through to what it may read or change, and refused for all else.
             if not page.admits(self, method, path, forwarded):
                 service.owner(authorization, self.client_address[0], forwarded)
@@ -869,6 +882,13 @@ class Handler(BaseHTTPRequestHandler):
             format = "a request for a search, for notes or for statements could not be read"
             args = ()
         super().log_error(format, *args)
+
+    def log_request(self, code: Any = "-", size: Any = "-") -> None:
+        """Write the line of an answer, except for one that is `quiet`. The next over the same
+        connection has a line again, also where the library refuses that request by itself."""
+        quiet, self.quiet = self.quiet, False
+        if not quiet:
+            super().log_request(code, size)
 
     def log_message(self, format: str, *args: Any) -> None:
         log.info("%s %s", self.address_string(),

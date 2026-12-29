@@ -179,6 +179,7 @@ class Computer(unittest.TestCase):
                 for column in ("open", "over_at"):
                     raw.execute(f"ALTER TABLE meetings DROP COLUMN {column}")
             if form < 9:
+                raw.execute("DROP TABLE handouts")
                 raw.execute("ALTER TABLE notes DROP COLUMN wording")
         return path
 
