@@ -131,7 +131,7 @@ def has_bindings(python: str) -> bool:
         tried = subprocess.run(
             [python, "-c", "import dbus, dbus.mainloop.glib, gi.repository.GLib"],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            timeout=20)
+            env=helper_environment(dict(os.environ)), timeout=20)
     except (OSError, subprocess.SubprocessError):
         return False
     return tried.returncode == 0

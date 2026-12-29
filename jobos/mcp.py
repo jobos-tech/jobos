@@ -148,14 +148,14 @@ def stanza(job: str) -> str:
     installed JobOS as an entry for a start at login does: this installation's Python by its
     full path and, for a second copy, the home that sets it apart.
 
-    One word is not in an entry for a login, `-P`. An agent can start the program in the
-    directory that the person works in, and Python looks there first for the module that it is
-    told to run and for each one that this imports. With `-P` it does not, so a `json.py` in a
-    project neither stands in the way of the program nor is run by it.
+    The `-P` in it matters here too. An agent can start the program in the directory that the
+    person works in, and Python looks there first for the module that it is told to run and for
+    each one that this imports. With `-P` it does not, so a `json.py` in a project neither stands
+    in the way of the program nor is run by it.
     """
     program, *words = autostart.command("server")[:-2]      # without the role and its `run`
     return json.dumps({"mcpServers": {f"jobos-{job}": {
-        "command": program, "args": ["-P", *words, "mcp", job]}}}, indent=2)
+        "command": program, "args": [*words, "mcp", job]}}}, indent=2)
 
 
 # -- the exchange ----------------------------------------------------------------------------

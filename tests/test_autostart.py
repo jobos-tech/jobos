@@ -325,7 +325,7 @@ class Systemd(Fixture):
         said = autostart.on("client")
         self.assertEqual(self.unit(CLIENT).read_text(encoding="utf-8"), UNIT.format(
             noun="recorder", more=NOT_AGAIN,
-            command="/opt/py/bin/python3 -m jobos client run"))
+            command="/opt/py/bin/python3 -P -m jobos client run"))
         self.assertEqual(self.changes(), [RELOAD, systemctl("enable", CLIENT),
                                           systemctl("restart", CLIENT)])
         found = self.manager()
@@ -340,7 +340,7 @@ class Systemd(Fixture):
     def test_the_servers_unit_runs_the_server(self):
         autostart.on("server")
         self.assertEqual(self.unit(SERVER).read_text(encoding="utf-8"), UNIT.format(
-            noun="server", more=LONGER, command="/opt/py/bin/python3 -m jobos server run"))
+            noun="server", more=LONGER, command="/opt/py/bin/python3 -P -m jobos server run"))
         self.assertFalse(self.unit(CLIENT).exists())
 
     def test_only_the_server_is_started_again_more_seldom_after_each_failed_start(self):
@@ -443,7 +443,7 @@ class Systemd(Fixture):
             self.assertEqual(autostart.status("server")["how"], f"the systemd user unit {named}")
         self.assertIn(named, said)
         quoted = '"' + str(first).replace("\\", "\\\\") + '"'
-        self.assertIn(f"ExecStart=/opt/py/bin/python3 -m jobos --home {quoted} server run\n",
+        self.assertIn(f"ExecStart=/opt/py/bin/python3 -P -m jobos --home {quoted} server run\n",
                       self.unit(named).read_text(encoding="utf-8"))
         self.assertFalse(self.unit(SERVER).exists(), "the copy without a home of its own")
         self.assertEqual(self.changes()[-2:], [systemctl("enable", named),
@@ -500,7 +500,8 @@ class Systemd(Fixture):
         self.python = '/opt/my tools/100%/the "new" one/python'
         autostart.on("client")
         lines = self.unit(CLIENT).read_text(encoding="utf-8").splitlines()
-        self.assertIn(r'ExecStart="/opt/my tools/100%%/the \"new\" one/python" -m jobos client run',
+        self.assertIn(r'ExecStart="/opt/my tools/100%%/the \"new\" one/python" -P -m jobos '
+                      'client run',
                       lines)
 
     def test_each_word_is_written_so_that_systemd_reads_it_back_unchanged(self):
@@ -628,7 +629,7 @@ class Systemd(Fixture):
         said = autostart.on("client")
         self.assertEqual(self.unit(CLIENT).read_text(encoding="utf-8"), UNIT.format(
             noun="recorder", more=NOT_AGAIN,
-            command="/opt/py/bin/python3 -m jobos client run"))
+            command="/opt/py/bin/python3 -P -m jobos client run"))
         self.assertEqual(self.changes()[3:], [RELOAD, systemctl("enable", CLIENT),
                                               systemctl("restart", CLIENT)])
         self.assertIn("was started now", said)
@@ -822,7 +823,7 @@ class Launchd(Fixture):
         log = str(paths.dirs().state / "server.log")
         self.assertEqual(plistlib.loads(self.plist(f"{AGENT}.server").read_bytes()), {
             "Label": f"{AGENT}.server",
-            "ProgramArguments": ["/opt/py/bin/python3", "-m", "jobos", "server", "run"],
+            "ProgramArguments": ["/opt/py/bin/python3", "-P", "-m", "jobos", "server", "run"],
             "RunAtLoad": True,
             "KeepAlive": {"SuccessfulExit": False},
             "ExitTimeOut": 60,
@@ -854,7 +855,7 @@ class Launchd(Fixture):
         said = autostart.on("client")
         agent = plistlib.loads(self.plist(f"{AGENT}.client").read_bytes())
         self.assertEqual(agent["ProgramArguments"], [
-            str(self.app), "run", "/opt/py/bin/python3", "-m", "jobos", "client", "run"])
+            str(self.app), "run", "/opt/py/bin/python3", "-P", "-m", "jobos", "client", "run"])
         self.assertEqual(agent["StandardErrorPath"], str(paths.dirs().state / "client.log"))
         # What the person will be asked, and about which program.
         self.assertIn("about that application, not about the terminal", said)
@@ -947,7 +948,7 @@ class Launchd(Fixture):
         agent = plistlib.loads(self.plist(labels[first]).read_bytes())
         self.assertEqual(agent["Label"], labels[first])
         self.assertEqual(agent["ProgramArguments"], [
-            "/opt/py/bin/python3", "-m", "jobos", "--home", str(first), "server", "run"])
+            "/opt/py/bin/python3", "-P", "-m", "jobos", "--home", str(first), "server", "run"])
         self.assertEqual(agent["StandardOutPath"], str(first / "state" / "server.log"))
         self.assertEqual(sorted(self.manager()["loaded"]),
                          sorted([f"{AGENT}.server", *labels.values()]))
@@ -1043,7 +1044,7 @@ class Launchd(Fixture):
         self.assertEqual(self.changes()[1:], [self.bootout(f"{AGENT}.client"),
                                               self.bootstrap(f"{AGENT}.client")])
         self.assertEqual(plistlib.loads(self.plist(f"{AGENT}.client").read_bytes())[
-            "ProgramArguments"][1:], ["run", "/opt/py/bin/python3", "-m", "jobos", "client",
+            "ProgramArguments"][1:], ["run", "/opt/py/bin/python3", "-P", "-m", "jobos", "client",
                                       "run"])
         self.assertIn("was started now", said)
 
@@ -1153,8 +1154,8 @@ class RunKey(Fixture):
     def test_on_writes_the_value_and_starts_the_role(self):
         said = autostart.on("server")
         self.assertEqual(self.registry.keys, {
-            RUN: {"JobOS server": f'"{self.pythonw}" -m jobos server run'}})
-        self.assertEqual(self.started, [[self.pythonw, "-m", "jobos", "server", "run"]])
+            RUN: {"JobOS server": f'"{self.pythonw}" -P -m jobos server run'}})
+        self.assertEqual(self.started, [[self.pythonw, "-P", "-m", "jobos", "server", "run"]])
         self.assertIn('The value "JobOS server" of the registry key HKCU\\' + RUN
                       + " is installed", said)
         self.assertIn("the server starts when you log in", said)
@@ -1164,8 +1165,8 @@ class RunKey(Fixture):
 
     def test_the_recorders_value_runs_the_recorder(self):
         autostart.on("client")
-        self.assertEqual(self.value("JobOS client"), f'"{self.pythonw}" -m jobos client run')
-        self.assertEqual(self.started, [[self.pythonw, "-m", "jobos", "client", "run"]])
+        self.assertEqual(self.value("JobOS client"), f'"{self.pythonw}" -P -m jobos client run')
+        self.assertEqual(self.started, [[self.pythonw, "-P", "-m", "jobos", "client", "run"]])
 
     def test_the_command_line_is_written_as_windows_takes_it_apart(self):
         for words, line in (
@@ -1219,7 +1220,7 @@ class RunKey(Fixture):
             False, True, 'the value "JobOS server" of the registry key HKCU\\' + RUN))
 
         said = autostart.on("server")
-        self.assertEqual(self.value("JobOS server"), f'"{self.pythonw}" -m jobos server run')
+        self.assertEqual(self.value("JobOS server"), f'"{self.pythonw}" -P -m jobos server run')
         self.assertEqual(self.started, [], "the value is there for the next login, no more")
         self.assertIn("The server runs already, started by hand, and was left alone", said)
         self.assertIn("takes over at the next login", said)
@@ -1249,13 +1250,13 @@ class RunKey(Fixture):
         autostart.on("server")
         self.assertIs(running.stop(paths.dirs()), True)
         self.assertIn("was started now", autostart.on("server"))
-        self.assertEqual(self.started, [[self.pythonw, "-m", "jobos", "server", "run"]])
+        self.assertEqual(self.started, [[self.pythonw, "-P", "-m", "jobos", "server", "run"]])
 
     def test_a_recorder_started_by_hand_is_not_started_a_second_time_and_off_leaves_it(self):
         self.recorder_runs()
         self.assertTrue(autostart.status("client")["running"])
         said = autostart.on("client")
-        self.assertEqual(self.value("JobOS client"), f'"{self.pythonw}" -m jobos client run')
+        self.assertEqual(self.value("JobOS client"), f'"{self.pythonw}" -P -m jobos client run')
         self.assertEqual(self.started, [])
         self.assertIn("The recorder runs already, started by hand, and was left alone", said)
         self.assertIn("takes over at the next login", said)
@@ -1278,7 +1279,7 @@ class RunKey(Fixture):
         self.registry.keys[RUN] = {"JobOS client": "C:\\old\\pythonw.exe -m jobos client run"}
         self.recorder_runs()
         said = autostart.on("client")
-        self.assertEqual(self.value("JobOS client"), f'"{self.pythonw}" -m jobos client run')
+        self.assertEqual(self.value("JobOS client"), f'"{self.pythonw}" -P -m jobos client run')
         self.assertIn("is installed", said)
         self.assertNotIn("already installed", said)
         self.assertEqual(self.started, [], "the recorder a person started is left alone")
@@ -1293,8 +1294,8 @@ class RunKey(Fixture):
             said = autostart.on("client")
         self.assertEqual(asked.call_count, 2, "the old recorder was asked to end, and had")
         asked.assert_called_with(pairing.ring_dir(paths.dirs()))
-        self.assertEqual(self.value("JobOS client"), f'"{self.pythonw}" -m jobos client run')
-        self.assertEqual(self.started, [[self.pythonw, "-m", "jobos", "client", "run"]])
+        self.assertEqual(self.value("JobOS client"), f'"{self.pythonw}" -P -m jobos client run')
+        self.assertEqual(self.started, [[self.pythonw, "-P", "-m", "jobos", "client", "run"]])
         self.assertIn("was started now", said)
         self.assertEqual(said.splitlines()[-1], "It runs without a window, and writes what it "
                          f"would print to {paths.dirs().state / 'client.log'}.")
@@ -1377,9 +1378,9 @@ class RunKey(Fixture):
             said = autostart.on("server")
         self.assertIn(f'"JobOS server {digest}"', said)
         self.assertEqual(self.registry.keys, {RUN: {
-            f"JobOS server {digest}": f'"{self.pythonw}" -m jobos --home "{first}" server run'}})
+            f"JobOS server {digest}": f'"{self.pythonw}" -P -m jobos --home "{first}" server run'}})
         self.assertEqual(self.started, [
-            [self.pythonw, "-m", "jobos", "--home", str(first), "server", "run"]])
+            [self.pythonw, "-P", "-m", "jobos", "--home", str(first), "server", "run"]])
 
     def test_two_copies_leave_each_others_values_and_roles_alone(self):
         first = self.tmp / "first"

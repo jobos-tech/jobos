@@ -301,7 +301,7 @@ class WithTheRunKey(Refusals, RunKeyAccount):
         return f"What it printed is in {paths.dirs().state / f'{role}.log'}."
 
     def was_started(self, role):
-        self.assertIn([self.pythonw, "-m", "jobos", role, "run"], self.started)
+        self.assertIn([self.pythonw, "-P", "-m", "jobos", role, "run"], self.started)
 
     def test_a_role_that_ended_is_not_said_to_run_without_a_window(self):
         with self.looking(False):
@@ -310,7 +310,7 @@ class WithTheRunKey(Refusals, RunKeyAccount):
 
     def left_installed(self, role):
         self.assertEqual(self.registry.keys[stand_ins.RUN][f"JobOS {role}"],
-                         f'"{self.pythonw}" -m jobos {role} run')
+                         f'"{self.pythonw}" -P -m jobos {role} run')
         self.assertEqual(self.started, [])
 
     def test_a_recorder_that_an_older_value_started_is_not_ended(self):

@@ -727,8 +727,9 @@ class Maker:
         """Start a child on `file`, whose recognizer is given `count` threads."""
         self.file, self.started = file, time.monotonic()
         work = self._work(file["client"], file["name"])
+        # With `-P` it takes no module out of the directory in which the server was started.
         command = [sys.executable, *(["-B"] if sys.dont_write_bytecode else []),
-                   "-m", "jobos.server.transcribe", str(work / "task.json")]
+                   "-P", "-m", "jobos.server.transcribe", str(work / "task.json")]
         # The child finds this JobOS also where it was not installed but is run from a
         # directory.
         environment = dict(os.environ)

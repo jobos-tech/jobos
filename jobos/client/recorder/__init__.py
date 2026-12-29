@@ -52,11 +52,18 @@ def helper(module: str, *arguments: object, python: str | None = None) -> list[s
 
 
 def helper_environment(env: dict[str, str]) -> dict[str, str]:
-    """`env` with the import path that lets a helper find this package.
+    """`env` with what the Python of a helper has to know, so every helper is started in it.
 
-    An installed JobOS needs nothing. A checkout that is run in place is found through the
-    current directory of whoever started it, which a child started elsewhere would not have.
+    One is the import path that lets it find this package. An installed JobOS needs nothing. A
+    checkout that is run in place is found through the current directory of whoever started it,
+    which a child started elsewhere would not have.
+
+    The other keeps it from taking a module out of the current directory, where it would look
+    first: a person's `json.py` there would be run in the place of Python's own. `-P` says the
+    same in the command, but an interpreter older than Python 3.11, as the distribution's can
+    be that runs a helper, ends with an error at that option. It passes over the variable.
     """
+    env["PYTHONSAFEPATH"] = "1"
     root = str(Path(__file__).resolve().parents[3])
     known = env.get("PYTHONPATH", "")
     if root not in known.split(os.pathsep):

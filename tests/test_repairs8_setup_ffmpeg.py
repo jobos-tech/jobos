@@ -207,7 +207,7 @@ class WithSystemd(Account):
                         self.set(role, ffmpeg=str(self.program_in(self.tmp / "elsewhere")))
                     self.assertIn(f"The {NOUN[role]} was started now.", autostart.on(role))
                     text = unit.read_text(encoding="utf-8")
-                    self.assertIn(f"ExecStart=/opt/py/bin/python3 -m jobos {role} run\n", text)
+                    self.assertIn(f"ExecStart=/opt/py/bin/python3 -P -m jobos {role} run\n", text)
                     self.assertNotIn("PATH", text)
 
 
@@ -254,7 +254,8 @@ class WithTheRunKey(Account):
             with self.subTest(role=role):
                 self.set(role, ffmpeg=named)
                 autostart.on(role)
-                self.assertEqual(self.started.pop(), [self.pythonw, "-m", "jobos", role, "run"])
+                self.assertEqual(self.started.pop(),
+                                 [self.pythonw, "-P", "-m", "jobos", role, "run"])
 
     def test_a_setting_that_names_a_path_where_nothing_is_is_left_to_the_role(self):
         self.set("client", ffmpeg=str(self.tmp / "nowhere" / "ffmpeg.exe"))

@@ -169,7 +169,7 @@ class RunKey(test_autostart.Fixture):
         asked.assert_not_called()
         pythonw = self.tmp / "Program Files" / "Python" / "pythonw.exe"
         self.assertEqual(self.registry.keys[RUN],
-                         {"JobOS client": f'"{pythonw}" -m jobos client run'})
+                         {"JobOS client": f'"{pythonw}" -P -m jobos client run'})
         self.assertEqual((self.registry.changes, self.started), ([("set", "JobOS client")], []))
         self.assertIs(autostart.refresh("client"), False)
         self.assertEqual(self.registry.changes, [("set", "JobOS client")])

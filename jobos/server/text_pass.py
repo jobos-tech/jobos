@@ -504,7 +504,8 @@ def start_child(work: Path, task: dict) -> subprocess.Popen:
     It is started as the one for a transcript is, so that everything that it starts can be ended
     with it: as a session of its own, and on Windows as a process group of its own. Its environment
     is the server's with that of the engines over it (`text_engines.environment`), because a library
-    reads its variables when it is loaded.
+    reads its variables when it is loaded. With `-P` it takes no module out of the directory in
+    which the server was started.
     """
     files.write_json(work / TASK, {"form": FORM, **task})
     environment = {**os.environ, **text_engines.environment()}
@@ -515,7 +516,7 @@ def start_child(work: Path, task: dict) -> subprocess.Popen:
             else {"start_new_session": True})
     return subprocess.Popen(
         [sys.executable, *(["-B"] if sys.dont_write_bytecode else []),
-         "-m", "jobos.server.text_pass", str(work / TASK)],
+         "-P", "-m", "jobos.server.text_pass", str(work / TASK)],
         stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         env=environment, **more)
 

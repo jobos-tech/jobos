@@ -148,7 +148,7 @@ class TheEntryForTheLogin(unittest.TestCase):
 
     def test_each_system_reads_the_command_back_as_it_is(self):
         for name in NAMES:
-            words = [f"/{name}/uv/tools/jobos/bin/python", "-m", "jobos", "server", "run"]
+            words = [f"/{name}/uv/tools/jobos/bin/python", "-P", "-m", "jobos", "server", "run"]
             of_windows = [f"C:\\{name}\\uv\\tools\\jobos\\Scripts\\pythonw.exe", *words[1:]]
             with self.subTest(name), mock.patch.object(autostart, "_python", lambda: words[0]), \
                     mock.patch.object(autostart, "_home", lambda: None), \

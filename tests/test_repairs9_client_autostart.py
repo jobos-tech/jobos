@@ -147,11 +147,11 @@ class WithTheRunKey(Settings, accounts.RunKeyAccount):
 
     def left_installed(self):
         self.assertEqual(self.registry.keys[stand_ins.RUN],
-                         {"JobOS client": f'"{self.pythonw}" -m jobos client run'})
+                         {"JobOS client": f'"{self.pythonw}" -P -m jobos client run'})
         self.assertEqual(self.started, [])
 
     def was_started(self):
-        self.assertEqual(self.started[-1], [self.pythonw, "-m", "jobos", "client", "run"])
+        self.assertEqual(self.started[-1], [self.pythonw, "-P", "-m", "jobos", "client", "run"])
 
 
 if __name__ == "__main__":

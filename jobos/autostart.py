@@ -7,7 +7,7 @@ remove and describe an entry of the system's own way of starting a program for o
     macOS    a launchd agent, `tech.jobos.server` or `tech.jobos.client`
     Windows  a value of the account's `Run` key, `JobOS server` or `JobOS client`
 
-The entry runs a role as `PYTHON -m jobos ROLE run`, with the Python that runs this
+The entry runs a role as `PYTHON -P -m jobos ROLE run`, with the Python that runs this
 installation, so that nothing depends on a `jobos` command being found by the session that
 starts the entry. Everything is the account's own: nothing here asks for elevated rights or
 writes outside the account's directories.
@@ -584,9 +584,13 @@ def _suffix() -> str:
 
 
 def command(role: str) -> list[str]:
-    """What an entry runs: the role, through this installation's Python and for its home."""
+    """What an entry runs: the role, through this installation's Python and for its home.
+
+    Without `-P` Python looks for each module in the current directory first, which for an entry
+    is the home of the account. A file there with the name of a module of Python's own, such as
+    `calendar.py`, would be run in the place of that one, and the role would not start."""
     home = _home()
-    return [_python(), "-m", "jobos", *(["--home", home] if home else []), role, "run"]
+    return [_python(), "-P", "-m", "jobos", *(["--home", home] if home else []), role, "run"]
 
 
 def _capital(text: str) -> str:

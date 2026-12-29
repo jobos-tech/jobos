@@ -386,7 +386,7 @@ class TheEntryOfARecorderThatWasEnded(entries.RunKeyAccount):
         without the lock, `on` found nothing to do for a minute."""
         locks_as_windows_does(self)
         value = 'The value "JobOS client" of the registry key HKCU\\' + entries.stand_ins.RUN
-        start = [self.pythonw, "-m", "jobos", "client", "run"]
+        start = [self.pythonw, "-P", "-m", "jobos", "client", "run"]
         self.assertIn("The recorder was started now.", autostart.on("client").splitlines())
         self.recorder_runs()
         self.without_a_terminal("client")
