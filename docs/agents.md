@@ -277,9 +277,10 @@ The record of a meeting names the sound of the transcript that the agent read in
 process of Hermes, and otherwise the sound that the meeting has when the record is written.
 Where the transcript was made anew between the reading and the writing, because more of the
 meeting's sound arrived or a part of it was deleted, the server refuses the record, and the agent is
-told to read the transcript again. If it writes none then, the next daily pass does. A later part of
-a long transcript that was made again since its first part was read is not given: the agent is told
-to read it again from part 1.
+told to read the transcript again. It also refuses the record of a meeting that still goes on, which
+would lack the rest. If the agent writes none then, the next daily pass does. A later part of a long
+transcript that was made again since its first part was read is not given: the agent is told to read
+it again from part 1.
 
 ### The daily pass
 

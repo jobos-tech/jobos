@@ -34,12 +34,15 @@ For the owner, with the owner token and from this computer only:
                                               with whether the job's notes hold a record
                                               of it; with `open=1`, also those that may
                                               still be going on, and `so_far` says of
-                                              each whether it may: its `end` is then where
-                                              the sound that is there ends
-    GET  /v1/owner/jobs/<job>/meetings/<id>   one meeting with the turns of its transcript;
-                                              with `open=1` as in the list, and without it
-                                              the transcript of one that may still be going
-                                              on is said to wait
+                                              each whether it may, and `said_until` up to
+                                              when its words are there: its `end` is then
+                                              where the sound that is there ends
+    GET  /v1/owner/jobs/<job>/meetings/<id>   one meeting with the turns of its transcript, and
+                                              in `missing` the stretches between them that
+                                              have no words; with `open=1` as in the list
+                                              and with the turns that are there, and without
+                                              it no turns as long as the meeting may be going
+                                              on or a recording of it waits to be heard
     GET  /v1/owner/jobs/<job>/notes           the notes of a job, newest change first, and
                                               those that hold the `words` asked for
     POST /v1/owner/jobs/<job>/notes           write a note, or replace the one it stands for

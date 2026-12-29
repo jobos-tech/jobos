@@ -119,9 +119,11 @@ pass and a capture module do what their programs do.
 `jobos paths` prints the three directories that JobOS keeps its files in: `config` for settings and
 credentials, `data` for the recordings and the records, and `state` for logs and for what JobOS
 notes about what runs. On the server, `jobs/<job>/recordings` under `data` holds the recordings of
-a job, `jobs/<job>/meetings` the transcripts, `passes/<pass>` what a pass of a package keeps, and
+a job, `jobs/<job>/meetings` the transcripts as files, `passes/<pass>` what a pass of a package
+keeps, and
 the file `server.db` the records: the jobs and what was set for each, the pairings, the index of the
-recordings, the meetings, the words that were read on the screens, the notes, the messages of your
+recordings, the meetings, the words that were said in them, those that were read on the screens, the
+notes, the messages of your
 chats with their tasks, and [the variables of your jobs](job.md#the-variables-of-a-job) with their values.
 It also has a row for each request that a job's agent made to a model ([What the agent's models
 took](agents.md#what-the-agents-models-took)), so a copy of it holds the identifiers of the agent's chats
@@ -330,7 +332,8 @@ it really covers.
 
 With the recordings go the words that were read on their screens, the transcripts of the meetings
 that were heard in them and the records that an agent wrote of those meetings; `--keep-notes` keeps
-the records. Where enough of a meeting is left, a new transcript is made of that. The record of a
+the records. Where enough of a meeting is left, it has a new transcript with the words of the
+recordings that are left, and none of these is heard again. The record of a
 day is kept, because most of it is about other things, and the command names it. It can say what the
 screens showed in the stretch, and `--day-notes` deletes it too. That goes for each day on which the
 stretch lies, or a meeting began that was heard in it, by the clock of the job or by that of the
@@ -481,7 +484,8 @@ A deletion does not reach everything. These can stay:
   before the computer fell asleep.
 - **What the disk still holds.** JobOS removes files as any program does and does not overwrite the
   disk, so a snapshot or a backup of the disk keeps them. `jobos server delete` names copies of the
-  server's records that lie beside them, which hold the words of the screens too. In the records
+  server's records that lie beside them, which hold the words of the meetings and of the screens
+  too. In the records
   themselves a deleted text is overwritten. Now and then a copy of one stays in a part of the file
   that is no longer used, until that part is written again. And where another program is reading the
   records at that moment, what was deleted can stay in a file beside them, which the server tries to

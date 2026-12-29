@@ -106,8 +106,7 @@ EVERY = 60.0
 """Seconds from one pass to the next, where no sound file arrives in between."""
 
 TICK = 2.0
-"""Seconds from one look at the transcript that is being made to the next, and the time for which
-no sound file has arrived before such a look (`Pass.run`)."""
+"""Seconds from one look at the sound file that is being made into words to the next."""
 
 
 class MeetingsError(Exception):
@@ -330,8 +329,8 @@ def found(rows: list[dict], now: float) -> tuple[list[dict], int | None]:
 
     A meeting is `start`, `end` and `sound`: one SHA-256 over the names of the segments in
     between and the SHA-256 of each. It says what a transcript of the meeting is made from.
-    When a segment arrives late or is delivered again with other bytes, it differs, and the
-    transcript is made again.
+    When a segment arrives late or is delivered again with other bytes, it differs, and that
+    segment has to be heard before the meeting has a transcript again.
 
     `open` says that the meeting may still be going on. A run is over when the periods after its
     last one that end it are over themselves, as `sounding` judges a period, and have no sound.

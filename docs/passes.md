@@ -203,6 +203,16 @@ JSON:
 status, answer = context.request("GET", "/v1/owner/jobs/acme/meetings")
 ```
 
+`answer["meetings"]` has the meetings that are over. With the `id` of one behind the address and a
+`/` before it, the answer has the `turns` of its transcript, once every recording of it that has
+arrived was heard. Each has its `start` and its `end` in seconds since 1970, by the beginning of the
+recording in which it was said, so a moment of a turn is the same one in `context.frame` and in the
+recordings. The stretches that could not be made into words are in `missing`, each with its `start`,
+its `end` and the `reason`. With `?open=1` the meetings that may still be going on are in the list
+as well, marked with `so_far`, and the turns are given as far as there are any, which is up to
+`said_until`. The server takes the record of a meeting, a note of the kind `meeting`, once the
+meeting is over, and refuses it with `stale` before.
+
 A note is the way for a pass to put a result where the owner's commands and the job's agent
 find it. What a request takes is a `dict`, which is sent as JSON:
 

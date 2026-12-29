@@ -647,8 +647,10 @@ GET  /v1/owner/jobs/<job>/frame?at=...    the screen at a moment, as a JPEG; wit
 GET  /v1/owner/jobs/<job>/meetings        the meetings found in the recordings, each with
                                           whether the job's notes hold a record of it; with
                                           open=1, also those that may still be going on
-GET  /v1/owner/jobs/<job>/meetings/<id>   one meeting with the turns of its transcript; one that
-                                          may still be going on has them only with open=1
+GET  /v1/owner/jobs/<job>/meetings/<id>   one meeting with the turns of its transcript and the
+                                          stretches that have no words; one that may still be
+                                          going on, or of which a recording waits to be heard,
+                                          has turns only with open=1
 GET  /v1/owner/jobs/<job>/notes           POST /v1/owner/jobs/<job>/notes
 GET  /v1/owner/jobs/<job>/notes/<id>      POST /v1/owner/jobs/<job>/notes/<id>/remove
 GET  /v1/owner/jobs/<job>/brief           what the job is about: the note of that kind, the
@@ -841,7 +843,8 @@ a row per segment goes into a SQLite index. Raw recordings are the source of tru
 recorded: every transcript and derived view can be rebuilt from them. The index also holds what
 no recording says: the jobs, the pairings, the order in which the segments arrived, which pictures
 were deleted for their age, what a person had deleted, the notes, and what a reader delivered of the
-person's chats. It holds the words that were read on the screens as well. They come from the
+person's chats. It holds the words that were heard in the sound, and those that were read on the
+screens as well. The latter come from the
 pictures, and cannot be read again once these are deleted. It does not stand in for a file: a
 segment whose file is gone from the archive is taken again when its client offers it.
 
@@ -1005,8 +1008,13 @@ removed, before the files of the recordings go, and nothing that was read is wri
 lock holds that in either order: a process is started only under it and after a look at whether the
 records still have the recording, and the deletion asks for it after it has taken the rows out.
 
+The words that were heard in a removed recording go with its row too. Where it is being heard at
+that moment, the process that hears it is ended, and its copy of the recording is removed. A
+process that hears another recording goes on.
+
 The meetings whose sound held a removed recording lose their transcripts and, unless the owner keeps
-them, the records that were written of them, and are looked for again in the sound that is left. A
+them, the records that were written of them, and are looked for again in the sound that is left. One
+that is still found has a transcript at once, put together from the words that are left. A
 record names the sound that it was written from, so one that was written while its meeting had
 another beginning or end is found as well. In one case it is not: where the meeting began before the
 stretch by what the record says and the sound that it was written from was replaced since, nothing
@@ -1146,30 +1154,60 @@ a computer that was offline, extends a meeting or joins it with the next.
 
 A meeting that is marked as open may still be going on. It is given only to those who ask with
 `open=1`, because a program that does not know of such meetings would take what there is of one for
-the whole. With `open=1` every meeting has `so_far`, which is true for one that is marked. Without
+the whole. With `open=1` every meeting has `so_far`, which is true for one that is marked, and
+`said_until`, the moment up to which its words are there. Without
 it the list leaves that one out, and the answer for it alone gives no turns and says that its
-transcript waits. The `end` that is given for it is where the sound of it that is there ends. A
-transcript that is made stays as it is when the mark goes or comes back.
+transcript waits. The `end` that is given for it is where the sound of it that is there ends.
 
-No transcript is begun of a meeting that is marked, nor while sound files arrive one closely after
-the other, as from a computer that was offline: it would be the transcript of half a meeting.
+Each sound segment of a meeting is heard by itself once it has arrived, also while the meeting goes
+on. It is decoded, each side into a mono file at 16 kHz, and an engine says what it hears in each of
+the two files. What it heard where there is no sound is dropped, because a recognizer writes words
+over silence, and what is left of both sides is put in order as turns: `them` for the far side, `me`
+for the near one. So who spoke is not guessed, and the voices of the far side are not told apart.
 
-Each meeting gets a transcript. Its sound segments are decoded one by one and laid on one clock,
-each side into a mono file at 16 kHz; a segment follows the one before without a seam unless it
-is due more than three seconds later, and one that cannot be read leaves silence. An engine says
-what it hears in each of the two files. What it heard where there is no sound is dropped, because
-a recognizer writes words over silence, and what is left of both sides is put in order as turns:
-`them` for the far side, `me` for the near one. So who spoke is not guessed, and the voices of
-the far side are not told apart. The transcript is kept under the job, as
-`jobs/<job>/meetings/<meeting>.json` and as a text file of the same name for a person to read. The
-text has its times by the clock that the job had when it was made, and where the job had a time zone
-its head says whose clock that is.
+The words are kept in the records (`heard`), with the segment that they were heard in and with its
+SHA-256. They go in the transaction that takes the segment's row out, or that notes a delivery of
+other bytes, and none are written for a delivery that the records do not name any more. So the words
+of a recording go when it is deleted, whatever is at work on it, and a segment that arrives late is
+the only one that is heard for it.
 
-A transcript belongs to the sound it was made from. A meeting carries one SHA-256 over the names
-and hashes of its sound segments. A transcript records it as its `input`, is kept only if the
-meeting still has that input when the transcript is done, and is given out only for a meeting
-that has it. So a segment that arrives late or is delivered again never leaves the transcript of
-other sound under a meeting: the meeting waits again and is made from the sound it has now.
+The transcript of a meeting is put together from the words of its segments each time that somebody
+asks for it. The time of a word rests on its own segment alone: on the second at which that one
+began, which its name says, and on the place of the word in its sound. The page plays a turn from
+that moment, and `jobos server frame` and `jobos server play` go by the same clock. So no segment
+that is deleted, replaced or late moves a word of another. A segment can have a few seconds more or
+less sound than the time in which it was recorded. A word at its end is then told that much too late
+or too early, and with the next segment the times are right again.
+
+Where two segments meet, the engine had begun anew, and a sentence that goes on there was heard in
+two pieces. Two pieces of one side are given as one turn where the one ends within two seconds of
+the end of its segment's sound and the other begins within two seconds of the beginning of the next
+segment, unless the first segment has more than three seconds less sound than the time between the
+two beginnings. Where both segments hold the same moment, the words with which the one ends and the
+other begins are given once, and the turns of the two stand in the order of time. What the engine
+misheard because it had no more than half of a sentence stays as it is.
+
+Where a transcript stands follows from the segments. It waits as long as one of them does, it is
+ready once each was heard or has failed for good, and it has failed where none could be heard. A
+segment that failed is tried once more. After that it is a hole: the answer for the meeting has the
+stretch and the reason in `missing`, and the transcript has a line in its place wherever it is read:
+as a text, on the page and by the agent. A hole goes when the segment is delivered again, or when
+the owner has the meeting heard anew (`jobos server transcribe`).
+
+For people and programs that read files, the server also writes a transcript under the job, as
+`jobs/<job>/meetings/<meeting>.json` and as a text file of the same name, once the meeting is over
+and none of its segments waits. Who reads files takes one for the whole, so both are removed when
+the sound of the meeting changes or a deletion reaches into it, and are written again once it is
+whole. The text has its times by the clock that the job had when it was written, and where the job
+had a time zone its head says whose clock that is.
+
+A meeting carries one SHA-256 over the names and hashes of its sound segments, and its transcript
+names that as its `input`. An earlier JobOS made the transcript of a meeting as a whole and kept it
+in these two files alone. Such a transcript is given out only for a meeting that still has the
+`input` that it was made from. Its times go by the sound of all segments laid end to end, so they
+run later and later where the segments have more sound than the time in which they were recorded.
+Once the sound of that meeting changes, or the owner has it heard anew, its segments are heard one
+by one as those of every other.
 
 Speech recognition is an interface. An engine has a name, says what it lacks on this computer,
 and turns one sound file into pieces with a start, an end and a text. Two engines are built in.
@@ -1200,7 +1238,7 @@ the server first and to start them again afterward. On Windows a sentence of tha
 line on every Python: a program that runs cannot be replaced there, and uv can make the environment
 anew also for an install that asks for no other Python.
 
-The built-in engine reads a meeting's sound file itself and gives the model its samples, so the
+The built-in engine reads the sound file itself and gives the model its samples, so the
 package's own decoder of files is not used for it. The package's voice detection takes every
 silence of two seconds or more out of what the model hears, and the model is asked for the time
 of every word. Where two words of one piece lie that far apart, the piece is cut there, so that a
@@ -1225,9 +1263,12 @@ also one in a directory that the settings name, the package asks the publisher a
 whatever it was told.
 
 Recognition is heavy, so it does not run in the server itself. The server starts a child process
-for one meeting at a time, the oldest first, at the lowest priority. The child leads a process group
+for one segment at a time, at the lowest priority. The child hears a copy of the segment that it has
+held against the SHA-256 of the records, because another delivery can take the place of the file
+while it works. It leads a process group
 of its own, and the server ends it with everything it started when it runs longer than half an hour
-plus six times the meeting's length, when its meeting changes, and when the server ends. Windows has
+plus six times the segment's length, when the segment is replaced or deleted or its meeting is to be
+heard anew, and when the server ends. A meeting that grows ends no child. Windows has
 nothing that ends such a group, so there the system's own `taskkill` ends the child and what
 descends from it. A child whose server is gone without a word ends itself: the server holds the
 other end of the child's standard input, and the child ends when reading there ends. On Windows the
@@ -1235,16 +1276,34 @@ child does not read. A read that waits on a pipe there keeps other calls on the 
 and a library can make such a call while it is loaded, so that the import of a recognizer would
 never come back. The child asks once a second instead whether the other end is still open.
 
-The server's log has a line when a transcript is begun, and one that says what became of it: made,
-with the seconds it took, failed, or given up, because its meeting changed or the server ended. The
-lines name the meeting and nothing of what was said in it. Why one failed stands with the meeting
-and not in the log, because a recognizer's error can hold words that it heard.
+The segments of meetings that are marked as open, and of those whose mark went within the last hour,
+come first, in the order in which they arrived. Every fourth is one of the others for as long as one
+waits, so that neither kind waits forever: those that failed once, and then those of the newest
+meeting, in the order of time. When a segment of the first kind arrives, a child on one of the
+others is ended and its segment waits again. That happens to a segment once, and not to one whose
+turn it is as the fourth.
 
-A meeting whose child fails is marked as failed, with one sentence, and is tried again only when the
-owner asks for it (`jobos server transcribe`). Where the recognizer's package is installed and
-cannot be loaded, the sentence says that, with the error's own words. Where Windows did not find a
-library, it also names Microsoft's Visual C++ runtime, which is usually what is missing, and the
-line that installs it. Nothing looks for the runtime before the first transcript is tried.
+The server sets `OMP_NUM_THREADS` for every child. The library of the built-in engine follows it on
+Linux; on macOS and on Windows nobody has looked. The value is four, or the number of processors
+where there are fewer. While somebody is in a call at the server's own computer it is a quarter of
+the processors, four at the most and one at the least. The server looks before each segment, into
+the `status.json` of the recorder of its own home. Somebody is in a call where that file is less
+than 30 seconds old, the sound is being recorded, and `quiet_since` in its part `audio` is null; a
+time there says since when the far side has been quiet. No recorder writes `quiet_since` yet. Where
+it is missing, somebody is in a call for as long as a meeting of this computer is marked as open.
+With `transcribe.during_calls` at `false` no child is started in a call, and one that runs when a
+call begins is ended and its segment waits.
+
+The server's log has a line when a segment is begun, and one that says what became of it: made, with
+the seconds it took, failed, given up, because it was replaced, deleted or asked for anew, or
+waiting again. The lines name the meeting and the segment and nothing of what was said. Why one
+failed stands in the records and not in the log, because a recognizer's error can hold words that it
+heard.
+
+Where the recognizer's package is installed and cannot be loaded, the reason says that, with the
+error's own words. Where Windows did not find a library, it also names Microsoft's Visual C++
+runtime, which is usually what is missing, and the line that installs it. Nothing looks for the
+runtime before the first segment is tried.
 
 A paired computer decides what bytes an archived file holds. `ffprobe` and `ffmpeg` are therefore
 told that a sound segment is Matroska and that they may read files only, each segment is the one
@@ -1566,14 +1625,16 @@ has a record of it, and `jobos server meetings` prints the same. `record` is `no
 was written from, the digest over the meeting's sound, and is `current` for as long as the
 meeting has that input: a transcript that is made again from the same sound leaves it current. A
 segment that arrives late changes the meeting's sound, and its record is `older` from then on.
-The server takes a record only while the meeting's transcript is ready and was made from the `input`
-that the record names, also one that replaces an earlier record. Otherwise it answers with the error
-`stale` and the status 409, and says that the transcript is to be read again. Where the job has no
-such meeting any more, the error is `no_meeting`. Both are asked in the transaction that writes the
-record. A deletion takes the transcripts of its meetings out of force in the transaction that takes
-the recordings out, so there is no moment between the two in which a record of the deleted words
-comes in. A note of a meeting that is no longer found stays, with the identifier it had; it can be
-read and removed, and not written again.
+The server takes a record only of a meeting that is over, whose transcript is ready and was made
+from the `input` that the record names, also one that replaces an earlier record. Otherwise it
+answers with the error `stale` and the status 409, and says that the meeting still goes on or that
+the transcript is to be read again. While a meeting goes on, every word up to that moment can be
+there, and a record that is written from them lacks the rest. Where the job has no such meeting any
+more, the error is `no_meeting`. All of it is asked in the transaction that writes the record. A
+deletion takes the transcripts of its meetings out of force in the transaction that takes the
+recordings out, so there is no moment between the two in which a record of the deleted words comes
+in. A note of a meeting that is no longer found stays, with the identifier it had; it can be read
+and removed, and not written again.
 
 Nothing here can be made again from the recordings, and the pass that deletes old video never
 touches a note. A deletion of a stretch removes the records of the meetings in it, unless the owner
@@ -1610,8 +1671,8 @@ that prints a time says whose clock that is; where the job has no time zone, not
 A command about several jobs goes by the computer's own clock. What a person confirms before a
 deletion has the offset behind every time. Where this computer does not know the rules of the zone,
 the commands that read go on by its own clock, and `jobos server delete` does not: it takes no day,
-and a date and time only with its offset. The process that makes a transcript does not read the
-records, so the server names the zone in its task.
+and a date and time only with its offset. The text file of a transcript has the clock that the job
+had when the server wrote it.
 
 The server's page and the agent's tools go by the same rules, each with a clock of its own, because
 a browser runs no Python and the plugin imports nothing of JobOS ([The page](#the-page),
@@ -2409,6 +2470,10 @@ with `stale`, whose sentence the model is shown. Where the transcript was read i
 `jobos_remember` asks for the meeting and sends the `input` that it has then. While a transcript of
 that `input` is ready, the server takes such a record, whatever it was written from.
 
+Where a stretch of a meeting could not be made into words, the `note` of every part says how many
+minutes are missing and which, and that what is written of the meeting has to say so. A record that
+lacks them and does not say it passes for one of the whole meeting.
+
 The recurring work is the daily pass. JobOS calls no model, so the records are made by the
 agent, in a cron job of Hermes: once a day it writes the record of each meeting of the last
 fourteen days that has a transcript and no record of the sound it has now, and the record of the
@@ -2845,7 +2910,7 @@ Speech recognition, which is heavy, then runs only on the stretches that were fo
 | Installing through a person's own agent | built: `docs/agent-install.md`, which a coding agent follows and which the README names in one sentence to say to it; tests hold that the guide gives every command in it and that it says what is recorded before the command that starts the recording; not yet tried: that an agent follows it |
 | Updating | built: `jobos update`, with `--copy-records`, and `jobos update --finish`; tried on Debian 13 with a real server, and with stand-ins for uv and systemd: `jobos update --finish` ended the server, copied its records, brought them to the newer schema and started the server from the newer JobOS; `jobos update` went from one commit to the next, left the server running where nothing was newer, and left everything as it was where uv failed; with the copy in the place of the records the older JobOS listed its job again; and a server that was started by hand went on beside the newer records and was named, with the two commands that start the newer one; tried on Debian 13 with GNOME 48 on Wayland, with uv itself, the systemd units of a real server and a real recorder, and JobOS installed from a directory and not from the archive of the main branch: `jobos update` ended and started both without a question of the desktop, and the recordings that were open reached the server; it left both running where nothing was newer, and ended nothing where uv failed; it wrote a changed entry anew, left one that was switched off as it was, and did not start a recorder that did not run; a deletion that waited for the server was carried out after it; and `jobos update --finish` ended and started both after the install script; from that archive, with no recorder running, `jobos update` went from one commit to a newer one and started the server again, which its unit had started, and left it running where nothing was newer; and the install line brought up to date a JobOS that had no `jobos update` yet; the lines that the window on Windows runs were tried with stand-ins for uv and for JobOS, in PowerShell 7 on Linux and in Windows PowerShell 5.1 on Windows 11; not yet tried: an update from that archive beside a recorder, `--copy-records` with uv itself, an update with uv itself beside a server that was started by hand, a recorder that was started by hand, the window itself, a build of the Mac's helper application, a Hermes agent, and any update on macOS or Windows |
 | Timeline | stretches of recording to the second they ended and a picture at any moment, from the command line and the owner API, tried with the files of real recorders on Debian 13, on macOS 27.2 and on Windows 11; a page of the server whose timeline shows the last twelve hours or one day of a job and plays a recording with its sound (`jobos server page`), tried with the recordings of a real recorder in Firefox ESR on Debian 13 with GNOME 48, in Safari and in Chrome on macOS 27.2 and in Microsoft Edge on Windows 11: the day and its bars, the picture at a clicked moment, the recording played from there and, in each of them but Chrome, a meeting's transcript beside the player; changed since then, and tried in Firefox 153 on Debian 13 with GNOME 48, in a window of three sizes down to 1024 by 600, with the recordings of a real recorder over two days: one bar for a computer that was paired seven times in a day, a click and a key that land on a recorded moment, the picture and the button below it in sight together, a link from before the change, and a recording that plays on into the next file with a break of less than a second; built since then, run in Chrome and in Firefox without a window against recordings made for the test, and not yet tried on a real desktop: a recording that plays on over a new pairing, a key with Alt, Ctrl or the command key that is left to the browser, views with a link and an address for each, and an address that begins a clean page in a tab that was signed in; built since then as well, run in Chrome 159 and in Firefox ESR 153 on Debian 13 without a window, with a real server, and not yet tried on a real desktop, in Safari or in Edge: the last twelve hours, with which the page opens, over a midnight, with recordings that ffmpeg made, on whose bars the ones with sound stood high; the keys `j` and `k`, which went through their four meetings; a chosen stretch, which was dragged with the mouse, typed into the two fields and trimmed with the keys, with its six pictures, and of which an hour and five minutes were watched at double speed, over a break and ten minutes with sound alone, to the last moment, in files that ffmpeg made in the size and at the rate of a recorder's; and the view of the computers beside a real recorder with the example's test picture, which was paused, resumed and stopped, and each time the page said so within two minutes; in Chrome that recorder's files came into the last hours by themselves, each within a minute after it was closed; not yet tried: a locked or a dark screen in that view, the sound of a real day on the bars, and a finger that drags over one; built and not yet tried on a real system: the picture where one pairing of a computer follows another, and the page of a server under which an update has replaced the installed files; the page as it was before it had views was used in Firefox with GNOME 48 on a computer's first day: after two and a half minutes of recording the recorded time was one or two pixels wide in the bar, a click chose a moment before it, the arrow keys led to recorded ones, the times and the pictures were right and the recording played to its end, but the keys go by whole minutes and gave no way to choose a second, and the transcript beside the player showed the first nine of its 37 lines whatever moment of the meeting was chosen; not yet tried through a forwarded port; clips: the part of the server that makes video files of a stretch ([A stretch as a file](#a-stretch-as-a-file)) is built, and nothing asks it for one yet; tried on Debian 13 with ffmpeg 7.1.6 and the files of real recorders on Linux, macOS and Windows 11: every picture was at its place and the sound stayed with it, a change of the screen's size gave a second file, and in Chrome 159 and in Firefox ESR 153 without a window a file played over its borders and ended with its stretch; not yet tried with another ffmpeg, in Safari or in the players of the systems |
-| Meetings and transcripts | built: the server finds meetings from the sound a computer played and makes a transcript of each, with the two sides kept apart; from the command line, the owner API, the plugin and the page; tried with synthetic voices on Debian 13 with Xfce and with GNOME 48, on macOS 27.2 and on Windows 11, with the built-in recognizer installed by uv beside JobOS: what was played to the computer, and on Debian 13 also what was played into a stand-in for its microphone, was found as one meeting, and the transcript held each sentence as one turn of the right side, in the order said; on Windows 11 the recognizer needed Microsoft's Visual C++ runtime, which JobOS named with the line that installs it, and no process of a transcript outlived its server, before `taskkill` was started by its path; a recognizer as `command` was tried on Debian 13 with a program that prints a fixed list; the line that JobOS prints to install the recognizer was run there as printed, for a JobOS from a Git repository with three other packages beside it, and kept all three; with GNOME 48 a talk of three and a half minutes was listed as one meeting a quarter of an hour after its end, that line installed the recognizer for a JobOS from a clone while the server and the recorder ran, and a minute and a half later the transcript was there: 37 lines, all of them of the other side, as they should be, with four wrong words, one of which turned a sentence into its opposite; over two transcripts the server's unit took 1.7 GB of memory at its peak; not yet tried with a call in a meeting program, with people's voices or, on macOS and Windows, with anything said at the computer; built and not yet tried on a real system: the lines of the server's log about a transcript, the line that installs the recognizer for a JobOS from a packed archive, and a recognizer of the person's own that is found among winget's links; that a transcript asks nobody once the model is there was tried on Debian 13, in a place without a network where every name and every connection that the process asked for was written down, and has not been tried on macOS or Windows; the search in what was said, with `jobos server search`, a request of the owner and the agent's tool `jobos_said`: tried on Debian 13 with a real server and transcripts written for the trial, where the command, the request and the tool, which a script asked through `jobos mcp`, gave the same place, a page key that only reads was answered too, and the server's log had none of the words; timed there over made-up transcripts of 1,250 meetings of an hour; not yet tried: with the transcripts of real meetings, by a model, and on macOS or Windows |
+| Meetings and transcripts | built: the server finds meetings from the sound a computer played and makes a transcript of each, with the two sides kept apart; from the command line, the owner API, the plugin and the page; tried with synthetic voices on Debian 13 with Xfce and with GNOME 48, on macOS 27.2 and on Windows 11, with the built-in recognizer installed by uv beside JobOS: what was played to the computer, and on Debian 13 also what was played into a stand-in for its microphone, was found as one meeting, and the transcript held each sentence as one turn of the right side, in the order said; on Windows 11 the recognizer needed Microsoft's Visual C++ runtime, which JobOS named with the line that installs it, and no process of a transcript outlived its server, before `taskkill` was started by its path; a recognizer as `command` was tried on Debian 13 with a program that prints a fixed list; the line that JobOS prints to install the recognizer was run there as printed, for a JobOS from a Git repository with three other packages beside it, and kept all three; with GNOME 48 a talk of three and a half minutes was listed as one meeting a quarter of an hour after its end, that line installed the recognizer for a JobOS from a clone while the server and the recorder ran, and a minute and a half later the transcript was there: 37 lines, all of them of the other side, as they should be, with four wrong words, one of which turned a sentence into its opposite; over two transcripts the server's unit took 1.7 GB of memory at its peak; that each recording of a call is heard while the call goes on was tried on Debian 13 in real time, with the built-in recognizer and 21 minutes of read speech that a program delivered in the place of a recorder, on a computer that was busy with other work: the words of a recording were there 39 to 67 seconds after it had arrived, and the last ones 278 seconds after they were said; of 2,679 words 48 were wrong or added, and 35 were wrong, added or missing where the same sound was heard as a whole; six of the 48 stood within five seconds of a border between two recordings, which had cut a word or a sentence in two; not yet tried with a call in a meeting program, with people's voices or, on macOS and Windows, with anything said at the computer; what the server holds back during a call was not tried in one, and no recorder says yet whether the far side is quiet; built and not yet tried on a real system: the lines of the server's log about a transcript, the line that installs the recognizer for a JobOS from a packed archive, and a recognizer of the person's own that is found among winget's links; that a transcript asks nobody once the model is there was tried on Debian 13, in a place without a network where every name and every connection that the process asked for was written down, and has not been tried on macOS or Windows; the search in what was said, with `jobos server search`, a request of the owner and the agent's tool `jobos_said`: tried on Debian 13 with a real server and transcripts written for the trial, where the command, the request and the tool, which a script asked through `jobos mcp`, gave the same place, a page key that only reads was answered too, and the server's log had none of the words; timed there over made-up transcripts of 1,250 meetings of an hour; not yet tried: with the transcripts of real meetings, by a model, and on macOS or Windows |
 | The words of the screens | built: where a recognizer is installed, the package `rapidocr` or the program Tesseract, the server reads the words on the recorded screens by itself and keeps them; `jobos server search`, `activity` and `text` and three requests of the owner answer from them, and so do the agent's tools `jobos_activity` and `jobos_search`, with which no model has been tried; the view Search of the server's page shows each place with its picture, and beside it what was said in the meetings; an exact moment gives the picture that was read; tried on Debian 13 with Tesseract 5.5.0 and a server that was given recordings of made pages, each of five minutes in 1920 by 1080 pixels with nine pages: the first words were there 31 seconds after the delivery and those of all nine pages after 134, for 28 seconds of one processor, and on a busier computer after 264; a server that was ended in the middle of a picture left none behind, one that was killed there left four until the next start, and the next server read what was missing; a recording that was deleted while it was read was gone half a second later, with its words and its pictures; the two recognizers read pictures made for the test, with RapidOCR 3.10.1 and Tesseract 5.5.0, and with a model of the package missing or damaged nothing was fetched; the search and the text of a stretch were tried with words written for the test, among them an invented hour, and each place led to the picture that was read, in recordings that ffmpeg made; the first search in the records of a made-up year, with nothing of them in the computer's memory, took between 4 and 29 seconds, and mostly less than one second when it was asked again; the view Search was tried in Chrome 159 and in Firefox ESR 153 on Debian 13 without a window, with a real server, recordings of made pages that Tesseract had read and a transcript that was written for it: from the key `/` to a place and to its moment on the timeline with the keyboard alone, and back to that place, with the first places after less than a tenth of a second and the first picture after 0.2 to 2 seconds, on a computer that was busy with other programs; in the records of a made-up month the first places came after 0.1 to 0.2 seconds, after up to 1.4 where the records were not in the computer's memory yet, and after 0.8 to 1.6 for a word that stood on nearly every screen; and it showed the recordings of a real recorder, of a test pattern in which Tesseract saw letters; not yet tried: that view on a real desktop, in Safari and in Edge, the words of a real screen and a day of them, what the reading costs of the processor and the disk over a day, `rapidocr` in the server's own reading, the line that installs it, and anything on macOS or Windows |
 | Extension points | a speech-recognition engine, a pass over the recordings and a capture module of the recorder as Python packages (entry-point groups `jobos.engines`, `jobos.passes` and `jobos.capture`, listed by `jobos server engines`, `jobos server passes` and `jobos client modules`), each with an example package; an engine that reads the words on a screen has a group too (`jobos.text_engines`), with an example package: the server reads with the one that its settings name, no command lists the group, and an engine of it that was installed beside a JobOS has not been tried yet; the example engine for speech was installed with uv beside a JobOS on Debian 13 and on macOS 27.2, and the server made transcripts with it, which were empty, because the example put its words into the first second then; it puts them where the sound begins now, and that has not been tried there yet; the example pass and the example capture module were installed with uv beside a JobOS on Debian 13: the pass counted 374 recordings in the first second after the server's start and each later one at its next look, with the seconds that the server's records have, and the capture module recorded for 32 minutes in a second copy of JobOS that had nothing of a desktop's session in its environment, and the page showed its pictures and played its tone; beside a package whose entry points cannot be read the server and the desktop's recorder ran on, without what any package adds, and said so; that such a package costs its own names alone is built since then and not yet tried on a real system; no pass and no capture module of a package has been tried on Windows or macOS; the client's protocol is written down in `docs/protocol.md`, and a script with `wget` that was written from it paired, reported, delivered a file in two pieces and left, on Debian 13 |
 | Hermes plugin | tools for a job's computers, its timeline, what stood on its screens and when, the screen at a moment, its meetings, when words were said in them and their transcripts, and its notes (find, read, write), with every time by the clock of the job; the job's name, its description, the person's names and the brief at the start of every chat; a daily pass, one cron job that the plugin keeps in line with a setting, that runs a skill the plugin ships, whose answer Hermes sends where the person chose, and that can be kept from the screens; `jobos hermes remove`, and a list of the agents that have the plugin; tried with Hermes Agent 1.1.1 and OpenAI's `gpt-6.2-sol` on Debian 13 with Xfce, in a terminal, with the agent's tools set to JobOS's and the one that looks at pictures: the model used the seven tools that there were then without being told their names, and a chat began with the job's name and brief; Hermes's gateway was started sixteen times as a service and never gave the plugin up; the daily pass ran by hand and by Hermes's own clock, without the tools of an MCP server that was switched on beside it, and wrote the records of three meetings and of the days, which were true to the transcripts; it sent nothing on a day without a recording, and Hermes noted its other messages as delivered to Hermes's inbox, which nobody opened; another time, `off` and another delivery reached the job when Hermes next loaded the plugin, a job of the earlier plugin was made anew between two of its runs, and `jobos hermes remove` took all of it out again; since that trial `jobos hermes install` switches a plugin that is on off and on again, so that a running gateway loads what was set: by hand, with Hermes's own two commands, that worked each time in the trial, and the command itself has not been tried beside a running gateway; since that trial there are `jobos_activity`, `jobos_search` and `jobos_said`, which no model has used, the daily pass reads what stood on the screens or is kept from them, the tools name the day in their answers, tell a failure from a no, remove the pictures of a deleted stretch, and go by the clock of the job and say so, and every chat is told which skill the daily pass is, what the job is in one line and what the person is called, none of which has been tried with a model; not tried either: a message through a messaging platform, Hermes's Desktop and Web applications, an agent with all of its tools, another model, a start of the whole computer, and anything on macOS or Windows; no commands, pages or model calls of its own |

@@ -45,9 +45,31 @@ The second prints what was said, one line for each turn:
 ```
 
 `them` is what the computer played and `me` is the microphone, so who spoke is not guessed. The
-people on the far side are not told apart from each other. `jobos server transcribe JOB MEETING`
-has a transcript made again. `jobos server search acme found stock --said` finds in which meeting
-something was said ([The words on the screens](screen-words.md#the-words-on-the-screens)).
+people on the far side are not told apart from each other. The time of a line is worked out from the
+recording in which the words were said: from the second at which it began, and from how far into its
+sound they are. Near the end of a recording it can be a few seconds off, because the sound can be
+that much longer or shorter than the five minutes. In the next recording it is right again.
+
+`jobos server search acme found stock --said` finds in which meeting something was said
+([The words on the screens](screen-words.md#the-words-on-the-screens)).
+
+The sound is made into words while the meeting goes on: each recording of five minutes is heard
+when it has arrived. So the transcript is there when the meeting is listed, as long as the
+recognizer keeps up with the calls and the computer delivers what it records. It is given out once
+every recording of the meeting that has arrived was heard.
+
+A recording that cannot be made into words is tried once more. After that the transcript is given
+without it, and a line in its place says which stretch that is, and why:
+
+```
+10:25 to 10:30: this stretch could not be made into words: The file of this recording is missing from the archive.
+```
+
+The page shows the same line between the turns. The agent is given it with the transcript, is told
+how many minutes are missing, and is asked to say so in what it writes of the meeting.
+
+`jobos server transcribe JOB MEETING` has every recording of a meeting heard again, also one that
+could not be made into words. Until that is done the meeting waits for its transcript.
 
 A transcript needs a speech recognizer on the server's computer, and JobOS runs without one:
 the meetings are then listed with the line that installs it in the place of a transcript. JobOS
@@ -83,9 +105,20 @@ ends in `.incomplete`, stays in the package's cache, `~/.cache/huggingface/hub`,
 it. JobOS does not look for a newer model. To have one fetched anew, remove the model's directory
 from that cache.
 
-Transcripts are made one at a time, the oldest meeting first, in a process of their own at the
-lowest priority. The server's log says when one is begun and what became of it. The server also
-needs `ffprobe` beside `ffmpeg`, and `jobos server meetings` says so where it is missing.
+One recording is heard at a time, in a process of its own at the lowest priority. Those of meetings
+that go on or have ended within the last hour come first, in the order in which they arrived. Every
+fourth is another one for as long as one waits: one that is tried once more, or else one of the
+newest meeting among the older ones. The server's log says when a recording is begun and what became
+of it. The server also needs `ffprobe` beside `ffmpeg`, and `jobos server meetings` says so where it
+is missing.
+
+`faster-whisper` is given four threads, or as many as the server's computer has processors where
+these are fewer. While somebody is in a call at that computer it is given a quarter of the
+processors where that is less than four, and at least one. That it keeps to the number was measured
+on Debian 13 and not on macOS or Windows. The server knows of a call from a recorder that runs
+beside it under the same account, and without one it holds nothing back. A recording that is being
+heard when a call begins is heard to its end as it was begun. Where the setting `during_calls` is
+`false`, nothing is heard beside a call.
 
 On Windows `faster-whisper` also needs Microsoft's Visual C++ runtime, which a new Windows may
 lack. Install it once, in a terminal, and answer the question that Windows then asks with Yes:
@@ -118,10 +151,11 @@ Every key of `transcribe` is optional, and the server reads the file when it sta
 | `language` | a language code such as `en`; without it the recognizer decides |
 | `words` | names and terms that `faster-whisper` should know |
 | `command` | for the engine `command`, a recognizer of your own: a list, the program and the arguments it always gets. The program is named by its path or by a name on the `PATH`; on Windows a name is also looked for where winget links what it installs. It is run with two more, the path of a mono WAV file at 16 kHz and the language code (empty where none is set), and prints a JSON list of `{"start": seconds, "end": seconds, "text": words}`, with times from the start of the file |
+| `during_calls` | `true` or `false`: whether recordings are heard while somebody is in a call at the server's computer; `true` where nothing is set. With `false` none is begun then, and one that is being heard when a call begins is ended and heard after the call |
 
 `model` can also be the path of a directory that holds a model in the form that `faster-whisper`
 reads. Let its `tokenizer.json` be among the files: without it the package asks Hugging Face for
-one at every transcript.
+one at every recording that is heard.
 
 Another recognizer can also come as a Python package. A package names its engine in the
 entry-point group `jobos.engines`. Once it is installed into the environment that JobOS runs in,

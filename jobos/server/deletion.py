@@ -9,12 +9,13 @@ what was asked for. The owner is shown it first and confirms it, and nothing out
 With the recordings go the meetings in whose sound one of them was: their transcripts and,
 unless the owner keeps them, the records that were written of them, also one that was written
 while the meeting had another beginning or another end. Those meetings are looked for again in
-the sound that is left, and one that is still found has its transcript made anew. Meetings of
-other times are not touched.
+the sound that is left, and one that is still found has a transcript of the words that are left.
+Meetings of other times are not touched.
 
-The words that were read on the screens go with the rows of their recordings. Where one of these
-recordings is being read, the process that reads it is ended, and the pictures that it was given
-go (`text_pass.Pass.forget`).
+The words that were read on the screens and those that were heard in the sound go with the rows of
+their recordings. Where one of these recordings is being read, the process that reads it is ended,
+and the pictures that it was given go (`text_pass.Pass.forget`). Where one is being heard, that
+process is ended, and its copy of the sound goes (`transcribe.Maker.give_up`).
 
 Last go the pictures that were made of these recordings and lie outside of the archive: those
 that the job's agent looked at, where it has the server's account and temporary directory, the
