@@ -213,15 +213,17 @@ class Reading(unittest.TestCase):
         self.assertEqual(sorted(re.findall("`([^`]+)`", listed)),
                          sorted(request.split()[1].removesuffix("<name>") for request in asked))
         counts = "no one two three four five six seven eight nine ten eleven twelve".split()
-        architecture = " ".join((DOCUMENT.parent.parent / "ARCHITECTURE.md")
-                                .read_text(encoding="utf-8").split())
+        document = (DOCUMENT.parent.parent / "ARCHITECTURE.md").read_text(encoding="utf-8")
+        architecture = " ".join(document.split())
         for told in (f"A client has {counts[len(asked)]} requests.",
                      f"describes {counts[len(requests())]} of them one by one",
                      f"it passes on the {counts[len(asked)]} addresses of a client"):
             with self.subTest(told):
                 self.assertIn(told, architecture)
-        for request in asked:
-            self.assertIn(request, architecture)
+        # Its list has a line for each request, at whose end a query can stand.
+        listed = {f"{method} {address}" for method, address
+                  in re.findall(r"^([A-Z]+) +(/v1/[^\s?]+)", document, re.MULTILINE)}
+        self.assertEqual(asked - listed, set())
 
     def test_it_describes_no_address_of_the_owner(self):
         for request, section in requests().items():
