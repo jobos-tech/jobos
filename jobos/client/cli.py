@@ -608,7 +608,11 @@ def _what_went_there(answer: dict, now: float) -> str:
     if isinstance(statements, int) and statements:
         said.append("1 statement from a meeting is deleted" if statements == 1 else
                     f"{statements} statements from meetings are deleted")
-    return "; ".join(said) + "."
+    # Which only a server names that hands out meetings, and only where there is one.
+    return " ".join(["; ".join(said) + ".", *(
+        f"A record of the meeting of {describe.moment(one['from'], now)} to "
+        f"{describe.moment(one['to'], now)} was being written. It is not kept, but its message may "
+        "still arrive." for one in answer.get("being_written", []))])
 
 
 def _status(args: argparse.Namespace) -> int:

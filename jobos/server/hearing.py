@@ -33,6 +33,7 @@ import json
 import math
 import re
 import sqlite3
+from typing import Collection
 
 from jobos import ring
 
@@ -382,12 +383,14 @@ class Heard:
         files = _so_far(self._files(meeting))
         return _wording(files, meeting) if files else None
 
-    def up_to(self, meeting: dict | sqlite3.Row, wording: str) -> list[sqlite3.Row] | None:
+    def up_to(self, meeting: dict | sqlite3.Row, wording: str,
+              without: Collection[str] = ()) -> list[sqlite3.Row] | None:
         """The files of a meeting whose words `wording` stands for, from the first one on, and
         behind them those in which nobody spoke. What is there behind these does not matter. None
         where the words are others by now: one of the files was deleted, replaced or heard anew
-        since, or one came late."""
-        return _named(self.files(meeting), meeting, wording)
+        since, or one came late. The files that `without` names are taken for deleted."""
+        return _named([file for file in self.files(meeting) if file["name"] not in without],
+                      meeting, wording)
 
     def said_until(self, meeting: dict) -> int | None:
         """Up to when the words of a meeting go, None where there are none yet. Those of one whose

@@ -23,7 +23,8 @@ ways, which its row says in `how`:
                 handed out, whoever wrote it
     given_up    none of the tries brought such a record. The last try has this from its beginning
                 on, unless a record comes, so that nobody has to note that its time is over
-    deleted     a recording of the meeting was deleted
+    deleted     a recording of the meeting was deleted. The rest is not told because of that, and a
+                meeting that nobody had been told of gets such a row as well
     gone        the meeting has another identifier now, ends earlier or is none any more, and the
                 words that were handed out are not the words of a meeting. So their record was
                 refused and nothing was told. This is the one that counts as no message
@@ -133,6 +134,20 @@ def _count(files: list[sqlite3.Row], side: str, after: float = -math.inf) -> int
                if turn["side"] == side and turn["end"] > after)
 
 
+def _share(one: dict | sqlite3.Row, other: dict | sqlite3.Row) -> bool:
+    """Whether two stretches of time of one computer, each from its `start` to its `end`, have a
+    moment in common."""
+    return (one["client"] == other["client"] and one["start"] < other["end"]
+            and other["start"] < one["end"])
+
+
+def _within(meetings: list[dict], first: float, last: float) -> tuple[float, float]:
+    """As much of a stretch as lies between the beginning of the first of these meetings and the
+    end of the last. One that lies beside them is a second at that side, and so still theirs."""
+    begins, ends = meetings[0]["start"], meetings[-1]["end"]
+    return min(max(first, begins), ends - 1), max(min(last, ends), begins + 1)
+
+
 def due(files: list[sqlite3.Row], open: bool, current: bool, told: list[dict],
         now: float) -> bool:
     """Whether the record of a meeting is due at the moment `now`.
@@ -207,7 +222,7 @@ class Records:
         """The messages of the stretch of time in which a meeting lies, whatever identifier it had
         then."""
         return [dict(row) for row in db.execute(
-            "SELECT * FROM handouts WHERE client = ? AND last >= ? AND first < ? "
+            "SELECT * FROM handouts WHERE client = ? AND last > ? AND first < ? "
             "AND how IN ('written', 'given_up', 'deleted') ORDER BY last",
             (meeting["client"], meeting["start"], meeting["end"]))]
 
@@ -284,3 +299,55 @@ class Records:
                     left is None or self._store.heard.up_to(left, row["wording"]) is None):
                 db.execute("UPDATE handouts SET began = NULL, ended = ?, how = 'gone' "
                            "WHERE id = ?", (self._store.clock(), row["id"]))
+
+    # A deletion
+
+    def being_written(self, db: sqlite3.Connection, job: str, meetings: list[dict],
+                      left: list[dict], gone: list[dict]) -> list[dict]:
+        """The records of these `meetings` that somebody can be writing and that will be refused
+        once the recordings `gone` are deleted, each as `from` and `to` of its words. `left` is the
+        meetings that are found in the sound which stays.
+
+        The message of such a run can still go out: the program that sends it asks nobody."""
+        found = []
+        for meeting in meetings:
+            stays = next((one for one in left if (one["client"], one["start"])
+                          == (meeting["client"], meeting["start"])), None)
+            names = {row["name"] for row in gone if row["client"] == meeting["client"]}
+            for row in filter(self._at_work, self._open(db, job, meeting["id"])):
+                if stays is None or self._store.heard.up_to(
+                        {**meeting, "end": stays["end"]}, row["wording"], names) is None:
+                    found.append({"from": int(row["first"]), "to": int(row["last"])})
+        return found
+
+    def deleted(self, db: sqlite3.Connection, job: str, meetings: list[dict],
+                left: list[dict]) -> None:
+        """Recordings of these `meetings` are deleted in the transaction `db`, and `left` is the
+        meetings that are found in the sound which stays.
+
+        The handouts go of which no meeting is left, and those that count as no message. The others
+        stay for what is left, each with as much of its stretch. One that goes on ends, and a
+        meeting that is left and has none gets one that has ended. The person deleted a part, so
+        the rest is not told. These two reach up to this moment, so that what is said from now on
+        can still bring the message about the whole meeting."""
+        now = self._store.clock()
+        for row in db.execute('SELECT *, first AS start, last AS "end" FROM handouts '
+                              "WHERE job = ?", (job,)).fetchall():
+            its = [meeting for meeting in meetings if _share(row, meeting)]
+            rest = [one for one in left if any(_share(one, meeting) for meeting in its)]
+            if its and (not rest or row["how"] == "gone"):
+                db.execute("DELETE FROM handouts WHERE id = ?", (row["id"],))
+            elif its:
+                ends = row["how"] is None or self._at_work(row)
+                first, last = _within(rest, row["first"], now if ends else row["last"])
+                db.execute("UPDATE handouts SET first = ?, last = ?, began = NULL, ended = ?, "
+                           "how = ? WHERE id = ?",
+                           (first, last, now if ends else row["ended"],
+                            "deleted" if ends else row["how"], row["id"]))
+        for one in left:
+            was = next((meeting for meeting in meetings if _share(one, meeting)), None)
+            if was is not None and not self._told(db, one):
+                db.execute("INSERT INTO handouts (job, client, meeting, first, last, tries, "
+                           "ended, how) VALUES (?, ?, ?, ?, ?, 0, ?, 'deleted')",
+                           (job, one["client"], was["id"], *_within([one], one["start"], now),
+                            now))

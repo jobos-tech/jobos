@@ -65,6 +65,10 @@ class Tables(Case):
         self.store.screen_text.write(self.store.segments("acme")[0], "example 1.0")
         self.store.heard.failed(self.store.segments("acme")[0], "It could not be read.")
         self.stated(meeting)
+        with self.store.transaction() as db:
+            db.execute("INSERT INTO handouts (job, client, meeting, first, last, tries) "
+                       "VALUES ('acme', ?, ?, ?, ?, 1)",
+                       (self.client.id, meeting["id"], meeting["start"] + 5, meeting["end"] - 5))
         for table in deletion.KEPT:
             if table not in OF_A_DELETION and not self.rows(table):
                 self.filled(table)

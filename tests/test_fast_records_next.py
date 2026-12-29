@@ -607,8 +607,8 @@ class TheStretchOfTime(Handed):
     def test_a_message_belongs_to_the_meetings_that_its_stretch_touches(self):
         meeting = self.meeting()
         for first, last, touches in (
-                (meeting["start"] - 50, meeting["start"], True),
-                (meeting["start"] - 50, meeting["start"] - 0.01, False),
+                (meeting["start"] - 50, meeting["start"] + 0.01, True),
+                (meeting["start"] - 50, meeting["start"], False),
                 (meeting["end"] - 0.01, meeting["end"] + 50, True),
                 (meeting["end"], meeting["end"] + 50, False),
                 (meeting["start"] - 50, meeting["end"] + 50, True)):

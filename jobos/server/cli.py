@@ -675,6 +675,7 @@ def _planned(answer: dict, args: argparse.Namespace, by: clock.Clock, first: int
     if plan["notes"]:
         lines.append("These records of the meetings are deleted:")
         lines += _columns([(note["id"], note["title"]) for note in plan["notes"]])
+    lines += _being_written(answer, by, sure=True)
     if plan["statements"]:
         lines.append("These statements from the meetings are deleted:")
         lines += _columns([(one["id"], tasks_cli._line(one["text"]))
@@ -738,7 +739,14 @@ def _deleted(answer: dict, by: clock.Clock) -> str:
     if answer["statements"]:
         said.append(f"{_counted(answer['statements'], 'statement')} "
                     f"{'is' if answer['statements'] == 1 else 'are'} deleted")
-    return "; ".join(said) + "."
+    return " ".join(["; ".join(said) + ".", *_being_written(answer, by)])
+
+
+def _being_written(answer: dict, by: clock.Clock, sure: bool = False) -> list[str]:
+    """A sentence for each record of a meeting that an agent was writing from words that go."""
+    return [f"A record of the meeting of {by.span(one['from'], one['to'], '%H:%M', sure)} was "
+            "being written. It is not kept, but its message may still arrive."
+            for one in answer.get("being_written", [])]
 
 
 @_guarded

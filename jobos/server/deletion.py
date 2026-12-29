@@ -15,6 +15,10 @@ Meetings of other times are not touched.
 The statements go whose words were heard in one of the recordings (`statements.gone_with`), unless
 the owner keeps the records of the meetings.
 
+What is left of such a meeting is not handed out to have its record written (`records.Records`).
+Where an agent is writing one of words that go, the record is refused when it comes. Its message may
+still arrive, and the plan and the answer say so.
+
 The words that were read on the screens and those that were heard in the sound go with the rows of
 their recordings. Where one of these recordings is being read, the process that reads it is ended,
 and the pictures that it was given go (`text_pass.Pass.forget`). Where one is being heard, that
@@ -106,6 +110,8 @@ REMOVED = {
                   "the records of the meetings; those for a day or from a document are kept",
     "statement_changes": "they go with their statement",
     "statement_readings": "that a meeting was read goes where no meeting is left in its time",
+    "handouts": "those of a meeting of which none is left go; those of one that is left have the "
+                "times of its words, and none of the words",
 }
 """The tables of the records that lose what they hold of a deleted stretch, each with what goes."""
 
@@ -132,8 +138,6 @@ KEPT = {
     "variables": "what the person keeps for the job's tools; it is not made of recordings",
     "usage": "how many tokens the agent's models took and when, which holds no word of a "
              "recording or of a chat",
-    "handouts": "when the record of a meeting was handed out to be written, and the times of its "
-                "words, which are none of these words",
 }
 """The tables that a deletion leaves alone, each with why. A table that stands in neither list fails
 a test (`tests/test_care_records_tables.py`): whoever adds one that is filled from recordings has to
@@ -245,7 +249,7 @@ def _takes(body: dict, keys: tuple[str, ...]) -> None:
             raise _bad(f"a request to delete has no key {key}: it takes {', '.join(keys)}")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class _Plan:
     """What a deletion removes, by the records as they are."""
 
@@ -277,6 +281,13 @@ class _Plan:
     """The statements that go, and that a meeting was read for them (`statements.gone_with`)."""
 
     copies: list[str]
+
+    left: list[dict]
+    """The meetings that are found in the sound which stays, in the time of the others."""
+
+    being_written: list[dict]
+    """The records that an agent can be writing of words that go
+    (`records.Records.being_written`)."""
 
     @property
     def removed(self) -> dict[str, list[int]]:
@@ -390,8 +401,9 @@ class Deletions:
                     "too_old", f"this stretch begins more than {self.hours} "
                     f"hour{'' if self.hours == 1 else 's'} ago by the server's clock, and what "
                     "is older is deleted by the server's owner, with `jobos server delete`", 403)
-            made, _ = self._delete(client.job, first, last, [client.id], asked_by=client,
-                                   request=request)
+            made, plan = self._delete(client.job, first, last, [client.id], asked_by=client,
+                                      request=request)
+            return {**_answer(made), **_being_written(plan)}
         return _answer(made)
 
     def by_owner(self, job: str, body: dict) -> dict:
@@ -424,7 +436,8 @@ class Deletions:
         made, plan = self._delete(
             job, first, last, clients and list(dict.fromkeys(clients)), keep_notes, day_notes,
             dry=dry, within=None if dry else (within["from"], within["to"]))
-        return _planned(plan) if dry else {**_answer(made), "plan": plan.shown()}
+        return _planned(plan) if dry else {**_answer(made), **_being_written(plan),
+                                           "plan": plan.shown()}
 
     def _stretch(self, body: dict) -> tuple[int, int]:
         first, last = body.get("from"), body.get("to")
@@ -534,10 +547,13 @@ class Deletions:
             db, job, rows, [*found, *(one for one in every if one["id"] not in theirs)])
         if keep_notes:
             stated["statements"] = []
+        being_written = self.store.records.being_written(db, job, noted, found, rows)
         losing = {row["client"] for row in rows}
-        return _Plan([client for client in paired.values()
-                      if client.id in (losing if named is None else named)],
-                     rows, noted, judged, notes, days, stated, copies(self.store.path))
+        return _Plan(
+            clients=[client for client in paired.values()
+                     if client.id in (losing if named is None else named)],
+            rows=rows, meetings=noted, judged=judged, notes=notes, day_notes=days, stated=stated,
+            copies=copies(self.store.path), left=found, being_written=being_written)
 
     def _days(self, job: str, first: int, last: int,
               began: list[int]) -> tuple[set[tuple[str, str]], set[str]]:
@@ -629,6 +645,7 @@ class Deletions:
         db.executemany("DELETE FROM notes WHERE job = ? AND id = ?",
                        [(job, note) for note in (*(one["id"] for one in plan.notes), *days)])
         statements.take_out(db, job, plan.stated)
+        self.store.records.deleted(db, job, plan.meetings, plan.left)
         # From here on no transcript of these meetings is given to anybody, until each was looked
         # for again in the sound that is left (`_meetings`). Its row names the sound that was
         # there until then, and a record that was written from the removed words names that too.
@@ -896,7 +913,13 @@ _AFTER_IT = {"reading": Deletions._reading, "recording": Deletions._recording,
 def _planned(plan: _Plan) -> dict:
     """The answer to a request that only looks: that of a deletion, with no number."""
     return {"number": None, "removed": _whole(plan.removed), **plan.counted(), "unfinished": 0,
-            "plan": plan.shown()}
+            **_being_written(plan), "plan": plan.shown()}
+
+
+def _being_written(plan: _Plan | None) -> dict:
+    """What an answer says of the records of meetings that are being written, whose messages may
+    still arrive. Nothing where there are none, and to a request that was made before."""
+    return {"being_written": plan.being_written} if plan and plan.being_written else {}
 
 
 def _begins_in(starts: list[int], first: int, last: int) -> bool:
