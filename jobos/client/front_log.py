@@ -1,0 +1,238 @@
+"""The log of the windows: which application was in front on this computer, from when on, and what
+stood in the title of its window.
+
+Whoever judges the pictures of the screen looks at the windows ten times a second anyway
+(`jobos.client.recorder.front`) and hands each look to a `Log`. That writes a line when another
+window is in front, into the directory `front` of the state directory:
+
+    w-20260314T101500.jsonl
+
+    {"at": 1773483300.4, "app": "firefox", "name": "Firefox", "title": "Mail - user@example.com"}
+    {"at": 1773483361.0, "left_out": true}
+    {"at": 1773483382.6, "app": "calc", "name": "LibreOffice Calc", "title": "shelves.ods"}
+
+A file is named by the second in which its first window came, in UTC, and covers one period of the
+recording at the most. A window was in front until the next line, and the last one until the file
+was last written: the time of the file is that of the last look, and is set once a second. So a
+program that is ended without a warning leaves nothing open. What nobody could tell is in no file,
+such as the time in which the computer slept.
+
+**While something is left out of the recording, the line says so and nothing else.** Whoever calls
+`Log.look` sees to it, because it has the list. What waits here until it has stood for a second is
+dropped then, and has been in no file.
+
+`tests/front_log_cases.json` has looks and the files that come of them. The helper application of a
+Mac, which is not written in Python, is held against the same table.
+"""
+
+from __future__ import annotations
+
+import functools
+import json
+import os
+import threading
+import unicodedata
+from pathlib import Path
+
+from jobos import files, ring
+
+STANDS_SECONDS = 1.0
+"""How long a window has to be in front before it counts. One that is passed on the way to another
+one, as with Alt+Tab, does not."""
+
+TITLE_SECONDS = 3.0
+"""How long another title has to stand in the window that is in front already. A clock or a counter
+in a title would make a line each second otherwise. A look does not tell two windows of one
+application apart, so this counts for the change from one of them to the other too."""
+
+FRONT_SECONDS = 60.0
+"""How long the last window in front counts as that while no window is, as when the task bar or the
+desktop takes what is typed."""
+
+LATE_SECONDS = 5.0
+"""The longest time between two looks of which the log says something. The computer slept in a
+longer one, or could not tell what was in front."""
+
+LONGEST = 300
+"""How many characters of a title are kept, and of an application."""
+
+FILE_BYTES = 64 * 1024
+"""The size at which a file is full and another one begins. One request to the server holds several
+of them."""
+
+SUFFIX = ".jsonl"
+
+LEFT_OUT = None, None, None
+"""What `Log.look` is given, and what a line stands for, while something is left out."""
+
+
+def file_name(start: float) -> str:
+    """The name of a file that begins in the second `start`. It is a recording's, with a letter and
+    an ending of its own."""
+    return Path(ring.segment_name("w", start)).stem + SUFFIX
+
+
+class Log:
+    """The files that one program writes. `look` and `lost` take what each look found, and wait for
+    no disk, because a picture waits for them. `write` brings the files up to date. It is for a
+    thread that has the time."""
+
+    def __init__(self, directory: Path | str) -> None:
+        self.directory = Path(directory)
+        self.lock = threading.Lock()        # around everything below
+        self.unfinished: list[_File] = []   # the files of which something is still to be written
+        self.file: _File | None = None      # the last of them, while it goes on
+        self.last = float("-inf")           # the moment of the last look
+        self.shown: tuple | None = None     # the window in front, or the last one that was
+        self.shown_at = float("-inf")       # when it was seen there last
+        self.said: tuple | None = None      # what the last line says
+        self.coming: tuple | None = None    # what is in front and in no line yet
+        self.since = 0.0                    # and since when
+
+    # What a look found.
+
+    def look(self, at: float, shown: tuple[str | None, str | None, str | None] | None) -> bool:
+        """Take the look at the moment `at` of the wall clock. `shown` is the application in front
+        as the system calls it, its name and the title of its window, which is None where titles
+        are not kept. It is `LEFT_OUT` while something is left out, and None while no window is in
+        front. Returns whether there is a line to write."""
+        with self.lock:
+            if not 0 <= at - self.last <= LATE_SECONDS:
+                self._end()                 # the clock can have been set back as well
+            self.last = at
+            if shown is not None:
+                self.shown, self.shown_at = _kept(shown), at
+            elif at - self.shown_at > FRONT_SECONDS:
+                self._end()
+            goes_on = self.said is not None and (self.file is None or at >= self.file.until)
+            if goes_on:
+                self.file = None
+                self._line(at, self.said)
+            comes = self._counts(at)
+            if comes:
+                self.said, self.coming = self.shown, None
+                self._line(self.since, self.said)
+            if self.file is not None:
+                self.file.last = at
+            return goes_on or comes
+
+    def lost(self) -> None:
+        """Nobody can tell what is in front. The log says nothing of this time."""
+        with self.lock:
+            self._end()
+
+    def _counts(self, at: float) -> bool:
+        """Whether what is in front has stood for long enough to get a line."""
+        if self.shown == self.said:         # also where nobody knows of a window
+            self.coming = None
+            return False
+        # Where the title alone is another one, it has to stand itself. An application that has just
+        # come counts from when it came, whatever its title is meanwhile.
+        title_alone = self.said is not None and self.shown[:2] == self.said[:2]
+        before, self.coming = self.coming, self.shown
+        if before is None or (before != self.shown if title_alone
+                              else before[:2] != self.shown[:2]):
+            self.since = at
+        return self.shown == LEFT_OUT or at - self.since >= (
+            TITLE_SECONDS if title_alone else STANDS_SECONDS)
+
+    def _line(self, at: float, said: tuple) -> None:
+        if self.file is None:
+            self.file = _File(at)
+            self.unfinished.append(self.file)
+        self.file.lines.append((at, said))
+
+    def _end(self) -> None:
+        """No window that was in front until now is known to be so any longer."""
+        self.file = self.shown = self.said = self.coming = None
+
+    # The files.
+
+    def write(self) -> None:
+        """Bring the files up to date: the lines that came since the last time, and the moment of
+        the last look as the time of the file. Raises OSError where the disk does not take them.
+        They are written the next time then."""
+        while self.unfinished:
+            with self.lock:
+                file = self.unfinished[0]
+                lines, last, goes_on = file.lines[:], file.last, file is self.file
+            there = self._put(file, lines, last)
+            with self.lock:
+                del file.lines[:len(lines)]
+                if not goes_on:
+                    self.unfinished.remove(file)
+                if file is self.file:
+                    if there and file.size < FILE_BYTES:
+                        return
+                    self.file = None        # the next look begins another one
+
+    def _put(self, file: _File, lines: list[tuple[float, tuple]], last: float) -> bool:
+        """Write these lines to the end of a file. False where the file is there no more: with the
+        deletion of a stretch goes the log of that time, and what was in front then does not come
+        back with the next line."""
+        if file.path is None:
+            files.private_dir(self.directory)
+            self._create(file)
+        written = "".join(json.dumps(_told(max(at, file.first), said)) + "\n"
+                          for at, said in lines).encode()
+        try:
+            if written:
+                with open(file.path, "r+b") as out:
+                    out.seek(file.size)     # over a line of which a full disk took a part
+                    out.write(written)
+                file.size += len(written)
+            os.utime(file.path, (last, last))
+        except FileNotFoundError:
+            return False
+        return True
+
+    def _create(self, file: _File) -> None:
+        """Make the file, readable by its owner alone. Two feeders of the screen can begin one in
+        the same second, where one takes over from the other. The later one gets the next name."""
+        while file.path is None:
+            path = self.directory / file_name(file.first)
+            try:
+                open(path, "xb", opener=lambda name, how: os.open(name, how, 0o600)).close()
+            except FileExistsError:
+                file.first = int(file.first) + 1
+            else:
+                file.path = path
+
+
+class _File:
+    """One file, as the program that writes it knows it."""
+
+    def __init__(self, first: float) -> None:
+        self.first = self.last = first              # the first line's moment and the last look's
+        self.until = ring.period_end(int(first)) + ring.LATE_SECONDS
+        self.lines: list[tuple[float, tuple]] = []  # those that are not in the file yet
+        self.path: Path | None = None               # None until it is made
+        self.size = 0                               # of all lines that are in it
+
+
+def _told(at: float, said: tuple) -> dict:
+    """A line, as it is written."""
+    if said == LEFT_OUT:
+        return {"at": round(at, 1), "left_out": True}
+    app, name, title = said
+    return {"at": round(at, 1), "app": app, "name": name,
+            **({} if title is None else {"title": title})}
+
+
+@functools.lru_cache(maxsize=8)
+def _kept(shown: tuple) -> tuple:
+    """What the log keeps of a window. Where the system does not say which application it is of, it
+    can be one that is left out, so its title is not kept."""
+    if shown == LEFT_OUT:
+        return LEFT_OUT
+    app, name, title = (text and _words(text) for text in shown)
+    return app, name or app, title if app else None
+
+
+def _words(text: str) -> str:
+    """A text without what has no width, such as the mark that Edge has in its own name, with a
+    blank in the place of each line feed, and no longer than `LONGEST`."""
+    kinds = ((one, unicodedata.category(one)) for one in text)
+    return "".join(" " if kind[0] == "Z" or one in "\t\n\v\f\r\x85" else one
+                   for one, kind in kinds
+                   if kind not in ("Cc", "Cf", "Cs") or one in "\t\n\v\f\r\x85")[:LONGEST]

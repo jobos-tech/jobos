@@ -1,0 +1,144 @@
+{
+"shown": {
+  "mail": ["firefox", "Firefox", "Mail - user@example.com"],
+  "news": ["firefox", "Firefox", "News"],
+  "count": ["calc", "LibreOffice Calc", "north-shelves-count.ods"],
+  "files": ["files", "Files", "Documents"],
+  "0:01": ["firefox", "Firefox", "0:01 - Player"],
+  "0:02": ["firefox", "Firefox", "0:02 - Player"],
+  "0:03": ["firefox", "Firefox", "0:03 - Player"],
+  "0:04": ["firefox", "Firefox", "0:04 - Player"],
+  "mail without a title": ["firefox", "Firefox", null],
+  "sent with marks": ["Edge\u200b", "Microsoft\u200b Edge", "One\nline,\tand \u200emore\u0007\u00a0of\u2028it"],
+  "kept without marks": ["Edge", "Microsoft Edge", "One line, and more of it"],
+  "sent by its file": ["viewer.exe", "", "A picture"],
+  "kept by its file": ["viewer.exe", "viewer.exe", "A picture"],
+  "sent of nobody": ["", "", "What stands in the window"],
+  "kept of nobody": ["", "", null]
+},
+"cases": [
+  {"says": "another window in front makes a line with the moment at which it came",
+   "looks": [[0, 5, "mail"], [5, 9, "count"]],
+   "files": [["101500", 8.9, [[0, "mail"], [5, "count"]]]]},
+
+  {"says": "a file is named by the second in which its first window came",
+   "looks": [[2.7, 5, "mail"]],
+   "files": [["101502", 4.9, [[2.7, "mail"]]]]},
+
+  {"says": "one that was there for less than a second makes none",
+   "looks": [[0, 5, "mail"], [5, 6, "files"], [6, 9, "mail"]],
+   "files": [["101500", 8.9, [[0, "mail"]]]]},
+
+  {"says": "one that was there for a second makes one, and so does the one before it that comes back",
+   "looks": [[0, 5, "mail"], [5, 6.1, "files"], [6.1, 9, "mail"]],
+   "files": [["101500", 8.9, [[0, "mail"], [5, "files"], [6.1, "mail"]]]]},
+
+  {"says": "of those that are passed on the way to another one there is no line",
+   "looks": [[0, 5, "mail"], [5, 5.6, "files"], [5.6, 6.3, "count"], [6.3, 7, "files"], [7, 9, "count"]],
+   "files": [["101500", 8.9, [[0, "mail"], [7, "count"]]]]},
+
+  {"says": "the times of one that is passed twice do not add up",
+   "looks": [[0, 5, "mail"], [5, 5.6, "count"], [5.6, 5.9, "mail"], [5.9, 6.5, "count"], [6.5, 9, "mail"]],
+   "files": [["101500", 8.9, [[0, "mail"]]]]},
+
+  {"says": "nothing is written where no window stays for a second",
+   "looks": [[0, 0.6, "mail"], [0.6, 1.2, "files"], [1.2, 1.8, "mail"]],
+   "files": []},
+
+  {"says": "a title that changes every second makes one line",
+   "looks": [[0, 1, "0:01"], [1, 2, "0:02"], [2, 3, "0:03"], [3, 4, "0:04"], [4, 5, "0:01"], [5, 6, "0:02"]],
+   "files": [["101500", 5.9, [[0, "0:02"]]]]},
+
+  {"says": "a title that stands for three seconds makes a line with the moment at which it came",
+   "looks": [[0, 5, "mail"], [5, 8.1, "news"], [8.1, 9, "mail"]],
+   "files": [["101500", 8.9, [[0, "mail"], [5, "news"]]]]},
+
+  {"says": "one that goes before that makes none",
+   "looks": [[0, 5, "mail"], [5, 8, "news"], [8, 11, "mail"]],
+   "files": [["101500", 10.9, [[0, "mail"]]]]},
+
+  {"says": "the three seconds are those of the title that stands last",
+   "looks": [[0, 5, "0:01"], [5, 7, "0:02"], [7, 11, "0:03"]],
+   "files": [["101500", 10.9, [[0, "0:01"], [7, "0:03"]]]]},
+
+  {"says": "a window that comes with a title and soon has another one keeps its moment",
+   "looks": [[0, 5, "count"], [5, 5.7, "news"], [5.7, 9, "mail"]],
+   "files": [["101500", 8.9, [[0, "count"], [5, "mail"]]]]},
+
+  {"says": "what is left out has its line at once",
+   "looks": [[0, 5, "mail"], [5, 5.1, "left out"], [5.1, 9, "mail"]],
+   "files": [["101500", 8.9, [[0, "mail"], [5, "left out"], [5.1, "mail"]]]]},
+
+  {"says": "it stays the last line until a window stands for a second again",
+   "looks": [[0, 5, "left out"], [5, 5.9, "mail"], [5.9, 6.5, "files"], [6.5, 8, "left out"], [8, 8.9, "mail"]],
+   "files": [["101500", 8.8, [[0, "left out"]]]]},
+
+  {"says": "a window that came shortly before it has no line",
+   "looks": [[0, 5, "mail"], [5, 5.9, "count"], [5.9, 7, "left out"]],
+   "files": [["101500", 6.9, [[0, "mail"], [5.9, "left out"]]]]},
+
+  {"says": "while no window is in front the last one counts as that",
+   "looks": [[0, 5, "mail"], [5, 9, "nothing"], [9, 12, "mail"], [12, 12.5, "count"], [12.5, 14, "nothing"]],
+   "files": [["101500", 13.9, [[0, "mail"], [12, "count"]]]]},
+
+  {"says": "it does so for a minute, and then nothing is noted until a window comes",
+   "looks": [[0, 5, "mail"], [5, 70, "nothing"], [70, 73, "mail"]],
+   "files": [["101500", 64.9, [[0, "mail"]]], ["101610", 72.9, [[70, "mail"]]]]},
+
+  {"says": "before the first window nothing is noted",
+   "looks": [[0, 5, "nothing"], [5, 9, "mail"]],
+   "files": [["101505", 8.9, [[5, "mail"]]]]},
+
+  {"says": "of a time in which nobody can tell the windows nothing is noted",
+   "looks": [[0, 5, "mail"], [5, 7, "unknown"], [7, 10, "mail"]],
+   "files": [["101500", 4.9, [[0, "mail"]]], ["101507", 9.9, [[7, "mail"]]]]},
+
+  {"says": "a window that came shortly before such a time has to stand for a second after it",
+   "looks": [[0, 0.9, "mail"], [0.9, 1, "unknown"], [1, 1.9, "mail"]],
+   "files": []},
+
+  {"says": "of a time in which nobody looked nothing is noted, as while the computer slept",
+   "looks": [[0, 5, "mail"], [60, 63, "count"]],
+   "files": [["101500", 4.9, [[0, "mail"]]], ["101600", 62.9, [[60, "count"]]]]},
+
+  {"says": "a look that comes some seconds late is none of these",
+   "looks": [[0, 5, "mail"], [9.9, 12, "mail"]],
+   "files": [["101500", 11.9, [[0, "mail"]]]]},
+
+  {"says": "a clock that is set back begins a file of its own",
+   "looks": [[0, 5, "mail"], [-40, -37, "mail"]],
+   "files": [["101420", -37.1, [[-40, "mail"]]], ["101500", 4.9, [[0, "mail"]]]]},
+
+  {"says": "ten seconds after the end of a period another file begins, with the window that is in front",
+   "looks": [[-30, 12, "mail"], [12, 15, "count"]],
+   "files": [["101430", 9.9, [[-30, "mail"]]], ["101510", 14.9, [[10, "mail"], [12, "count"]]]]},
+
+  {"says": "so it does while something is left out",
+   "looks": [[-30, 12, "left out"]],
+   "files": [["101430", 9.9, [[-30, "left out"]]], ["101510", 11.9, [[10, "left out"]]]]},
+
+  {"says": "no line is older than its file",
+   "looks": [[-30, 9.5, "mail"], [9.5, 12, "count"]],
+   "files": [["101430", 9.9, [[-30, "mail"]]], ["101510", 11.9, [[10, "mail"], [10, "count"]]]]},
+
+  {"says": "blanks take the place of line feeds, and what has no width is taken out",
+   "looks": [[0, 3, "sent with marks"]],
+   "files": [["101500", 2.9, [[0, "kept without marks"]]]]},
+
+  {"says": "an application without a name has the one of its file",
+   "looks": [[0, 3, "sent by its file"]],
+   "files": [["101500", 2.9, [[0, "kept by its file"]]]]},
+
+  {"says": "of a window of which the system does not say whose it is the title is not kept",
+   "looks": [[0, 3, "sent of nobody"]],
+   "files": [["101500", 2.9, [[0, "kept of nobody"]]]]},
+
+  {"says": "without the titles a line has the application alone",
+   "looks": [[0, 5, "mail without a title"], [5, 9, "count"]],
+   "files": [["101500", 8.9, [[0, "mail without a title"], [5, "count"]]]]},
+
+  {"says": "where the titles are switched off the window in front has a line without one",
+   "looks": [[0, 5, "mail"], [5, 9, "mail without a title"]],
+   "files": [["101500", 8.9, [[0, "mail"], [5, "mail without a title"]]]]}
+]
+}

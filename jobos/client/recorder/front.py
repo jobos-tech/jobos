@@ -10,11 +10,14 @@ The feeder has every picture before it is encoded (`shared.feed_screen`), and a 
 whether it may be written. In the place of one that may not, the feeder writes a plain gray picture,
 so the file goes on and says that something is missing.
 
-Two files lie in the directory `front` of the state directory:
+The same looks tell which window is in front, and the judge hands that to a log
+(`jobos.client.front_log`). Two more files lie beside it in the directory `front` of the state
+directory:
 
     list.json   what is left out, for this system alone and in small letters: {"apps": [names of
-                applications], "titles": [words of titles], ...}. The recorder and the command that
-                changes the list write it, and every judge reads it.
+                applications], "titles": [words of titles], "keep_titles": whether the log keeps
+                titles}. The recorder and the command that changes the list write it, and every
+                judge reads it.
     now.json    what a judge knows at this moment. `jobos client status` reads it, and so does the
                 judge of the next feeder. It names applications that are left out, so it stays on
                 this computer.
@@ -28,6 +31,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from jobos import files
+from jobos.client import front_log
 from jobos.client.recorder import shared
 
 
@@ -121,10 +125,6 @@ cannot be told before it says so."""
 OLD_SECONDS = 30.0
 """The age from which on `now.json` says nothing about the present."""
 
-FRONT_SECONDS = 60.0
-"""How long the last window in front counts as that while no window is, as when the task bar or the
-desktop takes what is typed."""
-
 
 NOTHING = {"apps": frozenset(), "titles": ()}
 """What a judge has of an empty `list.json`."""
@@ -141,13 +141,17 @@ class Judge:
 
     A look is made with each picture and, by a thread of the judge, ten times a second besides. The
     feeder can be waiting for a program or for the encoder while a window comes and goes, and that
-    window is in the picture that arrives next. A second thread has the two files, so that no look
-    waits for the disk.
+    window is in the picture that arrives next. A second thread has the files, so that no look waits
+    for the disk.
 
     **What cannot be told counts as something to leave out.** That is a look that fails, and a list
     that could not be read since this judge began. A person who has put a password manager on the
     list must not find it in the film because something else went wrong. With an empty list nothing
     is left out, whatever fails.
+
+    **The log says no more than the film shows** (`note`). While that is plain, it says that
+    something was left out and names no window, and of a time in which nobody could tell the windows
+    it says nothing.
     """
 
     def __init__(self, look, screen: tuple[int, int], directory: Path, clock=time.monotonic, *,
@@ -164,8 +168,12 @@ class Judge:
         self.look, self.screen, self.directory = look, screen, Path(directory)
         self.clock, self.gone_seconds = clock, gone_seconds
         self.lock = threading.Lock()        # around a look and what it leaves in this object
+        self.log = front_log.Log(self.directory)
+        self.keep_titles = False            # until a list says so
         self.listed: dict | None = None     # None until a list could be read
         self.seen_at = float("-inf")        # when a look saw a window of the list last
+        self.plain = False                  # from then on until a picture may be written again
+        self.unsure = False                 # whether that is because nobody could tell the windows
         self.names: list[str] = []          # the applications that the last look saw
         self.since: float | None = None     # when that began, None while nothing is left out
         self.failing: float | None = None   # since when the windows cannot be told
@@ -187,7 +195,10 @@ class Judge:
         after the picture has arrived, also for one that is written again."""
         if self.listed != NOTHING:      # nobody pays for a look where nothing can be left out
             self.see()
-        return taken >= self.seen_at + self.gone_seconds
+        allowed = taken >= self.seen_at + self.gone_seconds
+        if allowed:
+            self.plain = False
+        return allowed
 
     def gone(self) -> bool:
         """Whether no window of the list has been seen for `gone_seconds`. If a picture is still
@@ -205,6 +216,7 @@ class Judge:
         self.changed.set()
         for thread in self.threads:
             thread.join(5)
+        self.write_log()
 
     # The looks.
 
@@ -218,7 +230,7 @@ class Judge:
     def see(self) -> None:
         """Look at the windows once."""
         with self.lock:
-            names, front, error = [], None, ""
+            names, front, error, windows = [], None, "", None
             try:
                 windows = self.look()
                 names = list(dict.fromkeys(one.name or one.app for one in left_out(
@@ -233,22 +245,40 @@ class Judge:
                 error = ""
             now, before = self.clock(), (self.names, self.front, self.error)
             if names or error:
-                self.seen_at = now
+                self.seen_at, self.plain, self.unsure = now, True, not names
             self.since = None if not names else now if self.since is None else self.since
             self.failing = None if not error else now if self.failing is None else self.failing
             self.names, self.error = names, error
             if front:
                 self.front, self.front_at = front, now
-            elif now - self.front_at > FRONT_SECONDS:
+            elif now - self.front_at > front_log.FRONT_SECONDS:
                 self.front = None
-            if (self.names, self.front, self.error) != before:
+            if self.note(windows, now) or (self.names, self.front, self.error) != before:
                 self.changed.set()
+
+    def note(self, windows: list[Window] | None, now: float) -> bool:
+        """Hand the window in front to the log. `windows` are those of the look that was made at
+        the moment `now`, None where it failed. Returns whether the log has something to write."""
+        plain = self.plain or now < self.seen_at + self.gone_seconds
+        if windows is None or plain and self.unsure:
+            self.log.lost()
+            return False
+        ahead = next((one for one in windows if one.front), None)
+        # One of the list can be in front and in no picture, and then the film goes on. A window
+        # with two names is there once for each, and one of the two alone says that it is in front.
+        if plain or ahead and any(_is_listed(one, self.listed) for one in windows if
+                                  (one.name, one.title, one.box)
+                                  == (ahead.name, ahead.title, ahead.box)):
+            return self.log.look(time.time(), front_log.LEFT_OUT)
+        return self.log.look(time.time(), ahead and (
+            ahead.app, ahead.name, ahead.title if self.keep_titles else None))
 
     # The files.
 
     def keep(self) -> None:
-        """The thread that takes up a change of the list, and writes `now.json` whenever something
-        in it has changed and otherwise every `SAY_SECONDS`."""
+        """The thread that takes up a change of the list, brings the log up to date once a second
+        and with each new line, and writes `now.json` whenever something in it has changed and
+        otherwise every `SAY_SECONDS`."""
         written, last = None, float("-inf")
         while not self.ended.is_set():
             self.changed.clear()
@@ -261,7 +291,15 @@ class Judge:
                     written, last = lasting, self.clock()
                 except OSError:
                     pass        # tried again in a second, with what is so by then
+            self.write_log()
             self.changed.wait(LIST_SECONDS)
+
+    def write_log(self) -> None:
+        """Bring the files of the log up to date, as far as the disk takes them."""
+        try:
+            self.log.write()
+        except OSError:
+            pass                # what is not written yet is written the next time
 
     def read_list(self) -> None:
         """Take the list as `list.json` has it now. While that cannot be read, the last one that
@@ -272,6 +310,7 @@ class Judge:
         except (OSError, LookupError, TypeError, AttributeError):
             return
         self.listed = {"apps": frozenset(apps), "titles": tuple(filter(None, titles))}
+        self.keep_titles = said.get("keep_titles") is True
 
     def told(self) -> dict:
         """What `now.json` says at this moment. Its times are those of the wall clock."""
