@@ -30,6 +30,7 @@ from jobos.server import tasks_cli
 from jobos.server import text_cli
 from jobos.server import changes_cli
 from jobos.server import usage_cli
+from jobos.server import reads_cli
 from jobos.server import statements_cli
 from jobos.server import work_cli
 from jobos.server import job_cli
@@ -135,6 +136,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     text_cli.add_parsers(actions, _guarded)
     changes_cli.add_parsers(actions, _guarded)
     usage_cli.add_parsers(actions, _guarded)
+    reads_cli.add_parsers(actions, _guarded)
     statements_cli.add_parsers(actions, _guarded)
     downloads_cli.add_parsers(actions, _guarded)
     work_cli.add_parsers(actions, _guarded)

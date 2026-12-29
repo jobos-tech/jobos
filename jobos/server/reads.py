@@ -161,9 +161,9 @@ def _told(line: dict) -> dict:
     kind, times = _kind(line["what"]), line["times"]
     said, form = kind.said, kind.form
     if kind.row and line["first"] != line["last"]:
-        said, form = kind.row.format(times), "span"
+        said, form = kind.row.format(f"{times:,}"), "span"
     elif times > 1:
-        said += f", {times} times"
+        said += f", {times:,} times"
     if form == "days" and line["last"] is None:
         line["last"] = line["at"]
     return {**{key: line[key] for key in ("at", "agent", "what", "times", "first", "last",
@@ -171,14 +171,15 @@ def _told(line: dict) -> dict:
 
 
 def _summed(rows: list[sqlite3.Row]) -> list[dict]:
-    """What each agent read in these rows, the one that read the most first."""
+    """What each agent read in these rows, the one that read the most first, and none where there
+    is no row."""
     of_each: dict[str, Counter] = {}
     for row in rows:
         of_each.setdefault(row["agent"], Counter())[row["what"]] += 1
     order = list(WHAT)
     found = []
     for agent, counts in of_each.items():
-        parts = [_kind(what).once if number == 1 else _kind(what).often.format(number)
+        parts = [_kind(what).once if number == 1 else _kind(what).often.format(f"{number:,}")
                  for what, number in sorted(counts.items(), key=lambda one: (
                      order.index(one[0]) if one[0] in WHAT else len(order), one[0]))]
         *others, last = parts
@@ -253,9 +254,10 @@ class Reads:
         seconds since 1970, each later than the one before. Two neighbors are the edges of one day.
         With `of`, two moments, there is only what was read of the time between these.
 
-        `since` is when the oldest line of the job was left, None where there is none. `days` has
-        those that have a line, the newest first, each with `from` and `to`; `agents`, what each
-        agent read then, as its number of `reads` and as a sentence, `said`; and `lines`, the newest
+        `since` is when the oldest line of the job was left, None where there is none. `agents` has
+        what each agent read in all of it, the one that read the most first, as its number of
+        `reads` and as a sentence, `said`. `days` has those days that have a line, the newest first,
+        each with `from` and `to`, with `agents` for that day alone, and with `lines`, the newest
         first. There are `MOST` lines in all at the most, and `left_out` is how many the day has
         beside them.
 
@@ -278,7 +280,7 @@ class Reads:
                          "lines": [_told(line) for line in lines[:room]],
                          "left_out": max(0, len(lines) - room)})
             room = max(0, room - len(lines))
-        return {"since": since, "days": days}
+        return {"since": since, "agents": _summed(rows), "days": days}
 
     def of(self, job: str, first: float, last: float) -> dict:
         """How often something was read out of this time, `reads`, how many `agents` did so, and how

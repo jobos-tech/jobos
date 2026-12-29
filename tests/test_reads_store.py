@@ -59,11 +59,10 @@ class Case(unittest.TestCase):
 class Written(Case):
     def test_a_line_has_when_who_and_which_time_and_nothing_else(self):
         self.left("words", TEN, TEN + 3600, client="c_1")
+        read = [{"agent": "Claude Code", "reads": 1, "said": "the words on the screen once"}]
         self.assertEqual(self.reads.asked("acme", [WEDNESDAY, THURSDAY]), {
-            "since": self.now, "days": [{
-                "from": WEDNESDAY, "to": THURSDAY, "left_out": 0,
-                "agents": [{"agent": "Claude Code", "reads": 1,
-                            "said": "the words on the screen once"}],
+            "since": self.now, "agents": read, "days": [{
+                "from": WEDNESDAY, "to": THURSDAY, "left_out": 0, "agents": read,
                 "lines": [{"at": self.now, "agent": "Claude Code", "what": "words", "times": 1,
                            "said": "the words on the screen, {}", "form": "span",
                            "first": TEN, "last": TEN + 3600, "client": "c_1"}]}]})
@@ -151,9 +150,9 @@ class Told(Case):
                           for day in self.days()],
                          [(WEDNESDAY, ["notes", "statements"]), (MONDAY, ["notes"])])
         self.assertEqual(self.reads.asked("acme", [TUESDAY, WEDNESDAY]),
-                         {"since": MONDAY + 3660, "days": []})
+                         {"since": MONDAY + 3660, "agents": [], "days": []})
         self.assertEqual(self.reads.asked("nobody", [TUESDAY, WEDNESDAY]),
-                         {"since": None, "days": []})
+                         {"since": None, "agents": [], "days": []})
 
     def test_a_moment_belongs_to_the_day_that_begins_with_it(self):
         self.now = float(TUESDAY)
@@ -236,6 +235,37 @@ class Told(Case):
              "said": "3 pictures, the words on the screen once, what was said in meetings 2 times "
                      "and 3 searches of the screens"},
             {"agent": "An agent", "reads": 1, "said": "notes of the job once"}])
+
+    def test_a_number_over_a_thousand_has_a_comma(self):
+        for number in range(1001):
+            self.reads.leave("acme", "Codex", "notes", None, None, None)
+        for number in range(1000):
+            self.reads.leave("acme", "Hermes", "picture", TEN + number, TEN + number, None)
+        self.reads.write()
+        [day] = self.days()
+        self.assertEqual([one["said"] for one in day["agents"]],
+                         ["notes of the job 1,001 times", "1,000 pictures"])
+        self.assertEqual([line["said"] for line in day["lines"]],
+                         ["1,000 pictures, {}", "notes of the job, 1,001 times"])
+
+    def test_the_head_of_the_answer_sums_up_all_of_its_days(self):
+        self.now = float(TEN + 7200)
+        self.left("words", TEN, TEN + 60)
+        self.left("search")
+        self.now = float(WEDNESDAY)
+        self.left("words", TEN, TEN + 60, agent="Hermes")
+        self.left("words", TEN, TEN + 60)
+        everything, tuesday, of = (self.reads.asked("acme", [MONDAY, TUESDAY, WEDNESDAY, THURSDAY]),
+                                   self.reads.asked("acme", [TUESDAY, WEDNESDAY]),
+                                   self.reads.asked("acme", [MONDAY, THURSDAY], (TEN, TEN + 30)))
+        self.assertEqual(everything["agents"], [
+            {"agent": "Claude Code", "reads": 3,
+             "said": "the words on the screen 2 times and 1 search of the screens"},
+            {"agent": "Hermes", "reads": 1, "said": "the words on the screen once"}])
+        self.assertEqual([one["reads"] for one in tuesday["agents"]], [2])
+        self.assertEqual(of["agents"], everything["agents"])
+        self.assertEqual(self.reads.asked("acme", [MONDAY, THURSDAY], (TEN - 60, TEN))["agents"],
+                         [{"agent": "Claude Code", "reads": 1, "said": "1 search of the screens"}])
 
     def test_agents_that_read_as_often_stand_by_their_names(self):
         for agent in ("Claude Code", "Codex"):

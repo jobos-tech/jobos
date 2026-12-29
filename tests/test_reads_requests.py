@@ -366,7 +366,8 @@ class Asked(Case):
         self.assertEqual(self.cleared(job="globex", status=404)["error"], "no_job")
         self.assertEqual(self.cleared(method="GET", status=404)["error"], "not_found")
         self.assertEqual(self.cleared(), {"cleared": 2})
-        self.assertEqual(self.told(f"edges={self.edges}"), {"since": None, "days": []})
+        self.assertEqual(self.told(f"edges={self.edges}"),
+                         {"since": None, "agents": [], "days": []})
         [line, _] = self.store.changes.listed("acme")
         self.assertEqual((line["way"], line["what"], line["name"]),
                          ("program", "reads_cleared", "2"))
