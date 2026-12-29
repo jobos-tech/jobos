@@ -228,9 +228,8 @@ That was before its last changes, among them what stays noted of a deletion whil
 recordings is away, the counts of an agent's requests, and the notes that stay with a recording
 which could not be removed.
 
-Tried on macOS 27.2 as well, typed in Terminal: with either answer to the second question and with
-the option that answers it beforehand, beside a second copy of JobOS, and where `uv` was not found.
+Tried on macOS 27.2 as well, typed in Terminal: with a no to either question and with the option
+that answers the second one beforehand, beside a second copy of JobOS, and where `uv` was not found.
 What the plan named went, the recordings that were to stay were unchanged, and System Settings
-listed JobOS no longer. What the command passed over there it names or removes since. No Hermes
-agent was on that Mac. On Windows its tests ran, with stand-ins for the system's own tools, and
-nobody has removed JobOS with it there yet.
+listed JobOS no longer. No Hermes agent was on that Mac. On Windows its tests ran, with stand-ins
+for the system's own tools, and nobody has removed JobOS with it there yet.
