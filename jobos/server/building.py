@@ -65,13 +65,15 @@ log = logging.getLogger("jobos.server")
 
 LONGEST_SECONDS = 4 * 3600
 """The longest stretch that is built at once. Whoever takes a wish for a file holds it to this
-number, for which the two limits below are measured."""
+number. The two limits below were set by builds of this length, with room for slower computers."""
 
 PIECE_SECONDS = 120
-"""How long making one piece may take."""
+"""How long making one piece may take. The slowest took 5 seconds beside other work, and 20 on one
+processor that three busy programs shared with it."""
 
 JOIN_SECONDS = 30 * 60
-"""How long a join may take."""
+"""How long a join may take. One of 1.7 GB took 63 seconds on that processor. A slow disk can take
+much longer: a join reads and writes five times the bytes of its file."""
 
 POLL = 0.2
 """Seconds between two looks at a program that runs."""
