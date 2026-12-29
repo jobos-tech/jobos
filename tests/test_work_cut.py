@@ -6,6 +6,7 @@ import dataclasses
 import random
 import unittest
 from datetime import date, timedelta
+from unittest import mock
 
 from jobos.server import clock, work_cut
 from jobos.server.work_cut import NUMBERS, Numbers
@@ -918,6 +919,59 @@ class APartOfADay(Case):
                                       if first < gap[-1][1] and last > begins],
                                      [(begins, ends, why), *gap[1:]])
         self.assertGreater(seen, 20, "a day of these has hardly any time that stands still")
+
+
+class NamedDays(Case):
+    """A day that has names is asked for again and again, and most of it need not be looked at."""
+
+    def compared(self, what: dict, *named: tuple[int, int]) -> int:
+        """How many pictures are held to the one before for a cut."""
+        with mock.patch.object(work_cut, "_differ", wraps=work_cut._differ) as differ:
+            work_cut.cut(what, [(T0 + 60 * begins, T0 + 60 * ends) for begins, ends in named])
+        return differ.call_count
+
+    def test_pictures_are_compared_around_the_minutes_that_have_no_name(self):
+        what = asked(computer(("a", 480)))
+        self.assertEqual(self.compared(what), 479, "each but the first")
+        self.assertEqual(self.compared(what, (0, 480)), 0)
+        self.assertEqual(self.compared(what, (0, 200), (205, 480)), 10 + 5 + 10)
+
+    def test_a_minute_in_which_something_happened_is_done(self):
+        busy = computer(("a", 60))
+        busy["pictures"] = [
+            {**picture, "from": picture["from"] + 15 * part, "to": picture["from"] + 15 * part + 15,
+             "lines": screen("a", 4 * minute + part)}
+            for minute, picture in enumerate(busy["pictures"]) for part in range(4)]
+        self.assertEqual(self.compared(asked(busy)), 59)
+
+    def test_the_words_of_the_day_are_not_learned_for_a_rest_of_some_minutes(self):
+        what = asked(computer(("a", 480)))
+        with mock.patch.object(work_cut.digest, "desktop", side_effect=AssertionError):
+            found = work_cut.cut(what, [(T0, T0 + 60 * 200), (T0 + 60 * 209, T0 + 60 * 480)])
+            self.assertEqual([one["minutes"] for one in found["stretches"]], [9])
+            with self.assertRaises(AssertionError):
+                work_cut.cut(what, [(T0, T0 + 60 * 200), (T0 + 60 * 210, T0 + 60 * 480)])
+
+    def test_what_stands_still_is_what_it_is_on_a_day_without_a_name(self):
+        """Also where a name covers a part of such a time, however short what is left of it."""
+        def still(found):
+            return {minute for begins, ends, why, _ in found["aside"] if why == "still"
+                    for minute in range(begins // 60, ends // 60)}
+
+        rng = random.Random(21)
+        seen = 0
+        for number in range(80):
+            what = by_chance(rng)
+            everything, named, at = still(work_cut.cut(what)), [], T0
+            while at < T0 + 60 * 600:
+                at += 60 * rng.randint(0, 30)
+                named.append((at, at := at + 60 * rng.randint(1, 40)))
+            taken = {minute for begins, ends in named
+                     for minute in range(begins // 60, ends // 60)}
+            with self.subTest(number=number):
+                self.assertEqual(still(work_cut.cut(what, named)), everything - taken)
+            seen += bool(everything & taken and everything - taken)
+        self.assertGreater(seen, 40, "hardly a day of these has such a time with a name")
 
 
 class HowItIsRead(Case):

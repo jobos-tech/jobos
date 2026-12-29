@@ -113,15 +113,12 @@ def cut(asked: dict, named: Collection[tuple[int, int]] = (), numbers: Numbers =
     """
     computers = [_Computer(asked, given) for given in asked["computers"]]
     speakers = _speakers(computers)
-    happened = set().union(*(_happened(one.pictures, numbers.alike) | set(one.meets)
-                             for one in computers))
-    still = _still(speakers, happened, numbers.still)
     taken = {minute for begins, ends in named
              for minute in range(begins // MINUTE, ends // MINUTE)}
+    still = _still(computers, speakers, taken, numbers)
     why = _not_counted(computers, speakers, still, taken)
     counted = {minute: one.minute(minute) for minute, one in speakers.items()
                if minute not in still and minute not in taken}
-    words = {minute: speakers[minute].words.get(minute, frozenset()) for minute in counted}
     parts: list[list[int]] = []
     small: list[int] = []
     for run in _runs(counted, taken, numbers.hole):
@@ -130,9 +127,9 @@ def cut(asked: dict, named: Collection[tuple[int, int]] = (), numbers: Numbers =
         elif len(run) < numbers.short:
             small += run
         else:
-            parts += _divided(run, words, numbers)
+            parts += _divided(run, speakers, numbers)
     return {"stretches": [_stretch(part, counted, why)
-                          for part in _fewer(parts, counted, words, numbers.most)],
+                          for part in _fewer(parts, speakers, numbers.most)],
             "small": [[begins, ends, counted[first].client]
                       for first, begins, ends in _together(small)],
             "aside": [[begins, ends, *why[first]]
@@ -279,29 +276,38 @@ def _heard(meeting: dict) -> str:
 
 # What happened
 
-def _happened(pictures: list[dict], alike: float) -> set[int]:
-    """The minutes in which a line came onto a screen that was not there in the picture before.
-    After a time without a picture everything on the screen is new."""
+def _happened(pictures: list[dict], alike: float, asked: Collection[int]) -> set[int]:
+    """Those of the minutes that are asked for in which a line came onto a screen that was not there
+    in the picture before. After a time without a picture everything on the screen is new."""
     found: set[int] = set()
     letters: dict[str, str] = {}
-    before: dict[str, list[tuple[int, ...]]] = {}
-    until = -math.inf
-    for picture in pictures:
-        lines: dict[str, list[tuple[int, ...]]] = {}
+
+    def lines(picture: dict) -> dict[str, list[tuple[int, ...]]]:
+        """The places of the lines of a picture by their letters."""
+        places: dict[str, list[tuple[int, ...]]] = {}
         for line in picture["lines"]:
-            text = line["text"]
+            text, left, top = line["text"], line["left"], line["top"]
             if text not in letters:
                 letters[text] = _NO_LETTER.sub("", notes.compared(text))
             if letters[text]:
-                left, top = line["left"], line["top"]
-                lines.setdefault(letters[text], []).append(
+                places.setdefault(letters[text], []).append(
                     (left, top, left + line["width"], top + line["height"]))
-        if picture["from"] - until > ring.LATE_SECONDS or any(
-                _is_new(text, place, before, alike)
-                for text, places in lines.items() for place in places):
-            found.add(int(picture["from"] // MINUTE))
-        before, until = lines, picture["to"]
+        return places
+
+    for before, picture in pairwise([None, *pictures]):
+        minute = int(picture["from"] // MINUTE)
+        if minute in asked and minute not in found and (
+                before is None or picture["from"] - before["to"] > ring.LATE_SECONDS
+                or _differ(lines(picture), lines(before), alike)):
+            found.add(minute)
     return found
+
+
+def _differ(lines: dict[str, list[tuple[int, ...]]], before: dict[str, list[tuple[int, ...]]],
+            alike: float) -> bool:
+    """Whether one of the lines of a picture is new beside those of the picture before."""
+    return any(_is_new(text, place, before, alike)
+               for text, places in lines.items() for place in places)
 
 
 def _is_new(text: str, place: tuple[int, ...], before: dict[str, list[tuple[int, ...]]],
@@ -338,13 +344,22 @@ def _speakers(computers: list[_Computer]) -> dict[int, _Computer]:
     return found
 
 
-def _still(speakers: dict[int, _Computer], happened: set[int], least: int) -> set[int]:
-    """The minutes in which nothing happened, where `least` or more of them follow each other. One
-    whose words are not all read is none of them, because nobody can say it of that one."""
+def _still(computers: list[_Computer], speakers: dict[int, _Computer], taken: set[int],
+           numbers: Numbers) -> set[int]:
+    """The minutes in which nothing happened, where `still` or more of them follow each other. One
+    whose words are not all read is none of them, because nobody can say it of that one.
+
+    To hold one picture to another takes long. So that is done only for the minutes that have no
+    name, and for `still` minutes on both sides of them: where nothing happened in all of these it
+    is long enough, whatever was before."""
+    near = {other for minute in speakers if minute not in taken
+            for other in range(minute - numbers.still, minute + numbers.still + 1)}
+    happened = set().union(*(_happened(one.pictures, numbers.alike, near) | set(one.meets)
+                             for one in computers))
     quiet = (minute for minute, one in speakers.items()
-             if minute not in happened and minute not in one.reading)
+             if minute in near and minute not in happened and minute not in one.reading)
     runs = [range(begins // MINUTE, ends // MINUTE) for _, begins, ends in _together(quiet)]
-    return {minute for run in runs if len(run) >= least for minute in run}
+    return {minute for run in runs if len(run) >= numbers.still for minute in run}
 
 
 def _not_counted(computers: list[_Computer], speakers: dict[int, _Computer], still: set[int],
@@ -384,10 +399,14 @@ def _runs(counted: dict[int, _Minute], taken: set[int], hole: int) -> list[list[
     return runs
 
 
-def _divided(run: list[int], words: dict[int, frozenset[str]],
+def _divided(run: list[int], speakers: dict[int, _Computer],
              numbers: Numbers) -> list[list[int]]:
     """A run, cut at its borders and then where it is too long. A place in it is the number of
-    minutes before it."""
+    minutes before it. The words of a day take long to learn, so they are not asked for where no
+    place lies far enough from both ends."""
+    if len(run) < 2 * numbers.short:
+        return [run]
+    words = {minute: speakers[minute].words.get(minute, frozenset()) for minute in run}
     alike = {place: share for place in range(1, len(run))
              if (share := _likeness(run, place, words, numbers.side)) is not None}
     places = _shortened(_borders(alike, len(run), numbers), alike, len(run), numbers.long)
@@ -441,18 +460,19 @@ def _shortened(places: list[int], alike: dict[int, float], length: int, long: in
     return sorted(begun)[1:]
 
 
-def _fewer(parts: list[list[int]], counted: dict[int, _Minute],
-           words: dict[int, frozenset[str]], most: int) -> list[list[int]]:
+def _fewer(parts: list[list[int]], speakers: dict[int, _Computer], most: int) -> list[list[int]]:
     """The stretches of a day, with the two neighbors that are most alike put together until there
     are no more than `most`. Two are neighbors where nothing lies between them and none is a
     meeting."""
-    parts = list(parts)
-    said = [frozenset().union(*(words[one] for one in part)) for part in parts]
+    if len(parts) <= most:
+        return parts
+    said = [frozenset().union(*(speakers[one].words.get(one, frozenset()) for one in part))
+            for part in parts]
     while len(parts) > most:
         pairs = []
         for place, (one, other) in enumerate(pairwise(parts)):
             if (other[0] == one[-1] + 1
-                    and counted[one[0]].meeting is None and counted[other[0]].meeting is None):
+                    and not any(of[0] in speakers[of[0]].meets for of in (one, other))):
                 fewer = min(len(said[place]), len(said[place + 1]))
                 common = len(said[place] & said[place + 1])
                 pairs.append((common / fewer if fewer else 0.0, -place))
