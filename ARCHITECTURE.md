@@ -2713,7 +2713,9 @@ something that stays is among them. Outside the three directories everything goe
 list, matched whole, and of the places that the recorder's settings name there only the recordings,
 on the second yes. The pictures of an agent are in the temporary directory that Hermes gives its
 tools, below the agent's home. They go or stay with the plugin, because only the plugin has ever
-removed any.
+removed any. The certificate of a Mac is among the working files. macOS deletes its keychain before
+the files go, which takes it out of the account's list of keychains as well. That removes the
+directory whole, so it is asked for only where all that is in the directory goes.
 
 The steps have an order in which each still finds what it needs. The recorder ends first. It makes
 no last pass, because that takes what the server has out of the ring and can take longer than the

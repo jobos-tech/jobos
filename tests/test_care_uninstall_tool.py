@@ -17,7 +17,7 @@ from jobos.client import run as client_run
 from jobos.client.api import TOLD, Api, Unreachable
 from jobos.client.reader import browser
 from jobos.client.reader import run as reader_run
-from jobos.client.recorder import macos
+from jobos.client.recorder import macos, macos_sign
 from jobos.server import running
 from tests.care_uninstall_support import PYTHON, T0, Computer, RunKeys, listing
 from tests.test_autostart import RUN
@@ -403,6 +403,15 @@ class Last(Ends):
         self.assertEqual((lines[0], self.became), (THE_TOOL_STAYS, []))
         self.assertTrue(self.group(lines, "Kept:")[-1].startswith(
             "uv keeps JobOS as a tool, and `uv tool dir` failed: "))
+
+    def test_a_certificate_of_a_mac_goes_file_by_file_on_another_system(self):
+        """As in a home that the two share. Nothing there deletes a keychain for JobOS."""
+        self.server_is_here()
+        made = self.put(self.dirs.config / macos_sign.DIRECTORY / macos_sign.KEYCHAIN, 30)
+        with mock.patch.object(macos_sign, "remove") as asks:
+            self.ends()
+        asks.assert_not_called()
+        self.assertFalse(made.parent.exists())
 
     def test_the_tool_of_a_home_that_is_in_its_environment_stays_with_everything_in_it(self):
         with self.copy(self.prefix / "home"):
@@ -827,6 +836,72 @@ class Mac(Ends):
             self.fails("agents", "config", named="The daily job `jobos-evening` of the Hermes ")
         self.assertEqual(os.listdir(self.dirs.config), ["agents.json"])
         self.goes_on()
+
+    def signed(self, refuses=False):
+        """The certificate of this Mac, the home directory of `codesign`, in which macOS has made
+        more than its list of keychains, a file that macOS keeps beside the keychain, and what a
+        making left that was ended. In the place of `security` is what deletes the keychain, as
+        macOS does, or `refuses`. Returns the files, and what is asked of it, each with whether the
+        keychain was there."""
+        place, asked = self.dirs.config / macos_sign.DIRECTORY, []
+        library = f"{macos_sign.HOME}/Library"
+        made = [self.put(place / name, 30) for name in (
+            macos_sign.KEYCHAIN, macos_sign.PASSWORD, ".fl1A2B3C4D", ".new-ab_9xy01/key.pem",
+            f"{library}/Preferences/com.apple.security.plist", f"{library}/Caches/0A1B/more.db")]
+
+        def ask(*words, **_):
+            asked.append([*words, made[0].exists()])
+            if refuses:
+                raise macos_sign.Unusable("`security` said: no.")
+            made[0].unlink()
+            return ""
+
+        self.enterContext(mock.patch.object(macos_sign, "_ask", ask))
+        return made, asked
+
+    CERTIFICATE = "the certificate of the helper application and its key"
+
+    def test_macos_deletes_the_keychain_of_the_certificate_and_the_settings_stay(self):
+        """macOS takes it out of the account's list of keychains with that."""
+        self.everything()
+        made, asked = self.signed()
+        _, out, _ = self.uninstall(answers=["y", "n"])
+        self.assertIn(f"  {self.CERTIFICATE}, 180 bytes in {made[0].parent}\n", out)
+        self.assertIn(f", {self.CERTIFICATE}", self.asked[0])
+        self.assertEqual(asked, [["security", "delete-keychain", str(made[0]), True]])
+        self.assertIn(f"  {uninstall._capital(self.CERTIFICATE)} are removed from "
+                      f"{made[0].parent}, 180 bytes in 6 files.\n", out)
+        self.assertFalse(made[0].parent.exists())
+        self.assertIn("  The settings, ", out)
+        self.assertNotIn("Could not be removed:", out)
+
+    def test_it_goes_as_well_where_macos_does_not_delete_it(self):
+        self.everything()
+        made, asked = self.signed(refuses=True)
+        self.goes_on()
+        self.assertEqual((len(asked), made[0].parent.exists()), (1, False))
+
+    def test_it_stays_with_the_other_files_of_a_recorder_that_can_start(self):
+        self.everything()
+        made, asked = self.signed()
+        self.tool("launchctl", "bootout", "gui/4242/tech.jobos.server")
+        with mock.patch.dict(os.environ, {"FAKE_FAILS": "bootout"}):
+            self.fails(*self.OWN, "client", "application",
+                       named="What starts the recorder at login is still there: ")
+        self.assertEqual((asked, all(path.exists() for path in made)), ([], True))
+        self.goes_on()
+        self.assertEqual((len(asked), made[0].parent.exists()), (1, False))
+
+    @unittest.skipUnless(os.name == "posix", "makes a link")
+    def test_where_a_link_is_beside_it_nothing_of_the_directory_goes(self):
+        """What removes the certificate removes the directory whole."""
+        self.everything()
+        made, asked = self.signed()
+        mine = made[0].parent / "mine"
+        os.symlink(self.home, mine)
+        out = self.ends("--delete-data")
+        self.assertEqual((asked, all(path.exists() for path in (*made, mine))), ([], True), out)
+        self.assertTrue([line for line in out if str(mine) in line], out)
 
     def test_a_file_that_the_system_refuses_is_named_and_the_rest_goes(self):
         self.everything()

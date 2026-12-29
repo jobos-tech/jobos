@@ -244,7 +244,8 @@ permissions and has removed the note that the application has asked before. It t
 `~/Applications`, where `jobos client helper build` puts it, and names any other. The application
 stays as long as another copy of JobOS on the account starts at login or runs. Where another
 application has JobOS's identifier, macOS is not asked to forget, because it would take the
-permissions from both. The command then gives the three lines below.
+permissions from both. The command then gives the three lines below. The certificate with which
+JobOS signs the application goes with JobOS's working files, also where the application stays.
 
 By hand, run these three while the application is still there, because macOS looks it up:
 

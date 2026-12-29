@@ -64,7 +64,7 @@ from jobos.client import run as client_run
 from jobos.client.api import NOT_TOLD, Api, Refused as ServerRefused, Unreachable
 from jobos.client.reader import browser
 from jobos.client.reader import run as reader_run
-from jobos.client.recorder import macos, macos_build
+from jobos.client.recorder import macos, macos_build, macos_sign
 from jobos.client.uploader import Pass
 from jobos.own_files import Class, Entry, Kind
 from jobos.server import run as server_run
@@ -1310,19 +1310,33 @@ def _grouped(files_of: Iterable[Entry], name) -> list[Group]:
 
 
 LOGS = "logs and working files"
+CERTIFICATE = "the certificate of the helper application and its key"
 
 
 def _working(found: Iterable[Entry]) -> list[Group]:
     """The logs and the working files. Those that the recorder keeps beside its recordings are
-    named with the ring."""
+    named with the ring, and the certificate of a Mac is named by itself."""
     ring_dirs = {one.path for one in found if one.own and one.what is Class.RECORDINGS}
 
     def name(one: Entry) -> tuple[str, str]:
-        beside = os.path.dirname(one.path)
-        return (("the recorder's working files", beside) if beside in ring_dirs
+        beside, signing = os.path.dirname(one.path), os.path.join(one.top, macos_sign.DIRECTORY)
+        if beside in ring_dirs:
+            return "the recorder's working files", beside
+        return ((CERTIFICATE, signing) if Path(one.path).is_relative_to(signing)
                 else (LOGS, one.top))
 
     return _grouped(_files(found, Class.WORKING), name)
+
+
+def _delete_the_keychain(dirs: paths.Dirs, found: Iterable[Entry], going: Iterable[Entry]) -> None:
+    """Have macOS delete the keychain with this Mac's certificate, which takes it out of the
+    account's list of keychains as well. That removes the directory whole. So it is done only where
+    all that is in it goes, and what is still there afterward is removed or named as any other."""
+    place, goes = dirs.config / macos_sign.DIRECTORY, {one.path for one in going}
+    inside = [one.path for one in found
+              if one.kind is not Kind.DIRECTORY and Path(one.path).is_relative_to(place)]
+    if autostart._system() == "darwin" and inside and goes.issuperset(inside):
+        macos_sign.remove(dirs)
 
 
 def _in_place(dirs: paths.Dirs, found: Iterable[Entry]) -> list[Group]:
@@ -3488,6 +3502,7 @@ def _remove_files(plan: Plan, delete: bool, report: Report) -> bool:
     last = {one.path for one in going if _is_the_list(dirs, one)
             or delete and notes and one in notes.files}
     refused, settings = {}, dirs.config / "recorder.json"
+    _delete_the_keychain(dirs, found, going)
     for one in going:
         if one.path == str(settings) and (
                 there := _ring(dirs, plan.settings, found)).outside:
