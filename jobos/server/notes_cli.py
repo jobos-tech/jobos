@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 
 from jobos import paths
-from jobos.server import clock, notes, run
+from jobos.server import clock, drafts_cli, notes, run
 from jobos.server.store import Store
 
 ADDED = ("fact", "document")
@@ -101,7 +101,8 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     show.add_argument("--json", action="store_true")
     show.set_defaults(run=guarded(_refused(_show)))
 
-    remove = note_actions.add_parser("remove", help="remove a note")
+    remove = note_actions.add_parser("remove", help="remove a note, and the words of the replies "
+                                                    "that rest on it")
     remove.add_argument("job")
     remove.add_argument("note", metavar="ID",
                         help="its identifier, as `jobos server note list` shows it")
@@ -258,6 +259,7 @@ def _remove(args: argparse.Namespace) -> int:
     with _notes(args.job) as (kept, _):
         note = kept.remove(args.job, args.note)
     print(f"Removed {_what(note)} of {args.job}: {note['title']} ({note['id']})")
+    print("".join(f"{line}\n" for line in drafts_cli.losing(note, "this")), end="")
     return 0
 
 

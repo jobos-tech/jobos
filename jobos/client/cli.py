@@ -424,7 +424,8 @@ def _what_goes(found: list[deletions.Held], first: int, last: int | None,
                 "read from them, the transcripts of the meetings in it, what the agent wrote "
                 "about those meetings, and the hours of that time in the pieces of work. Where "
                 "enough of a meeting is left, it has a new transcript with the words of the "
-                "recordings that are left.")]
+                "recordings that are left. A reply to a colleague that names something of that "
+                "time as what it rests on loses its words there.")]
     aside = Counter(one.job for one in found if one.job is not None)
     if aside:
         whose = " and ".join(
@@ -625,6 +626,10 @@ def _what_went_there(answer: dict, now: float) -> str:
     if downloads := answer.get("downloads"):        # an older server counts none
         said.append("1 download made from them is deleted" if downloads == 1 else
                     f"{downloads} downloads made from them are deleted")
+    replies = answer.get("replies")             # as `statements`
+    if isinstance(replies, int) and replies:
+        said.append("1 reply loses its words" if replies == 1 else
+                    f"{replies} replies lose their words")
     work = answer.get("work")                   # as `statements`
     if isinstance(work, int) and work:
         said.append("1 piece of work loses the time of these recordings" if work == 1 else

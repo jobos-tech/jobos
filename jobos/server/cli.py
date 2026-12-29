@@ -36,6 +36,7 @@ from jobos.server import work_cli
 from jobos.server import job_cli
 from jobos.server import variables_cli
 from jobos.server import downloads_cli
+from jobos.server import drafts_cli
 from jobos.server import work
 from jobos.server.archive import MIN_FREE_GB, Archive, numbers
 from jobos.server.store import Store, StoreError, unusable
@@ -507,7 +508,16 @@ def _delete(args: argparse.Namespace) -> int:
     asked = {"from": first, "to": last, "keep_notes": args.keep_notes}
     if args.client:
         asked["clients"] = _computer(args.client, paired)
+
+    def days(plan: dict) -> list[str]:
+        """The records of days that go with the option, as a plan names them."""
+        return [note["id"] for note in plan["day_notes"]
+                if args.day_notes and not note.get("near")]
+
     status, answer = _deletion(dirs, args.job, {**asked, "dry": True})
+    if of_days := days(answer["plan"]):
+        # Only now is it known which they are, and what rests on them goes with them.
+        status, answer = _deletion(dirs, args.job, {**asked, "day_notes": of_days, "dry": True})
     while True:
         for line in _planned(answer, args, by, first, last):
             terminal.say(line)
@@ -516,11 +526,9 @@ def _delete(args: argparse.Namespace) -> int:
         elif not _agreed(terminal):
             terminal.say("Nothing was deleted.")
             return 1
-        days = [note["id"] for note in answer["plan"]["day_notes"]
-                if args.day_notes and not note.get("near")]
         try:
             status, answer = _deletion(dirs, args.job, {
-                **asked, "day_notes": days,
+                **asked, "day_notes": days(answer["plan"]),
                 "within": answer["removed"] or {"from": first, "to": last}})
         except KeyboardInterrupt:
             print(file=sys.stderr)      # below the sign that the terminal wrote for the Ctrl-C
@@ -706,6 +714,9 @@ def _planned(answer: dict, args: argparse.Namespace, by: clock.Clock, first: int
         lines.append("These statements from the meetings are deleted:")
         lines += _columns([(one["id"], tasks_cli._line(one["text"]))
                            for one in plan["statements"]])
+    lines += drafts_cli.losing({**answer, **plan["replies"]}, "this time")
+    if removed is not None and plan["replies"]["unnamed"]:
+        lines.append(_unnamed(plan["replies"]["unnamed"]))
     lines += _of_the_work(plan["work"], args.job)
     within = [note for note in plan["day_notes"] if not note.get("near")]
     around = [note for note in plan["day_notes"] if note.get("near")]
@@ -731,6 +742,12 @@ def _planned(answer: dict, args: argparse.Namespace, by: clock.Clock, first: int
             "A recording of that time that a computer has not delivered yet is turned away when it "
             "comes. It can hold up to five minutes before or after the time you asked for as well.",
             *filter(None, [by.said()])]
+
+
+def _unnamed(replies: int) -> str:
+    """How many replies stay of which nobody can tell whether they rest on what goes."""
+    return ("1 reply names nothing that it rests on, and stays." if replies == 1 else
+            f"{replies} replies name nothing that they rest on, and stay.")
 
 
 def _of_each_computer(clients: list[dict], by: clock.Clock) -> list[str]:
@@ -788,10 +805,12 @@ def _deleted(answer: dict, by: clock.Clock) -> str:
     """What was deleted, as the server counted it. Where something could not be removed yet, only
     the records have lost it, and that is what is said."""
     begins = "Removed from the records" if answer["unfinished"] else "Deleted"
+    replied = _replies_lost(answer)
     if answer["removed"] is None:
-        records = f"{_counted(answer['notes'], 'record')}; " if answer["notes"] else ""
-        return (f"{begins}: {records}the server had no recording of that time, and turns away "
-                "what comes of it later.")
+        records = [_counted(answer["notes"], "record")] if answer["notes"] else []
+        return f"{begins}: " + "; ".join([
+            *records, *replied, "the server had no recording of that time, and turns away what "
+                                "comes of it later."])
     said = [f"{begins}: {_with_words(answer['recordings'], answer['bytes'])}, from "
             f"{by.span(answer['removed']['from'], answer['removed']['to'])}"]
     if answer["meetings"]:
@@ -807,6 +826,7 @@ def _deleted(answer: dict, by: clock.Clock) -> str:
         said.append(f"{_counted(answer['downloads'], 'download')} "
                     f"{'is' if answer['downloads'] == 1 else 'are'} deleted: "
                     + engines._and([str(one["number"]) for one in answer["plan"]["downloads"]]))
+    said += replied
     said += _work_lost(answer["plan"]["work"])
     return " ".join(["; ".join(said) + ".", *_being_written(answer, by)])
 
@@ -816,6 +836,13 @@ def _being_written(answer: dict, by: clock.Clock, sure: bool = False) -> list[st
     return [f"A record of the meeting of {by.span(one['from'], one['to'], '%H:%M', sure)} was "
             "being written. It is not kept, but its message may still arrive."
             for one in answer.get("being_written", [])]
+
+
+def _replies_lost(answer: dict) -> list[str]:
+    """What the replies and their tasks have lost, each in one part of a sentence."""
+    tasks = answer["plan"].get("replies", {}).get("tasks")
+    return [*([drafts_cli.words_lost(answer["replies"])] if answer.get("replies") else []),
+            *([drafts_cli.said_lost(tasks)] if tasks else [])]
 
 
 def _work_lost(lost: dict) -> list[str]:
@@ -860,9 +887,10 @@ def _deletions(args: argparse.Namespace) -> int:
             whose = f"the owner had the recordings of {of}"
         print(f"{one['number']:<{wide}}  {by.written(one['asked_at'])}  {whose} "
               f"from {by.span(one['from'], one['to'])} deleted")
+        replies = [_counted(one["replies"], "reply", "replies")] if one["replies"] else []
         if one["removed"] is None and one["notes"]:
-            said = (f"{_counted(one['notes'], 'record')}; the server had no recording of that "
-                    "time")
+            said = (f"{', '.join([_counted(one['notes'], 'record'), *replies])}; the server had no "
+                    "recording of that time")
         elif one["removed"] is None:
             said = "the server had none of that time"
         else:
@@ -872,7 +900,7 @@ def _deletions(args: argparse.Namespace) -> int:
                 *(_counted(one[key], noun) for key, noun in (
                     ("meetings", "meeting"), ("notes", "record"), ("statements", "statement"),
                     ("downloads", "download")) if one[key]),
-                *([f"{_counted(one['work'], 'piece')} of work"] if one["work"] else [])])
+                *replies, *([f"{_counted(one['work'], 'piece')} of work"] if one["work"] else [])])
         print(f"{'':{wide}}  {said}")
         if one["unfinished"]:
             print(f"{'':{wide}}  not done: {_counted(one['unfinished'], 'thing')} "
@@ -883,8 +911,8 @@ def _deletions(args: argparse.Namespace) -> int:
     return 0
 
 
-def _counted(count: int, noun: str) -> str:
-    return f"{count} {noun}{'' if count == 1 else 's'}"
+def _counted(count: int, noun: str, many: str | None = None) -> str:
+    return f"{count} {noun if count == 1 else many or f'{noun}s'}"
 
 
 def _recordings(count: int, size: int) -> str:

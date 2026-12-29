@@ -398,6 +398,7 @@ class _Plan:
                 "downloads": [{"number": one["number"], "from": one["first"], "to": one["last"]}
                               for one in self.taken],
                 "work": {key: self.worked[key] for key in ("pieces", "minutes", "sentences")},
+                "replies": {key: self.replied[key] for key in ("of", "tasks", "unnamed")},
                 "copies": self.copies}
 
 

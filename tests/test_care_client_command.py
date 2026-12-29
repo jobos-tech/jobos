@@ -623,7 +623,8 @@ class TheQuestion(Deletes):
             "the words read from them, the transcripts of the meetings in it, what the agent wrote "
             "about those meetings, and the hours of that time in the pieces of work. Where enough "
             "of a meeting is left, it has a new transcript with the words of the recordings that "
-            f"are left. {WHOLE}"
+            "are left. A reply to a colleague that names something of that time as what it rests "
+            f"on loses its words there. {WHOLE}"
             f"What is deleted here reaches from {self.at(T0 + 300)} to {self.at(NOW - 1)}, and "
             f"what is deleted on the server can reach from {self.at(T0 + 300)} to now. "
             "It cannot be undone. Go on? [y/N] "))

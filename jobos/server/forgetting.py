@@ -139,8 +139,9 @@ def gone_with(db: sqlite3.Connection, job: str, rows: list[dict], stated: Iterab
     `rounds` has for each task the first round of its drafts that goes. All of them go with
     something on which round 0 rests: what is missing or to be done can have been said before any
     of the drafts. `replies` is how many go. The drafts of one round are one reply, of which the
-    person sends one. `tasks` is how many tasks have no such reply and lose what was said of them,
-    and `unnamed` how many replies name nothing that they rest on, and stay.
+    person sends one. `of` has the numbers of their tasks, and `tasks` those of the tasks that have
+    no such reply and lose what was said of them. `unnamed` is how many replies name nothing that
+    they rest on, and stay.
     """
     taken, removed = _taken(db, rows), {"statement": set(stated), "note": set(noted)}
     first: dict[int, int] = {}
@@ -148,7 +149,7 @@ def gone_with(db: sqlite3.Connection, job: str, rows: list[dict], stated: Iterab
         kind, task = source["kind"], source["task"]
         if taken(source) or kind in removed and source[kind] in removed[kind]:
             first[task] = min(first.get(task, source["round"]), source["round"])
-    found = set(first)
+    found, of = set(first), set()
     for row in db.execute("SELECT id, part_of FROM tasks WHERE job = ? AND part_of IS NOT NULL",
                           (job,)):
         # The reply that answers this message with others is that of the task that leads them. It
@@ -162,10 +163,11 @@ def gone_with(db: sqlite3.Connection, job: str, rows: list[dict], stated: Iterab
             "GROUP BY task, round", (job,)):
         if draft["round"] >= first.get(draft["task"], math.inf):
             replies += 1
-            found.discard(draft["task"])
+            of.add(draft["task"])
         elif not draft["named"]:
             unnamed += 1
-    return {"rounds": first, "replies": replies, "tasks": len(found), "unnamed": unnamed}
+    return {"rounds": first, "replies": replies, "of": sorted(of), "tasks": sorted(found - of),
+            "unnamed": unnamed}
 
 
 def take_out(store: Any, db: sqlite3.Connection, gone: dict, at: float) -> None:
@@ -195,8 +197,8 @@ def take_out(store: Any, db: sqlite3.Connection, gone: dict, at: float) -> None:
 def removed(store: Any, db: sqlite3.Connection, job: str, stated: Iterable[str] = (),
             noted: Iterable[str] = ()) -> dict:
     """Take the words out of the replies that rest on statements or notes which a person removes by
-    themselves, in the transaction that removes them. -> `replies` and `tasks`, as `gone_with`
-    counts them, each where there are some."""
+    themselves, in the transaction that removes them. -> `replies`, `of` and `tasks`, as
+    `gone_with` gives them, each where there are some."""
     gone = gone_with(db, job, [], stated, noted)
     take_out(store, db, gone, store.clock())
-    return {key: gone[key] for key in ("replies", "tasks") if gone[key]}
+    return {key: gone[key] for key in ("replies", "of", "tasks") if gone[key]}

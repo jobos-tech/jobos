@@ -21,7 +21,7 @@ from typing import Iterable
 
 from jobos import paths
 from jobos.hermes_plugin import clock as plugin_clock
-from jobos.server import clock, notes_cli, run, tasks_cli, transcribe
+from jobos.server import clock, drafts_cli, notes_cli, run, tasks_cli, transcribe
 from jobos.server.notes import NotesError, is_day
 from jobos.server.statements import KINDS, latest, wording_of
 from jobos.server.statements_api import (BY, FOR_CHAT, SINCE, day_of, for_chat, heard, holds,
@@ -133,7 +133,8 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     for name, does_it, about in (
             ("withdraw", _withdraw, "take a statement out of every list, and keep it"),
             ("restore", _restore, "bring back a statement that was withdrawn"),
-            ("remove", _remove, "remove a statement for good, with what it said before")):
+            ("remove", _remove, "remove a statement for good, with what it said before and the "
+                                "words of the replies that rest on it")):
         one = does.add_parser(name, help=about)
         one.add_argument("job")
         one.add_argument("statement", metavar="ID", help=_ID)
@@ -296,6 +297,7 @@ def _remove(args: argparse.Namespace) -> int:
         one = store.statements.remove(args.job, args.statement)
         unsettled = store.unsettled()
     tasks_cli._say(f"Removed {one['id']} of {args.job} for good: {tasks_cli._line(one['text'])}")
+    print("".join(f"{line}\n" for line in drafts_cli.losing(one, "this")), end="")
     if unsettled:
         print("What it said can still be read in the files of the records, because another program "
               "had them open. JobOS tries again at the next deletion and when the server next "

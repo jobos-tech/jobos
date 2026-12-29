@@ -240,12 +240,13 @@ class WhatIsCounted(Case):
         self.lost, self.kept = heard(self.meeting, 701), heard(self.meeting, 970)
 
     def replied(self) -> dict:
-        """What a deletion of the third recording would take, without the numbers of the tasks."""
+        """How much a deletion of the third recording would take."""
         rows = [self.store.segment(self.client.id, row["name"]) for row in self.recordings(
                 self.meeting) if row["start"] == self.meeting["start"] + 2 * P]
         with self.store.transaction() as db:
             gone = forgetting.gone_with(db, "acme", rows, [], [])
-        return {key: gone[key] for key in ("replies", "tasks", "unnamed")}
+        return {"replies": gone["replies"], "tasks": len(gone["tasks"]),
+                "unnamed": gone["unnamed"]}
 
     def test_the_choices_of_one_round_are_one_reply(self):
         self.choice(self.asked, self.reply(self.asked, self.lost), "On Friday.")
@@ -415,7 +416,8 @@ class RemovedByItself(Case):
         self.rests(self.asked, 0, {"kind": "note", "note": note, "quote": "counted twice over"})
         self.says(self.asked, "yours", missing="Which of the two yards")
         gone = self.store.notes.remove("acme", note)
-        self.assertEqual((gone["tasks"], "replies" in gone), (1, False))
+        self.assertEqual((gone["tasks"], "replies" in gone, "of" in gone),
+                         ([self.asked], False, False))
         self.assertEqual(self.holding("Which of the two yards", "counted twice over"), [])
 
     def test_one_on_which_nothing_rests_is_answered_as_before(self):
