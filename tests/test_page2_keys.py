@@ -76,7 +76,7 @@ LEFT = ("PageDown", "PageUp", "Tab", "a")
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Keys(Driven):
     """A laptop that was paired twice and recorded before and after, and a desk of which the
-    day has a meeting and no recording."""
+    day has a meeting and no recording. No moment is chosen at first."""
 
     @classmethod
     def records(cls):
@@ -212,13 +212,16 @@ class Edges(Driven):
         ("dusk", "00:01", "End", False, ["00:04:59"], NOT_RECORDED),
         ("night", "00:01", "Home", False, ["00:00"], ""),
         ("night", "00:01", "End", False, ["00:00:04"], ""),
+        # Sound alone that was written into the next day.
+        ("late", "23:56", "End", False, ["23:59:59"], NOT_RECORDED),
     )
 
     @classmethod
     def records(cls):
         cls.lasts = {}
         for number, key in enumerate(("laptop", "slow", "slower", "phone", "old", "cut", "night",
-                                      "damaged", "bare", "stuck", "desk before", "desk", "dusk")):
+                                      "damaged", "bare", "stuck", "desk before", "desk", "dusk",
+                                      "late")):
             cls.paired(key, key.split()[0], f"{number + 1:x}00000",
                        end="leave" if " " in key else None)
         for key, first, sound, picture, *lasts in (
@@ -239,7 +242,8 @@ class Edges(Driven):
                 ("desk before", "18:00", "18:05", ("18:00:02", "18:04:58")),
                 ("desk", "18:30", "18:35", ("18:30", "18:35")),
                 ("dusk", "00:00", "00:05", None),
-                ("night", "00:00", "00:05", None)):
+                ("night", "00:00", "00:05", None),
+                ("late", "23:55", "24:00:05", None)):
             cls.filed(key, "a", DAY + clock(first), DAY + clock(sound))
             if picture:
                 begin, ended = (text and DAY + clock(text) for text in picture)

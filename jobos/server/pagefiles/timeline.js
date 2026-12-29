@@ -87,6 +87,7 @@ const state = {
   client: null,         /* the pairing and the moment chosen */
   at: null,
   written: null,        /* the moment as the address writes it (`chose`) */
+  offered: false,       /* whether the page chose the moment by itself (`newest`) */
   heard: null,          /* the meeting whose transcript is shown, and its turns */
   turns: [],
   played: null          /* the recording in the player: its pairing, start and end */
@@ -185,7 +186,7 @@ export async function show(words) {
     stretch.open(named);
   }
   if (words.client && at !== null &&
-      (words.client !== state.client || at !== state.written)) {
+      (words.client !== state.client || at !== state.written || state.offered)) {
     await choose(words.client, at);
   } else {
     note();
@@ -293,8 +294,23 @@ async function load(day, client, at, named) {
   }
   if (client && at !== null && rowOf(client)) {
     await choose(client, at);
+  } else if (at === null && !named) {
+    await newest();
   } else {
     note();
+  }
+}
+
+/* Choose the last moment that has a picture on the bar of the computer that recorded last. So who
+   opens a range and names no moment sees a picture, and need not hit a block of a few pixels. */
+async function newest() {
+  const row = state.rows.filter(function (one) {
+    return one.own.length;
+  }).sort(function (one, other) {
+    return lastOf(other.own) - lastOf(one.own);
+  })[0];
+  if (row) {
+    await edge(row.client, lastOf(row.own), 1, row.own, true);
   }
 }
 
@@ -302,7 +318,8 @@ async function load(day, client, at, named) {
    hour may be another one by now, and a computer that records sends a file every five minutes. The
    first question since the view came into sight was asked together with what `load` asks for. Where
    `load` had no answer it is called again, and while it waits for one it is let be. While a bar is
-   dragged over it is not drawn anew, and the next minute does it. */
+   dragged over it is not drawn anew, and the next minute does it. The chosen moment stays. Where
+   nothing was recorded until now, one is chosen as when the range is opened. */
 async function again(found) {
   const first = !state.answered;
   state.answered = true;
@@ -327,8 +344,12 @@ async function again(found) {
     return;
   }
   if (turn === turnOf.day && !stretch.dragging()) {
+    const bare = !state.known.stretches.length;
     Object.assign(state, now);
     taken(found.clients, answer);
+    if (bare && state.at === null) {
+      await newest();
+    }
   }
 }
 
@@ -427,9 +448,12 @@ function none(newest) {
   }
 }
 
-/* Write the day, the chosen moment and the chosen stretch into the address. */
+/* Write the day, the chosen moment and the chosen stretch into the address. A moment that the page
+   chose by itself is left out: a tab that is loaded anew the next day shows the last hours of that
+   day then, and an address names what a person chose. */
 function note() {
-  page.note(Object.assign({ day: state.day, client: state.client, at: state.written },
+  page.note(Object.assign({ day: state.day, client: state.offered ? null : state.client,
+                            at: state.offered ? null : state.written },
     stretch.words(stretch.chosen())));
 }
 
@@ -441,11 +465,13 @@ function dated(at, text) {
 
 /* The pairing and the moment that are chosen from now on. The moment is a number, or a text where
    the address names it. How it is written decides what the server gives for it: with a fraction,
-   also with `.000`, it is the picture that was read for its words at exactly that moment. */
-function chose(client, at) {
+   also with `.000`, it is the picture that was read for its words at exactly that moment. `offered`
+   says that no person chose it. */
+function chose(client, at, offered = false) {
   state.client = client;
   state.at = at === null ? null : Number(at);
   state.written = at === null ? null : String(at);
+  state.offered = offered;
 }
 
 function nameOf(client) {
@@ -698,11 +724,12 @@ function holds(row, at) {
 }
 
 /* The line under the bars: what a drag marks, or what is under the pointer, and without a pointer
-   what the chosen moment is. Where the bars show neither, it says how a moment is chosen. The line
-   has its sentence as its title too: a window that is wide and not high cuts what one line does not
-   hold. */
+   what the chosen moment is. Where the bars show neither, and until a person has chosen a moment,
+   it says how one is chosen. The line has its sentence as its title too: a window that is wide and
+   not high cuts what one line does not hold. */
 function under() {
-  const place = state.pointer || { client: barOf(state.client), at: state.at };
+  const place = state.pointer ||
+    { client: barOf(state.client), at: state.offered ? null : state.at };
   const row = place.at !== null && place.at >= state.start && rowOf(place.client);
   const marks = stretch.dragging();
   const line = byId("under");
@@ -808,7 +835,7 @@ function stepped(event, client, own) {
   const ways = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 };
   const way = ways[event.key];
   const first = own.length ? Math.max(state.start, own[0].start) : state.start;
-  const last = own.length ? Math.min(state.end, own[own.length - 1].end) - 1 : state.end - 1;
+  const last = own.length ? lastOf(own) : state.end - 1;
   const here = barOf(state.client) === client && state.at !== null;
   let at = here ? state.written : first;
   let ends = 0;     /* 1 where the key leads to the end of a stretch, -1 for its beginning */
@@ -833,11 +860,17 @@ function stepped(event, client, own) {
   }
 }
 
+/* The last second of these stretches of a bar that is shown. */
+function lastOf(own) {
+  return Math.min(state.end, own[own.length - 1].end) - 1;
+}
+
 /* Choose the first (`way` -1) or the last moment with a picture (1) of the stretch that has `at` at
    that end. The server lists the picture and the sound as one stretch, and the sound can go on for
    a second or two behind the picture. So the page asks what the stretch has to play. Where that is
-   sound alone, or the server does not say it, the moment is `at`. */
-async function edge(client, at, way, own) {
+   sound alone, or the server does not say it, the moment is `at`. A key leads there, or the page
+   does by itself (`offered`). */
+async function edge(client, at, way, own, offered = false) {
   turned(true);
   const signal = underWay.signal;
   const one = own.filter(function (stretch) {
@@ -865,7 +898,7 @@ async function edge(client, at, way, own) {
         : Math.min(to, stretch.endOf(files[files.length - 1])) - 1;
     }
   }
-  choose(client, moment, true, way > 0 && files.length ? CLOSES : 0);
+  await choose(client, moment, !offered, way > 0 && files.length ? CLOSES : 0, offered);
 }
 
 /* A button that says of a meeting when it was, how long, on which computer and where its transcript
@@ -1037,11 +1070,12 @@ function rested() {
 
 /* A click on a bar or on a meeting, a key on a bar, or an address: the screen of a
    computer at that moment, as a picture. `named` is a pairing of the computer, and the
-   one that recorded the moment is asked. `at` is what `chose` takes. `held` says that a key chose
-   the moment, which may move on at once then. Where the moment has no picture, the second before is
-   chosen, `back` times at most. While the stretch that holds the moment is watched, the player goes
-   there, and at once where the moment lies in the file that it has. */
-async function choose(named, at, held, back = 0) {
+   one that recorded the moment is asked. `at` and `offered` are what `chose` takes. `held` says
+   that a key chose the moment, which may move on at once then. Where the moment has no picture, the
+   second before is chosen, `back` times at most. While the stretch that holds the moment is
+   watched, the player goes there, and at once where the moment lies in the file that it has. Why
+   there is no picture is brought into sight, but not where the page chose the moment by itself. */
+async function choose(named, at, held, back = 0, offered = false) {
   const trouble = byId("trouble");
   const watched = stretch.watches(named, Number(at));
   const turn = turned(watched);
@@ -1052,7 +1086,7 @@ async function choose(named, at, held, back = 0) {
     state.played = null;
     page.player.stop();
   }
-  chose(client, at);
+  chose(client, at, offered);
   trouble.textContent = "";
   byId("play").disabled = false;
   if (held) {
@@ -1084,12 +1118,14 @@ async function choose(named, at, held, back = 0) {
       return;
     }
     if (back && found.error === "no_picture") {
-      await choose(named, at - 1, false, back - 1);
+      await choose(named, at - 1, false, back - 1, offered);
       return;
     }
     page.player.still(null);
     trouble.textContent = sentence(found);
-    reveal(trouble);
+    if (!offered) {
+      reveal(trouble);
+    }
     return;
   }
   if (turn !== turnOf.screen) {
@@ -1103,13 +1139,13 @@ function still() {
   if (state.at === null) {
     turned();
   } else {
-    choose(state.client, state.written);
+    choose(state.client, state.written, false, 0, state.offered);
   }
 }
 
 /* The player has come to another second of a recording. */
 function reached(client, second) {
-  if (second !== state.at) {
+  if (second !== state.at || state.offered) {
     chose(client, second);
     marked();
   }

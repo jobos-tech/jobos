@@ -15,7 +15,9 @@ Where no Chrome is found, or the one found does not start, the tests are skipped
 """
 
 import unittest
+from pathlib import Path
 
+from jobos import ring
 from tests.clock_case import NOBODYS_ZONE, signed
 from tests.test_page2_bars import DAY
 from tests.test_page2_sight import Sized
@@ -26,6 +28,7 @@ from tests.test_page_sound_browser import HOW
 from tests.test_page_tasks_browser import UNREACHABLE
 
 NOTHING = "Nothing was recorded for this job in the last 12 hours."
+UNCHOSEN = "No moment is chosen."
 SOON = "What is recorded now shows here within about ten minutes."
 
 
@@ -251,6 +254,229 @@ class HalfPastMidnight(Lately):
         self.assertEqual(self.seen["range"], [
             {"first": self.BEGINS, "last": self.ENDS},
             {"first": DAY - 12 * HOUR, "last": DAY + 12 * HOUR}])
+
+
+# What the page shows once a range is opened, with what it asked for on the way of the recordings
+# themselves and by how many steps the way back of the browser has grown.
+OPENS = """
+    const steps = history.length;
+    function opens() {
+      return Object.assign(view(), {
+        asked: asked.splice(0).filter(function (one) {
+          return ["pieces", "frame", "play"].indexOf(one[0]) >= 0 && one[1].width !== "320";
+        }).map(function (one) { return [one[0], one[1].client, Number(one[1].at) || null]; }),
+        marks: Array.from(document.querySelectorAll("#bars .row")).filter(function (row) {
+          return row.querySelector(".now").getAttribute("visibility") === "visible";
+        }).map(function (row) {
+          return [row.querySelector(".computer").textContent.split(" ")[0],
+                  Number(row.querySelector(".bar").getAttribute("aria-valuenow"))];
+        }),
+        picture: !byId("picture").hidden, player: !byId("player").hidden,
+        says: byId("trouble").textContent, steps: history.length - steps
+      });
+    }
+"""
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Opens(Lately):
+    """A page whose address names no moment. The studio recorded last, from 9:30 to 9:35, and its
+    picture ended three seconds before its sound. The laptop recorded two days before as well, and
+    its last file was closed two seconds after its last picture. The desk had a meeting and has no
+    recording."""
+
+    MOMENT = DAY + 9 * HOUR + 34 * 60 + 56
+    BUDGET = 600_000
+
+    STEPS = OPENS + """
+    await begun();
+    await sleep(1000);
+    seen.last = opens();
+    const kept = location.hash.slice(1);
+    await pressed("earlier");
+    seen.day = opens();
+    await pressed("earlier");
+    seen.before = opens();
+    await pressed("earlier");
+    seen.none = opens();
+    await pressed("last");
+    seen.back = opens();
+
+    /* New recordings come in. */
+    await record("12:20", "12:25");
+    await minute();
+    seen.grown = opens();
+
+    /* The person chooses the moment that is there already, by a key and by an address. */
+    document.querySelectorAll("#bars .bar")[2].dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await sleep(600);
+    seen.key = opens();
+    async function anew(address) {
+      await opened("job=acme&view=tasks");
+      asked.length = 0;
+      await opened(address);
+      return opens();
+    }
+    await anew("job=acme&view=timeline&day=2026-03-13");
+    await opened("job=acme&view=timeline&day=2026-03-13&client=" + WHO.studio + "&at=/*MOMENT*/");
+    seen.address = opens();
+
+    /* An address that names a stretch, or a moment of a computer that has no bar. */
+    seen.stretch = await anew("job=acme&view=timeline&from=/*FROM*/&to=/*TO*/&clients=" +
+      WHO.laptop);
+    seen.nobody = await anew("job=acme&view=timeline&client=c_0&at=/*FROM*/");
+    await minute();
+    await record("12:25", "12:30");
+    await minute();
+    seen["nobody, later"] = opens();
+
+    /* The address of the first page, on the next day. */
+    now(/*NOW*/ + 24 * 3600);
+    seen.next = await anew(kept);
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.paired("studio", "studio", "0e0000")
+        begin = DAY + 9 * HOUR + 30 * 60
+        for track, ended in (("v", cls.MOMENT + 1), ("a", cls.MOMENT + 4)):
+            name = ring.segment_name(track, begin)
+            cls.store.record_segment(cls.who["studio"], "acme", name, track, begin, 1000,
+                                     "0" * 64, ended=ended)
+        cls.store.note_sound(cls.who["studio"], "acme", ring.segment_name("a", begin), begin,
+                             "0" * 64, {"far": 0, "near": 0, "seconds": 300})
+        cls.recorded("laptop", "00:00", "00:10", day=-1)
+        cls.paired("desk", "desk", "0d0000")
+        cls.met("desk", "9:00", "9:20", "Good evening.")
+
+    @classmethod
+    def cut(cls, path, offset, width, ffmpeg):
+        if Path(path).name == ring.segment_name("v", DAY - 24 * HOUR + 300) and offset >= 298:
+            return b""
+        return super().cut(path, offset, width, ffmpeg)
+
+    @classmethod
+    def given(cls):
+        return {"FROM": DAY + 8 * HOUR, "TO": DAY + 8 * HOUR + 600, "MOMENT": cls.MOMENT}
+
+    def chooses(self, seen, key, moment, *before):
+        """That this moment of a computer is chosen, with its picture, which was asked for once,
+        after these moments which have none. The address does not name it."""
+        self.assertEqual(seen["marks"], [[key, moment]])
+        self.assertTrue(seen["moment"].startswith(f"{key}, "))
+        self.assertEqual((seen["picture"], seen["player"], seen["says"]), (True, False, ""))
+        self.assertEqual(seen["asked"], [["pieces", self.who[key], None]] + [
+            ["frame", self.who[key], one] for one in (*before, moment)])
+        self.assertEqual(set(seen["words"]) - {"day"}, {"job", "view"})
+
+    def test_the_page_opens_with_the_newest_moment_that_has_a_picture(self):
+        """On the bar of the computer that recorded last. Nothing plays. The line under the bars
+        goes on saying how a moment is chosen."""
+        for name in ("last", "back"):
+            with self.subTest(step=name):
+                self.chooses(self.seen[name], "studio", self.MOMENT)
+                self.assertEqual(self.seen[name]["title"], "Acme Ltd, Last 12 hours")
+                self.assertEqual(self.seen[name]["under"], HOW)
+
+    def test_a_day_opens_with_its_own_newest_moment(self):
+        self.chooses(self.seen["day"], "studio", self.MOMENT)
+        last = DAY - 24 * HOUR + 599
+        self.chooses(self.seen["before"], "laptop", last - 2, last, last - 1)
+        self.assertEqual([self.seen[name]["field"] for name in ("day", "before")],
+                         ["2026-03-13", "2026-03-12"])
+
+    def test_a_range_without_a_recording_says_so_and_no_more(self):
+        seen = self.seen["none"]
+        self.assertTrue(seen["said"].startswith("Nothing was recorded for this job on this day."))
+        self.assertEqual((seen["moment"], seen["asked"], seen["picture"], seen["says"]),
+                         (UNCHOSEN, [], False, ""))
+
+    def test_the_way_back_of_the_browser_has_no_step_for_it(self):
+        self.assertEqual({self.seen[name]["steps"] for name in ("last", "day", "before", "none",
+                                                               "back")}, {0})
+
+    def test_what_comes_in_moves_no_moment_that_is_chosen(self):
+        grown, back = self.seen["grown"], self.seen["back"]
+        self.assertEqual(len(grown["stretches"]), len(back["stretches"]) + 1)
+        for name in ("moment", "marks", "words", "picture"):
+            self.assertEqual(grown[name], back[name])
+        self.assertEqual(grown["asked"], [])
+
+    def test_the_address_names_the_moment_once_a_person_has_chosen_it(self):
+        """Also where it is the one that the page chose by itself, and an address that names that
+        one keeps it."""
+        for name in ("key", "address"):
+            with self.subTest(by=name):
+                seen = self.seen[name]
+                self.assertEqual((seen["words"].get("client"), seen["words"].get("at")),
+                                 (self.who["studio"], str(self.MOMENT)))
+                self.assertEqual(seen["marks"], [["studio", self.MOMENT]])
+                self.assertNotEqual(seen["under"], HOW)
+
+    def test_what_an_address_names_goes_before_it(self):
+        """Also when a recording comes in later."""
+        for name in ("stretch", "nobody", "nobody, later"):
+            with self.subTest(names=name):
+                seen = self.seen[name]
+                self.assertEqual((seen["moment"], seen["asked"], seen["picture"]),
+                                 (UNCHOSEN, [], False))
+
+    def test_the_same_address_shows_the_last_hours_of_the_next_day(self):
+        """As it does in a tab that is loaded anew the next morning. The laptop's new recording
+        is in them no more."""
+        seen = self.seen["next"]
+        self.assertEqual((seen["title"], seen["field"], seen["stretches"]),
+                         ("Acme Ltd, Last 12 hours", "", []))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class OpensElsewhere(Lately):
+    """A page that opens with the tasks, and goes to the timeline then."""
+
+    START = "job=acme&view=tasks"
+
+    STEPS = OPENS + """
+    await begun();
+    await sleep(1000);
+    seen.tasks = opens();
+
+    /* The person goes back while the timeline still waits for what was recorded. */
+    const through = window.fetch;
+    let give = null;
+    window.fetch = async function (address, more) {
+      const answer = await through.call(window, address, more);
+      if (String(address).includes("/timeline?")) {
+        await new Promise(function (resolve) { give = resolve; });
+      }
+      return answer;
+    };
+    const links = Array.from(document.querySelectorAll("#views a"));
+    links.find(function (link) { return link.textContent === "Timeline"; }).click();
+    await until("the question for the recordings", function () { return give; });
+    await chosen("Tasks");
+    window.fetch = through;
+    give();
+    await sleep(500);
+    seen.left = opens();
+
+    await chosen("Timeline");
+    seen.timeline = opens();
+    """
+
+    def test_no_picture_is_asked_for_beside_another_view(self):
+        """Also where the person was in the timeline and has left it before the server answered."""
+        for name in ("tasks", "left"):
+            with self.subTest(step=name):
+                seen = self.seen[name]
+                self.assertEqual((seen["asked"], seen["words"]),
+                                 ([], {"job": "acme", "view": "tasks"}))
+
+    def test_the_timeline_chooses_its_moment_when_it_is_shown(self):
+        seen = self.seen["timeline"]
+        self.assertEqual([kind for kind, *_ in seen["asked"]], ["pieces", "frame"])
+        self.assertEqual(seen["marks"], [["laptop", DAY + 9 * HOUR - 1]])
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -483,6 +709,13 @@ class NoRecording(Lately):
     await record("60:10", "60:15", "globex", "globex");
     seen.comes = await minute();
     seen.place = document.activeElement.id;
+    seen.newest = writes(/*NOW*/ - 15 * 60 - 1, "UTC").time;
+
+    /* Thirteen hours later the last hours are empty again, and then they are not. */
+    now(/*NOW*/ + 13 * 3600);
+    seen.gone = await minute();
+    await record("73:10", "73:15", "globex", "globex");
+    seen.anew = await minute();
     """
 
     @classmethod
@@ -507,6 +740,18 @@ class NoRecording(Lately):
     def test_the_sentence_stays_as_it_is_while_the_answer_is_the_same(self):
         """Or it would take the keyboard's place with it every minute."""
         self.assertTrue(self.seen["kept"])
+
+    def test_the_first_recording_that_comes_is_chosen(self):
+        """The page had none to choose from when it was opened."""
+        comes = self.seen["comes"]
+        self.assertEqual(self.seen["never"]["moment"], UNCHOSEN)
+        self.assertEqual(comes["moment"], f"studio, {self.seen['newest']}")
+        self.assertEqual(comes["words"], self.seen["never"]["words"])
+
+    def test_the_moment_stays_when_the_last_hours_were_empty_meanwhile(self):
+        comes, gone, anew = (self.seen[name] for name in ("comes", "gone", "anew"))
+        self.assertEqual((gone["stretches"], len(anew["stretches"])), ([], 1))
+        self.assertEqual({seen["moment"] for seen in (comes, gone, anew)}, {comes["moment"]})
 
     def test_a_job_that_was_never_recorded_has_the_first_sentence_alone(self):
         """It goes with the first recording."""

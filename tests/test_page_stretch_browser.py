@@ -19,7 +19,7 @@ from unittest import mock
 from jobos import ring
 from jobos.server import page, timeline
 from tests.clock_case import NOBODYS_ZONE, signed
-from tests.test_page2_bars import DAY, Driven, clock
+from tests.test_page2_bars import DAY, NONE_CHOSEN, Driven, clock
 from tests.test_page2_sight import Sized
 from tests.test_page_browser import chrome
 from tests.test_page_clock_browser import BACK, CASE, MADE_UP
@@ -418,7 +418,9 @@ FIELDS = """
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Typed(Stretched):
     """The two fields above the bars, in the last hours and on a day. The clock of the job is twelve
-    hours behind that of the browser."""
+    hours behind that of the browser. No moment is chosen at first."""
+
+    START = "job=acme&view=timeline" + NONE_CHOSEN
 
     # What is typed into which field, one after another in the last hours, which are 12:00 of the
     # 13th to 1:00 of the 14th by the clock of the job. Then what stands in the fields, and the
@@ -485,6 +487,9 @@ class Typed(Stretched):
     await pressed("later");
     seen.day = [fields(), await typed("from", "00:05"), await typed("to", "00:15"),
                 await typed("to", "00:00"), await typed("from", "00:00")];
+    await opened("job=acme&view=timeline&day=2026-03-13");
+    await typed("from", "20:10");
+    seen.whose.push(await typed("to", "20:20"));
     await opened("job=acme&view=timeline&day=2026-03-20");
     seen.empty = shows(byId("from"));
 
@@ -541,8 +546,8 @@ class Typed(Stretched):
         self.assertEqual(self.seen["follow"][0]["says"], ["", ""], "what was said before is gone")
 
     def test_a_typed_stretch_is_of_the_computer_that_was_chosen_before(self):
-        """Of the first one where none was."""
-        self.assertEqual([seen["marks"][0][0] for seen in self.seen["whose"]], [1, 1])
+        """Also where the page chose it by itself, and of the first one where none was."""
+        self.assertEqual([seen["marks"][0][0] for seen in self.seen["whose"]], [1, 1, 1])
         self.assertEqual(self.seen["lately"][1]["marks"][0][0], 0)
 
     def test_a_time_that_is_typed_halfway_stays_when_the_bars_are_drawn_anew(self):
@@ -1337,8 +1342,10 @@ class Watched(Stretched):
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Watching(Watched):
-    """Stretches that are watched from their first to their last moment."""
+    """Stretches that are watched from their first to their last moment. No moment is chosen at
+    first."""
 
+    START = "job=acme&view=timeline" + NONE_CHOSEN
     BUDGET = 4_000_000
     ENDS = "The stretch ends here."
     FILES = {("laptop", "2:00:30"): 0.2, ("laptop", "4:00"): 10, ("laptop", "4:10"): 10,
@@ -1843,12 +1850,13 @@ class Stops(Watched):
     seen.back = await goes(function () { key("Escape"); }, 0.4);
     seen.none = await goes(function () { key("w"); }, 0.4);
 
-    /* Before the first file has come: where no moment was chosen before, and where one was. */
+    /* Before the first file has come: where no moment was chosen before, where the page chose one
+       by itself, and where the person did. */
     seen.early = [];
     let arrives = null;
-    for (const time of [null, "8:20"]) {
+    for (const [time, more] of [[null, "&client=c_0&at=/*NOW*/"], [null, ""], ["8:20", ""]]) {
       await opened("job=acme&view=tasks");
-      await opened("job=acme&view=timeline");
+      await opened("job=acme&view=timeline" + more);
       await open(null, "laptop", "8:10", "8:34");
       if (time) {
         await after(function () { click(bar(LAPTOP), place(bar(LAPTOP), at(time))); });
@@ -1898,13 +1906,14 @@ class Stops(Watched):
         self.assertEqual((self.seen["none"]["lists"], self.seen["none"]["button"]), (0, "Watch"))
 
     def test_it_can_be_stopped_before_the_first_file_has_come(self):
-        """The moment that was chosen before stays, with its picture."""
-        for (waits, stopped, later), moment in zip(self.seen["early"], (None, at("8:20")),
-                                                   strict=True):
+        """The moment that was chosen before stays, with its picture. One that the page chose by
+        itself is not in the address then either."""
+        for (waits, stopped, later), (picture, moment) in zip(
+                self.seen["early"], ((False, None), (True, None), (True, at("8:20"))), strict=True):
             self.assertEqual((waits["button"], stopped["button"], later["button"]),
                              ("Stop", "Watch", "Watch"))
             for seen in (waits, stopped, later):
-                self.assertEqual((seen["player"], seen["picture"]), (False, moment is not None))
+                self.assertEqual((seen["player"], seen["picture"]), (False, picture))
                 if moment is None:
                     self.assertNotIn("at", seen["words"])
                 else:
@@ -2453,6 +2462,36 @@ class Addresses(Stretched):
     def test_a_stretch_is_of_one_computer_whatever_pairings_the_address_names(self):
         self.shows(self.seen["mixed"], 1, "studio", at("8:10"), at("12:10"), "4 hours", "before",
                    "studio")
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class WithoutAClick(Stretched):
+    """The page has chosen a moment by itself, which lies on the next day by the clock of the job,
+    and the person chooses a stretch alone."""
+
+    STEPS = """
+    await begun();
+    await sleep(500);
+    seen.steps = [stretch(), await drag(LAPTOP, "8:20", "8:40")];
+    key("}");
+    seen.steps.push(stretch());
+    const kept = location.hash.slice(1);
+    now(/*NOW*/ + 48 * 3600);
+    await opened("job=acme&view=tasks");
+    await opened(kept);
+    seen.later = [stretch(), byId("day").value];
+    """
+
+    def test_the_address_of_a_stretch_does_not_name_the_moment_of_the_page(self):
+        """So it opens the day of the stretch two days later, and no moment is chosen then."""
+        opens, dragged, trimmed = self.seen["steps"]
+        for step in (opens, dragged, trimmed):
+            self.assertTrue(step["moment"].startswith("studio, "))
+            self.assertEqual({"client", "at"} & set(step["words"]), set())
+        self.assertEqual(trimmed["words"]["to"], str(at("8:41")))
+        later, day = self.seen["later"]
+        self.assertEqual((day, later["line"], later["moment"]),
+                         ("2026-03-13", trimmed["line"], "No moment is chosen."))
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")

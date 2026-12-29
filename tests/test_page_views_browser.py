@@ -18,6 +18,7 @@ Where no Chrome is found, or the one found does not start, the tests are skipped
 
 import json
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from jobos.server import app, page
@@ -1181,7 +1182,7 @@ class BrokenLater(Playing):
     MOVED, OVER, FAILED = ("moved: function (second) {", "over: function () {",
                            "failed: function () {")
     PLAY, CHOOSE, DRAW = ("async function play(clients, at, after) {",
-                          "async function choose(named, at, held) {",
+                          "async function choose(named, at, held, back = 0, offered = false) {",
                           "function draw(stretches, sound) {")
     FAULTS = {
         "none": ("", ""),
@@ -1255,6 +1256,13 @@ class BrokenLater(Playing):
         assert data.count(whole) == 1, whole
         return data.replace(whole, faulty)
 
+    def test_each_fault_is_put_into_a_line_that_the_script_has(self):
+        """Otherwise the server fails over the script, and the page says the same of that."""
+        script = Path(page.__file__).with_name("pagefiles").joinpath("timeline.js").read_text(
+            encoding="utf-8")
+        self.assertEqual({whole: script.count(whole) for whole, _ in self.FAULTS.values() if whole},
+                         {whole: 1 for whole, _ in self.FAULTS.values() if whole})
+
     def test_it_says_so_and_does_nothing_more_and_the_others_work(self):
         """An answer that comes once the view has failed puts no recording into the player."""
         for fault in self.FAULTS:
@@ -1270,6 +1278,15 @@ class BrokenLater(Playing):
                          ([False, True], ["view-tasks"], 1))
         for step in ("says", "again"):
             self.assertNotIn(UNLOADED, whole[step])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class BrokenByItself(BrokenLater):
+    """The timeline fails over the moment that it chooses by itself, because the address names
+    none."""
+
+    START = "job=acme&view=timeline&day=2026-03-14"
+    FAULTS = {name: BrokenLater.FAULTS[name] for name in ("none", "the first moment")}
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")

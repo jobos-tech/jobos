@@ -24,19 +24,23 @@ took](agents.md#what-the-agents-models-took)). Computers says what each computer
 now. Settings shows what you have set for the job and lets you change it ([What you set for a
 job](job.md#what-you-set-for-a-job)).
 
-The page opens on the last twelve hours, so the call of an evening is still there after midnight.
-The first hour of a day has its date under it. From there the left arrow leads to yesterday and the
-right one to today. The field between them leads to any day, and the button Last 12 hours leads
-back. While the last hours are shown and the tab is in front, the page asks for them again once a
-minute. A recording comes to the server when its file is closed, every five minutes, so what is
-recorded now shows within about ten minutes. Where nothing was recorded in the last twelve hours,
-the page names the day of the job's newest recording, with a link to it.
+The page opens on the last twelve hours, so the call of an evening is still there after midnight. It
+shows their newest picture at once, from the computer that recorded last, and a day that you choose
+opens with the newest picture of that day. Nothing plays by itself. The first hour of a day has its
+date under it. From there the left arrow leads to yesterday and the right one to today. The field
+between them leads to any day, and the button Last 12 hours leads back. While the last hours are
+shown and the tab is in front, the page asks for them again once a minute. A recording comes to the
+server when its file is closed, every five minutes, so what is recorded now shows within about ten
+minutes. Where nothing was recorded in the last twelve hours, the page names the day of the job's
+newest recording, with a link to it.
 
 The address in the browser names the job, the view, the day, the moment and the task that is open.
 You can keep it and open it again in a tab that is signed in, and the browser's Back button leads to
 the view before. An address without a day shows the last twelve hours, or the day of its moment
-where that lies before them. When you choose another job, the page stays on the last hours or on the
-day that you looked at.
+where that lies before them. The moment with which the page opens is not in the address until you
+choose it or play from it, so a tab that you load anew the next morning shows the last hours of that
+morning. When you choose another job, the page stays on the last hours or on the day that you looked
+at.
 
 Every time on the page is by the clock of the job ([What you set for a
 job](job.md#what-you-set-for-a-job)), and so are the day and the hours under the bars. A line under the
@@ -52,10 +56,10 @@ block can begin or end some minutes beside the voice, and what the microphone al
 block high. It takes for silence what the recordings of a computer hold most often. As long as a
 computer has recorded hardly anything but sound, as on its first morning, a call can therefore show
 as quiet. A mark above is a meeting. The line under the bars says what is under the pointer. Without
-a pointer, and after a key until the pointer moves again, it says what the chosen moment is, such as
-`10:17, somebody spoke or a video played, meeting 10:10 to 11:05`. It says `quiet` only where the
-sound was measured, and has other words for sound that is not measured and for a picture without
-sound.
+a pointer it says how to choose a moment, and once you have chosen one, what that moment is, such as
+`10:17, somebody spoke or a video played, meeting 10:10 to 11:05`. After a key it tells of the
+chosen moment until the pointer moves again. It says `quiet` only where the sound was measured, and
+has other words for sound that is not measured and for a picture without sound.
 
 A computer that ended its pairing and was paired again has one bar, with what it recorded under
 each pairing. A recording that is played goes on from one pairing to the next where the next one
@@ -169,8 +173,8 @@ on yours:
 ssh -L 8760:127.0.0.1:8760 SERVER
 ```
 
-The page was tried with the recordings of a real recorder in Firefox ESR on Debian 13 with GNOME,
-in Safari on macOS 27.2 and in Microsoft Edge on Windows 11: the day and its bars, the screen at a
+The page was tried with the recordings of a real recorder in Firefox ESR on Debian 13 with GNOME, in
+Safari on macOS 27.2 and in Microsoft Edge on Windows 11: the day and its bars, the screen at a
 moment that was clicked, the recording played from there, and a meeting with its transcript beside
 the player. In Chrome on macOS all of this but the meeting was tried. In that Firefox the bar of a
 computer that was paired several times, the keys of a bar, an older link to a moment, and a
@@ -179,9 +183,10 @@ with Alt, Ctrl or the command key to the browser. What the page has gained since
 window only, in Chrome and in Firefox on Debian 13 and against recordings, tasks, variables and
 requests that were made for the test: a recording that plays on over a new pairing, the views and
 their addresses, the clock of a job, the views Settings, Environment variables and AI usage, the
-button Dismiss, the sign-in that only reads, the last twelve hours, the high blocks, the keys `j`
-and `k`, a chosen stretch, which was dragged, typed, trimmed and watched to its end over a break,
-and the view Computers, beside which a real recorder of a test picture was paused, resumed and
-stopped. In Safari on macOS 27.2 the page signed in, and the button as it was before its last change
-dismissed a task when a script pressed it. Nobody has clicked it in a window yet, and none of this
-was tried on Windows. The page has not been tried through a forwarded port.
+button Dismiss, the sign-in that only reads, the last twelve hours and the picture with which they
+open, the high blocks, the keys `j` and `k`, a chosen stretch, which was dragged, typed, trimmed and
+watched to its end over a break, and the view Computers, beside which a real recorder of a test
+picture was paused, resumed and stopped. In Safari on macOS 27.2 the page signed in, and the button
+as it was before its last change dismissed a task when a script pressed it. Nobody has clicked it in
+a window yet, and none of this was tried on Windows. The page has not been tried through a forwarded
+port.

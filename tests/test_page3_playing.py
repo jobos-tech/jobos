@@ -82,7 +82,9 @@ PLAYER = """
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class PairedAnew(Driven):
     """Ten computers, each of which was paired anew: at the moment at which a file of the earlier
-    pairing ended, or some seconds after it."""
+    pairing ended, or some seconds after it. The page opens with the moment that it chooses."""
+
+    START = "job=acme&day=2026-03-14"
 
     # When the later pairing of a computer began to record, where the earlier one's file ended at
     # 08:05:04 and the page asks for what follows at that second or, for the first, at the next.
@@ -187,6 +189,10 @@ class PairedAnew(Driven):
     async function heard(said) {
       await until("the transcript that says: " + said, function () { return words()[0] === said; });
     }
+    await until("the picture of the moment", function () { return !one("#picture").hidden; });
+    seen.offered = [shows(), await played(function () { one("#play").click(); }), reached(place)];
+    /* The transcript of the first meeting stays where both hold the moment. */
+    await after(function () { location.hash = link("acme", 0, WHO.laptop, "07:55"); });
     seen["first of laptop"] = await from(link("acme", 0, WHO.laptop, "08:04:45"));
     seen.laptop = await played(ended);
     seen.moved = reached(2);
@@ -241,6 +247,16 @@ class PairedAnew(Driven):
         for name in sorted({name for name, _ in self.seen["names"]}):
             self.goes_on("first of " + name, name, at=clock("08:04:45"),
                          place=clock("08:04:45") - clock("08:00:01"))
+
+    def test_a_moment_that_the_page_chose_is_in_the_address_once_it_is_played(self):
+        """It is the last one with a picture of the computer that recorded last."""
+        opened, plays, goes = self.seen["offered"]
+        moment = DAY + clock("08:15:02")
+        self.assertEqual(opened["address"], "job=acme&view=timeline&day=2026-03-14")
+        self.assertEqual(opened["marks"], [["laptop", clock("08:15:02")]])
+        self.assertEqual(len(plays["asked"]), 1)
+        self.assertRegex(plays["asked"][0], rf"/play\?.*\bat={moment}\b")
+        self.assertIn(f"&client={self.who['laptop later']}&at={moment}", goes["address"])
 
     def test_playing_goes_on_with_the_pairing_that_recorded_next(self):
         """In the second in which the file of the pairing before ended, three seconds after it, and

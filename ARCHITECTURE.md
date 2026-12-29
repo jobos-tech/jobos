@@ -1824,6 +1824,14 @@ meetings again whenever the answer of the minute comes, and draws them anew wher
 another hour runs. A day that was chosen is asked for once. A recorder's file is delivered when it
 is closed, so what is recorded now shows some minutes later.
 
+Where the address names neither a moment nor a stretch, the view chooses one by itself when it opens
+a day or the last hours: the newest moment that has a picture, on the bar of the computer that
+recorded last. Last hours that were empty get theirs with the first recording that comes. The view
+asks for that picture and plays nothing. The address does not name such a moment before a person has
+chosen it or plays from it. Otherwise a tab that is loaded anew the next day would show the day
+before, and the address of a stretch would open the day of a moment that nobody chose. What comes in
+later moves no moment.
+
 The view asks for `timeline` with `sound=1`. The answer then has under `sound`, for each pairing,
 spans with a word for what its sound files hold (`meetings.heard`): `speech` for a period that has
 sound by the rule that finds the meetings ([Meetings and transcripts](#meetings-and-transcripts)),
@@ -1871,11 +1879,11 @@ four times a second at the least where its player stands, so the last file can r
 of a second, and for longer at a higher speed, before the player is sent back to the end.
 
 The view asks for `pieces` also where a key of a bar leads to an end of what was recorded: Home, End
-and an arrow key that steps back over a break. A stretch of `timeline` lasts as long as its picture
-and its sound together, and the sound can go on for a second or two behind the picture, so the last
-second of a stretch can be one without a picture. A recorder that closes its files slowly says a
-later end than the last picture has. Where the chosen second has none, the view therefore goes back
-by a second at a time, five times at most.
+and an arrow key that steps back over a break. It does the same for the moment with which it opens.
+A stretch of `timeline` lasts as long as its picture and its sound together, and the sound can go on
+for a second or two behind the picture, so the last second of a stretch can be one without a
+picture. A recorder that closes its files slowly says a later end than the last picture has. Where
+the chosen second has none, the view therefore goes back by a second at a time, five times at most.
 
 What a computer does now is one word, which the server makes of its last report and the age of that
 (`timeline.state`). The first of these that holds is taken: `stopped` where the recorder said that

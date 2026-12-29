@@ -39,6 +39,10 @@ from tests.test_page_browser import UNTIL, chrome, driven, loaded
 
 DAY = 1773446400  # 2026-03-14 00:00:00 UTC, the first second of the first day of the records
 
+# The end of an address that names a moment of a computer which has no bar. The page opens with no
+# moment chosen then, and otherwise with the newest one.
+NONE_CHOSEN = f"&client=c_0&at={DAY}"
+
 NOT_RECORDED = "Nothing was recorded at this moment."
 NO_FFMPEG = ("The server found no ffmpeg, which it needs to show a picture and to play a "
              "recording.")
@@ -65,11 +69,11 @@ DRIVER = """
     const parts = text.split(":").map(Number);
     return parts[0] * 3600 + parts[1] * 60 + (parts[2] || 0);
   }
-  /* The address of a moment, or of a day alone. The days are counted from the first one of
-     the records. */
+  /* The address of a moment, or of a day on which none is chosen. The days are counted from the
+     first one of the records. */
   function link(job, day, client, text) {
-    return "job=" + job + "&day=2026-03-" + (14 + day) + (client
-      ? "&client=" + client + "&at=" + (/*DAY*/ + day * 86400 + clock(text)) : "");
+    return "job=" + job + "&day=2026-03-" + (14 + day) + "&client=" + (client || "c_0") +
+      "&at=" + (/*DAY*/ + day * 86400 + clock(text || "00:00"));
   }
   /* Open an address in this tab, and wait until the day that it names is drawn. */
   async function go(address) {
@@ -177,7 +181,7 @@ class Driven(unittest.TestCase):
 
     LINES = DRIVER      # what the page's script is followed by, with `STEPS` in it
     STEPS = ""
-    START = "job=acme&day=2026-03-14"    # what the address says after the ticket
+    START = "job=acme&day=2026-03-14" + NONE_CHOSEN     # what the address says after the ticket
     BUDGET = 120_000    # the milliseconds of the page's own time after which it is read
     READ_ONLY = False   # whether the page is signed in with a key that changes nothing
 
@@ -593,7 +597,7 @@ class SeveralBars(Driven):
     beside them and has ended, and a kiosk whose pairings recorded at the same time on some
     days."""
 
-    START = "job=globex&day=2026-03-14"
+    START = "job=globex&day=2026-03-14" + NONE_CHOSEN
 
     # On each day the first second after what the kiosk's ended pairing recorded from 08:00,
     # and the first second that the pairing in force recorded, until 11:00: an overlap of an

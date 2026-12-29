@@ -60,9 +60,11 @@ WRITES = """
 
 class Settled(Viewed):
     """A job with the settings `SET`, a page whose views hand the steps the object that they got
-    (`handed`), and steps that can change settings beside the page (`command`)."""
+    (`handed`), and steps that can change settings beside the page (`command`). The page opens with
+    the moment that it chooses, because any other names a day by the clock of the job."""
 
     SET = {}
+    START = "job=acme&day=2026-03-14"
 
     BEGIN = WRITES + """
     const ZONE = /*ZONE*/;

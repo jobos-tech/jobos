@@ -17,7 +17,7 @@ from unittest import mock
 
 from jobos.server import page, timeline
 from tests import test_page_browser
-from tests.test_page2_bars import (DAY, NO_FFMPEG, NOT_RECORDED, Driven, clock, color,
+from tests.test_page2_bars import (DAY, NONE_CHOSEN, NO_FFMPEG, NOT_RECORDED, Driven, clock, color,
                                    painted)
 from tests.test_page_browser import chrome
 from tests.test_server_tasks import delivery, read, said
@@ -520,7 +520,7 @@ class LongNames(Sized):
     WINDOW = (1366, 768)
     JOB = "a-job-whose-short-name-is-as-long-as-such-a-name-is-allowed-to"
     NAME = "A job that somebody gave a rather long name"
-    START = f"job={JOB}&day=2026-03-14"
+    START = f"job={JOB}&day=2026-03-14" + NONE_CHOSEN
     SAID = f"Times are {JOB}'s clock (UTC)."
     UNSET = "Times are this browser's clock: globex has no time zone yet."
 
@@ -723,6 +723,36 @@ class LinkInTheTextOfAHighWindow(LinkInTheText):
     """The same in a window that is wide and high."""
 
     WINDOW = (1500, 1500)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Opened(Sized):
+    """A window in which the sentence under the screen does not fit. The computer recorded, and the
+    server has no picture of it."""
+
+    WINDOW = (1024, 600)
+    START = "job=acme&day=2026-03-14"
+
+    STEPS = """
+    function stands() {
+      return [Math.round(window.scrollY), one("#trouble").textContent,
+              one("#trouble").getBoundingClientRect().bottom <= window.innerHeight + 0.5];
+    }
+    await until("why there is no picture", function () { return one("#trouble").textContent; });
+    seen.opens = stands();
+    await after(function () { click(0, "08:10"); });
+    seen.clicked = stands();
+    """
+
+    @staticmethod
+    def cut(path, offset, width, ffmpeg):
+        return b""
+
+    def test_the_page_does_not_move_by_itself_and_after_a_click_the_sentence_is_in_sight(self):
+        self.assertEqual(self.seen["opens"], [0, NOT_RECORDED, False])
+        moved, says, whole = self.seen["clicked"]
+        self.assertGreater(moved, 0)
+        self.assertEqual((says, whole), (NOT_RECORDED, True))
 
 
 if __name__ == "__main__":
