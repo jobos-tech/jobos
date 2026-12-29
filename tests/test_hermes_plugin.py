@@ -835,6 +835,40 @@ class TheState(Wired):
                 self.assertEqual(self.told(**more), state)
 
 
+class ALockedMac(Wired):
+    """macOS's questions stand behind the lock, and the state names the lock alone."""
+
+    NOTE = ("macOS does not let JobOS record the screen either, so unlocking it is not enough: "
+            "after that, somebody at the Mac has to answer macOS's questions. Where none is on the "
+            "screen, the command `jobos client allow` there has macOS ask.")
+
+    def listed(self, capture, system="macos", **more):
+        """What the list has of a computer whose recorder reported this half a minute ago."""
+        self.wire.answers["/v1/owner/clients"] = 200, {"clients": [{
+            "id": "c_1", "name": "laptop", "job": "acme", "system": system,
+            "seen_at": time.time() - 30, "status": {"recorder": {"capture": capture}}} | more]}
+        [computer] = self.call("jobos_computers", {})["computers"]
+        return computer
+
+    def test_unlocking_is_not_said_to_be_enough_where_macos_keeps_jobos_from_the_screen(self):
+        for more in ({"state": "locked"}, {}):      # a server that says the state, and an older one
+            with self.subTest(more):
+                told = self.listed({"gate": "locked", "consent": "needed"}, **more)
+                self.assertEqual((told["state"], told["note"]), ("locked", self.NOTE))
+
+    def test_nothing_else_brings_the_sentence(self):
+        locked = {"gate": "locked", "consent": "needed"}
+        for capture, system, more in (
+                *(({"gate": "locked", "consent": word}, "macos", {})
+                  for word in ("granted", "unknown", None)),
+                ({"gate": "locked"}, "macos", {}), ("a word", "macos", {"state": "locked"}),
+                ({"gate": "consent_needed", "consent": "needed"}, "macos", {}),
+                (locked, "linux", {}), (locked, "windows", {}), (locked, None, {}),
+                (locked, "macos", {"state": "silent"}), (locked, "macos", {"state": None})):
+            with self.subTest(capture=capture, system=system, more=more):
+                self.assertNotIn("note", self.listed(capture, system, **more))
+
+
 class OnThisComputerOnly(Wired):
     """The owner token opens the whole server. The plugin sends it to this computer and
     nowhere else, whatever the setting `server` says."""

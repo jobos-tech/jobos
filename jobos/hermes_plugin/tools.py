@@ -575,6 +575,14 @@ def state(status: object, age: float | None) -> str | None:
     return gate if isinstance(gate, str) else None
 
 
+LOCKED_AND_NOT_ALLOWED = (
+    "macOS does not let JobOS record the screen either, so unlocking it is not enough: after that, "
+    "somebody at the Mac has to answer macOS's questions. Where none is on the screen, the command "
+    "`jobos client allow` there has macOS ask.")
+"""What the list says as well of a Mac that is locked while macOS does not let its recorder see the
+screen. The questions stand behind the lock, and its state alone has an agent wait for the lock."""
+
+
 @answering
 def computers(settings: dict, args: dict) -> dict:
     server = server_of(settings)
@@ -597,6 +605,10 @@ def computers(settings: dict, args: dict) -> dict:
                       else state(client.get("status"), clock.now - seen if seen else None)),
             "waiting_to_be_sent": _dict(client.get("status")).get("waiting"),
         })
+        capture = _dict(_dict(_dict(client.get("status")).get("recorder")).get("capture"))
+        if (listed[-1]["state"], client.get("system"), capture.get("consent")) == (
+                "locked", "macos", "needed"):
+            listed[-1]["note"] = LOCKED_AND_NOT_ALLOWED
     return {"job": server.job, "clock": clock.said, "computers": listed}
 
 
