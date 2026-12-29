@@ -12,6 +12,7 @@ from jobos import ring
 from jobos.server import hearing
 from jobos.server import store as store_module
 from jobos.server.store import Store, StoreError
+from tests import tasks_before
 from tests.care_records_case import P, T0, Case, content
 
 SAID = [{"start": 1.0, "end": 2.5, "side": "them", "text": "Good morning."},
@@ -199,6 +200,8 @@ class TheRecordsForm(Words):
             raw.execute("ALTER TABLE deletions DROP COLUMN statements")
             raw.execute("ALTER TABLE notes DROP COLUMN wording")
             raw.execute("ALTER TABLE deletions DROP COLUMN downloads")
+            for change in tasks_before.ALL:
+                raw.execute(change)
             for table in ("handouts", "download_recordings", "downloads"):
                 raw.execute(f"DROP TABLE {table}")
             raw.execute("DROP TRIGGER deletions_name_work")

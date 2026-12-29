@@ -25,6 +25,7 @@ from jobos import about, autostart, cli, files, hermes, paths, update
 from jobos.client import icon, pairing
 from jobos.client.recorder import macos, macos_build, windows
 from jobos.server import run, running, store
+from tests import tasks_before
 from tests.test_autostart import RUN, Registry
 
 OLD, NEW = "0.0.1 (4b066ec)", "0.0.1 (a27b6a9)"
@@ -171,6 +172,9 @@ class Computer(unittest.TestCase):
         kept.close()
         with contextlib.closing(sqlite3.connect(path)) as raw, raw:
             raw.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (str(form),))
+            if form < tasks_before.STEP:
+                for change in tasks_before.ALL:
+                    raw.execute(change)
             if form < 10:
                 for table in ("download_recordings", "downloads"):
                     raw.execute(f"DROP TABLE {table}")

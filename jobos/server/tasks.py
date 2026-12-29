@@ -14,14 +14,20 @@ Every table carries the job's short name and every question is asked for one job
 jobs on one server never see each other's messages, also where the application gave both the
 same ids. Whether a job exists is for the caller to know.
 
-A task is one version of a message. Its state is `new` (filed and waiting), `working` (an
-agent has it), `ready` (a draft awaits the person) or `closed`, and a closed task says why:
-`sent` (the person sent a draft), `answered` (the person answered without a draft),
-`no_reply` (there was nothing to send) or `dismissed` (the person said so). An edit of a
-message whose task still waits changes that task's words. An edit of one that was taken is a
-new version, and so a new task, because whoever took the first was given the old words. A
-task holds the words of its own version: what is shown of a task, and what a draft of it is
-held against, is what its message said when the task was taken, and what the message says
+A task is one version of a message, and its state says who has it (`who`): `new` (it was filed,
+and nobody has looked at it), `working` (an agent has it), `ready` (a draft awaits the person),
+`yours` (it is the person's without a draft), `waiting` (the person waits for somebody else),
+`aside` (it is taken for settled, and nobody is certain) or `closed` (it is certain). The first
+five are open. `Tasks.put` is the one place that writes a state.
+
+A task that is not open says why: `sent` (the person sent a draft), `answered` (the person
+answered without a draft), `no_reply` (there was nothing to send) or `dismissed` (the person
+said so).
+
+An edit of a message whose task still waits changes that task's words. An edit of one that was
+taken is a new version, and so a new task, because whoever took the first was given the old
+words. A task holds the words of its own version: what is shown of a task, and what a draft of
+it is held against, is what its message said when the task was taken, and what the message says
 now while the task still waits.
 
 A draft is the reply the person is to send in the task's conversation. It is `ready` while it
@@ -116,7 +122,13 @@ MARKS = ("", "restored", "lost")
 """What a read says of the unread mark of its conversation: nothing, that it took the mark
 and gave it back, or that it took the mark and could not give it back."""
 
-STATES = ("new", "working", "ready", "closed")
+STATES = ("new", "working", "ready", "yours", "waiting", "aside", "closed")
+_WHO = {"new": "nobody", "working": "agent", "ready": "you", "yours": "you", "waiting": "other",
+        "aside": "nobody", "closed": "nobody"}
+_PLACE = ("why", "own_message", "was")
+"""The columns that say of a task that is off the list how it came there."""
+_SAID = ("what", "missing", "to_do", "deadline", "whom", "part_of", "kept", "lost_at")
+"""The columns that hold what an agent or the person said of a task."""
 CARD_STATES = ("queued", "working", "blocked", "ended")
 """What can be reported of the card on which an agent works on a task."""
 CLOSINGS = ("dismissed", "no_reply")
@@ -140,7 +152,142 @@ _COUNT = 2 ** 31          # a count below this fits every column and every reade
 # two computers of one job whose clocks differ are planned for alike.
 # `conversations.failed` counts the reads of the conversation that failed since its last
 # good one, whichever computers made them.
+#
+# `conversations.follow` is the person's own word on which messages there are meant for them:
+# `all`, `named`, `none`, or NULL where there is no such word. `messages.named` is 1 where the
+# message mentions the person, 0 where it mentions others alone, and NULL where it mentions
+# nobody. `tasks.own_message` is the message of the person's own that set the task aside, `was`
+# where the task stood before something that was read took it off the list, and `kept` whether
+# the person brought it back. The drafts that one call wrote are one round.
 TABLES = """
+CREATE TABLE IF NOT EXISTS conversations (
+    job      TEXT NOT NULL,
+    source   TEXT NOT NULL,
+    id       TEXT NOT NULL,
+    title    TEXT NOT NULL DEFAULT '',
+    section  TEXT NOT NULL DEFAULT '',
+    position INTEGER,
+    unread   INTEGER NOT NULL DEFAULT 0,
+    read_at  REAL,
+    last     TEXT NOT NULL DEFAULT '',
+    failed   INTEGER NOT NULL DEFAULT 0,
+    kind     TEXT NOT NULL DEFAULT '',
+    link     TEXT NOT NULL DEFAULT '',
+    follow   TEXT,
+    PRIMARY KEY (job, source, id)
+);
+CREATE TABLE IF NOT EXISTS messages (
+    job          TEXT NOT NULL,
+    source       TEXT NOT NULL,
+    conversation TEXT NOT NULL,
+    id           TEXT NOT NULL,
+    author       TEXT NOT NULL,
+    own          INTEGER NOT NULL,
+    sent         INTEGER NOT NULL,
+    text         TEXT NOT NULL,
+    quote        TEXT NOT NULL,
+    files        TEXT NOT NULL,
+    images       INTEGER NOT NULL,
+    digest       TEXT NOT NULL,
+    context      INTEGER NOT NULL,
+    edited       INTEGER NOT NULL DEFAULT 0,
+    waiting      INTEGER NOT NULL DEFAULT 0,
+    named        INTEGER,
+    gone_at      REAL,
+    PRIMARY KEY (job, source, conversation, id)
+);
+CREATE TABLE IF NOT EXISTS tasks (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    job          TEXT NOT NULL,
+    source       TEXT NOT NULL,
+    conversation TEXT NOT NULL,
+    message      TEXT NOT NULL,
+    version      INTEGER NOT NULL,
+    author       TEXT NOT NULL,
+    text         TEXT NOT NULL,
+    quote        TEXT NOT NULL,
+    files        TEXT NOT NULL,
+    images       INTEGER NOT NULL,
+    state        TEXT NOT NULL,
+    why          TEXT,
+    note         TEXT NOT NULL DEFAULT '',
+    card         TEXT,
+    filed_at     REAL NOT NULL,
+    closed_at    REAL,
+    what         TEXT NOT NULL DEFAULT '',
+    missing      TEXT NOT NULL DEFAULT '',
+    to_do        TEXT NOT NULL DEFAULT '',
+    deadline     TEXT,
+    whom         TEXT NOT NULL DEFAULT '',
+    part_of      INTEGER REFERENCES tasks(id),
+    own_message  TEXT,
+    kept         INTEGER NOT NULL DEFAULT 0,
+    aside_at     REAL,
+    lost_at      REAL,
+    was          TEXT,
+    UNIQUE (job, source, conversation, message, version)
+);
+CREATE INDEX IF NOT EXISTS tasks_by_job_state ON tasks (job, state);
+CREATE TABLE IF NOT EXISTS drafts (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    job          TEXT NOT NULL,
+    source       TEXT NOT NULL,
+    task         INTEGER NOT NULL REFERENCES tasks(id),
+    conversation TEXT NOT NULL,
+    text         TEXT NOT NULL,
+    state        TEXT NOT NULL,
+    created_at   REAL NOT NULL,
+    replaced_at  REAL,
+    sent_in      TEXT,
+    sent_message TEXT,
+    share        REAL,
+    how          TEXT,
+    round        INTEGER NOT NULL DEFAULT 1,
+    label        TEXT NOT NULL DEFAULT '',
+    writer       TEXT NOT NULL DEFAULT '',
+    look         INTEGER,
+    loose        TEXT NOT NULL DEFAULT '[]',
+    back         TEXT NOT NULL DEFAULT '',
+    back_at      REAL,
+    wrong_at     REAL,
+    gone_at      REAL
+);
+CREATE INDEX IF NOT EXISTS drafts_by_task ON drafts (task);
+CREATE TABLE IF NOT EXISTS readers (
+    job     TEXT NOT NULL,
+    client  TEXT NOT NULL,
+    source  TEXT NOT NULL,
+    last_at REAL NOT NULL,
+    good_at REAL,
+    error   TEXT NOT NULL DEFAULT '',
+    detail  TEXT NOT NULL DEFAULT '',
+    failed  INTEGER NOT NULL DEFAULT 0,
+    busy    INTEGER NOT NULL DEFAULT 0,
+    seconds REAL,
+    frames  TEXT NOT NULL DEFAULT '{}',
+    PRIMARY KEY (job, client, source)
+);
+CREATE TABLE IF NOT EXISTS reader_events (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    job          TEXT NOT NULL,
+    client       TEXT NOT NULL,
+    source       TEXT NOT NULL,
+    at           REAL NOT NULL,
+    kind         TEXT NOT NULL,
+    conversation TEXT NOT NULL DEFAULT '',
+    error        TEXT NOT NULL DEFAULT '',
+    detail       TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS reader_events_by_job ON reader_events (job, id);
+CREATE TABLE IF NOT EXISTS reader_since (
+    job    TEXT NOT NULL,
+    source TEXT NOT NULL,
+    since  INTEGER NOT NULL,
+    PRIMARY KEY (job, source)
+);
+"""
+
+BEFORE = """
 CREATE TABLE IF NOT EXISTS conversations (
     job      TEXT NOT NULL,
     source   TEXT NOT NULL,
@@ -192,7 +339,6 @@ CREATE TABLE IF NOT EXISTS tasks (
     closed_at    REAL,
     UNIQUE (job, source, conversation, message, version)
 );
-CREATE INDEX IF NOT EXISTS tasks_by_job_state ON tasks (job, state);
 CREATE TABLE IF NOT EXISTS drafts (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     job          TEXT NOT NULL,
@@ -208,53 +354,28 @@ CREATE TABLE IF NOT EXISTS drafts (
     share        REAL,
     how          TEXT
 );
-CREATE INDEX IF NOT EXISTS drafts_by_task ON drafts (task);
-CREATE TABLE IF NOT EXISTS readers (
-    job     TEXT NOT NULL,
-    client  TEXT NOT NULL,
-    source  TEXT NOT NULL,
-    last_at REAL NOT NULL,
-    good_at REAL,
-    error   TEXT NOT NULL DEFAULT '',
-    detail  TEXT NOT NULL DEFAULT '',
-    failed  INTEGER NOT NULL DEFAULT 0,
-    busy    INTEGER NOT NULL DEFAULT 0,
-    seconds REAL,
-    frames  TEXT NOT NULL DEFAULT '{}',
-    PRIMARY KEY (job, client, source)
-);
-CREATE TABLE IF NOT EXISTS reader_events (
-    id           INTEGER PRIMARY KEY AUTOINCREMENT,
-    job          TEXT NOT NULL,
-    client       TEXT NOT NULL,
-    source       TEXT NOT NULL,
-    at           REAL NOT NULL,
-    kind         TEXT NOT NULL,
-    conversation TEXT NOT NULL DEFAULT '',
-    error        TEXT NOT NULL DEFAULT '',
-    detail       TEXT NOT NULL DEFAULT ''
-);
-CREATE INDEX IF NOT EXISTS reader_events_by_job ON reader_events (job, id);
-CREATE TABLE IF NOT EXISTS reader_since (
-    job    TEXT NOT NULL,
-    source TEXT NOT NULL,
-    since  INTEGER NOT NULL,
-    PRIMARY KEY (job, source)
-);
 """
+"""The four tables that a step of the records adds columns to, as they were before it: a file from
+before there were tasks has none of them when the step runs (`jobos.server.store`)."""
 
 # A conversation goes by the newest title that was given for it. A list or a read that gives
 # none leaves the title that is known.
 _TITLE = "title = CASE WHEN excluded.title != '' THEN excluded.title ELSE title END"
 
 # A task with what the list says of it: the task itself, which holds the author and the words
-# of its version, the title of its conversation, and the words of its draft that awaits the
-# person. A task has at most one such draft.
+# of its version, what is known of its conversation, the words of its draft that awaits the
+# person, the message of the person's own that set it aside, and the task of the version before
+# that an edit closed for this one. A task has at most one draft that awaits the person.
 _TASK = (
-    "SELECT t.*, c.title, (SELECT d.text FROM drafts d WHERE d.task = t.id "
-    "AND d.state = 'ready') AS draft FROM tasks t "
+    "SELECT t.*, c.title, c.kind, c.link, c.follow, (SELECT d.text FROM drafts d "
+    "WHERE d.task = t.id AND d.state = 'ready') AS draft, "
+    "m.sent AS own_sent, m.text AS own_text, (SELECT r.id FROM tasks r WHERE r.job = t.job "
+    "AND r.source = t.source AND r.conversation = t.conversation AND r.message = t.message "
+    "AND r.version = t.version - 1 AND r.why = 'replaced') AS replaces FROM tasks t "
     "LEFT JOIN conversations c ON c.job = t.job AND c.source = t.source "
-    "AND c.id = t.conversation WHERE t.job = ?")
+    "AND c.id = t.conversation "
+    "LEFT JOIN messages m ON m.job = t.job AND m.source = t.source "
+    "AND m.conversation = t.conversation AND m.id = t.own_message WHERE t.job = ?")
 
 
 # The drafts that a message of the person's own may be: every one that awaits the person, or
@@ -275,6 +396,13 @@ class TasksError(Exception):
     def __init__(self, code: str, message: str):
         super().__init__(message)
         self.code = code
+
+
+def who(state: str) -> str:
+    """Who has a task of this state: `nobody`, `you` (the person), `agent` or `other` (somebody
+    whom the person waits for). No table keeps it, because a second record of the state would
+    one day say something else."""
+    return _WHO[state]
 
 
 def install(connection: sqlite3.Connection) -> None:
@@ -558,7 +686,8 @@ class Tasks:
                    (conversation, message["id"], answer["share"], answer["how"], named[0]["id"]))
         if named[0]["task_state"] == "closed":
             return 0
-        self._close(db, named[0]["task"], "answered" if answer["how"] == "quoted" else "sent", at)
+        self.put(db, named[0]["task"], "closed", at,
+                 why="answered" if answer["how"] == "quoted" else "sent")
         return 1
 
     def _store(self, db, key: tuple, message: dict) -> str:
@@ -636,9 +765,10 @@ class Tasks:
 
         `queued` says that the card exists and nobody has taken it: the task still waits, and
         an edit of its message still replaces its words. `working` takes a task that waits.
-        `blocked` changes no state. `ended` closes the task as `no_reply`, unless a draft of
-        it awaits the person: then the card is done and the person's part is not, and the
-        task stays `ready`. A note that is not empty replaces the task's note. A task has
+        `blocked` changes no state. `ended` closes a task that waits or that the agent has as
+        `no_reply`. Any other stays what it is, because the card is done and the person's part
+        is not: a draft of it awaits the person, it is the person's or waits for somebody else,
+        or it was set aside. A note that is not empty replaces the task's note. A task has
         one card: its id is kept from the first report on, and a report from another card is
         refused. A report about a closed task changes nothing but the note.
 
@@ -662,9 +792,9 @@ class Tasks:
             if task["state"] != "closed":
                 db.execute("UPDATE tasks SET card = ? WHERE id = ?", (card, task["id"]))
                 if state == "working" and task["state"] == "new":
-                    db.execute("UPDATE tasks SET state = 'working' WHERE id = ?", (task["id"],))
-                elif state == "ended" and task["state"] != "ready":
-                    self._close(db, task["id"], "no_reply", self.clock())
+                    self.put(db, task["id"], "working", self.clock())
+                elif state == "ended" and task["state"] in ("new", "working"):
+                    self.put(db, task["id"], "closed", self.clock(), why="no_reply")
             return _task(self._found(job, identifier))
 
     def draft(self, job: str, identifier: int | str, text: str) -> dict:
@@ -686,10 +816,12 @@ class Tasks:
             at = self.clock()
             self._retire(db, task["id"], at)
             made = db.execute(
-                "INSERT INTO drafts (job, source, task, conversation, text, state, created_at) "
-                "VALUES (?, ?, ?, ?, ?, 'ready', ?)",
-                (job, task["source"], task["id"], task["conversation"], text, at)).lastrowid
-            db.execute("UPDATE tasks SET state = 'ready' WHERE id = ?", (task["id"],))
+                "INSERT INTO drafts (job, source, task, conversation, text, state, created_at, "
+                "round) VALUES (?, ?, ?, ?, ?, 'ready', ?, (SELECT COALESCE(MAX(round), 0) + 1 "
+                "FROM drafts WHERE task = ?))",
+                (job, task["source"], task["id"], task["conversation"], text, at,
+                 task["id"])).lastrowid
+            self.put(db, task["id"], "ready", at)
             return _draft(db.execute("SELECT * FROM drafts WHERE id = ?", (made,)).fetchone())
 
     def close(self, job: str, identifier: int | str, why: str, note: str = "",
@@ -719,20 +851,45 @@ class Tasks:
                 if note:
                     db.execute("UPDATE tasks SET note = ? WHERE id = ?", (note, task["id"]))
                 at = self.clock()
-                self._close(db, task["id"], why, at)
+                self.put(db, task["id"], "closed", at, why=why)
                 changes.made(db, at, way, "task_closed", job, str(task["id"]))
             return _task(self._found(job, identifier))
 
-    def _close(self, db, identifier: int, why: str, at: float) -> None:
-        """Close an open task."""
-        self._retire(db, identifier, at)
-        db.execute("UPDATE tasks SET state = 'closed', why = ?, closed_at = ? WHERE id = ?",
-                   (why, at, identifier))
+    def put(self, db, identifier: int, state: str, at: float, **columns) -> None:
+        """Bring a task into a state at the moment `at`. This is the one place that writes a
+        state. `db` is the connection within the transaction that makes the change.
+
+        `columns` are further columns of the task that change with it, those of `_PLACE` and
+        `_SAID`. `why` says why a task is off the list, and one that is `aside` and is closed
+        without another word keeps the one it has. An open task has none, and nothing else that
+        said why and since when it was off the list.
+
+        The draft of the task that awaited the person stops awaiting where the new state is
+        another one than `ready`. A task that is part of this one goes where it goes: it takes
+        its state and what is said of its place (`_PLACE`), and keeps what is said of itself.
+        """
+        if state not in STATES or not columns.keys() <= {*_PLACE, *_SAID}:
+            raise ValueError(f"no state or no column of a task: {state}, {', '.join(columns)}")
+        if state != "ready":
+            self._retire(db, identifier, at)
+        place = {"state": state, "was": None, "closed_at": at if state == "closed" else None}
+        if state == "aside":
+            place["aside_at"] = at
+        elif state != "closed":
+            place |= {"why": None, "own_message": None, "aside_at": None}
+        place |= {name: columns[name] for name in _PLACE if name in columns}
+        said = {name: columns[name] for name in _SAID if name in columns}
+        for values, which in ((place, "? IN (id, part_of)"), (said, "id = ?")):
+            if values:
+                db.execute(f"UPDATE tasks SET {', '.join(f'{name} = ?' for name in values)} "
+                           f"WHERE {which}", (*values.values(), identifier))
 
     def _retire(self, db, identifier: int, at: float) -> None:
-        """The draft of a task that awaited the person stops awaiting at this moment."""
-        db.execute("UPDATE drafts SET state = 'superseded', replaced_at = ? "
-                   "WHERE task = ? AND state = 'ready'", (at, identifier))
+        """The draft of a task that awaited the person stops awaiting at this moment, and so
+        does that of a part of the task."""
+        db.execute("UPDATE drafts SET state = 'superseded', replaced_at = ? WHERE state = 'ready' "
+                   "AND task IN (SELECT id FROM tasks WHERE ? IN (id, part_of))",
+                   (at, identifier))
 
     # Asking
 
@@ -820,7 +977,7 @@ class Tasks:
 
     def tasks(self, job: str, state: str | None = None) -> list[dict]:
         """The job's tasks, newest first: all of them, those of one state, or with `open`
-        those that are not closed.
+        those that are neither `aside` nor `closed`.
 
         Each is `{"id", "state", "why", "note", "card", "filed", "closed", "source",
         "conversation", "title", "message", "version", "author", "text", "draft"}`: `message`
@@ -828,10 +985,24 @@ class Tasks:
         first characters of its words, both as the task's own version holds them, `title` the
         title of its conversation, and `draft` the words of its draft that awaits the person,
         None where none does. Times are seconds since 1970 by the server's clock.
+
+        With these it has:
+
+        - `who` has the task (the function `who`), and `whom` the person waits for;
+        - `what` is asked in one line, what is `missing` for a reply, what is `to_do` and `by`
+          which day, `YYYY-MM-DD` or None: what an agent or the person said of it, "" where
+          nobody did;
+        - of its conversation the `kind` (`two`, `group`, `meeting`, or "" where the reader could
+          not tell), the `link` that opens it, or "", and in `follow` the person's word on which
+          of its messages are meant for them, or None;
+        - `own`, the message of the person's own that set the task aside, `{"sent", "text"}`
+          with the application's time in milliseconds and its first characters, or None;
+        - `lost`, when a deletion took its reply, `replaces`, the number of the task that an edit
+          of the message closed for this one, and `standing`, each None where there is none.
         """
         query, values = _TASK, [job]
         if state == "open":
-            query += " AND t.state != 'closed'"
+            query += " AND t.state NOT IN ('aside', 'closed')"
         elif isinstance(state, str) and state in STATES:
             query += " AND t.state = ?"
             values.append(state)
@@ -882,11 +1053,18 @@ class Tasks:
 
 
 def _task(row: sqlite3.Row) -> dict:
+    wrote = None
+    if row["own_sent"] is not None:
+        wrote = {"sent": row["own_sent"], "text": row["own_text"][:PREVIEW]}
     return {"id": row["id"], "state": row["state"], "why": row["why"], "note": row["note"],
             "card": row["card"], "filed": row["filed_at"], "closed": row["closed_at"],
             "source": row["source"], "conversation": row["conversation"],
             "title": row["title"] or "", "message": row["message"], "version": row["version"],
-            "author": row["author"], "text": row["text"][:PREVIEW], "draft": row["draft"]}
+            "author": row["author"], "text": row["text"][:PREVIEW], "draft": row["draft"],
+            "who": who(row["state"]), "whom": row["whom"], "what": row["what"],
+            "missing": row["missing"], "to_do": row["to_do"], "by": row["deadline"],
+            "kind": row["kind"] or "", "follow": row["follow"], "link": row["link"] or "",
+            "own": wrote, "lost": row["lost_at"], "replaces": row["replaces"], "standing": None}
 
 
 def _words(message: dict) -> tuple:

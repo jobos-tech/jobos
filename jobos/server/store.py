@@ -140,7 +140,8 @@ CREATE TABLE IF NOT EXISTS deletions (
     done_at    REAL,
     statements INTEGER,
     downloads  INTEGER NOT NULL DEFAULT 0,
-    work       INTEGER
+    work       INTEGER,
+    replies    INTEGER
 );
 CREATE INDEX IF NOT EXISTS deletions_by_job ON deletions (job, number);
 CREATE UNIQUE INDEX IF NOT EXISTS deletions_by_request ON deletions (asked_by, request);
@@ -295,6 +296,54 @@ _STEPS = {
     # person keeps from them. And one that does not know the table of what agents have read would
     # keep its lines for longer than the person is told.
     12: [],
+    # Who has a task, and why one was set aside. A JobOS that does not know these states would
+    # list what was set aside among the tasks that wait.
+    13: [
+        # The tables as they were before this step, for a file from before there were tasks.
+        *filter(None, map(str.strip, tasks.BEFORE.split(";"))),
+        # What the reader says of a conversation, and the person's own word on it.
+        "ALTER TABLE conversations ADD COLUMN kind TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE conversations ADD COLUMN link TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE conversations ADD COLUMN follow TEXT",
+        # Whether a message mentions the person, and when it was found deleted by its author.
+        "ALTER TABLE messages ADD COLUMN named INTEGER",
+        "ALTER TABLE messages ADD COLUMN gone_at REAL",
+        # What is asked in a task, what is missing or to be done, by when, and by whom.
+        "ALTER TABLE tasks ADD COLUMN what TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE tasks ADD COLUMN missing TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE tasks ADD COLUMN to_do TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE tasks ADD COLUMN deadline TEXT",
+        "ALTER TABLE tasks ADD COLUMN whom TEXT NOT NULL DEFAULT ''",
+        # The task that it is part of.
+        "ALTER TABLE tasks ADD COLUMN part_of INTEGER REFERENCES tasks(id)",
+        # The person's message that set it aside, and whether the person brought it back.
+        "ALTER TABLE tasks ADD COLUMN own_message TEXT",
+        "ALTER TABLE tasks ADD COLUMN kept INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE tasks ADD COLUMN aside_at REAL",
+        # When a deletion took the reply to it.
+        "ALTER TABLE tasks ADD COLUMN lost_at REAL",
+        # Where it stood before something that was read took it off the list.
+        "ALTER TABLE tasks ADD COLUMN was TEXT",
+        # Drafts that one call wrote are one round, and the person sends one of them. Each draft
+        # that is there was written by a call of its own.
+        "ALTER TABLE drafts ADD COLUMN round INTEGER NOT NULL DEFAULT 1",
+        "UPDATE drafts SET round = (SELECT COUNT(*) FROM drafts earlier "
+        "WHERE earlier.task = drafts.task AND earlier.id <= drafts.id)",
+        # What the draft is called among those of its round, and who wrote it.
+        "ALTER TABLE drafts ADD COLUMN label TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE drafts ADD COLUMN writer TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE drafts ADD COLUMN look INTEGER",
+        # The words in it that nothing it rests on has, as a JSON list.
+        "ALTER TABLE drafts ADD COLUMN loose TEXT NOT NULL DEFAULT '[]'",
+        # What the person said when they sent it back, and that they called it wrong.
+        "ALTER TABLE drafts ADD COLUMN back TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE drafts ADD COLUMN back_at REAL",
+        "ALTER TABLE drafts ADD COLUMN wrong_at REAL",
+        # When its words were taken out.
+        "ALTER TABLE drafts ADD COLUMN gone_at REAL",
+        # How many replies lost their words with a deletion. NULL for one from before.
+        "ALTER TABLE deletions ADD COLUMN replies INTEGER",
+    ],
 }
 """What brings a file from the schema before to each later one, in the order it is applied.
 

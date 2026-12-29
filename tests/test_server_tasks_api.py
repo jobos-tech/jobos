@@ -471,8 +471,12 @@ class Faults(AddressCase):
 
 
 TASKS, READER = "/v1/owner/jobs/acme/tasks", "/v1/owner/jobs/acme/reader"
+UNSAID = {"who": "nobody", "whom": "", "what": "", "missing": "", "to_do": "", "by": None,
+          "kind": "", "follow": None, "link": "", "own": None, "lost": None, "replaces": None,
+          "standing": None}
+"""What the list says of a new task beside its message, where the reader told nothing more."""
 LISTED = {"id", "state", "why", "note", "card", "filed", "closed", "source", "conversation",
-          "title", "message", "version", "author", "text", "draft"}
+          "title", "message", "version", "author", "text", "draft", *UNSAID}
 """What the list says of a task, and what one task says besides."""
 WHOLE = LISTED | {"asked", "earlier", "later", "drafts"}
 
@@ -527,7 +531,7 @@ class Listing(OwnerCase):
             "filed": self.clock.now - 60, "closed": None, "source": "teams",
             "conversation": CHAT, "title": "Ben Sample", "message": str(SINCE + 5),
             "version": 1, "author": "Ben Sample", "text": "Please send the report.",
-            "draft": None})
+            "draft": None, **UNSAID})
         self.assertEqual((set(found[0]), found[0]["state"], found[0]["draft"]),
                          (LISTED, "ready", "Both are attached."))
         self.assertEqual(self.listing(job="globex"), [])
@@ -552,7 +556,8 @@ class Listing(OwnerCase):
         for query in ("?state=done", "?state=", "?state=NEW", "?state=new,ready",
                       "?state=&state=new"):
             why = self.refused((400, "bad_request"), "GET", TASKS + query)
-            self.assertEqual(why, "state must be one of: open, new, working, ready, closed")
+            self.assertEqual(why, "state must be one of: open, new, working, ready, yours, "
+                                  "waiting, aside, closed")
 
     def test_one_task_is_answered_whole_or_as_not_found(self):
         self.deliver(read(said(3, "Good morning."), own(4, "Good morning to you."), said(5),
@@ -766,7 +771,7 @@ class Changing(OwnerCase):
     def test_a_write_that_fails_is_the_servers_fault_and_the_same_request_is_done_after_it(self):
         for number, (what, body, statement, done) in enumerate((
                 ("draft", {"text": "It is attached."}, "INTO drafts", 201),
-                ("close", {"why": "dismissed"}, "SET state = 'closed'", 200),
+                ("close", {"why": "dismissed"}, "UPDATE tasks SET state", 200),
                 ("card", {"card": "card-1", "state": "working"}, "SET card", 200))):
             identifier = self.filed(5 + number)
             failing = Failing(self.store._connection, statement, once=True)

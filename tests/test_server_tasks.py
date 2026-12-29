@@ -1090,7 +1090,7 @@ class Closing(TasksCase):
         report did not close."""
         changes = [
             ("INTO drafts", lambda tasks, task: tasks.draft("acme", task, "A second answer.")),
-            ("SET state = 'closed'", lambda tasks, task: tasks.close("acme", task, "dismissed",
+            ("UPDATE tasks SET state", lambda tasks, task: tasks.close("acme", task, "dismissed",
                                                                      "Not for me.")),
             ("SET card", lambda tasks, task: tasks.card("acme", task, f"card-{task}", "blocked",
                                                         "No answer in time.")),

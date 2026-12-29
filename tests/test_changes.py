@@ -162,7 +162,7 @@ class WhatLeavesALine(ChangesCase):
     def test_a_change_that_fails_leaves_no_line_and_a_line_that_fails_undoes_the_change(self):
         self.tasks.draft("acme", self.task, "It is attached.")
         before = self.one(self.task)
-        for failing in ("SET note", "SET state = 'closed'", "INTO changes", "COMMIT"):
+        for failing in ("SET note", "UPDATE tasks SET state", "INTO changes", "COMMIT"):
             with self.subTest(failing=failing):
                 broken = Tasks(Failing(self.store._connection, failing, once=True),
                                self.store._lock, self.clock)

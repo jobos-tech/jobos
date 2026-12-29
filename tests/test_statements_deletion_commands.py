@@ -12,7 +12,7 @@ from jobos.client import deletions, pairing
 from jobos.client.api import Api, Refused
 from jobos.server import deletion
 from jobos.server.store import Store
-from tests import statements_case
+from tests import statements_case, tasks_before
 from tests.statements_case import CREW, P, PILOT, SIGNS
 from tests.test_care_client_command import Deletes
 from tests.test_care_records_commands import CommandCase, span, table
@@ -171,6 +171,7 @@ class ByAnOlderServer(CommandCase, statements_case.Case):
                            "ALTER TABLE notes DROP COLUMN wording", "DROP TABLE handouts",
                            "ALTER TABLE deletions DROP COLUMN downloads",
                            "DROP TABLE download_recordings", "DROP TABLE downloads",
+                           *tasks_before.ALL,
                            "UPDATE meta SET value = '7' WHERE key = 'schema'"):
                 raw.execute(change)
         Store(self.store.path).close()
