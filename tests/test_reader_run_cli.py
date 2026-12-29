@@ -271,13 +271,15 @@ class CheckThePage(Case):
             "Rows in the list of chats: 4",
             "Rows with an id of the form that the reader takes: 3",
             "Rows that are drawn unread: 1",
-            "Sections of the list: another 1, chats 1, custom-folder 1, without one 1"])
+            "Sections of the list: another 1, chats 1, custom-folder 1, without one 1",
+            "Kinds of chats: two people 0, group 0, meeting 0, not known 4"])
 
     def test_as_json(self):
         self.assertEqual(json.loads(self.reader("check", "--page", "--json")), {
             "error": "", "message": "", "application": True, "hidden": True, "rows": 4,
             "ids": 3, "unread": 1,
-            "sections": {"another": 1, "chats": 1, "custom-folder": 1, "without one": 1}})
+            "sections": {"another": 1, "chats": 1, "custom-folder": 1, "without one": 1},
+            "kinds": {"two": 0, "group": 0, "meeting": 0, "": 4}})
 
     def test_it_opens_no_chat(self):
         self.reader("check", "--page")

@@ -25,6 +25,9 @@ _KIND = re.compile(r"[a-z]+(?:-[a-z]+)*")
 """The form in which the application names the kinds of its sections. One of another form is
 counted and not named: it could be a word of the person's."""
 
+_CHATS = {"two": "two people", "group": "group", "meeting": "meeting", "": "not known"}
+"""How the check names each kind of chat that `teams.about` tells apart."""
+
 
 def add_parser(actions: argparse._SubParsersAction) -> None:
     """Register `jobos client reader` among the actions of the client."""
@@ -198,12 +201,14 @@ def _check_page(browser: ChromeUse, dirs: paths.Dirs, as_json: bool) -> int:
                           "message": problem.message if problem else "", **shapes}, indent=2))
     elif shapes:
         sections = ", ".join(f"{kind} {count}" for kind, count in shapes["sections"].items())
+        chats = ", ".join(f"{_CHATS[kind]} {count}" for kind, count in shapes["kinds"].items())
         print(f"The page is the application's: {_yes(shapes['application'])}\n"
               f"The page is hidden: {_yes(shapes['hidden'])}\n"
               f"Rows in the list of chats: {shapes['rows']}\n"
               f"Rows with an id of the form that the reader takes: {shapes['ids']}\n"
               f"Rows that are drawn unread: {shapes['unread']}\n"
-              f"Sections of the list: {sections or 'none'}")
+              f"Sections of the list: {sections or 'none'}\n"
+              f"Kinds of chats: {chats}")
     if problem and not as_json:
         print(f"The reader cannot read this page: {problem.message}")
         if problem.code == "signed_out" and not stays:
@@ -213,14 +218,18 @@ def _check_page(browser: ChromeUse, dirs: paths.Dirs, as_json: bool) -> int:
 
 
 def _shapes(seen: dict) -> dict:
-    """What a look at the page (`teams.look`) gave, in numbers and in yes and no."""
+    """What a look at the page (`teams.look`) gave, in numbers and in yes and no. Each kind of
+    chat has its number, also where that is 0: a page whose ids have changed their form shows it
+    by the number of those that are not known."""
     rows = seen["rows"]
-    kinds = Counter(_section(row["section"]) for row in rows)
+    sections = Counter(_section(row["section"]) for row in rows)
+    chats = Counter(teams.about(row["id"])["kind"] for row in rows)
     return {"application": teams.place("https://" + seen["host"]) == teams.APPLICATION,
             "hidden": seen["visibility"] == "hidden", "rows": len(rows),
             "ids": sum(teams.SAFE_ID.fullmatch(row["id"]) is not None for row in rows),
             "unread": sum(bool(row["unread"]) for row in rows),
-            "sections": dict(sorted(kinds.items()))}
+            "sections": dict(sorted(sections.items())),
+            "kinds": {kind: chats[kind] for kind in _CHATS}}
 
 
 def _section(kind: str) -> str:

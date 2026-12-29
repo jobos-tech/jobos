@@ -8,12 +8,19 @@ What is read from a message is tested on the page that stands in for Teams, in a
 Chrome.
 """
 
+import json
+import re
 import unittest
 
 from jobos.client.reader import teams
 from jobos.client.reader import teams_scripts as scripts
+from jobos.server import tasks
 from tests import reader_chrome
 from tests import reader_teams_page as fixture
+from tests import test_protocol as protocol
+from tests import test_reader_run_cli as commands
+from tests import test_reader_run_pass as passes
+from tests.reader_run_support import Site
 from tests.test_reader_teams import (A, B, SINCE, TAB, Case, Clock, at, chat, message,
                                      row)
 from tests.test_server_tasks import TasksCase, delivery, listed, read, said
@@ -290,6 +297,56 @@ class AWholeRead(OnThePage):
             ("Ada Example and User Name, who of you has the notes?",
              ["Ada Example", "User Name"], None),
             ("", None, True), ("I have them.", None, None)])
+
+
+class TheCheck(commands.Case):
+    def setUp(self):
+        super().setUp()
+        self.shows(Site(Clock(), *(chat(entry["id"]) for entry in fixture.chats()),
+                        chat("48:notes"), chat(f"19:{HEX}@thread.tacv2")))
+
+    def test_the_check_prints_counts_and_no_word_of_a_chat(self):
+        out = self.reader("check", "--page")
+        self.assertIn("\nKinds of chats: two people 2, group 1, meeting 1, not known 3\n", out)
+        for entry in self.chrome.pages["t1"].rows():
+            for word in (entry["id"], entry["title"], entry["id"][3:20]):
+                self.assertNotIn(word, out)
+
+    def test_as_json_it_gives_the_four_counts_also_where_there_is_no_chat(self):
+        found = json.loads(self.reader("check", "--page", "--json"))
+        self.assertEqual(found["kinds"], {"two": 2, "group": 1, "meeting": 1, "": 3})
+        self.assertEqual(sum(found["kinds"].values()), found["rows"])
+        self.shows(commands.Page("login.example.com"))
+        found = json.loads(self.reader("check", "--page", "--json", code=1))
+        self.assertEqual(found["kinds"], {"two": 0, "group": 0, "meeting": 0, "": 0})
+
+
+class TheDocument(passes.Case):
+    def described(self, table):
+        """The keys that one table of the request's section describes."""
+        section = protocol.requests()["POST /v1/reader/pass"]
+        return {key for cells in protocol.rows(section, table)
+                for key in re.findall("`([a-z]+)`", cells[0])}
+
+    def test_it_describes_every_key_that_the_reader_delivers_and_no_other(self):
+        self.shows(chat(A), chat(B, control=True))
+        self.site.words = {at(1): {"mentions": ["User Name"]}, at(2): {"gone": True}}
+        delivery, _ = self.make()
+        self.assertEqual(self.described("Of the pass"), set(delivery))
+        self.assertEqual(self.described("Of a chat in `list`"), set(delivery["list"][0]))
+        good, failed = delivery["reads"]
+        with self.planned(limits={**tasks.LIMITS, "seconds": -1}):
+            [skipped, *_] = self.make()[0]["reads"]
+        self.assertEqual(self.described("Of a read"), {*good, *failed, *skipped})
+        self.assertEqual(self.described("Of a message"), set().union(*good["messages"]))
+
+    def test_it_names_the_kinds_that_the_reader_tells_apart(self):
+        section = protocol.requests()["POST /v1/reader/pass"]
+        [said] = [cells[1] for cells in protocol.rows(section, "Of a chat in `list`")
+                  if cells[0] == "`kind`"]
+        self.assertEqual(re.findall("`([a-z]+)`", said), list(teams.KINDS))
+        [row] = json.loads(protocol.blocks(section, "json")[0])["list"]
+        self.assertEqual({key: row[key] for key in ("kind", "link")}, teams.about(row["id"]))
 
 
 class AServerThatDoesNotKnowTheKeys(TasksCase):

@@ -26,7 +26,7 @@ from unittest import mock
 from jobos import paths, ring
 from jobos.client import api, uploader
 from jobos.client import run as client_run
-from jobos.server import app, archive, deletion, run, store, timeline
+from jobos.server import app, archive, deletion, run, store, tasks, tasks_api, timeline
 from tests import test_server_app as listener
 
 DOCUMENT = Path(__file__).resolve().parent.parent / "docs" / "protocol.md"
@@ -35,10 +35,9 @@ DOCUMENT = Path(__file__).resolve().parent.parent / "docs" / "protocol.md"
 # request of this kind is no part of the client's protocol and is left out of the document.
 OTHERS = set()
 
-# What the listener serves to a client and the document does not describe yet: the requests
-# of a reader of the person's chats. The reader that makes these requests is not part of
-# JobOS's client yet, and the document describes them when it is.
-LATER = {"GET /v1/reader/plan", "POST /v1/reader/pass"}
+# What the listener serves to a client and the document does not describe yet: what a reader
+# of the person's chats can ask before it reads. It can deliver without having asked.
+LATER = {"GET /v1/reader/plan"}
 
 # Words that the code on a client's way can raise and that no client is ever answered with,
 # each with the reason.
@@ -72,6 +71,14 @@ NUMBERS = [
      "from then on", client_run._WAITS, (15, 30, 60, 120, 300)),
     ("leaves a file that fails twice", uploader._CHECKSUM_TRIES, 2),
     ("waits 5 seconds for the answer", api.LEAVE_SECONDS, 5),
+    ("JSON object of at most 4 MiB", tasks_api.PASS_BYTES, 4 * 1024 ** 2),
+    ("which is below 3,600", tasks.SECONDS_LIMIT, 3600),
+    ("the application shows, 200 at most", tasks.LIST_LIMIT, 200),
+    ("chats that were opened, 50 at most", tasks.READS_LIMIT, 50),
+    ("the messages, 500 at most", tasks.MESSAGES_LIMIT, 500),
+    ("its words, at most 6,000 characters", tasks.TEXT_LIMIT, 6000),
+    ("that it quotes, at most 600 characters", tasks.QUOTE_LIMIT, 600),
+    ("the names of its files, ten at most", tasks.FILES_LIMIT, 10),
 ]
 
 TOKEN = "the-token-from-pairing"
@@ -362,6 +369,17 @@ class Refusals(Case):
                     self.error("POST", path, b"{" + b" " * app.MAX_JSON_BYTES + b"}", token)}
             self.assertEqual(had, self.listed(request), request)
 
+    def test_of_a_readers_pass(self):
+        path = "/v1/reader/pass"
+        _, token = self.paired()
+        had = self.without_a_pairing(lambda token: self.error("POST", path, {}, token))
+        had |= {self.error("POST", path, b"not JSON", token),
+                self.error("POST", path, b'"words"', token),
+                self.error("POST", path, {"source": "teams"}, token)}
+        with mock.patch.object(tasks_api, "PASS_BYTES", 64):
+            had.add(self.error("POST", path, {"source": "teams" * 20}, token))
+        self.assertEqual(had, self.listed("POST /v1/reader/pass"))
+
     def test_of_a_delivery(self):
         _, token = self.paired()
         data = bytes(range(256)) * 16
@@ -439,6 +457,22 @@ class Answers(Case):
         had["POST /v1/leave"] = {status}
         for request, statuses in had.items():
             self.assertEqual(answers(requests()[request]), statuses, request)
+
+    def test_the_readers_pass_that_it_prints(self):
+        request = "POST /v1/reader/pass"
+        printed = self.example(request, 0)
+        _, token = self.paired()
+        status, answer = self.ask("POST", "/v1/reader/pass", printed, token)
+        self.assertEqual((answer, {status}), (self.example(request), answers(requests()[request])))
+        [task] = self.store.tasks.tasks("acme")
+        [asked, gone] = printed["reads"][0]["messages"]
+        self.assertEqual((task["message"], task["text"]), (asked["id"], asked["text"]))
+        # A key that the server does not know is passed over, as the document says, and a value
+        # that it takes is refused where it is of another kind.
+        self.assertEqual(self.ask("POST", "/v1/reader/pass", {**printed, "weather": "fair"},
+                                  token)[0], 200)
+        self.assertEqual(self.error("POST", "/v1/reader/pass", {**printed, "seconds": "3"},
+                                    token), (400, "bad_request"))
 
     def test_the_report_it_prints_is_what_the_client_of_jobos_says_of_itself(self):
         def keys(value):

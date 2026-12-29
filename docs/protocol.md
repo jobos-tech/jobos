@@ -18,6 +18,7 @@ client.
 | [`POST /v1/status`](#post-v1status) | reporting what the client is doing |
 | [`PUT /v1/segments/<name>`](#put-v1segmentsname) | delivering a recording, whole or in pieces, and asking where its delivery stands |
 | [`POST /v1/delete`](#post-v1delete) | having the server delete what this client delivered of a stretch of time |
+| [`POST /v1/reader/pass`](#post-v1readerpass) | delivering what was read of the person's chats |
 | [`POST /v1/leave`](#post-v1leave) | ending the pairing |
 
 [What every request has in common](#what-every-request-has-in-common) comes first.
@@ -35,8 +36,8 @@ adds the addresses below to it. A server that was not told otherwise listens on
 
 - **Bodies.** A request that has a body says how long it is in `Content-Length`. A body that
   is sent in chunks is refused. The body of `pair`, `status`, `delete` and `leave` is one JSON
-  object in UTF-8 of at most 64 KiB, and `Content-Type` is not read. The body of a piece of a
-  recording is the bytes themselves.
+  object in UTF-8 of at most 64 KiB, that of `reader/pass` one of at most 4 MiB, and
+  `Content-Type` is not read. The body of a piece of a recording is the bytes themselves.
 - **The token.** Every request but `health` and `pair` carries `Authorization: Bearer <token>`
   with the token that `pair` gave.
 - **Answers.** An answer is one JSON object, sent with `Content-Type: application/json` and a
@@ -391,6 +392,105 @@ out, it answers with it, says how much of it is unfinished now, and deletes noth
 | 400 | `bad_stretch` | `from` or `to` is missing or is no whole number from 0 on, `from` is not before `to`, or `to` is more than 300 seconds ahead of the server's clock |
 | 403 | `not_allowed` | the server's owner lets no client delete anything |
 | 403 | `too_old` | the stretch begins further back than the owner lets a client delete, which is 24 hours unless the owner has set another number. The server counts them by its own clock from the moment at which the request arrives, and takes a stretch that begins up to 600 seconds further back: the client reckoned it before the request was on its way, and by a clock that can be behind. |
+
+## `POST /v1/reader/pass`
+
+Delivers what a program on the recorded computer has read of the person's chats. The server keeps
+the messages and makes a task of each one that somebody sent the person. One request holds one
+pass: the list of the chats as the application shows it, and the messages of the chats that were
+opened. The body is a JSON object of at most 4 MiB:
+
+```json
+{"source": "teams", "since": 1773483000000, "self": ["User Name"], "ok": true, "seconds": 3.5,
+ "list": [
+  {"id": "19:meeting_example@thread.v2", "title": "Weekly sync", "index": 0, "unread": true,
+   "kind": "meeting",
+   "link": "https://teams.microsoft.com/l/chat/19%3Ameeting_example%40thread.v2/0"}],
+ "reads": [
+  {"id": "19:meeting_example@thread.v2", "ok": true, "title": "Weekly sync", "messages": [
+   {"id": "1773483300000", "sent": 1773483300000, "author": "Ben Sample",
+    "text": "User Name, who of you has the notes?", "mentions": ["User Name"]},
+   {"id": "1773483360000", "sent": 1773483360000, "author": "", "text": "", "gone": true}]}]}
+```
+
+| Of the pass | Value |
+|---|---|
+| `source` | the application that was read. The server knows `teams`, which is Microsoft Teams |
+| `since` | from when on a message is a task, in milliseconds since 1970: the moment at which the person switched the reading on. What was sent until then is kept and becomes none |
+| `self` | the names that the chats show for the person, one at least. A message of one of these authors is the person's own |
+| `ok` | whether the pass came to read the chats. Where it is false, neither `list` nor any message is taken |
+| `error`, `detail` | why it did not: a word, and a sentence for a person |
+| `seconds` | how long the pass took, which is below 3,600 |
+| `frames` | how the page drew, for whoever looks for a fault: `asked`, `late` and `redraws` are counts, `worst` is a number of seconds and `redraw` a word |
+| `list` | the chats that the application shows, 200 at most |
+| `reads` | the chats that were opened, 50 at most |
+
+| Of a chat in `list` | Value |
+|---|---|
+| `id` | the application's own id of the chat |
+| `title`, `section` | its title, and in which section of the list it stands |
+| `index` | its place in the list, from 0 on |
+| `unread` | whether the list shows it as unread |
+| `kind` | `two` for a chat of two people, `group` for that of a group, `meeting` for that of a meeting, and an empty text where the program cannot tell |
+| `link` | the address that opens the chat, or an empty text |
+
+| Of a read | Value |
+|---|---|
+| `id`, `title`, `kind`, `link` | those of the chat |
+| `ok` | whether its messages could be read |
+| `error` | a word for why they could not |
+| `skipped` | true where the time of the pass was used up before the chat was opened. Nothing else of the read counts then |
+| `complete` | false where messages may be missing between the ones that the server has and these |
+| `mark` | what became of a mark by which the person had set the chat to unread: `restored` where the reading took it and gave it back, `lost` where it could not, and an empty text otherwise |
+| `messages` | the messages, 500 at most |
+
+| Of a message | Value |
+|---|---|
+| `id` | when the application received it, in milliseconds since 1970, as a text of 13 digits. An entry with an id of another form is passed over |
+| `sent` | the same as a number |
+| `author` | the name that the chat shows |
+| `text` | its words, at most 6,000 characters |
+| `quote` | the words of the message that it quotes, at most 600 characters |
+| `files` | the names of its files, ten at most |
+| `images` | how many pictures it has |
+| `context` | true for a message that is to be kept and to become no task |
+| `mentions` | the names that the chat marks as mentioned in it, as they are shown, twenty at most. The key is left out where there is none |
+| `gone` | true where the author has deleted the message. `author` and `text` are empty then. The key is left out otherwise |
+
+Of the pass, `source`, `since`, `self`, `ok` and `seconds` have to be there, of a chat its `id`, of
+a read its `id` and `ok`, or `skipped` in the place of `ok`, and of a message `id`, `sent`, `author`
+and `text`. The server passes over a key that it does not know, so a program can send every key
+above to an older JobOS as well.
+
+`kind`, `link`, `mentions` and `gone` help to tell which messages are meant for the person. They say
+what the application shows and nothing that was guessed: an empty `kind` does less harm than a wrong
+one, and a message that only might have been deleted has no `gone`.
+
+A message that the server has already changes nothing when it comes again. Where its words, its
+quote or its files are others than before, it was edited. So a program gives the newest messages of
+a chat with every read of it, also those that it has delivered. A message that has no author, or
+neither words nor a quote, a file or a picture, and is not said to be `gone` counts as one that the
+page had not drawn yet, and the server waits for it to come whole.
+
+| Status | Body | When |
+|---|---|---|
+| 200 | `{"ok": true, "filed": <count>, "closed": <count>}` | the pass is filed |
+
+```json
+{"ok": true, "filed": 1, "closed": 0}
+```
+
+`filed` counts the tasks that were made, and `closed` those that a message of the person's own has
+closed. A pass is filed whole or refused whole.
+
+| Status | `error` | When |
+|---|---|---|
+| 401 | `unauthorized` | there is no token, or the server knows no client by it |
+| 410 | `revoked` | the owner has ended this client's pairing |
+| 410 | `left` | the client has ended its pairing itself |
+| 400 | `bad_json` | the body is not JSON, or is JSON and not an object |
+| 413 | `too_large` | the body is longer than 4 MiB |
+| 400 | `bad_request` | something that has to be there is missing, or a value that the server reads is of another kind or longer than described above |
 
 ## A delivery in two pieces
 
