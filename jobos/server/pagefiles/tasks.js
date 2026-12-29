@@ -615,10 +615,14 @@ function followed(number) {
   return part;
 }
 
-/* What counts in the chat of a task: the person's word, and without one every message of a chat
-   with one other person, and in any other chat the messages that name the person. */
+/* What counts in the chat of a task, by the rule of the server (`addressing.meant`): the person's
+   word, and without one every message of a chat with one other person, and in any other chat the
+   messages that name the person. A chat that goes by the name of who wrote is one with that person,
+   and one of which neither the kind nor the title is known counts as such a chat. */
 function holds(task) {
-  const two = task.kind ? task.kind === "two" : line(task.title) === line(task.author);
+  const title = line(task.title).toLowerCase();
+  const two = task.kind ? task.kind === "two"
+    : !title || title === line(task.author).toLowerCase();
   return task.follow || (two ? "all" : "named");
 }
 

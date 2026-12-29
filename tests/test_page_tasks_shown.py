@@ -128,14 +128,15 @@ class Headed(Shown):
         put(cls.tasks, cls.invoice, "yours", to_do="Look for the invoice.", deadline="2026-12-31")
         put(cls.tasks, cls.minutes, "yours", to_do="Take the minutes.")
         put(cls.tasks, cls.access, "waiting", whom="Dee Sample")
+        put(cls.tasks, cls.second, "new")       # one without words is set aside when it is filed
         put(cls.tasks, cls.thanks, "aside", why="short")
         cls.tasks.draft("acme", cls.build, "I will, this afternoon.")
         cls.tasks.card("acme", cls.shelves, "card-1", "working")
         put(cls.tasks, cls.taken, "yours")
         cls.tasks.close("acme", cls.old, "dismissed")
-        cls.other = cls.ask(5, "For globex.", job="globex")
-        cls.newer = cls.ask(6, "And this.", job="globex")
-        cls.back = cls.ask(7, "And that.", job="globex")
+        cls.other = cls.ask(5, "Is this for globex?", job="globex")
+        cls.newer = cls.ask(6, "And is this one?", job="globex")
+        cls.back = cls.ask(7, "Can you take that?", job="globex")
         put(cls.tasks, cls.back, "yours")
 
     def test_each_heading_has_its_tasks_in_their_order(self):
@@ -690,7 +691,11 @@ class Chats(Aside):
         cls.meeting = cls.ask(21, "User, who begins?", chat="19:meeting@thread.v2", title="Figures")
         cls.unknown = cls.ask(22, "User, is it you?", chat="19:unknown@thread.v2", title="Hall")
         cls.set = cls.ask(23, "User, look here.", chat="19:set@thread.v2", title="Builds")
+        cls.bare = cls.ask(24, "User, are you in?", chat="19:bare@thread.v2", title="")
         linked(cls.tasks, "19:two@thread.v2", kind="two")
+        linked(cls.tasks, "19:unknown@thread.v2", kind="")
+        linked(cls.tasks, "19:bare@thread.v2", kind="")
+        linked(cls.tasks, ADA, kind="", title="ADA Example")
         linked(cls.tasks, "19:meeting@thread.v2", kind="meeting")
         linked(cls.tasks, ROUND, kind="group")
         linked(cls.tasks, "19:set@thread.v2", kind="group", follow="none")
@@ -701,7 +706,7 @@ class Followed(Chats):
     """What the person says of one chat, under a task of it that is open."""
 
     STEPS = CHANGING + COUNTS + """
-    for (const number of [<two>, <meeting>, <unknown>, <set>, <front>]) {
+    for (const number of [<two>, <meeting>, <unknown>, <bare>, <set>, <front>]) {
       await open(number);
       seen[number] = counts(number);
     }
@@ -736,12 +741,13 @@ class Followed(Chats):
     def test_an_open_task_says_what_counts_in_its_chat(self):
         """Without the person's word every message of a chat with one other person does, and in any
         other chat those that name the person. Where the reader could not tell the kind, a chat that
-        goes by the name of who wrote is one with that person."""
+        goes by the name of who wrote is one with that person, and so is one without a title."""
         for name, holds, means in (
                 ("two", "Every message is for me", EVERY),
                 ("meeting", "Only when I am named", NAMED),
                 ("front", "Only when I am named", NAMED), ("set", "Nothing", NONE),
-                ("unknown", "Only when I am named", NAMED)):
+                ("unknown", "Only when I am named", NAMED),
+                ("bare", "Every message is for me", EVERY)):
             with self.subTest(chat=name):
                 self.assertEqual(self.seen[str(getattr(self, name))], {
                     "says": ["Every message is for me", "Only when I am named", "Nothing"],
@@ -765,8 +771,8 @@ class Followed(Chats):
         self.assertEqual(self.seen["on its way"], 1)
 
     def test_the_tasks_that_are_there_stay_as_they_are(self):
-        self.assertEqual(self.seen["nothing"]["heads"], [["New · 5", *self.named(
-            "set", "unknown", "meeting", "two", "front")]])
+        self.assertEqual(self.seen["nothing"]["heads"], [["New · 6", *self.named(
+            "bare", "set", "unknown", "meeting", "two", "front")]])
 
     def test_what_the_server_refuses_is_said_there_and_the_word_stays(self):
         self.assertEqual(self.seen["refused"], ["The server answered: it is not to be had.",
