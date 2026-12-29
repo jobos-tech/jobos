@@ -27,10 +27,10 @@
   margin-top: 1rem;
 }
 
-/* The chart: a bar for each day, which is a button as high as the chart, and under it the day
-   where there is room for one. The line at the top is as high as the fullest bar, whose number
-   stands over it. The buttons have no room between them, so that a pointer which goes along the
-   bars is on one of them all the time. */
+/* The chart: a bar for each day or hour, which is a button as high as the chart, and under it the
+   day or the hour where there is room for one. The line at the top is as high as the fullest bar,
+   whose number stands over it. The buttons have no room between them, so that a pointer which goes
+   along the bars is on one of them all the time. */
 .chart {
   margin-top: 1rem;
 }
@@ -108,7 +108,8 @@
 }
 
 /* A day stands in the middle under its bar. Where the bars can be narrower than that, it ends with
-   its bar and lies under the ones before it, which have none. */
+   its bar and lies under the ones before it, which have none. An hour begins with its bar and lies
+   under the two after it. */
 .date {
   display: block;
   margin-top: 0.25rem;
@@ -123,6 +124,10 @@
   justify-content: flex-end;
   height: 1.25em;
   white-space: nowrap;
+}
+
+.begins .date {
+  justify-content: flex-start;
 }
 
 .gives {

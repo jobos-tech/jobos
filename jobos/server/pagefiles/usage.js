@@ -1,11 +1,11 @@
 /* The view of what the models of the job's agent took: how many requests the agent made in a period
-   and how many tokens these took, day by day and by what they were for, and why one of them got no
-   answer.
+   and how many tokens these took, day by day or on one day hour by hour, what they were for, and
+   why one of them got no answer.
 
    The server has a row for each request and sums the rows between the moments that it is asked for
    (`jobos.server.usage`). Which moments these are the page's clock says, because a day is one of
    the job's clock and can have 23 or 25 hours. The view asks when it is opened and when a period
-   is chosen, and not once a minute.
+   or a day is chosen, and not once a minute.
 
    `jobos server usage` prints the same sums. What a part of the agent is called and what it is for,
    and why a request got no answer, the server says in its answer. The other sentences that the view
@@ -17,7 +17,8 @@
 
 import { byId, copier, drawn, empty, joined, lines, make, put, quoted,
          sentence } from "./common.js";
-import { barDay, dayOf, longDay, minute, moved, nearDay, span, startOf } from "./clock.js";
+import { barDay, dayOf, hour, hours, longDay, minute, moved, nearDay, span,
+         startOf } from "./clock.js";
 
 /* The periods to choose from: how many days up to today each has, and what its button says. The
    view opens on the one that has `USUAL` days, and the address names every other one. */
@@ -34,8 +35,13 @@ const FILLED = ["chats", "daily_pass", "scheduled"];
 /* How many of its parts a bar says, the largest ones. */
 const SAID = 4;
 
-/* What the line under the chart says while no bar has the pointer or the keyboard's place. */
+/* What the line under the chart says while no bar has the pointer or the keyboard's place, and what
+   it says besides where the bars are days. */
 const HOW = "Point at a bar, or go to it with the keyboard, to read here what was taken then.";
+const OPENS = " Press a day to see its hours.";
+
+/* The keys that lead from a bar to the one behind it or before it, as they do on the timeline. */
+const WAYS = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 };
 
 /* The first sentences of how this is counted. */
 const TOKENS = "These are tokens, not money: a provider says to no one what a request takes from " +
@@ -46,8 +52,9 @@ const ELSEWHERE = "; an agent that reaches JobOS through jobos mcp asks its mode
 /* What the entry module gives this view (`init`). */
 let page = null;
 
-/* How many days are shown. */
+/* How many days are shown, and the one day of which the hours are shown in their place, or null. */
 let days = USUAL;
+let on = null;
 
 /* The elements of the view, which are filled with each answer. Null while the view is empty. */
 let parts = null;
@@ -55,6 +62,10 @@ let parts = null;
 /* What the bar under the pointer says, and the one that has the keyboard's place. */
 let pointed = null;
 let focused = null;
+
+/* What the line under the chart says without either, and the bar that the Tab key leads to. */
+let how = HOW;
+let stop = null;
 
 /* The view, as the entry module calls it */
 
@@ -67,7 +78,7 @@ export function show(words) {
   const named = PERIODS.filter(function (one) {
     return String(one.days) === String(words.days);
   })[0];
-  return load(named ? named.days : USUAL);
+  return load(named ? named.days : USUAL, words.on);
 }
 
 /* Nothing stays, whether the job and the sign-in go on or not. */
@@ -77,6 +88,13 @@ export function leave(over) {
 }
 
 /* Asking */
+
+/* Whether a text names a day whose hours can be shown: one that is not still to come, that has
+   hours, and that lies behind the first second of 1970, before which the server knows no
+   moment. */
+function past(day) {
+  return startOf(day) > 0 && day <= dayOf() && startOf(day) < startOf(moved(day, 1));
+}
 
 /* What is asked for and shown: the bars in the order of time, each with its first moment, what it
    is called and what stands under it, the moment at which the last one ends, and how a sentence
@@ -96,27 +114,57 @@ function daysOf() {
   return {
     bars: all.map(function (day, index) {
       const before = all.length - 1 - index;
-      return { start: startOf(day), called: nearDay(day),
+      return { day: day, start: startOf(day), called: nearDay(day),
                under: all.length > 7 && before % 7 ? "" : barDay(day),
                gives: all.length > 7 && (index < 6 || all.length > 30 && before % 14 > 0) };
     }),
     end: startOf(moved(today, 1)),
-    when: all.length > 1 ? ", " + span(all[0], today) : " on " + longDay(today)
+    when: ", " + span(all[0], today)
   };
 }
 
-/* Ask for a period of so many days, and show it. Where no answer comes, the view shows none: what
-   stood there was another period's. */
-async function load(chosen) {
+/* For one day these are its hours, as many as the clock has on it and called as the clock calls
+   them. Every third has its number under it, and one that comes twice has it once. */
+function hoursOf(day) {
+  return {
+    bars: hours(day).map(function (one, index, all) {
+      const number = parseInt(one.name, 10);
+      const again = index && parseInt(all[index - 1].name, 10) === number;
+      return { day: null, start: one.start, called: one.label,
+               under: number % 3 || again ? "" : hour(one.start), gives: false };
+    }),
+    end: startOf(moved(day, 1)),
+    when: " on " + longDay(day)
+  };
+}
+
+/* The button of the period that is chosen. */
+function period() {
+  return parts.periods[PERIODS.findIndex(function (one) { return one.days === days; })];
+}
+
+/* Ask for a period of so many days and show it, or for one day by its hours in its place. Where no
+   answer comes, the view shows neither: what stood there was of another time.
+
+   No period is pressed while one day is shown, and a button leads back to the one that the day was
+   opened from. The keyboard's place goes to it with the day. When the period comes back, the place
+   goes on to the bar of that day, unless the person has gone elsewhere by then. */
+async function load(chosen, day) {
+  const before = on;
   days = chosen;
+  on = past(day) && !(days === 1 && day === dayOf()) ? day : null;
   if (!parts) {
     made();
   }
   parts.periods.forEach(function (button, index) {
-    button.setAttribute("aria-pressed", String(PERIODS[index].days === days));
+    button.setAttribute("aria-pressed", String(!on && PERIODS[index].days === days));
   });
-  page.note({ days: days === USUAL ? null : days });
-  const shown = daysOf();
+  if (on) {
+    parts.back.textContent = "Back to " + lowered(period().textContent);
+    parts.back.hidden = false;
+  }
+  page.note({ days: days === USUAL ? null : days, on: on });
+  const shown = on || days === 1 ? hoursOf(on || dayOf()) : daysOf();
   const edges = shown.bars.map(function (bar) { return bar.start; }).concat(shown.end);
   let found;
   try {
@@ -126,10 +174,25 @@ async function load(chosen) {
     parts.shown.hidden = true;
     put(parts.sums, "");
     page.say(sentence(trouble));
+    returned(-1);
     return;
   }
   page.say("");
   told(found, shown);
+  returned(parts.chart.hidden ? -1 : shown.bars.findIndex(function (bar) {
+    return bar.day === before;
+  }));
+}
+
+/* The button that leads back goes once a period is shown. Where it has the keyboard's place, that
+   goes to the bar of this number, or to the button of the period where there is no such bar. */
+function returned(index) {
+  if (!on) {
+    if (document.activeElement === parts.back) {
+      (index >= 0 ? parts.bars.children[index].firstChild : period()).focus();
+    }
+    parts.back.hidden = true;
+  }
 }
 
 /* Numbers and days */
@@ -333,6 +396,9 @@ function drawBars(bars, held) {
   empty(parts.bars);
   parts.bars.classList.toggle("many", bars.length > 7);
   pointed = focused = null;
+  /* The hours begin with their bars, and the days of a long period end with theirs. */
+  parts.bars.classList.toggle("begins", !bars[0].day);
+  how = bars[0].day ? HOW + OPENS : HOW;
   bars.forEach(function (bar, index) {
     const says = spoken(bar.called, held[index]);
     const button = make("button");
@@ -348,18 +414,57 @@ function drawBars(bars, held) {
     button.appendChild(picture);
     button.addEventListener("pointerenter", function () { pointed = says; under(); });
     button.addEventListener("pointerleave", function () { pointed = null; under(); });
-    button.addEventListener("focus", function () { focused = says; under(); });
+    button.addEventListener("focus", function () { focused = says; reached(button); under(); });
     button.addEventListener("blur", function () { focused = null; under(); });
+    button.addEventListener("keydown", function (event) { stepped(event, index); });
+    /* A press on an hour has the line below say what it took, also where a touch leaves no pointer
+       on it and the browser gives a button that is pressed no focus. */
+    button.addEventListener("click", function () {
+      if (bar.day) {
+        load(days, bar.day);
+        parts.back.focus();
+      } else {
+        button.focus();
+      }
+    });
+    button.tabIndex = -1;
     const item = parts.bars.appendChild(make("li"));
     item.append(button, make("span", bar.gives ? "date gives" : "date", bar.under));
   });
+  reached(parts.bars.firstChild.firstChild);
   under();
 }
 
 /* The line under the chart says what the bar says that has the pointer, or else the keyboard's
    place. */
 function under() {
-  put(parts.under, pointed || focused || HOW);
+  put(parts.under, pointed || focused || how);
+}
+
+/* The Tab key leads to one bar, the first of the chart or the one that the keyboard was on last. A
+   person who goes past the chart passes one element then and not ninety. */
+function reached(button) {
+  if (stop) {
+    stop.tabIndex = -1;
+  }
+  stop = button;
+  stop.tabIndex = 0;
+}
+
+/* From there the arrow keys lead to the bars beside it, and Home and End to the first and the last.
+   Enter and the space bar press a button by themselves. Every other key is the browser's, and so
+   is one that is pressed with Alt, Ctrl or the command key. */
+function stepped(event, index) {
+  const all = parts.bars.children;
+  const next = { Home: 0, End: all.length - 1 }[event.key];
+  const to = WAYS[event.key] ? index + WAYS[event.key] : next;
+  if (to === undefined || event.altKey || event.ctrlKey || event.metaKey) {
+    return;
+  }
+  event.preventDefault();
+  if (all[to]) {
+    all[to].firstChild.focus();
+  }
 }
 
 /* What stands there before the first request of the job was counted. */
@@ -410,13 +515,20 @@ function made() {
     const button = make("button", "", one.says);
     button.type = "button";
     button.addEventListener("click", function () {
-      load(one.days);
+      load(one.days, null);
     });
     return button;
   });
+  parts.back = make("button");
+  parts.back.type = "button";
+  parts.back.hidden = true;
+  parts.back.addEventListener("click", function () {
+    load(days, null);
+  });
   /* A screen reader reads the sums out when another period is chosen. */
   parts.sums.setAttribute("role", "status");
-  section.append(joined(make("p", "days"), parts.periods), parts.sums, parts.shown);
+  section.append(joined(make("p", "days"), parts.periods.concat(parts.back)), parts.sums,
+    parts.shown);
   parts.shown.hidden = true;
   parts.shown.appendChild(parts.none);
   parts.chart = parts.shown.appendChild(make("div", "chart"));

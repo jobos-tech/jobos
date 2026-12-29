@@ -43,7 +43,8 @@ const VIEWS = [
   { name: "tasks", label: "Tasks", file: "./tasks.js", words: ["task"], lasting: [] },
   { name: "variables", label: "Environment variables", file: "./variables.js",
     words: ["environment"], lasting: [] },
-  { name: "usage", label: "AI usage", file: "./usage.js", words: ["days"], lasting: ["days"] },
+  { name: "usage", label: "AI usage", file: "./usage.js", words: ["days", "on"],
+    lasting: ["days", "on"] },
   { name: "computers", label: "Computers", file: "./computers.js", words: [], lasting: [] },
   { name: "settings", label: "Settings", file: "./settings.js", words: [], lasting: [] }
 ];

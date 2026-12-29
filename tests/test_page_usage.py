@@ -25,11 +25,11 @@ from unittest import mock
 
 from jobos import paths
 from jobos.server import usage, usage_cli
-from tests.clock_case import NOBODYS_ZONE
+from tests.clock_case import NOBODYS_ZONE, signed
 from tests.test_page2_sight import Sized
 from tests.test_page_browser import chrome
-from tests.test_page_clock_browser import BEHIND, CASE, MADE_UP
-from tests.test_page_settings_browser import Settled
+from tests.test_page_clock_browser import BACK, BEHIND, CASE, MADE_UP
+from tests.test_page_settings_browser import HOUR, Settled
 from tests.test_page_tasks_browser import UNREACHABLE
 from tests.test_usage_server import COUNTS, leave
 
@@ -124,8 +124,9 @@ class InUsage(Settled):
       return {
         title: byId("title").textContent, tab: document.title, said: byId("said").textContent,
         clock: byId("clock").textContent, words: words(),
-        periods: sees(holder, ".days button"),
+        periods: sees(holder, ".days button[aria-pressed]"),
         pressed: sees(holder, ".days button[aria-pressed=true]"),
+        back: sees(holder, ".days button:not([aria-pressed])").join(),
         sums: sees(holder, ".sums").filter(Boolean), heads: sees(holder, "h2, h3"),
         used: uses("#view-usage .used .use"), idle: uses("#view-usage .unused .use"),
         scale: sees(holder, ".scale").join(), bars: bars(), under: sees(holder, ".under").join(),
@@ -306,8 +307,8 @@ class Week(InUsage):
         self.assertEqual((week["title"], week["tab"], self.seen["titles"]),
                          ("Acme Ltd, AI usage", "JobOS: Acme Ltd, AI usage", "title"))
         self.assertEqual(week["clock"], f"Times are acme's clock ({NOBODYS_ZONE}).")
-        self.assertEqual((week["periods"], week["pressed"]),
-                         (["Today", "7 days", "30 days", "90 days"], ["7 days"]))
+        self.assertEqual((week["periods"], week["pressed"], week["back"]),
+                         (["Today", "7 days", "30 days", "90 days"], ["7 days"], ""))
         self.assertEqual(self.seen["asked"], [self.days("2026-03-08")])
         self.assertEqual(week["words"], {"job": "acme", "view": "usage"})
 
@@ -332,10 +333,12 @@ class Week(InUsage):
                          "December 15, 2025 to March 14, 2026")
 
     def test_each_period_is_asked_for_by_its_days_and_stands_in_the_address(self):
-        """Seven days are the usual ones, and the address says nothing of them. A number of days
-        that no button has leads to them."""
+        """Today by its hours. Seven days are the usual ones, and the address says nothing of them.
+        A number of days that no button has leads to them."""
+        today = at("2026-03-14 00:00")
         self.assertEqual(self.seen["asked then"], [
-            self.days("2026-03-14"), self.days("2026-02-13"), self.days("2025-12-15")])
+            list(range(today, today + 24 * HOUR + 1, HOUR)), self.days("2026-02-13"),
+            self.days("2025-12-15")])
         for name, days in (("Today", "1"), ("30 days", "30"), ("90 days", "90")):
             with self.subTest(period=name):
                 self.assertEqual(self.seen[name]["pressed"], [name])
@@ -614,6 +617,7 @@ class Unanswered(InUsage):
 
 
 HOW = "Point at a bar, or go to it with the keyboard, to read here what was taken then."
+OPENS = f"{HOW} Press a day to see its hours."
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -718,7 +722,8 @@ class Bars(InUsage):
     def test_a_period_in_which_every_request_failed_has_bars_without_a_height(self):
         failed = self.seen["failed"]
         self.assertEqual((failed["pressed"], failed["scale"]), (["Today"], "0 tokens"))
-        self.assertEqual([(one["says"].partition(": ")[2], one["parts"]) for one in failed["bars"]],
+        self.assertEqual([(one["says"].partition(": ")[2], one["parts"]) for one in failed["bars"]
+                          if one["parts"]],
                          [("0 tokens in 1 request. Your chats 0.", [["fill chats", 0, 0]])])
 
     def test_every_bar_has_the_same_room_also_one_with_a_day_under_it(self):
@@ -779,14 +784,14 @@ class Bars(InUsage):
         Nothing of a bar stays when another period is drawn."""
         said = [one["says"] for one in self.seen["week"]["bars"]]
         self.assertEqual(self.seen["line"], {
-            "over": said[2], "gone": HOW, "focus": said[4], "both": said[0], "left": said[4],
-            "none": HOW})
-        self.assertEqual([self.seen[name]["under"] for name in ("week", "month")], [HOW, HOW])
+            "over": said[2], "gone": OPENS, "focus": said[4], "both": said[0], "left": said[4],
+            "none": OPENS})
+        self.assertEqual([self.seen[name]["under"] for name in ("week", "month", "today")],
+                         [OPENS, OPENS, HOW])
 
     def test_the_days_stand_under_the_bars_as_far_as_there_is_room(self):
         self.assertEqual([one["under"] for one in self.seen["week"]["bars"]],
                          ["Sun 8", "Mon 9", "Tue 10", "Wed 11", "Thu 12", "Fri 13", "Sat 14"])
-        self.assertEqual([one["under"] for one in self.seen["today"]["bars"]], ["Sat 14"])
         for name, days in (("month", 30), ("quarter", 90)):
             with self.subTest(period=name):
                 under = [one["under"] for one in self.seen[name]["bars"]]
@@ -795,6 +800,324 @@ class Bars(InUsage):
                                  list(range((days - 1) % 7, days, 7)))
                 self.assertEqual(under[-1:] + under[-8:-7] + under[-15:-14],
                                  ["Sat 14", "Sat 7", "Sat 28"])
+
+
+LABELS = """
+    /* What the browser writes for each hour of a day. */
+    seen.labels = Array.from({ length: 24 }, function (_, number) {
+      return new Intl.DateTimeFormat(undefined, { hour: "numeric", timeZone: "UTC" })
+        .format(number * 3600000);
+    });
+"""
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Hours(InUsage):
+    """One day by its hours, and the way there and back."""
+
+    HAS = WEEK
+    MOMENTS = (at("2026-03-12 12:00"), at("2026-03-14 12:00"))
+    BUDGET = 200_000
+
+    STEPS = LABELS + """
+    /* The bars that can be pressed, and what has the keyboard's place: a bar by what it says, and
+       any other element by its text. */
+    function columns() {
+      return Array.from(document.querySelectorAll("#view-usage .columns button"));
+    }
+    function place() {
+      const one = document.activeElement;
+      return one === document.body ? null : one.getAttribute("aria-label") || one.textContent;
+    }
+    /* Press a bar, or the button of that name, and say what stands there then. */
+    async function goes(one) {
+      edges();
+      one.focus();
+      one.click();
+      const at = place();
+      await sleep(500);
+      return Object.assign(usage(), { asked: edges(), at: at, place: place() });
+    }
+    seen.week = usage();
+    seen.day = await goes(columns()[4]);
+    /* A press on an hour leads nowhere, and the line below says what it took. */
+    columns()[9].click();
+    await sleep(500);
+    seen.hour = Object.assign(usage(), { asked: edges(), place: place() });
+    seen.back = await goes(button("Back to 7 days"));
+    seen.today = await goes(button("Today"));
+    await press("30 days");
+    seen.other = await goes(columns()[27]);
+    seen.again = await goes(button("30 days"));
+    await goes(columns()[29]);
+    seen.last = usage();
+    await job("globex");
+    seen["of another job"] = usage();
+    await job("acme");
+    seen.same = usage();
+    await chosen("Tasks");
+    await chosen("AI usage");
+    seen.come = usage();
+
+    for (const [name, address] of Object.entries(/*ADDRESSES*/)) {
+      seen[name] = await led("job=acme&view=usage" + address);
+    }
+
+    /* The way back is asked for, and the person goes elsewhere before the answer has come. */
+    await led("job=acme&view=usage&on=2026-03-12");
+    button("Back to 7 days").focus();
+    button("Back to 7 days").click();
+    button("Today").focus();
+    await sleep(500);
+    seen.elsewhere = place();
+    /* No answer comes on the way to a day and on the way back. */
+    gone = true;
+    seen["lost day"] = await goes(columns()[4]);
+    seen["lost period"] = await goes(button("Back to 7 days"));
+    gone = false;
+    seen.found = await press("7 days");
+    /* A job of which nothing is counted has no bar to come back to. */
+    await led("job=globex&view=usage&on=2026-03-12");
+    seen.nothing = await goes(button("Back to 7 days"));
+    """
+
+    # What an address says behind the job and the view, and the step that shows the same.
+    ADDRESSES = {
+        "a day": ("&on=2026-03-12", "day"),
+        "a day of 30": ("&days=30&on=2026-03-12", "other"),
+        "a day that is none": ("&on=2026-02-30", "week"),
+        "a word that is no day": ("&on=today", "week"),
+        "a day to come": ("&on=2026-03-15", "week"),
+        "a day before every moment": ("&on=1969-12-31", "week"),
+        "today by its date": ("&days=1&on=2026-03-14", "today"),
+        "a day before today": ("&days=1&on=2026-03-12", None)}
+
+    @classmethod
+    def given(cls):
+        return {**super().given(),
+                "ADDRESSES": {name: words for name, (words, _) in cls.ADDRESSES.items()}}
+
+    def same(self, one, other, *without):
+        """Whether two steps show the same."""
+        left, right = ({key: value for key, value in self.seen[name].items()
+                        if key not in ("asked", "at", "place", "under", *without)}
+                       for name in (one, other))
+        self.assertEqual(left, right)
+
+    def test_a_bar_opens_its_hours_and_the_button_leads_back(self):
+        """The whole view is that of the day then. No period is pressed, and the one from which the
+        day was opened stands on the button that leads back."""
+        day, begins = self.seen["day"], at("2026-03-12 00:00")
+        self.assertEqual(day["asked"], [list(range(begins, begins + 24 * HOUR + 1, HOUR))])
+        self.assertEqual((day["pressed"], day["back"]), ([], "Back to 7 days"))
+        self.assertEqual(day["words"], {"job": "acme", "view": "usage", "on": "2026-03-12"})
+        self.assertEqual(day["sums"], [
+            f"18,907+ tokens of new input and output in 4 requests on "
+            f"{self.day(self.MOMENTS[0])}. 160,220 more were read again from the provider's "
+            "cache."])
+        self.assertEqual([one[:2] for one in day["used"]],
+                         [["Your chats", "18,907+ tokens in 4 requests"]])
+        self.assertEqual((day["scale"], len(day["bars"])), ("18,907+ tokens", 24))
+        nine = self.seen["labels"][9]
+        self.assertEqual([one["says"] for one in day["bars"]], [
+            f"{label}: at least 18,907 tokens in 4 requests. Your chats at least 18,907."
+            if label == nine else f"{label}: no request." for label in self.seen["labels"]])
+        self.assertEqual([place for place, one in enumerate(day["bars"]) if one["under"]],
+                         list(range(0, 24, 3)))
+        self.assertEqual([one["under"] for one in day["bars"]][::3], self.seen["labels"][::3])
+        self.same("back", "week")
+
+    def test_the_keyboards_place_goes_with_the_day_and_comes_back_to_its_bar(self):
+        """To the button that leads back at once, and from there to the bar of the day once that is
+        drawn, but not from anywhere else."""
+        said = [one["says"] for one in self.seen["week"]["bars"]]
+        self.assertEqual((self.seen["day"]["at"], self.seen["day"]["place"]),
+                         ("Back to 7 days",) * 2)
+        self.assertEqual((self.seen["back"]["at"], self.seen["back"]["place"]),
+                         ("Back to 7 days", said[4]))
+        self.assertEqual(self.seen["elsewhere"], "Today")
+        self.assertEqual((self.seen["nothing"]["bars"], self.seen["nothing"]["place"]),
+                         ([], "7 days"))
+
+    def test_a_press_on_an_hour_says_what_it_took_and_asks_for_nothing(self):
+        hour = self.seen["hour"]
+        says = self.seen["day"]["bars"][9]["says"]
+        self.assertEqual((hour["asked"], hour["place"], hour["under"]), ([], says, says))
+        self.same("hour", "day")
+
+    def test_today_has_its_hours_at_once(self):
+        """No button leads back from there."""
+        today, begins = self.seen["today"], at("2026-03-14 00:00")
+        self.assertEqual(today["asked"], [list(range(begins, begins + 24 * HOUR + 1, HOUR))])
+        self.assertEqual((today["pressed"], today["back"]), (["Today"], ""))
+        self.assertEqual(today["words"], {"job": "acme", "view": "usage", "days": "1"})
+        self.assertEqual([one["says"] for one in today["bars"] if one["parts"]],
+                         [f"{self.seen['labels'][10]}: 111 tokens in 1 request. Your chats 111."])
+
+    def test_the_button_leads_back_to_the_period_that_the_day_was_opened_from(self):
+        """So does the button of that period."""
+        other = self.seen["other"]
+        self.same("other", "day", "words", "back")
+        self.assertEqual((other["back"], other["words"]), ("Back to 30 days", {
+            "job": "acme", "view": "usage", "days": "30", "on": "2026-03-12"}))
+        self.assertEqual((self.seen["again"]["pressed"], self.seen["again"]["back"]),
+                         (["30 days"], ""))
+
+    def test_the_address_opens_the_same_period_and_day(self):
+        """One that names no day, or a day that has no hours to show yet, leads to the period."""
+        for name, (_, step) in self.ADDRESSES.items():
+            if step:
+                with self.subTest(address=name):
+                    self.same(name, step)
+        before = self.seen["a day before today"]
+        self.assertEqual((before["pressed"], before["back"], before["sums"]),
+                         ([], "Back to today", self.seen["day"]["sums"]))
+
+    def test_the_day_stays_with_another_job_and_when_the_view_is_left(self):
+        other = self.seen["of another job"]
+        self.assertEqual((other["words"], other["back"]), (
+            {"job": "globex", "view": "usage", "days": "30", "on": "2026-03-14"},
+            "Back to 30 days"))
+        self.assertEqual(self.seen["last"]["back"], "Back to 30 days")
+        self.same("same", "last")
+        self.same("come", "last")
+
+    def test_where_no_answer_comes_the_button_that_leads_back_is_there_for_a_day_alone(self):
+        day, period = self.seen["lost day"], self.seen["lost period"]
+        self.assertEqual((day["said"], day["bars"], day["back"], day["place"]),
+                         (UNREACHABLE, [], "Back to 7 days", "Back to 7 days"))
+        self.assertEqual((period["said"], period["bars"], period["back"], period["place"]),
+                         (UNREACHABLE, [], "", "7 days"))
+        self.same("found", "week")
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Keys(InUsage):
+    """The keyboard on the bars of a week and of a day."""
+
+    HAS = WEEK
+
+    STEPS = """
+    function columns() {
+      return Array.from(document.querySelectorAll("#view-usage .columns button"));
+    }
+    /* The number of the bar that has the keyboard's place, and those that the Tab key leads to. */
+    function here() {
+      return [columns().indexOf(document.activeElement), columns().filter(function (one) {
+        return one.tabIndex === 0;
+      }).map(function (one) { return columns().indexOf(one); })];
+    }
+    /* Press a key on the bar that has the place. Says where the place is then, and whether the view
+       kept the key from the browser. */
+    function key(name, more) {
+      const event = new KeyboardEvent("keydown",
+        Object.assign({ key: name, bubbles: true, cancelable: true }, more));
+      document.activeElement.dispatchEvent(event);
+      return here().concat(event.defaultPrevented);
+    }
+    seen.first = here();
+    columns()[0].focus();
+    seen.keys = [["ArrowRight"], ["ArrowUp"], ["ArrowLeft"], ["End"], ["ArrowRight"], ["ArrowDown"],
+                 ["Home"], ["ArrowLeft"], ["ArrowRight", { altKey: true }],
+                 ["End", { ctrlKey: true }], ["ArrowRight", { metaKey: true }], ["PageDown"],
+                 ["Enter"], [" "], ["j"], ["ArrowRight", { shiftKey: true }]].map(function (one) {
+      return [one[0]].concat(key(one[0], one[1]));
+    });
+    seen.kind = columns().every(function (one) { return one.type === "button"; });
+    columns()[3].focus();
+    columns()[3].blur();
+    seen.left = here();
+    await press("Today");
+    seen.hours = here();
+    columns()[0].focus();
+    seen.end = key("End");
+    """
+
+    def test_the_arrow_keys_home_and_end_lead_from_bar_to_bar(self):
+        """Past the first and the last bar there is none, and the place stays. Every other key is
+        the browser's, which presses a button at Enter and at the space bar, and so is a key with
+        Alt, Ctrl or the command key. The Tab key leads to the bar that the keyboard was on."""
+        self.assertEqual(self.seen["first"], [-1, [0]])
+        self.assertEqual(self.seen["keys"], [
+            [name, place, [place], taken] for name, place, taken in (
+                ("ArrowRight", 1, True), ("ArrowUp", 2, True), ("ArrowLeft", 1, True),
+                ("End", 6, True), ("ArrowRight", 6, True), ("ArrowDown", 5, True),
+                ("Home", 0, True), ("ArrowLeft", 0, True), ("ArrowRight", 0, False),
+                ("End", 0, False), ("ArrowRight", 0, False), ("PageDown", 0, False),
+                ("Enter", 0, False), (" ", 0, False), ("j", 0, False), ("ArrowRight", 1, True))])
+        self.assertIs(self.seen["kind"], True)
+        self.assertEqual(self.seen["left"], [-1, [3]])
+        self.assertEqual((self.seen["hours"], self.seen["end"]), ([-1, [0]], [23, [23], True]))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Changed(InUsage):
+    """Days on which the clock is put forward and back, and a request before and after each
+    change."""
+
+    FORWARD = CASE["forward at 2:00"]
+    THIRD = CASE["back at midnight"]
+    NOW = THIRD.ends + 36 * HOUR
+    HAS = tuple({"at": case.change + minutes * 60, "new": 100 + minutes, "cached": 0, "written": 0,
+                 "output": 0} for case in (FORWARD, BACK, THIRD) for minutes in (-10, 10))
+
+    STEPS = LABELS + MADE_UP + """
+    for (const one of /*CASES*/) {
+      made = function (moment) { return moment < one.change ? one.before : one.after; };
+      edges();
+      seen[one.day] = await led("job=acme&view=usage&days=90&on=" + one.day);
+      seen[one.day].asked = edges();
+    }
+    const four = /*AT_FOUR*/;
+    made = function (moment) { return moment < four.change ? four.before : four.after; };
+    seen["at four"] = await led("job=acme&view=usage&days=30&on=" + four.day);
+    """
+
+    # The clock that is put back at 3:00 on the day `BACK`, put back an hour later: 3 comes twice.
+    AT_FOUR = {"day": "2026-10-25", "before": BACK.before, "change": BACK.change + HOUR,
+               "after": BACK.after}
+
+    @classmethod
+    def given(cls):
+        return {**super().given(), "CASES": [
+            {"day": case.day, "before": case.before, "change": case.change, "after": case.after}
+            for case in (cls.FORWARD, BACK, cls.THIRD)], "AT_FOUR": cls.AT_FOUR}
+
+    def named(self, case):
+        """The hours of the day of a case as the page calls them."""
+        return [self.seen["labels"][one.hour]
+                + (f" {signed(case.offset(one.start))}" if one.twice else "") for one in case.hours]
+
+    def test_a_day_of_23_and_one_of_25_hours_have_the_bars_and_the_names_of_the_clock(self):
+        """An hour that comes twice has a bar for each time, told apart by the offset."""
+        for case, number in ((self.FORWARD, 23), (BACK, 25)):
+            with self.subTest(day=case.day):
+                seen = self.seen[case.day]
+                self.assertEqual(seen["asked"],
+                                 [[*(one.start for one in case.hours), case.ends]])
+                self.assertEqual((seen["said"], len(seen["bars"])), ("", number))
+                self.assertEqual([one["says"].partition(": ")[0] for one in seen["bars"]],
+                                 self.named(case))
+                (before,) = [place for place, one in enumerate(case.hours)
+                             if one.start < case.change <= one.start + HOUR]
+                self.assertEqual({place: one["says"].partition(": ")[2]
+                                  for place, one in enumerate(seen["bars"]) if one["parts"]},
+                                 {before: "90 tokens in 1 request. Your chats 90.",
+                                  before + 1: "110 tokens in 1 request. Your chats 110."})
+
+    def test_every_third_hour_of_the_clock_has_its_number_under_its_bar(self):
+        """Once, also where that hour comes twice."""
+        for case in (self.FORWARD, BACK, self.THIRD):
+            with self.subTest(day=case.day):
+                wanted, met = [], set()
+                for one in case.hours:
+                    third = one.hour % 3 == 0 and one.hour not in met
+                    met.add(one.hour)
+                    wanted.append(self.seen["labels"][one.hour] if third else "")
+                self.assertEqual([one["under"] for one in self.seen[case.day]["bars"]], wanted)
+        labels = self.seen["labels"]
+        self.assertEqual([one["under"] for one in self.seen["at four"]["bars"]][:8],
+                         [labels[0], "", "", labels[3], "", "", "", labels[6]])
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -812,12 +1135,17 @@ class PassedOver(InUsage):
     edges();
     seen.week = await press("7 days");
     seen.asked = edges();
+    seen.passed = await led("job=acme&view=usage&on=/*PASSED*/");
     """
 
     @classmethod
     def given(cls):
         return {**super().given(), "CHANGE": cls.CASE.change, "BEFORE": cls.CASE.before,
                 "AFTER": cls.CASE.after}
+
+    @classmethod
+    def steps(cls):
+        return super().steps().replace("/*PASSED*/", cls.CASE.day)
 
     def test_a_day_that_the_clock_passes_over_is_none_of_the_days(self):
         """The server takes no two moments that are the same."""
@@ -828,6 +1156,7 @@ class PassedOver(InUsage):
             "7 tokens of new input and output in 1 request, July 6 to 12."]))
         self.assertEqual([one["under"] for one in week["bars"]],
                          ["Mon 6", "Tue 7", "Wed 8", "Thu 9", "Sat 11", "Sun 12"])
+        self.assertEqual(self.seen["passed"], week, "it has no hour to show")
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -858,8 +1187,8 @@ class Placed(InUsage, Sized):
     """The view with all that can stand in it, in a window of the size `WINDOW`."""
 
     WINDOW = (1366, 768)
-    # How many of the days stand under the bars of each period.
-    DAYS = {"week": 7, "month": 5, "quarter": 13}
+    # How many of the days or hours stand under the bars.
+    DAYS = {"week": 7, "month": 5, "quarter": 13, "hours": 8}
 
     # A bar of the month that says as much as one can, and a part with a long name.
     HAS = (*WEEK, took("2026-02-23 10:00", 44_000_000,
@@ -945,13 +1274,15 @@ class Placed(InUsage, Sized):
     });
     await press("90 days");
     seen.quarter = placed();
+    await led("job=acme&view=usage&days=90&on=2026-03-12");
+    seen.hours = placed();
     await job("globex");
     seen.never = placed();
     """
 
     def test_nothing_is_cut_and_nothing_lies_outside_the_window_or_over_a_button(self):
         for name, buttons in (("week", 4 + 7), ("month", 4 + 30), ("quarter", 4 + 90),
-                              ("never", 5)):
+                              ("hours", 5 + 24), ("never", 6)):
             with self.subTest(view=name):
                 step = self.seen[name]
                 self.assertEqual(len(step["buttons"]), buttons)
@@ -966,7 +1297,7 @@ class Placed(InUsage, Sized):
         for name, parts in (("week", 2), ("month", 5)):
             self.assertEqual(self.seen[name]["took"], [1] * parts)
 
-    def test_the_days_under_the_bars_stand_apart_and_within_the_chart(self):
+    def test_the_days_and_hours_under_the_bars_stand_apart_and_within_the_chart(self):
         for name, number in self.DAYS.items():
             with self.subTest(view=name):
                 days, chart = self.seen[name]["days"], self.seen[name]["chart"]
@@ -996,7 +1327,7 @@ class InANarrowWindow(Placed):
     """Some of the days give way here."""
 
     WINDOW = (500, 900)
-    DAYS = {"week": 7, "month": 4, "quarter": 6}
+    DAYS = {"week": 7, "month": 4, "quarter": 6, "hours": 8}
 
 
 if __name__ == "__main__":
