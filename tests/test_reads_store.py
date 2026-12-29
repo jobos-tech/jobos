@@ -338,7 +338,7 @@ class OfATime(Case):
 
     def test_a_stretch_was_read_so_often_and_searched_so_often(self):
         self.assertEqual(self.reads.of("acme", TEN, TEN + 60),
-                         {"reads": 0, "searches": 0, "agents": 0})
+                         {"reads": 0, "searches": 0, "agents": []})
         self.left("words", TEN, TEN + 3600)
         self.left("picture", TEN + 5, TEN + 5)
         self.left("said", TEN, TEN + 1800, agent="Hermes")
@@ -350,7 +350,7 @@ class OfATime(Case):
         self.left("recorded", TUESDAY, WEDNESDAY)
         self.left("meetings", TUESDAY, WEDNESDAY)
         self.assertEqual(self.reads.of("acme", TEN, TEN + 60),
-                         {"reads": 4, "searches": 2, "agents": 2})
+                         {"reads": 4, "searches": 2, "agents": ["Claude Code", "Hermes"]})
 
 
 class Gone(Case):

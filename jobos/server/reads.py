@@ -283,16 +283,15 @@ class Reads:
         return {"since": since, "agents": _summed(rows), "days": days}
 
     def of(self, job: str, first: float, last: float) -> dict:
-        """How often something was read out of this time, `reads`, how many `agents` did so, and how
-        many `searches` there were over days that hold some of it."""
-        def counted(words: tuple[str, ...]) -> tuple:
-            [found] = self._rows(
-                f"SELECT COUNT(*), COUNT(DISTINCT agent) FROM reads WHERE job = ? AND {_OF} "
-                f"AND what IN ({', '.join('?' * len(words))})", (job, *_ends(first, last), *words))
-            return tuple(found)
+        """How often something was read out of this time, `reads`, the names of the `agents` that
+        did so, and how many `searches` there were over days that hold some of it."""
+        def who(words: tuple[str, ...]) -> list[str]:
+            return [row["agent"] for row in self._rows(
+                f"SELECT agent FROM reads WHERE job = ? AND {_OF} "
+                f"AND what IN ({', '.join('?' * len(words))})", (job, *_ends(first, last), *words))]
 
-        (number, agents), (searches, _) = counted(READINGS), counted(SEARCHES)
-        return {"reads": number, "searches": searches, "agents": agents}
+        read = who(READINGS)
+        return {"reads": len(read), "searches": len(who(SEARCHES)), "agents": sorted(set(read))}
 
     def look(self) -> None:
         """Write what waits. A failure is said in the log, once until a line was written again."""

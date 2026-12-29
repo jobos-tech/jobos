@@ -238,6 +238,18 @@ def _answer(made: dict) -> dict:
                                           "statements", "downloads", "work", "unfinished")}}
 
 
+def _removed(rows: list[dict]) -> dict[str, list[int]]:
+    """What each pairing loses with these recordings: from the start of its first one to the end of
+    the last. One whose end is not known counts to the end of its period, as it does in the
+    timeline."""
+    found: dict[str, list[int]] = {}
+    for row in rows:
+        end = ring.period_end(row["start"]) if row["ended"] is None else row["ended"]
+        first, last = found.get(row["client"], (row["start"], end))
+        found[row["client"]] = [min(first, row["start"]), max(last, end)]
+    return found
+
+
 def _whole(removed: dict[str, list[int]]) -> dict | None:
     """From the start of the first recording that went, of whichever pairing, to the end of the
     last; None where none did."""
@@ -270,6 +282,10 @@ def _takes(body: dict, keys: tuple[str, ...]) -> None:
 @dataclass(frozen=True, kw_only=True)
 class _Plan:
     """What a deletion removes, by the records as they are."""
+
+    read: dict
+    """How often agents were given something of the time that goes (`reads.Reads.of`). A deletion
+    does not reach that any more."""
 
     clients: list[Client]
     """The pairings that it names, or of the whole job those that lose a recording."""
@@ -317,15 +333,8 @@ class _Plan:
 
     @property
     def removed(self) -> dict[str, list[int]]:
-        """What each pairing loses: from the start of its first recording that goes to the end of
-        the last. One whose end is not known counts to the end of its period, as it does in the
-        timeline."""
-        found: dict[str, list[int]] = {}
-        for row in self.rows:
-            end = ring.period_end(row["start"]) if row["ended"] is None else row["ended"]
-            first, last = found.get(row["client"], (row["start"], end))
-            found[row["client"]] = [min(first, row["start"]), max(last, end)]
-        return found
+        """What each pairing loses (`_removed`)."""
+        return _removed(self.rows)
 
     @property
     def reach(self) -> tuple[int, int] | None:
@@ -365,7 +374,7 @@ class _Plan:
                 "removed": _whole({client.id: removed[client.id]} if rows else {}),
                 "recordings": len(rows), "bytes": _bytes(rows),
                 "without_end": sum(row["ended"] is None for row in rows)})
-        return {"clients": clients,
+        return {"read": self.read, "clients": clients,
                 "meetings": [{key: meeting[key] for key in ("id", "client", "start", "end",
                                                             "becomes")}
                              for meeting in self.told],
@@ -592,7 +601,9 @@ class Deletions:
                          "SELECT number, first, last, state FROM downloads ORDER BY number")
                      if one["number"] in made_from]
         losing = {row["client"] for row in rows}
+        goes = _whole(_removed(rows)) or {"from": first, "to": last}
         return _Plan(
+            read=self.store.reads.of(job, goes["from"], goes["to"]),
             clients=[client for client in paired.values()
                      if client.id in (losing if named is None else named)],
             rows=rows, meetings=noted, judged=judged, notes=notes, day_notes=days, stated=stated,

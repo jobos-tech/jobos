@@ -61,6 +61,41 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     listed.set_defaults(run=guarded(_reads))
 
 
+def out_of_reach(read: dict) -> str:
+    """What a person is told, before a stretch is deleted, of what a deletion does not reach. `read`
+    is what `Reads.of` has of the stretch, and says who was given something of it and how often. The
+    lines about that stay, which is said as well.
+
+    Without such a line the sentence says what holds anyway: the list can have been cleared, and an
+    agent that can use a terminal need not be in it. A program that gives no name can be a script of
+    the person's, so nothing is said there of where its reading went."""
+    rest = "what a person has saved or copied and what a package keeps for itself is out of reach."
+    stay = f"That, {rest} The lines about it stay in the list of what agents have read."
+    times, searches = read.get("reads", 0), read.get("searches", 0)
+    if not times and not searches:
+        return f"What an agent or an AI provider has kept of an answer, {rest}"
+    if not times:
+        return (f"Days that hold this time were searched {_often(searches)}, and what an agent "
+                f"finds goes to the provider of its model. {stay}")
+    names = sorted(read["agents"], key=lambda name: (name == reads_api.UNNAMED, name))
+    *others, last = map(tasks_cli._line, names)
+    who = f"{', '.join(others)} and {last}" if others else last
+    if names[0] == reads_api.UNNAMED:
+        who = who[0].upper() + who[1:]
+    several = len(names) > 1
+    where = ("what an agent reads goes to the provider of its model"
+             if reads_api.UNNAMED in names else
+             "what they read went to the providers of their models" if several else
+             "what it read went to the provider of its model")
+    also = f", and days that hold it were searched {_often(searches)}" if searches else ""
+    return (f"{who} {'have' if several else 'has'} read this time {_often(times)}{also}; {where}. "
+            f"{stay}")
+
+
+def _often(number: int) -> str:
+    return "once" if number == 1 else f"{number:,} times"
+
+
 def _reads(args: argparse.Namespace) -> int:
     if not 1 <= args.days <= KEEP_DAYS:
         raise ValueError(f"--days is a whole number from 1 to {KEEP_DAYS}")

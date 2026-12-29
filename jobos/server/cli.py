@@ -721,8 +721,7 @@ def _planned(answer: dict, args: argparse.Namespace, by: clock.Clock, first: int
         lines.append("These copies of the server's records keep what they hold of that time:")
         lines += _columns([(path,) for path in plan["copies"]])
     return [*lines,
-            "What an agent or an AI provider has kept of an answer, what a person has saved or "
-            "copied and what a package keeps for itself is out of reach. Pictures that an agent "
+            f"{reads_cli.out_of_reach(plan.get('read') or {})} Pictures that an agent "
             "has looked at and that lie where this server does not look go when that agent next "
             "uses one of its JobOS tools. The facts, the documents, the statements for a day or "
             "from a document and the brief of the job, what was read of its chats and the server's "
