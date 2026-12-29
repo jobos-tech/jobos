@@ -67,7 +67,7 @@ class WhatIsWritten(StoreCase):
             "began": began, "document": None, "title": None, "day": None, "source_now": "same",
             "at": began + 968.4, "until": began + 971.9, "side": "me",
             "quote": "I'll send you the crew list", "recorded": self.now, "changed": self.now,
-            "accepted": None, "withdrawn": None, "corrected": False})
+            "accepted": None, "withdrawn": None, "corrected": None})
         self.assertEqual(self.store.statements.one("acme", given["id"]), {**given, "changes": []})
         self.assertEqual(self.store.statements.every("acme"), [given])
         self.assertEqual(self.store.statements.every("globex"), [])

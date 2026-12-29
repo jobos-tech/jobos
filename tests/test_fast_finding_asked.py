@@ -13,7 +13,7 @@ from tests.test_server_meetings import T0, Home, P
 
 MEETINGS = "/v1/owner/jobs/acme/meetings"
 KEYS = {"id", "client", "start", "end", "long", "transcript", "reason", "input", "wording",
-        "record", "note"}
+        "record", "note", "statements", "to_read"}
 """What a meeting has for an asker who does not say that it knows of open ones."""
 
 TURNS = [{"start": T0 + 8 * P, "end": T0 + 8 * P + 2, "side": "them", "text": "Shall we begin?"}]

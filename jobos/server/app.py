@@ -102,6 +102,12 @@ For the owner, with the owner token and from this computer only:
     GET  /v1/owner/jobs/<job>/pieces?start=...&end=...&client=...
                                               what a computer has to play of a stretch: its picture
                                               files in order, and why there is none in between
+    GET  /v1/owner/jobs/<job>/statements      what was decided, promised and left open in the job,
+                                              the newest first, and what of that holds the `words`
+                                              asked for
+    GET  /v1/owner/jobs/<job>/statements/<id> one statement, with what it was before
+    GET  /v1/owner/jobs/<job>/statements/<id>/source
+                                              the passage of a document that a statement quotes
 
 For the page, to a browser on this computer (`jobos.server.page` has the rules):
 
@@ -166,6 +172,7 @@ from jobos.server import variables
 from jobos.server import usage
 from jobos.server import pieces
 from jobos.server import said_search
+from jobos.server import statements, statements_api
 from jobos.server.archive import Archive, ArchiveError
 from jobos.server.refused import Refused
 from jobos.server.store import PAIRING_SECONDS, Client, Store, StoreError, out_of_reach
@@ -189,7 +196,7 @@ LINGER_SECONDS = 10.0
 """How long the rest of a request that was answered early is still taken."""
 
 _RANGE = re.compile(r"^bytes (?:(\d+)-(\d+)|\*)/(\d+)$")
-_SEARCH = re.compile(r"(/(?:search|notes|said)\?).*")
+_SEARCH = re.compile(r"(/(?:search|notes|said|statements)\?).*")
 
 # How refusals of the records and of the archive are answered.
 _STATUS = {
@@ -203,11 +210,12 @@ _STATUS = {
 
 
 OWNERS = (tasks_api.owner, text_api.owner, changes.owner, job_settings.owner, variables.owner,
-          usage.owner, pieces.owner, said_search.owner)
+          usage.owner, pieces.owner, said_search.owner, statements_api.owner)
 """The functions of other modules that answer the owner's addresses, in the order in which they are
 asked: for a job's tasks and its readers, for the words of its recorded screens, for what was
 changed of it, for its settings and its clock, for its variables, for what the models of its agent
-took, for what a stretch of it has to play, and for what was said in its meetings. Each takes the
+took, for what a stretch of it has to play, for what was said in its meetings, and for the
+statements of its memory. Each takes the
 handler, the method, the path and the query of a request that was let through. It gives the status
 and the body of the answer, or None for a request that is not its own, and the first answer holds. A
 refusal is raised, as `Refused` where the module has no error of its own."""
@@ -509,7 +517,9 @@ class Service:
     def meetings(self, job: str, query: dict[str, list[str]],
                  identifier: str | None = None) -> dict:
         """The meetings of a job, or one of them with its transcript. Each comes with what the
-        job's notes say of it: `record` and `note`.
+        job's notes say of it, `record` and `note`, and with whether it was read for statements
+        and is to be, `statements` and `to_read`. Beside the list, `reading` says whether the daily
+        pass reads the meetings of the job for these.
 
         With `open=1` the asker says that it knows of meetings that may still be going on. A
         program that does not would drop the key that marks one, and take it for a meeting that
@@ -518,20 +528,29 @@ class Service:
         if identifier is not None:
             answer = transcribe.shown(self.store, self.archive.root, job, identifier,
                                       self.settings, open)
-            [answer["meeting"]] = self.store.notes.marked(job, [answer["meeting"]])
+            [answer["meeting"]] = self._marked(job, [answer["meeting"]])
             return answer
         found = meetings.listed(self.store, job, _number(query, "start"),
                                 _number(query, "end"), self.settings, open)
-        return {"meetings": self.store.notes.marked(job, found)}
+        return {"meetings": self._marked(job, found),
+                "reading": self.store.job_settings.all(job)["read_meetings"]}
+
+    def _marked(self, job: str, found: list[dict]) -> list[dict]:
+        return self.store.statements.marked(job, self.store.notes.marked(job, found))
 
     # A job's notes: `jobos.server.notes` has every rule, and these hand over to it.
 
     def notes(self, job: str, query: dict[str, list[str]],
               identifier: str | None = None) -> dict:
+        """The notes of a job, or one of them. A document comes with its `wording`, by which a
+        request to write statements says which text its quotes were taken from."""
         self.store.job(job)
-        if identifier is not None:
-            return {"note": self.store.notes.note(job, identifier)}
-        return self.store.notes.asked(job, query)
+        if identifier is None:
+            return self.store.notes.asked(job, query)
+        note = self.store.notes.note(job, identifier)
+        if note["kind"] == "document":
+            note["wording"] = statements.wording_of(note["text"])
+        return {"note": note}
 
     def write_note(self, job: str, body: dict) -> tuple[int, dict]:
         self.store.job(job)
@@ -563,9 +582,10 @@ def _number(query: dict[str, list[str]], key: str) -> int | None:
 
 def _logged(text: str) -> str:
     """An address, or a line that has one, as the log gets it. What follows the `?` of an address
-    that ends in `/search`, in `/said` or in `/notes` is left out: these are words that somebody
-    looks for on recorded screens, in what was said or in the notes of a job. It is left out up to
-    the end, because an address that was not written right can hold blanks."""
+    that ends in `/search`, `/said`, `/notes` or `/statements` is left out: these are words that
+    somebody looks for on recorded screens, in what was said, in the notes of a job or in its
+    statements. It is left out up to the end, because an address that was not written right can hold
+    blanks."""
     return _SEARCH.sub(r"\1", text)
 
 
@@ -807,14 +827,15 @@ class Handler(BaseHTTPRequestHandler):
         that does not take its answer. Nothing is written of these either, as `_handle`
         writes nothing of a peer that falls silent in the body of a request.
 
-        Of a request for a search or for notes that the library refused it is written that this was
-        so and not why: its sentence can repeat a word of the address without the address. The line
-        of the request comes next in the log and has the status.
+        Of a request for a search, for notes or for statements that the library refused it is
+        written that this was so and not why: its sentence can repeat a word of the address without
+        the address. The line of the request comes next in the log and has the status.
         """
         if any(isinstance(arg, TimeoutError) for arg in args):
             return
         if _SEARCH.search(self.requestline):
-            format, args = "a request for a search or for notes could not be read", ()
+            format = "a request for a search, for notes or for statements could not be read"
+            args = ()
         super().log_error(format, *args)
 
     def log_message(self, format: str, *args: Any) -> None:

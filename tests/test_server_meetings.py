@@ -845,7 +845,8 @@ class OwnerAddresses(Home):
         self.assertEqual(answer["meetings"][0], {
             "id": first, "client": self.laptop.id, "start": T0, "end": T0 + 3 * P,
             "long": False, "transcript": "waiting", "reason": None, "input": "0" * 16,
-            "wording": None, "record": "none", "note": None})
+            "wording": None, "record": "none", "note": None, "statements": "none",
+            "to_read": False})
         # As for the timeline: those that begin at or after `start` and before `end`.
         for query, expected in ((f"start={T0 + 1}", [second]), (f"end={T0 + 20 * P}", [first]),
                                 (f"start={T0}&end={T0 + 20 * P + 1}", [first, second]),
@@ -876,7 +877,7 @@ class OwnerAddresses(Home):
         self.assertIn("ffprobe was not found on the server", answer["message"])
         with self.an_ffprobe():
             status, answer = self.get("/v1/owner/jobs/acme/meetings")
-        self.assertEqual((status, answer), (200, {"meetings": []}))
+        self.assertEqual((status, answer), (200, {"meetings": [], "reading": False}))
 
     def test_an_ffprobe_that_only_winget_links_is_not_a_missing_one(self):
         """Right after ffmpeg was installed on Windows, the `PATH` of a server started in
@@ -894,7 +895,7 @@ class OwnerAddresses(Home):
                                           "LOCALAPPDATA": str(self.home / "Local")}), \
                 mock.patch.object(meetings.programs, "sys", mock.Mock(platform="win32")):
             status, answer = self.get("/v1/owner/jobs/acme/meetings")
-        self.assertEqual((status, answer), (200, {"meetings": []}))
+        self.assertEqual((status, answer), (200, {"meetings": [], "reading": False}))
 
     def test_another_jobs_meeting_is_not_this_jobs(self):
         self.store.add_job("globex")

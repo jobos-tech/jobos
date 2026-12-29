@@ -126,12 +126,14 @@ class Correcting(ChangesCase):
             "text": " The pilot starts\non 24 March. ", "whose": "Ada  Byron"}, "command")
         self.assertEqual(now, {
             **one, "text": "The pilot starts on 24 March.", "whose": "Ada Byron",
-            "standing": "accepted", "accepted": self.now, "changed": self.now, "corrected": True})
+            "standing": "accepted", "accepted": self.now, "changed": self.now,
+            "corrected": self.now})
         self.assertEqual(self.before(one["id"]), [(self.now, "corrected", *was)])
         self.now += 60
         again = self.statements.correct("acme", one["id"], {
             "kind": "fact", "whose": "", "text": "The pilot starts on 24 March."}, "command")
-        self.assertEqual(again, {**now, "kind": "fact", "whose": "", "changed": self.now},
+        self.assertEqual(again, {**now, "kind": "fact", "whose": "", "changed": self.now,
+                                 "corrected": self.now},
                          "it was accepted before, and has this text already")
         self.assertEqual(self.before(one["id"]), [
             (written + 60, "corrected", *was),

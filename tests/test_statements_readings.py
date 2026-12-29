@@ -128,6 +128,27 @@ class WhatWasRead(ReadingsCase):
                 self.assertEqual({key: marked[key] for key in shown}, shown)
         self.assertEqual(self.store.statements.marked("globex", [shown])[0]["statements"], "none")
 
+    def test_a_meeting_finds_its_readings_among_many_also_one_that_began_long_before_it(self):
+        """A meeting that was read as one of three days can be several by now."""
+        day, tower = 24 * HOUR, self.paired("tower").id
+        rows = [(self.client.id, 0, 3 * day + 60, "long"), (tower, 4 * day, 4 * day + HOUR, "4"),
+                *((self.client.id, number * day, number * day + HOUR, f"{number}")
+                  for number in (6, 5, 2, 1))]
+        with self.store.transaction() as db:
+            for client, first, last, wording in rows:
+                db.execute("INSERT INTO statement_readings VALUES ('acme', ?, ?, ?, ?, 0, 0)",
+                           (client, first, last, wording))
+        found = [{"id": f"m{number}", "client": self.client.id, "start": number * day,
+                  "end": number * day + 60, "wording": f"{number}", "record": "current"}
+                 for number in range(8)]
+        after = {**found[3], "id": "after", "start": 3 * day + 60, "end": 3 * day + 120}
+        marked = self.store.statements.marked(
+            "acme", [*reversed(found), after, {**found[4], "id": "tower", "client": tower}])
+        self.assertEqual([(one["id"], one["statements"]) for one in marked], [
+            ("m7", "none"), ("m6", "read"), ("m5", "read"), ("m4", "none"), ("m3", "older"),
+            ("m2", "read"), ("m1", "read"), ("m0", "older"), ("after", "none"),
+            ("tower", "read")], "in the order in which they came")
+
 
 class WhichAreToBeRead(ReadingsCase):
     def listed(self, *lengths: int, **more) -> list[dict]:

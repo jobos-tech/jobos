@@ -807,7 +807,7 @@ class Statements:
     `changed`, `accepted`, `withdrawn` and `corrected`. `meeting` is the identifier that the meeting
     of that time has now, or the one that it had where there is none any more. `source_now` is
     `same`, `changed` where the source has other words now or none that are given, `gone`, or None
-    for a day.
+    for a day. `corrected` is when the person corrected it last, or None.
     """
 
     def __init__(self, store):
@@ -1012,12 +1012,107 @@ class Statements:
         return self._shown(job, self._store._all(
             f"SELECT * FROM statements WHERE job = ? {only}ORDER BY at DESC, id DESC", (job,)))
 
+    def listed(self, job: str, words: Iterable[str] = (), kind: str | None = None,
+               whose: str | None = None, standing: str | None = None, meeting: dict | None = None,
+               document: str | None = None, since: float | None = None, withdrawn: bool = False,
+               before: tuple[float, str] | None = None, limit: int | None = None) -> dict:
+        """The statements of the job that match, the newest by their `at` first: `statements`,
+        `limit` of them at the most, whether there are `more`, and `counts`.
+
+        A statement matches if every one of `words` occurs in its text, in its quote or in the name
+        of whose it is, compared as the notes are (`notes.compared`). `whose` is that name, `kind`
+        and `standing` are what they are in a statement, `meeting` is one of the job's meetings, and
+        `document` the identifier of a note. `since` leaves out what was neither recorded nor
+        changed at that moment or later. One that was withdrawn is given with `withdrawn` alone.
+        `before` is the `at` and the `id` of a statement, and only those that come behind it are
+        given.
+
+        `counts` has for each kind, and for `unread`, how many match whatever `kind`, `standing`,
+        `before` and `limit` say.
+        """
+        query, values = "SELECT * FROM statements WHERE job = ?", [job]
+        if not withdrawn:
+            query += " AND withdrawn IS NULL"
+        if meeting is not None:
+            query += " AND client = ? AND at >= ? AND at < ?"
+            values += [meeting["client"], meeting["start"], meeting["end"]]
+        for condition, value in (("note = ?", document), ("max(recorded, changed) >= ?", since)):
+            if value is not None:
+                query += f" AND {condition}"
+                values.append(value)
+        words = [compared(word) for word in words]
+        whose = None if whose is None else compared(whose)
+        counts = dict.fromkeys((*KINDS, "unread"), 0)
+        found: list[sqlite3.Row] = []
+        more = False
+        with self._store._lock:
+            # In the order of the index `statements_by_job_at`, so nothing is sorted, and a row that
+            # is not given is dropped before the next one is read.
+            rows = self._store._connection.execute(query + " ORDER BY at DESC, id DESC", values)
+            try:
+                for row in rows:
+                    held = [compared(row[key] or "") for key in ("text", "quote", "whose")]
+                    if whose not in (None, held[2]) or not all(
+                            any(word in one for one in held) for word in words):
+                        continue
+                    its = "unread" if row["accepted"] is None else "accepted"
+                    counts[row["kind"]] += 1
+                    counts["unread"] += its == "unread"
+                    if (kind not in (None, row["kind"]) or standing not in (None, its)
+                            or before is not None and (row["at"], row["id"]) >= before):
+                        continue
+                    if limit is not None and len(found) == limit:
+                        more = True
+                    else:
+                        found.append(row)
+            finally:
+                rows.close()
+        return {"statements": self._shown(job, found), "more": more, "counts": counts}
+
+    def held(self, job: str) -> dict:
+        """What the memory of the job holds: how many `statements` and how many of them are
+        `unread`, from how many `meetings`, `documents` and `days`, and how many were `withdrawn`.
+        These are in no other number."""
+        return dict(self._store._one("""
+            SELECT count(*) - count(withdrawn) AS statements,
+                   count(CASE WHEN withdrawn IS NULL AND accepted IS NULL THEN 1 END) AS unread,
+                   count(withdrawn) AS withdrawn,
+                   count(DISTINCT CASE WHEN withdrawn IS NULL THEN meeting END) AS meetings,
+                   count(DISTINCT CASE WHEN withdrawn IS NULL THEN note END) AS documents,
+                   count(DISTINCT CASE WHEN withdrawn IS NULL AND source = 'day' THEN day END)
+                       AS days
+            FROM (SELECT source, note, day, accepted, withdrawn, coalesce(
+                      (SELECT CASE WHEN "end" > held.at THEN id END FROM meetings AS last
+                       WHERE last.job = held.job AND last.client = held.client
+                       AND last.start <= held.at ORDER BY last.start DESC LIMIT 1),
+                      held.meeting) AS meeting
+                  FROM statements AS held WHERE job = ?)
+            """, (job,)))
+
+    def document(self, job: str, identifier: str) -> dict:
+        """The document that a statement quotes, as it is now: its `title` and its `text`, both
+        None where it is gone, and `source_now`. `first` and `last` are the places in the text
+        between which the quote stands, and None where it is not the text that was quoted."""
+        row = self._row(job, identifier)
+        if row["source"] != "document":
+            raise Refused(409, "other_kind", f"{identifier} is from no document, and only the "
+                                             "passage of a document is given here")
+        note = self._store._one("SELECT title, text FROM notes WHERE job = ? AND id = ?",
+                                (job, row["note"]))
+        if note is None:
+            return {"title": None, "text": None, "first": None, "last": None, "source_now": "gone"}
+        if wording_of(note["text"]) != row["wording"]:
+            return {**dict(note), "first": None, "last": None, "source_now": "changed"}
+        return {**dict(note), "first": row["place"], "last": row["place"] + len(row["quote"]),
+                "source_now": "same"}
+
     def _shown(self, job: str, rows: Iterable[sqlite3.Row]) -> list[dict]:
         """Statements as they are given."""
         from jobos.server import transcribe
 
-        corrected = {row["statement"] for row in self._store._all(
-            "SELECT statement FROM statement_changes WHERE job = ? AND what = 'corrected'", (job,))}
+        corrected = {row["statement"]: row["at"] for row in self._store._all(
+            "SELECT statement, at FROM statement_changes WHERE job = ? AND what = 'corrected' "
+            "ORDER BY rowid", (job,))}
 
         @functools.cache
         def document(identifier: str) -> tuple[str | None, str | None]:
@@ -1054,7 +1149,7 @@ class Statements:
                 "at": row["at"], "until": row["until"], "side": row["side"], "quote": row["quote"],
                 "recorded": row["recorded"], "changed": row["changed"],
                 "accepted": row["accepted"], "withdrawn": row["withdrawn"],
-                "corrected": row["id"] in corrected})
+                "corrected": corrected.get(row["id"])})
         return shown
 
     def marked(self, job: str, meetings: list[dict]) -> list[dict]:
@@ -1072,20 +1167,32 @@ class Statements:
         shortest, and no more of them than last `READ_SECONDS` together, so that a run comes to an
         end.
         """
-        readings = self._store._all("SELECT * FROM statement_readings WHERE job = ?", (job,))
+        # A list can have hundreds of meetings and as many readings, so each meeting is held against
+        # those of its pairing alone that begin before its end and not too early to reach it.
+        readings: dict[str, tuple[list[int], list[sqlite3.Row]]] = {}
+        longest = 0
+        for one in self._store._all("SELECT client, first, last, wording, at, refused "
+                                    "FROM statement_readings WHERE job = ? ORDER BY first", (job,)):
+            client, first, last, *_ = one
+            firsts, its = readings.setdefault(client, ([], []))
+            firsts.append(first)
+            its.append(one)
+            longest = max(longest, last - first)
         settings, now = self._store.job_settings, self._store.clock()
         on = settings.changed(job, "read_meetings") if settings.all(job)["read_meetings"] else None
         marked, waiting = [], []
         for meeting in meetings:
-            its = [one for one in readings if _is_of(one, meeting)]
+            firsts, its = readings.get(meeting["client"], ([], []))
+            its = [one for one in its[bisect_right(firsts, meeting["start"] - longest):
+                                      bisect_left(firsts, meeting["end"])] if _is_of(one, meeting)]
             taken = [one["wording"] for one in its if not one["refused"]]
             state = ("read" if meeting["wording"] in taken else "older" if taken else
                      "refused" if its else "none")
             marked.append({**meeting, "statements": state, "to_read": False})
-            days = sum(one["refused"] for one in its)
             if (on is not None and meeting["start"] > on and meeting["record"] == "current"
                     and meeting["wording"] is not None
-                    and (state == "none" or state == "refused" and days == 1
+                    and (state == "none" or state == "refused"
+                         and sum(one["refused"] for one in its) == 1
                          and now - its[0]["at"] > AGAIN_SECONDS)):
                 waiting.append(marked[-1])
 

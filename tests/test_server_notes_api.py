@@ -15,6 +15,7 @@ from jobos.server import notes as notes_module
 from jobos.server import store as store_module
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
+from jobos.server.statements import wording_of
 from jobos.server.store import Store
 
 OWNER = "owner-token-for-tests"
@@ -224,7 +225,8 @@ class Writing(AddressCase):
         self.assertIn("document", said)
         said = self.refused((400, "bad_note"), "POST", NOTES, brief(id=paper["id"]))
         self.assertIn("again", said)
-        self.assertEqual(self.ask("GET", f"{NOTES}/{paper['id']}")[1]["note"], paper)
+        self.assertEqual(self.ask("GET", f"{NOTES}/{paper['id']}")[1]["note"],
+                         {**paper, "wording": wording_of(paper["text"])})
         self.assertEqual(len(self.listed()["notes"]), 3)
 
     def test_what_is_no_note_is_refused_with_a_sentence_that_says_in_what(self):
@@ -323,7 +325,8 @@ class Writing(AddressCase):
 class Reading(AddressCase):
     def test_a_note_is_read_whole_by_its_identifier(self):
         note = self.written(document())
-        self.assertEqual(self.ask("GET", f"{NOTES}/{note['id']}"), (200, {"note": note}))
+        self.assertEqual(self.ask("GET", f"{NOTES}/{note['id']}"),
+                         (200, {"note": {**note, "wording": wording_of(note["text"])}}))
         said = self.refused((404, "no_note"), "GET", f"{NOTES}/n_000000000000")
         self.assertIn("n_000000000000", said)
 
@@ -491,7 +494,8 @@ class Marks(AddressCase):
         self.assertEqual(answer, {"meetings": [{
             "id": identifier, "client": self.laptop.id, "start": T0, "end": T0 + 900,
             "long": False, "transcript": "ready", "reason": None, "input": INPUT,
-            "wording": None, "record": "none", "note": None}]}, "and no file of a transcript")
+            "wording": None, "record": "none", "note": None, "statements": "none",
+            "to_read": False}], "reading": False}, "and no file of a transcript")
         self.assertEqual(self.marks(), [("none", None)])
         note = self.written(self.of_meeting(identifier))
         self.assertEqual(self.marks(), [("current", note["id"])])

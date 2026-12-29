@@ -375,9 +375,10 @@ class Notes:
 
     def listed(self, job: str, words: Iterable[str] = (), kind: str | None = None,
                since: float | None = None, meeting: str | None = None,
-               day: str | None = None, limit: int | None = None) -> tuple[list[dict], bool]:
+               day: str | None = None, limit: int | None = None,
+               whole: bool = False) -> tuple[list[dict], bool]:
         """The job's notes, the newest change first, each with an excerpt in place of its
-        text, and whether more of them matched than are given.
+        text or, with `whole`, with its text, and whether more of them matched than are given.
 
         A note is given if every one of `words` occurs in its title or in its text, without
         regard to case and to how an accented letter is written. `kind`, `meeting` and `day`
@@ -408,7 +409,7 @@ class Notes:
                     if limit is not None and len(found) == limit:
                         more = True
                         break
-                    found.append(_given(row, whole=False))
+                    found.append(_given(row, whole))
             finally:
                 rows.close()
         return found, more

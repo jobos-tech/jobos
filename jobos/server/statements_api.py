@@ -1,0 +1,149 @@
+"""The statements of a job at the listener: the owner's requests about what was decided, promised
+and left open in it.
+
+`jobos.server.statements` keeps them and has every rule. The listener keeps the gate and hands each
+request over. What is here is how a query is read and what an answer is made of:
+
+    GET  /v1/owner/jobs/<job>/statements               the statements that match, the newest first,
+                                                       and how many each kind has (`listed`)
+    GET  /v1/owner/jobs/<job>/statements/<id>          one, with what it was before
+    GET  /v1/owner/jobs/<job>/statements/<id>/source   the passage of a document that one quotes
+                                                       (`passage`)
+
+The query of the list can have these keys:
+
+    words       every one of them stands in the text, in the quote or in the name of whose it is
+    kind        one of the six kinds
+    whose       the name of whose it is, without regard to case, or nothing for those of nobody
+    standing    `accepted` or `unread`
+    meeting     the identifier of a meeting that the job has now
+    document    the identifier of a document
+    since       a moment in seconds since 1970. What was recorded or changed from then on is given
+    withdrawn   `1` for those that were withdrawn as well
+    before      the `at` and the `id` of the last one that was given, with a comma between them
+    limit       how many are given, from 1 to `MOST`, and `GIVEN` without it
+    facts       `1` for the facts among the job's notes that have the words as well
+
+What a key does not take is refused with `bad_query`, in a sentence that does not repeat it, and a
+meeting that the job does not have with `no_meeting`. Of a key that is given more than once the
+first value counts, and of `words` all of them. A key that is not named here is passed over, as
+elsewhere in the listener.
+"""
+
+from __future__ import annotations
+
+import re
+from urllib.parse import parse_qs
+
+from jobos.server.refused import Refused
+from jobos.server.statements import KINDS
+from jobos.server.store import Store
+
+GIVEN = 20
+"""How many statements a list has where the query does not say how many it wants."""
+
+MOST = 100
+"""How many statements one list has at the most."""
+
+FACTS = 20
+"""How many facts among the notes a list has at the most."""
+
+FACT_CHARACTERS = 2000
+"""How many characters of the text of a fact a list has."""
+
+AROUND = 300
+"""How many characters of a document are given on each side of a quote at the most."""
+
+_ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/statements(?:/([^/]+)(/source)?)?")
+_MOMENT = r"-?[0-9]{1,12}(?:\.[0-9]+)?"
+_BEFORE = re.compile(rf"({_MOMENT}),(s_[0-9a-f]{{12}})")
+
+
+def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | None:
+    """Answer a request about the statements of a job, and None for any other request. The listener
+    has let the request through its gate for the owner's addresses before, and a page key through to
+    what `jobos.server.page` lets it read."""
+    match = _ADDRESS.fullmatch(path)
+    if method != "GET" or not match:
+        return None
+    store = handler.service.store
+    job, identifier = store.job(match.group(1))["slug"], match.group(2)
+    if match.group(3):
+        return 200, passage(store, job, identifier)
+    if identifier is not None:
+        return 200, {"statement": store.statements.one(job, identifier)}
+    # An empty value is one that a key may not take, and not the same as a key that is left out.
+    return 200, listed(store, job, parse_qs(query, keep_blank_values=True))
+
+
+def listed(store: Store, job: str, query: dict[str, list[str]]) -> dict:
+    """The answer of the list: `statements`, `more` and `counts` (`Statements.listed`), `of`, which
+    is what the whole memory of the job holds (`Statements.held`), and `reading`, whether the daily
+    pass reads the meetings of the job for statements.
+
+    With `facts=1` and no kind but that of a fact it has `facts` as well: the notes of that kind
+    that have the words, `FACTS` of them at the most and the newest change first, each with its `id`
+    and `title`, the beginning of its `text`, how many `characters` that has as a whole, and when it
+    was `changed`. `query` is the question as `urllib.parse.parse_qs` reads it.
+    """
+    def one(key: str) -> str | None:
+        return query[key][0] if key in query else None
+
+    def among(key: str, *takes: str) -> str | None:
+        if one(key) not in (None, *takes):
+            raise Refused(400, "bad_query", f"{key} is one of {', '.join(takes)}")
+        return one(key)
+
+    def flag(key: str) -> bool:
+        if one(key) not in (None, "1"):
+            raise Refused(400, "bad_query", f"{key} is 1 or is left out")
+        return key in query
+
+    kind, standing = among("kind", *KINDS), among("standing", "accepted", "unread")
+    withdrawn, facts = flag("withdrawn"), flag("facts")
+    since, limit, before = one("since"), one("limit"), one("before")
+    if since is not None and not re.fullmatch(_MOMENT, since):
+        raise Refused(400, "bad_query", "since is a moment in seconds since 1970")
+    if limit is not None and not (re.fullmatch("[0-9]{1,3}", limit) and 1 <= int(limit) <= MOST):
+        raise Refused(400, "bad_query", f"limit is a whole number from 1 to {MOST}")
+    behind = None if before is None else _BEFORE.fullmatch(before)
+    if before is not None and not behind:
+        raise Refused(400, "bad_query",
+                      "before is the at and the id of a statement, with a comma between them")
+    words = " ".join(query.get("words", ())).split()
+    whose, meeting = one("whose"), one("meeting")
+    answer = {
+        **store.statements.listed(
+            job, words, kind, None if whose is None else " ".join(whose.split()), standing,
+            None if meeting is None else store.meeting(job, meeting), one("document"),
+            None if since is None else float(since), withdrawn,
+            behind and (float(behind[1]), behind[2]), GIVEN if limit is None else int(limit)),
+        "of": store.statements.held(job),
+        "reading": store.job_settings.all(job)["read_meetings"]}
+    if facts and kind in (None, "fact"):
+        notes, _ = store.notes.listed(job, words, "fact", limit=FACTS, whole=True)
+        answer["facts"] = [{"id": note["id"], "title": note["title"],
+                            "text": note["text"][:FACT_CHARACTERS],
+                            "characters": note["characters"], "changed": note["changed"]}
+                           for note in notes]
+    return answer
+
+
+def passage(store: Store, job: str, identifier: str) -> dict:
+    """What the document of a statement says around its quote: the document's `title`, its `text`
+    with `AROUND` characters on each side of the quote at the most, the places `first` and `last` in
+    this text between which the quote stands, and `source_now`. Only the text that was quoted is
+    given. Where the document has another one now, or is gone, these three are None.
+
+    A side is cut where white space is, so that it has no part of a word. One without white space
+    has the whole of these characters."""
+    document = store.statements.document(job, identifier)
+    text, first, last = document["text"], document["first"], document["last"]
+    if first is None:
+        return {**document, "text": None}
+    begin, end = max(0, first - AROUND), min(len(text), last + AROUND)
+    if begin and not text[begin - 1].isspace():
+        begin = next((place + 1 for place in range(begin, first) if text[place].isspace()), begin)
+    if end < len(text) and not text[end].isspace():
+        end = next((place for place in range(end - 1, last - 1, -1) if text[place].isspace()), end)
+    return {**document, "text": text[begin:end], "first": first - begin, "last": last - begin}

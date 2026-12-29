@@ -155,7 +155,7 @@ def in_a_call(store: Store, dirs: paths.Dirs) -> bool:
 def kept(root: Path | str, job: str, identifier: str) -> tuple[Path, Path]:
     """Where a meeting's transcript is kept under the data directory `root`: the JSON file
     and the text file."""
-    where = Path(root) / "jobs" / job / "meetings"
+    where = Path(root, "jobs", job, "meetings")     # in one step: a list asks for hundreds
     return where / f"{identifier}.json", where / f"{identifier}.txt"
 
 

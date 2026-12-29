@@ -1247,7 +1247,7 @@ class OwnerAddresses(Home):
                         "end": T0 + 3 * P, "long": False, "transcript": "ready",
                         "reason": None, "input": "0" * 16,
                         "wording": hashlib.sha256(kept.read_bytes()).hexdigest(),
-                        "record": "none", "note": None},
+                        "record": "none", "note": None, "statements": "none", "to_read": False},
             "engine": "command", "model": None, "language": "en",
             "made_at": document["made_at"], "turns": TURNS, "missing": []})
 
