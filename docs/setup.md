@@ -147,6 +147,9 @@ Each step of the setup is a command of its own. With the server and the recorder
    a file system that cannot lock a file, it notices once the recorder's last report is a minute
    old.
 
+   Where JobOS leaves no application out of the recording yet, as on this Linux desktop, one more
+   line says so ([What is left out of the recording](leave-out.md)).
+
    Where the recorder was started from another JobOS than the installed one, as after an upgrade,
    one more line says so and names the two commands that start it again.
 

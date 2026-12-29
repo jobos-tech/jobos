@@ -1,0 +1,117 @@
+# What is left out of the recording
+
+[All pages of the guide](README.md)
+
+JobOS can leave applications out of what it records. The password managers that it knows are on the
+list from the start, and you can put any other application on it. Look whether yours is there.
+
+So far it does this on a Mac:
+
+| System | What becomes of an application on the list |
+|---|---|
+| macOS | its windows are in no picture, and what it plays is left out. The microphone goes on and hears what comes out of the loudspeakers. The rest of the screen and all other sound are recorded |
+| Windows | it is recorded like everything else. This part is not built yet |
+| Linux with X11 | it is recorded like everything else. This part is not built yet |
+| Linux with Wayland | it is recorded like everything else. These desktops tell no program which windows are open |
+
+Where nothing is left out, `jobos setup`, `jobos client status` and `jobos client leave-out` say so.
+Pause the recording before you open your password manager there. A pause can end by itself:
+
+```
+jobos client pause --for 5m
+```
+
+## The list
+
+`jobos client leave-out` shows what is left out, and what that means on your computer. On a Mac it
+can print this:
+
+```
+Left out of what this computer records:
+  Signal                  you put it on the list on 14 March
+  1Password, Bitwarden, Enpass, Keeper, KeePassXC, Keychain Access, LastPass, MacPass,
+  NordPass, Passwords, Proton Pass, RoboForm
+                          password managers, which JobOS brings
+KeePassXC is left out of the picture now, and the rest is recorded.
+
+An application on this list is in no picture and in no word that JobOS takes from your screen,
+from the moment its window comes up until it has gone.
+The sound of the application itself is left out too, and all other sound goes on, so that a
+call does not end because you look up a password; the microphone goes on as well, with your own
+voice and with what comes out of the loudspeakers, so pause JobOS while you talk in such an
+application.
+JobOS goes by the application's own window: what another program shows of it, such as its name
+in the Dock or the task bar, a notification, a page in the browser or a text that you copied,
+is recorded, and what was recorded before stays.
+
+`jobos client leave-out add NAME` puts an application on the list, `remove NAME` takes one off.
+```
+
+So these things are recorded although the application is on the list:
+
+- **What a password manager shows in the browser,** such as the window of its extension or the list
+  under a field. That window is the browser's. Look passwords up in the application, or pause.
+- **A website,** such as your bank's, and a private window of a browser. If you keep one browser for
+  such pages, put that browser on the list.
+- **A notification** with a code or a message. That window is the system's, and it does not say
+  whose text it shows. The settings of your system can switch the text off.
+- **A window that you minimize on a Mac.** It leaves a small picture of itself in the Dock, and that
+  picture is recorded. Close the window or quit the application instead. Or have macOS minimize
+  windows into the application's icon: System Settings, Desktop & Dock, "Minimize windows into
+  application icon".
+- **The application inside another window,** as in that of a remote desktop.
+
+## What the recording of a Mac shows
+
+While an application on the list is open, the recording goes on. It shows the rest of the screen, and
+where a window of the application lies, what is behind it.
+
+When you start such an application, or put one on the list that is open, the picture can be plain
+gray for a moment, mostly for less than a third of a second. macOS needs that long to leave the
+application out, and JobOS records no picture of which it does not know that the application is
+missing from it. If the picture stays gray, `jobos client status` says why.
+
+## Changing it
+
+```
+jobos client leave-out add Signal
+jobos client leave-out remove Signal
+jobos client leave-out windows
+```
+
+`add` takes the name by which you know the application, in capital or in small letters. JobOS looks
+for it in its own list, among the windows that are open now and among the applications that are
+installed. Where it finds none, it says which applications have a window now, or how else you can
+name yours. Where two have the name, it shows both and changes nothing. Say then which one you mean,
+by what the system calls it:
+
+```
+jobos client leave-out add Signal --id org.whispersystems.signal-desktop
+```
+
+A change counts from then on, and nothing has to be started again. What was recorded before stays,
+until you [delete that stretch](privacy.md#deleting-a-stretch).
+
+`remove` takes a password manager of JobOS's own list off as well, and says what that means. `add`
+puts it back.
+
+`windows` shows the windows that are open now, from front to back: what each application is called,
+by you and by the system, whether some of the window can be seen, and whether it is left out. It
+shows no titles.
+
+## Where the list is kept
+
+Your changes are in the file `leave-out.json` in the configuration directory. JobOS's own list comes
+with JobOS, so a newer version can have more names on it. What you took off stays off.
+
+The recorder reads the file every few seconds, so a change that you make by hand counts too. Where
+the file is damaged, the list that was in force goes on, and `jobos client leave-out` names the file
+and says what is wrong with it.
+
+The list stays on this computer. The server is told that something is left out at a moment, and not
+what.
+
+## Where the helper application is older
+
+On a Mac a helper application takes the pictures. One that an earlier JobOS built does not know the
+list, so nothing is left out, and the commands say so. `jobos client helper build` builds it anew.

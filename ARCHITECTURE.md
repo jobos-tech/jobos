@@ -109,6 +109,22 @@ A clock that is set forward past the end does end the pause, because the flag ca
 a computer that has slept. While no recorder runs the flag stays, and every command takes a pause
 whose time is over for none.
 
+Applications can be left out of the recording, and [`docs/leave-out.md`](docs/leave-out.md) says
+what that means to a person. The list in force is `front/list.json` in the client's state
+directory. It is made of JobOS's own list, `password_managers.json` in the package, and of the
+person's changes in `leave-out.json` in the configuration directory. The recorder sees to it in
+every pass, before a writer starts, so that a newer JobOS and a change made by hand count as well.
+Where the person's file cannot be read, the list in force stays, because an empty one would record
+everything that is on it.
+
+One rule decides which windows can be seen and which of them are left out
+(`jobos/client/recorder/front.py`), and the cases in `tests/front_cases.json` hold every program to
+it that applies the rule in another language. Whoever has the pictures applies it, on a Mac the
+helper application, and writes what it saw into `front/now.json` beside the list. What a person is
+told goes by what the capture module says that it does
+([`leaves_out`](docs/capture.md#what-is-left-out)) and by nothing else. The recorder's status says
+whether something is left out and names no application, because the server is sent that status.
+
 One recorder writes a ring. A recorder claims its ring before it writes anything, and one that is
 started for a ring that is claimed says that a recorder already runs, and ends. The claim is a lock
 on `recorder.lock`, which the system gives up when the process ends, however it ends: an advisory

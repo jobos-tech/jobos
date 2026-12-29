@@ -16,6 +16,10 @@ somebody has to be logged in for it. The recordings go to the server the compute
 to nowhere else: JobOS has no service of its own, and nothing in it sends data to anyone but that
 server.
 
+On a Mac the password managers that JobOS knows are left out from the start, and so is every
+application that you name. [What is left out of the recording](leave-out.md) says what that covers,
+and what is recorded all the same.
+
 The reader of your chats is off until you switch it on ([Tasks](tasks.md#tasks)). JobOS sends what it reads
 to your server and to no other place, as it sends the recordings. On the recorded computer it keeps
 two files: `reader.json` with the switch and the names that you gave, and `reader-status.json` with
