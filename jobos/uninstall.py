@@ -219,6 +219,8 @@ class Plan:
     then among what the plan names already."""
     waiting: tuple[deletions.Deletion, ...]
     """The deletions for which the server is asked once more."""
+    agents: tuple[dict, ...]
+    """The Hermes agents that have the plugin of this home."""
     pids: frozenset[int]
     """The numbers of the processes in which the roles of this home run."""
     sharing: str
@@ -246,6 +248,8 @@ class Plan:
     """Why nothing on the list of deletions goes on otherwise (`_deletions`)."""
     unheld: Unheld | None = None
     """Why the recorder is not ended, as far as a look tells (`_no_lock`)."""
+    untold: tuple[str, ...] = ()
+    """What keeps this command from telling whether `agents` are all, in sentences."""
 
     @property
     def held(self) -> bool:
@@ -263,7 +267,7 @@ class Plan:
 
 def look(dirs: paths.Dirs) -> Plan:
     """What JobOS has put on this computer for the home `dirs`, and what becomes of it. Changes
-    nothing itself. It asks `uv`, and what that writes when it is asked is its own.
+    nothing itself. It asks `uv` and `hermes`, and what those write when they are asked is theirs.
 
     Raises `OSError` where one of the three directories cannot be read, or a file that says what
     waits for the server or where the recordings are. The plan would be silent about what is there,
@@ -291,7 +295,11 @@ def look(dirs: paths.Dirs) -> Plan:
     serves_on = own_server and bool(stuck)
     ends = [role for role in roles
             if not (unheld and role is recorder or serves_on and role is server)]
-    tool, sharing = _tool(dirs, settings), _sharing(dirs, pids, listed)
+    (agents, untold, unlisted), tool = _agents(dirs), _tool(dirs, settings)
+    sharing = _sharing(dirs, pids, listed)
+    in_agents = _not_taken_out(dirs, agents, sharing)
+    theirs = [(agent, *_whose_plugin(dirs, agent)) for agent in agents]
+    go = [] if in_agents else [(agent, daily) for agent, another, daily in theirs if not another]
     unsent, earlier = _unsent(dirs, ring_, known)
     # Where no recorder runs, every recording has its end.
     unfinished = _unfinished(dirs, noted, closed=recorder is None) if ring_.place else []
@@ -307,7 +315,7 @@ def look(dirs: paths.Dirs) -> Plan:
     asked = lasting if ring_.place or ring_.listed else None
     shared = () if stuck or held else tuple(_about_temporary())
     return Plan(
-        dirs, found, settings, ring_, roles, known, own_server, waiting, pids,
+        dirs, found, settings, ring_, roles, known, own_server, waiting, agents, pids,
         sharing, tool,
         shared if sharing else (),
         removed=(*_about_roles(ends),
@@ -315,6 +323,7 @@ def look(dirs: paths.Dirs) -> Plan:
                  *(() if stuck or blocked or held else _about_deletions(unfinished)),
                  *_about_stale_links(name for name in ROLES if not (
                      name == "client" and unheld or name == "server" and serves_on)),
+                 *_about_agents(go),
                  *(() if stuck or held else
                    (*_about_files(_without(found, lasting)), *_about_sockets())),
                  *(() if sharing else shared)),
@@ -322,7 +331,8 @@ def look(dirs: paths.Dirs) -> Plan:
             dirs, stays, ringed,
             _undelivered(dirs, ring_, [] if known else unsent, earlier, deleted), lasting)),
         data=() if stuck or held else _data(stays, ringed, asked),
-        foreign=_foreign(settings, roles, tool), others=tuple(_others(found)),
+        foreign=_foreign(settings, roles, agents, tool),
+        others=(*_others(found), *_beside_the_plugin(agent for agent, _ in go)),
         system=tuple(_system_keeps(dirs, settings, roles)),
         notes=(*([] if serves_on else unread),
                *([_not_ended(unheld, recorder.runs, recorder.entry)] if unheld else []),
@@ -330,14 +340,15 @@ def look(dirs: paths.Dirs) -> Plan:
                *([_serves_on(server.runs, server.entry)] if serves_on
                  else _still_paired(computers or [], known)),
                *_about_entries(dirs, roles, known is not None and not stuck),
-               *_unknown_places(settings, ring_),
+               *([in_agents] if in_agents else []), *_plugins_of_others(theirs),
+               *untold, *unlisted, *_unknown_places(settings, ring_),
                *_moved_files(settings, dirs), *_about_links(dirs, found), *_unread(found),
                # A recorder that goes on, because the same disk is away, delivers.
                *([_not_used(dirs, unused)] if unused and not (unheld and unheld.why == unused)
                  else []),
                *(_not_carried_out(blocked) if blocked and unfinished and not (stuck or held)
                  else [])),
-        stuck=stuck, blocked=blocked, unused=unused, unheld=unheld)
+        stuck=stuck, blocked=blocked, unused=unused, unheld=unheld, untold=untold)
 
 
 def _and(words: Iterable[str]) -> str:
@@ -536,6 +547,21 @@ def _unsent(dirs: paths.Dirs, ring_: Ring, known: pairing.Pairing | None
         since = 0       # as those two have it
     return ([one for one in found if one.start >= since],
             [one for one in found if one.start < since])
+
+
+def _about_agents(agents: Iterable[tuple[dict, bool]]) -> list[Thing]:
+    """The plugin in each of these agents. With an agent is whether it is known to have a daily job:
+    where none is known, one can be left from a time that was taken back."""
+    return [Thing(f"the plugin of the Hermes agent at {agent['home']}, with its settings"
+                  + (" and its daily job" if daily else ", and with its daily job if one is set"),
+                  name="JobOS's plugin in Hermes") for agent, daily in agents]
+
+
+def _plugins_of_others(agents: Iterable[tuple[dict, str, bool]]) -> list[str]:
+    """What there is to say of the agents on JobOS's list that work for another JobOS."""
+    return [f"The plugin in the Hermes agent at {agent['home']} stays: the settings of that agent "
+            f"name {another}, so it works for another JobOS."
+            for agent, another, _ in agents if another]
 
 
 def _job(known: pairing.Pairing) -> str:
@@ -1014,6 +1040,115 @@ def _common_parent(dirs: paths.Dirs) -> Path | None:
     return parents.pop() if len(parents) == 1 else None
 
 
+# -- the agents --------------------------------------------------------------------------------
+
+def _agents(dirs: paths.Dirs) -> tuple[tuple[dict, ...], tuple[str, ...], tuple[str, ...]]:
+    """The Hermes agents that have the plugin of this home: those on JobOS's list, and the one that
+    `hermes` uses when none is named. An older JobOS kept no list, and an agent that it was
+    installed for is not on it. With them, in sentences, what keeps this command from telling
+    whether those are all: a list that is damaged, and a Hermes that does not answer. And what
+    there is to say of the other agents that have the plugin (`_unlisted_agents`)."""
+    known, command, untold = hermes.known_agents(dirs), hermes.program(), []
+    damaged = _why_no_list(dirs, known)
+    if damaged:
+        untold.append(f"JobOS's list of Hermes agents, {hermes.agents_file(dirs)}, cannot be used: "
+                      f"{damaged}. An agent that only the list names is not in this plan, and the "
+                      "list stays.")
+    if command is None:
+        return tuple(known), tuple(untold), ()
+    home = told = None
+    try:
+        home = hermes.Hermes(command).home()
+        plugin = home / "plugins" / hermes.PLUGIN
+        if ((os.path.isdir(plugin) or _shut({"home": home}))
+                and not any(hermes._same(agent["home"], home) for agent in known)):
+            told = hermes.Hermes(command).setting(f"{hermes.ENTRY}.settings")
+    except hermes.HermesFailed as error:
+        untold.append("Whether the Hermes agent that `hermes` uses when none is named has JobOS's "
+                      f"plugin cannot be told: {str(error).rstrip('.')}.")
+    own = hermes.own_files(dirs)
+    if isinstance(told, dict) and any(hermes._is_own(told.get(key), file)
+                                      for key, file in own.items()):
+        known.append({"home": str(home), "profile": None, "job": ""})
+    return tuple(known), tuple(untold), _unlisted_agents(dirs, home, known)
+
+
+def _not_taken_out(dirs: paths.Dirs, agents: Iterable[dict], sharing: str) -> str:
+    """Why the plugin stays in the Hermes agents, as a sentence, and nothing where it goes. Whose it
+    is stands in the settings of the agent, for which `hermes` is asked. Without that command it can
+    be the plugin of another JobOS, where the account has one (`_sharing`)."""
+    homes = [f"the Hermes agent at {one['home']}" for one in agents]
+    if not homes:
+        return ""
+    where, link = _and(homes), _link_in_the_way(dirs, [hermes.agents_file(dirs)])
+    if link:
+        return (f"The plugin stays in {where}: taking it out changes JobOS's list of agents, and "
+                f"{link} is a link. `{_jobos('hermes', 'remove')}` takes it out.")
+    if sharing and hermes.program() is None:
+        return (f"The plugin stays in {where}: the `hermes` command was not found, and without it "
+                f"nothing tells whether the plugin is for this JobOS or for {sharing}. Once the "
+                f"command is there, `{_jobos('uninstall')}` takes out what is for this one.")
+    return ""
+
+
+def _whose_plugin(dirs: paths.Dirs, agent: dict) -> tuple[str, bool]:
+    """The file of another JobOS that the settings of an agent name, and whether they set a time for
+    the daily job. The plugin in the agent is the other one's then. Empty where they name none, and
+    where Hermes does not tell: that is found again, and said, when the plugin is to be taken out
+    (`hermes.remove`)."""
+    command = hermes.program()
+    if command is None:
+        return "", False
+    try:
+        told = hermes.Hermes(command, hermes._name(agent)).setting(f"{hermes.ENTRY}.settings")
+    except hermes.HermesFailed:
+        return "", False
+    return (hermes._file_of_another(dirs, told) or "",
+            isinstance(told, dict) and bool(told.get("evening")))
+
+
+def _why_no_list(dirs: paths.Dirs, known: list[dict]) -> str:
+    """Why JobOS's list of agents does not tell all of them, though the file is there. `known` is
+    what could be read of it. Empty where it does."""
+    path, nothing = hermes.agents_file(dirs), object()
+    try:
+        held = files.read_json(path, default=nothing)
+    except OSError as error:
+        return (error.strerror or str(error)).rstrip(".")
+    if held is nothing and not os.path.lexists(path):
+        return ""
+    whole = isinstance(held, list) and len(held) == len(known)
+    return "" if whole else "it does not hold a list of agents"
+
+
+def _unlisted_agents(dirs: paths.Dirs, home: Path | None, known: list[dict]) -> tuple[str, ...]:
+    """What there is to say of agents that have the plugin and are not among those that are `known`:
+    an older JobOS kept no list. `home` is that of the agent that `hermes` uses when none is named.
+    Hermes has the agents with a name in a directory `profiles` of the home of the one without."""
+    takes = "takes JobOS out of it, as long as the tool is there."
+    line, names = _jobos("hermes", "remove", "--profile"), None
+    if home is not None:
+        root = home.parent if home.parent.name == "profiles" else home / "profiles"
+        with contextlib.suppress(OSError):
+            names = sorted(os.listdir(root)) if os.path.lexists(root) else []
+    homes = {} if names is None else {"default": root.parent, **{
+        name: root / name for name in names if _AGENT.fullmatch(name)}}
+    has = {name: _has_plugin({"home": one}) for name, one in homes.items()
+           if not any(hermes._same(each["home"], one) for each in known)}
+    said = [f"The Hermes agent `{name}` has JobOS's plugin and is not on JobOS's list, so it is "
+            f"not in this plan. `{line} {name}` {takes}" for name in has
+            if has[name] and not _whose_plugin(dirs, {"home": homes[name], "profile": name})[0]]
+    if names is None or None in has.values():
+        said.append("A Hermes agent with a name of its own that an older JobOS was installed for "
+                    f"is not on JobOS's list, and is not in this plan. `{line} NAME` {takes}")
+    return tuple(said)
+
+
+_AGENT = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+"""The names that Hermes takes for an agent. A directory beside them that has another one, such as a
+copy that a person keeps, is no agent, and no line with its name goes well."""
+
+
 # -- the files ---------------------------------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -1108,6 +1243,24 @@ def _others(found: Iterable[Entry]) -> list[str]:
     said = [f"{_named(names)} in {above}" for above, names in there.items()]
     more = len(said) - NAMED
     return [*said[:NAMED], *([f"more in {more} other directories of JobOS"] if more > 0 else [])]
+
+
+def _beside_the_plugin(agents: Iterable[dict]) -> list[str]:
+    """What stays in the plugin's directory of these agents, because JobOS did not put it there, in
+    one line for each directory. `hermes.remove` tells it the same way once the plugin is gone."""
+    there: dict[Path, list[str]] = {}
+    for agent in agents:
+        target = Path(agent["home"]) / "plugins" / hermes.PLUGIN
+        if os.path.islink(target):
+            there[target.parent] = [f"{target.name}, a link,"]
+            continue
+        with contextlib.suppress(OSError):      # it is not there, or this account cannot look
+            own = {*hermes.plugin_files(target).values()}
+            for path in sorted(target.rglob("*")):
+                if (not stat.S_ISDIR(os.lstat(path).st_mode) and path not in own
+                        and target / "__pycache__" not in path.parents):
+                    there.setdefault(path.parent, []).append(path.name)
+    return [f"{_named(names)} in {above}" for above, names in there.items()]
 
 
 NAMED = 20
@@ -1701,10 +1854,11 @@ def _tool_stays(tool: Tool) -> str:
     return f"{tool.stays} It is left as it is.{then}"
 
 
-def _foreign(settings: dict | None, roles: Iterable[Role], tool: Tool) -> tuple[str, ...]:
+def _foreign(settings: dict | None, roles: Iterable[Role], agents: Iterable[dict],
+             tool: Tool) -> tuple[str, ...]:
     """What is on this computer and is not JobOS's to remove, though JobOS works with it."""
     said = [name for name in ("uv", "ffmpeg") if program(name)]
-    if program("hermes"):
+    if program("hermes") or list(agents):
         said.append("Hermes")
     if program("chrome-use"):
         said.append("chrome-use")
@@ -1899,7 +2053,8 @@ def _agrees(terminal: Terminal, question: str) -> bool:
 
 
 def _tool_goes(plan: Plan, keep: bool) -> bool:
-    return not (keep or plan.tool.stays or plan.sharing or plan.stuck or plan.held)
+    return not (keep or plan.tool.stays or plan.sharing or plan.stuck or plan.held
+                or plan.untold)
 
 
 def _told(plan: Plan, delete: bool, keep_tool: bool) -> list[str]:
@@ -1937,7 +2092,16 @@ def _told(plan: Plan, delete: bool, keep_tool: bool) -> list[str]:
     elif plan.sharing:
         said += [f"This stays for {plan.sharing}:",
                  *(_item(str(one)) for one in (*plan.shared, _about_tool(plan.tool)))]
+    elif plan.untold and not keep_tool:
+        said.append(_for_untold_agents(plan.tool))
     return said
+
+
+def _for_untold_agents(tool: Tool) -> str:
+    """Why the tool stays for agents, with the line that removes it."""
+    return ("The tool stays, because it could not be told whether every Hermes agent that has "
+            f"JobOS's plugin was found, and `{_jobos('uninstall')}` looks for them again. "
+            f"`{_uninstall(tool)}` removes it.")
 
 
 def _about_tool(tool: Tool) -> Thing:
@@ -1965,6 +2129,9 @@ class Report:
     """What the server keeps of this computer."""
     own_server: list[str] = field(default_factory=list)
     """The same of the server of this home. It is said no more once its records are deleted."""
+    needed: list[Path] = field(default_factory=list)
+    """What a step that failed has to find again when the command is run once more: a file, or a
+    directory with all that is in it. It stays, whatever was answered."""
     unheld: Unheld | None = None
     """Why the recorder was not ended (`_end_recorder`)."""
 
@@ -1982,6 +2149,7 @@ def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> in
         still = _end_recorder(plan, keeps, report, terminal, held)
         has_left = _leave(plan, delete, report, terminal)
         still |= _end_server(plan, has_left, report, terminal)
+        _leave_agents(plan, report, terminal)
         report.left.append("JobOS's directories and its tool are still there: this JobOS removes "
                            "neither yet.")
     except KeyboardInterrupt as pressed:
@@ -2415,6 +2583,88 @@ def _stop(role: str, dirs: paths.Dirs, ring_: Ring) -> list[str]:
         return [refused] if refused else []
     except (running.Refused, OSError) as error:
         return [_why(error)]
+
+
+# What lies outside the three directories
+
+def _shared_with(plan: Plan, report: Report) -> str:
+    """For whom what all homes share has to stay (`_sharing`). This is asked again before each
+    removal of such a thing: another home can have been set up, or started, meanwhile."""
+    listed = _processes()
+    report.others = _sharing(plan.dirs, plan.pids | _own_pids(plan.dirs, plan.ring, listed),
+                             listed)
+    return report.others
+
+
+def _leave_agents(plan: Plan, report: Report, terminal: Terminal) -> None:
+    """Take the plugin of this home out of each Hermes agent (`hermes.remove`). One in which
+    something is left stays on JobOS's list, from which the next removal goes on: once the plugin
+    or its settings are gone, nothing else tells that the agent had it. So an agent that is not on
+    the list is written onto it first."""
+    listed = hermes.agents_file(plan.dirs)
+    stays = (_not_taken_out(plan.dirs, plan.agents, _shared_with(plan, report)) if plan.agents
+             else "")
+    if stays:
+        report.left.append(stays)
+        report.needed.append(listed)
+        return
+    was_there = os.path.lexists(listed)
+    missing = [one for one in listed.parents if not os.path.lexists(one)]
+    for agent in plan.agents:
+        terminal.say(f"Taking the plugin out of the Hermes agent at {agent['home']}.")
+        known = hermes.known_agents(plan.dirs)
+        if agent not in known and not _why_no_list(plan.dirs, known):
+            files.write_json(listed, [*known, agent])
+        another, _ = _whose_plugin(plan.dirs, agent)
+        shut = _shut(agent)
+        done, left = hermes.remove(plan.dirs, agent) if not shut else ([], [
+            f"Nothing was removed from the Hermes agent at {agent['home']}, because the plugin "
+            f"cannot be looked for there: {shut}."])
+        (report.kept if another else report.removed).extend(done)
+        if left:
+            report.needed.append(listed)
+            named = ["--profile", agent["profile"]] if agent["profile"] else []
+            report.left.append(
+                f"{' '.join(left)} Once that is put right, `{_jobos('uninstall')}` or "
+                f"`{_jobos('hermes', 'remove', *named)}` goes on with it.")
+    if _why_no_list(plan.dirs, hermes.known_agents(plan.dirs)):
+        report.needed.append(listed)
+    if not was_there and listed not in report.needed:
+        files.remove(listed)        # it was this command that made it, and a directory for it
+        _drop_empty(*missing)
+
+
+def _has_plugin(agent: dict) -> bool | None:
+    """Whether the plugin is in this agent, None where this account cannot look for it."""
+    return None if _shut(agent) else os.path.isfile(_plugin_in(agent))
+
+
+def _shut(agent: dict) -> str:
+    """Why this account cannot look for the plugin in an agent. Empty where it can. Some versions
+    of Python take what cannot be looked for as not there, and `hermes.remove` with them."""
+    try:
+        os.stat(_plugin_in(agent))
+    except (FileNotFoundError, NotADirectoryError):
+        return ""
+    except OSError as error:
+        return (error.strerror or str(error)).rstrip(".")
+    return ""
+
+
+def _plugin_in(agent: dict) -> Path:
+    return Path(agent["home"]) / "plugins" / hermes.PLUGIN / "plugin.yaml"
+
+
+# Files
+
+
+def _drop_empty(*directories: Path) -> None:
+    """Remove those of these directories that are empty. The system removes no other, but Windows
+    removes a link to a directory in the same way, whatever is in the directory. So links stay."""
+    for directory in directories:
+        with contextlib.suppress(OSError):
+            if not own_files.is_link(directory):
+                os.rmdir(directory)
 
 
 def _own_by_hand(role: str) -> str:

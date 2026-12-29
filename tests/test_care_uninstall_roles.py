@@ -550,6 +550,25 @@ class Keeping(Steps):
         self.assertEqual((self.ends(runs=False), self.kept), (set(), []))
         self.assertFalse(client_run.kept_dir(self.dirs).exists())
 
+    def test_a_recorder_that_does_not_end_delivers_nothing_for_the_command(self):
+        """Its newest files are open, and its own loop has the ring. So the server is not told that
+        the computer leaves either. It can also end only while the command goes on with the rest."""
+        def agents(*_):
+            self.kept.append(client_run.ring_is_kept(self.dirs))
+            self.assertIsNone(client_run.deliver_the_rest(self.dirs))
+
+        with mock.patch.object(autostart, "runs", lambda role: role == "client"), \
+                mock.patch.object(uninstall, "_stop", return_value=["it did not"]), \
+                mock.patch.object(uninstall, "_leave_agents", side_effect=agents), \
+                mock.patch.object(api.Api, "leave", return_value=api.TOLD) as told, \
+                mock.patch.object(api.Api, "delete", return_value={"number": 1}), \
+                mock.patch.object(api.Api, "upload_stands") as asked:
+            _, out, _ = self.uninstall("--yes")
+        self.assertEqual((told.mock_calls, asked.mock_calls, self.kept), ([], [], [True]))
+        self.assertFalse(client_run.kept_dir(self.dirs).exists())
+        self.assertEqual(out.count("The recorder still runs."), 1)
+        self.assertNotIn("Delivering", out)
+
 
 class Unheld(Steps):
     """A recorder runs whose recordings stay, and the lock that keeps them in the ring while it ends

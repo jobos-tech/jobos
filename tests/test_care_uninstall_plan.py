@@ -17,7 +17,7 @@ from pathlib import Path, PureWindowsPath
 from unittest import mock
 
 import jobos
-from jobos import autostart, files, paths, programs, ring, uninstall
+from jobos import autostart, files, hermes, paths, programs, ring, uninstall
 from jobos.client import deletions
 from jobos.client import run as client_run
 from jobos.client.describe import moment
@@ -28,6 +28,15 @@ from tests.care_uninstall_support import (
     POWERSHELLS, T0, Computer, in_powershell, listing, placed_one_by_one,
     words_in_windows_powershell)
 
+EVERYTHING = "the recordings, the records and the settings"
+BOTH = ("what starts the recorder and the server at login, the pairing with Acme Ltd, JobOS's "
+        "plugin in Hermes, logs and working files")
+FIRST, SECOND = (f"Remove JobOS: {BOTH} and the tool? [y/N] ",
+                 f"Delete {EVERYTHING} as well? It cannot be undone. [y/N] ")
+"""The two questions of a computer that `Plan.both` has set up."""
+WITH_DATA = (f"Remove JobOS: {BOTH}, the tool, the recordings, the records and the settings? "
+             "[y/N] ")
+
 
 class Plan(Computer):
     def look(self):
@@ -36,6 +45,17 @@ class Plan(Computer):
     def told(self, things):
         """The lines of a group of the plan, with the test's own directory left out."""
         return [str(thing).replace(str(self.tmp) + os.sep, "") for thing in things]
+
+    def both(self):
+        """A server with two computers, one of them this one, a recorder with something in its
+        ring, an agent, and an entry for each role."""
+        [(own, token), _] = self.server_is_here(["desk", "laptop"])
+        self.paired(client=own.id, token=token)
+        self.recording()
+        self.recording("a")
+        self.agent()
+        for role in uninstall.ROLES:
+            self.entry(role)
 
 
 class Look(Plan):
@@ -326,6 +346,203 @@ class Look(Plan):
         self.assertEqual(len(self.look().removed), 2)
         with mock.patch.object(uninstall.os, "getuid", return_value=os.getuid() + 1):
             self.assertEqual((uninstall._made_to_play(), uninstall._screens()), ([], []))
+
+    def test_the_agent_that_hermes_uses_is_found_where_no_list_names_it(self):
+        """An older JobOS kept no list of the agents."""
+        self.agent()
+        hermes.agents_file(self.dirs).unlink()
+        self.assertEqual(self.look().agents,
+                         ({"home": str(self.agents), "profile": None, "job": ""},))
+        settings = self.agents / "settings.json"
+        settings.write_text(settings.read_text(encoding="utf-8").replace(
+            "owner-token", "another").replace("server.json", "another.json"), encoding="utf-8")
+        self.assertEqual(self.look().agents, (), "it works for another JobOS")
+        self.hermes = None
+        self.agent()
+        self.assertEqual([agent["home"] for agent in self.look().agents], [str(self.agents)])
+
+    def test_the_agent_of_the_list_is_named_once(self):
+        self.agent()
+        self.assertEqual(len(self.look().agents), 1)
+
+    def of_another_jobos(self, home):
+        """The settings of an agent name the files of another JobOS. Returns the first of them."""
+        file, other = home / "settings.json", self.tmp / "other"
+        held = json.loads(file.read_text(encoding="utf-8"))
+        told = held["plugins"]["entries"]["jobos"]["settings"]
+        for name, path in hermes.own_files(self.dirs).items():
+            above = "config" if Path(path).parent == self.dirs.config else "state"
+            self.assertEqual(told[name], path)
+            told[name] = str(other / above / Path(path).name)
+        file.write_text(json.dumps(held), encoding="utf-8")
+        return other / "config" / "owner-token"
+
+    @unittest.skipUnless(os.name == "posix", "makes a link")
+    def test_it_is_told_of_also_where_no_plugin_goes(self):
+        """The line that is given there takes out what is for this JobOS alone."""
+        home, theirs = self.agent(), self.agent(self.agents / "profiles" / "work", "work")
+        file, listed = self.of_another_jobos(theirs), hermes.agents_file(self.dirs)
+        listed.rename(self.tmp / "list")
+        os.symlink(self.tmp / "list", listed)
+        self.assertEqual([said for said in self.look().notes if said.startswith("The plugin ")], [
+            f"The plugin stays in the Hermes agent at {home} and the Hermes agent at {theirs}: "
+            f"taking it out changes JobOS's list of agents, and {listed} is a link. `jobos hermes "
+            "remove` takes it out.",
+            f"The plugin in the Hermes agent at {theirs} stays: the settings of that agent name "
+            f"{file}, so it works for another JobOS."])
+
+    def test_the_daily_job_of_an_agent_is_promised_where_a_time_is_set(self):
+        """Without one it is said that it goes if there is one: a time that was taken back leaves
+        its job until Hermes loads the plugin again."""
+        home, settings = self.agent(), self.agents / "settings.json"
+        held = settings.read_text(encoding="utf-8")
+        for evening, fails, daily in (
+                ('"18:30"', "", "its settings and its daily job"),
+                ('""', "", "its settings, and with its daily job if one is set"),
+                ('"18:30"', "config get", "its settings, and with its daily job if one is set")):
+            settings.write_text(held.replace('"18:30"', evening), encoding="utf-8")
+            with self.subTest(daily, fails=fails), \
+                    mock.patch.dict(os.environ, {"FAKE_HERMES_FAILS": fails}):
+                self.assertIn(f"the plugin of the Hermes agent at {home}, with {daily}",
+                              [thing.what for thing in self.look().removed])
+
+    def test_what_a_person_has_put_beside_the_plugin_is_among_what_is_left(self):
+        """As the summary has it. What Python keeps there goes with the plugin."""
+        plugin = self.agent() / "plugins" / "jobos"
+        for name in ("mine.txt", "notes/today.txt", "__pycache__/tools.cpython-311.pyc"):
+            self.put(plugin / name)
+        self.assertEqual(self.look().others,
+                         (f"mine.txt in {plugin}", f"today.txt in {plugin / 'notes'}"))
+        _, out, _ = self.uninstall("--yes")
+        self.assertIn(f"  What JobOS did not put there stays: {plugin / 'mine.txt'}, "
+                      f"{plugin / 'notes' / 'today.txt'}.\n", out)
+        self.assertEqual(sorted(path.name for path in plugin.rglob("*")),
+                         ["mine.txt", "notes", "today.txt"])
+
+    @unittest.skipUnless(os.name == "posix" and os.getuid() != 0, "needs a directory that is shut")
+    def test_beside_a_plugin_that_cannot_be_looked_into_nothing_is_named(self):
+        plugin = self.agent() / "plugins" / "jobos"
+        self.put(plugin / "mine.txt")
+        self.addCleanup(plugin.chmod, 0o700)
+        for mode in (0, 0o400):         # the second lets the names be read, and nothing else
+            plugin.chmod(mode)
+            self.assertEqual(self.look().others, ())
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_a_plugin_that_a_person_has_linked_is_among_what_is_left(self):
+        home, disk = self.agent(), self.tmp / "disk"
+        (home / "plugins" / "jobos").rename(disk)
+        os.symlink(disk, home / "plugins" / "jobos")
+        self.assertEqual(self.look().others, (f"jobos, a link, in {home / 'plugins'}",))
+
+    UNLISTED = ("The Hermes agent `{0}` has JobOS's plugin and is not on JobOS's list, so it is "
+                "not in this plan. `jobos hermes remove --profile {0}` takes JobOS out of it, as "
+                "long as the tool is there.")
+
+    HOW_TO = ("A Hermes agent with a name of its own that an older JobOS was installed for is not "
+              "on JobOS's list, and is not in this plan. `jobos hermes remove --profile NAME` "
+              "takes JobOS out of it, as long as the tool is there.")
+
+    def test_an_agent_with_a_name_that_has_the_plugin_and_is_on_no_list_is_named(self):
+        """An older JobOS kept no list. The line that is given takes the plugin out."""
+        profiles = self.agents / "profiles"
+        self.agent()
+        for name in ("work", "at-home", "of-another"):
+            self.agent(profiles / name, name)
+        self.of_another_jobos(profiles / "of-another")
+        for name in ("no-plugin", ".deleted"):
+            (profiles / name).mkdir()
+        shutil.copytree(profiles / "work", profiles / "work.bak")     # Hermes takes no such name
+        listed = hermes.agents_file(self.dirs)
+        files.write_json(listed, hermes.known_agents(self.dirs)[:1])
+        self.assertEqual([said for said in self.look().notes if "on JobOS's list" in said],
+                         [self.UNLISTED.format(name) for name in ("at-home", "work")])
+        for name in ("at-home", "work"):
+            self.assertEqual(self.run_command("hermes", "remove", "--profile", name)[0], 0)
+            self.assertFalse((profiles / name / "plugins" / "jobos").exists())
+        self.assertNotIn("on JobOS's list", str(self.look().notes))
+
+    def test_the_agent_without_a_name_is_named_where_hermes_uses_another_one(self):
+        self.agent()
+        self.agent(self.agents / "profiles" / "work", "work")
+        hermes.agents_file(self.dirs).unlink()
+        (self.agents / "active_profile").write_text("work", encoding="utf-8")
+        plan = self.look()
+        self.assertEqual([agent["home"] for agent in plan.agents],
+                         [str(self.agents / "profiles" / "work")])
+        self.assertIn(self.UNLISTED.format("default"), plan.notes)
+
+    def test_where_the_agents_cannot_be_looked_for_the_person_is_told_how_to(self):
+        """Hermes does not say where it has them, or what is there cannot be read."""
+        self.assertNotIn(self.HOW_TO, self.look().notes)
+        with mock.patch.dict(os.environ, {"FAKE_HERMES_FAILS": "config path"}):
+            self.assertIn(self.HOW_TO, self.look().notes)
+        (self.agents / "profiles").write_text("no directory", encoding="utf-8")
+        self.assertIn(self.HOW_TO, self.look().notes)
+        self.hermes = None
+        self.assertNotIn(self.HOW_TO, self.look().notes)
+
+    @unittest.skipUnless(os.name == "posix" and os.getuid() != 0, "needs a directory that is shut")
+    def test_an_agent_that_this_account_cannot_look_into_ends_nothing(self):
+        """Nobody can tell whether it has the plugin. The others are named as before."""
+        profiles = self.agents / "profiles"
+        self.agent()
+        for name in ("shut", "work"):
+            self.agent(profiles / name, name)
+        listed = hermes.agents_file(self.dirs)
+        files.write_json(listed, hermes.known_agents(self.dirs)[:1])
+        for shut in (profiles / "shut" / "plugins" / "jobos", profiles / "shut"):
+            shut.chmod(0)
+            self.addCleanup(shut.chmod, 0o700)
+            self.assertEqual([said for said in self.look().notes if "on JobOS's list" in said],
+                             [self.UNLISTED.format("work"), self.HOW_TO])
+            shut.chmod(0o700)
+
+    @unittest.skipUnless(os.name == "posix" and os.getuid() != 0, "needs a directory that is shut")
+    def test_of_an_agent_on_no_list_that_cannot_be_looked_into_its_settings_tell(self):
+        home = self.agent()
+        hermes.agents_file(self.dirs).unlink()
+        (home / "plugins").chmod(0)
+        self.addCleanup((home / "plugins").chmod, 0o700)
+        self.assertEqual([agent["home"] for agent in self.look().agents], [str(home)])
+
+    def test_an_agent_without_the_plugin_is_not_asked_for_its_settings(self):
+        self.agents.joinpath("settings.json").write_text("{}", encoding="utf-8")
+        self.assertEqual(self.look().agents, ())
+        made = (self.agents / "calls.json").read_text(encoding="utf-8")
+        self.assertEqual(made, '[["config", "path"]]')
+
+    def test_what_keeps_the_agents_from_being_told_is_said(self):
+        self.agent()
+        path = hermes.agents_file(self.dirs)
+        self.assertEqual(self.look().untold, ())
+        damaged = (f"JobOS's list of Hermes agents, {path}, cannot be used: it does not hold a "
+                   "list of agents. An agent that only the list names is not in this plan, and the "
+                   "list stays.")
+        for held in ("{", "{}", "null", '[{"home": "somewhere"}]'):
+            with self.subTest(held):
+                path.write_text(held, encoding="utf-8")
+                self.assertEqual(self.look().untold, (damaged,))
+                self.assertIn(damaged, self.look().notes)
+        path.write_text("[]", encoding="utf-8")
+        self.assertEqual(self.look().untold, ())
+        with mock.patch.dict(os.environ, {"FAKE_HERMES_FAILS": "config path"}):
+            plan = self.look()
+        self.assertEqual(len(plan.untold), 1)
+        self.assertTrue(plan.untold[0].startswith(
+            "Whether the Hermes agent that `hermes` uses when none is named has JobOS's plugin "
+            "cannot be told: "), plan.untold)
+        self.assertIn(plan.untold[0], plan.notes)
+        with mock.patch.dict(os.environ, {"FAKE_HERMES_FAILS": "config get"}):
+            self.assertEqual(len(self.look().untold), 1, "nor whose plugin it is")
+
+    @unittest.skipUnless(os.name == "posix" and os.getuid() != 0, "needs a file that is shut")
+    def test_a_list_of_agents_that_the_system_does_not_let_be_read_does_not_tell_them(self):
+        self.agent()
+        path = hermes.agents_file(self.dirs)
+        path.chmod(0)
+        self.addCleanup(path.chmod, 0o600)
+        self.assertIn(f"{path}, cannot be used: Permission denied. ", self.look().untold[0])
 
     def test_what_works_with_jobos_and_is_there_is_named_as_not_its_own(self):
         self.programs = {"chrome-use"}
@@ -1230,6 +1447,48 @@ class Questions(Plan):
         with mock.patch.object(uninstall, "_at_login", lambda *_: ("", ("Mine starts it.",))):
             self.assertEqual(first(), "Nothing of JobOS can be removed from this computer now.")
 
+    def test_the_plan_in_three_groups_and_the_first_question(self):
+        self.both()
+        status, out, err = self.uninstall(answers=["n"])
+        self.assertEqual((status, err, self.asked), (1, "", [FIRST]))
+        lines = out.splitlines()
+        self.assertEqual([line for line in lines if not line.startswith("  ")], [
+            "JobOS will be removed from this computer:",
+            "Kept, unless you say otherwise:",
+            "Not JobOS's to remove: uv, ffmpeg, Hermes",
+            "The system keeps: the journal of the recorder, the journal of the server",
+            *uninstall.look(self.dirs).notes, "", "Nothing was removed."])
+        self.assertEqual(lines[1], "  what starts the recorder and the server at login")
+        self.assertEqual(lines[lines.index("Kept, unless you say otherwise:") - 1],
+                         "  JobOS itself, the tool `jobos` of uv, "
+                         f"{(self.prefix / 'uv-receipt.toml').stat().st_size} bytes in "
+                         f"{self.prefix}")
+
+    def test_a_no_and_everything_that_is_no_yes_leave_every_file_as_it_was(self):
+        self.both()
+        before = self.all_there()
+        for answers in (["n"], [""], ["no"], ["ye"], ["yes please"], ["j"], ["1"], [],
+                        [KeyboardInterrupt()], None):
+            with self.subTest(answers=answers), \
+                    mock.patch.object(uninstall, "_remove") as remove:
+                status, out, err = self.uninstall(answers=answers)
+                self.assertEqual((status, remove.mock_calls), (1, []))
+                if answers is None:
+                    self.assertEqual(self.asked, [])
+                    self.assertEqual(err, "jobos: nobody is there to be asked, so nothing was "
+                                     "removed. `--yes` removes JobOS without the question, and "
+                                     "`--delete-data` deletes the recordings, the records and the "
+                                     "settings as well.\n")
+                else:
+                    self.assertEqual((self.asked, err), ([FIRST], ""))
+                    self.assertEqual(out.splitlines()[-1], "Nothing was removed.")
+                self.assertEqual(self.all_there(), before)
+        self.assertEqual(self.changes(), [["systemctl", "--user", "daemon-reload"],
+                                          ["systemctl", "--user", "enable", "jobos-client.service"],
+                                          ["systemctl", "--user", "daemon-reload"],
+                                          ["systemctl", "--user", "enable",
+                                           "jobos-server.service"]], "what the test itself set up")
+
     def answered(self, *words, answers=None):
         """What the removal is called with, or None: whether the data goes, and whether the tool
         is to stay."""
@@ -1240,6 +1499,31 @@ class Questions(Plan):
         plan, delete, keep_tool, _ = remove.call_args.args
         self.assertIsInstance(plan, uninstall.Plan)
         return delete, keep_tool
+
+    def test_each_of_the_two_answers_is_asked_for_once_and_none_answers_the_other(self):
+        self.both()
+        for words, answers, asked, given in (
+                ((), ["y", "n"], [FIRST, SECOND], (False, False)),
+                ((), ["y", "y"], [FIRST, SECOND], (True, False)),
+                ((), [" YES ", "Yes"], [FIRST, SECOND], (True, False)),
+                ((), ["y", ""], [FIRST, SECOND], (False, False)),
+                ((), ["y"], [FIRST, SECOND], (False, False)),
+                ((), ["y", KeyboardInterrupt()], [FIRST, SECOND], None),
+                (("--yes",), ["n"], [SECOND], (False, False)),
+                (("--yes",), ["y"], [SECOND], (True, False)),
+                (("--yes",), None, [], (False, False)),
+                (("--delete-data",), ["n"], [WITH_DATA], None),
+                (("--delete-data",), ["y"], [WITH_DATA], (True, False)),
+                (("--keep-tool",), ["n"], [
+                    "Remove JobOS: what starts the recorder and the server at login, the pairing "
+                    "with Acme Ltd, JobOS's plugin in Hermes and logs and working files? [y/N] "],
+                 None),
+                (("--delete-data",), None, [], None),
+                (("--yes", "--delete-data"), None, [], (True, False)),
+                (("--yes", "--delete-data", "--keep-tool"), None, [], (True, True))):
+            with self.subTest(words=words, answers=answers):
+                self.assertEqual(self.answered(*words, answers=answers), given)
+                self.assertEqual(self.asked, asked)
 
     def test_the_second_question_names_what_is_there_and_is_not_asked_for_nothing(self):
         self.paired()
