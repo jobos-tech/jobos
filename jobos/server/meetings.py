@@ -447,8 +447,8 @@ class Pass:
     updated and its transcript is due again.
 
     `maker` is what makes the transcripts (`jobos.server.transcribe.Maker`). The pass tells
-    it of meetings that changed or are gone, looks after it every `TICK` seconds in which no
-    sound file arrives, and ends it when the pass ends.
+    it of meetings that changed or are gone, looks after it after every pass and every `TICK`
+    seconds, and ends it when the pass ends.
 
     `lock` is held while the pass writes a measurement down, while it works the meetings of a
     computer out and while it looks after the maker. All of that is short, and measuring, which
@@ -577,18 +577,14 @@ class Pass:
         due = time.monotonic()
         try:
             while not stop.is_set():
-                woken = self._woken.is_set()
-                if woken or time.monotonic() >= due:
+                if self._woken.is_set() or time.monotonic() >= due:
                     self._woken.clear()     # what arrives from here on is for the next pass
                     due = time.monotonic() + every
                     try:
                         self.once(stop)
                     except Exception as error:
                         log.exception("the pass for meetings failed: %s", error)
-                # Files that follow each other closely are what a computer could not deliver before.
-                # A transcript that is begun between two of them is of half a meeting, and the
-                # next file has it given up. So the maker waits until none has come for a tick.
-                if self.maker is not None and not woken:
+                if self.maker is not None:
                     try:
                         with self.lock:
                             self.maker.tend()

@@ -195,18 +195,19 @@ class TheSweep(Transcripts):
 
 
 class AfterADeletion(Transcripts):
-    def test_what_a_deletion_passed_over_goes_with_the_next_start(self):
+    def test_what_a_deletion_passed_over_goes_with_its_next_try(self):
         """Something had the rest of an old write open when the deletion came. By the next try the
-        meeting had a transcript made from the sound that was left, and nobody looked beside it."""
+        meeting can have a transcript of the sound that is left, and that is no sign that the old
+        one is gone."""
         half = self.cut_off(self.papers[0])
         with self.refused(half):
             self.assertEqual(self.delete(T0 + 7 * P, T0 + 7 * P + 10)["unfinished"], 1)
         [now, _] = self.store.meetings("acme")
         self.transcribed(now, "what is left")
+        self.assertTrue(half.exists())
         self.deletions.finish()
-        self.assertEqual((self.store.deletions()[0]["state"], half.exists()), ("done", True))
-        self.maker.sweep()
-        self.assertEqual(self.left(), self.names(*self.papers))
+        self.assertEqual((self.store.deletions()[0]["state"], half.exists()), ("done", False))
+        self.assertEqual(self.left(), self.names(*self.papers[2:]))
 
 
 class AServerThatStarts(Transcripts):

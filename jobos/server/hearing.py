@@ -96,13 +96,21 @@ def _waits(file: sqlite3.Row) -> bool:
     return not file["heard"] and (file["tries"] or 0) < TRIES
 
 
-def stands(files: list[sqlite3.Row]) -> tuple[str, str | None]:
+def _is(file: dict | sqlite3.Row, other: dict | None) -> bool:
+    """Whether the two are one delivery of one file."""
+    return other is not None and all(file[key] == other[key] for key in ("client", "name",
+                                                                         "sha256"))
+
+
+def stands(files: list[sqlite3.Row], at_work: dict | None = None) -> tuple[str, str | None]:
     """Where the transcript of a meeting stands, by its files, and the reason where it has failed.
 
-    It is `waiting` for as long as a file waits to be heard, `ready` where every one was heard or
-    has failed for good, and `failed` where none could be heard."""
-    if not files or any(map(_waits, files)):
-        return "waiting", None
+    It is `waiting` for as long as a file waits to be heard, and `running` while `at_work` is one
+    of these. It is `ready` where every file was heard or has failed for good, and `failed` where
+    none could be heard."""
+    waiting = [file for file in files if _waits(file)]
+    if waiting or not files:
+        return "running" if any(_is(file, at_work) for file in waiting) else "waiting", None
     if any(file["heard"] for file in files):
         return "ready", None
     return "failed", files[0]["reason"]
@@ -181,15 +189,30 @@ def _mend(turns: list[dict], more: list[dict], border: float, shared: float) -> 
     return turns + more
 
 
+_DUE = """
+SELECT m.id AS meeting, m.anew_at, s.job, s.client, s.name, s.start, s.sha256, q.seconds
+FROM meetings m
+JOIN segments s ON s.job = m.job AND s.client = m.client AND s.track = ?
+     AND s.start >= m.start AND s.start < m."end"
+LEFT JOIN sound q ON q.client = s.client AND q.name = s.name AND q.sha256 = s.sha256
+LEFT JOIN heard h ON h.client = s.client AND h.name = s.name
+WHERE m.state = 'waiting' AND h.turns IS NULL AND COALESCE(h.tries, 0) < ?
+ORDER BY m.start, m.client, s.start LIMIT 1
+"""
+
+
 class Heard:
     """What the records of one server hold of the words in its sound files. `store` is the records,
     whose connection and lock everything here goes over.
 
     A `file` is a row of `segments`, or its `client`, `name` and `sha256`: one delivery of a file.
+
+    `at_work` is the file that a child of this server hears now, as `begin` gave it, or None.
     """
 
     def __init__(self, store):
         self._store = store
+        self.at_work: dict | None = None
 
     def row(self, client: str, name: str) -> dict | None:
         """What is kept of a file, None where nothing is."""
@@ -258,7 +281,7 @@ class Heard:
         moment of `[first, last)`, in the transaction `db` that changed something of them."""
         for meeting in db.execute('SELECT * FROM meetings WHERE client = ? AND "end" > ? '
                                   "AND start < ?", (client, first, last)).fetchall():
-            state, reason = stands(self._files(meeting))
+            state, reason = stands(self._files(meeting), self.at_work)
             if (state, reason) != (meeting["state"], meeting["reason"]):
                 db.execute("UPDATE meetings SET state = ?, reason = ?, changed_at = ? "
                            "WHERE job = ? AND id = ?",
@@ -269,33 +292,90 @@ class Heard:
         with self._store.transaction() as db:
             self.restate(db, client, first, last)
 
+    # What a child is to hear
+
+    def due(self) -> dict | None:
+        """The next file to hear, None where none waits: with the `meeting` in which it begins, when
+        somebody last asked for that one `anew_at`, and the `seconds` that were measured of the
+        delivery that is there, None where they were not. A meeting whose transcript was made as a
+        whole and is `ready` has no file that waits."""
+        row = self._store._one(_DUE, (ring.AUDIO, TRIES))
+        return dict(row) if row is not None else None
+
+    def begin(self, file: dict) -> None:
+        """Note that a child hears `file`, as `due` gave it, from now on."""
+        self.at_work = file
+        self.work_out(file["client"], file["start"], file["start"] + 1)
+
+    def rest(self) -> None:
+        """Note that no child hears a file any more. One that was not heard waits again."""
+        file, self.at_work = self.at_work, None
+        if file is not None:
+            self.work_out(file["client"], file["start"], file["start"] + 1)
+
+    def recover(self) -> None:
+        """For a server that starts: work out where every transcript stands that waits or that an
+        earlier server was making. That server can have ended before it had worked one out."""
+        with self._store.transaction() as db:
+            for meeting in db.execute("SELECT client, start FROM meetings "
+                                      "WHERE state IN ('waiting', 'running')").fetchall():
+                self.restate(db, meeting["client"], meeting["start"], meeting["start"] + 1)
+
+    def is_wanted(self, file: dict) -> bool:
+        """Whether what a child makes of `file` is still to be kept: `segments` names this delivery
+        of it, and nobody has asked since the child began for its meeting to be heard anew."""
+        return self._store._one(
+            "SELECT 1 FROM segments s WHERE client = ? AND name = ? AND sha256 = ? "
+            "AND NOT EXISTS (SELECT 1 FROM meetings m WHERE m.client = s.client "
+            'AND m.start <= s.start AND m."end" > s.start '
+            "AND m.anew_at IS NOT NULL AND m.anew_at IS NOT ?)",
+            (file["client"], file["name"], file["sha256"], file.get("anew_at"))) is not None
+
+    def anew(self, job: str, identifier: str) -> None:
+        """Have every file of a meeting heard again, because somebody asks for it. What a child
+        makes that is at work on one of them by then is not kept."""
+        meeting = self._store.meeting(job, identifier)
+        with self._store.transaction() as db:
+            db.execute("DELETE FROM heard WHERE client = ? AND start >= ? AND start < ?",
+                       (meeting["client"], meeting["start"], meeting["end"]))
+            db.execute("UPDATE meetings SET anew_at = ? WHERE job = ? AND id = ?",
+                       (self._store.clock(), job, identifier))
+            self.restate(db, meeting["client"], meeting["start"], meeting["end"])
+
+    def whole(self) -> dict[tuple[str, str], float | None]:
+        """The meetings that are over, of which no file waits and the words of one at least are
+        there: their jobs and identifiers, each with when somebody last asked for it anew."""
+        return {(row["job"], row["id"]): row["anew_at"] for row in self._store._all(
+            "SELECT job, id, anew_at FROM meetings WHERE state = 'ready' AND open = 0")}
+
+    # What became of it
+
     def write(self, file: dict, made: dict) -> bool:
         """Keep what was heard in a file: its `turns`, each with `start` and `end` in seconds from
         the file's beginning, `side` and `text`; the `seconds` of sound that it gave; and the
-        `engine`, the `model` and the `language`. Returns whether it was kept. It is not where the
-        records hold another delivery of the file by now, or none."""
+        `engine`, the `model` and the `language`. Returns whether it was kept. It is not where
+        nobody wants it any more (`is_wanted`)."""
         with self._store.transaction() as db:
             return self._put(db, file, {
                 "turns": json.dumps(made["turns"]), "digest": digest(made["turns"]),
                 **{key: made[key] for key in ("seconds", "engine", "model", "language")},
                 "tries": 0})
 
-    def failed(self, file: dict, reason: str) -> bool:
-        """Note that a file could not be heard, with the `reason` in one sentence. Returns whether
-        it was noted, as `write` does."""
+    def failed(self, file: dict, reason: str) -> int:
+        """Note that a file could not be heard, with the `reason` in one sentence. Returns how often
+        that was so by now, and 0 where nothing was noted, as `write` does."""
         with self._store.transaction() as db:
             before = db.execute("SELECT tries FROM heard WHERE client = ? AND name = ?",
                                 (file["client"], file["name"])).fetchone()
-            return self._put(db, file, {"tries": (before["tries"] if before else 0) + 1,
-                                        "reason": reason})
+            tries = (before["tries"] if before else 0) + 1
+            return self._put(db, file, {"tries": tries, "reason": reason}) * tries
 
     def _put(self, db: sqlite3.Connection, file: dict, values: dict) -> bool:
-        """Write the row of a file anew, where `segments` still names this delivery of it."""
-        named = db.execute("SELECT job, start FROM segments WHERE client = ? AND name = ? "
-                           "AND sha256 = ?",
-                           (file["client"], file["name"], file["sha256"])).fetchone()
-        if named is None:
+        """Write the row of a file anew, where it is still wanted."""
+        if not self.is_wanted(file):
             return False
+        named = db.execute("SELECT job, start FROM segments WHERE client = ? AND name = ?",
+                           (file["client"], file["name"])).fetchone()
         row = {**{key: file[key] for key in ("client", "name", "sha256")}, **dict(named),
                "made_at": self._store.clock(), **values}
         db.execute(f"INSERT OR REPLACE INTO heard ({', '.join(row)}) "

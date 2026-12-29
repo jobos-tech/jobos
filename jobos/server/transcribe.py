@@ -2,35 +2,38 @@
 
 A sound segment holds the far side (what the computer played: the other people) and the near
 side (the microphone: the person) as two streams, so who spoke does not have to be guessed.
-For one meeting:
+Each segment of a meeting is heard by itself, when it has arrived:
 
-1. `join` lays the meeting's segments on one clock and writes each side as a mono WAV file
-   at 16 kHz, which is what recognizers take.
+1. `join` writes each side as a mono WAV file at 16 kHz, which is what recognizers take.
 2. An engine (`jobos.server.engines`) says what it hears in each of the two files.
 3. `audible` drops what was heard where there is no sound: a recognizer writes words over
-   silence, and a meeting's sound begins and ends with some.
+   silence, and a segment can begin and end with some.
 4. `turns` puts what is left of both sides in order: `them` for the far side, `me` for the
    near one.
 
-The result is kept under the job in the server's data directory, as
-`jobs/<job>/meetings/<meeting>.json` (the meeting, the engine, model and language used, the
-`input` it was made from, and the turns) and `<meeting>.txt`, the same for a person to read,
-with the times on the clock that the job had when the transcript was made.
+The words are kept in the records with the segment that they were heard in, and the transcript
+of a meeting is put together from them when it is asked for (`jobos.server.hearing`). So a
+segment that arrives late is the only one that is heard for it, and one that is delivered again
+takes the words of the delivery before with it.
 
-A transcript belongs to the sound it was made from. `input` is the hash of the meeting's
-segments as the records had them when the transcript was begun (`meetings.found`). What a
-child made is kept only if the meeting still has that input when the child ends, and what
-is kept is given out only for a meeting that still has it (`published`). So a segment that
-arrives late or is delivered again never leaves the transcript of other sound under a
-meeting.
+For the people and programs that read files, the whole transcript of a meeting is kept under the
+job in the server's data directory as well, as `jobs/<job>/meetings/<meeting>.json` (the meeting,
+the engine, model and language used, the turns, the stretches that are `missing`, and `input`,
+the hash of the meeting's segments as `meetings.found` gives it) and `<meeting>.txt`, the same for
+a person to read, with the times on the clock that the job had when it was written. The two are
+written when the meeting is over and no segment of it waits to be heard, and are removed when its
+sound changes. Earlier versions of JobOS made the transcript of a meeting as a whole, and these two
+files are all there is of it. It is given out for as long as the meeting has the `input` that it
+was made from (`published`).
 
 Recognition is heavy, so it does not run in the server itself. `Maker` starts this module as
-a child process for one meeting at a time, at the lowest priority, and ends it, with every
+a child process for one segment at a time, at the lowest priority, and ends it, with every
 program it started, when it takes far too long or when the server ends.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -45,12 +48,13 @@ import traceback
 import wave
 from array import array
 from pathlib import Path
+from typing import Collection
 
 import jobos
-from jobos import files, programs
-from jobos.server import clock, engines, meetings
+from jobos import files, programs, ring
+from jobos.server import clock, engines, hearing, meetings
 from jobos.server.archive import Archive, ffmpeg_input
-from jobos.server.store import Store, StoreError
+from jobos.server.store import Store
 
 log = logging.getLogger("jobos.server")
 
@@ -70,9 +74,9 @@ far above it."""
 
 TIMEOUT_FLOOR = 1800
 TIMEOUT_PER_SECOND = 6
-"""How long one transcript may take: half an hour, in which the first one downloads its
-model, and six seconds for every second of the meeting. A recognizer on a slow processor
-runs both sides in about twice the meeting's length; many times that is not slowness."""
+"""How long one segment may take: half an hour, in which the first one downloads the model, and
+six seconds for every second of its sound. A recognizer on a slow processor runs both sides in
+about twice their length; many times that is not slowness."""
 
 END_SECONDS = 5
 """How long the program that ends the child's tree on Windows may take."""
@@ -81,8 +85,12 @@ WATCH_SECONDS = 1.0
 """How long the child waits on Windows before it asks again whether the server still holds
 the other end of its standard input."""
 
-GIVEN_UP = "given up, because the meeting changed or is gone"
-"""What the log says of a transcript that is no longer that of its meeting."""
+GIVEN_UP = "given up, because it was replaced, deleted or asked for anew"
+"""What the log says of a segment whose words nobody wants any more."""
+
+DAMAGED = "The file in the archive is damaged: it does not hold what the computer delivered."
+MISSING = "The file of this recording is missing from the archive."
+"""Why a segment cannot be heard whose file is not the delivery that the records name."""
 
 SIDES = {"far": "them", "near": "me"}
 
@@ -97,11 +105,11 @@ _LOWEST = (getattr(subprocess, "IDLE_PRIORITY_CLASS", 0x40)
 
 
 class Failure(Exception):
-    """A transcript that cannot be made. Its text is one sentence for the person."""
+    """A segment that cannot be heard. Its text is one sentence for the person."""
 
 
 def allowed(seconds: float) -> float:
-    """How long the transcript of a meeting of `seconds` may take before it is given up."""
+    """How long the words of a segment of `seconds` may take before it is given up."""
     return TIMEOUT_FLOOR + TIMEOUT_PER_SECOND * seconds
 
 
@@ -315,7 +323,7 @@ def join(segments: list[dict], start: int, work: Path | str, ffmpeg: str = "ffmp
         for wav in out.values():
             wav.close()
     if reached is None:
-        raise Failure("None of the meeting's sound could be read.")
+        raise Failure("The sound of this recording could not be read.")
     return paths
 
 
@@ -353,11 +361,11 @@ def _words(said: str) -> str:
 
 
 def turns(heard: dict[str, list[dict]], start: float) -> list[dict]:
-    """The turns of a meeting that began at `start`, in the order of their beginning.
+    """The turns of sound that began at `start`, in the order of their beginning.
 
-    `heard` holds the pieces of each side with times from the start of the meeting's sound.
-    A turn is `start` and `end` in seconds since 1970, `side` (`them` for the far side, `me`
-    for the near one) and `text`. Where both sides begin in the same moment, the far side
+    `heard` holds the pieces of each side with times from the start of the sound. A turn is
+    `start` and `end` on the clock of the `start` that is given, `side` (`them` for the far side,
+    `me` for the near one) and `text`. Where both sides begin in the same moment, the far side
     comes first.
     """
     found = []
@@ -379,10 +387,27 @@ def tools(settings: dict) -> tuple[str, str]:
     return programs.find(named) or named, programs.ffprobe_for(named)
 
 
-def make(task: dict, engine=None) -> dict:
-    """The transcript of one meeting, as it is kept.
+def _own(path: str, sha256: str, work: Path) -> Path:
+    """A copy in `work` of the segment at `path`, the delivery with this SHA-256. Another delivery
+    can take its place in the archive at any moment, and a deletion remove it. So what is heard is
+    the copy, and nothing is where that is not the delivery that was asked for."""
+    copy, digest = work / "sound.mkv", hashlib.sha256()
+    try:
+        with open(path, "rb") as source, open(copy, "wb") as target:
+            for block in iter(lambda: source.read(_BLOCK), b""):
+                digest.update(block)
+                target.write(block)
+    except FileNotFoundError:
+        raise Failure(MISSING) from None
+    if digest.hexdigest() != sha256:
+        raise Failure(DAMAGED)
+    return copy
 
-    `task` names the `meeting`, its sound `segments`, the server's `settings` and a
+
+def make(task: dict, engine=None) -> dict:
+    """The words of one segment, as `hearing.Heard.write` keeps them.
+
+    `task` names the `path` of the segment and its `sha256`, the server's `settings` and a
     directory to `work` in. The engine is the one the settings choose, unless one is given.
     """
     settings = task.get("settings") or {}
@@ -390,35 +415,32 @@ def make(task: dict, engine=None) -> dict:
         engine, missing = engines.choose(settings)
         if engine is None:
             raise Failure(missing)
-    meeting = task["meeting"]
-    sound = join(task["segments"], meeting["start"], task["work"], *tools(settings))
+    work = Path(task["work"])
+    own = _own(task["path"], task["sha256"], work)
+    sound = join([{"path": str(own), "start": 0}], 0, work, *tools(settings))
     language, words = engines.language(settings), engines.words(settings)
     heard = {}
     for side in SIDES:
         said = engines.pieces(engine.transcribe(sound[side], language, words),
                               f"The engine {engine.name}")
         heard[side] = audible(said, sound[side])
-    return {"meeting": {key: meeting[key] for key in ("id", "job", "client", "start", "end")},
-            "engine": engine.name, "model": engine.model, "language": language,
-            "made_at": round(time.time(), 2), "input": meeting["sound"],
-            "turns": turns(heard, meeting["start"])}
+    with wave.open(str(sound["far"]), "rb") as far:
+        seconds = far.getnframes() / far.getframerate()
+    return {"turns": turns(heard, 0), "seconds": seconds, "engine": engine.name,
+            "model": engine.model, "language": language}
 
 
 # The child process
 
 def main(argv: list[str] | None = None) -> int:
-    """Make the transcript that the task file `argv[0]` asks for, and leave it in the task's
-    working directory with `outcome.json`, which says that it is there or, in one sentence,
-    why it is not."""
+    """Hear the segment that the task file `argv[0]` names, and leave its words in the task's
+    working directory (`words.json`) with `outcome.json`, which says that they are there or, in one
+    sentence, why they are not."""
     argv = sys.argv[1:] if argv is None else argv
     task = json.loads(Path(argv[0]).read_text(encoding="utf-8"))
     work = Path(task["work"])
     try:
-        document = make(task)
-        files.write_json(work / "transcript.json", document)
-        # A server that was started from an older JobOS names no time zone in its task.
-        by = clock.by_zone(document["meeting"]["job"], task.get("zone"))
-        files.write_atomic(work / "transcript.txt", text(document, by))
+        files.write_json(work / "words.json", make(task))
         outcome = {"ok": True}
     except (Failure, engines.EngineError) as error:
         outcome = {"error": str(error)}
@@ -481,18 +503,18 @@ def _as_child() -> int:
 
 
 class Maker:
-    """Makes the transcripts of the meetings that wait for one, the oldest first and one at
-    a time, each in a child process of the server.
+    """Has the sound segments of meetings heard, one at a time, each in a child process of the
+    server, and keeps their words.
 
     `tend` is called every few seconds: it looks after the child that runs and starts the
-    next. A child whose meeting changed in the meantime is ended and what it made is
-    dropped: the meeting is gone, or it waits again and is made from the sound it has now.
-    One that fails, or runs longer than `allowed`, leaves its meeting as failed with one
-    sentence, and that meeting is not tried again until somebody asks for it.
+    next. A child goes on when its meeting grows, since it hears one segment and no more. It is
+    ended where that was replaced or deleted, or where somebody asked for its meeting to be heard
+    anew. One that fails, or runs longer than `allowed`, has its segment tried once more
+    (`hearing.TRIES`), and after that not again until somebody asks for it.
 
-    The server's log has a line when a transcript is begun, and one when it is made, has
-    failed, or is given up with its child. The lines name the meeting and hold nothing of
-    its transcript.
+    The server's log has a line when a segment is begun, and one when it is done, has failed, or is
+    given up with its child. The lines name the meeting and the segment and hold nothing of what
+    was said.
 
     The child is started so that everything it starts can be ended with it, the programs
     that read the sound and the recognizer with whatever that starts in turn: as a session
@@ -506,45 +528,86 @@ class Maker:
         self.state = Path(state)
         self.settings = settings or {}
         self.child: subprocess.Popen | None = None
-        self.meeting: dict | None = None
+        # The segment that it hears, as `hearing.Heard.due` gave it.
+        self.file: dict | None = None
         self.started = 0.0
         self._output = None
+        # The whole meetings whose two files need no more writing, by job and identifier; None
+        # until it was looked at which of them an earlier server had written.
+        self._written: set[tuple[str, str]] | None = None
 
     @property
     def output(self) -> Path:
         """Where the last child's own output is kept, for a failure that gave no reason."""
         return self.state / "transcribe.log"
 
-    def _work(self, meeting: dict) -> Path:
-        return self.state / "transcribe" / f"{meeting['job']}-{meeting['id']}"
+    def _work(self, client: str, name: str) -> Path:
+        return self.state / "transcribe" / f"{client}-{name}"
 
     def begin(self) -> None:
         """For a server that starts: no child of an earlier server is left to finish what
         the records call running, and its working directories are of no use."""
-        self.store.requeue_meetings()
+        self.store.heard.recover()
         shutil.rmtree(self.state / "transcribe", ignore_errors=True)
 
     def tend(self) -> None:
-        """Look after the child that runs. When none does, start one for the oldest meeting
-        that waits, if there is an engine to make its transcript with."""
-        if self.child is not None and not self._look_after():
+        """Look after the child that runs. When none does, start one for the next segment that
+        waits, if there is an engine to hear it with."""
+        free = self.child is None or self._look_after()
+        self._write_whole()
+        if not free or engines.choose(self.settings)[0] is None:
             return
-        due = self.store.due_meeting()
-        if due is None or engines.choose(self.settings)[0] is None:
-            return
-        if self.store.mark_meeting(due["job"], due["id"], "running", was=due):
+        due = self.store.heard.due()
+        if due is not None:
+            self.store.heard.begin(due)
             self._start(due)
 
     def end(self) -> None:
-        """End the child that runs. Its meeting waits again."""
+        """End the child that runs. Its segment waits again."""
         if self.child is not None:
             self._stop()
-            self._note("waiting", "ended with the server; it waits again")
+            self._say("ended with the server; it waits again"
+                      if self.store.heard.is_wanted(self.file) else GIVEN_UP)
             self._clear()
 
+    # The two files of a whole transcript
+
+    def _write_whole(self) -> None:
+        """Write the two files of every meeting that has come to be whole (`Heard.whole`).
+
+        Those that an earlier server wrote are left as they are. But where somebody has asked for
+        the meeting to be heard anew, they can be of the words before that, if the server ended
+        or could not write just then. So these are written again. A meeting whose transcript was
+        made as a whole has no others than those that were made with it."""
+        whole = self.store.heard.whole()
+        if self._written is None:
+            self._written = {key for key, anew_at in whole.items() if anew_at is None
+                             and all(path.exists() for path in kept(self.archive.root, *key))}
+        self._written &= whole.keys()
+        for job, identifier in sorted(whole.keys() - self._written):
+            with self.store.transaction():
+                meeting = self.store.meeting(job, identifier)
+                document = self.store.heard.transcript(meeting)
+            if meeting["state"] != "ready":
+                continue        # a file has arrived since
+            self._written.add((job, identifier))
+            if document is None:
+                continue
+            del document["said_until"]
+            written, words = kept(self.archive.root, job, identifier)
+            try:
+                files.write_json(written, document)
+                files.write_atomic(words, text(document, clock.of(self.store, job)))
+            except OSError as error:
+                # The words are in the records, and nobody who asks the server misses anything.
+                log.warning("the transcript %s could not be written: %s", written, error)
+
     def forget(self, job: str, identifier: str) -> bool:
-        """Remove the kept transcript of a meeting that changed or is no longer one, with what
-        a write of it that was cut off left beside it. Returns whether all of that is gone."""
+        """Remove the two files of a meeting that changed or is no longer one, with what a write
+        of them that was cut off left beside them. Returns whether all of that is gone. Where the
+        meeting is still whole, they are written anew."""
+        if self._written is not None:
+            self._written.discard((job, identifier))
         document, words = kept(self.archive.root, job, identifier)
         # `files.write_atomic` writes into such a file first and then gives it its name.
         beside = [path for whole in (document, words)
@@ -591,51 +654,43 @@ class Maker:
             return False
         return isinstance(document, dict) and document.get("input") == meeting["sound"]
 
-    def give_up(self, job: str, identifier: str) -> bool:
-        """End the child that makes the transcript of this meeting, where one does, and remove
-        the directory that it worked in. Returns whether the directory is gone.
+    # The child
 
-        What the last child printed goes as well. It can have been the one of this meeting, and
+    def give_up(self, gone: Collection[tuple[str, str]]) -> bool:
+        """Leave nothing here of sound segments that a deletion removed, each given as its client
+        and its name: end the child that hears one of them, and remove the directories in which
+        one was heard, which hold a copy of it. Returns whether all of that is gone. A child that
+        hears another segment goes on.
+
+        What the last child printed goes as well. It can have been the one of such a segment, and
         a recognizer that a package brings may print what it makes out. While the child of
-        another meeting runs, the file holds what that one prints, and stays."""
-        meeting = {"job": job, "id": identifier}
-        if self.child is not None and meeting == {key: self.meeting[key] for key in meeting}:
+        another segment runs, the file holds what that one prints, and stays."""
+        if self.child is not None and (self.file["client"], self.file["name"]) in gone:
             self._stop()
             self._say(GIVEN_UP)
             self._clear()
-        gone = self._remove_work(meeting)
+        cleared = all([self._remove_work(client, name) for client, name in gone])
         if self.child is None:
             try:
                 files.remove(self.output)
             except OSError as error:
                 log.warning("%s stays for now: it could not be removed (%s)", self.output, error)
-                gone = False
-        return gone
+                cleared = False
+        return cleared
 
-    def _remove_work(self, meeting: dict) -> bool:
-        """Remove the directory in which the transcript of a meeting was made. Returns whether
-        it is gone."""
-        work = self._work(meeting)
+    def _remove_work(self, client: str, name: str) -> bool:
+        """Remove the directory in which a segment was heard. Returns whether it is gone."""
+        work = self._work(client, name)
         shutil.rmtree(work, ignore_errors=True)
         if work.exists():
-            log.warning("%s, in which a transcript was made, stays for now: it could not be "
+            log.warning("%s, in which a recording was heard, stays for now: it could not be "
                         "removed", work)
             return False
         return True
 
-    def _start(self, meeting: dict) -> None:
-        work = self._work(meeting)
-        self._remove_work(meeting)
-        work.mkdir(parents=True)
-        segments = [{"path": str(self.archive.path(meeting["job"], meeting["client"],
-                                                   row["name"])), "start": row["start"]}
-                    for row in self.store.sound(meeting["client"], meeting["start"])
-                    if row["start"] < meeting["end"]]
-        # The child has no records, and writes the times of its text by the clock of the job.
-        zone = self.store.job_settings.all(meeting["job"])["zone"]
-        files.write_json(work / "task.json", {"meeting": meeting, "segments": segments,
-                                              "settings": self.settings, "work": str(work),
-                                              "zone": zone})
+    def _start(self, file: dict) -> None:
+        self.file, self.started = file, time.monotonic()
+        work = self._work(file["client"], file["name"])
         command = [sys.executable, *(["-B"] if sys.dont_write_bytecode else []),
                    "-m", "jobos.server.transcribe", str(work / "task.json")]
         # The child finds this JobOS also where it was not installed but is run from a
@@ -645,9 +700,13 @@ class Maker:
             str(Path(jobos.__file__).resolve().parent.parent), environment.get("PYTHONPATH")]))
         more = ({"creationflags": NEW_GROUP | _LOWEST} if WINDOWS
                 else {"start_new_session": True})
-        self.meeting, self.started = meeting, time.monotonic()
-        self._output = open(self.output, "wb")
         try:
+            self._remove_work(file["client"], file["name"])
+            work.mkdir(parents=True)
+            files.write_json(work / "task.json", {
+                "path": str(self.archive.path(file["job"], file["client"], file["name"])),
+                "sha256": file["sha256"], "settings": self.settings, "work": str(work)})
+            self._output = open(self.output, "wb")
             self.child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=self._output,
                                           stderr=subprocess.STDOUT, env=environment, **more)
         except OSError as error:
@@ -658,18 +717,12 @@ class Maker:
 
     def _look_after(self) -> bool:
         """See to the child that runs. Returns whether it is gone."""
-        meeting, child = self.meeting, self.child
-        try:
-            now = self.store.meeting(meeting["job"], meeting["id"])
-        except StoreError:
-            now = None
-        if now is None or (now["state"], now["sound"]) != ("running", meeting["sound"]):
-            # The meeting changed, is gone or is to be made again: what the child makes is
-            # the transcript of something else.
+        file, child = self.file, self.child
+        if not self.store.heard.is_wanted(file):
             self._stop()
             self._say(GIVEN_UP)
         elif child.poll() is None:
-            limit = allowed(meeting["end"] - meeting["start"])
+            limit = allowed(file["seconds"] or ring.PERIOD)
             if time.monotonic() - self.started <= limit:
                 return False
             self._stop()
@@ -681,47 +734,35 @@ class Maker:
         return True
 
     def _finish(self, status: int) -> None:
-        meeting, work = self.meeting, self._work(self.meeting)
+        work = self._work(self.file["client"], self.file["name"])
         outcome = files.read_json(work / "outcome.json", default=None)
         outcome = outcome if isinstance(outcome, dict) else {}
-        made = (work / "transcript.json", work / "transcript.txt")
-        if status == 0 and outcome.get("ok") and all(path.is_file() for path in made):
-            for source, target in zip(made, kept(self.archive.root, meeting["job"],
-                                                 meeting["id"])):
-                files.write_atomic(target, source.read_bytes())
-            if not self._note("ready", f"made in {int(time.monotonic() - self.started)} s"):
-                # The meeting is gone or has other sound since a moment ago: this is not
-                # its transcript, and it stays due.
-                self.forget(meeting["job"], meeting["id"])
+        words = files.read_json(work / "words.json", default=None)
+        if status == 0 and outcome.get("ok") and words is not None:
+            self._say(f"made in {int(time.monotonic() - self.started)} s"
+                      if self.store.heard.write(self.file, words) else GIVEN_UP)
         else:
             self._failed(str(outcome.get("error") or (
                 f"The transcription ended with status {status}; what it said is in "
                 f"{self.output}.")))
 
     def _failed(self, reason: str) -> None:
-        """Note that the transcript failed. The reason stands with the meeting alone, where a
-        deletion removes it: it can repeat what the recognizer heard. The log names the command
+        """Note that the segment could not be heard. The reason stands in the records alone, where
+        a deletion removes it: it can repeat what the recognizer heard. The log names the command
         that shows it."""
-        self._note("failed", f"failed. `jobos server meetings {self.meeting['job']}` says why",
-                   reason)
-
-    def _note(self, state: str, became: str, reason: str | None = None) -> bool:
-        """Note where the meeting stands, and say in the log what `became` of its transcript.
-        Where it is no longer the meeting the child was started for, nothing is noted, and
-        the log says that the transcript was given up. Returns whether it was noted."""
-        meeting = self.meeting
-        noted = self.store.mark_meeting(meeting["job"], meeting["id"], state, reason,
-                                        was={"state": "running", "sound": meeting["sound"]})
-        if noted:
-            self._say(became, logging.WARNING if state == "failed" else logging.INFO)
-        else:
+        tries = self.store.heard.failed(self.file, reason)
+        if not tries:
             self._say(GIVEN_UP)
-        return noted
+        elif tries < hearing.TRIES:
+            self._say("failed, and is tried once more", logging.WARNING)
+        else:
+            self._say(f"failed. `jobos server transcript {self.file['job']} "
+                      f"{self.file['meeting']}` says why", logging.WARNING)
 
     def _say(self, what: str, level: int = logging.INFO) -> None:
-        """A line of the server's log about the transcript that is being made."""
-        log.log(level, "transcript of meeting %s of %s: %s", self.meeting["id"],
-                self.meeting["job"], what)
+        """A line of the server's log about the segment that is being heard."""
+        log.log(level, "transcript of meeting %s of %s, %s: %s", self.file["meeting"],
+                self.file["job"], self.file["name"], what)
 
     def _stop(self) -> None:
         """End the child with all it started."""
@@ -750,8 +791,9 @@ class Maker:
                 pass
         if self._output is not None:
             self._output.close()
-        self._remove_work(self.meeting)
-        self.child = self.meeting = self._output = None
+        self._remove_work(self.file["client"], self.file["name"])
+        self.child = self.file = self._output = None
+        self.store.heard.rest()
 
 
 if __name__ == "__main__":

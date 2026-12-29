@@ -35,7 +35,8 @@ class CutOff(Case):
                          for number in range(12)]
         name = ring.segment_name(ring.VIDEO, T0 + 4 * P + 7)
         self.file(self.client, name).write_bytes(b"no row names it")
-        work = self.state / "transcribe" / f"acme-{self.meeting['id']}"
+        name = ring.segment_name(ring.AUDIO, T0 + 4 * P)
+        work = self.state / "transcribe" / f"{self.client.id}-{name}"
         work.mkdir(parents=True)
         (work / "far.wav").write_bytes(b"what was said")
         self.work = work
@@ -120,16 +121,24 @@ class CutOff(Case):
                 self.delete(*self.stretch)
         self.assertEqual(list(self.store._connection.iterdump()), before)
 
-    def test_a_transcript_that_was_made_anew_since_is_not_removed_again(self):
-        """The old one could not be removed at first, and was replaced before the next try."""
+    def test_a_transcript_that_was_written_anew_since_is_written_once_more(self):
+        """The old one could not be removed at first, and was replaced before the next try. That
+        takes the new one, and the maker writes it again: its words are in the records."""
         self.scene()
+        for file in self.store.segments("acme", track=ring.AUDIO):
+            self.store.heard.write(file, {
+                "turns": [{"start": 1.0, "end": 2.0, "side": "me", "text": "what is left"}],
+                "seconds": 299.0, "engine": "example", "model": None, "language": None})
         with mock.patch.object(self.maker, "forget", return_value=False):
             self.assertEqual(self.delete(T0 + 7 * P, T0 + 7 * P + 10)["unfinished"], 1)
         [now, _] = self.store.meetings("acme")
         self.assertEqual(now["id"], self.meeting["id"], "it begins where it began")
         document, _ = self.transcribed(now, "what is left")
         self.another().finish()
-        self.assertEqual(json.loads(document.read_text())["said"], "what is left")
+        self.assertFalse(document.exists())
+        self.maker.tend()
+        self.assertEqual([turn["text"] for turn in json.loads(document.read_text())["turns"]],
+                         ["what is left"] * 4)
         self.assertEqual(self.store.deletions()[0]["state"], "done")
 
     def test_it_goes_on_under_the_lock_of_the_pass(self):
@@ -268,8 +277,8 @@ class NotRemoved(Case):
     def test_a_working_directory_that_cannot_be_removed_leaves_it_unfinished(self):
         self.day(self.client, T0 + 10 * P, "qqqqLLLLqqqq")
         self.watch.once()
-        [meeting] = self.store.meetings("acme")
-        work = self.state / "transcribe" / f"acme-{meeting['id']}"
+        name = ring.segment_name(ring.AUDIO, T0 + 14 * P)
+        work = self.state / "transcribe" / f"{self.client.id}-{name}"
         work.mkdir(parents=True)
         with mock.patch.object(shutil, "rmtree"):
             self.assertEqual(self.delete(T0 + 14 * P, T0 + 15 * P)["unfinished"], 1)

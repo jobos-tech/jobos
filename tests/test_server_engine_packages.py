@@ -9,6 +9,7 @@ points name beside them, and puts it on the path for the length of one test. So
 """
 
 import contextlib
+import hashlib
 import http.client
 import importlib
 import io
@@ -781,9 +782,10 @@ class FromAPackage(transcripts.MakerCase):
         self.assertEqual((document["engine"], document["model"], document["language"]),
                          ("stand-in", "tiny-stand-in", "en"))
         self.assertEqual([json.loads(line) for line in self.packages.notes("heard")],
-                         [["far.wav", "en", ["Acme"]], ["near.wav", "en", ["Acme"]]])
-        # The server asked for the engine and so did its child, each of them once.
-        self.assertEqual(self.packages.notes("imported"), ["stand_in_engine"] * 2)
+                         [["far.wav", "en", ["Acme"]], ["near.wav", "en", ["Acme"]]] * 2)
+        # The server asked for the engine and so did the child for each of the two files, each of
+        # them once.
+        self.assertEqual(self.packages.notes("imported"), ["stand_in_engine"] * 3)
 
     def test_an_engine_that_fails_at_its_work_costs_that_meetings_transcript(self):
         first, second = self.meeting(), self.meeting(transcripts.T0 + 20 * transcripts.P)
@@ -874,21 +876,16 @@ class Example(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         work = Path(tmp.name) / "work"
         work.mkdir()
-        start, period = transcripts.T0, transcripts.P
-        transcripts.tone(work.parent / "a.mkv", far=True)
-        transcripts.tone(work.parent / "b.mkv", near=True)
-        task = {"meeting": {"id": "20260314T1015-abcd", "job": "acme", "client": "c_abcd",
-                            "start": start, "end": start + 3 * period, "state": "running",
-                            "sound": "0" * 16},
-                "segments": [{"path": str(work.parent / "a.mkv"), "start": start},
-                             {"path": str(work.parent / "b.mkv"), "start": start + period}],
-                "settings": settings("fixed-words"), "work": str(work)}
-        document = transcribe.make(task)
-        self.assertEqual((document["engine"], document["model"]), ("fixed-words", None))
+        sound = work.parent / "a.mkv"
+        transcripts.tone(sound, far=True, near=True)
+        made = transcribe.make({
+            "path": str(sound), "sha256": hashlib.sha256(sound.read_bytes()).hexdigest(),
+            "settings": settings("fixed-words"), "work": str(work)})
+        self.assertEqual((made["engine"], made["model"]), ("fixed-words", None))
         # The engine says the same of both sides, each time where the side's sound begins.
-        self.assertEqual([turn["side"] for turn in document["turns"]], ["them", "me"])
-        for turn, begins in zip(document["turns"], (start, start + period)):
-            self.assertAlmostEqual(turn["start"], begins, delta=0.1)
+        self.assertEqual([turn["side"] for turn in made["turns"]], ["them", "me"])
+        for turn in made["turns"]:
+            self.assertAlmostEqual(turn["start"], 0, delta=0.1)
             self.assertIn("fixed", turn["text"])
 
 

@@ -639,7 +639,7 @@ class Store:
         have no sound there until the pass measures the segment anew.
 
         A meeting that the segment begins in has it as one more file to hear from then on, or
-        once more where its bytes are others now.
+        once more where its bytes are others now or it could not be heard before.
 
         Returns whether the segment was noted. It is not where a deletion turns it away
         (`jobos.server.deletion.turned_away`). That is asked in the same transaction: a
@@ -658,6 +658,10 @@ class Store:
                 for table in ("screen_text", "heard"):
                     db.execute(f"DELETE FROM {table} WHERE client = ? AND name = ? "
                                "AND (sha256 <> ? OR ?)", (client, name, sha256, resumed))
+                # A file that could not be heard is tried anew, since what the archive held of it
+                # can have been damaged.
+                failed = db.execute("DELETE FROM heard WHERE client = ? AND name = ? "
+                                    "AND turns IS NULL", (client, name)).rowcount
                 if resumed:
                     db.execute("UPDATE sound SET sha256 = '' WHERE client = ? AND name = ? "
                                "AND sha256 = ?", (client, name, sha256))
@@ -673,7 +677,7 @@ class Store:
                     "pruned_at = NULL, arrival = excluded.arrival",
                     (client, name, job, track, start, size, sha256, self.clock(), ended,
                      arrival))
-                if track == ring.AUDIO and (resumed or known is None):
+                if track == ring.AUDIO and (resumed or failed or known is None):
                     self.heard.restate(db, client, start, start + 1)
             if place is not None:
                 place()
@@ -904,13 +908,6 @@ class Store:
             raise StoreError("no_meeting", f"the job {job} has no meeting {identifier}")
         return dict(row)
 
-    def due_meeting(self) -> dict | None:
-        """The oldest meeting whose transcript is waiting to be made. One that may still be
-        going on is not due: its transcript would be that of half a meeting."""
-        row = self._one("SELECT * FROM meetings WHERE state = 'waiting' AND open = 0 "
-                        "ORDER BY start, client LIMIT 1")
-        return dict(row) if row is not None else None
-
     def mark_meeting(self, job: str, identifier: str, state: str, reason: str | None = None,
                      was: dict | None = None) -> bool:
         """Note where a meeting's transcript stands. With `was`, only if the meeting still
@@ -922,12 +919,6 @@ class Store:
             values += [was["state"], was["sound"]]
         with self._write() as db:
             return db.execute(query, values).rowcount == 1
-
-    def requeue_meetings(self) -> None:
-        """Let every transcript that was being made wait again. For a server that starts:
-        whatever made them ended with the server before it."""
-        with self._write() as db:
-            db.execute("UPDATE meetings SET state = 'waiting' WHERE state = 'running'")
 
     # Deletions
     #

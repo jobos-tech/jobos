@@ -217,14 +217,16 @@ class TheCommands(Home):
                     (1, "", f"jobos: the meeting {self.open} waits for its transcript, which the "
                             "running server makes: jobos server run\n"))
 
-    def test_a_transcript_that_is_asked_for_anew_is_made_when_the_meeting_is_over(self):
+    def test_a_transcript_that_is_asked_for_anew_is_made_while_the_meeting_goes_on(self):
         self.store.mark_meeting("acme", self.open, "failed", "It failed.")
         code, out, err = self.run_command("server", "transcribe", "acme", self.open)
         self.assertEqual((code, err), (0, ""))
         self.assertIn("will be made again", out)
         meeting = self.store.meeting("acme", self.open)
         self.assertEqual((meeting["state"], meeting["open"]), ("waiting", 1))
-        self.assertIsNone(self.store.due_meeting())
+        self.store.record_segment(meeting["client"], "acme", ring.segment_name(
+            ring.AUDIO, meeting["start"]), ring.AUDIO, meeting["start"], 100, "0" * 64)
+        self.assertEqual(self.store.heard.due()["meeting"], self.open)
 
 
 class TheTwoFunctions(OneGoesOn):

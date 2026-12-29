@@ -414,28 +414,11 @@ class WhoSeesEveryOne(OneGoesOn):
         self.ends()
         self.assertEqual([one["id"] for one in self.store.meetings("acme")], [self.meeting["id"]])
 
-    def test_the_maker_takes_a_meeting_only_when_its_mark_has_gone(self):
-        self.assertIsNone(self.store.due_meeting())
-        self.ends()
-        self.assertEqual(self.store.due_meeting()["id"], self.meeting["id"])
-
-    def test_an_older_meeting_is_made_while_a_later_one_goes_on(self):
-        self.day(self.client, T0 - 20 * P, "qqqqLLqqqq")
-        self.watch.once()
-        self.assertEqual(self.store.due_meeting()["start"], T0 - 17 * P)
-
-    def test_the_maker_goes_on_with_a_meeting_whose_mark_comes_back(self):
-        self.ends()
-        self.maker.meeting = self.store.due_meeting()
-        self.store.mark_meeting("acme", self.meeting["id"], "running")
-        self.maker.child = mock.Mock(**{"poll.return_value": None})
-        self.maker.started = transcribe.time.monotonic()
-        with self.store.transaction() as db:
-            db.execute("UPDATE meetings SET open = 1, over_at = NULL")
-        with mock.patch.object(self.maker, "_stop") as stopped:
-            self.assertFalse(self.maker._look_after(), "the child is left to its work")
-        stopped.assert_not_called()
-        self.maker.child = self.maker.meeting = None
+    def test_the_maker_takes_the_files_of_a_meeting_whether_it_has_the_mark_or_not(self):
+        for _ in range(2):
+            due = self.store.heard.due()
+            self.assertEqual((due["meeting"], due["start"]), (self.meeting["id"], T0 + 7 * P))
+            self.ends()
 
     def test_the_sweep_leaves_the_transcript_of_an_open_meeting(self):
         """Its mark went and has come back since."""

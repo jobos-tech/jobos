@@ -159,7 +159,7 @@ def _transcribe(args: argparse.Namespace) -> int:
         missing = engines.choose(run.command_settings(dirs))[1]
         if missing:
             raise ValueError(missing)
-        store.mark_meeting(args.job, args.meeting, "waiting")
+        store.heard.anew(args.job, args.meeting)
     finally:
         store.close()
     if (dirs.state / "server.json").exists():

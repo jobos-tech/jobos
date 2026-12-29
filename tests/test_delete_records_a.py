@@ -346,20 +346,22 @@ class AMoveThatWasCutOff(Replacing):
 
 
 class Hears:
-    """Stands for the child that makes a transcript, and has ended before anybody looks at it. Of
-    each recording that it is given it hears how many bytes the file has, and nothing where there
-    is no file."""
+    """Stands for the child that hears a recording, and has ended before anybody looks at it. It
+    hears how many bytes the file has, and fails where there is none."""
 
     pid, returncode = None, 0       # nothing is there that could be ended
 
     def __init__(self, command, **_):
         task = files.read_json(command[-1])
         work = Path(task["work"])
-        paths = [Path(one["path"]) for one in task["segments"]]
-        files.write_json(work / "transcript.json",
-                         {"heard": [path.stat().st_size for path in paths if path.exists()]})
-        files.write_atomic(work / "transcript.txt", "")
-        files.write_json(work / "outcome.json", {"ok": True})
+        path = Path(task["path"])
+        if path.exists():
+            files.write_json(work / "words.json", {
+                "turns": [{"start": 9.0, "end": 10.0, "side": "them",
+                           "text": str(path.stat().st_size)}],
+                "seconds": 300.0, "engine": "example", "model": None, "language": None})
+        files.write_json(work / "outcome.json",
+                         {"ok": True} if path.exists() else {"error": "There is no file."})
         self.stdin = io.BytesIO()
 
     def poll(self) -> int:
@@ -428,18 +430,20 @@ class WhatIsMadeOfItsSoundMeanwhile(Replacing):
                                  [found["sound"] for found in meetings])
 
     def heard(self) -> list[int]:
-        """What the transcript of the one meeting heard, once the maker has looked twice: at the
-        first look it begins one that is due, and at the second it finds it made."""
+        """What the transcript of the one meeting heard, once the maker has looked until nothing is
+        due any more."""
         with mock.patch.object(transcribe.subprocess, "Popen", Hears), \
                 mock.patch.object(transcribe.engines, "choose", return_value=(object(), None)):
-            self.maker.tend()
-            self.maker.tend()
+            for _ in range(9):
+                self.maker.tend()
+        self.assertIsNone(self.maker.child)
         [meeting] = self.store.meetings("acme")
         self.assertEqual(meeting["state"], "ready")
-        return transcribe.read(self.data, "acme", meeting["id"])["heard"]
+        return [int(turn["text"]) for turn in self.store.heard.transcript(meeting)["turns"]]
 
     def test_a_transcript_that_is_begun_before_it_is_measured_again_has_it_too(self):
-        """The maker looks every two seconds, and the pass measures once a minute."""
+        """The maker looks after every pass and every two seconds, and a pass can end before it
+        has measured everything."""
         self.day(self.client, T0, "qqqqL.LLqqqq")
         self.name = ring.segment_name(ring.AUDIO, T0 + 5 * P)
         with mock.patch.object(os, "replace", side_effect=Crash), self.assertRaises(Crash):

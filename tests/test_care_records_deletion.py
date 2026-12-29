@@ -293,7 +293,7 @@ class Meetings(Case):
         self.assertEqual(self.store.sound(self.client.id, 0), [])
 
     def in_work(self) -> subprocess.Popen:
-        """Have the maker begin the transcript of the oldest meeting that waits, with a child
+        """Have the maker begin with the first file of the oldest meeting that waits, with a child
         that would be at it for a minute."""
         real = subprocess.Popen
 
@@ -305,44 +305,46 @@ class Meetings(Case):
             self.maker.tend()
         return self.maker.child
 
-    def test_a_transcript_in_work_is_ended_and_its_working_directory_is_gone(self):
-        [meeting] = self.heard("qqqqLLLLqqqq")
+    def test_a_file_that_is_being_heard_is_given_up_and_its_working_directory_is_gone(self):
+        self.heard("qqqqLLLLqqqq")
         child = self.in_work()
-        work = self.state / "transcribe" / f"acme-{meeting['id']}"
+        [work] = (self.state / "transcribe").iterdir()
         self.assertTrue((work / "task.json").exists())
-        self.delete(T0 + 4 * P, T0 + 5 * P)
+        self.delete(T0 + 3 * P, T0 + 5 * P)
         self.assertIsNotNone(child.poll(), "the child goes on")
         self.assertIsNone(self.maker.child)
         self.assertFalse(work.exists())
 
-    def test_a_transcript_in_work_of_another_meeting_goes_on(self):
+    def test_a_file_that_is_being_heard_of_another_meeting_goes_on(self):
         self.heard("qqqqLLLLqqqqqLLLLqqqq")
         child = self.in_work()
         self.delete(T0 + 14 * P, T0 + 15 * P)
         self.assertIsNone(child.poll())
         self.assertIs(self.maker.child, child)
-        self.assertTrue(self.maker.output.exists(), "what this child prints is of its meeting")
+        self.assertTrue(self.maker.output.exists(), "what this child prints is of its file")
 
-    def test_what_the_last_child_printed_goes_with_a_transcript(self):
-        """A recognizer of a package can print there what it makes out."""
+    def test_what_the_last_child_printed_goes_with_a_recording_of_sound(self):
+        """A recognizer of a package can print there what it makes out. Nothing says which file
+        that child heard."""
         self.heard("qqqqLLLLqqqq")
         self.maker.output.write_text("what was said")
-        self.delete(T0, T0 + 10)
-        self.assertTrue(self.maker.output.exists(), "no meeting was in that stretch")
+        self.deliver(self.client, T0 - 2 * P)
+        self.delete(T0 - 2 * P, T0 - 2 * P + 10)
+        self.assertTrue(self.maker.output.exists(), "a picture was in that stretch")
         with mock.patch.object(transcribe.files, "remove", side_effect=PermissionError):
-            self.assertFalse(self.maker.give_up("acme", "20260314T1030-c001"))
+            self.assertFalse(self.maker.give_up({(self.client.id, "a-20260314T101500Z.mkv")}))
         self.delete(T0 + 4 * P, T0 + 5 * P)
         self.assertFalse(self.maker.output.exists())
 
-    def test_a_transcript_is_made_again_from_the_sound_that_is_left(self):
+    def test_a_transcript_made_as_a_whole_is_made_again_from_the_sound_that_is_left(self):
         [meeting] = self.heard("qqqqLLLLqqqq")
         self.transcribed(meeting)
-        self.delete(T0 + 8 * P, T0 + 8 * P + 10)
+        self.delete(T0 + 3 * P, T0 + 3 * P + 10)
         self.in_work()
-        task = json.loads((self.state / "transcribe" / f"acme-{meeting['id']}" /
-                           "task.json").read_text(encoding="utf-8"))
-        self.assertEqual([(one["start"] - T0) // P for one in task["segments"]],
-                         [3, 4, 5, 6, 7])
+        [work] = (self.state / "transcribe").iterdir()
+        task = json.loads((work / "task.json").read_text(encoding="utf-8"))
+        self.assertEqual(task["path"], str(self.file(self.client, ring.segment_name(
+            ring.AUDIO, T0 + 4 * P))))
 
 
 class Records(Case):

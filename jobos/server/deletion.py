@@ -588,7 +588,8 @@ class Deletions:
         # that had delivered nothing of the stretch that the records name.
         covered = clients if clients is not None else [
             client.id for client in self.store.clients() if client.job == job]
-        work = [*(("child", meeting["client"], meeting["id"]) for meeting in plan.meetings),
+        work = [*([("child", None, None)] if any(row["track"] == ring.AUDIO
+                                                 for row in plan.rows) else []),
                 *(("meetings", client, json.dumps(span)) for client, span in plan.judged.items()),
                 *(("transcript", meeting["client"], meeting["id"]) for meeting in plan.meetings),
                 # Before the files go: Windows deletes none that the process has open.
@@ -605,9 +606,9 @@ class Deletions:
             db.executemany(f"DELETE FROM {table} WHERE client = ? AND name = ?", gone)
         db.executemany("DELETE FROM notes WHERE job = ? AND id = ?",
                        [(job, note) for note in (*(one["id"] for one in plan.notes), *days)])
-        # From here on no transcript of these meetings is given to anybody, and each that is
-        # still a meeting has its transcript made again, also where its sound reads as before: a
-        # recording that was not measured yet is no part of the digest.
+        # From here on no transcript of these meetings is given to anybody, until each was looked
+        # for again in the sound that is left (`_meetings`). Its row names the sound that was
+        # there until then, and a record that was written from the removed words names that too.
         db.executemany("UPDATE meetings SET state = 'waiting', reason = NULL, changed_at = ? "
                        "WHERE job = ? AND id = ?",
                        [(now, job, meeting["id"]) for meeting in plan.meetings])
@@ -687,8 +688,16 @@ class Deletions:
 
     # The kinds of work. Each says whether its thing is gone, and is safe to do again.
 
-    def _child(self, made: dict, client: str, meeting: str) -> bool:
-        return self.watch.maker.give_up(made["job"], meeting)
+    def _names(self, made: dict) -> set[tuple[str, str]]:
+        """The recordings that the deletion removed, each as its pairing and its name."""
+        with self.store.transaction() as db:
+            return {(row["client"], row["name"]) for row in db.execute(
+                "SELECT client, name FROM deleted WHERE deletion = ?", (made["number"],))}
+
+    def _child(self, made: dict, _: Any, __: Any) -> bool:
+        """The process that makes words of one of the removed recordings, and the copy that it was
+        given. One that is at work on another recording goes on."""
+        return self.watch.maker is None or self.watch.maker.give_up(self._names(made))
 
     def _meetings(self, made: dict, client: str, span: str) -> bool:
         first, until = json.loads(span)
@@ -699,22 +708,13 @@ class Deletions:
         return True
 
     def _transcript(self, made: dict, client: str, meeting: str) -> bool:
-        try:
-            if self.store.meeting(made["job"], meeting)["state"] == "ready":
-                return True     # it was made anew from what is left, in the place of the old one
-        except StoreError:
-            pass                # what is left is no meeting
+        """The two files of a meeting. The maker writes them again from what is left."""
         return self.watch.maker.forget(made["job"], meeting)
 
     def _reading(self, made: dict, _: None, __: None) -> bool:
         """The process that reads the words on the screens, where it is at work on one of the
         removed recordings, and the pictures that it was given."""
-        if self.reader is None:
-            return True
-        with self.store.transaction() as db:
-            gone = {(row["client"], row["name"]) for row in db.execute(
-                "SELECT client, name FROM deleted WHERE deletion = ?", (made["number"],))}
-        return self.reader.forget(gone)     # once the transaction is over, as it asks
+        return self.reader is None or self.reader.forget(self._names(made))
 
     def _recording(self, made: dict, client: str, name: str) -> bool:
         try:

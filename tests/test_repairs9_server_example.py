@@ -7,6 +7,7 @@ word. The package is found here as `tests/test_server_engine_packages.py` finds 
 neither built nor installed.
 """
 
+import hashlib
 import importlib
 import sys
 import tempfile
@@ -79,24 +80,20 @@ class OneFile(Case):
 @transcripts.needs_tools
 class ATranscript(Case):
     def test_a_side_with_sound_has_its_words_and_a_side_without_has_no_turn(self):
-        """The first period of the meeting is silent on both sides. In the second the other
-        people are heard, and the person at the computer is not."""
-        begins, period = transcripts.T0, transcripts.P
-        segments = []
+        """The first file is silent on both sides. In the second the other people are heard, and
+        the person at the computer is not."""
+        heard = []
         for number, far in enumerate((False, True)):
-            path = self.tmp / f"{number}.mkv"
+            path, work = self.tmp / f"{number}.mkv", self.tmp / f"work {number}"
             transcripts.tone(path, far=far)
-            segments.append({"path": str(path), "start": begins + number * period})
-        work = self.tmp / "work"
-        work.mkdir()
-        document = transcribe.make({
-            "meeting": {"id": "20260314T1015-abcd", "job": "acme", "client": "c_abcd",
-                        "start": begins, "end": begins + 2 * period, "state": "running",
-                        "sound": "0" * 16},
-            "segments": segments, "settings": settings("fixed-words"), "work": str(work)})
-        [turn] = document["turns"]
+            work.mkdir()
+            heard.append(transcribe.make({
+                "path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                "settings": settings("fixed-words"), "work": str(work)})["turns"])
+        silent, [turn] = heard
+        self.assertEqual(silent, [])
         self.assertEqual((turn["side"], turn["text"]), ("them", SAID))
-        self.assertAlmostEqual(turn["start"], begins + period, delta=0.1)
+        self.assertAlmostEqual(turn["start"], 0, delta=0.1)
         self.assertAlmostEqual(turn["end"], turn["start"] + 1, delta=0.02)
 
 

@@ -3,6 +3,7 @@ gone, which on Windows it has to do without reading its standard input, and what
 where the built-in recognizer is installed and cannot be loaded."""
 
 import contextlib
+import hashlib
 import importlib
 import io
 import json
@@ -373,11 +374,11 @@ class NotLoaded(unittest.TestCase):
         """The list of meetings shows `outcome.json`'s sentence as it is, so the sentence
         of the engine is not wrapped into another one, and no trace is printed for it."""
         work = self.package("raise PermissionError(13, 'Access is denied')")
-        task = work / "task.json"
+        task, recording = work / "task.json", work / "recording.mkv"
+        recording.write_bytes(b"some sound")
         task.write_text(json.dumps({
-            "meeting": {"id": "20260314T1015-abcd", "job": "acme", "client": "c_abcd",
-                        "start": 1773483300, "end": 1773484200, "sound": "0" * 16},
-            "segments": [], "settings": {}, "work": str(work)}), encoding="utf-8")
+            "path": str(recording), "sha256": hashlib.sha256(b"some sound").hexdigest(),
+            "settings": {}, "work": str(work)}), encoding="utf-8")
         sound = {side: work / f"{side}.wav" for side in transcribe.SIDES}
         printed = io.StringIO()
         with mock.patch.object(transcribe, "join", return_value=sound), \
@@ -386,7 +387,7 @@ class NotLoaded(unittest.TestCase):
         self.assertEqual(json.loads((work / "outcome.json").read_text(encoding="utf-8")),
                          {"error": NOT_LOADED + "PermissionError: [Errno 13] Access is denied."})
         self.assertEqual(printed.getvalue(), "")
-        self.assertFalse((work / "transcript.json").exists())
+        self.assertFalse((work / "words.json").exists())
 
 
 if __name__ == "__main__":

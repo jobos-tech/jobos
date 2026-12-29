@@ -192,10 +192,10 @@ class ReportsOfTheChild(transcripts.MakerCase):
         self.stand_ins = StandIns(self)
 
     def noted_by(self, start, **chosen):
-        """What the stand-ins note while the transcript of a meeting is made."""
+        """What the stand-ins note while the transcript of a meeting of one file is made."""
         self.stand_ins.anew("0")
         self.maker.settings = {"transcribe": chosen}
-        identifier = self.meeting(start)
+        identifier = self.meeting(start, periods=1)
         self.until(lambda: self.state_of(identifier) not in ("waiting", "running"))
         meeting = self.store.meeting("acme", identifier)
         self.assertEqual((meeting["state"], meeting["reason"]), ("ready", None))

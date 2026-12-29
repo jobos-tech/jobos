@@ -240,8 +240,8 @@ class Arrivals(threading.Event):
 
 
 class TheMaker(Case):
-    """A computer that could not deliver sends its files one after the other, the oldest first. A
-    transcript that is begun in between is of half a meeting, and the next file has it given up."""
+    """A computer that could not deliver sends its files one after the other, the oldest first. Each
+    is heard by itself, so nothing has to wait for the next."""
 
     def looks(self, *arrivals, until):
         """At which seconds the pass looks after its maker, where sound files arrive at these, and
@@ -258,12 +258,9 @@ class TheMaker(Case):
         self.assertIsNone(passing.error)
         return looks, rounds
 
-    def test_it_is_looked_after_when_no_file_has_come_for_two_seconds(self):
+    def test_it_is_looked_after_behind_every_pass_and_every_two_seconds(self):
         self.assertEqual(self.looks(5, 6, 7.5, 9, until=11),
-                         ([0, 2, 4, 11], [0, 5, 6, 7.5, 9]))
-
-    def test_files_that_come_more_slowly_do_not_keep_it_waiting(self):
-        self.assertEqual(self.looks(3, 6, until=8), ([0, 2, 5, 8], [0, 3, 6]))
+                         ([0, 2, 4, 5, 6, 7.5, 9, 11], [0, 5, 6, 7.5, 9]))
 
 
 class TheServer(Home):

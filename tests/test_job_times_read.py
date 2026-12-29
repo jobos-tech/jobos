@@ -1,19 +1,17 @@
 """The commands that print what is kept of a job by the clock of the job: its meetings and what was
 said in them, its tasks and the readers of its chats, its notes and what was changed of it. And
-the text file beside a transcript, which a child process of the server writes."""
+the text file beside a transcript, which the server writes."""
 
 import json
 import unittest
-from pathlib import Path
 from unittest import mock
 
 from jobos import files
 from jobos.server import transcribe
 from jobos.server.clock import by_zone
-from tests.clock_case import NOBODYS_ZONE
 from tests.job_times_case import (BACK, CASE, FORWARD, SAID, START, UNKNOWN, TimesCase, session,
                                   shown, this_computer, told)
-from tests.test_clock import clock, own_clock, zone_file, zones
+from tests.test_clock import clock, own_clock
 from tests.test_server_transcribe import MakerCase, needs_tools
 
 COMMANDS = ("meetings", "transcript", "task", "reader", "note list", "note search", "changes")
@@ -101,42 +99,23 @@ class TheTextBesideATranscript(TimesCase):
                 without = clock(case.offset, name=None, known=False)
                 self.assertEqual(transcribe.text(document, without), self.text(case, start, ""))
 
-    def left_by_the_child(self, **task) -> str:
-        """The text that the child leaves for a task with these keys beside those that it needs."""
-        work = self.tmp / "work"
-        work.mkdir(exist_ok=True)
-        (self.tmp / "task.json").write_text(json.dumps({"work": str(work), **task}),
-                                            encoding="utf-8")
-        with mock.patch.object(transcribe, "make", return_value=self.document(START)):
-            self.assertEqual(transcribe.main([str(self.tmp / "task.json")]), 0)
-        return (work / "transcript.txt").read_text(encoding="utf-8")
+    def written_by_the_server(self) -> str:
+        """The text that a server writes of the meeting, whose words are all there."""
+        _, file = transcribe.kept(self.data, "acme", self.meeting["id"])
+        file.unlink(missing_ok=True)
+        whole = {**self.document(START), "said_until": START + 1500}
+        with mock.patch.object(self.store.heard, "transcript", return_value=whole):
+            transcribe.Maker(self.store, self.archive, self.state, {}).tend()
+        return file.read_text(encoding="utf-8")
 
-    def test_the_child_writes_it_by_the_zone_that_its_task_names(self):
-        with zones({NOBODYS_ZONE: zone_file(BACK)}), own_clock(FORWARD):
-            self.assertEqual(self.left_by_the_child(zone=NOBODYS_ZONE),
-                             self.text(BACK, START, SAID))
-            # The job has none, or the server that wrote the task knew of none yet.
-            for task in ({"zone": None}, {}):
-                with self.subTest(task=task):
-                    self.assertEqual(self.left_by_the_child(**task), self.text(FORWARD, START, ""))
-        with self.zone_that_is_not_known(), own_clock(FORWARD):
-            self.assertEqual(self.left_by_the_child(zone=NOBODYS_ZONE),
-                             self.text(FORWARD, START, UNKNOWN))
-
-    def test_the_server_names_the_zone_of_the_job_in_the_task(self):
+    def test_the_server_writes_it_by_the_clock_that_the_job_has(self):
         self.lay()
-        tasks = []
-
-        def write_json(path: Path, what: dict) -> None:
-            tasks.append((path.name, what))
-
-        with mock.patch.object(transcribe.files, "write_json", write_json), \
-                mock.patch.object(transcribe.subprocess, "Popen", side_effect=OSError("not here")):
-            self.maker._start(self.meeting)
-            with self.zone(FORWARD):
-                self.maker._start(self.meeting)
-        self.assertEqual([(name, task["zone"]) for name, task in tasks],
-                         [("task.json", None), ("task.json", NOBODYS_ZONE)])
+        with own_clock(FORWARD):
+            self.assertEqual(self.written_by_the_server(), self.text(FORWARD, START, ""))
+        with self.zone(BACK), own_clock(FORWARD):
+            self.assertEqual(self.written_by_the_server(), self.text(BACK, START, SAID))
+        with self.zone_that_is_not_known(), own_clock(FORWARD):
+            self.assertEqual(self.written_by_the_server(), self.text(FORWARD, START, UNKNOWN))
 
     def test_one_that_is_there_stays_and_the_command_prints_by_the_clock_of_now(self):
         self.lay()
@@ -150,12 +129,12 @@ class TheTextBesideATranscript(TimesCase):
 
 
 @needs_tools
-class ByTheChildOfAServer(MakerCase):
-    def test_the_text_that_it_leaves_is_by_the_zone_of_the_job(self):
+class FromTheSound(MakerCase):
+    def test_the_text_that_is_kept_is_by_the_zone_of_the_job(self):
         self.store.job_settings.change("acme", {"zone": "UTC"}, "command")
         identifier = self.meeting()
         self.maker.tend()
-        self.until(lambda: self.state_of(identifier) != "running")
+        self.until(lambda: self.state_of(identifier) == "ready")
         document, file = transcribe.kept(self.archive.root, "acme", identifier)
         by = by_zone("acme", "UTC")
         text = file.read_text(encoding="utf-8")

@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import cli
+from jobos import cli, ring
 from jobos.server import engines, passes, transcribe
 from tests.care_records_case import P, T0, Case
 
@@ -57,12 +57,16 @@ class AFailedTranscript(Case):
             patch.start()
             self.addCleanup(patch.stop)
         client = self.paired()
-        self.day(client, T0, "qqqqLLLLqqqq")
+        self.day(client, T0, "...qL.qqqqqq")
         self.watch.once()
         [self.meeting] = self.store.meetings("acme")
-        about = f"transcript of meeting {self.meeting['id']} of acme: "
-        self.begun = ("INFO", about + "begun")
-        self.failed = ("WARNING", about + "failed. `jobos server meetings acme` says why")
+        about = f"transcript of meeting {self.meeting['id']} of acme, "
+        self.expected = [line for start in (T0 + 3 * P, T0 + 4 * P) for line in (
+            ("INFO", f"{about}{ring.segment_name('a', start)}: begun"),
+            ("WARNING", f"{about}{ring.segment_name('a', start)}: failed, and is tried once more"),
+            ("INFO", f"{about}{ring.segment_name('a', start)}: begun"),
+            ("WARNING", f"{about}{ring.segment_name('a', start)}: failed. `jobos server transcript "
+                        f"acme {self.meeting['id']}` says why"))]
 
     def start(self, command: list[str], **options):
         """The process that makes a transcript does its work in this one, on sound that nobody has
@@ -89,10 +93,10 @@ class AFailedTranscript(Case):
     def goes(self) -> tuple[list[tuple[str, str]], str, str]:
         """Have the transcript made. The lines of the log, each with its level, everything that was
         logged as it is written, and why the records say that it failed."""
-        self.store.mark_meeting("acme", self.meeting["id"], "waiting")
+        self.store.heard.anew("acme", self.meeting["id"])
         with self.assertLogs("jobos.server", "DEBUG") as logged:
-            self.maker.tend()       # it is begun
-            self.maker.tend()       # and looked at, with nothing that waits after it
+            for _ in range(5):      # each of the two files is begun twice, and then looked at
+                self.maker.tend()
         now = self.store.meeting("acme", self.meeting["id"])
         self.assertEqual(now["state"], "failed")
         return ([(record.levelname, record.getMessage()) for record in logged.records],
@@ -115,7 +119,7 @@ class AFailedTranscript(Case):
                  f"{by_program} did not print JSON.")):
             with self.subTest(what), use():
                 lines, logged, kept = self.goes()
-                self.assertEqual(lines, [self.begun, self.failed])
+                self.assertEqual(lines, self.expected)
                 self.assertNotIn("swordfish", logged)
                 self.assertEqual(kept, reason)
 
@@ -124,18 +128,28 @@ class AFailedTranscript(Case):
         lines, _, reason = self.goes()
         [command] = re.findall("`(.+)`", lines[-1][1])
         name, *words = command.split()
-        said = io.StringIO()
-        with contextlib.redirect_stdout(said):
-            self.assertEqual((name, cli.main(words)), ("jobos", 0))
-        self.assertIn(f"{self.meeting['id']}  ", said.getvalue())
-        self.assertIn(f"  no transcript: {reason} Try again with: ", said.getvalue())
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual((name, cli.main(words)), ("jobos", 1))
+        self.assertIn(f"the meeting {self.meeting['id']} has no transcript: {reason} Try again "
+                      "with: ", err.getvalue())
+        # Where another file of the meeting has its words, the one that failed is a hole.
+        [_, heard] = self.store.segments("acme", self.meeting["start"], self.meeting["end"])
+        self.store.heard.anew("acme", self.meeting["id"])
+        self.store.heard.write({**heard, "anew_at": self.now}, {
+            "turns": [], "seconds": 300.0, "engine": "example", "model": None, "language": None})
+        for _ in range(3):
+            self.maker.tend()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(words), 0)
+        self.assertIn(f": this stretch could not be made into words: {reason}\n", out.getvalue())
 
     def test_a_deletion_of_the_meeting_leaves_none_of_what_was_said(self):
         self.recognizer(f"import sys\nprint({HEARD!r}, file=sys.stderr)\nsys.exit(3)\n")
         _, logged, reason = self.goes()
         self.assertIn(SPOKEN, reason)
         with self.assertLogs("jobos.server", "DEBUG") as deleted:
-            self.assertEqual(self.delete(T0 + 5 * P, T0 + 5 * P + 10)["unfinished"], 0)
+            self.assertEqual(self.delete(T0 + 4 * P, T0 + 4 * P + 10)["unfinished"], 0)
         self.assertEqual([one["reason"] for one in self.store.meetings("acme")
                           if one["reason"] is not None], [])
         self.assertNotIn("swordfish", "\n".join([logged, *deleted.output]))

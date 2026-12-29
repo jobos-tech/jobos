@@ -1,8 +1,9 @@
-"""Transcripts: the sound of a meeting joined on one clock, what is dropped over silence,
-the order of the turns, and the child process that makes one transcript at a time. A
-stand-in takes the place of the recognizer everywhere."""
+"""Transcripts: the sound of a file on one clock, what is dropped over silence, the order of the
+turns, and the child process that hears one file at a time. A stand-in takes the place of the
+recognizer everywhere."""
 
 import contextlib
+import hashlib
 import http.client
 import io
 import json
@@ -40,7 +41,8 @@ needs_tools = unittest.skipUnless(TOOLS, "needs ffmpeg and ffprobe")
 RECOGNIZER = '''"""A stand-in for a recognizer. For the side it is given (`far.wav` or
 `near.wav`) it notes how it was called in `called-<side>.json` beside itself, and then does
 what the file `mode` beside it says: print the pieces of `<side>.json`, fail, print
-something that is no list of pieces, or start a child of its own and never end."""
+something that is no list of pieces, start a child of its own and never end, or wait until
+the file says another thing and do that."""
 import json
 import os
 import sys
@@ -59,6 +61,9 @@ if mode == "hangs":
                                       str(here)]).pid
 (here / f"called-{side}.json.new").write_text(json.dumps(note))
 os.replace(here / f"called-{side}.json.new", here / f"called-{side}.json")
+while mode == "waits":
+    time.sleep(0.02)
+    mode = (here / "mode").read_text() or mode
 if mode == "fails":
     print("the model is not there", file=sys.stderr)
     sys.exit(3)
@@ -182,7 +187,7 @@ class Joining(unittest.TestCase):
         self.assertGreater(peak(far, 3 * P + 0.5, 3 * P + 3.5), 1000)
         with self.assertRaises(transcribe.Failure) as caught:
             transcribe.join([{"path": str(broken), "start": T0}, missing], T0, self.work)
-        self.assertIn("None of the meeting's sound could be read", str(caught.exception))
+        self.assertIn("The sound of this recording could not be read", str(caught.exception))
 
     def test_a_file_that_is_a_script_for_ffmpeg_adds_no_sound(self):
         """A paired computer decides what bytes its segments hold. Left to find out what a
@@ -347,13 +352,16 @@ class Engine:
 
 
 HEARD = {
-    # The second piece lies where nobody spoke, and the third where only the person did.
+    # The second piece lies where the file has no sound any more.
     "far": [{"start": 1, "end": 3, "text": " Good morning."},
-            {"start": 100, "end": 105, "text": "Thank you for watching."},
-            {"start": P + 1, "end": P + 3, "text": "Bye."}],
-    "near": [{"start": P + 1, "end": P + 3, "text": "Good morning to you."},
-             {"start": 1, "end": 2, "text": "Hm."}],
+            {"start": 100, "end": 105, "text": "Thank you for watching."}],
+    "near": [{"start": 1, "end": 3, "text": "Good morning to you."}],
 }
+"""What is heard in every file, whoever speaks in it. A side that is silent has none of it kept."""
+
+SAID = [{"start": 1.0, "end": 3.0, "side": "them", "text": "Good morning."}]
+"""The words of a file in which the others alone speak."""
+
 TURNS = [{"start": T0 + 1.0, "end": T0 + 3.0, "side": "them", "text": "Good morning."},
          {"start": T0 + P + 1.0, "end": T0 + P + 3.0, "side": "me",
           "text": "Good morning to you."}]
@@ -363,45 +371,35 @@ TURNS = [{"start": T0 + 1.0, "end": T0 + 3.0, "side": "them", "text": "Good morn
 @mock.patch.dict(os.environ)
 @needs_tools
 class Making(unittest.TestCase):
-    """One transcript, made in this process: the others speak in the first period and the
-    person answers in the second."""
+    """The words of one file, made in this process: the others speak and the person does not."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
         (self.tmp / "work").mkdir()
-        tone(self.tmp / "a.mkv", far=True)
-        tone(self.tmp / "b.mkv", near=True)
+        sound = self.tmp / "a.mkv"
+        tone(sound, far=True)
         self.task = {
-            "meeting": {"id": "20260314T1015-abcd", "job": "acme", "client": "c_abcd",
-                        "start": T0, "end": T0 + 3 * P, "state": "running", "sound": "0" * 16},
-            "segments": [{"path": str(self.tmp / "a.mkv"), "start": T0},
-                         {"path": str(self.tmp / "b.mkv"), "start": T0 + P}],
+            "path": str(sound), "sha256": hashlib.sha256(sound.read_bytes()).hexdigest(),
             "settings": {"transcribe": {"language": "en", "words": ["Acme", "Globex"]}},
             "work": str(self.tmp / "work")}
 
     def test_both_sides_are_heard_and_only_what_lies_over_sound_is_kept(self):
         engine = Engine(HEARD)
-        before = time.time()
-        document = transcribe.make(self.task, engine)
+        made = transcribe.make(self.task, engine)
         self.assertEqual(engine.calls, [("far.wav", "en", ["Acme", "Globex"]),
                                         ("near.wav", "en", ["Acme", "Globex"])])
-        self.assertEqual(document["turns"], TURNS)
-        self.assertEqual(document["meeting"], {"id": "20260314T1015-abcd", "job": "acme",
-                                               "client": "c_abcd", "start": T0,
-                                               "end": T0 + 3 * P})
-        self.assertEqual((document["engine"], document["model"], document["language"]),
-                         ("stand-in", "tiny", "en"))
-        self.assertEqual(document["input"], "0" * 16, "what it was made from")
-        self.assertGreaterEqual(document["made_at"], round(before, 2) - 0.01)
+        self.assertAlmostEqual(made.pop("seconds"), 4, delta=0.1)
+        self.assertEqual(made, {"turns": SAID, "engine": "stand-in", "model": "tiny",
+                                "language": "en"})
 
     def test_without_a_language_the_engine_decides(self):
         self.task["settings"] = {}
         engine = Engine({"far": [], "near": []})
-        document = transcribe.make(self.task, engine)
+        made = transcribe.make(self.task, engine)
         self.assertEqual(engine.calls, [("far.wav", None, []), ("near.wav", None, [])])
-        self.assertEqual((document["language"], document["turns"]), (None, []))
+        self.assertEqual((made["language"], made["turns"]), (None, []))
 
     def test_the_sound_is_read_with_the_ffmpeg_that_the_settings_name(self):
         self.task["settings"] = {"ffmpeg": str(self.tmp / "no-such-ffmpeg")}
@@ -433,30 +431,29 @@ class Making(unittest.TestCase):
         task.write_text(json.dumps(self.task), encoding="utf-8")
         return str(task)
 
-    def test_the_program_leaves_the_transcript_and_says_that_it_is_there(self):
+    def test_the_program_leaves_the_words_and_says_that_they_are_there(self):
         self.assertEqual(transcribe.main([self.recognizer()]), 0)
         work = self.tmp / "work"
         self.assertEqual(json.loads((work / "outcome.json").read_text()), {"ok": True})
-        document = json.loads((work / "transcript.json").read_text())
-        self.assertEqual((document["turns"], document["engine"], document["model"]),
-                         (TURNS, "command", None))
-        self.assertEqual((work / "transcript.txt").read_text(), transcribe.text(document, OWN))
+        made = json.loads((work / "words.json").read_text())
+        self.assertEqual((made["turns"], made["engine"], made["model"]),
+                         (SAID, "command", None))
 
     def test_the_program_says_in_one_sentence_why_there_is_no_transcript(self):
         self.assertEqual(transcribe.main([self.recognizer("fails")]), 1)
         work = self.tmp / "work"
         outcome = json.loads((work / "outcome.json").read_text())
         self.assertIn("ended with status 3: the model is not there", outcome["error"])
-        self.assertFalse((work / "transcript.json").exists())
+        self.assertFalse((work / "words.json").exists())
         # A fault nobody foresaw is said too, and its trace goes to the program's output.
         task = self.recognizer()
-        del self.task["meeting"]["start"]
+        del self.task["sha256"]
         Path(task).write_text(json.dumps(self.task), encoding="utf-8")
         said = io.StringIO()
         with contextlib.redirect_stderr(said):
             self.assertEqual(transcribe.main([task]), 1)
         outcome = json.loads((work / "outcome.json").read_text())
-        self.assertEqual(outcome["error"], "The transcription failed: KeyError: 'start'.")
+        self.assertEqual(outcome["error"], "The transcription failed: KeyError: 'sha256'.")
         self.assertIn("Traceback", said.getvalue())
 
 
@@ -479,6 +476,7 @@ class MakerCase(unittest.TestCase):
         if TOOLS:
             tone(Path(cls.made.name) / "far.mkv", far=True)
             tone(Path(cls.made.name) / "near.mkv", near=True)
+            tone(Path(cls.made.name) / "none.mkv")
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -513,21 +511,30 @@ class MakerCase(unittest.TestCase):
         (self.control / "mode").write_text(word, encoding="utf-8")
 
     def sound(self, start, kind):
-        """An archived sound segment of the laptop, with its measurement in the records."""
+        """A sound segment of the laptop that was delivered, with its measurement: five minutes
+        that hold four seconds of sound."""
         name = ring.segment_name("a", start)
         path = self.archive.path("acme", self.laptop.id, name)
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(Path(self.made.name) / f"{kind}.mkv", path)
-        self.store.note_sound(self.laptop.id, "acme", name, start, "0" * 64,
-                              {"far": 1000, "near": 1000, "seconds": 4.0})
+        data = path.read_bytes()
+        sha256 = hashlib.sha256(data).hexdigest()
+        self.store.record_segment(self.laptop.id, "acme", name, "a", start, len(data), sha256)
+        self.store.note_sound(self.laptop.id, "acme", name, start, sha256,
+                              {"far": 1000, "near": 1000, "seconds": 300.0})
 
-    def meeting(self, start=T0, sound="0" * 16):
-        """A meeting of three periods in which the others speak first and the person then."""
-        self.sound(start, "far")
-        self.sound(start + P, "near")
+    def meeting(self, start=T0, periods=3, sound="0" * 16):
+        """A meeting in which the others speak in the first period and the person in the second,
+        where there is one."""
+        for number, kind in zip(range(periods), ("far", "near")):
+            self.sound(start + number * P, kind)
         done = self.store.set_meetings("acme", self.laptop.id, start, [
-            {"start": start, "end": start + 3 * P, "sound": sound}])
+            {"start": start, "end": start + periods * P, "sound": sound}])
         return (done["added"] + done["changed"])[0]
+
+    def row(self, start=T0):
+        """What the records keep of the words of a segment."""
+        return self.store.heard.row(self.laptop.id, ring.segment_name("a", start))
 
     def state_of(self, identifier):
         return self.store.meeting("acme", identifier)["state"]
@@ -563,17 +570,20 @@ class MakerCase(unittest.TestCase):
             ended = child is not None and child.poll() is not None
 
     def called(self, side="far"):
-        """How the stand-in was called for a side, once it has been."""
+        """How the stand-in was called for a side, once it has been. The next call is waited for
+        anew."""
         note = self.control / f"called-{side}.json"
         self.wait_on_child(note, "start the recognizer")
         # The stand-in has just put the note in its place, and for a moment after that Windows
         # can refuse to open it.
         self.started.append(json.loads(files.patiently(note.read_text)))
+        files.patiently(note.unlink)
         return self.started[-1]
 
-    def outcome(self, identifier):
-        """What the child of a meeting says of its work, once it has written that down."""
-        path = self.state / "transcribe" / f"acme-{identifier}" / "outcome.json"
+    def outcome(self, start=T0):
+        """What the child of a segment says of its work, once it has written that down."""
+        path = (self.state / "transcribe" / f"{self.laptop.id}-{ring.segment_name('a', start)}"
+                / "outcome.json")
         self.wait_on_child(path, "write its outcome")
         return files.read_json(path)
 
@@ -618,14 +628,13 @@ class MakerCase(unittest.TestCase):
 
 @needs_tools
 class Makes(MakerCase):
-    def test_a_waiting_meeting_gets_its_transcript_from_a_child_at_low_priority(self):
+    def test_a_waiting_meeting_gets_its_transcript_from_children_at_low_priority(self):
         identifier = self.meeting()
         self.maker.tend()
         self.assertEqual(self.state_of(identifier), "running")
         self.assertIsNotNone(self.maker.child)
-        self.until(lambda: self.state_of(identifier) != "running")
+        self.until(lambda: self.state_of(identifier) == "ready")
         self.assertEqual(self.store.meeting("acme", identifier)["reason"], None)
-        self.assertEqual(self.state_of(identifier), "ready")
         document = self.document(identifier)
         self.assertEqual(document["turns"], TURNS)
         self.assertEqual((document["engine"], document["model"], document["language"]),
@@ -634,7 +643,7 @@ class Makes(MakerCase):
         kept = transcribe.kept(self.archive.root, "acme", identifier)
         self.assertEqual(kept[0].parent, self.archive.root / "jobs" / "acme" / "meetings")
         self.assertEqual(kept[1].read_text(), transcribe.text(document, OWN))
-        called = self.called()
+        called = json.loads((self.control / "called-near.json").read_text())
         self.assertEqual(called["language"], "en")
         if called["nice"] is not None:
             self.assertEqual(called["nice"], 19)
@@ -677,45 +686,49 @@ class Makes(MakerCase):
         self.assertEqual(self.store.meeting("acme", first), failed)
         self.assertIsNone(self.maker.child)
         # ... only when somebody asks for it, which is what `jobos server transcribe` does.
-        self.store.mark_meeting("acme", first, "waiting")
+        self.store.heard.anew("acme", first)
         self.until(lambda: self.state_of(first) == "ready")
         self.assertEqual(self.document(first)["turns"], TURNS)
 
     def test_a_recognizer_that_never_ends_is_ended_and_the_meeting_fails(self):
-        identifier = self.meeting()
+        identifier = self.meeting(periods=1)
         self.mode("hangs")
         self.maker.tend()
-        recognizer = self.called()
-        self.assertIn("child", recognizer)
-        # A second for every second of the meeting: fifteen minutes are not over yet.
-        with mock.patch.multiple(transcribe, TIMEOUT_FLOOR=0, TIMEOUT_PER_SECOND=1):
-            self.maker.tend()
-            self.assertEqual(self.state_of(identifier), "running")
-        with mock.patch.multiple(transcribe, TIMEOUT_FLOOR=120, TIMEOUT_PER_SECOND=0):
-            self.maker.tend()
-            self.assertEqual(self.state_of(identifier), "running")
-        with mock.patch.multiple(transcribe, TIMEOUT_FLOOR=0, TIMEOUT_PER_SECOND=0):
-            self.maker.tend()
+        for tries in (1, 2):
+            recognizer = self.called()
+            self.assertIn("child", recognizer)
+            # A second for every second of the file: five minutes are not over yet.
+            with mock.patch.multiple(transcribe, TIMEOUT_FLOOR=0, TIMEOUT_PER_SECOND=1):
+                self.maker.tend()
+                self.assertEqual(self.state_of(identifier), "running")
+            with mock.patch.multiple(transcribe, TIMEOUT_FLOOR=120, TIMEOUT_PER_SECOND=0):
+                self.maker.tend()
+                self.assertEqual(self.state_of(identifier), "running")
+            with mock.patch.multiple(transcribe, TIMEOUT_FLOOR=0, TIMEOUT_PER_SECOND=0):
+                self.maker.tend()
+            self.assertTrue(self.gone(recognizer), "what the child started ended with it")
+            self.assertEqual(self.row()["tries"], tries)
         failed = self.store.meeting("acme", identifier)
         self.assertEqual((failed["state"], failed["reason"]),
                          ("failed", "The transcription took longer than 0 minutes and was "
                                     "ended."))
         self.assertIsNone(self.maker.child)
-        self.assertTrue(self.gone(recognizer), "what the child started ended with it")
         self.assertIsNone(self.document(identifier))
 
     def test_a_child_that_dies_without_a_word_fails_its_meeting(self):
-        identifier = self.meeting()
+        identifier = self.meeting(periods=1)
         self.mode("hangs")
         self.maker.tend()
-        recognizer = self.called()
-        if os.name == "posix":
-            os.killpg(self.maker.child.pid, signal.SIGKILL)
-        else:
-            self.maker.child.kill()
-            for pid in (recognizer["pid"], recognizer["child"]):
-                os.kill(pid, signal.SIGTERM)
-        self.until(lambda: self.state_of(identifier) == "failed")
+        for tries in (1, 2):
+            recognizer = self.called()
+            if os.name == "posix":
+                os.killpg(self.maker.child.pid, signal.SIGKILL)
+            else:
+                self.maker.child.kill()
+                for pid in (recognizer["pid"], recognizer["child"]):
+                    os.kill(pid, signal.SIGTERM)
+            self.until(lambda: (self.row() or {"tries": 0})["tries"] == tries)
+        self.assertEqual(self.state_of(identifier), "failed")
         reason = self.store.meeting("acme", identifier)["reason"]
         self.assertIn("The transcription ended with status", reason)
         self.assertIn(str(self.maker.output), reason)
@@ -730,61 +743,50 @@ class Makes(MakerCase):
         self.maker.settings = self.settings
         self.until(lambda: self.state_of(identifier) == "ready")
 
-    def test_a_meeting_that_changes_while_its_transcript_is_made_is_made_anew(self):
-        identifier = self.meeting()
-        self.mode("hangs")
-        self.maker.tend()
-        first = self.maker.child
-        recognizer = self.called()
-        # A late segment gives the meeting other sound: the records say so.
-        self.assertEqual(self.meeting(sound="1" * 16), identifier)
-        self.assertEqual(self.state_of(identifier), "waiting")
-        self.mode("pieces")
-        self.maker.tend()
-        self.assertIsNotNone(first.returncode, "the child of the old sound was ended")
-        self.assertTrue(self.gone(recognizer))
-        self.assertIsNot(self.maker.child, first)
-        self.assertEqual(self.state_of(identifier), "running")
-        self.until(lambda: self.state_of(identifier) == "ready")
-        self.assertEqual(self.document(identifier)["turns"], TURNS)
-        self.assertEqual(self.document(identifier)["input"], "1" * 16)
-
-    def test_what_a_child_made_is_dropped_when_its_meeting_changed_before_it_was_seen(self):
+    def test_what_a_child_made_is_dropped_when_its_file_was_replaced_before_it_was_seen(self):
         identifier = self.meeting()
         self.maker.tend()
-        self.assertEqual(self.outcome(identifier), {"ok": True}, "the child made a transcript")
-        self.assertEqual(self.meeting(sound="1" * 16), identifier)
+        self.assertEqual(self.outcome(), {"ok": True}, "the child heard the file")
+        self.sound(T0, "near")          # the same recording, with other bytes
         self.maker.tend()
-        self.assertIsNone(self.document(identifier), "of other sound than the meeting has now")
-        self.assertEqual(self.state_of(identifier), "running", "so it is made anew")
+        self.assertIsNone(self.row(), "of other sound than the file has now")
+        self.assertEqual(self.state_of(identifier), "running", "so it is heard anew")
         self.until(lambda: self.state_of(identifier) == "ready")
-        self.assertEqual(self.document(identifier)["input"], "1" * 16)
+        self.assertEqual([turn["side"] for turn in self.document(identifier)["turns"]],
+                         ["me", "me"])
 
-    def test_what_a_child_made_is_not_kept_when_its_meeting_changes_in_the_last_moment(self):
+    def test_what_a_child_made_is_not_kept_when_somebody_asks_anew_in_the_last_moment(self):
         """Between the look at the records and the note in them, a command of another
-        process can change the meeting. The note is made only for the meeting as the child
-        was started for it."""
+        process can ask for the meeting. The words are kept only where nobody has since the
+        child was started."""
         identifier = self.meeting()
         self.maker.tend()
-        self.assertEqual(self.outcome(identifier), {"ok": True})
+        self.assertEqual(self.outcome(), {"ok": True})
         # The child writes its outcome and then ends, which takes it a moment longer. Until
         # it has ended it is rightly left to run, and nothing would be noted of it.
         self.maker.child.wait(PATIENCE)
-        seen = self.store.meeting("acme", identifier)
-        self.assertEqual(self.meeting(sound="1" * 16), identifier)
-        look = mock.patch.object(self.store, "meeting", return_value=seen)
-        with look, mock.patch.object(self.maker, "_start") as started:
-            self.maker.tend()
-        self.assertIsNone(self.document(identifier), "what was made is of other sound")
-        after = self.store.meeting("acme", identifier)
-        self.assertEqual((after["state"], after["sound"]), ("running", "1" * 16))
-        self.assertEqual(started.call_args.args[0]["sound"], "1" * 16, "and it is due again")
+        other = Store(self.store.path)
+        self.addCleanup(other.close)
+        write = self.store.heard.write
 
-    def test_a_transcript_is_given_only_for_the_input_it_was_made_from(self):
+        def late(*given):
+            other.heard.anew("acme", identifier)
+            return write(*given)
+
+        with mock.patch.object(self.store.heard, "write", late), \
+                mock.patch.object(self.maker, "_start") as started:
+            self.maker.tend()
+        self.assertIsNone(self.row(), "what was made was not asked for any more")
+        self.assertEqual(self.state_of(identifier), "running")
+        self.assertEqual(started.call_args.args[0]["start"], T0, "and it is due again")
+
+    def test_a_transcript_made_as_a_whole_is_given_only_for_the_input_it_was_made_from(self):
+        """An earlier JobOS made it so, and the records keep no words of its files."""
         identifier = self.meeting()
-        self.until(lambda: self.state_of(identifier) == "ready")
+        self.store.mark_meeting("acme", identifier, "ready")
         meeting = self.store.meeting("acme", identifier)
-        self.assertEqual(self.document(identifier)["input"], meeting["sound"])
+        files.write_json(transcribe.kept(self.archive.root, "acme", identifier)[0],
+                         {"input": meeting["sound"], "turns": TURNS})
         self.assertEqual(
             transcribe.published(self.store, self.archive.root, meeting)["turns"], TURNS)
         for other in ({"sound": "1" * 16}, {"state": "failed"}, {"state": "waiting"}):
@@ -805,16 +807,15 @@ class Makes(MakerCase):
         identifier = self.meeting()
         self.mode("shape")
         self.maker.tend()
-        self.until(lambda: self.state_of(identifier) != "running")
-        failed = self.store.meeting("acme", identifier)
-        self.assertEqual(failed["state"], "failed")
-        self.assertIn("did not give a list of pieces", failed["reason"])
+        self.until(lambda: self.state_of(identifier) == "failed")
+        self.assertIn("did not give a list of pieces",
+                      self.store.meeting("acme", identifier)["reason"])
         self.assertIsNone(self.document(identifier))
 
     def test_the_child_ends_itself_and_what_it_started_when_the_server_is_gone(self):
         """A server that is killed cannot end its child. The child notices that the other
         end of its input is closed, which is what is left of a server that died."""
-        identifier = self.meeting()
+        self.meeting()
         self.mode("hangs")
         self.maker.tend()
         recognizer = self.called()
@@ -822,24 +823,26 @@ class Makes(MakerCase):
         self.assertTrue(self.gone(recognizer))
         if os.name != "posix":
             os.kill(recognizer["child"], signal.SIGTERM)
-        self.until(lambda: self.state_of(identifier) == "failed")
-        self.assertIn("ended with status", self.store.meeting("acme", identifier)["reason"])
+        self.until(lambda: self.row() is not None)
+        self.assertIn("ended with status", self.row()["reason"])
 
-    def test_a_meeting_that_is_gone_or_asked_for_again_ends_its_child(self):
+    def test_a_child_is_ended_when_its_meeting_is_asked_for_again_and_not_when_it_is_gone(self):
+        """The words of a file whose meeting is gone stay with the recording."""
         identifier = self.meeting()
         self.mode("hangs")
         self.maker.tend()
         self.called()
-        (self.control / "called-far.json").unlink()
-        self.store.mark_meeting("acme", identifier, "waiting")      # asked for again
+        self.store.heard.anew("acme", identifier)
         first = self.maker.child
         self.maker.tend()
         self.assertIsNotNone(first.returncode)
         self.assertEqual(self.state_of(identifier), "running", "and it is begun again")
         self.called()
+        second = self.maker.child
         self.store.set_meetings("acme", self.laptop.id, T0, [])     # no longer a meeting
         self.maker.tend()
-        self.assertIsNone(self.maker.child)
+        self.assertIs(self.maker.child, second)
+        self.assertIsNone(second.returncode)
         self.assertEqual(self.store.meetings("acme"), [])
         self.assertEqual(os.listdir(self.archive.root / "jobs" / "acme"), ["recordings"])
 
@@ -859,7 +862,7 @@ class Makes(MakerCase):
     def test_a_server_that_starts_takes_up_what_the_one_before_left(self):
         identifier = self.meeting()
         self.store.mark_meeting("acme", identifier, "running")
-        left = self.state / "transcribe" / f"acme-{identifier}"
+        left = self.state / "transcribe" / f"{self.laptop.id}-{ring.segment_name('a', T0)}"
         left.mkdir(parents=True)
         (left / "far.wav").write_bytes(b"left over")
         self.maker.begin()
@@ -892,13 +895,14 @@ class WithThePass(MakerCase):
         self.watch = meetings.Pass(self.store, self.archive, clock=lambda: self.now,
                                    maker=self.maker)
 
-    def segment(self, period, far=45_000, kind="far", sha="0" * 64):
+    def segment(self, period, far=45_000, kind="far"):
         start = T0 + period * P
         name = ring.segment_name("a", start)
         path = self.archive.path("acme", self.laptop.id, name)
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(Path(self.made.name) / f"{kind}.mkv", path)
-        self.store.record_segment(self.laptop.id, "acme", name, "a", start, 1000, sha)
+        self.store.record_segment(self.laptop.id, "acme", name, "a", start, 1000,
+                                  hashlib.sha256(path.read_bytes()).hexdigest())
         self.sizes[name] = {"far": far, "near": 45_000, "seconds": 300.0}
 
     def test_a_late_segment_has_the_transcript_made_again_with_it(self):
@@ -924,7 +928,7 @@ class WithThePass(MakerCase):
         before = self.document(identifier)["input"]
         self.assertEqual(before, self.store.meeting("acme", identifier)["sound"])
         self.now += 3600
-        self.segment(5, far=600_000, sha="1" * 64)      # the same period, other bytes
+        self.segment(5, far=600_000, kind="near")       # the same period, other bytes
         self.assertEqual(self.watch.once()["changed"], [identifier])
         self.assertIsNone(self.document(identifier))
         self.until(lambda: self.state_of(identifier) == "ready")
@@ -932,25 +936,27 @@ class WithThePass(MakerCase):
         self.assertNotEqual(after, before)
         self.assertEqual(after, self.store.meeting("acme", identifier)["sound"])
 
-    def test_a_meeting_extended_at_its_start_while_its_transcript_is_made(self):
+    def test_a_meeting_extended_at_its_start_while_a_file_of_it_is_heard(self):
         """The meeting gets another start and with it another identifier. What the child
-        was making belongs to no meeting any more."""
+        hears is a file of it all the same."""
         for period in range(12):
             if period != 4:
                 self.segment(period, far=600_000 if period in (5, 6) else 45_000)
         [old] = self.watch.once()["added"]
-        self.mode("hangs")
+        self.mode("waits")
         self.maker.tend()
-        recognizer = self.called()
+        self.called()
+        child = self.maker.child
         self.assertEqual(self.state_of(old), "running")
         self.now += 3600
         self.segment(4, far=600_000)
         done = self.watch.once()
         [new] = done["added"]
         self.assertEqual(done["removed"], [old])
-        self.mode("pieces")
         self.maker.tend()
-        self.assertTrue(self.gone(recognizer))
+        self.assertIs(self.maker.child, child)
+        self.assertEqual((child.returncode, self.state_of(new)), (None, "running"))
+        self.mode("pieces")
         self.until(lambda: self.state_of(new) == "ready")
         meeting, document = self.store.meeting("acme", new), self.document(new)
         self.assertEqual((document["meeting"]["id"], document["meeting"]["start"],
@@ -964,17 +970,18 @@ class WithThePass(MakerCase):
                 self.segment(period, far=600_000 if period in (2, 3, 6, 7) else 45_000)
         first, second = self.watch.once()["added"]
         before = self.store.meeting("acme", first)["sound"]
-        self.mode("hangs")
+        self.mode("waits")
         self.maker.tend()
-        recognizer = self.called()
+        self.called()
+        child = self.maker.child
         self.assertEqual(self.state_of(first), "running")
         self.now += 3600
         self.segment(4, far=600_000)
         done = self.watch.once()
         self.assertEqual((done["changed"], done["removed"]), ([first], [second]))
-        self.mode("pieces")
         self.maker.tend()
-        self.assertTrue(self.gone(recognizer))
+        self.assertIs(self.maker.child, child)
+        self.mode("pieces")
         self.until(lambda: self.state_of(first) == "ready")
         joined, document = self.store.meeting("acme", first), self.document(first)
         self.assertNotEqual(joined["sound"], before)
@@ -1072,6 +1079,8 @@ class OnWindows(MakerCase):
     there. A real child is neither started nor ended."""
 
     def test_the_child_has_a_process_group_of_its_own_and_is_ended_with_all_it_started(self):
+        self.store.record_segment(self.laptop.id, "acme", ring.segment_name("a", T0), "a", T0,
+                                  1000, "0" * 64)
         identifier = self.store.set_meetings("acme", self.laptop.id, T0, [
             {"start": T0, "end": T0 + 3 * P, "sound": "0" * 16}])["added"][0]
         child = mock.Mock(pid=4242, returncode=None)
@@ -1357,16 +1366,12 @@ class Serving(MakerCase):
             name = ring.segment_name("a", start)
             path = Archive(dirs.data).path("acme", laptop.id, name)
             path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(Path(self.made.name) / ("near.mkv" if period == 5 else "far.mkv"),
-                            path)
-            store.record_segment(laptop.id, "acme", name, "a", start, 1000, "0" * 64)
+            kind = {4: "far", 5: "near"}.get(period, "none")
+            shutil.copyfile(Path(self.made.name) / f"{kind}.mkv", path)
+            store.record_segment(laptop.id, "acme", name, "a", start, 1000,
+                                 hashlib.sha256(path.read_bytes()).hexdigest())
             sizes[name] = {"far": 600_000 if period in (4, 5) else 45_000, "near": 45_000,
                            "seconds": 300.0}
-        (self.control / "far.json").write_text(json.dumps(
-            [{"start": P + 1, "end": P + 3, "text": "Good morning."}]), encoding="utf-8")
-        (self.control / "near.json").write_text(json.dumps(
-            [{"start": 2 * P + 1, "end": 2 * P + 3, "text": "Good morning to you."}]),
-            encoding="utf-8")
         stop, ready = threading.Event(), threading.Event()
         with mock.patch.object(meetings, "measure", lambda path, ffprobe: sizes[path.name]), \
                 mock.patch.object(meetings, "TICK", 0.05):
