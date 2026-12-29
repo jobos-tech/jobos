@@ -23,7 +23,9 @@ decided and promised](memory.md#what-was-decided-and-promised)). Environment
 variables lists the variables of the job, shows a value when you ask for it, and lets you change
 them ([The variables of a job](job.md#the-variables-of-a-job)). AI usage shows what the models of the
 job's agent took, for each day or hour ([What the agent's models
-took](agents.md#what-the-agents-models-took)). Computers says what each computer does
+took](agents.md#what-the-agents-models-took)). Read by agents lists what the agents of the job were
+given, and when ([What your agents have read](agents.md#what-your-agents-have-read)).
+Computers says what each computer does
 now. Settings shows what you have set for the job and lets you change it ([What you set for a
 job](job.md#what-you-set-for-a-job)).
 
@@ -268,8 +270,9 @@ Before you show your screen to others, sign the browser in with `jobos server pa
 With that sign-in nothing can be changed and no value of a variable can be read. The page says
 "reads only" beside its name then. In the place of the button Dismiss it shows the command that
 dismisses the task, a stretch has no button Download, the downloads are listed without buttons, no
-statement in Memory has a button that changes it, Settings shows what is set as text, and
-Environment variables has the names and the descriptions alone.
+statement in Memory has a button that changes it, Settings shows what is set as text,
+Environment variables has the names and the descriptions alone, and Read by agents has no button
+that clears the list.
 
 ```
 jobos server changes acme
@@ -281,12 +284,13 @@ lists what was changed of the job, the newest first, with the time and the way: 
 dismissed or that a program closed because it needs no reply, for each setting of the job that was
 set or cleared, for each of its variables that was added, changed or removed, for each statement
 that was accepted, corrected, withdrawn or brought back, and for each download that was asked for,
-built, canceled or deleted. Statements that were accepted together have one line with their number.
-Each change of a piece of work has a line too, and the names that an agent gives to the time of a
-day have one together. A line names a task, a download and a piece of work by their numbers, a
-statement by its identifier and the others by their names, and holds no word of a task or of a
-statement, no title and no value. Without a job the command lists the changes of every job. It gives
-the newest 50, or as many as `--limit` says, up to 1000. What was deleted is in a list of its own
+built, canceled or deleted. Statements that were accepted together have one line with their number,
+and so has the list of what agents have read when it is cleared. Each change of a piece of work has
+a line too, and the names that an agent gives to the time of a day have one together. A line names a
+task, a download and a piece of work by their numbers, a statement by its identifier and the others
+by their names, and holds no word of a task or of a statement, no title and no value. Without a job
+the command lists the changes of every job. It gives the newest 50, or as many as `--limit` says, up
+to 1000. What was deleted is in a list of its own
 ([Deleting a stretch](privacy.md#deleting-a-stretch)).
 
 To see the page from another computer, forward the server's port to yours with the same number
@@ -307,7 +311,7 @@ with Alt, Ctrl or the command key to the browser. What the page has gained since
 window only, in Chrome and in Firefox on Debian 13 and against recordings, tasks, variables,
 requests and statements that were made for the test: a recording that plays on over a new pairing,
 the views and their addresses, the clock of a job, the views Settings, Environment variables, AI
-usage and Memory, the
+usage, Memory and Read by agents, the
 button Dismiss, the sign-in that only reads, the last twelve hours and the picture with which they
 open, the high blocks, the keys `j` and `k`, a chosen stretch, which was dragged, typed, trimmed and
 watched to its end over a break, a file of a stretch, which was asked for, followed in the list,

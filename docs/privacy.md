@@ -96,6 +96,12 @@ is put forward or back, unless you keep the pass from the screens with `--evenin
 daily pass](agents.md#the-daily-pass)). With `--deliver TARGET` the day's record also goes through
 the service that you named, as every message of your agent does there.
 
+`jobos server reads acme` lists what the agents of a job were given and when, and so does the view
+Read by agents of the server's page. That is a record and no fence: an agent that can use a terminal
+can read the files of JobOS itself, and that leaves no line. `jobos server job set acme
+--agent-pictures off` keeps the pictures of the screens from the tools of the agents and leaves them
+the words ([What your agents have read](agents.md#what-your-agents-have-read)).
+
 JobOS itself sends [the variables of a job](job.md#the-variables-of-a-job) to no other computer. A
 program that you start with `jobos server env run` gets the values of Default and of the
 environment that you name, and what becomes of them is up to that program. The tools that JobOS
@@ -147,6 +153,9 @@ chats with their tasks, and [the variables of your jobs](job.md#the-variables-of
 It also has a row for each request that a job's agent made to a model ([What the agent's models
 took](agents.md#what-the-agents-models-took)), so a copy of it holds the identifiers of the agent's chats
 and the times at which you used the agent, and no word of a chat.
+And it has a line for each answer that gave an agent something of a job: when that was, the name of
+the agent, what kind of thing it was and of which time, and no word of it. Such a line goes after a
+year, or when you clear the list.
 What to back up is `data`, which is the archive and the records file, and `config`, which is small.
 Copy `server.db` while no server runs (`jobos server stop`): a running server keeps its newest
 entries in two more files beside it. `jobos update --copy-records` makes such a copy before an
@@ -398,7 +407,7 @@ where the two clocks give different days, where the server's computer does not k
 the job, and where that was set, changed or cleared after the stretch began. `--day-notes` leaves
 these, and `jobos server note remove` takes one away. The facts, the documents, the statements for a
 day or from a document and the brief of the job are kept, and so are what was set for it, its
-variables, and what was read of its chats.
+variables, what was read of its chats, and the list of what its agents have read.
 
 A video file that you had built of a stretch goes whole where one of the deleted recordings is in
 it, because nothing can be cut out of it. The command names these downloads by their numbers before
@@ -534,6 +543,7 @@ A deletion does not reach everything. These can stay:
 - **What has left JobOS:** what an agent or an AI provider has kept of an answer, a picture, a
   video file or a copy that a person saved, and what a package keeps for itself, such as a
   recognizer or a pass.
+  Before the command asks, it names the agents that have read some of that time and says how often.
 - **A picture that a Hermes agent looked at.** It lies under `jobos-screens/acme/` in the temporary
   directory that Hermes gives its tools, `~/.hermes/cache/scratch` for the default agent, and the
   server does not look there. It goes when the agent next uses one of its JobOS tools, when JobOS is

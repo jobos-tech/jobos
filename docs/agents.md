@@ -5,7 +5,8 @@
 This page is for whoever wants an AI agent to use the recordings of a job. After it the agent can
 answer from them and write down what was decided and promised, and a Hermes agent can also write a
 record of each meeting and of each day. What an agent reads goes to its AI provider: [What is
-recorded, and where it goes](privacy.md) says what that can be.
+recorded, and where it goes](privacy.md) says what that can be, and [the list of what your agents
+have read](#what-your-agents-have-read) what it was.
 
 - [Giving a Hermes agent the recordings](#giving-a-hermes-agent-the-recordings)
   - [Signing the agent in to your plan](#signing-the-agent-in-to-your-plan)
@@ -13,6 +14,8 @@ recorded, and where it goes](privacy.md) says what that can be.
   - [The daily pass](#the-daily-pass)
   - [What the agent's models took](#what-the-agents-models-took)
 - [Giving another agent the recordings](#giving-another-agent-the-recordings)
+- [What your agents have read](#what-your-agents-have-read)
+  - [Keeping the pictures from your agents](#keeping-the-pictures-from-your-agents)
 
 ## Giving a Hermes agent the recordings
 
@@ -659,3 +662,117 @@ and 2024-11-05. [ARCHITECTURE.md](../ARCHITECTURE.md#other-agents) says how it i
 1.1.1 used the seven tools that there were then through it on Debian 13 with Xfce. No other agent
 has used it yet, no model has used `jobos_activity`, `jobos_search`, `jobos_said` or
 `jobos_add_statements` through it, and nothing of it has been tried on macOS or Windows.
+
+## What your agents have read
+
+```
+jobos server reads acme
+```
+
+This lists what JobOS gave the agents of a job in the last seven days, the newest first:
+
+```
+What agents read of acme from 2026-03-08 to 2026-03-14
+Claude Code: 3 pictures, the words on the screen once and 1 search of the screens
+Hermes: the words on the screen once, what was said in a meeting once, the times of the meetings
+once and notes of the job 2 times
+
+2026-03-14, Sat
+Claude Code: 3 pictures, the words on the screen once and 1 search of the screens
+Hermes: what was said in a meeting once and notes of the job 2 times
+  10:05:40  Hermes: notes of the job, 2 times
+  10:05:10  Hermes: what was said in the meeting of 2026-03-13 14:00
+  09:14:30  Claude Code: searched the words on the screen, 2026-03-08 to 2026-03-14
+  09:13:20  Claude Code: 3 pictures, 2026-03-10 10:02 to 11:40
+  09:12:05  Claude Code: the words on the screen, 2026-03-10 09:00 to 12:30
+
+2026-03-13, Fri
+Hermes: the words on the screen once and the times of the meetings once
+  18:30:07  Hermes: the words on the screen, 2026-03-13
+  18:30:02  Hermes: the times of the meetings, 2026-03-13
+
+This is a record and no fence: an agent that can use a terminal can read the files of JobOS
+itself, and that leaves no line.
+The list begins on 2026-03-13. A line goes from it after a year.
+Times are acme's clock, UTC.
+```
+
+A line that is longer than the page is broken here where the page ends.
+
+This is a record for you and no fence. It has what agents asked of JobOS's own tools. An agent that
+can use a terminal can read the files of JobOS itself or run its commands, and that leaves no line.
+
+What each agent read in all of these days stands at the head of the list, and what it read on one
+day at the head of that day. Each line has the time at which JobOS gave the answer, the agent, and
+what the answer was:
+
+- **Pictures, the words on the screen and what was said in a meeting** have the time that they are
+  of. Where that has no day, it is of the day in the heading.
+- **The times of the recordings** and **the times of the meetings** say when there were any, and not
+  what was on the screen or was said.
+- **Notes of the job** are its records, its facts and its documents, and **the memory of the job**
+  is its statements ([What was decided and promised](memory.md)).
+- **A search** has the days that it looked through, also where it found nothing. The words that were
+  searched for are never listed, because they can be as private as what they find.
+
+No line holds a word of what was read. Equal answers that follow each other are one line with their
+number, and so are pictures in a row, with the time from the earliest to the latest of them. An
+answer that held nothing of the job has no line. Neither has the brief, because every chat begins
+with it, nor what `jobos_computers` says of the computers.
+
+`--of 2026-03-10` answers another question: what was read of that day, on whichever day that was. An
+agent reads a Tuesday on Friday as well, so this looks through all that is kept. `--day 2026-03-14`
+lists what was read on one day, and `--days N` what was read in 1 to 366 days up to today. `--json`
+prints the list for a program, with every moment in seconds since 1970. The days and the times are
+those of the job's clock ([What you set for a job](job.md#what-you-set-for-a-job)).
+
+Hermes stands in the list as `Hermes`, and an agent that uses `jobos mcp` by the name that it gives
+itself, such as `Claude Code`. JobOS cannot check that name. An agent that gives none is `an agent
+over MCP`. Whatever else asks the server with the owner token is `a program that gives no name`.
+That can be a script of yours, a pass of a package ([Passes](passes.md)), or a Hermes that was
+running when you brought JobOS up to date and still has the older plugin. Hermes stands there by its
+own name from its next start on; until then its readings are among those of a program that gives no
+name.
+
+A line is kept for a year. `--clear` removes all lines of the job at once, and the list of changes
+then says how many there were ([Looking at a day](page.md#looking-at-a-day)). A deletion of a
+stretch leaves the lines, because that something was read stays true when it is gone. Before `jobos
+server delete` asks whether to go on, it names the agents that have read that time and says how
+often ([Deleting a stretch](privacy.md#deleting-a-stretch)).
+
+The server writes a line within a second after its answer, and no agent waits for that. Where the
+records cannot be written, as on a full disk, the log of the server says so, and up to 10,000 lines
+wait until they can. Lines that still wait when the server is killed are missing from the list.
+
+The view Read by agents of the server's page ([Looking at a day](page.md#looking-at-a-day)) shows
+the same list for today, 7 days, 30 days or a year. A day in the field "What was read of" shows what
+was read of that day in the whole year, and a button leads back to the period. The time in a line is
+a link to that moment, stretch or day on the timeline, and that of a search over several days is
+none. Clear the list asks before the lines go. The view asks the server when you open it and when
+you choose something, and not again by itself.
+
+### Keeping the pictures from your agents
+
+```
+jobos server job set acme --agent-pictures off
+```
+
+keeps the pictures of the screens from the agents of a job and leaves them the words. From the next
+question on, also in a chat that is under way, `jobos_screen` gives no picture. It says that you
+give agents none, and that `jobos_activity` and `jobos_search` still have the words that stood on
+the screens. Every other program that asks the server with the owner token is refused the picture as
+well. The switch is on until you turn it off, and `--agent-pictures on` gives the pictures again.
+The view Settings of the server's page has it as "The picture tool for agents".
+
+You still see the pictures on the page, and `jobos server frame` still cuts them out for you. This
+is no fence either, because an agent that can use a terminal can run that command. An agent keeps
+what it was given before. Those pictures lie where [the tool wrote
+them](#giving-a-hermes-agent-the-recordings) until you delete them, because `jobos_screen` removes
+old pictures only when it writes a new one.
+
+The command, the page and the switch were tried on Debian 13 with a real server and with `jobos
+mcp`, which a script opened under the name of Claude Code: what it was given stood in the list
+afterward, the tool gave no picture while the switch was off, and the view had the same lines in
+Chrome and in Firefox without a window. The lines of the days before were made for the test. No
+model has read through the tools since they name their agent, no Hermes has run with the plugin that
+does, and none of this has been tried on macOS or Windows.

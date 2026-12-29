@@ -14,6 +14,7 @@ from unittest import mock
 from jobos import cli
 from jobos.server import clock, reads, reads_api, reads_cli
 from tests import test_usage_server_command as usage_command
+from tests.documents import flat, read
 from tests.test_usage_server_command import CASE, DAY, HOUR, TODAY
 
 TUESDAY = TODAY - 4 * DAY       # 2026-03-10, and today is Saturday the 14th
@@ -108,6 +109,28 @@ class Lines(Command):
 class WhatItPrints(Lines):
     def test_it_prints_the_days_with_their_sums_and_their_lines(self):
         self.assertEqual(self.printed("acme"), SHOWN)
+
+    def test_the_guide_shows_these_lines_as_the_command_prints_them(self):
+        """A sentence that is longer than the page is broken there, and a line that goes on begins
+        with a small letter and has no columns."""
+        begins = "What agents read of acme"
+        block = read("docs/agents.md").split(f"```\n{begins}", 1)[1].split("```", 1)[0]
+        lines = []
+        for shown in f"{begins}{block}".split("\n"):
+            if shown[:1].islower():
+                lines[-1] += f" {shown}"
+            else:
+                lines.append(shown)
+        self.assertEqual("\n".join(lines), SHOWN)
+
+    def test_the_guide_has_the_names_and_the_numbers_of_the_code(self):
+        guide = flat("docs/agents.md")
+        for told in (f"An agent that gives none is `{reads_api.NAMELESS}`.",
+                     f"asks the server with the owner token is `{reads_api.UNNAMED}`.",
+                     f"what was read in 1 to {reads.KEEP_DAYS} days up to today",
+                     f"and up to {reads.WAITING:,} lines wait until they can"):
+            with self.subTest(told):
+                self.assertIn(told, guide)
 
     def test_what_was_read_of_a_day_is_told_whenever_it_was_read(self):
         self.assertEqual(self.printed("acme", "--of", "2026-03-10"), OF_TUESDAY)

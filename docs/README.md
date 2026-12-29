@@ -48,7 +48,8 @@ which the server reads where a recognizer for them is installed and finds again 
 screens](screen-words.md#the-words-on-the-screens)), notes that the server keeps about each job, a
 plugin through which a Hermes agent asks for all of this and writes the records of meetings and days
 and what was decided and promised in them, a program that gives the same tools to an agent of
-another kind, and a command that signs a Hermes agent in to the ChatGPT, Claude or Grok plan that
+another kind, a list of what these agents have read of a job,
+and a command that signs a Hermes agent in to the ChatGPT, Claude or Grok plan that
 you pay for ([Signing the agent in to your plan](agents.md#signing-the-agent-in-to-your-plan)). Of a
 list of tasks the server's side, its place on the server's page and the reader of your chats that
 delivers to it are built, and nothing drafts a reply yet. Not everything that is built has been

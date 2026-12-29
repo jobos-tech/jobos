@@ -28,6 +28,10 @@ promised](memory.md#what-the-jobs-agent-writes-and-finds)).
 `--name-work on` allows the daily pass to give the time of a day its names, as pieces of work with
 their hours. It is off until you turn it on, and in this version no pass gives any.
 
+`--agent-pictures off` keeps the pictures of the screens from the job's agents and leaves them the
+words that stood there. It is on until you turn it off ([Keeping the pictures from your
+agents](agents.md#keeping-the-pictures-from-your-agents)).
+
 `job show` prints what is set, and the command that sets what is not. `--json` prints it for a
 program. The view Settings of the server's page shows the same and changes it too ([Looking at a
 day](page.md#looking-at-a-day)).

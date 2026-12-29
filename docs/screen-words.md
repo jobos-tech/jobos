@@ -146,7 +146,9 @@ Do not rely on it. These stay among the words:
 
 **The picture still shows it,** in the recording and to an agent that looks at that moment. Pause
 the recording before you open such a thing, with `jobos client pause`. Where it was recorded all the
-same, delete that stretch ([Deleting a stretch](privacy.md#deleting-a-stretch)).
+same, delete that stretch ([Deleting a stretch](privacy.md#deleting-a-stretch)). No agent is given
+a picture while you [keep the pictures from your
+agents](agents.md#keeping-the-pictures-from-your-agents).
 
 Now and then JobOS takes something for a key or a password that is none. The mark shows where that
 was, and the picture shows what it was.
