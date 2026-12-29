@@ -22,6 +22,8 @@ from jobos.server import transcribe
 
 SEGMENT = "v-20260314T101500.mkv"
 CLIENT = "c_0123456789ab"
+BUILD = "jobs/acme/downloads/3-0a1b2c3d.part"
+"""The directory in which a file is built of a stretch."""
 
 WORKING = {
     "state": {
@@ -77,6 +79,10 @@ WORKING = {
         "how the recorder does": "ring/status.json",
         "how much sound each side of a recording has": "ring/tracks.json",
         "the lock of the ring": "ring/recorder.lock",
+        "the list by which the pictures of a build are joined": f"{BUILD}/picture.txt",
+        "the list of its sound": f"{BUILD}/sound.txt",
+        "what a program of a build has found": f"{BUILD}/out",
+        "what such a program has complained of": f"{BUILD}/said",
     },
 }
 
@@ -117,6 +123,9 @@ RECORDINGS = {"data": {
     "an upload that is not finished": f"incoming/{CLIENT}/{SEGMENT}.0123456789abcdef.part",
     "a recording of an earlier pairing": f"set-aside/20260313T080000-globex/{SEGMENT}",
     "one of a pairing that nobody noted": f"set-aside/20260313T080000-unknown/{SEGMENT}",
+    "a file that was built of a stretch": "jobs/acme/downloads/3-1.mp4",
+    "a piece of one that is being built": f"{BUILD}/p0000.mp4",
+    "one that is not in its place yet": f"{BUILD}/1.mp4",
 }}
 
 OWN = {Class.WORKING: WORKING, Class.PAIRING: PAIRING, Class.SETTINGS: SETTINGS,
@@ -150,6 +159,9 @@ NOT_OWN = {
              "my-server.db", "ring/notes.txt", "ring/recorder.lock.ab_9xy01.tmp", "status.json",
              "ring/below/status.json", "jobs/notes.txt", "jobs/acme/notes.txt",
              "jobs/Acme Ltd/meetings/20260314T1015-0123.txt", "jobs/acme/meetings/notes.txt",
+             "jobs/acme/downloads/notes.txt", "jobs/acme/downloads/holiday.mp4",
+             "jobs/acme/downloads/0-1.mp4", "jobs/acme/downloads/3-1.txt",
+             "jobs/acme/downloads/mine.part/1.mp4", f"{BUILD}/notes.txt", f"{BUILD}/3-1.mp4",
              "jobs/acme/recordings/notes.txt", f"jobs/acme/recordings/{CLIENT}/notes.txt",
              f"jobs/acme/recordings/{CLIENT}/20260314/notes.txt",
              f"incoming/{CLIENT}/notes.txt", f"incoming/{CLIENT}/{SEGMENT}.part",

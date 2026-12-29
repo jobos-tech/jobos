@@ -16,7 +16,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import files, ring
+from jobos import files, own_files, paths, ring
 from jobos.server import archive, building, downloads, play, run
 from jobos.server.building import BuildError, Made
 from jobos.server.downloads import Downloads
@@ -771,6 +771,37 @@ class WithFfmpeg(test_building.Case):
         self.assertLess(made["bytes"], plan["size"])
         self.assertFalse(one.delete("acme", 1, "page"))
         self.assertEqual(list(where.iterdir()), [])
+
+    def test_whatever_lies_there_while_it_is_built_is_known_as_jobos_own(self):
+        """A server that is killed leaves it as it is, and `jobos uninstall` takes away what
+        `own_files` knows and nothing else."""
+        self.picture(T0, 30, (0, 10, 20), ended=T0 + 30)
+        self.picture(T0 + 30, 20, (0, 10), size="320x240", ended=T0 + 50)
+        dirs = paths.Dirs(config=self.root / "config", data=self.archive.root,
+                          state=self.root / "state")
+        one, real, seen = Downloads(self.store, self.archive), building.worked, {}
+
+        def look():
+            for entry in own_files.walk(dirs):
+                path = Path(entry.path)
+                if entry.kind is own_files.Kind.FILE and "downloads" in path.parts:
+                    seen[path.name] = entry.what
+
+        def worked(*given):
+            status = real(*given)
+            look()
+            return status
+
+        one.ask("acme", T0, T0 + 50, None, "page")
+        with mock.patch.object(building, "worked", worked):
+            self.assertTrue(one.build(threading.Event()))
+        look()
+        self.assertEqual(one.listed("acme")[0]["state"], "ready")
+        self.assertEqual(seen, {
+            **dict.fromkeys(("p0000.mp4", "p0001.mp4", "1.mp4", "2.mp4", "1-1.mp4", "1-2.mp4"),
+                            own_files.Class.RECORDINGS),
+            **dict.fromkeys(("out", "said", "picture.txt", "sound.txt"),
+                            own_files.Class.WORKING)})
 
 
 if __name__ == "__main__":

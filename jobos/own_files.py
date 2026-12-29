@@ -36,7 +36,8 @@ class Class(enum.Enum):
     PAIRING = "pairing"
     """The pairing with a server, and the switch of the reader of chats, which belongs to it."""
     RECORDINGS = "recordings"
-    """A recording, finished or not, and what was made of recordings: a transcript."""
+    """A recording, finished or not, and what was made of recordings: a transcript, or a file that
+    a person had built of a stretch."""
     RECORDS = "records"
     """The server's database, SQLite's own files beside it, the copies that an update makes, and
     what waits to be taken into the database."""
@@ -133,7 +134,14 @@ TABLE: dict[str, tuple[Row, ...]] = {
             _directory("recordings", Class.RECORDINGS, _directory(
                 _CLIENT, Class.RECORDINGS, _directory("[0-9]{8}", Class.RECORDINGS))),
             _directory("meetings", Class.RECORDINGS,
-                       _replaced(rf"{_MEETING}\.(?:json|txt)", Class.RECORDINGS)))),
+                       _replaced(rf"{_MEETING}\.(?:json|txt)", Class.RECORDINGS)),
+            # The files that were built of a stretch. A server that is killed while it builds one
+            # leaves the directory of that build beside them.
+            _directory("downloads", Class.RECORDINGS,
+                       Row(r"[1-9][0-9]*-[1-9][0-9]*\.mp4", Class.RECORDINGS),
+                       _directory(r"[1-9][0-9]*-[0-9a-f]{8}\.part", Class.RECORDINGS,
+                                  Row(r"(?:p[0-9]{4,}|[1-9][0-9]*)\.mp4", Class.RECORDINGS),
+                                  Row(r"out|said|(?:picture|sound)\.txt", Class.WORKING))))),
         _directory("incoming", Class.RECORDINGS, _directory(
             _CLIENT, Class.RECORDINGS,
             Row(rf"{_SEGMENT}\.[0-9a-f]{{16}}\.part", Class.RECORDINGS))),

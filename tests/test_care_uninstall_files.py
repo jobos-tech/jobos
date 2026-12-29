@@ -1341,6 +1341,8 @@ class Data(Files):
                  "They are the files with names like `20260314T1015-0123.txt`."),
                 (meeting.with_name(f"{meeting.name}.ab_9xy01.tmp"),
                  "They are the files with names like `20260314T1015-0123.txt.ab12cd34.tmp`."),
+                (archive / "downloads" / "12-3.mp4",
+                 "They are the files with names like `3-1.mp4`."),
                 (self.dirs.data / "server.db-wal", "It is `server.db-wal`."),
                 (self.dirs.data / "server.db.before-0.0.1.tmp",
                  "It is `server.db.before-0.0.1.tmp`.")):

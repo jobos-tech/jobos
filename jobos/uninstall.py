@@ -3892,9 +3892,10 @@ def _how_to_find(dirs: paths.Dirs, now: Iterable[Entry], group: Group | None) ->
 
 EXAMPLES = ("v-20260314T101500.mkv", "v-20260314T101500.mkv.0123456789abcdef.part",
             "20260314T1015-0123.json", "20260314T1015-0123.txt",
-            "20260314T1015-0123.txt.ab12cd34.tmp")
-"""A name of each form in which recordings and transcripts are kept: a recording, one that has not
-arrived yet, the two files of a transcript, and one that was not written to its end."""
+            "20260314T1015-0123.txt.ab12cd34.tmp", "3-1.mp4")
+"""A name of each form in which recordings and what was made of them are kept: a recording, one that
+has not arrived yet, the two files of a transcript, one that was not written to its end, and a file
+that was built of a stretch."""
 
 
 def _is_all_of(dirs: paths.Dirs, now: Iterable[Entry], group: Group) -> bool:
