@@ -260,6 +260,16 @@ class Records:
         return db.execute("SELECT * FROM handouts WHERE job = ? AND meeting = ? "
                           "AND (how IS NULL OR how = 'given_up')", (job, identifier)).fetchall()
 
+    def without_a_record(self, job: str) -> list[sqlite3.Row]:
+        """The handouts of the last 24 hours that were given up and whose meeting has no record by
+        now, the oldest first. Nobody was told of these meetings by themselves."""
+        rows = self._store._all(
+            "SELECT * FROM handouts WHERE job = ? AND how = 'given_up' AND last > ? AND NOT EXISTS "
+            "(SELECT 1 FROM notes WHERE notes.job = handouts.job AND notes.kind = 'meeting' "
+            "AND notes.meeting = handouts.meeting) ORDER BY last",
+            (job, self._store.clock() - RECENT))
+        return [row for row in rows if not self._at_work(row)]
+
     def _at_work(self, row: sqlite3.Row) -> bool:
         """Whether somebody can be at work on a handout: its last try began and is not over."""
         return (row["began"] is not None

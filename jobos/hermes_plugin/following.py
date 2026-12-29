@@ -125,15 +125,20 @@ def has_scheduler(home: Path) -> bool:
     return abs(time.time() - beat) <= FRESH_SECONDS
 
 
-def _made(home: Path) -> list[dict]:
-    """The jobs that this plugin made for the record of a meeting, as Hermes keeps them in its file
-    for the agent with this home, also those that are over. None where that file does not say."""
+def jobs(home: Path) -> list[dict]:
+    """The scheduled jobs of the agent with this home, as Hermes keeps them in its file, also those
+    that are over. None where that file does not say."""
     try:
-        jobs = json.loads((home / "cron" / "jobs.json").read_text(encoding="utf-8-sig"))["jobs"]
-        return [job for job in jobs
-                if job.get("owner_plugin") == "jobos" and job.get("skills") == list(SKILLS)]
-    except (OSError, LookupError, TypeError, ValueError, AttributeError):
+        found = json.loads((home / "cron" / "jobs.json").read_text(encoding="utf-8-sig"))["jobs"]
+        return [job for job in found if isinstance(job, dict)]
+    except (OSError, LookupError, TypeError, ValueError):
         return []
+
+
+def made(home: Path) -> list[dict]:
+    """Those of them that this plugin made for the record of a meeting."""
+    return [job for job in jobs(home)
+            if job.get("owner_plugin") == "jobos" and job.get("skills") == list(SKILLS)]
 
 
 def waiting(home: Path) -> list[str]:
@@ -145,7 +150,7 @@ def waiting(home: Path) -> list[str]:
     begins claims its job there and is counted. A job of which that file does not say all of this is
     not named, and stays."""
     try:
-        return [job["id"] for job in _made(home)
+        return [job["id"] for job in made(home)
                 if job.get("state") == "scheduled" and job["repeat"]["completed"] == 0
                 and not job.get("run_claim") and not job.get("fire_claim")]
     except (LookupError, TypeError):
@@ -157,7 +162,7 @@ def meeting_of(run: object, home: Path) -> str:
     that, and the empty text for every other run. `run` is what Hermes tells of the run in which it
     calls a tool. The job is found by its identifier, since a person can give another one its name,
     and the meeting is the one that the prompt names."""
-    job = next((job for job in _made(home) if job.get("id") == getattr(run, "job_id", "")), {})
+    job = next((job for job in made(home) if job.get("id") == getattr(run, "job_id", "")), {})
     asked = re.match(re.escape(ASKED).replace(r"\{id\}", r"(\S+)").partition(r"\{first\}")[0],
                      str(job.get("prompt")))
     return asked[1] if asked else ""

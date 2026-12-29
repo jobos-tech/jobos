@@ -53,7 +53,9 @@ log.write_text(json.dumps(calls))
 
 home = root
 if words[:1] == ["-p"]:
-    home, words = root / "profiles" / words[1], words[2:]
+    if words[1] != "default":       # the name of the one that has none
+        home = root / "profiles" / words[1]
+    words = words[2:]
 fails = os.environ.get("FAKE_HERMES_FAILS")
 if fails and " ".join(words).startswith(fails):
     print("a line of noise")

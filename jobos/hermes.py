@@ -111,6 +111,14 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
                               "none at first)")
     install.set_defaults(run=_install)
 
+    status = actions.add_parser(
+        "status", help="say whether an agent has JobOS, what comes from it by itself, and why "
+                       "something does not come")
+    status.add_argument("--profile", metavar="NAME",
+                        help="the agent, as `hermes -p NAME` selects it (default: every agent "
+                             "that JobOS was installed for)")
+    status.set_defaults(run=_status)
+
     remove = actions.add_parser("remove", help="take JobOS out of a Hermes agent again")
     remove.add_argument("--profile", metavar="NAME",
                         help="the agent, as `hermes -p NAME` selects it (default: the agent "
@@ -692,6 +700,12 @@ def _no_home(home: Path, profile: str | None) -> str:
     who = f"the agent {profile}" if profile else "an agent"
     return (f"Hermes names {home} as the home of {who}, and there is no such directory. `hermes "
             "profile list` shows the agents there are.")
+
+
+def _status(args: argparse.Namespace) -> int:
+    from jobos import hermes_status     # which imports this module
+
+    return hermes_status.main(args)
 
 
 def _remove(args: argparse.Namespace) -> int:

@@ -139,6 +139,30 @@ def model(asked: hermes.Hermes) -> str:
     return ", ".join(_plain(name) for name in named if name and isinstance(name, str))
 
 
+NONE = "No record of a meeting is written soon after its end"
+
+
+def no_place(deliver: object, again: str) -> str:
+    """That the records are on and the setting `deliver` names no place."""
+    holds = f"`{_plain(deliver)}`, which names no place" if deliver else "empty"
+    return f"{NONE}: the setting `deliver` is {holds}. `{again} --deliver TARGET` names one."
+
+
+def no_gateway(meetings: bool, daily: bool) -> str:
+    """That what is switched on cannot run: the records of `meetings`, the `daily` pass, or both."""
+    what = " and ".join(said for said, on in (("meetings are not told", meetings),
+                                              ("the daily pass does not run", daily)) if on)
+    return (f"{what[0].upper()}{what[1:]}: no gateway of this agent runs its scheduled jobs. "
+            f"`{by_hand('default', 'gateway install')}` has one start by itself.")
+
+
+def message_goes(target: str) -> str:
+    """Where a message goes, behind the word "goes"."""
+    if target.lower() == hermes.SENDS_NONE:
+        return "to nobody"
+    return f"to {described(target, None)}"
+
+
 class Meetings:
     """What `jobos hermes install` does about the records of meetings of one agent. `again` is the
     command as a person types it for this agent, `profile` the agent's name in Hermes, and
@@ -264,7 +288,7 @@ class Meetings:
         records that nobody can write."""
         records = self.had.get("records") if self.records is None else self.records
         deliver = self.had.get("deliver") if self.deliver is None else self.deliver
-        to, ends = following.place(deliver), "No record of a meeting is written soon after its end"
+        to, ends = following.place(deliver), NONE
         if not following.is_on(records):
             if self.records is not None:
                 return [f"{ends}, {since}. `{self.again} --records on --deliver TARGET` has each "
@@ -276,9 +300,7 @@ class Meetings:
                     f"names one, and `{by_hand(self.profile, 'send --list')}` shows the chats."
                     ] if self._never() else []
         if not to:
-            holds = f"`{_plain(deliver)}`, which names no place" if deliver else "empty"
-            return [f"{ends}: the setting `deliver` is {holds}. `{self.again} --deliver TARGET` "
-                    "names one."]
+            return [no_place(deliver, self.again)]
         lines = []
         changed = bool(self.values())
         if changed:
@@ -292,8 +314,7 @@ class Meetings:
                     f"Hermes lists no chat of {names}, so nobody could check whether a message "
                     "arrives there.")
         if not following.has_scheduler(home):
-            lines.append("Meetings are not told: no gateway of this agent runs its scheduled jobs. "
-                         f"`{by_hand('default', 'gateway install')}` has one start by itself.")
+            lines.append(no_gateway(True, False))
         elif changed:
             lines.append("Records are written only while Hermes's gateway runs: "
                          f"`{by_hand(self.profile, 'cron status')}` says whether it does.")
