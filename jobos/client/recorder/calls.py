@@ -191,9 +191,7 @@ class Handed:
 
     @classmethod
     def of_recorder(cls, state_dir: Path | str) -> Handed:
-        path = Path(state_dir, "front", "sound.json")
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        return cls(path, secrets.token_hex(16))
+        return cls(Path(state_dir, "front", "sound.json"), secrets.token_hex(16))
 
     @classmethod
     def of_feeder(cls, env: Mapping[str, str]) -> Handed | None:
@@ -211,6 +209,7 @@ class Handed:
         if found == self.written and 0 <= now - self.at < KEEP_SECONDS:
             return
         try:
+            self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             shared.save(self.path, {"at": now, "listening": found[0], "playing": found[1]})
         except OSError:
             return      # as on Windows while the recorder reads it. The next look writes it

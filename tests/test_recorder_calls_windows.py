@@ -210,6 +210,17 @@ class WhatTheFeederHandsOn(unittest.TestCase):
         feeder.write(["a", "b"], [])
         self.assertEqual(self.t, shared.read(self.recorder.path)["at"], "the clock was set back")
 
+    def test_the_recorder_makes_nothing_and_the_feeder_the_directory_where_it_can(self):
+        """What stands in the way there ends neither of them."""
+        self.assertEqual([], list(self.state.iterdir()))
+        front = self.recorder.path.parent
+        front.write_text("a file in the place of the directory")
+        self.feeder().write({"chrome"}, set())
+        self.assertIsNone(self.recorder.read())
+        front.unlink()
+        self.feeder().write({"chrome"}, set())
+        self.assertIsNotNone(self.recorder.read())
+
     def test_what_could_not_be_written_is_written_by_the_next_look(self):
         feeder = self.feeder()
         with mock.patch.object(shared, "save", side_effect=PermissionError):
@@ -219,6 +230,7 @@ class WhatTheFeederHandsOn(unittest.TestCase):
         self.assertIsNotNone(self.recorder.read())
 
     def test_a_damaged_file_says_nothing(self):
+        self.recorder.path.parent.mkdir()
         for text in ("", "[]", "{}", '{"at": "now", "listening": [], "playing": []}',
                      json.dumps({"at": self.t, "listening": []}),
                      json.dumps({"at": self.t, "listening": 5, "playing": []})):
@@ -229,6 +241,7 @@ class WhatTheFeederHandsOn(unittest.TestCase):
     def test_what_a_feeder_left_unfinished_goes_and_so_does_the_file_with_jobos(self):
         """Windows ends a feeder without a warning, also in the middle of a write."""
         left = self.recorder.path.with_name("sound.json.ab_9xy01.tmp")
+        left.parent.mkdir()
         left.touch()
         supervisor.remove_leftovers({
             "root": str(self.state), "state_dir": str(self.state),
