@@ -66,11 +66,12 @@ import stat
 import subprocess
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 from jobos import files, paths
 from jobos.client import pairing
-from jobos.client.recorder import front_x11, helper, helper_environment, shared
+from jobos.client.recorder import front, front_x11, helper, helper_environment, shared
 
 DISPLAYS = ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE")
 """The variables that name a session's display, and the Hyprland instance that draws it, which
@@ -154,6 +155,9 @@ bound that stays out of the way.
 
 `-fps_mode` is not among them. ffmpeg has it since its release 5.1, and distributions with an older
 one are in use."""
+
+NOWHERE = 0, 0, 0, 0
+"""The box of a window of which nothing can be seen."""
 
 SYSTEM_PYTHON = "/usr/bin/python3"
 """The distribution's interpreter, which can import the distribution's `dbus` and `gi`."""
@@ -329,6 +333,33 @@ def environment(printed: str) -> dict:
         except (ValueError, SyntaxError):
             pass
     return env
+
+
+def look(cfg: dict) -> tuple[list[front.Window], tuple[int, int]]:
+    """The windows on the X display, from front to back, and the width and the height of that
+    display, for a command that has to say what is open. Raises OSError with a sentence where the
+    display does not tell it.
+
+    Each window is there once: by the word of its class that is on the list in force, where one is,
+    and otherwise by the second. One of which nothing can be seen has no place."""
+    # The display that the recorder records. The command can have been typed over ssh.
+    os.environ.update(display_environment())
+    try:
+        display = front_x11.Display()
+        try:
+            there, screen = display.windows(), display.size()
+        finally:
+            display.close()
+    except OSError as error:
+        raise OSError(f"The X server did not tell which windows are open: {error}") from error
+    try:
+        listed = files.read_json(Path(cfg["state_dir"], "front", "list.json"))["apps"]
+    except (OSError, LookupError, TypeError):
+        listed = []
+    seen = front.seen(front_x11.rows(there), screen)
+    return [replace(one.window, app=one.first if one.first.lower() in listed else one.window.app,
+                    box=one.window.box if any(one.window is each for each in seen) else NOWHERE)
+            for one in there], screen
 
 
 def defaults() -> tuple[tuple[str, str], tuple[str, str]]:

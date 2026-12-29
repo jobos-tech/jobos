@@ -1,26 +1,65 @@
-"""An X display as the feeder of the picture asks about it: how large it is.
+"""The look at the windows of an X display (`jobos.client.recorder.front` says what a look is for),
+and how large that display is.
 
-The X server is asked through `libxcb`, the library that speaks its protocol. It is there wherever a
-program for X runs, and ffmpeg reads the display through it as well. A question that the server
-refuses, such as one about a window that has just gone, is answered with nothing there, and a
-server that goes away ends no program.
+The window manager keeps a list of the windows that it manages, from back to front. The X server
+says of each what it is, where it is, and whether something behind it shows through. Nobody has to
+grant that. A display without a window manager, as one can be that shows a single program, has no
+such list, and the X server's own tree of windows takes its place.
 
-The library is reached through `ctypes` alone, and only inside the functions, so the module imports
-on every system.
+`libxcb` opens the connection, because it knows where a display is and how it lets a program in. It
+is there wherever a program for X runs, and ffmpeg reads the display through it. The questions are
+written and read here in the form that the X protocol gives them, many at a time: a look has more
+than a hundred, and is made up to twenty times a second. A question that the server refuses, such as
+one about a window that has just gone, is a missing answer and no more.
+
+The library is loaded only once a display is opened, so the module imports on every system.
 """
 
 from __future__ import annotations
 
 import ctypes
 import os
-from ctypes import POINTER, Structure, byref, c_char_p, c_int, c_int16, c_uint8, c_uint16
-from ctypes import c_uint32, c_void_p
+import socket
+import struct
+import threading
+from ctypes import POINTER, Structure, byref, c_char_p, c_int, c_uint32, c_void_p
+from dataclasses import dataclass, replace
 
+from jobos.client.recorder import front
 
-class Cookie(Structure):
-    """What `libxcb` gives for a question whose answer is fetched later."""
+NAMES = ("_NET_ACTIVE_WINDOW", "_NET_CLIENT_LIST_STACKING", "_NET_CURRENT_DESKTOP",
+         "_NET_FRAME_EXTENTS", "_NET_SUPPORTING_WM_CHECK", "_NET_WM_DESKTOP", "_NET_WM_NAME",
+         "_NET_WM_OPAQUE_REGION", "_NET_WM_STATE", "_NET_WM_STATE_HIDDEN", "_NET_WM_STATE_SHADED",
+         "_NET_WM_WINDOW_OPACITY", "_NET_WM_WINDOW_TYPE", "_NET_WM_WINDOW_TYPE_DESKTOP",
+         "_NET_WM_WINDOW_TYPE_DOCK")
+"""What a window manager and the programs say of windows, by the names of the desktops' common
+specification (EWMH). The X server gives each name a number."""
 
-    _fields_ = [("sequence", ctypes.c_uint)]
+WM_CLASS = 67
+"""The number of the property that says which application a window is of. It is the same on every X
+server."""
+
+ABOUT = (WM_CLASS, "_NET_FRAME_EXTENTS", "_NET_WM_DESKTOP", "_NET_WM_NAME",
+         "_NET_WM_OPAQUE_REGION", "_NET_WM_STATE", "_NET_WM_WINDOW_OPACITY", "_NET_WM_WINDOW_TYPE")
+"""What every window is asked for."""
+
+PIECES = 64
+"""How many rectangles of a window's shape are looked at. A window with more of them, as one that is
+cut to letters, hides less by this than it does."""
+
+EVERYWHERE = 0xFFFFFFFF
+"""The number of the desktop for a window that is on all of them."""
+
+PREVIEWS = frozenset({"kwin", "marco", "xfwm4"})
+"""The classes of windows, in small letters, in which a desktop shows the others in small, as KDE,
+MATE and Xfce do for Alt+Tab. Such a window is no part of the window manager's list. GNOME and
+Cinnamon draw theirs without a window, and X11 tells nothing of it."""
+
+ONE_AT_A_TIME = "mutter", "gnome shell", "kwin"
+"""Words in the names of the window managers that show one desktop on all screens and leave the
+windows of the others where they are, so that the X server takes them for shown. Most take those
+windows away. And some show two desktops at once, each on a screen of its own: a window that is not
+on the present one can be in the picture there."""
 
 
 class Screens(Structure):
@@ -29,66 +68,293 @@ class Screens(Structure):
     _fields_ = [("root", POINTER(c_uint32)), ("rest", c_int), ("index", c_int)]
 
 
-class Geometry(Structure):
-    """xcb_get_geometry_reply_t: a window's place in the one that it is part of, and its size."""
-
-    _fields_ = [("kind", c_uint8), ("depth", c_uint8), ("sequence", c_uint16),
-                ("length", c_uint32), ("root", c_uint32), ("x", c_int16), ("y", c_int16),
-                ("width", c_uint16), ("height", c_uint16), ("border", c_uint16)]
-
-
 class Display:
-    """A connection to the X server that the variable `DISPLAY` names. Several threads may use it at
-    once."""
+    """A connection to the X server that `DISPLAY` names. Several threads may use it."""
 
     def __init__(self):
         """Raises OSError where `libxcb` is not there or the X server does not answer."""
-        self.xcb, self.libc = ctypes.CDLL("libxcb.so.1"), ctypes.CDLL(None)
-        self.libc.free.argtypes = [c_void_p]
+        self.xcb, self.lock = ctypes.CDLL("libxcb.so.1"), threading.Lock()
         number = c_int()
-        self.connection = self.call("xcb_connect", c_void_p, (c_char_p, None),
-                                    (c_void_p, byref(number)))
-        if self.broken():
-            self.close()
+        self.connection = self.library("xcb_connect", c_void_p, (c_char_p, None),
+                                       (c_void_p, byref(number)))
+        ours = (c_void_p, self.connection)
+        if self.library("xcb_connection_has_error", c_int, ours):
+            self.library("xcb_disconnect", None, ours)
             raise OSError(f"the X display {os.environ.get('DISPLAY', '')} does not answer")
-        setup = self.call("xcb_get_setup", c_void_p, (c_void_p, self.connection))
-        screens = self.call("xcb_setup_roots_iterator", Screens, (c_void_p, setup))
+        setup = self.library("xcb_get_setup", c_void_p, ours)
+        screens = self.library("xcb_setup_roots_iterator", Screens, (c_void_p, setup))
         for _ in range(number.value):
-            self.call("xcb_screen_next", None, (c_void_p, byref(screens)))
+            self.library("xcb_screen_next", None, (c_void_p, byref(screens)))
         self.root = screens.root[0]
+        self.socket = socket.socket(
+            fileno=os.dup(self.library("xcb_get_file_descriptor", c_int, ours)))
+        self.socket.setblocking(True)
+        self.atoms = {name: struct.unpack_from("=I", said, 8)[0]
+                      for name, said in zip(NAMES, self.ask([number_of(name) for name in NAMES]))}
+        # The number of the requests about shapes. It is 0 on a server that has none, and then the
+        # server refuses the question what shape a window has.
+        self.shapes = self.ask([number_of("SHAPE", 98)])[0][9]
 
-    def call(self, name, result, *arguments):
-        """Call a function of `libxcb`. Each argument is given with its type."""
+    def library(self, name, result, *arguments):
+        """Call a function of `libxcb`. Each argument is given with its kind."""
         function = getattr(self.xcb, name)
         function.restype, function.argtypes = result, [kind for kind, _ in arguments]
         return function(*(value for _, value in arguments))
 
-    def broken(self) -> bool:
-        return self.call("xcb_connection_has_error", c_int, (c_void_p, self.connection)) != 0
+    def close(self) -> None:
+        self.socket.close()
+        self.library("xcb_disconnect", None, (c_void_p, self.connection))
 
-    def ask(self, what, *arguments) -> Cookie:
-        """Send the question `what` to the server."""
-        return self.call(f"xcb_{what}", Cookie, (c_void_p, self.connection), *arguments)
+    def ask(self, questions: list[bytes]) -> list[bytes | None]:
+        """The server's answers to `questions`. They are sent together, so all of them cost one way
+        to the server and back.
 
-    def answer(self, what, cookie, form):
-        """The server's answer to a question, as a `form` of its own; None where it refused it.
+        An answer is as the protocol has it. It is None where the server refused the question.
         Raises OSError once the server is gone."""
-        found = self.call(f"xcb_{what}_reply", c_void_p, (c_void_p, self.connection),
-                          (Cookie, cookie), (c_void_p, None))
-        if not found:
-            if self.broken():
-                raise OSError("the X server has gone")
-            return None
-        try:
-            return form.from_buffer_copy(ctypes.string_at(found, ctypes.sizeof(form)))
-        finally:
-            self.libc.free(found)
+        answers, said, at = [], b"", 0
+        with self.lock:
+            self.socket.sendall(b"".join(questions))
+            while len(answers) < len(questions):
+                size = 32
+                if len(said) >= at + 32 and said[at] == 1:
+                    size += 4 * struct.unpack_from("=I", said, at + 4)[0]
+                if len(said) < at + size:
+                    # Each of the answers behind this one has 32 bytes at the least. The server
+                    # sends them in many pieces, and to wait for all of that at once is one wait.
+                    sure = size + 32 * (len(questions) - len(answers) - 1)
+                    more = self.socket.recv(at + sure - len(said), socket.MSG_WAITALL)
+                    if len(more) < at + sure - len(said):
+                        raise OSError("the X server has gone")
+                    said, at = said[at:] + more, 0
+                    continue
+                # 1 is an answer and 0 an error. Anything else is an event, as when somebody
+                # changes the keyboard, which every program is told.
+                if said[at] < 2:
+                    answers.append(said[at:at + size] if said[at] else None)
+                at += size
+        return answers
+
+    def held(self, window, name) -> bytes:
+        """The question what `window` holds under a name of `NAMES` or a number: 4 KB of it, which
+        is room for a thousand windows."""
+        return question(20, window, self.atoms.get(name, name), 0, 0, 1024)
 
     def size(self) -> tuple[int, int]:
         """The width and the height of the display at this moment, in pixels."""
-        found = self.answer("get_geometry", self.ask("get_geometry", (c_uint32, self.root)),
-                            Geometry)
-        return found.width, found.height
+        return extent(self.ask([question(14, self.root)])[0])
 
-    def close(self) -> None:
-        self.call("xcb_disconnect", None, (c_void_p, self.connection))
+    def look(self) -> list[front.Window]:
+        """The windows that are on the display at this moment, from front to back (`rows`). Raises
+        OSError where the X server does not tell them."""
+        return rows(self.windows())
+
+    def windows(self) -> list[Shown]:
+        """What is known of each window that is on the display, from front to back.
+
+        While the desktop shows the windows in small (`PREVIEWS`), one that is minimized or covered
+        can be seen in such a picture. Every window counts as shown on the whole display then, and
+        none hides another."""
+        root = self.root
+        check, kept, active, desktop, place, tree = self.ask([
+            self.held(root, "_NET_SUPPORTING_WM_CHECK"),
+            self.held(root, "_NET_CLIENT_LIST_STACKING"), self.held(root, "_NET_ACTIVE_WINDOW"),
+            self.held(root, "_NET_CURRENT_DESKTOP"), question(14, root), question(15, root)])
+        manager, windows, children = numbers(check), numbers(kept), inside(tree)
+        own, name, *said = self.ask([
+            *(self.held(manager[0] if manager else root, one)
+              for one in ("_NET_SUPPORTING_WM_CHECK", "_NET_WM_NAME")),
+            *(question(3, child) for child in children),
+            *(question for window in windows for question in self.about(window))])
+        own_ones = [(child, one) for child, one in zip(children, said) if one and one[26] == 2]
+        said = said[len(children):]
+        if kept is None or content(kept) is None or not manager or numbers(own) != manager:
+            # Nobody keeps the list at this moment. One that a window manager has left there when
+            # it ended does not have the windows that came since.
+            windows = self.of_applications([child for child, one in own_ones if viewable(one)])
+            said = self.ask([question for window in windows for question in self.about(window)])
+        name = text(name).lower()
+        in_small = self.in_small([(child, one) for child, one in own_ones
+                                  if one[27] and child not in manager], name, extent(place))
+        apart = any(one in name for one in ONE_AT_A_TIME)
+        found, each = [], len(ABOUT) + 4
+        for number in reversed(range(len(windows))):
+            geometry, corner, attributes, shape, *properties = \
+                said[number * each:(number + 1) * each]
+            if not (geometry and corner and attributes):
+                continue        # it went a moment ago
+            holds = dict(zip(ABOUT, properties))
+            state, on = numbers(holds["_NET_WM_STATE"]), numbers(holds["_NET_WM_DESKTOP"])
+            here = on in ((), numbers(desktop), (EVERYWHERE,))
+            if self.atoms["_NET_WM_STATE_SHADED"] in state:
+                shown = here            # its title bar, and the window itself is taken away
+            else:
+                shown = viewable(attributes) and (here or not apart)
+            if not in_small and (not shown or self.atoms["_NET_WM_STATE_HIDDEN"] in state):
+                continue
+            first, second = words(holds[WM_CLASS])
+            surface = {self.atoms["_NET_WM_WINDOW_TYPE_DESKTOP"],
+                       self.atoms["_NET_WM_WINDOW_TYPE_DOCK"]}
+            ahead = numbers(active)[:1] == (windows[number],) \
+                and not surface.intersection(numbers(holds["_NET_WM_WINDOW_TYPE"]))
+            box, parts = covers(geometry, corner, shape, holds)
+            if in_small:
+                box, parts = (0, 0, *extent(place)), []
+            found.append(Shown(front.Window(second, second, text(holds["_NET_WM_NAME"]), box, False,
+                                            ahead), first, parts))
+        return found
+
+    def in_small(self, popups, name, screen) -> bool:
+        """Whether the desktop shows its windows in small. `popups` are the windows that no window
+        manager frames, with their attributes, `name` that of the window manager.
+
+        Such a view is in a window of its own (`PREVIEWS`), or KDE draws it over everything. Then
+        an invisible window lies over the whole screen and takes the mouse."""
+        said = self.ask([one for child, _ in popups
+                         for one in (self.held(child, WM_CLASS), question(14, child))])
+        return any(words(kind)[1].lower() in PREVIEWS if viewable(one) else
+                   "kwin" in name and place is not None and extent(place) == screen
+                   for (_, one), kind, place in zip(popups, said[::2], said[1::2]))
+
+    def about(self, window) -> list[bytes]:
+        """The questions about a window whose answers `windows` takes together."""
+        return [question(14, window), question(40, window, self.root, 0), question(3, window),
+                question(self.shapes, window, 0, detail=8),
+                *(self.held(window, name) for name in ABOUT)]
+
+    def of_applications(self, windows: list[int]) -> list[int]:
+        """Those of `windows`, and of the windows inside them, that say which application they are
+        of, from back to front. A window manager can have put a frame around a window, and GNOME's
+        has a class of its own."""
+        kinds, within, level = {}, {}, windows
+        for _ in range(4):
+            said = self.ask([one for window in level
+                             for one in (self.held(window, WM_CLASS), question(15, window))])
+            kinds |= zip(level, map(content, said[::2]))
+            within |= zip(level, map(inside, said[1::2]))
+            level = [child for window in level for child in within[window]]
+
+        def those(window):
+            if kinds.get(window):
+                yield window
+            for child in within.get(window, ()):
+                yield from those(child)
+        return [one for window in windows for one in those(window)]
+
+
+@dataclass(frozen=True)
+class Shown:
+    """What is known of a window that is on the display."""
+
+    window: front.Window
+    """The application is the second word of its class. The window hides nothing by itself."""
+    first: str
+    """The first word of its class, where it is another one than the second."""
+    parts: list[tuple[int, int, int, int]]
+    """The parts of the display in which it hides what is behind it."""
+
+
+def rows(windows: list[Shown]) -> list[front.Window]:
+    """The windows in the form of a look, in which two things of them have no place of their own. A
+    list can name an application by either word of its class, so a window whose words differ has a
+    row for each. And a window can hide what is behind it with a part of itself alone, so every part
+    is a row without an application, behind the window that it belongs to."""
+    found = []
+    for one in windows:
+        if one.first:
+            found.append(replace(one.window, app=one.first, front=False))
+        found.append(one.window)
+        found += [front.Window("", "", "", part, True, False) for part in one.parts]
+    return found
+
+
+def question(request: int, *numbers: int, detail: int = 0) -> bytes:
+    """A request of the X protocol by its number: 3 for the attributes of a window, 14 for its
+    geometry, 15 for the windows inside it, 20 for what it holds under a name, and 40 for the place
+    of a point of it in another window. An extension has one number for all of its requests, and
+    `detail` says which of them it is: 8 of those about shapes for the shape of a window."""
+    return struct.pack(f"=BBH{len(numbers)}I", request, detail, 1 + len(numbers), *numbers)
+
+
+def number_of(name: str, request: int = 16) -> bytes:
+    """The request for the number that the X server gives a name, or with 98 an extension."""
+    room = (len(name) + 3) // 4
+    return struct.pack(f"=BxHHxx{4 * room}s", request, 2 + room, len(name), name.encode())
+
+
+# What an answer of the X server says. One that is missing says nothing.
+
+def content(said: bytes | None) -> bytes | None:
+    """What a window holds under the name it was asked for; None where it has nothing there."""
+    if said is None or said[8:12] == bytes(4):
+        return None
+    [count] = struct.unpack_from("=I", said, 16)
+    return said[32:32 + count * (said[1] // 8)]
+
+
+def numbers(said: bytes | None) -> tuple[int, ...]:
+    """The same, as numbers of 32 bits."""
+    held = content(said) or b""
+    return struct.unpack(f"={len(held) // 4}I", held[:len(held) // 4 * 4])
+
+
+def text(said: bytes | None) -> str:
+    return (content(said) or b"").decode("utf-8", "replace")
+
+
+def words(said: bytes | None) -> tuple[str, str]:
+    """The two words of a window's class. Where they are the same but for capital letters, the first
+    is empty."""
+    first, second, *_ = [*text(said).split("\0"), "", ""]
+    return "" if first.lower() == second.lower() else first, second or first
+
+
+def inside(said: bytes | None) -> tuple[int, ...]:
+    """The windows inside one, from back to front."""
+    count = struct.unpack_from("=H", said, 16)[0] if said else 0
+    return struct.unpack_from(f"={count}I", said, 32) if count else ()
+
+
+def viewable(said: bytes) -> bool:
+    """Whether a window is drawn, and every one that it is part of. One that only takes the mouse
+    is not."""
+    return said[26] == 2 and said[12] == 1
+
+
+def extent(said: bytes) -> tuple[int, int]:
+    return struct.unpack_from("=HH", said, 16)
+
+
+def covers(geometry: bytes, corner: bytes, shape: bytes | None,
+           holds: dict) -> tuple[tuple, list[tuple]]:
+    """Where a window is on the display, with the frame that the window manager has put around it,
+    and the parts in which nothing of what is behind it can be seen.
+
+    Those are the parts that the window names, or all of it where it names none and its pixels have
+    no transparency. Of both only what lies in its shape counts: a program can cut holes into its
+    window, as for a frame around the whole screen."""
+    (left, top), (width, height) = struct.unpack_from("=hh", corner, 12), extent(geometry)
+    edges = numbers(holds["_NET_FRAME_EXTENTS"])
+    edge = edges if len(edges) == 4 else (0, 0, 0, 0)       # left, right, top, bottom
+    box = (left - edge[0], top - edge[2], width + edge[0] + edge[1], height + edge[2] + edge[3])
+    region, whole = holds["_NET_WM_OPAQUE_REGION"], (0, 0, width, height)
+    if numbers(holds["_NET_WM_WINDOW_OPACITY"]) not in ((), (0xFFFFFFFF,)):
+        named = []
+    elif content(region) is not None:
+        named = list(zip(*[iter(numbers(region))] * 4))
+    else:
+        named = [whole] if geometry[1] != 32 else []        # its depth
+    pieces = [whole] if shape is None else [
+        struct.unpack_from("=hhHH", shape, 32 + 8 * number)
+        for number in range(min(struct.unpack_from("=I", shape, 8)[0], PIECES))]
+    parts = [part for one in named for piece in pieces if (part := common(one, piece))]
+    if whole in parts:
+        return box, [box]
+    return box, [(left + x, top + y, wide, high) for x, y, wide, high in parts]
+
+
+def common(one: tuple, other: tuple) -> tuple | None:
+    """What two rectangles have in common, None where that is nothing."""
+    left, top = max(one[0], other[0]), max(one[1], other[1])
+    wide = min(one[0] + one[2], other[0] + other[2]) - left
+    high = min(one[1] + one[3], other[1] + other[3]) - top
+    return (left, top, wide, high) if wide > 0 and high > 0 else None

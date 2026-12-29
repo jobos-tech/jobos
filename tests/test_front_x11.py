@@ -1,0 +1,456 @@
+"""The look at the windows of an X display, asked of an X server that draws nothing
+(`x_stand_in`)."""
+
+import os
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from jobos import files
+from jobos.client.recorder import front, linux
+from jobos.client.recorder import front_x11 as X
+from tests import x_stand_in
+
+SCREEN = 1920, 1080
+FRAME = {"_NET_FRAME_EXTENTS": (5, 6, 29, 7)}       # left, right, top, bottom
+GONE = {"_NET_WM_STATE": ("_NET_WM_STATE_HIDDEN",)}
+
+
+@unittest.skipUnless(sys.platform == "linux", "an X display is looked at on Linux alone")
+@x_stand_in.needs_xcb
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.server = x_stand_in.Server(*SCREEN)
+        self.addCleanup(self.server.close)
+        # A look that waits for more than comes is ended by this.
+        ends = threading.Timer(20, self.server.close)
+        ends.start()
+        self.addCleanup(ends.cancel)
+        self.enterContext(mock.patch.dict(os.environ, {"DISPLAY": self.server.name}))
+
+    def display(self):
+        display = X.Display()
+        self.addCleanup(display.close)
+        return display
+
+    def look(self):
+        return self.display().look()
+
+    def apps(self):
+        """The applications of the windows in a look, from front to back, each window once."""
+        return [one.window.app for one in self.display().windows()]
+
+    def left_out(self, *listed):
+        return [one.app for one in front.left_out(self.look(), SCREEN,
+                                                  {"apps": listed, "titles": ()})]
+
+
+class TheDisplay(Case):
+    def test_its_size_is_the_one_of_this_moment(self):
+        display = self.display()
+        self.assertEqual(display.size(), SCREEN)
+        self.server.size = (1367, 769)
+        self.assertEqual(display.size(), (1367, 769))
+
+    def test_a_server_that_does_not_answer_is_an_error_that_names_the_display(self):
+        with x_stand_in.nobody() as name, self.assertRaises(OSError) as caught:
+            os.environ["DISPLAY"] = name
+            X.Display()
+        self.assertIn(name, str(caught.exception))
+
+    def test_a_server_that_goes_away_is_an_error_and_ends_no_program(self):
+        display, ended = self.display(), []
+
+        def asks():
+            for ask in (display.size, display.look):
+                with self.assertRaises(OSError):
+                    ask()
+                ended.append(ask)
+        self.server.close()
+        thread = threading.Thread(target=asks, daemon=True)
+        thread.start()
+        thread.join(20)
+        self.assertEqual(len(ended), 2)
+
+    def test_a_question_that_the_server_refuses_has_no_answer(self):
+        """As one about a window that has just gone. The answers behind it stay in their places."""
+        window = self.server.add("vault", "Vault", box=(0, 0, 30, 20))
+        gone, there, kind = self.display().ask([
+            X.question(14, 0x7777), X.question(14, window), X.question(20, window, 67, 0, 0, 9)])
+        self.assertIsNone(gone)
+        self.assertEqual((X.extent(there), X.words(kind)), ((30, 20), ("", "Vault")))
+
+    def test_the_screen_is_the_one_that_the_display_names(self):
+        """An X server can have several, each with windows of its own, though few have today."""
+        self.server.before = 0x90, 0x91
+        os.environ["DISPLAY"] += ".2"
+        self.assertEqual(self.display().size(), SCREEN)
+
+    def test_two_threads_ask_at_once(self):
+        """The look at the windows and the feeder's look at the size are made by two threads."""
+        self.server.manage(self.server.add("vault", "Vault"))
+        display, wrong, before = self.display(), [], len(self.server.asked)
+
+        def sizes():
+            wrong.extend(size for size in (display.size() for _ in range(300)) if size != SCREEN)
+
+        def looks():
+            wrong.extend(look for look in (display.look() for _ in range(100))
+                         if [one.app for one in look] != ["Vault", ""])
+        threads = [threading.Thread(target=one) for one in (sizes, looks, sizes)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(60)
+        self.assertEqual(wrong, [])
+        self.assertGreater(len(self.server.asked), before + 700)
+
+    def test_what_nobody_asked_for_is_passed_over(self):
+        self.server.manage(self.server.add("vault", "Vault"))
+        self.server.events = True
+        self.assertEqual(self.apps(), ["Vault"])
+
+
+class Windows(Case):
+    def test_they_come_from_front_to_back_with_what_is_known_of_each(self):
+        editor = self.server.add("mousepad", "Mousepad", box=(100, 200, 640, 480),
+                                 holds={"_NET_WM_NAME": "caf\u00e9.txt - Mousepad", **FRAME})
+        vault = self.server.add("vault", "Vault", box=(-40, 20, 300, 400))
+        self.server.manage(editor, vault, _NET_ACTIVE_WINDOW=(editor, 0))
+        self.assertEqual([one.window for one in self.display().windows()], [
+            front.Window("Vault", "Vault", "", (-40, 20, 300, 400), False, False),
+            front.Window("Mousepad", "Mousepad", "caf\u00e9.txt - Mousepad", (95, 171, 651, 516),
+                         False, True)])
+
+    def test_a_window_in_a_frame_is_where_the_display_shows_it(self):
+        frame = self.server.add(box=(300, 100, 500, 400))
+        self.server.manage(self.server.add("vault", "Vault", within=frame,
+                                           box=(305, 129, 489, 364), holds=FRAME))
+        [window, _part] = self.look()
+        self.assertEqual(window.box, (300, 100, 500, 400))
+
+    def test_a_minimized_and_a_hidden_window_are_not_in_a_look(self):
+        there = self.server.add("there", "There")
+        minimized = self.server.add("small", "Small", drawn=False, holds=GONE)
+        kept_drawn = self.server.add("still", "Still", holds=GONE)
+        away = self.server.add("away", "Away", drawn=False, holds={"_NET_WM_DESKTOP": (1,)})
+        frame = self.server.add(drawn=False)
+        framed = self.server.add("framed", "Framed", within=frame)
+        self.server.manage(there, minimized, kept_drawn, away, framed)
+        self.assertEqual(self.apps(), ["There"])
+
+    def test_a_window_of_another_desktop_that_stays_drawn_is_told_by_the_window_manager(self):
+        """GNOME and KDE show one desktop on all screens. Others can show two at once, each on a
+        screen of its own, and take away what is on none."""
+        self.server.add("away", "Away", holds={"_NET_WM_DESKTOP": (1,)})
+        self.server.add("here", "Here", holds={"_NET_WM_DESKTOP": (0,)})
+        self.server.add("everywhere", "Everywhere", holds={"_NET_WM_DESKTOP": (0xFFFFFFFF,)})
+        self.server.add("silent", "Silent")
+        here = ["Silent", "Everywhere", "Here"]
+        for name, found in (("i3", [*here, "Away"]), ("Xfwm4", [*here, "Away"]),
+                            ("GNOME Shell", here), ("KWin", here), ("Mutter (Muffin)", here)):
+            with self.subTest(name):
+                self.server.windows = {number: one for number, one in self.server.windows.items()
+                                       if one.holds.get("_NET_WM_NAME") is None}
+                self.server.manage(*self.server.windows, name=name)
+                self.assertEqual(self.apps(), found)
+
+    def test_a_window_that_is_rolled_up_still_shows_its_title(self):
+        """The window itself is taken away then, and its frame stays on its own desktop alone."""
+        rolled = {"_NET_WM_STATE": ("_NET_WM_STATE_SHADED",)}
+        here = self.server.add("here", "Here", drawn=False,
+                               holds={**rolled, "_NET_WM_DESKTOP": (0,)})
+        away = self.server.add("away", "Away", drawn=False,
+                               holds={**rolled, "_NET_WM_DESKTOP": (1,)})
+        small = self.server.add("small", "Small", drawn=False, holds={
+            "_NET_WM_STATE": ("_NET_WM_STATE_SHADED", "_NET_WM_STATE_HIDDEN")})
+        self.server.manage(here, away, small)
+        self.assertEqual(self.apps(), ["Here"])
+
+    def test_one_that_goes_between_two_questions_is_passed_over(self):
+        there = self.server.add("there", "There")
+        self.server.manage(there, 0x7777, self.server.add("vault", "Vault"))
+        self.assertEqual(self.apps(), ["Vault", "There"])
+
+    def test_the_panel_and_the_desktop_leave_the_last_window_in_front(self):
+        kinds = {}
+        for kind in ("DESKTOP", "DOCK", "NORMAL", "DIALOG"):
+            kinds[kind] = self.server.add(kind.lower(), kind, holds={
+                "_NET_WM_WINDOW_TYPE": ("_KDE_NET_WM_WINDOW_TYPE_OVERRIDE",
+                                        f"_NET_WM_WINDOW_TYPE_{kind}")})
+        self.server.manage(*kinds.values())
+        for kind, ahead in (("DESKTOP", []), ("DOCK", []), ("NORMAL", ["NORMAL"]),
+                            ("DIALOG", ["DIALOG"])):
+            self.server.holds["_NET_ACTIVE_WINDOW"] = (kinds[kind],)
+            self.assertEqual([one.app for one in self.look() if one.front], ahead, kind)
+
+    def test_a_long_list_and_a_damaged_title_are_read(self):
+        many = [self.server.add(f"one{number}", f"One{number}") for number in range(300)]
+        self.server.windows[many[0]].holds["_NET_WM_NAME"] = b"a\xffb"
+        self.server.manage(*many)
+        found = self.display().windows()
+        self.assertEqual([one.window.app for one in found],
+                         [f"One{number}" for number in reversed(range(300))])
+        self.assertEqual(found[-1].window.title, "a\ufffdb")
+
+    def test_no_window_is_open(self):
+        """A list without a window is no missing list, and what is drawn beside it, as a tip, is not
+        taken for a window."""
+        self.server.add("tip", "Tip", popup=True)
+        self.server.manage()
+        self.assertEqual(self.look(), [])
+
+
+class Names(Case):
+    def test_an_application_is_known_by_either_word_of_its_class(self):
+        self.server.manage(self.server.add("crx_vault", "Google-chrome"))
+        for listed in ("crx_vault", "google-chrome"):
+            self.assertEqual([one.lower() for one in self.left_out(listed)], [listed])
+        self.assertEqual(self.left_out("chrome"), [])
+
+    def test_what_is_in_front_is_said_once(self):
+        window = self.server.add("Navigator", "firefox")
+        self.server.manage(window, _NET_ACTIVE_WINDOW=(window,))
+        self.assertEqual([(one.app, one.name, one.front) for one in self.look() if one.app],
+                         [("Navigator", "firefox", False), ("firefox", "firefox", True)])
+
+    def test_words_that_differ_in_capital_letters_alone_are_one(self):
+        self.server.manage(self.server.add("keepassxc", "KeePassXC"))
+        self.assertEqual([one.app for one in self.look()], ["KeePassXC", ""])
+
+    def test_a_window_can_have_one_word_or_none(self):
+        self.server.manage(self.server.add("vault", ""), self.server.add())
+        self.assertEqual([one.window.app for one in self.display().windows()], ["", "vault"])
+
+
+class Hides(Case):
+    """Whether a password manager that lies behind a window, in the same place, can be seen."""
+
+    def behind(self, box=(100, 100, 400, 300), **known):
+        """Whether it can be seen behind a window in the place `box`."""
+        self.server.windows.clear()
+        vault = self.server.add("vault", "Vault", box=(100, 100, 400, 300), holds=FRAME)
+        self.server.manage(vault, self.server.add("editor", "Editor", box=box, **known))
+        return bool(self.left_out("vault"))
+
+    def region(self, *numbers, **known):
+        return self.behind(holds={"_NET_WM_OPAQUE_REGION": numbers, **FRAME}, **known)
+
+    def test_a_window_without_transparency_hides_it_with_its_frame(self):
+        self.assertFalse(self.behind(holds=FRAME))
+        self.assertTrue(self.behind(), "without a frame the title of the other one can be seen")
+
+    def test_one_with_transparency_hides_nothing_unless_it_says_which_part_does(self):
+        self.assertTrue(self.behind(depth=32, holds=FRAME))
+        self.assertTrue(self.region(depth=32))
+        self.assertTrue(self.region(0, 0, 400, 299, depth=32))
+        self.assertFalse(self.region(0, 0, 400, 300, depth=32))
+
+    def test_what_a_window_says_of_its_parts_counts_before_its_pixels(self):
+        self.assertTrue(self.region(0, 0, 400, 299))
+        self.assertTrue(self.region(), "it says that no part does")
+
+    def test_two_parts_hide_it_together(self):
+        bare = {"box": (60, 60, 500, 400), "depth": 32}
+        self.assertFalse(self.region(0, 0, 500, 200, 0, 200, 500, 200, **bare))
+        self.assertTrue(self.region(0, 0, 500, 200, 0, 201, 500, 199, **bare))
+
+    def test_a_part_hides_nothing_beside_its_window(self):
+        """A program can be late with what it says, as while its window is made smaller."""
+        small = {"box": (60, 60, 300, 200)}
+        self.assertTrue(self.region(0, 0, 500, 400, **small))
+        self.server.windows.clear()
+        self.server.manage(self.server.add("editor", "Editor", box=(60, 60, 300, 200), holds={
+            "_NET_WM_OPAQUE_REGION": (0, 0, 500, 90, 10, 95, 30, 400, 300, 0, 9, 9, 0, 200, 9, 9)}))
+        self.assertEqual([one.box for one in self.look()],
+                         [(60, 60, 300, 200), (60, 60, 300, 90), (70, 155, 30, 105)])
+
+    def test_a_window_that_is_cut_to_a_shape_hides_nothing_in_its_holes(self):
+        """As the frame around the whole screen that some programs draw while they share it."""
+        edges = (0, 0, *SCREEN)
+        frame = ((0, 0, 1920, 90), (0, 90, 10, 900), (1910, 90, 10, 900), (0, 990, 1920, 90))
+        self.assertFalse(self.behind(edges))
+        self.assertTrue(self.behind(edges, shape=frame))
+        self.assertTrue(self.behind(edges, shape=()))
+        self.assertFalse(self.behind(edges, shape=(*frame, (10, 90, 1900, 900))))
+        # What it names is only true of what is there of it.
+        named = {"_NET_WM_OPAQUE_REGION": edges}
+        self.assertFalse(self.behind(edges, holds=named, depth=32))
+        self.assertTrue(self.behind(edges, holds=named, depth=32, shape=frame))
+
+    def test_a_window_of_many_pieces_costs_a_look_no_more_than_some(self):
+        rows = tuple((0, number, 1920, 1) for number in range(1080))
+        self.server.manage(self.server.add("clock", "Clock", box=(0, 0, *SCREEN), shape=rows))
+        self.assertEqual([one.box for one in self.look()][1:], list(rows[:64]))
+
+    def test_without_shapes_on_the_server_every_window_is_whole(self):
+        self.server.shapes = False
+        self.assertFalse(self.behind(holds=FRAME, shape=()))
+
+    def test_a_window_that_is_drawn_as_see_through_hides_nothing(self):
+        for opacity, seen in ((0xFFFFFFFF, False), (0xF0000000, True)):
+            holds = {"_NET_WM_WINDOW_OPACITY": (opacity,), **FRAME}
+            self.assertEqual(self.behind(holds=holds), seen)
+            holds["_NET_WM_OPAQUE_REGION"] = (0, 0, 400, 300)
+            self.assertEqual(self.behind(holds=holds), seen)
+
+    def test_the_first_row_of_a_window_hides_none_of_its_second(self):
+        self.server.manage(self.server.add("first", "Second"))
+        self.assertEqual(self.left_out("second"), ["Second"])
+
+
+class InSmall(Case):
+    """While a desktop shows its windows in small, as for Alt+Tab."""
+
+    def setUp(self):
+        super().setUp()
+        self.kept = [
+            self.server.add("vault", "Vault", drawn=False, holds=GONE),
+            self.server.add("away", "Away", drawn=False, holds={"_NET_WM_DESKTOP": (1,)}),
+            self.server.add("editor", "Editor", box=(0, 0, *SCREEN))]
+        self.server.manage(*self.kept)
+
+    def test_every_window_counts_as_shown_and_none_hides_another(self):
+        """The classes are those of the switchers of Xfce, KDE and MATE."""
+        for words in (("xfwm4", "Xfwm4"), ("kwin_x11", "kwin"), ("marco", "Marco")):
+            with self.subTest(words):
+                self.assertEqual(self.apps(), ["Editor"])
+                switcher = self.server.add(*words, popup=True, box=(600, 300, 600, 300))
+                self.assertEqual(self.look(), [
+                    front.Window(app, app, "", (0, 0, *SCREEN), False, False)
+                    for app in ("Editor", "Away", "Vault")])
+                self.assertEqual(self.left_out("vault", "away"), ["Away", "Vault"])
+                self.server.windows[switcher].drawn = False
+                self.assertEqual(self.apps(), ["Editor"])
+
+    def test_the_view_of_all_windows_on_kde_is_told_by_a_window_that_only_takes_the_mouse(self):
+        """KDE draws that view itself and lays such a window over the whole screen meanwhile. On
+        Cinnamon there always is one."""
+        catcher = self.server.add(popup=True, mouse_only=True, box=(0, 0, *SCREEN))
+        for name, box, found in (("KWin", (0, 0, *SCREEN), ["Editor", "Away", "Vault"]),
+                                 ("KWin", (0, 0, 36, 36), ["Editor"]),
+                                 ("Mutter (Muffin)", (0, 0, *SCREEN), ["Editor"])):
+            [own] = self.server.holds["_NET_SUPPORTING_WM_CHECK"]
+            self.server.windows[own].holds["_NET_WM_NAME"] = name
+            self.server.windows[catcher].box = box
+            self.assertEqual(self.apps(), found, name)
+
+    def test_other_windows_beside_the_list_are_no_such_pictures(self):
+        """A menu, one that only takes the mouse, and one that a window manager frames."""
+        self.server.add("editor", "Editor", popup=True)
+        self.server.add("xfwm4", "Xfwm4", popup=True, mouse_only=True)
+        self.server.add("xfwm4", "Xfwm4")
+        self.assertEqual(self.apps(), ["Editor"])
+
+
+class WithoutAWindowManager(Case):
+    def test_a_display_without_a_window_manager_is_looked_at_through_its_tree(self):
+        """As one that shows a single program, or whose window manager keeps no list."""
+        self.server.add("behind", "Behind", box=(0, 0, 640, 480))
+        self.server.add("leader", "Leader", drawn=False)
+        self.server.add("mouse", "Mouse", mouse_only=True)
+        frame = self.server.add(box=(200, 100, 300, 200))
+        inner = self.server.add(within=frame, box=(202, 120, 296, 178))
+        self.server.add("vault", "Vault", within=inner, box=(202, 120, 296, 178))
+        self.server.add("vault", "Vault", within=inner, box=(0, 0, 1, 1), drawn=False)
+        self.server.add(box=(0, 0, 50, 50))
+        found = self.look()
+        self.assertEqual([(one.app, one.box, one.solid) for one in found], [
+            ("Vault", (202, 120, 296, 178), False), ("", (202, 120, 296, 178), True),
+            ("Behind", (0, 0, 640, 480), False), ("", (0, 0, 640, 480), True)])
+        self.assertEqual(self.left_out("vault"), ["Vault"])
+
+    def test_a_window_is_found_in_a_frame_that_has_a_class_of_its_own(self):
+        """As every window with a title bar on GNOME. A shell that has taken the place of another
+        one there can be without the mark of a window manager."""
+        frame = self.server.add("mutter-x11-frames", "mutter-x11-frames", box=(5, 325, 800, 639))
+        self.server.add("vault", "Vault", within=frame, box=(5, 362, 800, 602))
+        editor = self.server.add("editor", "Editor", box=(0, 0, 20, 400))
+        self.assertEqual(self.apps(), ["Editor", "Vault", "mutter-x11-frames"])
+        self.assertEqual(self.left_out("vault"), ["Vault"])
+        self.server.windows[editor].box = 0, 0, *SCREEN
+        self.assertEqual(self.left_out("vault"), [])
+
+    def test_a_list_that_a_window_manager_has_left_there_is_not_gone_by(self):
+        """It has none of the windows that came since."""
+        before = self.server.add("before", "Before")
+        own = self.server.manage(before)
+        self.server.add("since", "Since")
+        self.assertEqual(self.apps(), ["Before"])
+        del self.server.windows[own]
+        self.assertEqual(self.apps(), ["Since", "Before"])
+        # The number of its window is another program's by now.
+        self.server.windows[own] = x_stand_in.Window(drawn=False)
+        self.assertEqual(self.apps(), ["Since", "Before"])
+
+    def test_a_window_manager_that_keeps_no_list_is_not_asked_for_one(self):
+        self.server.manage()
+        del self.server.holds["_NET_CLIENT_LIST_STACKING"]
+        self.server.add("vault", "Vault")
+        self.assertEqual(self.apps(), ["Vault", "Xfwm4"])
+
+
+class ForACommand(Case):
+    """`linux.look`, by which `jobos client leave-out` says what is open."""
+
+    def setUp(self):
+        super().setUp()
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.state = Path(directory.name)
+        # The command itself was typed where no display is.
+        self.enterContext(mock.patch.dict(os.environ))
+        del os.environ["DISPLAY"]
+        self.enterContext(mock.patch.object(linux, "display_environment",
+                                            lambda: {"DISPLAY": self.server.name}))
+
+    def look(self):
+        return linux.look({"state_dir": str(self.state)})
+
+    def test_each_window_is_there_once_and_one_that_is_covered_has_no_place(self):
+        covered = self.server.add("Navigator", "firefox", box=(300, 200, 200, 100))
+        half = self.server.add("Mail", "thunderbird", box=(900, 700, 800, 300))
+        editor = self.server.add("editor", "Editor", box=(0, 0, 1000, 1000))
+        self.server.manage(covered, half, editor, _NET_ACTIVE_WINDOW=(editor,))
+        there, screen = self.look()
+        self.assertEqual(screen, SCREEN)
+        self.assertEqual([(one.app, one.name, one.box, one.front) for one in there], [
+            ("Editor", "Editor", (0, 0, 1000, 1000), True),
+            ("thunderbird", "thunderbird", (900, 700, 800, 300), False),
+            ("firefox", "firefox", (0, 0, 0, 0), False)])
+        self.assertTrue(self.server.left(), "the connection stays open")
+        self.assertEqual([one.app for one in front.seen(there, screen)], ["Editor", "thunderbird"])
+
+    def test_a_window_is_named_by_the_word_that_is_on_the_list(self):
+        self.server.manage(self.server.add("crx_vault", "Google-chrome", box=(0, 0, 50, 50)),
+                           self.server.add("crx_other", "Google-chrome", box=(60, 0, 50, 50)))
+        for listed, found in (([], ["Google-chrome", "Google-chrome"]),
+                              (["crx_vault"], ["Google-chrome", "crx_vault"])):
+            files.write_json(self.state / "front" / "list.json", {"apps": listed})
+            there, screen = self.look()
+            self.assertEqual([one.app for one in there], found)
+            self.assertEqual([one.app for one in front.left_out(
+                there, screen, {"apps": listed, "titles": ()})], listed)
+
+    def test_a_list_that_is_missing_or_damaged_names_none(self):
+        self.server.manage(self.server.add("crx_vault", "Google-chrome"))
+        for damage in (None, "{", "[]", "{}"):
+            if damage:
+                (self.state / "front").mkdir(exist_ok=True)
+                (self.state / "front" / "list.json").write_text(damage)
+            self.assertEqual([one.app for one in self.look()[0]], ["Google-chrome"], damage)
+
+    def test_a_display_that_does_not_tell_them_is_named_in_a_sentence(self):
+        with x_stand_in.nobody() as name, self.assertRaises(OSError) as caught, \
+                mock.patch.object(linux, "display_environment", lambda: {"DISPLAY": name}):
+            self.look()
+        self.assertEqual(str(caught.exception), "The X server did not tell which windows are open: "
+                                                f"the X display {name} does not answer")
+        self.assertIsNone(caught.exception.filename)
+
+
+if __name__ == "__main__":
+    unittest.main()

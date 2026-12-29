@@ -20,7 +20,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos.client import recorder
-from jobos.client.recorder import front_x11, linux, shared, supervisor
+from jobos.client.recorder import linux, shared, supervisor
 from tests import x_stand_in
 
 FFMPEG, FFPROBE = shutil.which("ffmpeg"), shutil.which("ffprobe")
@@ -302,50 +302,6 @@ class InTheFile(Films):
             out.write(picture)
         out.flush()
         self.assertTrue(until(lambda: path.exists() and path.stat().st_size > 2000))
-
-
-@linux_only
-@x_stand_in.needs_xcb
-class Display(unittest.TestCase):
-    def setUp(self):
-        self.server = x_stand_in.Server(1367, 769)
-        self.addCleanup(self.server.close)
-        self.enterContext(mock.patch.dict(os.environ, {"DISPLAY": self.server.name}))
-
-    def test_its_size_is_the_one_of_this_moment(self):
-        display = front_x11.Display()
-        self.addCleanup(display.close)
-        self.assertEqual(display.size(), (1367, 769))
-        self.server.size = (1920, 1080)
-        self.assertEqual(display.size(), (1920, 1080))
-
-    def test_a_server_that_does_not_answer_is_an_error_that_names_the_display(self):
-        self.server.close()
-        with self.assertRaises(OSError) as caught:
-            front_x11.Display()
-        self.assertIn(self.server.name, str(caught.exception))
-
-    def test_a_server_that_goes_away_is_an_error_and_ends_no_program(self):
-        display = front_x11.Display()
-        self.addCleanup(display.close)
-        self.server.close()
-        with self.assertRaises(OSError):
-            display.size()
-
-    def test_two_threads_ask_at_once(self):
-        """The look at the windows and the feeder's look at the size are made by two threads."""
-        display, wrong = front_x11.Display(), []
-        self.addCleanup(display.close)
-
-        def ask():
-            wrong.extend(size for size in (display.size() for _ in range(300))
-                         if size != (1367, 769))
-        threads = [threading.Thread(target=ask) for _ in range(4)]
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join(60)
-        self.assertEqual((wrong, len(self.server.asked)), ([], 1200))
 
 
 @linux_only
