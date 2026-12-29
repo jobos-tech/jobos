@@ -34,8 +34,9 @@ STRETCHES = 200
 BODY_BYTES = 256 * 1024
 """The most bytes that a request holds which brings some."""
 
-LONGEST = 300
-"""How many characters are kept of an application, of its name and of a title."""
+BOUND = 4000
+"""How many characters are read of an application, of its name and of a title: more than any has, so
+that a request with an endless one takes no room. The log keeps fewer (`front.LONGEST`)."""
 
 MONTH = 31 * DAY + 3600
 """How many seconds one answer covers at the most: the longest month there is, in which the clocks
@@ -119,7 +120,7 @@ def _row(sent: Any) -> tuple | None:
     if not isinstance(app, str) or not isinstance(name, str) or not isinstance(title, str | None):
         return None
     # Half of a surrogate pair is no character, and SQLite takes no text that holds one.
-    return at, *(None if text is None else text[:LONGEST].encode("utf-8", "replace").decode()
+    return at, *(None if text is None else text[:BOUND].encode("utf-8", "replace").decode()
                  for text in (app, name, title))
 
 

@@ -34,6 +34,9 @@ REACH = ring.PERIOD + ring.LATE_SECONDS
 """No row is longer than this many seconds, because no stretch counts for more (`Front.take`): it is
 as long as a recording can be."""
 
+LONGEST = 300
+"""How many characters are kept of an application, of its name and of a title."""
+
 DAY = 24 * 3600
 
 TABLES = """
@@ -146,10 +149,14 @@ class Front:
         # needed.
         from jobos.server import deletion
 
+        # What is kept of a text is settled before the transaction, for whose lock every delivery
+        # waits.
+        taken = [(first, min(last, first + REACH),
+                  [(at, *(text and text[:LONGEST] for text in window)) for at, *window in rows])
+                 for first, last, rows in sorted(stretches, key=lambda stretch: stretch.first)]
         with self._store.transaction() as db:
             passed = [(-math.inf, self._ago(keep_days)), *deletion.passed_over(self._store, client)]
-            for first, last, rows in sorted(stretches, key=lambda stretch: stretch.first):
-                last = min(last, first + REACH)
+            for first, last, rows in taken:
                 for begins, ends in without(first, last, passed):
                     self.take_out(db, client, begins, ends)
                     for at, *window in reversed(rows):

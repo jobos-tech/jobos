@@ -130,6 +130,20 @@ class Damaged(Requests):
                                    sent((0, SHEET), start=0, end=0),
                                    {"from": 0, "to": LATEST, "rows": []}), (200, {"taken": 3}))
 
+    def test_a_title_of_400_characters_is_kept_at_300_and_no_answer_is_another_one(self):
+        """The rows of the log cut it, and of an endless one the request reads no more than is
+        needed for that."""
+        title = "".join(chr(0x4e00 + number) for number in range(front_api.BOUND + 1))
+        answers = []
+        for length in (300, 301, 400, front_api.BOUND, front_api.BOUND + 1):
+            answers.append((self.post(sent((0, SHEET), (100, ("calc", "Calc", title[:length])))),
+                            self.kept()))
+        self.assertEqual(answers, [((200, {"taken": 1}), [(0, 100, S), (100, 300, title[:300])])]
+                         * 5)
+        [row] = front_api._stretch(sent((0, ("calc", "Calc", title)))).rows
+        self.assertEqual(row[3], title[:front_api.BOUND])
+        self.assertGreater(front_api.BOUND, front.LONGEST)
+
     def test_nothing_of_a_title_is_in_an_answer_or_in_the_log_of_the_server(self):
         good = sent((0, ("calc", "Calc", SECRET)))
         with self.assertLogs(level="DEBUG") as logged:
@@ -196,7 +210,7 @@ class Refused(Requests):
         self.assertIn("up to 200 stretches", said)
         self.assertIn("A stretch counts for 310 seconds at the most", said)
         self.assertIn("300 characters", said)
-        self.assertEqual((front_api.STRETCHES, front.REACH, front_api.LONGEST), (200, 310, 300))
+        self.assertEqual((front_api.STRETCHES, front.REACH, front.LONGEST), (200, 310, 300))
         common = " ".join(protocol.sections()["What every request has in common"].split())
         self.assertIn("that of `front` is one of at most 256 KiB", common)
         self.assertEqual(front_api.BODY_BYTES, 256 * 1024)

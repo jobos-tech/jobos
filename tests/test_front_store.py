@@ -105,6 +105,17 @@ class Taking(front_case.Case):
         self.take(self.log((reach - 1, MAIL), start=reach - 1, end=400))
         self.assertEqual(self.kept(), [(0, reach - 1, S), (reach - 1, 400, M), (400, 500, N)])
 
+    def test_300_characters_are_kept_of_each_text(self):
+        for length in (299, 300, 301, 400):
+            window = tuple(letter * length for letter in "abc")
+            self.take(self.log((0, window)))
+            self.assertEqual([(row["app"], row["name"], row["title"]) for row in
+                              self.store._all("SELECT * FROM front")],
+                             [tuple(text[:300] for text in window)])
+        self.take(self.log((0, ("a", "", None))))
+        [row] = self.store._all("SELECT * FROM front")
+        self.assertEqual((row["app"], row["name"], row["title"]), ("a", "", None))
+
     def test_the_log_of_another_computer_is_not_touched(self):
         other = self.paired("desk")
         self.take(self.log((0, SHEET)), client=other)
@@ -115,9 +126,11 @@ class Taking(front_case.Case):
 
     def test_where_the_records_fail_nothing_of_the_request_is_kept(self):
         self.take(self.log((0, SHEET)))
-        broken = self.log((300, (object(), "Mail", M)), start=300, end=600)
+        self.store._connection.execute(
+            "CREATE TEMP TRIGGER fails BEFORE INSERT ON main.front WHEN NEW.start >= "
+            f"{T0 + 300} BEGIN SELECT RAISE(ABORT, 'the disk is full'); END")
         with self.assertRaises(sqlite3.Error):
-            self.take(self.log((0, NOTES)), broken)
+            self.take(self.log((0, NOTES)), self.log((300, MAIL), start=300, end=600))
         self.assertEqual(self.kept(), [(0, 300, S)])
 
     def test_whatever_is_taken_and_taken_out_each_second_has_what_was_said_of_it_last(self):
