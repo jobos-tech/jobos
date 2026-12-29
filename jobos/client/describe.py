@@ -47,6 +47,14 @@ _NOT_RECORDING = {
     "share_ended": "The recorder runs. The desktop has just ended the sharing of the screen.",
 }
 
+_LOCKED_AND_NOT_ALLOWED = (
+    "macOS does not let JobOS record the screen either, so unlocking it is not enough: after that, "
+    "somebody at the Mac has to answer macOS's questions. Where none is on the screen, `jobos "
+    "client allow` has macOS ask.")
+"""What is said as well where a Mac is locked and macOS does not let the recorder see the screen,
+which the recorder reports behind a lock too. macOS's questions stand behind the lock, so whoever
+is away from the Mac, as an agent over SSH is, would hear of the lock alone and wait for it."""
+
 PAUSED = "Recording is paused. `jobos client resume` allows it again."
 PAUSED_FOR_A_DELETION = ("Recording is paused for a deletion. The recorder ends that pause by "
                          "itself, as soon as it has closed its files and deleted what is to go.")
@@ -329,6 +337,8 @@ def lines(status: object, now: float, system: str = sys.platform, entry: bool = 
                         "`jobos client autostart on`.")
     else:
         said = [_NOT_RECORDING.get(gate) or _records_nothing(status, gate)]
+        if gate == "locked" and system == "darwin" and capture.get("consent") == "needed":
+            said.append(_LOCKED_AND_NOT_ALLOWED)
 
     if capture.get("error"):
         said.append(f"It reports: {capture['error']}")

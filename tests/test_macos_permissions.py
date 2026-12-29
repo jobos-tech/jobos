@@ -1129,6 +1129,31 @@ class TheStatus(unittest.TestCase):
         self.assertIn("the application JobOS", at_login)
         self.assertIn("`jobos client autostart on`", by_hand)
 
+    def test_behind_a_lock_it_says_that_unlocking_is_not_enough(self):
+        """macOS's questions stand behind the lock, and whoever asks over SSH sees neither."""
+        locked = "The recorder runs. The screen is locked, so nothing is recorded."
+        both = [locked, (
+            "macOS does not let JobOS record the screen either, so unlocking it is not enough: "
+            "after that, somebody at the Mac has to answer macOS's questions. Where none is on the "
+            "screen, `jobos client allow` has macOS ask.")]
+        for system, known, said in (
+                ("darwin", {"consent": "needed"}, both),
+                ("darwin", {"consent": "granted"}, [locked]),
+                # The application gave the recorder no answer, or an older recorder wrote this.
+                ("darwin", {"consent": "unknown"}, [locked]), ("darwin", {}, [locked]),
+                # The word is the same where a desktop on Linux has not shared its screen.
+                ("linux", {"consent": "needed"}, [locked])):
+            with self.subTest(system=system, **known):
+                found = described.status("locked", video="idle", audio="idle", **known)
+                self.assertEqual(describe.lines(found, described.NOW, system), said)
+
+    def test_that_unlocking_is_not_enough_is_said_of_a_lock_alone(self):
+        for gate, said in (
+                ("paused", "The recorder runs and waits: recording is paused."),
+                ("unbound", "The recorder runs and waits for this computer to be paired.")):
+            found = described.status(gate, video="idle", audio="idle", consent="needed")
+            self.assertEqual(describe.lines(found, described.NOW, "darwin"), [said])
+
     def test_a_desktop_that_is_no_mac_is_told_nothing_of_it(self):
         self.assertEqual(self.said("linux"), "The recorder runs, but the desktop has not been "
                                              "allowed to share the screen. Allow it with: jobos "

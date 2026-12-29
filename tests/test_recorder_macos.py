@@ -184,6 +184,14 @@ class Supervised(unittest.TestCase):
         report = self.tick()
         self.assertEqual((report["gate"], report["consent"]), ("unbound", "granted"))
 
+    def test_a_mac_that_is_locked_says_whether_the_screen_is_allowed(self):
+        self.session = (True, True)
+        for allows, consent in ((False, "needed"), (True, "granted")):
+            self.allows["screen"] = allows
+            self.now += 5
+            report = self.tick()
+            self.assertEqual((report["gate"], report["consent"]), ("locked", consent))
+
     def test_without_the_microphone_the_rest_is_recorded_and_the_status_says_so(self):
         self.allows["microphone"] = "denied"
         report = self.tick()
