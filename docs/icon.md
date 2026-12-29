@@ -38,6 +38,10 @@ Windows hides new icons behind the arrow beside the clock. Drag JobOS's out of t
 always. Settings has a switch for it as well, under Personalization, Taskbar, Other system tray
 icons. Windows calls it Python there, with JobOS's picture before the name.
 
+macOS 27 has a switch for the icon of each application, in System Settings, Menu Bar, under Allow in
+the Menu Bar. Where JobOS's is off, `jobos client icon status` still says that the icon runs,
+because macOS does not tell. Look there when you miss it.
+
 When JobOS on a Mac has to tell you that nothing is recorded, and you have not allowed its
 notifications, "not recording" stands beside the picture until it records again.
 
