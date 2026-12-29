@@ -24,7 +24,7 @@ A state that breaks one of them prints its seed, the promise and what the state 
     python3 -m unittest tests.test_care_uninstall_states.States.test_state_017
 
 A run of the module does not take all of them, because that takes minutes. It takes each state that
-once showed a fault, those of the last three kinds, and every fourth of the others (`_in_a_run`).
+once showed a fault, those of the last four kinds, and every fourth of the others (`_in_a_run`).
 With `JOBOS_TEST_STATES=all` it takes all, and with `JOBOS_TEST_STATES=2` every second one of the
 others. A state that is named, as above, runs in any case, and so do all where `States` is named
 alone.
@@ -63,7 +63,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from jobos import autostart, cli, files, hermes, own_files, paths, ring, uninstall
-from jobos.client import api, deletions, pairing, uploader
+from jobos.client import api, deletions, icon, pairing, uploader
 from jobos.client import run as client_run
 from jobos.client.recorder import macos, supervisor
 from jobos.own_files import Class, Kind
@@ -71,9 +71,9 @@ from jobos.server.store import Store
 from tests.care_uninstall_support import RECEIPT, T0, TOKEN, Computer, begins
 
 (FURTHER, UNTOLD, ENTRIES, MACS, TOOLS, PLACED, LINKED, SHUT, OWN, SEEN, ANSWERS, AGAIN, BEGUN,
- WAITS, KEPT, BACK, LONG_AGO, HELD, CUT, NO_CHANGE) = (
+ WAITS, KEPT, BACK, LONG_AGO, HELD, CUT, NO_CHANGE, ICON) = (
      240, 360, 420, 480, 540, 600, 660, 720, 800, 860, 920, 980, 1020, 1040, 1060, 1100, 1140,
-     1180, 1220, 1260)
+     1180, 1220, 1260, 1300)
 """The states with a higher number have more in them (`State.further`, `State.of_the_roles`,
 `State.at_login`, `State.of_a_mac`, `State.of_the_tool`), or are at a place that not every system
 gives: with one directory around the three, which JobOS has made and nobody has named, as a Mac and
@@ -93,7 +93,8 @@ the list that nobody speaks of any more (`State.refused_long_ago`). In those abo
 server does not answer, and an entry that the command leaves holds the files, and in those above
 `CUT` the person ends the command once the pairing has ended (`State.unfinished`). In those above
 `NO_CHANGE` a directory of JobOS's lets nothing go. That is put right afterward, and the person goes
-on as the summary says (`Promises.goes_on_later`)."""
+on as the summary says (`Promises.goes_on_later`). Those above `ICON` are each of one of the kinds
+before them, on a system on which JobOS has an icon (`State.of_the_icon`)."""
 
 SHOWED = {781: (500250, PLACED + 1), 782: (700213, SHUT + 1), 783: (700658, SHUT + 1),
           784: (700536, LINKED + 1), 785: (293000092, WAITS + 1), 786: (294000168, KEPT + 1),
@@ -115,13 +116,13 @@ FOUND = (
 """The numbers of the other states that once showed a fault, by which each run takes them. The next
 one is added here."""
 
-SEEDS = (*range(1, min(SHOWED)), *SHOWED, *range(OWN + 1, NO_CHANGE + 41))
+SEEDS = (*range(1, min(SHOWED)), *SHOWED, *range(OWN + 1, ICON + 41))
 """The states. A number that once showed a fault stays here."""
 
 
 def _in_a_run(says):
     """The states that a run of this module takes, by what `JOBOS_TEST_STATES` says: those that
-    showed a fault, the last three kinds, and every fourth of the others. With `all` it is every one
+    showed a fault, the last four kinds, and every fourth of the others. With `all` it is every one
     of them, and with a number every so manyth. The state's own number decides it, so each run takes
     the same ones."""
     if says != "all" and not (says or "4").isdecimal() or says == "0":
@@ -182,6 +183,15 @@ DATA = {"ring/status.json": WORKING, "ring/tracks.json": WORKING, "ring/recorder
 
 CONFIG = {"server.json": SETTING, "owner-token": SETTING, "agents.json": SETTING,
           "reader.json": PAIRING}
+
+FRONT = {"config": {"leave-out.json": SETTING, "front/list.json": MINE},
+         "state": {**dict.fromkeys(("front/list.json", "front/now.json", "front/icon.json",
+                                    "front/icon.lock", "icon.log", "icon.log.1", "icon.log.pid"),
+                                   WORKING),
+                   "leave-out.json": MINE, "front/mine.txt": MINE}}
+"""What came with the list of the applications that are left out and with the icon, and beside it
+files of the person's under the same names in another place. `State.later` decides which are there,
+so that the states before them stayed as they were."""
 
 BESIDE = {
     "config": ("mine.txt", "notes/plan.txt", "client.json.bak"),
@@ -260,7 +270,12 @@ class State:
 
     def __init__(self, test, seed, at):
         made, self.seed = SHOWED.get(seed, (seed, seed))
+        self.has_icon = seed > ICON
+        if self.has_icon:
+            self.seed = 32 * (seed - ICON)
         self.test, self.random, self.at = test, random.Random(made), at
+        self.later = random.Random(f"the list and the icon {seed}")
+        self.shows = False      # whether an icon runs
         self.in_use = set()     # the files that the system does not remove
         self.detached = []      # the directories whose disk is away while the command runs
         self.takes_none = None  # a directory that takes no file and lets none go
@@ -550,6 +565,13 @@ class State:
         for name in STATE:
             if self.chance(0.6):
                 self.file(dirs.state / name, WORKING, "{}" if name.endswith(".json") else None)
+        in_one = os.path.realpath(dirs.config) == os.path.realpath(dirs.state)
+        for name, those in FRONT.items():
+            for path, what in those.items():
+                if (self.later.random() < (0.6 if what != MINE else 0.2)
+                        and not (in_one and what == MINE and path.endswith(".json"))):
+                    self.file(getattr(dirs, name) / path, what,
+                              "{}" if path.endswith(".json") else None)
         self.recordings(dirs)
         self.pair(dirs)
         for name, beside in BESIDE.items():
@@ -597,6 +619,8 @@ class State:
             self.unfinished()
         if self.seed > NO_CHANGE:
             self.no_change(dirs)
+        if self.has_icon:
+            self.of_the_icon()
         with contextlib.suppress(OSError):      # a link to something else in the place of its file
             self.is_paired = pairing.load(dirs) is not None and not self.is_away(dirs.config)
         if (seed > UNTOLD and self.runs
@@ -647,6 +671,23 @@ class State:
             self.untold = self.random.choice(uninstall.ROLES)
             self.runs = self.runs and self.untold != "client"
             self.told.append(f"nobody can tell whether the {self.untold} runs")
+
+    def of_the_icon(self):
+        """An icon runs or does not, and something starts one at login: this home's, that of
+        another home, or something of the person's under a name that JobOS gives."""
+        self.shows = self.later.random() < 0.6
+        self.told.append(f"an icon {'runs' if self.shows else 'does not run'}")
+        home = self.environment.get("JOBOS_HOME")
+        what, where, command = self.later.choice((
+            (ENTRY, home, None), (ENTRY, home, None), (ENTRY, home, None),
+            (OTHERS, self.at / "other home", None), (STARTS, home, "/x/start the icon of mine")))
+        if self.system != "darwin" and (what != STARTS or not self.has_no_answer()):
+            self.entry(what, where, command, "icon")
+
+    def has_no_answer(self):
+        """Whether the command does not come to its end or is given again. What holds the files of a
+        state is then put right, and nothing here does that for the entry of an icon."""
+        return self.cut is not None or self.takes_none is not None
 
     def at_login(self):
         """What starts a role at login: for this home, as it is written now or by another path to
@@ -1232,7 +1273,7 @@ class Promises(Computer):
                         broken += [f"{one} ({given})" for one in self.asks_nothing(status, out)]
                     continue
                 is_cut = "The command was ended before it was done." in out
-                for held in (self.stays, self.goes_on, self.serves_on, self.is_said,
+                for held in (self.stays, self.goes_on, self.serves_on, self.shows_on, self.is_said,
                              self.is_named) if not is_cut else (self.stays,):
                     broken += [f"{one} ({given})" for one in held(state, given, before, after, out)]
                 broken += [f"{one} ({given})" for one in self.commands(state, out)]
@@ -1276,11 +1317,13 @@ class Promises(Computer):
         fails keeps it from nothing. The server ends when it is asked to, and is told of a leaving
         only as long as it runs."""
         state.goes_on, state.serves_now = state.runs, state.serves
+        state.shows_now = state.shows
 
         runs = uninstall._runs
 
         def stop(role, *words):
             state.serves_now &= role != "server"
+            state.shows_now &= role != "icon"
             if role == "client" and state.is_frozen:
                 return ["it did not"]
             if role == "client" and state.waits_at and not uninstall._is_findable(*words):
@@ -1296,7 +1339,7 @@ class Promises(Computer):
             return []
 
         def is_there(role, *words):
-            return (None if role == state.untold else
+            return (None if role == state.untold else state.shows_now if role == "icon" else
                     runs(role, *words) if role == "client" and state.waits_at else
                     state.goes_on if role == "client" else state.serves_now)
 
@@ -1328,8 +1371,8 @@ class Promises(Computer):
 
         is_claimed = supervisor.claimed
 
-        def claimed(root):
-            return state.goes_on if Path(root) == state.waits_at else is_claimed(root)
+        def claimed(root, *lock):       # the icon has a lock of another name, in a place of its own
+            return state.goes_on if Path(root) == state.waits_at else is_claimed(root, *lock)
 
         def processes():
             return ([uninstall.Process(PID, 1, "client", None)]
@@ -1348,6 +1391,8 @@ class Promises(Computer):
                 mock.patch.object(tempfile, "tempdir", str(state.temporary)), \
                 mock.patch.multiple(api.Api, leave=leave, upload_stands=stands, delete=delete), \
                 mock.patch.object(autostart, "_system", lambda: state.system), \
+                mock.patch.dict(icon._FACES, {state.system: None} if state.has_icon else {},
+                                clear=True), \
                 mock.patch.object(macos, "allowed", lambda _: {}), \
                 mock.patch.object(macos, "app_dirs", lambda: (
                     state.home / "Applications", state.at / "of the Mac")):
@@ -1425,7 +1470,7 @@ class Promises(Computer):
         for heading, sentences in said.items():
             yield from (f"3: it is said twice, below {heading}: {one}"
                         for one, number in Counter(sentences).items() if number > 1)
-        for noun in ("recorder", "server"):
+        for noun in ("recorder", "server", "icon"):
             ends = [one for one in said.get("Removed", ())
                     if one.startswith(f"The {noun} has ended")]
             if len(ends) > 1:
@@ -1558,7 +1603,7 @@ class Promises(Computer):
             if (after.get(path) != before.get(path) and what not in (PLUGIN, TOOL, PICTURE)
                     and not (what == LIST and path in after)    # the end of a deletion is noted
                     and path != state.list_of_agents and not (what == ENTRY and (
-                        state.is_frozen or "server" in os.path.basename(path)))):
+                        state.is_frozen or re.search("server|icon", os.path.basename(path))))):
                 yield f"2: {path}, a {what}, is taken from a recorder that still runs"
         if not any(re.match("The recorder (is not ended|still runs)", one) for one in left):
             yield "3: the recorder still runs, and the summary does not say so"
@@ -1593,6 +1638,21 @@ class Promises(Computer):
         if ("\nThis computer stays paired with " in plan
                 and not re.search(f"(?m)^{said}", plan)):
             yield "5: the plan does not say that the server is not ended"
+
+    def shows_on(self, state, given, before, after, out):
+        """Of the same what is about the icon. After a no it runs on. Else it ends, whatever becomes
+        of the recorder and the server, and the summary says so."""
+        said = self.sections(out)
+        if given == "no":
+            if state.shows_now != state.shows:
+                yield "2: the icon is ended, and nothing was to be removed"
+        elif state.shows_now:
+            if not any(one.startswith("The icon still runs") for one in said.get(
+                    "Could not be removed", ())):
+                yield "3: the icon runs on, and the summary does not say so"
+        elif state.shows and not any(one.startswith("The icon has ended") for one in said.get(
+                "Removed", ())):
+            yield "3: the icon has ended, and the summary does not say so"
 
     def within(self, state, path):
         return any(Path(os.path.realpath(path)).is_relative_to(os.path.realpath(one))
@@ -2107,6 +2167,27 @@ class PlacedFaults(Broken):
         self.shows("3, 5", 815, "_serves_on", lambda *_: "x")
 
 
+class IconFaults(Broken):
+    """The same with a state in which an icon runs and starts at login."""
+
+    def test_an_icon_that_is_left_with_what_starts_it(self):
+        ends = uninstall._end_roles
+        self.shows(3, ICON + 5, "_end_roles", lambda plan, report, terminal, roles=None: ends(
+            plan, report, terminal, iter({*(roles or uninstall.ROLES)} - {"icon"})))
+
+    def test_an_icon_that_runs_on_and_is_taken_for_one_that_does_not_run(self):
+        running = uninstall._running
+        self.shows(3, ICON + 5, "_running", lambda role, plan: (
+            (False, None) if role == "icon" else running(role, plan)))
+
+    def test_files_of_the_icon_that_are_taken_for_the_persons(self):
+        walk = own_files.walk
+        self.shows(3, ICON + 5, "own_files", SimpleNamespace(**{
+            **vars(own_files), "walk": lambda *of: [
+                replace(one, what=Class.UNKNOWN) if one.path.parent.name == "front" else one
+                for one in walk(*of)]}))
+
+
 class InARun(unittest.TestCase):
     """Which states a run takes."""
 
@@ -2127,7 +2208,7 @@ class InARun(unittest.TestCase):
     def test_an_everyday_one_takes_what_showed_a_fault_and_a_fourth_of_the_others(self):
         taken = _in_a_run("")
         self.assertLess(len(taken), len(SEEDS) / 2)
-        self.assertLessEqual({*FOUND, *SHOWED, *range(HELD + 1, NO_CHANGE + 41)}, taken)
+        self.assertLessEqual({*FOUND, *SHOWED, *range(HELD + 1, ICON + 41)}, taken)
         others = {seed for seed in SEEDS if seed <= HELD} - {*FOUND, *SHOWED}
         self.assertEqual(others & taken, {seed for seed in others if seed % 4 == 0})
 
