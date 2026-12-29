@@ -412,6 +412,47 @@ class Place(unittest.TestCase):
             self.assertNamed(tools)
 
 
+class LineStart(unittest.TestCase):
+    """What a line for a terminal begins with, as the shell of each system sets a variable."""
+
+    def start(self, system, *places):
+        named = dict(zip(("UV_TOOL_DIR", "UV_TOOL_BIN_DIR"), places))
+        with mock.patch.object(about, "named_places", lambda: named), \
+                mock.patch.object(sys, "platform", system):
+            return about.line_start()
+
+    def test_it_is_empty_where_no_place_has_to_be_named(self):
+        for system in ("linux", "darwin", "win32"):
+            with self.subTest(system=system):
+                self.assertEqual(self.start(system), "")
+
+    def test_the_variables_stand_before_the_program_on_linux_and_macos(self):
+        for system in ("linux", "darwin"):
+            for places, start in (
+                    (("/opt/tools",), "UV_TOOL_DIR=/opt/tools "),
+                    (("/opt/tools", "/opt/bin"),
+                     "UV_TOOL_DIR=/opt/tools UV_TOOL_BIN_DIR=/opt/bin "),
+                    (("/opt/my tools", "/opt/bin"),
+                     "UV_TOOL_DIR='/opt/my tools' UV_TOOL_BIN_DIR=/opt/bin "),
+                    (("/opt/tools", "/opt/a user's bin"),
+                     """UV_TOOL_DIR=/opt/tools UV_TOOL_BIN_DIR='/opt/a user'"'"'s bin' """)):
+                with self.subTest(system=system, places=places):
+                    self.assertEqual(self.start(system, *places), start)
+
+    def test_powershell_sets_them_in_statements_of_their_own(self):
+        """Besides the plain apostrophe it takes four typographic marks for the end of a
+        text, and two of any for one that belongs to it."""
+        for places, start in (
+                (("D:\\tools",), "$env:UV_TOOL_DIR = 'D:\\tools'; "),
+                (("D:\\my tools", "D:\\bin"),
+                 "$env:UV_TOOL_DIR = 'D:\\my tools'; $env:UV_TOOL_BIN_DIR = 'D:\\bin'; "),
+                (("D:\\a user's", "D:\\\u2018a\u2019 \u201ab\u201b"),
+                 "$env:UV_TOOL_DIR = 'D:\\a user''s'; $env:UV_TOOL_BIN_DIR = "
+                 "'D:\\\u2018\u2018a\u2019\u2019 \u201a\u201ab\u201b\u201b'; ")):
+            with self.subTest(places=places):
+                self.assertEqual(self.start("win32", *places), start)
+
+
 class CommandLine(unittest.TestCase):
     """`jobos --version`."""
 

@@ -98,6 +98,11 @@ and its address, with `@` and the revision where one was asked for. A path that 
 stands in double quotes. Where JobOS cannot tell what it was installed from, the line ends as
 above, with the archive of this repository.
 
+Where uv keeps JobOS elsewhere than usual, as after an install with `UV_TOOL_DIR` set, JobOS itself
+puts that variable and `UV_TOOL_BIN_DIR` at the start of the line, on Windows as PowerShell sets
+them: copy the line whole, because without them uv works on the JobOS in its usual directory, or
+installs one there.
+
 The first transcript downloads the recognizer's model from Hugging Face, where it is published,
 about 490 MB for `small`. If that is cut off, the next transcript downloads what is missing. What
 had arrived of the large file is not used again and not removed: a file of up to 480 MB, whose name

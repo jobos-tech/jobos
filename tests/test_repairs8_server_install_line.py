@@ -1,4 +1,5 @@
-"""The line that installs a package beside JobOS, and what it names of the packages there.
+"""The line that installs a package beside JobOS, and what it names: the packages that are
+there, and the place where uv keeps JobOS.
 
 `uv tool install` makes the environment of a tool hold what its line names, and removes every
 other package from it. uv keeps a receipt of what the tool was installed with. The receipts here
@@ -9,6 +10,8 @@ form that uv 0.12 writes. uv itself is not run, and nothing is installed.
 import contextlib
 import io
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -35,6 +38,8 @@ LEFT_OUT = ("uv installs what that line names and nothing else: a package that w
 JOBOS = f'{{ name = "jobos", url = "{SOURCE}" }}'
 RECOGNIZER = '{ name = "faster-whisper" }'
 
+POWERSHELL = shutil.which("pwsh") or shutil.which("powershell")
+
 
 def receipt(*requirements):
     """The text of uv's receipt of a tool that was installed with these."""
@@ -47,10 +52,10 @@ class Line(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.tool = Path(tmp.name)
+        self.tmp = Path(tmp.name)
         self.pip = False
         for patch in (
-                mock.patch.object(sys, "prefix", str(self.tool)),
+                mock.patch.dict(os.environ, {"XDG_DATA_HOME": tmp.name, "APPDATA": tmp.name}),
                 mock.patch.object(engines, "_importable",
                                   lambda name: self.pip and name == "pip"),
                 mock.patch.object(engines, "_python", lambda: engines.PYTHON),
@@ -60,6 +65,16 @@ class Line(unittest.TestCase):
         metadata = installed({"url": SOURCE, "archive_info": {}})
         metadata.__enter__()
         self.addCleanup(metadata.__exit__, None, None, None)
+        self.install(self.tmp / "uv" / "tools")
+
+    def install(self, tools):
+        """Have uv keep its tools in this directory, and JobOS there. The first one is the
+        directory that uv uses where nobody names another."""
+        self.tool = tools / "jobos"
+        self.tool.mkdir(parents=True)
+        patch = mock.patch.object(sys, "prefix", str(self.tool))
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def keep(self, content):
         """Have the tool's directory hold this receipt; None for none."""
@@ -238,6 +253,87 @@ class AnyPackage(Line):
             with self.subTest(held=held), mock.patch.object(sys, "executable", "/opt/python"):
                 self.keep(held)
                 self.assertPrints("/opt/python -m pip install faster-whisper")
+
+
+class WhereUvKeepsJobOS(Line):
+    """A uv that is not told the place works on the JobOS in its usual directory, or installs
+    one there."""
+
+    def test_elsewhere_the_line_begins_with_the_place_and_goes_on_as_before(self):
+        self.install(self.tmp / "a user's tools")
+        tools = os.path.join(self.tmp, "a user")        # as far as the apostrophe
+        for system, command, start in (
+                ("linux", "/opt/my bin/jobos",
+                 f"""UV_TOOL_DIR='{tools}'"'"'s tools' UV_TOOL_BIN_DIR='/opt/my bin' """),
+                ("darwin", "/opt/bin/jobos",
+                 f"""UV_TOOL_DIR='{tools}'"'"'s tools' UV_TOOL_BIN_DIR=/opt/bin """),
+                ("win32", "C:/my bin/jobos.exe",
+                 f"$env:UV_TOOL_DIR = '{tools}''s tools'; "
+                 "$env:UV_TOOL_BIN_DIR = 'C:\\my bin'; ")):
+            with self.subTest(system=system), mock.patch.object(sys, "platform", system):
+                self.keep(receipt(JOBOS, '{ name = "one" }').replace("/opt/bin/jobos", command))
+                before = engines.before_install()
+                self.assertPrints(f"{start}{UV}--with one --with faster-whisper {SOURCE}",
+                                  *[before] if before else [])
+
+    def test_in_uvs_own_place_not_one_character_is_added(self):
+        self.keep(receipt(JOBOS))
+        for system in ("linux", "darwin", "win32"):
+            with self.subTest(system=system), mock.patch.object(sys, "platform", system):
+                self.assertEqual(engines.install_line(), TODAY)
+
+    def test_the_line_for_pip_does_not_name_the_place(self):
+        """pip installs into the environment that JobOS runs from, wherever that is."""
+        self.install(self.tmp / "tools")
+        self.keep(receipt(JOBOS))
+        self.pip = True
+        for system in ("linux", "darwin", "win32"):
+            with self.subTest(system=system), mock.patch.object(sys, "platform", system), \
+                    mock.patch.object(sys, "executable", "/opt/python"):
+                self.assertPrints("/opt/python -m pip install faster-whisper")
+
+    def test_the_place_is_named_also_where_a_package_beside_jobos_is_not_understood(self):
+        self.install(self.tmp / "my tools")
+        self.keep(receipt(JOBOS, '{ url = "x" }'))
+        self.assertPrints(f"UV_TOOL_DIR='{self.tmp / 'my tools'}' UV_TOOL_BIN_DIR=/opt/bin {TODAY}",
+                          LEFT_OUT)
+
+    def printed(self, name, command):
+        """The line of a JobOS that uv keeps in the directory `name`, and what a uv that is
+        started by it has to get: the values of the two variables, then its arguments."""
+        self.install(self.tmp / name)
+        self.keep(receipt(JOBOS).replace("/opt/bin/jobos", command))
+        return engines.install_line(), [str(self.tmp / name), *TODAY.split()[1:]]
+
+    @unittest.skipUnless(os.name == "posix", "needs the shell of Linux or macOS")
+    def test_a_shell_gives_uv_the_place(self):
+        line, (tools, *words) = self.printed("a user's $HOME `of` \\ tools", "/opt/my bin/jobos")
+        uv = self.tmp / "bin" / "uv"
+        uv.parent.mkdir()
+        uv.write_text("#!/bin/sh\n"
+                      "printf '%s\\n' \"$UV_TOOL_DIR\" \"$UV_TOOL_BIN_DIR\" \"$@\"\n")
+        uv.chmod(0o755)
+        done = subprocess.run(["sh", "-c", line], stdin=subprocess.DEVNULL, capture_output=True,
+                              text=True, timeout=60,
+                              env={**os.environ, "PATH": f"{uv.parent}:{os.environ['PATH']}"})
+        self.assertEqual((done.stdout.splitlines(), done.stderr),
+                         ([tools, "/opt/my bin", *words], ""))
+
+    @unittest.skipUnless(POWERSHELL, "needs PowerShell")
+    def test_powershell_gives_uv_the_place(self):
+        """What it was given is asked for in numbers, because a pipe can lose a character."""
+        with mock.patch.object(sys, "platform", "win32"):
+            line, (tools, *words) = self.printed("a user's $HOME `of` \u2018tools\u2019",
+                                                 "C:/my \u201abin\u201b/jobos.exe")
+        uv = ("function uv { foreach ($one in @($env:UV_TOOL_DIR, $env:UV_TOOL_BIN_DIR) + $args) "
+              "{ [Console]::Out.WriteLine(([int[]][char[]][string]$one -join ' ')) } }; ")
+        done = subprocess.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", uv + line],
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=120,
+                              env={**os.environ, "HOME": str(self.tmp)})
+        expected = [" ".join(str(ord(one)) for one in text)
+                    for text in (tools, "C:\\my \u201abin\u201b", *words)]
+        self.assertEqual((done.stdout.decode(errors="replace").splitlines(), done.stderr),
+                         (expected, b""))
 
 
 class TheExamples(unittest.TestCase):

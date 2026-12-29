@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import sys
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
@@ -174,3 +175,25 @@ def named_places() -> dict[str, str]:
     except OSError:
         pass        # the usual directory is not there, so this one is another
     return places
+
+
+def _for_powershell(text: str) -> str:
+    """`text` as one word of PowerShell, which reads everything between two of its single
+    quotation marks as it stands. Besides the plain mark it takes four typographic ones for
+    such a mark, and two of any in a row for one that belongs to the text."""
+    return "'" + re.sub("(['\u2018\u2019\u201a\u201b])", r"\1\1", text) + "'"
+
+
+def line_start() -> str:
+    """What a line for a person's terminal begins with, so that uv works on this JobOS: the
+    variables of `named_places` as the shell of this system sets them, or nothing where there
+    are none.
+
+    It belongs directly before the program that is to get them. A shell of Linux or macOS sets
+    them for that one program, and not for the next one of a pipe. PowerShell has no such form:
+    there they hold until the terminal is closed.
+    """
+    places = named_places().items()
+    if sys.platform == "win32":
+        return "".join(f"$env:{name} = {_for_powershell(place)}; " for name, place in places)
+    return "".join(f"{name}={shlex.quote(place)} " for name, place in places)
