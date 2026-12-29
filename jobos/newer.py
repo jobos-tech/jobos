@@ -71,8 +71,9 @@ class Look(NamedTuple):
     date: float | None
     """When that commit was made, in seconds since 1970."""
 
-    answered: bool
-    """Whether GitHub gave this look an answer that it could use."""
+    silent_since: float | None
+    """When the first of the looks was made that have got no answer they could use since. None where
+    this one has got one."""
 
 
 def _now() -> float:
@@ -135,12 +136,13 @@ def look(dirs: paths.Dirs) -> None:
         return
     known = ((earlier.newest, earlier.date)
              if earlier is not None and earlier.installed == commit else (None, None))
+    silent = now if earlier is None or earlier.silent_since is None else earlier.silent_since
     # Before anybody is asked: a program that is ended in the middle has made its look, and so has
     # one that could not write down more than this.
-    _keep(dirs, Look(now, commit, *known, answered=False))
+    _keep(dirs, Look(now, commit, *known, silent_since=silent))
     found = _newest()
     if found is not None:
-        _keep(dirs, Look(now, commit, *found, answered=True))
+        _keep(dirs, Look(now, commit, *found, silent_since=None))
 
 
 def watch(stop: threading.Event, dirs: paths.Dirs) -> None:
@@ -186,9 +188,19 @@ def day(dirs: paths.Dirs) -> str | None:
 
 
 def line(dirs: paths.Dirs) -> str | None:
-    """That there is a newer JobOS, and what brings it; None where `day` knows of none."""
-    found = day(dirs)
-    return f"There is a newer JobOS, from {found}. `jobos update` brings it." if found else None
+    """What the status says of it: that there is a newer JobOS, and what brings it, or that for a
+    week no look has got an answer. A person would take silence for the word that this JobOS is the
+    newest, and it can last for good: where a network lets nothing through to GitHub, or where the
+    system does not know the root of its certificate. None where neither is so."""
+    if newest := day(dirs):
+        return f"There is a newer JobOS, from {newest}. `jobos update` brings it."
+    with contextlib.suppress(OSError):
+        found = last(dirs)
+        if (found is not None and found.silent_since is not None and wanted(dirs)
+                and _now() - found.silent_since >= 7 * DAY and installed() is not None):
+            return (f"JobOS has not been able to find out since {_date(found.silent_since)} "
+                    "whether there is a newer one: `jobos update` tries it in another way.")
+    return None
 
 
 QUESTION = "May JobOS ask GitHub daily for a newer one? It sends nothing about you. [Y/n]"
@@ -250,7 +262,7 @@ def _account(dirs: paths.Dirs) -> list[str]:
     found = last(dirs)
     if found is None:
         return [ON, "It has not looked yet. The first look comes within about an hour."]
-    came = (", and got no answer that it could use" if not found.answered else
+    came = (", and got no answer that it could use" if found.silent_since is not None else
             ", before this JobOS was installed" if found.installed != installed() else
             ", and this JobOS was the newest" if found.newest == found.installed else "")
     at = time.strftime("%H:%M", time.localtime(found.at))

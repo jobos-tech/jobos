@@ -81,7 +81,7 @@ class TheLine(Known):
         self.has(NEW)
         self.now += DAY
         self.look()
-        self.assertTrue(newer.last(self.dirs).answered)
+        self.assertIsNone(newer.last(self.dirs).silent_since)
         self.nothing()
 
     def test_an_update_ends_it_at_once(self):
@@ -115,6 +115,58 @@ class TheLine(Known):
         self.look()
         with mock.patch.object(about, "origin", side_effect=AssertionError("it was read")):
             self.nothing()
+
+
+class WithoutAnAnswer(Looking):
+    """A look that gets no answer is told apart from one that finds nothing newer: after a week the
+    status says so."""
+
+    SILENCE = ("JobOS has not been able to find out since 30 December whether there is a newer "
+               "one: `jobos update` tries it in another way.")
+
+    def setUp(self):
+        super().setUp()
+        newer.want(self.dirs, True)
+        self.github.answer = b""
+
+    def after(self, days):
+        """What the status says so many days after the first look, with a look on each of them."""
+        while self.now < NOW + days * DAY:
+            self.now += DAY
+            self.look()
+        return newer.line(self.dirs)
+
+    def test_it_is_said_after_a_week_and_for_as_long_as_it_is_so(self):
+        self.look()
+        self.assertIsNone(self.after(0))
+        self.assertIsNone(self.after(6))
+        for days in (7, 8, 40):
+            self.assertEqual(self.after(days), self.SILENCE)
+        self.assertIsNone(newer.day(self.dirs), "the page is told of a newer JobOS alone")
+        self.github.answer = answer([commit(OLD)])
+        self.assertIsNone(self.after(41))
+
+    def test_the_week_begins_with_the_first_look_after_an_answer(self):
+        self.github.answer = answer([commit(OLD)])
+        self.after(30)
+        self.github.answer = b""
+        self.assertIsNone(self.after(37))
+        self.assertIn(" since 30 January ", self.after(38))
+
+    def test_a_newer_one_that_is_known_is_worth_more(self):
+        self.github.answer = answer([commit()])
+        self.look()
+        self.github.answer = b""
+        self.assertEqual(self.after(20), LINE)
+
+    def test_nothing_is_said_where_no_look_is_made(self):
+        self.look()
+        self.assertEqual(self.after(9), self.SILENCE)
+        newer.want(self.dirs, False)
+        self.assertIsNone(newer.line(self.dirs))
+        newer.want(self.dirs, True)
+        self.has(OLD, {"url": "file:///home/you/jobos", "dir_info": {}})
+        self.assertIsNone(newer.line(self.dirs))
 
 
 class InTheStatus(Known):

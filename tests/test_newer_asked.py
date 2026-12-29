@@ -2,9 +2,11 @@
 setup` and at the end of `jobos update`, and the command `jobos update --look`."""
 
 import contextlib
+import http.client
 import io
 import os
 import shutil
+import ssl
 import time
 import unittest
 from unittest import mock
@@ -284,6 +286,11 @@ class TheCommand(Looking):
         self.look()
         silent = f"It last looked on {self.at(NOW)}, and got no answer that it could use."
         self.assertEqual(self.says(), [ON, silent])
+        files.remove(self.dirs.state / "newer.json")
+        with mock.patch.object(http.client.HTTPConnection, "connect",
+                               side_effect=ssl.SSLCertVerificationError("no such root")):
+            self.look()
+        self.assertEqual(self.says(), [ON, silent], "a root that this computer lacks")
         found = newer.last(self.dirs)._replace(newest=NEW, date=NOW - DAY / 4)
         files.write_json(self.dirs.state / "newer.json", found._asdict())
         self.assertEqual(self.says(), [ON, silent, LINE])

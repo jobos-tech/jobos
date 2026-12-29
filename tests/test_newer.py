@@ -220,8 +220,8 @@ class WhatIsKept(Looking):
     def test_the_time_the_installed_the_newest_and_its_date(self):
         self.look()
         self.assertEqual(self.kept(), {"at": NOW, "installed": OLD, "newest": NEW, "date": NOON,
-                                       "answered": True})
-        self.assertEqual(newer.last(self.dirs), newer.Look(NOW, OLD, NEW, NOON, True))
+                                       "silent_since": None})
+        self.assertEqual(newer.last(self.dirs), newer.Look(NOW, OLD, NEW, NOON, None))
 
     def test_nothing_is_known_before_the_first_look(self):
         self.assertIsNone(newer.last(self.dirs))
@@ -233,7 +233,7 @@ class WhatIsKept(Looking):
     def test_what_a_newer_jobos_adds_to_the_file_is_passed_over(self):
         self.look()
         files.write_json(self.dirs.state / "newer.json", {**self.kept(), "more": [1]})
-        self.assertEqual(newer.last(self.dirs), newer.Look(NOW, OLD, NEW, NOON, True))
+        self.assertEqual(newer.last(self.dirs), newer.Look(NOW, OLD, NEW, NOON, None))
 
     def test_it_is_written_down_before_anybody_is_asked(self):
         """So a process that is ended in the middle of a look does not ask again at its start."""
@@ -241,7 +241,7 @@ class WhatIsKept(Looking):
         self.github.asked = lambda: seen.append(self.kept())
         self.look()
         self.assertEqual(seen, [{"at": NOW, "installed": OLD, "newest": None, "date": None,
-                                 "answered": False}])
+                                 "silent_since": NOW}])
 
     def test_nobody_is_asked_where_it_cannot_be_written_down(self):
         """Or it would be asked again and again on that day."""
@@ -266,7 +266,7 @@ class OnceADay(Looking):
         self.github.answer = answer([commit(NEWEST, "2026-12-31T12:00:00Z")])
         self.assertEqual(self.look(), 1)
         self.assertEqual(newer.last(self.dirs),
-                         newer.Look(NOW + DAY, OLD, NEWEST, NOON + DAY, True))
+                         newer.Look(NOW + DAY, OLD, NEWEST, NOON + DAY, None))
 
     def test_a_look_that_got_no_answer_counts(self):
         self.github.answer = answer({"message": "Not Found"}, "404 Not Found")
@@ -373,7 +373,7 @@ class WhateverComes(Looking):
                 files.remove(self.dirs.state / "newer.json")
                 self.github.answer = given
                 self.assertEqual(self.look(), 1)
-                self.assertEqual(newer.last(self.dirs), newer.Look(NOW, OLD, None, None, False))
+                self.assertEqual(newer.last(self.dirs), newer.Look(NOW, OLD, None, None, NOW))
 
     def test_what_was_found_before_stays(self):
         self.look()
@@ -383,7 +383,7 @@ class WhateverComes(Looking):
                 self.github.answer = given
                 self.look()
                 self.assertEqual(newer.last(self.dirs),
-                                 newer.Look(self.now, OLD, NEW, NOON, False))
+                                 newer.Look(self.now, OLD, NEW, NOON, NOW + DAY))
 
     def test_unless_another_jobos_is_installed_by_now(self):
         self.look()
@@ -391,13 +391,14 @@ class WhateverComes(Looking):
         self.now += DAY
         self.github.answer = b""
         self.look()
-        self.assertEqual(newer.last(self.dirs), newer.Look(self.now, NEWEST, None, None, False))
+        self.assertEqual(newer.last(self.dirs),
+                         newer.Look(self.now, NEWEST, None, None, self.now))
 
     def test_an_answer_can_be_as_long_as_the_limit(self):
         """As that for a commit with a long message."""
         self.github.answer = answer(json.dumps([commit()]).encode().ljust(newer.MOST_BYTES))
         self.look()
-        self.assertTrue(newer.last(self.dirs).answered)
+        self.assertIsNone(newer.last(self.dirs).silent_since)
 
     def test_a_server_that_says_nothing_is_not_waited_for(self):
         self.github.answer = None
@@ -405,7 +406,7 @@ class WhateverComes(Looking):
         with mock.patch.object(newer, "SECONDS", 0.2):
             self.look()
         self.assertLess(time.monotonic() - began, 5)
-        self.assertFalse(newer.last(self.dirs).answered)
+        self.assertEqual(newer.last(self.dirs).silent_since, NOW)
 
     def test_a_computer_without_a_network(self):
         for error in (socket.gaierror(-2, "Name or service not known"),
@@ -416,7 +417,7 @@ class WhateverComes(Looking):
                 with mock.patch.object(http.client.HTTPConnection, "connect", side_effect=error):
                     self.assertEqual(self.look(), 0)
                 self.assertEqual(newer.last(self.dirs),
-                                 newer.Look(self.now, OLD, None, None, False))
+                                 newer.Look(self.now, OLD, None, None, NOW + DAY))
 
 
 class TheWatch(Looking):
@@ -437,11 +438,12 @@ class TheWatch(Looking):
 
     def test_every_wait_is_drawn_anew_and_a_look_follows_it(self):
         looked = mock.Mock()
-        waits = self.passes(200, looked)
-        self.assertEqual(looked.mock_calls, [mock.call(self.dirs)] * 200)
+        # So many that a wait which could be shorter or longer is among them.
+        waits = self.passes(2000, looked)
+        self.assertEqual(looked.mock_calls, [mock.call(self.dirs)] * 2000)
         self.assertGreaterEqual(min(waits), 60)
         self.assertLessEqual(max(waits), 3600)
-        self.assertGreater(len({*waits}), 190)
+        self.assertGreater(len({*waits}), 1900)
         self.assertGreater(max(waits) - min(waits), 1800)
 
     def test_none_is_as_long_as_the_time_between_two_looks(self):
