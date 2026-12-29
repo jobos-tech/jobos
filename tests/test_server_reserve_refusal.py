@@ -146,7 +146,8 @@ class OnePiece(Keeping):
         self.assertTrue(request.ended())
         self.assertEqual([self.archive.spares(length) for length in (50, 51)], [True, False])
         self.archive.reserve = 0
-        self.assertTrue(self.archive.spares(10 ** 18), "this server keeps nothing free")
+        self.assertEqual([self.archive.spares(length) for length in (RESERVE + 50, RESERVE + 51)],
+                         [True, False], "without a reserve there is no more than is free")
 
     def test_a_client_is_answered_with_507_and_the_sentence(self):
         self.listening()

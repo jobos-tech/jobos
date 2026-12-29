@@ -429,6 +429,11 @@ class Room(Case):
                     self.assertEqual(str(self.refused(507, "no_room", work, 0, 60)),
                                      "this file needs up to 237.9 MB on the server's disk while it "
                                      "is built, and 5 GB stay free there for recordings")
+        self.archive.reserve = 0
+        with mock.patch.object(archive, "free_room", return_value=needs - 1):
+            self.assertEqual(str(self.refused(507, "no_room", self.ask, 0, 60)),
+                             "this file needs up to 237.9 MB on the server's disk while it is "
+                             "built, and that much is not free there")
         self.assertEqual(self.states(), [])
 
     def test_the_setting_counts_gigabytes_and_its_example_is_what_a_server_does_without_it(self):

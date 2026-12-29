@@ -276,10 +276,11 @@ class Downloads:
                                                  f"needs up to {describe.size(needs)} while it is "
                                                  "built: delete one first")
         if not self.archive.spares(needs):
+            kept = self.archive.reserve // GIGABYTE
             raise Refused(507, "no_room", f"this file needs up to {describe.size(needs)} on the "
                                           "server's disk while it is built, and "
-                                          f"{self.archive.reserve // GIGABYTE} GB stay free there "
-                                          "for recordings")
+                                          + (f"{kept} GB stay free there for recordings" if kept
+                                             else "that much is not free there"))
 
     # Taking back
 
