@@ -1119,7 +1119,11 @@ class Hooks(Disk):
         helpers = [f"helper-{number}" for number in range(1500)]
         for helper in helpers:
             hermes.call("subagent_start", **sent("chat-1", helper))
-        self.assertEqual(usage.kept().helpers, dict.fromkeys(helpers, ("chat-1", "chats")))
+        noted = usage.kept().helpers
+        # Held in three small parts: what differs between two mappings of this size takes
+        # minutes to print.
+        self.assertEqual((len(noted), set(noted) == set(helpers), set(noted.values())),
+                         (1500, True, {("chat-1", "chats")}))
         for helper in (helpers[0], helpers[749], helpers[-1]):
             hermes.call("post_api_request", **answered(session_id=helper, provider=helper))
         self.assertEqual({line["provider"]: line["chat"] for line in self.lines()},
@@ -1222,7 +1226,9 @@ class Hooks(Disk):
     def test_without_a_state_file_nothing_is_counted_and_the_log_says_so_once(self):
         hermes = Hermes(self, state_file="")
         with self.assertLogs("jobos.hermes_plugin", "DEBUG") as logged:
-            for setting in ("", "server.json", None, 7):
+            # No whole path names a file. A directory of the last one is nowhere, so that a
+            # module which took it for a place would still write nothing.
+            for setting in ("", None, 7, "no-such-directory/server.json"):
                 hermes.settings["state_file"] = setting
                 for hook, given in GIVEN.items():
                     hermes.call(hook, **given())
