@@ -21,8 +21,9 @@ and by a server and a command that look at the same moment. Of what lies in the 
 - a name that is not that of a line is not opened and not removed;
 - a file of the name of a line that is a link, a directory, a device or the file of another
   account is left as it is, and named once in the log of each start. What counts is what was
-  opened, and it is opened without following a link where the system can do that. Windows has no
-  number for an account, so the owner is not compared there;
+  opened, and it is opened without following a link where the system can do that. Where it cannot,
+  a link to a file is read as that file, and a link to nothing is left. Windows has no number for
+  an account, so the owner is not compared there;
 - a file of the name of a line that is none is set aside: it is renamed to `ID.odd` and not read
   again. The log has its name and which rule it broke, and nothing of what it held. That is one
   with more than `LINE_BYTES` bytes, one that is no JSON object in UTF-8, one that lacks a key,
@@ -216,6 +217,10 @@ def _read(path: Path) -> bytes | None:
     try:
         handle = os.open(path, os.O_RDONLY | _NOT_A_LINK | _BINARY)
     except FileNotFoundError:
+        # A system that follows links finds nothing to open behind a link to nothing, and the
+        # link stays where it is: taken for a line that is gone, it would wait at every look.
+        if os.path.lexists(path):
+            raise _Left("it is a link to nothing") from None
         return None
     except OSError as error:
         # Which of the two numbers a link is refused with depends on the system.

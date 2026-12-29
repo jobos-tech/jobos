@@ -563,6 +563,18 @@ class LeftAlone(Records):
         self.assertTrue(os.path.islink(self.directory / self.name))
         self.assertTrue(target.exists())
 
+    def test_a_link_to_nothing_is_left_alone_where_the_system_follows_links(self):
+        """Such a system finds no file to open there, and the link stays in the directory. Taken
+        for a line that another reader took in, it would wait at every look."""
+        try:
+            os.symlink(self.root / "nowhere.json", self.directory / self.name)
+        except (OSError, NotImplementedError, AttributeError):
+            self.skipTest("this account cannot make a link here")
+        with mock.patch.object(usage, "_NOT_A_LINK", 0):
+            self.left_alone("it is a link to nothing")
+            self.assertEqual(self.take(), 0)
+        self.assertTrue(os.path.islink(self.directory / self.name))
+
     @unittest.skipUnless(hasattr(os, "mkfifo"), "this system has no pipe with a name")
     def test_a_pipe_of_the_name_of_a_line_is_left_alone_and_holds_no_look_up(self):
         """A program that opens a pipe to read waits for one that writes into it."""
