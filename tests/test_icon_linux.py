@@ -168,7 +168,7 @@ class TheIcon(case.Faced):
                 self.assertEqual((found["Category"], found["Id"], found["Title"], found["Status"]),
                                  ("ApplicationStatus", "jobos", "JobOS", "Active"))
             else:
-                self.assertEqual(self.desktop.next("signal"), ["NewIcon", []])
+                self.assertEqual(self.desktop.signal("NewIcon"), [])
                 found = self.properties()
             pictures = [(wide, high, bytes(data)) for wide, high, data in found["IconPixmap"]]
             self.assertEqual(pictures, [(side, side, icon_linux.picture(state, side))
@@ -183,7 +183,7 @@ class TheIcon(case.Faced):
         self.item()
         self.show("paused")
         self.show("stopped")
-        self.assertEqual(self.desktop.next("signal")[0], "NewIcon")
+        self.desktop.signal("NewIcon")
         self.properties()       # what the face said before this answer has come by now
         self.assertEqual(self.desktop.heard("signal"), [])
 
@@ -195,7 +195,7 @@ class TheIcon(case.Faced):
         self.assertEqual(self.item()["ToolTip"],
                          ["", [], "JobOS", "Q&amp;A's &lt;beta&gt; is left out."])
         self.show("left_out", [("Signal is left out. The rest is recorded.", "")])
-        self.assertEqual(self.desktop.next("signal")[0], "NewToolTip")
+        self.desktop.signal("NewToolTip")
         self.assertEqual(self.properties()["ToolTip"][3],
                          "Signal is left out. The rest is recorded.")
 

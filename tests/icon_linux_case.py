@@ -24,6 +24,7 @@ SECONDS = 30
 
 WATCHER = "org.kde.StatusNotifierWatcher"
 ITEM = "org.kde.StatusNotifierItem"
+MENU = "com.canonical.dbusmenu"
 
 BUS = """<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
@@ -132,6 +133,10 @@ class Desktop(Program):
     def ask(self, *question):
         """What another program answers. An error of the bus is an AssertionError here."""
         self.tell(ask=question)
+        return self.answer()
+
+    def answer(self):
+        """The answer to the question that was told first and has none yet."""
         while True:
             for number, line in enumerate(self.kept):
                 if "answer" in line or "refused" in line:
@@ -144,9 +149,16 @@ class Desktop(Program):
 
     def called(self, method):
         """The arguments of the next call of that method."""
+        return self._named("called", method)
+
+    def signal(self, name):
+        """The arguments of the next signal of that name."""
+        return self._named("signal", name)
+
+    def _named(self, word, wanted):
         while True:
-            name, arguments = self.next("called")
-            if name == method:
+            name, arguments = self.next(word)
+            if name == wanted:
                 return arguments
 
     def heard(self, word):

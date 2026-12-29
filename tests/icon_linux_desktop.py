@@ -12,7 +12,8 @@ It takes one JSON object in each line of its standard input:
                                   an error
     {"emit": [NAME, SIGNAL]}      it gives a signal
     {"ask": [NAME, PATH, INTERFACE, METHOD, TYPE, ARGUMENTS]}
-                                  it asks another program
+                                  it asks another program. The arguments can be a text as well, in
+                                  the form that GLib has for the values of a bus
 
 and writes in the same form what it hears:
 
@@ -38,7 +39,7 @@ INTERFACES = {
 }
 """What this desktop can be on the bus: the path and the methods for each name."""
 
-HEARD = ("org.kde.StatusNotifierItem",)
+HEARD = ("org.kde.StatusNotifierItem", "com.canonical.dbusmenu")
 """The interfaces of the face whose signals are heard."""
 
 answers = {"RegisterStatusNotifierItem": ["()", []], "IsStatusNotifierHostRegistered": ["b", True]}
@@ -90,9 +91,12 @@ def ask(service, path, interface, method, kind, arguments):
             say(answer=bus.call_finish(result).unpack())
         except GLib.Error as error:
             say(refused=error.message)
-    bus.call(service, path, interface, method,
-             GLib.Variant(kind, arguments) if kind else None, None,
-             Gio.DBusCallFlags.NO_AUTO_START, 10000, None, done)
+    if isinstance(arguments, str):
+        words = GLib.Variant.parse(GLib.VariantType.new(kind), arguments, None, None)
+    else:
+        words = GLib.Variant(kind, arguments) if kind else None
+    bus.call(service, path, interface, method, words, None, Gio.DBusCallFlags.NO_AUTO_START,
+             10000, None, done)
 
 
 def emit(name, signal):
