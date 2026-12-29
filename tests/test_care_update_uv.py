@@ -78,7 +78,24 @@ class Uv(Computer):
                 self.assertIn(f" {' '.join(update.UPGRADE)}",
                               (ROOT / name).read_text(encoding="utf-8"))
 
-    def test_where_uv_fails_nothing_has_changed_and_the_install_line_is_named(self):
+    def test_where_uv_fails_and_leaves_jobos_whole_the_same_command_is_named(self):
+        """The install line would need the network as well."""
+        self.set_up()
+        self.answers(2)
+        before = self.standing()
+        for words, again in (((), "`jobos update`"),
+                             (("--copy-records",), "`jobos update --copy-records`")):
+            with self.subTest(words), mock.patch.object(update, "_is_whole", lambda: True):
+                code, _, err = self.run_command(*words)
+                self.assertEqual((code, self.became), (1, []))
+                self.assertEqual(err, (
+                    "jobos: uv did not bring JobOS up to date. What it said stands above. Nothing "
+                    "was changed, and what runs goes on. If this computer has no network now, run "
+                    f"{again} again once it has one.\n"))
+                self.assertEqual(self.standing(), before)
+                self.assertIsNone(self.journal())
+
+    def test_where_uv_fails_and_leaves_no_jobos_the_install_line_is_named(self):
         self.set_up()
         self.answers(2)
         before = self.standing()
@@ -223,6 +240,16 @@ class TakingOver(unittest.TestCase):
             done.stderr)
         self.assertIn(INSTALL_LINE, done.stderr)
         self.assertEqual(self.journals(), [])
+
+    def test_where_uv_has_not_begun_the_installed_jobos_is_asked_and_still_starts(self):
+        (self.tmp / "uv.py").write_text("raise SystemExit('error: no network')\n",
+                                        encoding="utf-8")
+        done = self.update()
+        self.assertEqual((done.returncode, done.stderr), (1, (
+            "error: no network\njobos: uv did not bring JobOS up to date. What it said stands "
+            "above. Nothing was changed, and what runs goes on. If this computer has no network "
+            "now, run `jobos update` again once it has one.\n")))
+        self.assertTrue(self.package.exists())
 
 
 if __name__ == "__main__":

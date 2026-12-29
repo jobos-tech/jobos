@@ -229,11 +229,12 @@ name, *words = sys.argv[1:]
 with open(os.environ["NOTES"], "a", encoding="utf-8") as notes:
     notes.write(" ".join([name, *words]) + "\\n")
 print(f"the words of {name}", flush=True)
-sys.exit(3 if os.environ.get("FAILS") == name else 0)
+sys.exit(3 if name in os.environ.get("FAILS", "").split() else 0)
 '''
 
 ASKED = "uv tool upgrade jobos --reinstall-package jobos"
 FINISHED = "python -P -m jobos update --finish"
+LOOKED = "python -P -m jobos --version"
 
 
 @unittest.skipUnless(scripts.POWERSHELL, "needs PowerShell")
@@ -334,19 +335,26 @@ class Lines(unittest.TestCase):
         _, noted = self.run_lines(seconds=1)
         self.assertEqual(noted, [ASKED, FINISHED])
 
-    def test_where_uv_fails_the_install_line_is_named_and_the_roles_are_started(self):
+    def test_where_uv_fails_the_same_command_is_named_and_the_roles_are_started(self):
         out, noted = self.run_lines(FAILS="uv")
-        self.assertEqual(noted, [ASKED, FINISHED])
+        self.assertEqual(noted, [ASKED, LOOKED, FINISHED])
         self.assertIn("the words of uv\nuv did not bring JobOS up to date. What it said stands "
-                      "above. The install\nline brings JobOS up to date as well, and installs it "
-                      f"anew where uv cannot\nupgrade it:\n    {INSTALL_LINE}\n"
-                      "After an update by other means, `jobos update --finish` brings everything "
-                      "that runs or was copied from JobOS in line with it.\n", out)
+                      "above.\nNothing was changed. If this computer has no network now, run\n"
+                      "`jobos update` again once it has one.\nthe words of python\n", out)
+
+    def test_where_uv_fails_and_leaves_no_jobos_the_install_line_is_named(self):
+        out, noted = self.run_lines(FAILS="uv python")
+        self.assertEqual(noted, [ASKED, LOOKED, FINISHED])
+        self.assertIn("What it said stands above.\nThe install line installs it anew:\n"
+                      f"    {INSTALL_LINE}\nAfter an update by other means, `jobos update "
+                      "--finish` brings everything that runs or was copied from JobOS in line with "
+                      "it.\n",
+                      out)
 
     def test_where_uv_does_not_start_that_counts_as_a_failure(self):
         self.uv.unlink()
         out, noted = self.run_lines()
-        self.assertEqual(noted, [FINISHED])
+        self.assertEqual(noted, [LOOKED, FINISHED])
         self.assertIn("uv did not bring JobOS up to date.", out)
 
 

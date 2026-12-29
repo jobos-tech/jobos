@@ -61,8 +61,10 @@ _NOUN = {"server": "server", "client": "recorder"}
 
 INSTALL_LINES = {
     "win32": "irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex",
+    "wget": "wget -qO- https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh",
     "": "curl -LsSf https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh"}
-"""The line of the guide that installs JobOS, on Windows and on every other system."""
+"""The lines of the guide that install JobOS: on Windows, on another system that has `wget` and no
+`curl`, and on every other."""
 
 UPGRADE = ("tool", "upgrade", "jobos", "--reinstall-package", "jobos")
 """What uv is asked, in the words of the install scripts. It keeps the source, the Python and what
@@ -79,6 +81,9 @@ on a slow computer that looks at every program first."""
 LEFT_SECONDS = 60
 """How long the window waits for what still runs from the directory of the tool. A role that was
 told to end has a minute for it."""
+
+VERSION = ("-P", "-m", "jobos", "--version")
+"""What the Python of the tool is given to say which JobOS is installed."""
 
 FINISH = ("-P", "-m", "jobos", "update", "--finish")
 """What the Python of the tool is given to go on as the installed JobOS. With -P, a clone of JobOS
@@ -468,8 +473,38 @@ def _hindrance(found: Found, copy: bool) -> str | None:
             f"{_again_with(copy)} again. Once its window asks for Enter, {_joined(starts)}.")
 
 
-def _install_line() -> str:
-    return INSTALL_LINES.get(autostart._system(), INSTALL_LINES[""])
+def _install_line(source: str | None = None) -> str:
+    """The line that installs JobOS on this computer. With `source` it installs what is there, over
+    the JobOS that is installed, and whatever that one was installed from. On Windows these are two
+    lines then: one with both is longer than a terminal is wide, and a triple click there takes the
+    row of it that it was made on."""
+    if autostart._system() == "win32":
+        return (f"$env:JOBOS_SOURCE = '{source}'\n" if source else "") + INSTALL_LINES["win32"]
+    line = INSTALL_LINES["wget" if not shutil.which("curl") and shutil.which("wget") else ""]
+    return line.replace("| sh", f"| JOBOS_SOURCE={source} sh") if source else line
+
+
+def _fixed_commit() -> str | None:
+    """The commit from which JobOS was installed, where that was asked for: uv upgrades it from
+    there, so nothing newer ever comes. None for a source that goes on, as a branch does."""
+    source = about.origin()
+    git = source.get("vcs_info")
+    asked = (str(git.get("requested_revision")) if isinstance(git, dict) else
+             str(source.get("url")).rpartition("/archive/")[2].removesuffix(".tar.gz"))
+    return asked if re.fullmatch("[0-9a-f]{7,40}", asked) else None
+
+
+def _stays_at(commit: str) -> str:
+    """That this JobOS stays at `commit`, and what brings the newest one again. On Windows this
+    stands in the window of an update, which Enter closes, so what shows it once more is named."""
+    from jobos.server import engines
+
+    lines = _install_line(engines.REPOSITORY).split("\n")
+    brings = ("This line brings the newest one again:" if len(lines) == 1 else
+              "These two lines bring the newest one again, one after the other in PowerShell, and "
+              "`jobos update --finish` shows them once more:")
+    return "\n    ".join([f"This JobOS was installed from one fixed commit, {commit[:7]}, and "
+                          f"stays at it: `jobos update` finds nothing newer. {brings}", *lines])
 
 
 # -- the second half -------------------------------------------------------------------------
@@ -705,6 +740,9 @@ class _Finish:
             self.same = [what for what in self.same if what != f"the {_NOUN['client']}"]
         if self.same:
             print(f"Up to date already: {_joined(self.same)}.")
+        fixed = _fixed_commit()
+        if fixed:
+            print(_stays_at(fixed))
         # Of a role that was ended and has not come up, `start` has said what is to be done.
         for line in _idle(self.dirs, [role for role in ended if gaps[role] is None]):
             print(line)
@@ -1010,16 +1048,32 @@ def _not_begun(dirs: paths.Dirs, error: OSError, command: str) -> int:
     return 1
 
 
-def _not_done(dirs: paths.Dirs, journal: dict, why: str) -> int:
-    """Say why an update came to nothing, and how JobOS is brought up to date without it. Returns
-    the status of the command."""
+def _is_whole() -> bool:
+    """Whether the installed JobOS still starts after uv has failed. uv takes it away before the
+    newer one is in its place, and can fail in between."""
+    try:
+        return subprocess.run([autostart._python(), *VERSION], stdin=subprocess.DEVNULL,
+                              capture_output=True, timeout=60).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def _not_done(dirs: paths.Dirs, journal: dict, why: str, whole: bool = False) -> int:
+    """Say why an update came to nothing, and what a person does then. Where uv has failed and the
+    installed JobOS is `whole`, that is the same command: most often the network is away, and the
+    install line needs one as well. It is for a JobOS that uv has damaged, and for a computer on
+    which this command cannot do its work. Returns the status of the command."""
     # Of a role that an earlier update ended, the journal alone tells that it is to be started.
     ended = [role for role, at in journal["ends"].items() if at is not None]
     if not ended:
         files.remove(journal_file(dirs))
-    said = (f"jobos: {why} The update has ended nothing. The install line brings JobOS up to date "
-            f"as well, and installs it anew where uv cannot upgrade it:\n    {_install_line()}\n"
-            f"{_by_other_means(journal['copy_records'])}")
+    if whole:
+        said = (f"jobos: {why} Nothing was changed, and what runs goes on. If this computer has no "
+                f"network now, run {_again_with(journal['copy_records'])} again once it has one.")
+    else:
+        said = (f"jobos: {why} The update has ended nothing. The install line brings JobOS up to "
+                "date as well, and installs it anew where uv cannot upgrade it:\n"
+                f"    {_install_line()}\n{_by_other_means(journal['copy_records'])}")
     if ended:
         which = _joined([f"the {_NOUN[role]}" for role in ended])
         said += (f" `jobos update --finish` starts {which} again, which an earlier update had "
@@ -1032,16 +1086,17 @@ def _upgrade(dirs: paths.Dirs, found: Found, journal: dict) -> int:
     """Have uv install the newest JobOS, and go on as the installed one. Returns only where one of
     the two failed. No role has been ended by then."""
     print("Asking uv for the newest ...", flush=True)
-    why = "uv did not bring JobOS up to date"
+    why, whole = "uv did not bring JobOS up to date", False
     try:
         if _ask_uv([*found.uv, *UPGRADE]) == 0:
             why = "the installed JobOS did not start"
             _become([autostart._python(), *FINISH])
             return 0
         why += ". What it said stands above."
+        whole = _is_whole()
     except OSError as error:
         why += f": {_refused(error)}."
-    return _not_done(dirs, journal, why)
+    return _not_done(dirs, journal, why, whole)
 
 
 # -- the window, on Windows ------------------------------------------------------------------
@@ -1087,11 +1142,16 @@ if ($left) {{
     Write-Host 'Asking uv for the newest ...'
     & {' '.join(map(_quoted, uv))} {' '.join(UPGRADE)}
     if ($LASTEXITCODE -ne 0) {{
-        Write-Host 'uv did not bring JobOS up to date. What it said stands above. The install'
-        Write-Host 'line brings JobOS up to date as well, and installs it anew where uv cannot'
-        Write-Host 'upgrade it:'
-        Write-Host {install}
-        Write-Host {_quoted(_by_other_means(copy))}
+        Write-Host 'uv did not bring JobOS up to date. What it said stands above.'
+        & {_quoted(python)} {' '.join(VERSION)} | Out-Null
+        if ($LASTEXITCODE -eq 0) {{
+            Write-Host 'Nothing was changed. If this computer has no network now, run'
+            Write-Host '{_again_with(copy)} again once it has one.'
+        }} else {{
+            Write-Host 'The install line installs it anew:'
+            Write-Host {install}
+            Write-Host {_quoted(_by_other_means(copy))}
+        }}
     }}
 }}
 & {_quoted(python)} {' '.join(FINISH)}

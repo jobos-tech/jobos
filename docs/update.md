@@ -85,6 +85,12 @@ on Linux and macOS, and on Windows, in PowerShell:
 irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex
 ```
 
+and on a Linux desktop that has `wget` and no `curl`:
+
+```
+wget -qO- https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh
+```
+
 It has uv upgrade JobOS in the same way, and says `Installed:` with the version, or `JobOS was up to
 date already:`. It ends and starts nothing: run `jobos update --finish` after it for the rest. Where
 the upgrade fails, the script says so and installs JobOS anew from the archive of the main branch,
