@@ -788,7 +788,7 @@ class FromAPackage(transcripts.MakerCase):
         self.assertEqual(self.packages.notes("imported"), ["stand_in_engine"] * 3)
 
     def test_an_engine_that_fails_at_its_work_costs_that_meetings_transcript(self):
-        first, second = self.meeting(), self.meeting(transcripts.T0 + 20 * transcripts.P)
+        second, first = self.meeting(), self.meeting(transcripts.T0 + 20 * transcripts.P)
         self.packages.mode("hearing fails")
         self.until(lambda: self.state_of(first) == "failed")
         self.assertEqual(self.store.meeting("acme", first)["reason"],

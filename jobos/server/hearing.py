@@ -38,6 +38,9 @@ this close behind it, are given as one turn: a sentence does not end because a f
 SHARED_WORDS = 5
 """How many words a second of sound that two files both hold can have, at the most."""
 
+RECENT = 3600
+"""For how many seconds after its end a meeting is one whose files go before those of others."""
+
 BEING_MADE = "being made into words"
 """Why there are no words of a file that waits, where something will hear it."""
 
@@ -190,15 +193,29 @@ def _mend(turns: list[dict], more: list[dict], border: float, shared: float) -> 
 
 
 _DUE = """
-SELECT m.id AS meeting, m.anew_at, s.job, s.client, s.name, s.start, s.sha256, q.seconds
+SELECT m.id AS meeting, m.anew_at, s.job, s.client, s.name, s.start, s.sha256, q.seconds,
+       COALESCE(h.gave_way, 0) AS gave_way, {new} AS new
 FROM meetings m
-JOIN segments s ON s.job = m.job AND s.client = m.client AND s.track = ?
+CROSS JOIN segments s ON s.job = m.job AND s.client = m.client AND s.track = ?
      AND s.start >= m.start AND s.start < m."end"
 LEFT JOIN sound q ON q.client = s.client AND q.name = s.name AND q.sha256 = s.sha256
 LEFT JOIN heard h ON h.client = s.client AND h.name = s.name
-WHERE m.state = 'waiting' AND h.turns IS NULL AND COALESCE(h.tries, 0) < ?
-ORDER BY m.start, m.client, s.start LIMIT 1
+WHERE m.state IN ('waiting', 'running') AND h.turns IS NULL AND {which}
+ORDER BY {order}
 """
+"""The files that wait. SQLite keeps to the order of the tables in a CROSS JOIN. So it goes from the
+few meetings that wait to their files, and not through every file that was ever recorded."""
+
+_NEW = _DUE.format(
+    new=1, which="(m.open OR m.over_at > ?) AND COALESCE(h.tries, 0) = 0",
+    order="s.received_at, s.start")
+"""Those of meetings that go on or have just ended, by their arrival."""
+
+_OLD = _DUE.format(
+    new=0, which="(NOT (m.open OR COALESCE(m.over_at, 0) > ?) OR h.tries > 0) "
+                 "AND COALESCE(h.tries, 0) < ?",
+    order="COALESCE(h.tries, 0) = 0, m.start DESC, m.client, s.start LIMIT 1")
+"""The first of all others: before them go those that failed once."""
 
 
 class Heard:
@@ -294,13 +311,32 @@ class Heard:
 
     # What a child is to hear
 
-    def due(self) -> dict | None:
-        """The next file to hear, None where none waits: with the `meeting` in which it begins, when
-        somebody last asked for that one `anew_at`, and the `seconds` that were measured of the
-        delivery that is there, None where they were not. A meeting whose transcript was made as a
-        whole and is `ready` has no file that waits."""
-        row = self._store._one(_DUE, (ring.AUDIO, TRIES))
-        return dict(row) if row is not None else None
+    def _new(self) -> list[dict]:
+        """The files that wait of meetings that go on or have just ended, in the order in which they
+        arrived. One that failed once is none of them."""
+        return [dict(row) for row in self._store._all(
+            _NEW, (ring.AUDIO, self._store.clock() - RECENT))]
+
+    def due(self, old_first: bool = False) -> dict | None:
+        """The next file to hear, None where none waits. It is `new` where its meeting goes on or
+        has just ended, and those go first, by their arrival. With `old_first` one of the others
+        does, where there is one: first those that failed once, and then those of the newest
+        meeting, in the order of time.
+
+        With the file come the `meeting` in which it begins, when somebody last asked for that one
+        `anew_at`, the `seconds` that were measured of the delivery that is there, None where they
+        were not, and whether a child on it `gave_way` (`give_way`). A meeting whose transcript was
+        made as a whole and is `ready` has no file that waits."""
+        new = self._new()
+        if new and not old_first:
+            return new[0]
+        old = self._store._one(_OLD, (ring.AUDIO, self._store.clock() - RECENT, TRIES))
+        return dict(old) if old is not None else new[0] if new else None
+
+    def is_overtaken(self, file: dict) -> bool:
+        """Whether a `new` file waits while `file`, which is being heard, is none."""
+        new = self._new()
+        return bool(new) and not any(_is(one, file) for one in new)
 
     def begin(self, file: dict) -> None:
         """Note that a child hears `file`, as `due` gave it, from now on."""
@@ -365,10 +401,20 @@ class Heard:
         """Note that a file could not be heard, with the `reason` in one sentence. Returns how often
         that was so by now, and 0 where nothing was noted, as `write` does."""
         with self._store.transaction() as db:
-            before = db.execute("SELECT tries FROM heard WHERE client = ? AND name = ?",
-                                (file["client"], file["name"])).fetchone()
-            tries = (before["tries"] if before else 0) + 1
-            return self._put(db, file, {"tries": tries, "reason": reason}) * tries
+            before = self._noted(file)
+            tries = before["tries"] + 1
+            return self._put(db, file, {**before, "tries": tries, "reason": reason}) * tries
+
+    def give_way(self, file: dict) -> None:
+        """Note that the child on a file was ended for a `new` one. It is no failure. The next child
+        on the file is left to its end."""
+        with self._store.transaction() as db:
+            self._put(db, file, {**self._noted(file), "gave_way": 1})
+
+    def _noted(self, file: dict) -> dict:
+        """What was noted of a file that has no words yet."""
+        row = self.row(file["client"], file["name"]) or {"tries": 0, "reason": None, "gave_way": 0}
+        return {key: row[key] for key in ("tries", "reason", "gave_way")}
 
     def _put(self, db: sqlite3.Connection, file: dict, values: dict) -> bool:
         """Write the row of a file anew, where it is still wanted."""

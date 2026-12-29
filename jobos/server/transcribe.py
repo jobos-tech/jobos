@@ -78,6 +78,10 @@ TIMEOUT_PER_SECOND = 6
 six seconds for every second of its sound. A recognizer on a slow processor runs both sides in
 about twice their length; many times that is not slowness."""
 
+OLD_ONES = 4
+"""Every so many files is one of the meetings that ended long ago, or one that failed once, for as
+long as one of these waits. The others are of meetings that go on or have just ended."""
+
 END_SECONDS = 5
 """How long the program that ends the child's tree on Windows may take."""
 
@@ -512,6 +516,11 @@ class Maker:
     anew. One that fails, or runs longer than `allowed`, has its segment tried once more
     (`hearing.TRIES`), and after that not again until somebody asks for it.
 
+    The segments of meetings that go on or have just ended come first (`hearing.Heard.due`), and
+    every fourth is another one (`OLD_ONES`), so that neither keeps the other waiting forever. A
+    child on another one is ended when a segment of the first kind arrives. That happens once to
+    a segment, and not to one whose turn it is as the fourth.
+
     The server's log has a line when a segment is begun, and one when it is done, has failed, or is
     given up with its child. The lines name the meeting and the segment and hold nothing of what
     was said.
@@ -531,6 +540,10 @@ class Maker:
         # The segment that it hears, as `hearing.Heard.due` gave it.
         self.file: dict | None = None
         self.started = 0.0
+        # How many segments of meetings that go on were begun since another one was, and whether
+        # the child that runs may be ended for such a one.
+        self._new_ones = 0
+        self._gives_way = False
         self._output = None
         # The whole meetings whose two files need no more writing, by job and identifier; None
         # until it was looked at which of them an earlier server had written.
@@ -557,8 +570,11 @@ class Maker:
         self._write_whole()
         if not free or engines.choose(self.settings)[0] is None:
             return
-        due = self.store.heard.due()
+        fourth = self._new_ones + 1 >= OLD_ONES
+        due = self.store.heard.due(old_first=fourth)
         if due is not None:
+            self._new_ones = self._new_ones + 1 if due["new"] else 0
+            self._gives_way = not (due["new"] or fourth or due["gave_way"])
             self.store.heard.begin(due)
             self._start(due)
 
@@ -722,6 +738,12 @@ class Maker:
             self._stop()
             self._say(GIVEN_UP)
         elif child.poll() is None:
+            if self._gives_way and self.store.heard.is_overtaken(file):
+                self._stop()
+                self.store.heard.give_way(file)
+                self._say("gives way to a recording that has just arrived; it waits again")
+                self._clear()
+                return True
             limit = allowed(file["seconds"] or ring.PERIOD)
             if time.monotonic() - self.started <= limit:
                 return False

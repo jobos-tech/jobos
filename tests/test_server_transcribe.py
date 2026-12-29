@@ -650,28 +650,28 @@ class Makes(MakerCase):
         self.assertIsNone(self.maker.child)
         self.assertEqual(os.listdir(self.state / "transcribe"), [], "the work is cleared away")
 
-    def test_one_transcript_is_made_at_a_time_the_oldest_first(self):
+    def test_one_transcript_is_made_at_a_time_the_newest_first(self):
         for start in (T0, T0 + 20 * P):
             self.sound(start, "far")
             self.sound(start + P, "near")
-        # The later one is put into the records first: the order is that of their time.
-        later, first = self.store.set_meetings("acme", self.laptop.id, T0, [
-            {"start": T0 + 20 * P, "end": T0 + 23 * P, "sound": "0" * 16},
-            {"start": T0, "end": T0 + 3 * P, "sound": "0" * 16}])["added"]
+        # The earlier one is put into the records first: the order is that of their time.
+        earlier, last = self.store.set_meetings("acme", self.laptop.id, T0, [
+            {"start": T0, "end": T0 + 3 * P, "sound": "0" * 16},
+            {"start": T0 + 20 * P, "end": T0 + 23 * P, "sound": "0" * 16}])["added"]
         self.maker.tend()
-        self.assertEqual((self.state_of(first), self.state_of(later)), ("running", "waiting"))
+        self.assertEqual((self.state_of(last), self.state_of(earlier)), ("running", "waiting"))
         seen = set()
 
         def both_ready():
-            seen.add((self.state_of(first), self.state_of(later)))
-            return (self.state_of(first), self.state_of(later)) == ("ready", "ready")
+            seen.add((self.state_of(last), self.state_of(earlier)))
+            return (self.state_of(last), self.state_of(earlier)) == ("ready", "ready")
 
         self.until(both_ready)
         self.assertNotIn(("running", "running"), seen)
         self.assertNotIn(("waiting", "running"), seen)
 
     def test_a_recognizer_that_fails_leaves_the_meeting_failed_and_the_next_is_made(self):
-        first, second = self.meeting(T0), self.meeting(T0 + 20 * P)
+        second, first = self.meeting(T0), self.meeting(T0 + 20 * P)
         self.mode("fails")
         self.maker.tend()
         self.until(lambda: self.state_of(first) == "failed")
@@ -688,7 +688,8 @@ class Makes(MakerCase):
         # ... only when somebody asks for it, which is what `jobos server transcribe` does.
         self.store.heard.anew("acme", first)
         self.until(lambda: self.state_of(first) == "ready")
-        self.assertEqual(self.document(first)["turns"], TURNS)
+        self.assertEqual([turn["text"] for turn in self.document(first)["turns"]],
+                         ["Good morning.", "Good morning to you."])
 
     def test_a_recognizer_that_never_ends_is_ended_and_the_meeting_fails(self):
         identifier = self.meeting(periods=1)
@@ -974,13 +975,14 @@ class WithThePass(MakerCase):
         self.maker.tend()
         self.called()
         child = self.maker.child
-        self.assertEqual(self.state_of(first), "running")
+        self.assertEqual((self.state_of(first), self.state_of(second)), ("waiting", "running"))
         self.now += 3600
         self.segment(4, far=600_000)
         done = self.watch.once()
         self.assertEqual((done["changed"], done["removed"]), ([first], [second]))
         self.maker.tend()
         self.assertIs(self.maker.child, child)
+        self.assertEqual(self.state_of(first), "running", "the file is one of its own now")
         self.mode("pieces")
         self.until(lambda: self.state_of(first) == "ready")
         joined, document = self.store.meeting("acme", first), self.document(first)

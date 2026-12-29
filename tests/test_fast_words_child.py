@@ -354,9 +354,9 @@ class OfAMeetingThatIsOver(Hearing):
         self.day(self.client, T0 + 20 * P, "qqqqLLqqqq")
         self.watch.once()
         self.maker.tend()
-        self.deliver(self.client, T0 + 24 * P, None, ring.AUDIO, size=200)
+        self.deliver(self.client, T0 + 4 * P, None, ring.AUDIO, size=200)
         self.assertEqual([one["state"] for one in self.store.meetings("acme")],
-                         ["running", "waiting"])
+                         ["waiting", "running"])
 
     def test_a_child_whose_meeting_gets_another_beginning_goes_on(self):
         """The meeting has another identifier then, and nobody has asked for that one anew."""
