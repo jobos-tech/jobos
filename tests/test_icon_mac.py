@@ -1,0 +1,296 @@
+"""The icon in the menu bar of a Mac: the lines between it and the Python program, which are in
+`face_lines.json` for both.
+
+The Python program is held against them on every system. On a Mac with Apple's compiler the Swift of
+the icon is compiled with a program of the tests, `SHOWN`, which shows each line, opens the menu and
+clicks through it.
+"""
+
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from jobos import files
+from jobos.client import icon_menu, pairing
+from tests import icon_case as case
+from tests.icon_case import FIREFOX, NOW, SIGNAL, Listed
+
+LINES = Path(__file__).with_name("face_lines.json")
+MENU = Path(icon_menu.__file__).parent / "recorder" / "macos_app" / "Menu.swift"
+
+
+def lines(kind):
+    """What the lines of one kind have, in their order."""
+    return [line[kind] for line in json.loads(LINES.read_text(encoding="utf-8")) if kind in line]
+
+
+def keys(items):
+    """The key of every item of a menu and of the menus below it, from top to bottom."""
+    for _, key, below in items:
+        yield from [key] * bool(key)
+        yield from keys(below)
+
+
+class ThePythonProgram(case.Computer):
+    def setUp(self):
+        super().setUp()
+        self.leave_out.added.append(Listed(SIGNAL, "Signal"))
+        self.leave_out.says = ["What is on this list is in no picture.", "The sound goes on."]
+        self.menu = icon_menu.Menu(self.dirs, self.fail, clock=lambda: self.now,
+                                   system=self.system)
+
+    def as_line(self):
+        """How things stand, as it arrives at the other end of the pipe."""
+        state, menu = self.menu.shown()
+        return json.loads(json.dumps({"state": state, "menu": menu}))
+
+    def test_the_menu_of_every_state_is_a_line_of_the_file(self):
+        found = [self.as_line()]
+        self.front_is(FIREFOX, "Firefox", left_out=["KeePassXC"], how="cut")
+        found.append(self.as_line())
+        pairing.pause(self.flag, NOW + 1800)
+        found.append(self.as_line())
+        files.remove(self.flag)
+        self.recorder_says("consent_needed")
+        found.append(self.as_line())
+        self.held = False
+        found.append(self.as_line())
+        self.assertEqual(found, lines("show"))
+
+    def test_every_key_is_a_line_of_the_file_and_nothing_else_is(self):
+        sent = dict.fromkeys(key for shown in lines("show") for key in keys(shown["menu"]))
+        self.assertEqual(lines("chosen"), ["open", *sent])
+
+
+class TheSwift(unittest.TestCase):
+    """What can be told of it without a Mac."""
+
+    def setUp(self):
+        self.source = MENU.read_text(encoding="utf-8")
+
+    def test_it_has_a_symbol_for_every_state(self):
+        [table] = re.findall(r"static let symbols = \[(.*?)\]", self.source, re.S)
+        symbols = dict(re.findall(r'"(\w+)": "([\w.]+)"', table))
+        self.assertEqual(set(symbols), {shown["state"] for shown in lines("show")})
+        self.assertEqual(len(set(symbols.values())), len(symbols), "each has a shape of its own")
+
+    def test_it_knows_no_word_of_the_menu(self):
+        def texts(items):
+            for text, _, below in items:
+                yield from [text] * bool(text)
+                yield from texts(below)
+
+        for text in {text for shown in lines("show") for text in texts(shown["menu"])}:
+            with self.subTest(text):
+                self.assertNotIn(text, self.source)
+
+
+SHOWN = """
+import AppKit
+
+guard CGSessionCopyCurrentDictionary() != nil else {
+    print("nobody is logged in at the screen")
+    exit(3)
+}
+let data = try! Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
+let lines = try! JSONSerialization.jsonObject(with: data) as! [[String: Any]]
+let shows = lines.compactMap { $0["show"] as? [String: Any] }
+let words = lines.compactMap { $0["say"] as? [String: String] }
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+
+/// The menu of `status` from its items: the text of each, whether it can be chosen, and the items
+/// below it.
+func told(_ menu: NSMenu) -> [Any] {
+    menu.items.map { one -> [Any] in
+        if one.isSeparatorItem { return ["", false, [Any]()] }
+        let label = one.view.flatMap { texts($0).first }
+        return [label?.stringValue ?? one.title, one.isEnabled,
+                one.submenu.map(told) ?? [Any]()]
+    }
+}
+
+/// The texts in a view and in the views below it.
+func texts(_ view: NSView) -> [NSTextField] {
+    (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(texts)
+}
+
+/// Whether each text of the view can be read as a whole: it has the room that it needs, and lies
+/// within the view.
+func isWhole(_ view: NSView) -> Bool {
+    texts(view).allSatisfy { text in
+        let free = NSRect(x: 0, y: 0, width: text.frame.width, height: 10000)
+        return text.cell!.cellSize(forBounds: free).height <= text.frame.height + 1
+            && view.bounds.insetBy(dx: -1, dy: -1).contains(text.convert(text.bounds, to: view))
+    }
+}
+
+func click(_ menu: NSMenu) {
+    for (at, one) in menu.items.enumerated() {
+        if let below = one.submenu {
+            click(below)
+        } else if one.isEnabled, !one.isSeparatorItem {
+            menu.performActionForItem(at: at)
+        }
+    }
+}
+
+/// Let the main queue work for so long.
+func wait(_ seconds: Double) {
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds))
+}
+
+var sent: [[String: Any]] = []
+var answer: [String: Any]?
+var status: StatusItem!
+status = StatusItem { line in
+    sent.append(line)
+    // As the Python program does: a new line follows the word that the menu is about to be seen.
+    if line["chosen"] as? String == "open", let answer {
+        DispatchQueue.main.async { status.show(answer) }
+    }
+}
+
+func opened() -> [Any] {
+    status.menuNeedsUpdate(status.menu)
+    return told(status.menu)
+}
+
+func bar() -> String { status.item.button!.title }
+
+var shown: [Any] = []
+for (at, show) in shows.enumerated() {
+    // What it showed before is another one, so the menu can only be right by the answer.
+    status.show(shows[(at + 1) % shows.count])
+    answer = show
+    sent = []
+    let menu = opened()
+    click(status.menu)
+    shown.append(["menu": menu, "sent": sent, "image": status.item.button!.image != nil,
+                  "label": status.item.button!.accessibilityLabel() ?? "",
+                  "tip": status.item.button!.toolTip ?? "", "bar": bar(),
+                  "records": status.records])
+}
+
+let (recording, stopped) = (shows[0], shows[4])
+let title = words[0]["title"]!
+// Several lines, as many a word of the system has.
+let text = Array(repeating: words[0]["text"]!, count: 5).joined(separator: " ")
+
+answer = nil
+status.show(recording)
+let began = Date()
+let known = opened().count
+let waited = Date().timeIntervalSince(began)
+
+/// Say a word in the state `before`, with the line of the state `after` behind it. What stands in
+/// the bar then, whether there is a bubble, and how many items the menu has at its next two
+/// openings beside those of the state.
+func said(before: [String: Any], after: [String: Any]) -> [String: Any] {
+    answer = before
+    status.show(before)
+    status.refused(title, text)
+    answer = after
+    status.show(after)
+    wait(1.5)
+    let stood = bar()
+    let bubble = status.bubble?.isShown ?? false
+    let held = status.bubble?.contentViewController?.view
+    let read = held.map { texts($0).map { $0.stringValue } } ?? []
+    let whole = held.map(isWhole) ?? false
+    let first = opened(), second = opened()
+    wait(1)     // the bubble fades
+    let more = (after["menu"] as! [Any]).count
+    return ["bar": stood, "bubble": bubble, "read": read, "whole": whole,
+            "closed": status.bubble?.isShown == false,
+            "first": first.count - more, "second": second.count - more,
+            "text": Array(first.prefix(3))]
+}
+
+let whileRecording = said(before: recording, after: recording)
+let whileStopped = said(before: stopped, after: stopped)
+answer = recording
+status.show(recording)
+let more = opened().count - (recording["menu"] as! [Any]).count
+let again: [String: Any] = ["bar": bar(), "more": more]
+let beforeItsState = said(before: stopped, after: recording)
+
+let found: [String: Any] = [
+    "shown": shown, "unanswered": ["count": known, "waited": waited],
+    "recording": whileRecording, "stopped": whileStopped, "again": again,
+    "beforeItsState": beforeItsState]
+print(String(data: try! JSONSerialization.data(withJSONObject: found), encoding: .utf8)!)
+"""
+"""The program of the tests on a Mac. It takes the path of the file with the lines and prints what
+came of them as one JSON object. It ends with 3 where nobody is logged in at the Mac's screen,
+because a program has no menu bar there."""
+
+
+@unittest.skipUnless(sys.platform == "darwin" and shutil.which("swiftc"),
+                     "only a Mac with Apple's compiler shows the icon")
+class OnAMac(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with tempfile.TemporaryDirectory() as directory:
+            main, program = Path(directory, "main.swift"), Path(directory, "shown")
+            main.write_text(SHOWN, encoding="utf-8")
+            subprocess.run(["swiftc", "-swift-version", "5", str(main), str(MENU), "-o",
+                            str(program)], check=True, timeout=600)
+            done = subprocess.run([str(program), str(LINES)], capture_output=True, text=True,
+                                  timeout=120)
+        if done.returncode == 3:
+            raise unittest.SkipTest(done.stdout.strip())
+        if done.returncode:
+            raise AssertionError(f"{done.returncode}: {done.stderr}")
+        cls.found = json.loads(done.stdout)
+
+    def test_it_shows_every_line_and_sends_the_key_of_every_click(self):
+        def as_shown(items):
+            return [[text, bool(key or below), as_shown(below)] for text, key, below in items]
+
+        def in_one_line(items):
+            for text, can_be_chosen, below in items:
+                self.assertLessEqual(max(map(len, text.split("\n"))), 64)
+                yield [text.replace("\n", " "), can_be_chosen, list(in_one_line(below))]
+
+        for line, found in zip(lines("show"), self.found["shown"], strict=True):
+            with self.subTest(line["state"]):
+                self.assertEqual(list(in_one_line(found["menu"])), as_shown(line["menu"]))
+                self.assertEqual(found["sent"], [{"chosen": "open"}] + [
+                    {"chosen": key} for key in keys(line["menu"])])
+                self.assertEqual((found["label"], found["tip"]), (line["menu"][0][0],) * 2)
+                self.assertEqual((found["image"], found["bar"]), (True, ""))
+                self.assertEqual(found["records"], line["state"] in ("recording", "left_out"))
+
+    def test_a_menu_that_gets_no_answer_opens_with_what_it_knows(self):
+        found = self.found["unanswered"]
+        self.assertEqual(found["count"], len(lines("show")[0]["menu"]))
+        self.assertGreater(found["waited"], 0.4)
+        self.assertLess(found["waited"], 5)
+
+    def test_a_word_that_macos_does_not_show_is_said_by_the_icon(self):
+        """Once while JobOS records, and until it records again where it does not."""
+        word = lines("say")[0]
+        title, text = word["title"], " ".join([word["text"]] * 5)
+        for case_, bar, second in (("recording", "", 0), ("stopped", "not recording", 3),
+                                   ("beforeItsState", "", 0)):
+            with self.subTest(case_):
+                found = self.found[case_]
+                self.assertEqual((found["bubble"], found["closed"]), (True, True))
+                self.assertEqual(found["read"], [title, text])
+                self.assertTrue(found["whole"], "the bubble cuts its text off")
+                self.assertEqual(found["bar"], bar)
+                self.assertEqual((found["first"], found["second"]), (3, second))
+                self.assertEqual([[said.replace("\n", " "), *more]
+                                  for said, *more in found["text"]],
+                                 [[title, False, []], [text, False, []], ["", False, []]])
+        self.assertEqual(self.found["again"], {"bar": "", "more": 0})
+
+
+if __name__ == "__main__":
+    unittest.main()

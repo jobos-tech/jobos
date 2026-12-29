@@ -1,0 +1,217 @@
+// The icon in the menu bar of a Mac, with its menu.
+//
+// The Python program of the icon decides what both show and what a click does
+// (jobos/client/icon_menu.py), and this file draws it. It knows none of the menu's words. The two
+// exchange lines with one JSON object each. Those about the menu are:
+//
+//   {"show": {"state": "paused", "menu": [["text", "key", [...]], ...]}}      to this program
+//   {"chosen": "pause 1800"}                                                  from it
+//
+// An item of the menu is its text, its key and the items of the menu below it. One without a key
+// says something or has a menu below it, and one without a text is the line between two groups.
+// {"chosen": "open"} says that the menu is about to be seen, and the Python program answers with a
+// new line to show.
+//
+// Everything here runs on the main queue.
+
+import AppKit
+
+final class StatusItem: NSObject, NSMenuDelegate {
+    /// The system's symbol for each state. The menu bar gives all of them its own color, so it is
+    /// their shape that tells them apart.
+    static let symbols = ["recording": "record.circle", "left_out": "eye.slash.circle",
+                          "paused": "pause.circle", "cannot": "exclamationmark.triangle",
+                          "stopped": "circle"]
+
+    /// How long an opening menu waits for the newest state. The answer comes within some
+    /// milliseconds, and where none comes the menu shows what it knows.
+    static let openSeconds = 0.5
+
+    /// How long a bubble stands under the icon, and how wide its text is.
+    static let bubbleSeconds = 12.0
+    static let bubbleWidth: CGFloat = 320
+
+    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    let menu = NSMenu()
+    private(set) var bubble: NSPopover?
+
+    private let send: ([String: Any]) -> Void
+    private var state = ""
+    private var items: [Any] = []
+    private var isAnswered = false
+    private var word: Word?
+
+    /// A word that macOS did not show, and whether JobOS recorded when it was said.
+    private struct Word {
+        let title: String
+        let text: String
+        let whileRecording: Bool
+    }
+
+    /// `send` takes the object of each line for the Python program.
+    init(send: @escaping ([String: Any]) -> Void) {
+        self.send = send
+        super.init()
+        menu.delegate = self
+        item.menu = menu
+    }
+
+    /// Whether the screen is recorded. macOS shows no notification then unless the person has
+    /// allowed that in System Settings, and it does not say so to the program that gave one.
+    var records: Bool { state == "recording" || state == "left_out" }
+
+    /// Show a state and its menu: the object of a line `show`. A menu that is open stays as it is,
+    /// so that no item moves away under the pointer.
+    func show(_ shown: [String: Any]) {
+        state = shown["state"] as? String ?? ""
+        items = shown["menu"] as? [Any] ?? []
+        isAnswered = true
+        // What was said because nothing was recorded is over once JobOS records again.
+        if records, let word, !word.whileRecording { self.word = nil }
+        draw()
+    }
+
+    /// Say a word that macOS does not show as a notification, because the person has not allowed
+    /// it or because the screen is recorded. A bubble under the icon has it for some seconds, and
+    /// the menu opens with it: once if it was said while JobOS recorded, and otherwise until JobOS
+    /// records again. For so long the bar also says in words that nothing is recorded.
+    func refused(_ title: String, _ text: String) {
+        // The line with the state that belongs to this word can be the next one.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in
+            word = Word(title: title, text: text, whileRecording: records)
+            draw()
+            // The bubble points at the icon, which moves first where the text beside it is new.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [self] in
+                showBubble(title, text)
+            }
+        }
+    }
+
+    private func draw() {
+        guard let button = item.button else { return }
+        let sentence = (items.first as? [Any])?.first as? String ?? ""
+        button.image = NSImage(systemSymbolName: StatusItem.symbols[state] ?? "circle",
+                               accessibilityDescription: sentence)
+        button.imagePosition = .imageLeading
+        button.title = word?.whileRecording == false ? "not recording" : ""
+        button.toolTip = sentence
+        // VoiceOver reads this in the place of the text above, which says less.
+        button.setAccessibilityLabel(sentence)
+    }
+
+    // MARK: - the menu
+
+    /// macOS calls this when the menu is about to be seen, by a click or from the keyboard. What is
+    /// shown was right two seconds ago at the worst, and a pause can have ended since.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        bubble?.close()
+        isAnswered = false
+        send(["chosen": "open"])
+        let end = Date(timeIntervalSinceNow: StatusItem.openSeconds)
+        while !isAnswered, end.timeIntervalSinceNow > 0 {
+            RunLoop.current.run(mode: .default, before: end)
+        }
+        menu.removeAllItems()
+        if let word {
+            fill(menu, [[word.title, "", [Any]()], [word.text, "", [Any]()], ["", "", [Any]()]])
+            if word.whileRecording { self.word = nil }
+        }
+        fill(menu, items)
+    }
+
+    private func fill(_ menu: NSMenu, _ items: [Any]) {
+        menu.autoenablesItems = false
+        for one in items {
+            guard let one = one as? [Any], one.count == 3, let text = one[0] as? String,
+                  let key = one[1] as? String, let below = one[2] as? [Any] else { continue }
+            if text.isEmpty {
+                menu.addItem(.separator())
+                continue
+            }
+            let entry = NSMenuItem(title: text, action: nil, keyEquivalent: "")
+            if !key.isEmpty {
+                entry.target = self
+                entry.action = #selector(choose)
+                entry.representedObject = key
+            } else if !below.isEmpty {
+                let submenu = NSMenu()
+                fill(submenu, below)
+                entry.submenu = submenu
+            } else {
+                entry.isEnabled = false
+                // macOS writes an item that cannot be chosen in a gray that is too pale for a
+                // sentence, and takes no other color for it. In a view of its own it does.
+                let label = NSTextField(labelWithString: StatusItem.lines(text)
+                    .joined(separator: "\n"))
+                label.font = .menuFont(ofSize: 0)
+                label.textColor = .labelColor
+                let view = StatusItem.room(around: label, sides: 16, ends: 3)
+                view.frame.size = view.fittingSize
+                entry.view = view
+            }
+            menu.addItem(entry)
+        }
+    }
+
+    @objc private func choose(_ entry: NSMenuItem) {
+        guard let key = entry.representedObject as? String else { return }
+        send(["chosen": key])
+    }
+
+    /// A sentence in lines of at most `most` characters. A menu is as wide as its widest item, and
+    /// one that says something can have more than two hundred characters.
+    static func lines(_ text: String, _ most: Int = 64) -> [String] {
+        var lines: [String] = []
+        for word in text.split(separator: " ") {
+            if let last = lines.last, last.count + 1 + word.count <= most {
+                lines[lines.count - 1] = "\(last) \(word)"
+            } else {
+                lines.append(String(word))
+            }
+        }
+        return lines
+    }
+
+    /// A view that holds `view` with so much room at its sides, and above and below it.
+    private static func room(around view: NSView, sides: CGFloat, ends: CGFloat) -> NSView {
+        let room = NSView()
+        view.translatesAutoresizingMaskIntoConstraints = false
+        room.addSubview(view)
+        NSLayoutConstraint.activate([
+            view.leadingAnchor.constraint(equalTo: room.leadingAnchor, constant: sides),
+            room.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: sides),
+            view.topAnchor.constraint(equalTo: room.topAnchor, constant: ends),
+            room.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: ends)])
+        return room
+    }
+
+    // MARK: - the bubble
+
+    private func showBubble(_ title: String, _ text: String) {
+        guard let button = item.button else { return }
+        let head = NSTextField(labelWithString: title)
+        head.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+        let body = NSTextField(wrappingLabelWithString: text)
+        // The bubble would otherwise be as wide as the title and cut the text off.
+        body.preferredMaxLayoutWidth = StatusItem.bubbleWidth
+        body.widthAnchor.constraint(equalToConstant: StatusItem.bubbleWidth).isActive = true
+        let both = NSStackView(views: [head, body])
+        both.orientation = .vertical
+        both.alignment = .leading
+        both.spacing = 4
+        let holder = NSViewController()
+        holder.view = StatusItem.room(around: both, sides: 14, ends: 12)
+        bubble?.close()
+        let bubble = NSPopover()
+        bubble.contentViewController = holder
+        bubble.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        self.bubble = bubble
+        // VoiceOver reads a notification out by itself, and a bubble only when it is asked to.
+        NSAccessibility.post(element: NSApplication.shared, notification: .announcementRequested,
+                             userInfo: [.announcement: "\(title). \(text)",
+                                        .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        DispatchQueue.main.asyncAfter(deadline: .now() + StatusItem.bubbleSeconds) {
+            bubble.close()
+        }
+    }
+}
