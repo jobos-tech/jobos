@@ -4,6 +4,7 @@ person runs them: what they print, what they leave in the records, and what they
 import contextlib
 import re
 import sqlite3
+import time
 import unittest
 from unittest import mock
 
@@ -11,7 +12,7 @@ from jobos.hermes_plugin import clock as plugin_clock
 from jobos.server import clock, statements
 from jobos.server.statements import Statements, wording_of
 from tests import test_statements_commands
-from tests.statements_case import CREW, PILOT, SAID, SIGNS, T0
+from tests.statements_case import CREW, P, PILOT, SAID, SIGNS, T0
 from tests.test_statements_commands import DAY, FRIDAYS, HOUR, RULES, SOUND
 
 QUOTE = "no delivery is taken after four on Fridays"
@@ -174,6 +175,40 @@ class Adding(Case):
                                ("10:35:00+00:00", 1200)):
                 with self.subTest(at=at):
                     self.assertEqual(self.add(*words, at, f"At {at}.")["at"], T0 + second)
+
+    def test_a_line_that_begins_behind_the_end_of_the_meeting_is_named_like_every_other(self):
+        """The last recording can have some seconds more of sound than its period, and a transcript
+        that was made as a whole runs late."""
+        def written(moment: float) -> str:
+            return time.strftime("%H:%M:%S", time.gmtime(moment))
+
+        meeting = self.met(SOUND)
+        end, seconds = meeting["end"], meeting["end"] - meeting["start"]
+        words = ("--kind", "fact", "--meeting", meeting["id"], "--quote", "we begin at eight")
+        said = [(second, 2, "me", "We begin at eight.") for second in (100, seconds + 6.5)]
+        for made in ("by its recordings", "as a whole"):
+            with self.subTest(made=made):
+                if made == "as a whole":
+                    self.made_whole(meeting, said)
+                else:
+                    last = self.recordings(meeting)[-1]
+                    self.transcript(meeting["id"], said)
+                    self.hear(last, [(second - last["start"] + meeting["start"], *more)
+                                     for second, *more in said[1:]], P + 9)
+                first = self.add(*words, f"First, {made}.")
+                late = self.add(*words, "--at", written(end + 6), f"Late, {made}.")
+                self.assertEqual((first["until"], late["until"], late["meeting"]),
+                                 (T0 + 102, end + 8.5, meeting["id"]))
+                self.assertEqual(
+                    self.refused("add", "acme", *words, "--at", written(end + 7), "Later."),
+                    f"{written(end + 7)} is not between 2026-03-14T{written(T0)} and 2026-03-14T"
+                    f"{written(end + 6)} by this computer's clock")
+
+    def test_a_time_between_the_last_line_and_the_end_means_the_nearest_place(self):
+        meeting = self.met(SOUND)["id"]
+        one = self.add("--kind", "decision", "--meeting", meeting, "--quote", PILOT["quote"],
+                       PILOT["text"], "--at", "10:39:59")
+        self.assertEqual((one["meeting"], one["at"]), (meeting, T0 + 701))
 
     def test_a_time_that_is_none_of_the_meeting_is_refused(self):
         meeting = self.met(SOUND)["id"]

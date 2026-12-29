@@ -284,6 +284,13 @@ def place(turns: list[dict], quote: str, near: float | None = None,
     return min(there, key=lambda one: 0 if near is None else abs(one.at - near), default=None)
 
 
+def latest(meeting: dict, turns: list[dict]) -> float:
+    """The latest moment by which a place of a meeting is named. A turn can begin behind the end of
+    its meeting: the last recording can have some seconds more of sound than its period, and a
+    transcript that was made as a whole runs late."""
+    return max([meeting["end"], *(turn["start"] for turn in turns)])
+
+
 def found(text: str, quote: str) -> tuple[int, str] | None:
     """Where a quote stands in the text of a document: the place of its first character, counted
     from 0, and the text's own words from its first to its last. The first of several places counts.
@@ -692,18 +699,16 @@ class _Meeting:
 
     def find(self, given: dict) -> dict:
         near, side, quote = given.get("at"), given.get("side"), given["quote"]
-        end = self.meeting["end"]
-        # A turn can begin behind the end of its meeting: the last recording can have some seconds
-        # more of sound than its period, and a transcript that was made as a whole runs late.
-        latest = max([end, *(turn["start"] for turn in self._turns)])
-        if near is not None and not (isinstance(near, (int, float))
-                                     and self.meeting["start"] <= near <= latest):
+        if near is not None and not (
+                isinstance(near, (int, float))
+                and self.meeting["start"] <= near <= latest(self.meeting, self._turns)):
             raise _bad(_NO_MOMENT)
         there = place(self._turns, quote, near, side)
         if there is None:
             raise no_quote_in_meeting(self._asked.name, self._turns, quote, self._when, side)
         # A statement finds its meeting by `at`, and at that end another one can begin.
-        return {"place": there.turn, "side": there.side, "at": min(there.at, end - 0.01),
+        return {"place": there.turn, "side": there.side,
+                "at": min(there.at, self.meeting["end"] - 0.01),
                 "until": there.until, "quote": there.passage}
 
     def same(self) -> bool:

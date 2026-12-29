@@ -16,13 +16,14 @@ import argparse
 import contextlib
 import json
 from itertools import pairwise
+from pathlib import Path
 from typing import Iterable
 
 from jobos import paths
 from jobos.hermes_plugin import clock as plugin_clock
 from jobos.server import clock, notes_cli, run, tasks_cli, transcribe
 from jobos.server.notes import NotesError, is_day
-from jobos.server.statements import KINDS, wording_of
+from jobos.server.statements import KINDS, latest, wording_of
 from jobos.server.statements_api import (BY, FOR_CHAT, SINCE, day_of, for_chat, heard, holds,
                                          named)
 from jobos.server.store import Store
@@ -175,7 +176,7 @@ def _add(args: argparse.Namespace) -> int:
             # Where it has none, the empty text is refused with why it has none.
             body = {"meeting": args.meeting,
                     "wording": transcribe.wording(store, root, meeting) or ""}
-            given.update({"day": args.day, **_place(args.at, store, meeting)})
+            given.update({"day": args.day, **_place(args.at, store, root, meeting)})
         elif args.document is not None:
             note = store.notes.note(args.job, args.document)
             body = {"document": args.document, "wording": wording_of(note["text"])}
@@ -201,16 +202,19 @@ def _add(args: argparse.Namespace) -> int:
     return 0
 
 
-def _place(text: str | None, store: Store, meeting: dict) -> dict:
+def _place(text: str | None, store: Store, root: Path, meeting: dict) -> dict:
     """The place of a meeting that `--at` names: its moment, and its side where that is given. The
-    time is read by the rule by which the agent's tools read one."""
+    time is read by the rule by which the agent's tools read one, up to the last line of the
+    transcript."""
     if text is None:
         return {}
     words = text.split()
     side = words.pop() if words and words[-1] in ("me", "them") else None
     by = plugin_clock.given(meeting["job"], clock.answer(store, meeting["job"], store.clock()))
+    turns = (transcribe.published(store, root, meeting) or {}).get("turns") or []
     # A transcript has a blank before the offset of a time that comes twice, and ISO 8601 has none.
-    return {"at": by.within("".join(words), meeting["start"], meeting["end"]), "side": side}
+    return {"at": by.within("".join(words), meeting["start"], latest(meeting, turns)),
+            "side": side}
 
 
 def _accept(args: argparse.Namespace) -> int:
