@@ -692,14 +692,19 @@ class _Meeting:
 
     def find(self, given: dict) -> dict:
         near, side, quote = given.get("at"), given.get("side"), given["quote"]
+        end = self.meeting["end"]
+        # A turn can begin behind the end of its meeting: the last recording can have some seconds
+        # more of sound than its period, and a transcript that was made as a whole runs late.
+        latest = max([end, *(turn["start"] for turn in self._turns)])
         if near is not None and not (isinstance(near, (int, float))
-                                     and self.meeting["start"] <= near <= self.meeting["end"]):
+                                     and self.meeting["start"] <= near <= latest):
             raise _bad(_NO_MOMENT)
         there = place(self._turns, quote, near, side)
         if there is None:
             raise no_quote_in_meeting(self._asked.name, self._turns, quote, self._when, side)
-        return {"place": there.turn, "side": there.side, "at": there.at, "until": there.until,
-                "quote": there.passage}
+        # A statement finds its meeting by `at`, and at that end another one can begin.
+        return {"place": there.turn, "side": there.side, "at": min(there.at, end - 0.01),
+                "until": there.until, "quote": there.passage}
 
     def same(self) -> bool:
         from jobos.server import transcribe

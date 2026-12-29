@@ -1853,10 +1853,12 @@ beside the records is emptied after that.
 
 A statement of a meeting keeps the pairing in whose sound its words were heard, and the stretch of
 time from the beginning of the first turn to the end of the last. It finds its meeting by these two,
-because the identifier of a meeting can change with its beginning. One from a transcript that was
-made as a whole also keeps when its meeting began. A statement says of its source whether that has
-the same words still, has other ones or is gone, and keeps its quote as it was read. The records
-also note which meetings were read whole for statements, and with which wording.
+because the identifier of a meeting can change with its beginning. A turn can begin behind the end
+of its meeting, where the last recording has some seconds of sound more than its period. The stretch
+then begins right before that end, because another meeting can begin there. One from a transcript
+that was made as a whole also keeps when its meeting began. A statement says of its source whether
+that has the same words still, has other ones or is gone, and keeps its quote as it was read. The
+records also note which meetings were read whole for statements, and with which wording.
 
 An older JobOS refuses records that have these tables, although it could leave them alone. Its
 deletion would take a recording and leave the words that were heard in it.

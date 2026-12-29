@@ -199,6 +199,55 @@ class OverABorder(Case):
         return sorted(one["text"] for one in plan["statements"])
 
 
+class BehindTheEnd(Case):
+    """Somebody goes on talking in the last seconds of a meeting's last recording, which has more
+    sound than its period. The turn begins behind the end of the meeting, and the next meeting of
+    the computer begins at that end."""
+
+    ORDER = {"kind": "action", "text": "Order the parts.",
+             "quote": "we also have to order the parts"}
+    SAYS = "me", "We also have to order the parts."
+
+    def setUp(self):
+        super().setUp()
+        self.day(self.client, T0, "qqqLLLqqLLLqqq")
+        self.watch.once()
+        self.first, self.second = sorted(self.store.meetings("acme"),
+                                         key=lambda one: one["start"])
+        self.assertEqual(self.first["end"], self.second["start"])
+        for meeting in (self.first, self.second):
+            self.transcript(meeting["id"], [(700, 2, "them", "Good morning.")])
+        self.last = self.recordings(self.first)[-1]
+
+    def assertOfTheFirst(self, after: float) -> None:
+        """A turn that begins so many seconds `after` the end of the first meeting gives a statement
+        of that one, also where the request names its time."""
+        first = self.store.meeting("acme", self.first["id"])
+        begins = first["end"] + after
+        [one] = self.stated(first, {**self.ORDER, "at": begins})
+        self.assertEqual((one["meeting"], one["began"], one["source_now"], one["until"]),
+                         (first["id"], first["start"], "same", begins + 1))
+        self.assertTrue(first["end"] - 1 < one["at"] < first["end"])
+        self.assertEqual([[of["id"] for of in self.store.statements.listed(
+            "acme", meeting=meeting)["statements"]] for meeting in (first, self.second)],
+            [[one["id"]], []])
+        self.assertEqual(self.quoted(first, self.ORDER), [{"there": one}])
+        [answer] = self.quoted(first, {**self.ORDER, "at": begins + 1})
+        self.assertEqual(answer["refused"]["error"], "bad_statement")
+        self.assertEqual(self.delete(self.last["start"] + 100,
+                                     self.last["start"] + 101)["statements"], 1)
+
+    def test_a_statement_from_there_is_of_the_meeting_whose_recording_has_the_words(self):
+        self.hear(self.last, [(P + 0.5, 1, *self.SAYS)], P + 2.2)
+        self.assertOfTheFirst(0.5)
+
+    def test_so_is_one_from_a_transcript_that_was_made_as_a_whole_and_runs_late(self):
+        """By half a minute after an hour."""
+        first = self.store.meeting("acme", self.first["id"])
+        self.made_whole(first, [(first["end"] - first["start"] + 26, 1, *self.SAYS)])
+        self.assertOfTheFirst(26)
+
+
 class OfATranscriptThatWasMadeAsAWhole(Hour):
     """Its times go by the sound of all recordings laid end to end, so they run late."""
 
