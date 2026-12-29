@@ -41,7 +41,8 @@ def delete(args: argparse.Namespace, dirs: paths.Dirs, terminal, first: int, las
     """Show what goes between the two moments, ask, and have the server carry out what was shown.
     Where more would go of a stretch by then, the server deletes nothing of it, and the person is
     shown what is left and asked again. The status is 0 where all of it is gone."""
-    cli, app, done, meetings = text_cli._cli(), args.app, [], 0
+    cli, app, done = text_cli._cli(), args.app, []
+    meetings: set[str] = set()
     while True:
         store = Store(run.store_path(dirs))
         try:
@@ -62,7 +63,6 @@ def delete(args: argparse.Namespace, dirs: paths.Dirs, terminal, first: int, las
             if done:
                 terminal.say(_deleted(done, meetings, by))
             return 1
-        meetings += len(whole["plan"]["meetings"])
         try:
             for one, plan in zip(asked, plans):
                 days = [note["id"] for note in plan["plan"]["day_notes"]
@@ -73,6 +73,7 @@ def delete(args: argparse.Namespace, dirs: paths.Dirs, terminal, first: int, las
                 if status != 200:
                     break
                 done.append(answer)
+                meetings.update(meeting["id"] for meeting in plan["plan"]["meetings"])
             else:
                 break
         except KeyboardInterrupt:
@@ -178,8 +179,8 @@ def _as_one(answers: list[dict]) -> dict:
     return {"removed": {"from": min(one["from"] for one in removed),
                         "to": max(one["to"] for one in removed)} if removed else None,
             **{key: sum(answer.get(key, 0) for answer in answers)
-               for key in ("recordings", "bytes", "meetings", "notes", "statements", "downloads",
-                           "replies", "unfinished")},
+               for key in ("recordings", "bytes", "notes", "statements", "downloads", "replies",
+                           "unfinished")},
             "being_written": [*writing.values()],
             "plan": {**{kind: list(known.values()) for kind, known in found.items()},
                      "copies": answers[0]["plan"]["copies"],
@@ -241,5 +242,8 @@ def _planned(whole: dict, there: list[_There], unnoted: list[str], args: argpars
     return [*lines, *unnoted, *cli._with_them(whole, args, by)]
 
 
-def _deleted(answers: list[dict], meetings: int, by: clock.Clock) -> str:
-    return text_cli._cli()._deleted({**_as_one(answers), "meetings": meetings}, by, len(answers))
+def _deleted(answers: list[dict], meetings: set[str], by: clock.Clock) -> str:
+    """What was deleted by these answers, with the number of the `meetings` that lost words. One can
+    lose them in several of the stretches, so the numbers of the answers have no sum."""
+    return text_cli._cli()._deleted({**_as_one(answers), "meetings": len(meetings)}, by,
+                                    len(answers))

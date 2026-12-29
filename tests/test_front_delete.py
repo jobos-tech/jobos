@@ -307,6 +307,30 @@ class InBetween(Case):
         self.assertTrue(out.endswith("Deleted: 3 recordings (0.0 MB) and the words read from them, "
                                      f"in 2 stretches from {span(T0 + P, T0 + 4 * P + 7)}.\n"), out)
 
+    def test_a_meeting_counts_once_however_often_it_was_asked(self):
+        """At the first `y` more would go of the first stretch, so nothing is deleted, and both
+        plans have the meeting."""
+        self.day(self.client, T0, "qLLLLqqqqq")
+        self.watch.once()
+
+        def later():
+            self.deliver(self.client, T0 + 390, T0 + 2 * P + 7)
+            return "y"
+
+        _, out, _ = self.deletes("--app", "signal", keyboard=Keyboard(later, "y"))
+        self.assertEqual(out.count("The transcripts of these meetings are deleted:\n"), 2)
+        self.assertTrue(out.endswith("; 1 meeting loses the words of that time.\n"), out[-300:])
+
+    def test_a_meeting_that_was_not_reached_does_not_count(self):
+        """Only the second stretch lies in it, and that has grown."""
+        self.day(self.client, T0, "qqqLLLqqqq")
+        self.watch.once()
+        _, out, _ = self.deletes("--app", "signal", keyboard=Keyboard(self.later, "n"))
+        self.assertEqual(out.count("The transcripts of these meetings are deleted:\n"), 2)
+        self.assertTrue(out.endswith(
+            "Nothing more was deleted.\nDeleted: 2 recordings (0.0 MB) and the words read from "
+            f"them, from {span(T0 + P, T0 + 2 * P - 1)}.\n"), out[-300:])
+
     def test_a_command_that_is_ended_says_that_the_rest_is_there(self):
         def deletion(dirs, job, body):
             """In the place of the request: Ctrl-C at the second one that deletes."""
