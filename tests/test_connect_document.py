@@ -69,7 +69,7 @@ class Agents(Account):
         self.assertIn(there, self.of_agents[-1][3])
 
     def test_codex_is_told_of_every_variable_that_moves_jobos(self):
-        """It hands none of them on by itself, and its entry then finds no server, or another one."""
+        """It hands none of them on by itself. Its entry then finds no server, or another one."""
         [line] = re.findall(r"(?m)^env_vars = \[(.+)\]$", read(PAGE))
         moves = re.findall(r'xdg\("(\w+)"', read("jobos/paths.py"))
         self.assertEqual(re.findall(r'"(\w+)"', line), moves)
