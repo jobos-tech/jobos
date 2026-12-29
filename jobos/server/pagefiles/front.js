@@ -144,21 +144,25 @@ function covers(known, first, last) {
   return known.first <= first && last <= known.last;
 }
 
-/* The windows of a bar between two moments, in the order of time and cut at the two. Those of two
-   pairings of a computer can overlap by some seconds, in which the later one counts. */
+/* The windows of a bar between two moments, in the order of time and cut at the two. The logs of
+   two pairings of a computer can overlap by some seconds. Of two windows the later one counts then,
+   and one that lies within another is passed over, because that other goes on behind it. */
 function windowsOf(bar, first, last) {
   const found = [];
   (state.known ? state.known.windows : []).forEach(function (one) {
-    if (one.until > first && one.start < last && state.view.bar(one.client) === bar) {
-      const before = found[found.length - 1];
-      if (before) {
-        before.until = Math.min(before.until, one.start);
-      }
-      found.push(Object.assign({}, one, { start: Math.max(one.start, first),
-                                          until: Math.min(one.until, last) }));
+    const before = found[found.length - 1];
+    const start = Math.max(one.start, first);
+    const until = Math.min(one.until, last);
+    if (state.view.bar(one.client) !== bar || before && until <= before.until) {
+      return;
     }
+    if (before) {
+      before.until = Math.min(before.until, start);
+    }
+    found.push(Object.assign({}, one, { start: start, until: until }));
   });
-  return found;
+  /* One outside of the two moments, or whose place another one took, has no time left. */
+  return found.filter(function (one) { return one.start < one.until; });
 }
 
 /* The runs of one application, whichever of its windows it was: what follows one another under one

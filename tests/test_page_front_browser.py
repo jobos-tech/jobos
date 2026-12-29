@@ -200,7 +200,8 @@ class Rows(Noted):
             # Less than a pixel with nothing beside it.
             window("12:30", "12:30:40", MAIL),
         ],
-        "before": [window("11:00", "12:00:08", BROWSER)],
+        # The two pairings overlap by eight seconds, in which the one that ends has another window.
+        "before": [window("11:00", "12:00:02", BROWSER), window("12:00:02", "12:00:08", FILES)],
         "studio": [window("12:00", "12:30", MAIL), window("12:40", "12:50", MAIL)],
         "other": [window("6:00", "7:00", MAIL)],
     }
@@ -457,6 +458,7 @@ class Rows(Noted):
         self.assertEqual((seen["at"], seen["client"]), (at("11:00"), self.who["before"]))
 
     def test_where_two_pairings_of_a_computer_overlap_the_later_one_counts(self):
+        """And stays whole, although the log of the other one ends within its first window."""
         self.assertEqual(self.seen["overlap"], [f"Firefox: {BROWSER[2][0]}", f"Mail: {INBOX}"])
 
     def test_a_row_is_drawn_anew_where_its_width_changes(self):
@@ -938,7 +940,7 @@ class Applications(Noted):
             # As between two files of the log.
             window("8:45:05", "8:50", MAIL, 1), window("8:50", "9:10", SHEET),
         ],
-        "before": [window("11:00", "11:58", BROWSER)],
+        "before": [window("11:00", "11:58", BROWSER), window("11:58", "12:00:02", FILES)],
         "studio": [window("12:00", "12:30", MAIL)],
     }
 
@@ -989,6 +991,7 @@ class Applications(Noted):
     questioned();
     seen.gap = (await named("8:35", "8:40", WHO.laptop), listing());
     seen.unknown = (await named("6:10", "6:20", WHO.twin), listing());
+    seen.overlap = (await named("12:00", "12:10", WHO.studio), listing());
     byId("close").click();
     seen.taken = [listing(), shows(byId("stretch"))];
     seen.asked = questioned().length;
@@ -1060,6 +1063,10 @@ class Applications(Noted):
         self.assertEqual(asked, [["front", {"start": str(at("12:00") - 24 * HOUR),
                                             "end": str(at("12:00"))}]])
 
+    def test_a_window_that_another_pairing_has_taken_the_place_of_is_not_in_the_list(self):
+        """The log of the pairing that ended goes on for two seconds of this stretch."""
+        self.assertEqual(self.seen["overlap"], [["Mail 10 min, once", False, []]])
+
     def test_the_windows_of_a_stretch_in_the_range_are_known_and_not_asked_for(self):
         self.assertEqual(self.seen["asked"], 0)
 
@@ -1073,7 +1080,8 @@ class Applications(Noted):
                                             "end": str(at("12:10"))}]])
         self.assertEqual(found, [
             ["Mail 10 min, once", True, [f"{day}, {self.span('12:00', '12:10')} {INBOX}"]],
-            ["Firefox 8 min, once", True, [f"{self.span('11:50', '11:58')} {BROWSER[2][0]}"]]])
+            ["Firefox 8 min, once", True, [f"{self.span('11:50', '11:58')} {BROWSER[2][0]}"]],
+            ["Files 2 min, once", False, []]])
         self.assertEqual((self.seen["led behind"]["at"], self.seen["led behind"]["client"]),
                          (str(at("12:00")), self.who["studio"]))
         self.assertEqual(times["12:00"]["time"] in found[0][2][0], True)
