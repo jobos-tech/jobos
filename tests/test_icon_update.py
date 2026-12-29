@@ -13,6 +13,7 @@ from jobos.client import icon
 from jobos.client.recorder import macos, macos_build
 from tests.care_update_support import NEW, OLD, PIDS, SYSTEMS
 from tests.test_care_update_finish import BOTH, NEXT_LOGIN, Finishing
+from tests.test_care_update_last_words import RECORDER_AT_LOGIN
 
 ALL = ["end server", "end icon", "end client", "start client", "start server", "start icon"]
 """The recorder is ended last and started first, because nothing is recorded in between."""
@@ -198,6 +199,14 @@ class WithoutOne(WithAnIcon):
                 self.assertTrue(self.finish().endswith(f".\n{THERE_IS_ONE}"), "nothing is newer")
                 self.assertEqual(self.events, [])
                 self.forget()
+
+    def test_a_recorder_that_does_not_run_has_the_last_word_all_the_same(self):
+        """Without an icon everything is recorded, and without a recorder nothing."""
+        self.entry("server")
+        self.entry("client")
+        self.starts("server")
+        out = self.finish()
+        self.assertTrue(out.endswith(f".\n{THERE_IS_ONE}{RECORDER_AT_LOGIN}"), out)
 
     def test_nothing_is_said_where_the_recorder_does_not_start_at_login(self):
         """On a computer that is a server and nothing else, and beside a recorder that a person
