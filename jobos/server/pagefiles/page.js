@@ -58,8 +58,8 @@ const VIEWS = [
 
 /* Every address this script asks the server for, and the one of a file, which the browser asks for
    by a link (`file`). At the first a ticket is exchanged for a key. At
-   `close` a key that may change something closes a task, at `mine` it makes one the person's, and
-   at `save` it saves settings of a job.
+   `close` a key that may change something closes a task, at `mine` it makes one the person's, at
+   `chat` it says what counts in the chat of one, and at `save` it saves settings of a job.
    At `set` it adds or changes a variable, at `remove` it removes one, and at `value` it is given
    the value of one. At `build` it is told what a file of a stretch would hold, or has it built, at
    `cancel` it takes a download back, at `delete` it deletes one, and at `pass` it gets what opens
@@ -84,6 +84,7 @@ const ADDRESSES = {
   reader: "/v1/owner/jobs/{job}/reader",
   close: "/v1/owner/jobs/{job}/tasks/{task}/close",
   mine: "/v1/owner/jobs/{job}/tasks/{task}/mine",
+  chat: "/v1/owner/jobs/{job}/tasks/{task}/chat",
   settings: "/v1/owner/jobs/{job}/settings",
   save: "/v1/owner/jobs/{job}/settings",
   changes: "/v1/owner/jobs/{job}/changes",

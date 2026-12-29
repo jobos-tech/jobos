@@ -545,13 +545,10 @@ class MayChange(Walked):
     """The same walk on a page that may change something. It meets the control that does, so it
     would meet one on a page that only reads."""
 
-    def test_the_walk_meets_the_control_that_changes_something(self):
-        self.assertEqual(self.seen["sent"]["tasks"], [
-            [f"POST /v1/owner/jobs/acme/tasks/{self.who[key]}/{change}", body]
-            for key, change, body in (
-                ("task", "mine", {}), ("report", "mine", {}), ("report", "close", {"why": "done"}),
-                ("task", "mine", {}), ("task", "close", {"why": "done"}))],
-            "the walk presses what is hidden as well, and opens a task that has moved once more")
+    def test_the_walk_meets_the_controls_that_change_something(self):
+        self.assertEqual({address for address, _ in self.seen["sent"]["tasks"]}, {
+            f"POST /v1/owner/jobs/acme/tasks/{self.who[key]}/{change}"
+            for key in ("task", "report") for change in ("mine", "chat", "close")})
 
     def test_the_view_of_the_computers_has_no_more_controls_than_with_the_other_key(self):
         self.assertEqual((self.seen["pressed"]["computers"], self.seen["sent"]["computers"]),

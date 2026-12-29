@@ -36,10 +36,10 @@ SIZES = {
     "downloads.css": 2_000,
     "downloads.js": 19_000,
     "index.html": 10_000,
-    "page.css": 27_000,
+    "page.css": 28_000,
     "page.js": 39_000,
     "settings.js": 14_000,
-    "tasks.js": 32_000,
+    "tasks.js": 34_000,
     "timeline.js": 58_000,
     "memory.css": 5_000,
     "memory.js": 36_000,
@@ -302,7 +302,6 @@ class Files(unittest.TestCase):
         )
         # The page may send these changes, and nothing on it does yet.
         sent_later = (
-            "/v1/owner/jobs/acme/tasks/7/chat",
         )
         self.assertTrue(all(page.reads("GET", address) for address in later))
         lists = {"ask": list(page.READS), "change": [change.path for change in page.CHANGES]}

@@ -1,5 +1,6 @@
 """Whose each task is, on the page's view of tasks, as a headless Chrome shows it: the headings with
-their tasks, what a line says of its task, and the way to the chat.
+their tasks, what a line says of its task, what was set aside and why, the ways out and back, and
+what the person says of one chat.
 
 The server, the Chrome and the lines of the test's own that press the page's buttons are those of
 `tests/test_page_tasks_browser.py`. Every message here is made up.
@@ -10,7 +11,7 @@ Where no Chrome is found, or the one found does not start, the tests are skipped
 import unittest
 
 from tests.test_page_browser import chrome
-from tests.test_page_tasks_browser import ADA, MARKUP, PLANS, TITLE, Tasked
+from tests.test_page_tasks_browser import ADA, MARKUP, PLANS, ROUND, TITLE, Tasked
 from tests.test_server_tasks import delivery, read, said
 
 CHAT = "https://chat.example/l/chat/19:round@thread.v2/0"
@@ -377,6 +378,7 @@ class SetAside(Aside):
     await open(<settled>);
     seen.opened = [away(<settled>).querySelector(".line").getAttribute("aria-expanded"),
                    buttons(<settled>), location.hash.indexOf("task=<settled>") > 0];
+    seen["front then"] = heads("#open").map(function (head) { return head[0]; });
     await press(button(<settled>, "Open again"));
     seen.follows = [heads("#open"), place(), Boolean(item(<settled>).querySelector(".whole")),
                     buttons(<settled>)];
@@ -393,6 +395,13 @@ class SetAside(Aside):
     await sleep(600);
     seen.address = [heads("#open").slice(-1)[0],
                     item(<thanks>).querySelector(".stands").textContent, aside().button];
+
+    await press(show());
+    one("#job").value = "globex";
+    one("#job").dispatchEvent(new Event("change"));
+    await sleep(600);
+    seen.other = [one("#aside").hidden, all("#aside .show").length, one("#aside-says").textContent,
+                  all("#aside-tasks > *").length];
     """
 
     def test_what_was_set_aside_says_why_and_comes_back_with_one_click(self):
@@ -445,6 +454,8 @@ class SetAside(Aside):
 
     def test_one_that_is_open_there_has_the_button_and_no_other(self):
         self.assertEqual(self.seen["opened"], ["true", ["Open again"], True])
+        self.assertEqual(self.seen["front then"], ["New · 1", "Yours · 2"],
+                         "it stands in its own list alone")
 
     def test_hide_takes_the_list_away_and_closes_what_was_open_in_it(self):
         self.assertEqual((self.seen["hidden"]["button"], self.seen["hidden"]["heads"]),
@@ -455,9 +466,45 @@ class SetAside(Aside):
         self.assertEqual(self.seen["address"], [["Set aside", str(self.thanks)],
                                                 "it is only a word or two", ["Show", "false"]])
 
+    def test_nothing_of_it_stays_when_another_job_is_chosen(self):
+        self.assertEqual(self.seen["other"], [True, 0, "", 0])
+
     def test_the_records_have_what_the_page_shows(self):
         self.assertEqual([self.state(name) for name in ("moves", "group", "settled", "plan")],
                          ["yours", "yours", "yours", "aside"])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class SetAsideMeanwhile(Aside):
+    """The page asks for the two lists one after the other, and a task can go from the one to the
+    other in between. Here the server sets one aside when it is asked for those that are."""
+
+    STEPS = CHANGING + """
+    seen.before = heads("#open");
+    await press(show());
+    seen.after = [heads("#open"), heads("#aside-tasks")[0], aside().says];
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        listed = cls.tasks.tasks
+
+        def tasks(job, state=None):
+            if state == "aside":
+                put(cls.tasks, cls.front, "aside", why="own_words")
+            return listed(job, state)
+
+        cls.tasks.tasks = tasks
+        cls.addClassCleanup(delattr, cls.tasks, "tasks")
+
+    def test_a_task_that_is_set_aside_between_the_two_questions_stands_once(self):
+        self.assertEqual(self.seen["before"], [["New · 1", *self.named("front")]])
+        front, first, says = self.seen["after"]
+        self.assertEqual(front, [])
+        self.assertEqual(first, ["You answered in your own words · 3",
+                                 *self.named("plan", "moves", "front")])
+        self.assertIn("Set aside: 3 you answered", says, "as many as there are under the heading")
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -587,10 +634,13 @@ class Empty(Shown):
     });
     await sleep(1500);
     seen.nothing = [one("#awaited").textContent, all("#open > *").length, one("#aside").hidden];
+    seen.channels = [one("#channels").checkVisibility()];
     one("#job").value = "globex";
     one("#job").dispatchEvent(new Event("change"));
+    seen.channels.push(one("#channels").checkVisibility());
     await sleep(500);
     seen.unread = one("#awaited").textContent;
+    seen.channels.push(one("#channels").checkVisibility());
     """
 
     @classmethod
@@ -606,6 +656,143 @@ class Empty(Shown):
     def test_where_nothing_was_read_it_says_what_switches_the_reader_on(self):
         self.assertIn("no reader has delivered its chats", self.seen["unread"])
         self.assertIn("jobos client reader on --name NAME", self.seen["unread"])
+        self.assertEqual(self.seen["channels"], [True, False, False],
+                         "JobOS reads the chats of the first job and not those of the second")
+
+
+
+COUNTS = """
+    /* What an open task says of its chat: the buttons, which of them holds, and the sentence. */
+    function counts(number) {
+      const part = (item(number) || away(number)).querySelector(".follows");
+      const all = Array.from(part.querySelectorAll("button"));
+      return { says: all.map(function (one) { return one.textContent; }),
+               holds: all.filter(function (one) {
+                 return one.getAttribute("aria-pressed") === "true";
+               }).map(function (one) { return one.textContent; }),
+               means: Array.from(part.querySelectorAll("p:not(.controls)")).map(
+                 function (one) { return one.textContent; }).filter(Boolean) };
+    }
+"""
+EVERY = "Every message in this chat is for you."
+NAMED = "Only a message that names you is for you in this chat."
+NONE = "No message in this chat becomes a task."
+FROM_THEN = "What you choose holds for the messages that come from then on."
+
+
+class Chats(Aside):
+    """Tasks of chats of each kind, and of chats of which the reader could not tell the kind."""
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.two = cls.ask(20, "Are you there?", "Dee Sample", "19:two@thread.v2", "Release 4.2")
+        cls.meeting = cls.ask(21, "User, who begins?", chat="19:meeting@thread.v2", title="Figures")
+        cls.unknown = cls.ask(22, "User, is it you?", chat="19:unknown@thread.v2", title="Hall")
+        cls.set = cls.ask(23, "User, look here.", chat="19:set@thread.v2", title="Builds")
+        linked(cls.tasks, "19:two@thread.v2", kind="two")
+        linked(cls.tasks, "19:meeting@thread.v2", kind="meeting")
+        linked(cls.tasks, ROUND, kind="group")
+        linked(cls.tasks, "19:set@thread.v2", kind="group", follow="none")
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Followed(Chats):
+    """What the person says of one chat, under a task of it that is open."""
+
+    STEPS = CHANGING + COUNTS + """
+    for (const number of [<two>, <meeting>, <unknown>, <set>, <front>]) {
+      await open(number);
+      seen[number] = counts(number);
+    }
+    await press(button(<front>, "Every message is for me"));
+    seen.every = { sent: sent.splice(0), counts: counts(<front>), place: place(),
+                   aloud: one("#copied").textContent };
+    refuses = { error: "bad_request", message: "it is not to be had" };
+    await press(button(<front>, "Nothing"));
+    refuses = null;
+    seen.refused = [one("#open .follows .trouble").textContent, counts(<front>).holds];
+    sent.splice(0);
+
+    /* Another task of the same chat, one that is set aside. */
+    await press(show());
+    await open(<shelf>);
+    seen.same = counts(<shelf>);
+    await press(button(<shelf>, "Nothing"));
+    seen.nothing = { sent: sent.splice(0), counts: counts(<shelf>), heads: heads("#open") };
+    await open(<thanks>);
+    seen.titled = counts(<thanks>).holds;
+
+    let answer;
+    hold = new Promise(function (come) { answer = come; });
+    await press(button(<thanks>, "Only when I am named"));
+    await press(button(<thanks>, "Nothing"));
+    seen["on its way"] = sent.length;
+    answer();
+    await sleep(600);
+    seen.channels = one("#channels").checkVisibility() && one("#channels").textContent;
+    """
+
+    def test_an_open_task_says_what_counts_in_its_chat(self):
+        """Without the person's word every message of a chat with one other person does, and in any
+        other chat those that name the person. Where the reader could not tell the kind, a chat that
+        goes by the name of who wrote is one with that person."""
+        for name, holds, means in (
+                ("two", "Every message is for me", EVERY),
+                ("meeting", "Only when I am named", NAMED),
+                ("front", "Only when I am named", NAMED), ("set", "Nothing", NONE),
+                ("unknown", "Only when I am named", NAMED)):
+            with self.subTest(chat=name):
+                self.assertEqual(self.seen[str(getattr(self, name))], {
+                    "says": ["Every message is for me", "Only when I am named", "Nothing"],
+                    "holds": [holds], "means": [means, FROM_THEN]})
+        self.assertEqual(self.seen["titled"], ["Every message is for me"])
+
+    def test_one_click_sets_it_for_the_chat_and_every_task_of_it(self):
+        every = self.seen["every"]
+        self.assertEqual(every["sent"], [[f"{self.front}/chat", {"follow": "all"}]])
+        self.assertEqual((every["counts"]["holds"], every["counts"]["means"]),
+                         (["Every message is for me"], [EVERY, FROM_THEN]))
+        self.assertEqual(every["place"], ["open", str(self.front), "Every message is for me"])
+        self.assertEqual(every["aloud"], EVERY)
+        self.assertEqual(self.seen["same"]["holds"], ["Every message is for me"])
+        self.assertEqual(self.seen["nothing"]["sent"], [[f"{self.shelf}/chat", {"follow": "none"}]])
+        self.assertEqual(self.seen["nothing"]["counts"]["holds"], ["Nothing"])
+        self.assertEqual([self.tasks.task("acme", task)["follow"] for task in (
+            self.front, self.shelf, self.two)], ["none", "none", None])
+
+    def test_a_press_while_the_answer_is_on_its_way_sends_nothing(self):
+        self.assertEqual(self.seen["on its way"], 1)
+
+    def test_the_tasks_that_are_there_stay_as_they_are(self):
+        self.assertEqual(self.seen["nothing"]["heads"], [["New · 5", *self.named(
+            "set", "unknown", "meeting", "two", "front")]])
+
+    def test_what_the_server_refuses_is_said_there_and_the_word_stays(self):
+        self.assertEqual(self.seen["refused"], ["The server answered: it is not to be had.",
+                                                ["Every message is for me"]])
+
+    def test_the_view_says_that_channels_are_not_read(self):
+        self.assertEqual(self.seen["channels"], "JobOS reads your chats. Channels are not read.")
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class FollowedOnlyLooked(Chats):
+    """The same on a page that only reads."""
+
+    READ_ONLY = True
+    STEPS = CHANGING + COUNTS + """
+    for (const number of [<two>, <front>, <set>]) {
+      await open(number);
+      seen[number] = counts(number);
+    }
+    """
+
+    def test_it_says_what_counts_and_has_no_button(self):
+        for name, means in (("two", EVERY), ("front", NAMED), ("set", NONE)):
+            with self.subTest(chat=name):
+                self.assertEqual(self.seen[str(getattr(self, name))],
+                                 {"says": [], "holds": [], "means": [means]})
 
 
 if __name__ == "__main__":

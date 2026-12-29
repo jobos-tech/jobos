@@ -46,6 +46,15 @@ const REASONS = [
     one: "does not name you", more: "do not name you" }
 ];
 
+/* What can count in one chat, each by the word that the server has for it: what the button says
+   that sets it, and what the page says where it holds. */
+const COUNTS = [
+  { how: "all", says: "Every message is for me", means: "Every message in this chat is for you." },
+  { how: "named", says: "Only when I am named",
+    means: "Only a message that names you is for you in this chat." },
+  { how: "none", says: "Nothing", means: "No message in this chat becomes a task." }
+];
+
 /* What a reader reported, in the words of `jobos server reader`. */
 const REPORTED = {
   mark_lost: "an unread mark was lost",
@@ -172,6 +181,7 @@ function emptied() {
   empty(byId("failing"));
   empty(byId("events"));
   byId("reported").hidden = true;
+  byId("channels").hidden = true;
   byId("awaited").textContent = "";
   byId("unopened").textContent = "";
 }
@@ -258,6 +268,7 @@ async function heard(found) {
   sought = null;
   failed(answers[0].readers, name);
   reported(answers[0].events, name);
+  byId("channels").hidden = !answers[0].readers.length;
   put(awaited, shown.length ? "" : !answers[0].readers.length ? SAYS.nothing_read
     : SAYS.nothing_open + (found.last === null ? ""
       : " The last message was read " + at(found.last) + "."));
@@ -577,7 +588,38 @@ function viewOf(number) {
     view.dismiss.append(view.open, view.again);
   }
   view.dismiss.appendChild(view.denied);
+  view.chat = followed(number);
+  view.block.appendChild(view.chat.block);
   return view;
+}
+
+/* What counts in the chat of a task, which holds for every task of that chat: a button for each of
+   the three, or on a page that only reads the sentence alone. */
+function followed(number) {
+  const part = { block: make("div", "follows"), buttons: [], means: make("p", "hint"),
+                 denied: troubled(), sent: null };
+  part.block.append(make("h3", "", "In this chat"), part.means);
+  if (page.changes()) {
+    part.buttons = COUNTS.map(function (one) {
+      return pressed(one.says, async function () {
+        if (part.sent !== left && await answered(part,
+          page.change("chat", { job: page.job().slug, task: number }, { follow: one.how }))) {
+          page.aloud(one.means);
+        }
+      });
+    });
+    part.block.insertBefore(joined(make("p", "controls"), part.buttons), part.means);
+    part.block.append(make("p", "hint",
+      "What you choose holds for the messages that come from then on."), part.denied);
+  }
+  return part;
+}
+
+/* What counts in the chat of a task: the person's word, and without one every message of a chat
+   with one other person, and in any other chat the messages that name the person. */
+function holds(task) {
+  const two = task.kind ? task.kind === "two" : line(task.title) === line(task.author);
+  return task.follow || (two ? "all" : "named");
 }
 
 /* Where the page says what went wrong with something that was pressed there. */
@@ -696,6 +738,15 @@ function told(row, task) {
   offers(row, view.own, !gone && task.state !== "yours");
   offers(row, view.again, gone);
   offers(row, view.dismiss, !gone || view.again);
+  COUNTS.forEach(function (one, index) {
+    const chosen = one.how === holds(task);
+    if (view.chat.buttons.length) {
+      view.chat.buttons[index].setAttribute("aria-pressed", String(chosen));
+    }
+    if (chosen) {
+      put(view.chat.means, one.means);
+    }
+  });
   if (view.stands === now) {
     return;
   }
@@ -764,8 +815,8 @@ function unfolded(row, number) {
 function lay() {
   const kept = {};
   const away = aside.tasks || [];
-  const front = shown.filter(function (task) { return !holds(away, task); });
-  if (whole && !holds(front.concat(away), whole)) {
+  const front = shown.filter(function (task) { return !within(away, task); });
+  if (whole && !within(front.concat(away), whole)) {
     front.push(whole);
   }
   const lists = [[byId("open"), headings(), front], [byId("aside-tasks"), reasons(), away]].map(
@@ -782,7 +833,7 @@ function lay() {
   lists.forEach(goesOn);
 }
 
-function holds(tasks, one) {
+function within(tasks, one) {
   return tasks.some(function (task) { return task.id === one.id; });
 }
 
