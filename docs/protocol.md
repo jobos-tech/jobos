@@ -365,6 +365,12 @@ the server's owner finds the deletion under. `statements` counts the statements 
 `null` for a deletion that the server carried out before it knew statements, and the server of an
 older JobOS leaves it out.
 
+The owner's agent can be writing the record of one of these meetings at that moment. The server
+refuses that record when it comes, because its words are gone, but the message with which the agent
+tells of the meeting may still arrive. The first answer has `being_written` then, a list with `from`
+and `to` of each such record: when its first word was said and when its last one ended, in whole
+seconds since 1970. Every other answer leaves the field out.
+
 A client that got no answer sends the request again with the same `id`, `from` and `to`. So does one
 that was told of something unfinished, until nothing is. Where the server has carried the deletion
 out, it answers with it, says how much of it is unfinished now, and deletes nothing more.

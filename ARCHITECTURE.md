@@ -803,9 +803,12 @@ GET  /v1/owner/jobs/<job>/meetings        the meetings found in the recordings, 
 GET  /v1/owner/jobs/<job>/meetings/<id>   one meeting with the turns of its transcript and the
                                           stretches that have no words; one that may still be
                                           going on, or of which a recording waits to be heard,
-                                          has turns only with open=1
+                                          has turns only with open=1; with wording=W beside it,
+                                          those of the words for which W stands
 GET  /v1/owner/jobs/<job>/notes           POST /v1/owner/jobs/<job>/notes
 GET  /v1/owner/jobs/<job>/notes/<id>      POST /v1/owner/jobs/<job>/notes/<id>/remove
+POST /v1/owner/jobs/<job>/records/next    hand out the meeting whose record is to be written
+                                          next, to one asker alone, or take one back
 GET  /v1/owner/jobs/<job>/brief           what the job is about: the note of that kind, the
                                           description and what the person is called there
 GET  /v1/owner/jobs/<job>/tasks           the tasks made of the messages a reader delivered
@@ -1173,6 +1176,15 @@ another beginning or end is found as well. In one case it is not: where the meet
 stretch by what the record says and the sound that it was written from was replaced since, nothing
 shows that it reached into the stretch, and the record stays.
 
+What is left of such a meeting is not handed out to have its record written ([When a meeting's
+record is due](#when-a-meetings-record-is-due)): the person deleted a part of it, and is not sent
+the rest for that. The transaction that takes the rows out ends its handout, and a meeting that
+nobody was told of counts as told up to that moment. Only much that is said afterward can still
+bring a message, once the meeting is over. The record that an agent is writing at that moment is
+refused when it comes, because its words are gone. Its message can arrive all the same: the program
+that sends it asks nobody. So the plan and the answer have the time of such a record in
+`being_written`, and `jobos server delete` and `jobos client delete` say it.
+
 A statement ([Statements](#statements)) goes where a removed recording of the sound of its pairing
 may hold a moment of its quote. Three seconds more count on either side of the quote, because the
 clock of a recorder and the sound of one recording can lie apart by a second or two. A recording
@@ -1336,6 +1348,16 @@ the whole. With `open=1` every meeting has `so_far`, which is true for one that 
 `said_until`, the moment up to which its words are there. Without
 it the list leaves that one out, and the answer for it alone gives no turns and says that its
 transcript waits. The `end` that is given for it is where the sound of it that is there ends.
+
+With `open=1` a meeting also has the `wording` of the words that are there, a text that stands for
+just these ([Statements](#statements)). It covers the segments up to the last one that was heard or
+could not be, and one among them that waits or could not be heard counts as well. So a silent
+segment that arrives later leaves it as it is, and one with words does not. Who reads a long
+transcript in parts asks for the later parts with `wording=W` and is given the turns of those words
+and no others, however much was said since. The server keeps no list of the wordings that it gave.
+It works out the one of all segments, of all but the last and so on, and takes the first that is
+`W`. Where none is, a segment was deleted, replaced or heard anew, or one came late, and the answer
+is the error `other_words` with the status 409.
 
 Each sound segment of a meeting is heard by itself once it has arrived, also while the meeting goes
 on. It is decoded, each side into a mono file at 16 kHz, and an engine says what it hears in each of
@@ -1753,7 +1775,7 @@ owner's addresses ([Hermes](#hermes)).
 | Kind | Holds | A job has |
 |---|---|---|
 | `brief` | what the job is about, in the person's own words | one; writing it again replaces it |
-| `meeting` | the record of one meeting, and the `input` of the meeting it was written from | one for each meeting; writing it again replaces it |
+| `meeting` | the record of one meeting, and the `input` of the meeting it was written from, with the `wording` of its words where the writer names it | one for each meeting; writing it again replaces it |
 | `day` | the record of one day | one for each day; writing it again replaces it |
 | `fact` | something that holds for the job | any number; replaced only by its identifier |
 | `document` | a text the person added | any number; replaced only by its identifier |
@@ -1802,11 +1824,21 @@ identifier.
 
 The list of a job's meetings and the answer for one meeting say of each meeting whether the job
 has a record of it, and `jobos server meetings` prints the same. `record` is `none`, `current` or
-`older`, and `note` is the identifier of that note. A record names the `input` of the meeting it
+`older`, and `note` is the identifier of that note.
+
+A record that names the `wording` of the words that it was written from ([Meetings and
+transcripts](#meetings-and-transcripts)) can be written while the meeting goes on. The server takes
+it for as long as the meeting begins with these words. More that was said since is no reason to
+refuse it, because it holds nothing that is gone. Otherwise the error is `other_words` with the
+status 409, and nothing is written. The record is `current` while these are all the words that the
+meeting has, and `older` from the next one on. It is `older` too once a stretch was heard that had
+no words before, since the record can say that something is missing there.
+
+A record without one names the `input` of the meeting it
 was written from, the digest over the meeting's sound, and is `current` for as long as the
 meeting has that input: a transcript that is made again from the same sound leaves it current. A
 segment that arrives late changes the meeting's sound, and its record is `older` from then on.
-The server takes a record only of a meeting that is over, whose transcript is ready and was made
+The server takes it only of a meeting that is over, whose transcript is ready and was made
 from the `input` that the record names, also one that replaces an earlier record. Otherwise it
 answers with the error `stale` and the status 409, and says that the meeting still goes on or that
 the transcript is to be read again. While a meeting goes on, every word up to that moment can be
@@ -1821,6 +1853,54 @@ Nothing here can be made again from the recordings, and the pass that deletes ol
 touches a note. A deletion of a stretch removes the records of the meetings in it, unless the owner
 keeps them, and the record of a day where the owner asks for that. The records file is the only
 copy.
+
+### When a meeting's record is due
+
+The words of a meeting are there minutes after the last one was said, and what was decided is worth
+most then. So the server says when the record of a meeting is due, and hands the meeting to an agent
+that asks (`jobos/server/records.py`). The agent writes the record and tells the person. This is the
+server's half. The Hermes plugin does not ask yet, so an agent writes the records in its daily pass
+([Hermes](#hermes)).
+
+An agent asks with `POST /v1/owner/jobs/<job>/records/next` and `{}`. In the answer `meeting` is
+null where nothing is due. Otherwise it is the meeting as the list has it with `open=1`, with the
+moments `first` and `last` at which its first word begins and its last one ends. `again` stands
+beside it: up to when the record goes that the person was told of before, or null. One function has
+the rule, and whoever asks knows nothing of it. A record is due when all of this holds:
+
+| What | Value | Why |
+|---|---|---|
+| The words are there | each segment of the meeting was heard or has failed for good, and one at least was heard | what was decided can be in the segment that waits |
+| The person took part | the near side has at least 10 words | a video that is played looks like a meeting. It is a guess, and who only listened gets the record from the daily pass |
+| The meeting seems to be over | nobody said a word in the last 30 seconds of its sound, or its mark is gone | the mark goes ten minutes and more after the last word. A stretch that is missing or could not be heard is no silence |
+| It is news | the meeting has no current record, and its sound ended within the last 24 hours | after an absence the older ones are left to the daily pass |
+
+People pause for longer than that, so the first message can come while the meeting goes on. A second
+one is due once the mark is gone, where the others have said at least 100 words since. There is
+never a third.
+
+The transaction that chooses the meeting notes in the table `handouts` that it is handed out. So two
+agents that ask at the same moment never get the same one, also where two processes have the records
+open. While somebody is at work on a meeting, no other one of the job is given. A try ends when the
+record is written, after 15 minutes without one, or at once when the record was refused because the
+words are others by now. The next who asks is then given the meeting again, behind those that nobody
+has tried, with the words that are there by then. There are 3 tries for a message, because each is a
+run of a model that the person pays for. An agent that could not begin gives the meeting back with
+`{"not_made": "<meeting>"}`, and that was no try.
+
+What was told belongs to the computer and to the stretch of time from the first word to the last. A
+meeting that turns out to begin earlier has another identifier, and nothing is told twice for that.
+A handout ends in one of four ways:
+
+| It ended as | When | A message |
+|---|---|---|
+| `written` | a record was written that goes as far as the words that were handed out, whoever wrote it | yes |
+| `given_up` | no try brought one | yes, so that a meeting whose record fails does not cost without end |
+| `deleted` | a recording of the meeting was deleted ([Deleting a stretch](#deleting-a-stretch)) | yes |
+| `gone` | the meeting is no longer found, has another identifier or falls into two, and its words are not those that were handed out | no, because their record was refused |
+
+An agent asks all day. An answer that hands out nothing changes nothing in the records and leaves no
+line in the server's log. The proof that a program asks for before each request leaves none either.
 
 ### Statements
 
@@ -1850,9 +1930,12 @@ that an agent can put its quote right without reading the source again.
 
 A `wording` is a text that stands for just the words that a source has now. That of a meeting is a
 SHA-256 over the words of its recordings as the records keep them, each with the time at which the
-recording began. For a transcript that was made as a whole it is the SHA-256 of its file, and for a
-document that of its text. A meeting has its own in the list of the meetings and in the answer for
-one, and it is null while no transcript is given. A request to write statements names the wording
+recording began. A recording that waits to be heard or could not be heard counts as well, so the
+text is another one once its words are there. For a transcript that was made as a whole it is the
+SHA-256 of its file, and for a document that of its text. A meeting has its own in the list of the
+meetings and in the answer for one, and it is null while no transcript is given. Who asks with
+`open=1` is given one for the words so far as well, from which no statement is taken. A request to
+write statements names the wording
 that was read, and the transaction that writes looks at it again. Where a recording was heard late
 since, the document was changed or a deletion came in between, nothing is written, and the refusal
 says to read the source again. The digest of a meeting's sound would not do for this. A recording
@@ -3406,4 +3489,4 @@ Speech recognition, which is heavy, then runs only on the stretches that were fo
 | Environment variables | built: the server keeps them for each environment of a job, with four requests, the commands of `jobos server env` and a view of the server's page; tried on Debian 13 by scripts, with a real server and without one, and at a terminal at which a script typed: a value that was typed was not shown, and one of more than 512 bytes was refused, also where the terminal had cut it; a program that `run` started found the values as they were set, ended with a status of its own and by Ctrl-C; and a value stood readable in the files of the records, which were closed to other accounts by then, and was in none of them once it was replaced or removed; on macOS 27.2 on Apple silicon the tests of the commands pass, in which `run` starts programs and a script types at a terminal; on Windows 11, in a virtual machine, the tests of the commands pass too, and `run` starts programs in them, but the tests at a terminal do not run there; the view was tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, beside a real server and its commands: a value that was typed there was shown, copied and pasted as it was typed, was changed in one tab after another tab had changed it, was removed, and stood in no line of the server's log; a copy of the view with the same field for a value was used by a script in windows on macOS 27.2, in Safari 27.2, Chrome 159 and Firefox 162: what was typed or pasted was hidden from the first character on, none of them offered to keep it, nothing of it came back when the browser was started again, and runs of two to six blanks arrived as they were typed, in Safari not always when no time lay between the keys; with a field for passwords each of the three offered to keep the value; not yet tried: a command that a person types at a terminal window on macOS or at a console on Windows, Ctrl-C in a console on Windows while `run` waits, an agent that uses them, and the view in the hands of a person, on Windows and in a browser that does not know the style; no tool of an agent reads a value |
 | AI usage on the page | built: a view of the server's page with a bar for each day or each hour, what each part of the agent took, the models that its requests went to, and why one got no answer; tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, with a real server and its commands and with 27,000 requests over 90 days that were made for the test: the sums of a week were those that `jobos server usage` printed, a day was opened by its hours with the keyboard, and one of 25 hours with the mouse, one part was left alone, and requests that the server had not taken in yet were said to wait and joined the sums as it took them in; it was shown in a window 500 pixels wide, in a dark color scheme, after the sign-in that only reads, and for a job of which nothing was counted; not yet tried: requests that a running agent left, the view in the hands of a person, a screen reader, Safari and Edge, and anything on macOS or Windows |
 | Memory on the page | built: a view of the server's page that lists a job's statements with the words that each rests on, finds words in them and in the facts among the notes, has the buttons by which the person accepts, corrects, withdraws and brings back a statement, and makes one text for a chat of up to forty of them; tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, with a real server, with three meetings and a document that were made for the test, and with 97 statements, 45 of which `jobos server statement add` wrote and 52 a script over HTTP as an agent would: words were looked for and the quotes of a document and of a meeting opened with the keyboard, one statement and those of a meeting were accepted, one was withdrawn with a double click, brought back and corrected, and each of these had its line in `jobos server changes`; one that a command wrote meanwhile stood in the list at the next press of a button; two were put into a text for a chat, which was the one that `jobos server statement chat` printed, and what was pasted after Copy was that text; the time of a statement led to its moment on the timeline, and the way back to the statement; in Chrome a word that was composed as an input method does it was asked for once it was whole; the view was shown in a window 500 pixels wide, in a dark color scheme, after the sign-in that only reads, and for a job without a memory; not yet tried: statements that an agent wrote in a real job, the view in the hands of a person, a real input method, a screen reader, Safari and Edge, and anything on macOS or Windows |
-| Memory | built: the server keeps notes of five kinds for each job in its records and serves them at the owner's addresses, with `jobos server brief` and `jobos server note` as the person's commands for them; the list of a job's meetings says of each whether the notes hold a record of it and whether that record is of the sound the meeting has now; the plugin's tools find, read and write notes, and its daily pass writes the records of meetings and days; no note is forgotten by its age, no earlier text of a note is kept, and nothing limits how many a job has; the two commands were tried on Debian 13 with GNOME 48, on macOS 27.2 and on Windows 11, there with files that Windows PowerShell 5.1 wrote; a Hermes agent with a model used the plugin's tools for notes on Debian 13 with Xfce: it wrote a fact that it was asked to keep and answered from it in a later chat, and its daily pass wrote the records of three meetings and of the days; not yet tried with an agent on macOS or Windows |
+| Memory | built: the server keeps notes of five kinds for each job in its records and serves them at the owner's addresses, with `jobos server brief` and `jobos server note` as the person's commands for them; the list of a job's meetings says of each whether the notes hold a record of it and whether that record is of the words the meeting has now, or of its sound where the record names no words; the server says when the record of a meeting is due, also while the meeting may still go on, and hands the meeting to one agent alone, and nothing asks for that yet; the plugin's tools find, read and write notes, and its daily pass writes the records of meetings and days; no note is forgotten by its age, no earlier text of a note is kept, and nothing limits how many a job has; the two commands were tried on Debian 13 with GNOME 48, on macOS 27.2 and on Windows 11, there with files that Windows PowerShell 5.1 wrote; a Hermes agent with a model used the plugin's tools for notes on Debian 13 with Xfce: it wrote a fact that it was asked to keep and answered from it in a later chat, and its daily pass wrote the records of three meetings and of the days; not yet tried with an agent on macOS or Windows |

@@ -211,7 +211,9 @@ recordings. The stretches that could not be made into words are in `missing`, ea
 its `end` and the `reason`. With `?open=1` the meetings that may still be going on are in the list
 as well, marked with `so_far`, and the turns are given as far as there are any, which is up to
 `said_until`. The server takes the record of a meeting, a note of the kind `meeting`, once the
-meeting is over, and refuses it with `stale` before.
+meeting is over, and refuses it with `stale` before. A record of the words so far is taken while the
+meeting goes on where the note has the `wording` of the meeting's entry with `?open=1`, beside the
+meeting's `input`. It is refused with `other_words` where these words are others by then.
 
 A note is the way for a pass to put a result where the owner's commands and the job's agent
 find it. What a request takes is a `dict`, which is sent as JSON:
