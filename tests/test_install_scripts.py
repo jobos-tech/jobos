@@ -1137,12 +1137,18 @@ class InstallPs1(SecondRun, Stage):
         self.stand_in("uv", self.bin)
         self.stand_in("cmd", self.bin)
         self.live_in(NAMES[0])
+        new_window = (f"function New-Object {{ if (-not (Test-Path -LiteralPath '{self.noted}')) "
+                      "{ throw 'The handle is invalid.' }; "
+                      "Microsoft.PowerShell.Utility\\New-Object @args }; ")
+        # A first run: what that program says is no part of uv's answer.
+        _, said, err = self.run_on_a_console_of_437(first=new_window)
+        self.assertNotIn("jobos: ", err)
+        self.assertEqual(self.calls(), ["cmd /c rem", *self.installed])
+        self.assertIn(f'    & "{self.jobos}" setup', said)
+        # The next one, which has to see that JobOS is installed.
         self.install_before(holds=COMMIT)
-        _, said, err = self.run_on_a_console_of_437(
-            first=f"function New-Object {{ if (-not (Test-Path -LiteralPath '{self.noted}')) "
-                  "{ throw 'The handle is invalid.' }; "
-                  "Microsoft.PowerShell.Utility\\New-Object @args }; ",
-            JOBOS_SOURCE=None, STAND_IN_SOURCE_HOLDS=COMMIT)
+        _, said, err = self.run_on_a_console_of_437(first=new_window, JOBOS_SOURCE=None,
+                                                    STAND_IN_SOURCE_HOLDS=COMMIT)
         self.assertNotIn("jobos: ", err)
         self.assertEqual(self.calls(), ["cmd /c rem", *HAD, UPGRADE, "jobos --version"])
         self.assertTrue(said.replace("\r\n", "\n").endswith(SAME), said)
@@ -1245,7 +1251,9 @@ class InstallPs1(SecondRun, Stage):
         else:           # a function that has the path of that program for its name
             first += ("Invoke-Expression ('function ' + (Join-Path $PSHOME 'powershell.exe') + "
                       f"' {{ & \"{POWERSHELL}\" @args }}'); ")
-        _, out, err = self.run_script(pasted=True, first=first,
+        # Without the directories of modules that a PowerShell 7 may have named to this test:
+        # Windows PowerShell can fail to load its own commands from them.
+        _, out, err = self.run_script(pasted=True, first=first, PSMODULEPATH=None,
                                       JOBOS_UV_INSTALLER=self.installer(),
                                       STAND_IN_INSTALLS_TO=str(self.tools))
         self.assertNotIn("jobos: ", err)

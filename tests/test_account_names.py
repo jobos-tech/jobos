@@ -148,8 +148,8 @@ class TheEntryForTheLogin(unittest.TestCase):
 
     def test_each_system_reads_the_command_back_as_it_is(self):
         for name in NAMES:
-            python = self.tmp / name / "tools" / "jobos" / "bin" / "python"
-            words = [str(python), "-m", "jobos", "server", "run"]
+            words = [f"/{name}/uv/tools/jobos/bin/python", "-m", "jobos", "server", "run"]
+            of_windows = [f"C:\\{name}\\uv\\tools\\jobos\\Scripts\\pythonw.exe", *words[1:]]
             with self.subTest(name), mock.patch.object(autostart, "_python", lambda: words[0]), \
                     mock.patch.object(autostart, "_home", lambda: None), \
                     mock.patch.object(autostart, "_uid", lambda: 1000, create=True), \
@@ -161,7 +161,8 @@ class TheEntryForTheLogin(unittest.TestCase):
                 agent = plistlib.loads(autostart._Launchd("server").definition())
                 self.assertEqual(agent["ProgramArguments"], words)
 
-                self.assertEqual(self.taken_apart(autostart._windows_line(words)), words)
+                line = autostart._windows_line(of_windows)
+                self.assertEqual(self.taken_apart(line), of_windows)
 
     @staticmethod
     def taken_apart(line):
