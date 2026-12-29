@@ -71,6 +71,13 @@ def _no_note(identifier: str) -> No:
               "identifiers.")
 
 
+def _now_read(settings: dict, server: Server, note: dict) -> None:
+    """Keep that the chat was given this note, where it is a document: a statement can quote it."""
+    if note["kind"] == "document":
+        tools.now_read(settings, server.job, "document", note["id"],
+                       tools.Reading(note.get("wording")))
+
+
 @answering
 def recall(settings: dict, args: dict) -> dict:
     identifier = str(args.get("id") or "").strip()
@@ -107,14 +114,15 @@ def recall(settings: dict, args: dict) -> dict:
     if stated:
         answer |= statements.listed(stated, clock)
     if found:
-        answer["notes"], told = _listed(server, found, clock)
+        answer["notes"], told = _listed(settings, server, found, clock)
         said.append(told)
     if stated:
         said.append(statements.how_many(stated))
     return answer | {"note": " ".join(said)}
 
 
-def _listed(server: Server, found: dict, clock: Clock | None) -> tuple[list[dict], str]:
+def _listed(settings: dict, server: Server, found: dict,
+            clock: Clock | None) -> tuple[list[dict], str]:
     """The notes that the server `found`, as the agent is told of them, and the sentence on how many
     there are. `clock` is None where there are none."""
     if not found["notes"]:
@@ -136,6 +144,7 @@ def _listed(server: Server, found: dict, clock: Clock | None) -> tuple[list[dict
         if whole:
             told["text"] = text
             held += len(text)
+            _now_read(settings, server, now)
         else:
             told["excerpt"] = note["excerpt"]
         listed.append(told)
@@ -166,6 +175,7 @@ def _whole(settings: dict, identifier: str, args: dict) -> dict:
     if part < len(cut):
         said += f" Ask for part {part + 1} for what follows."
     clock = clock_of(server)
+    _now_read(settings, server, note)
     return {**_told(note, clock), "clock": clock.said, "part": part, "parts": len(cut),
             "text": "\n".join(cut[part - 1]), "note": said}
 
@@ -197,11 +207,12 @@ def remember(settings: dict, args: dict) -> dict:
     if kind == "meeting":
         # The record names the sound that its transcript was made from: the server can then
         # tell a record of the meeting as it is now from one that was written before its
-        # sound changed. Where this process gave the transcript out, that is the sound of
+        # sound changed. Where this chat was given the transcript, that is the sound of
         # what was read, and the meeting is not asked for again: it can be made of other
         # sound by now. Where the transcript was read elsewhere or not at all, the meeting
         # is asked for, and the sound is the one that it has now.
-        sound = tools.READ.get((server.job, identifier))
+        read = tools.was_read(settings, server.job, "meeting", identifier)
+        sound = read.input if read else None
         if sound is None:
             meeting = tools.transcribed(server, identifier)["meeting"]
             identifier, sound = meeting["id"], meeting["input"]

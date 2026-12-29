@@ -379,10 +379,11 @@ def _settings(job: str) -> dict:
     """What a tool is told: the settings that `jobos hermes install` writes for an agent of
     this job. They are made at every call, so that a file of JobOS that was corrected counts
     from the next call on. The protocol has no word for a run on a schedule, which nobody
-    watches, so `scheduled` is false. `mcp` says that this program serves the tools: what an
-    agent of it is told to set is in its entry for this program, and not in the plugin."""
+    watches, so `scheduled` is false, and what is written has the `writer` `mcp`. One program
+    serves one agent, so no `chat` is named. `mcp` says that this program serves the tools: what
+    an agent of it is told to set is in its entry for this program, and not in the plugin."""
     return (hermes.settings(paths.prepare(paths.dirs()), job)
-            | {"scheduled": False, "mcp": True})
+            | {"scheduled": False, "writer": "mcp", "mcp": True})
 
 
 METHODS = {"initialize": _initialize, "ping": _ping, "tools/list": _list, "tools/call": _call}

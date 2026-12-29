@@ -31,9 +31,9 @@ TOOLS = ((schemas.COMPUTERS, tools.computers), (schemas.TIMELINE, tools.timeline
          (schemas.SAID, words.spoken), (schemas.TRANSCRIPT, tools.transcript),
          (schemas.RECALL, memory.recall), (schemas.REMEMBER, memory.remember))
 """The tools, each with what the model reads of it and the handler that answers. A handler is
-given the settings, with `scheduled` beside them, and the arguments, and returns JSON text.
-`register` gives them to Hermes, and in JobOS `jobos mcp` offers the same ones to any agent, with
-`mcp` beside the settings."""
+given the settings, with `scheduled`, `writer` and `chat` beside them, and the arguments, and
+returns JSON text. `register` gives them to Hermes, and in JobOS `jobos mcp` offers the same ones to
+any agent, with `mcp` beside the settings."""
 
 
 def register(ctx) -> None:
@@ -53,6 +53,18 @@ def register(ctx) -> None:
         except Exception:
             return False
 
+    def writer() -> str:
+        # Who writes a statement with a tool, by the server's words for it: the daily pass in its
+        # own run, and a chat outside of every run. Nobody watches another run, and a call of which
+        # Hermes does not say whose it is can be one of those.
+        try:
+            run = ctx.current_cron_execution()
+            if run is None:
+                return "chat"
+            return "pass" if run.job_name == evening.NAME else "unattended"
+        except Exception:
+            return "unattended"
+
     def tool(schema: dict, handler) -> None:
         def handle(args: dict, **kwargs) -> str:
             try:
@@ -67,8 +79,10 @@ def register(ctx) -> None:
                 if refused is not None:
                     return json.dumps({"error": refused})
             # A handler is given `scheduled` beside the settings: nobody watches a run of a
-            # cron job, and a tool can refuse there what it does in a chat.
-            return handler(read | {"scheduled": scheduled()}, args or {})
+            # cron job, and a tool can refuse there what it does in a chat. `chat` is the session
+            # that Hermes names, so that the chats of one gateway are told apart.
+            return handler(read | {"scheduled": scheduled(), "writer": writer(),
+                                   "chat": str(kwargs.get("session_id") or "")}, args or {})
 
         ctx.register_tool(name=schema["name"], toolset="jobos", schema=schema, handler=handle)
 

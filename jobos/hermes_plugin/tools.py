@@ -27,6 +27,7 @@ import threading
 import time
 from datetime import date, timedelta
 from pathlib import Path
+from typing import NamedTuple
 from urllib.parse import quote, urlencode, urlsplit
 
 from .clock import Clock, Twice, given
@@ -883,13 +884,45 @@ PART_CHARACTERS = 12_000
 """How much of a transcript one answer holds. A long meeting is given in parts, so that one
 answer does not fill what the agent can keep in view."""
 
-READ: dict[tuple[str, str], str] = {}
-"""The `input` of each meeting whose transcript this process has given out, by the job and
-the meeting's identifier: the digest of the sound that the transcript was made from. The
-record of a meeting names the sound of the transcript that was read, and a meeting can be
-made of other sound by the time its record is written. It is kept here, so that the model
-does not have to carry a digest from the one tool to the other. One entry stays for each
-meeting that was read, for as long as the process lives."""
+MOST_READ = 500
+"""How many transcripts and documents the plugin remembers to have given out."""
+
+
+class Reading(NamedTuple):
+    """What is kept of a transcript or a document that a chat was given."""
+
+    wording: str | None             # stands for its words; None where the server does not say it
+    input: str | None = None        # of a transcript: the digest of the sound it was made from
+    first: float = 0                # and between which moments its lines begin
+    last: float = 0
+    clock: Clock | None = None      # by which their times were written
+
+
+READ: dict[tuple[str, str, str, str], Reading] = {}
+"""What was given out, the newest last: by the chat, the job, `meeting` or `document`, and the
+identifier. The record of a meeting names the sound of the transcript that was read, and a
+statement the words that its quote was taken from. Both can be others by the time that they are
+written. They are kept here, so that the model does not have to carry a digest from the one tool to
+the other. A gateway has several chats at once, and what one of them read another did not."""
+
+READING = threading.Lock()
+"""Held while an entry of `READ` is made. Calls can run beside each other."""
+
+
+def now_read(settings: dict, job: str, source: str, identifier: str, reading: Reading) -> None:
+    """Keep that the chat of this call was given a transcript or a document."""
+    key = (settings.get("chat", ""), job, source, identifier)
+    with READING:
+        READ.pop(key, None)
+        READ[key] = reading
+        while len(READ) > MOST_READ:
+            del READ[next(iter(READ))]
+
+
+def was_read(settings: dict, job: str, source: str, identifier: str) -> Reading | None:
+    """What the chat of this call was given last of a meeting or a document. None for nothing, and
+    for what is older than the newest `MOST_READ`."""
+    return READ.get((settings.get("chat", ""), job, source, identifier))
 
 
 def _days(args: dict, clock: Clock) -> tuple[date, date, int, int]:
@@ -1029,6 +1062,14 @@ def without_words(missing: list[dict], clock: Clock) -> str:
             f"words, {when}. Say so in what you write of it.")
 
 
+def _same_words(read: Reading, meeting: dict) -> bool:
+    """Whether a meeting still has the words that were read. A server from before it said the
+    `wording` is taken by the sound, which more than the words changes."""
+    if read.wording and meeting.get("wording"):
+        return read.wording == meeting["wording"]
+    return read.input == meeting["input"]
+
+
 @answering
 def transcript(settings: dict, args: dict) -> dict:
     server = server_of(settings)
@@ -1038,8 +1079,8 @@ def transcript(settings: dict, args: dict) -> dict:
         raise No("`part` is a whole number, 1 or more.")
     found = transcribed(server, identifier)
     meeting = found["meeting"]
-    read = (server.job, meeting["id"])
-    if part > 1 and READ.get(read, meeting["input"]) != meeting["input"]:
+    read = was_read(settings, server.job, "meeting", meeting["id"])
+    if part > 1 and read is not None and not _same_words(read, meeting):
         # The parts before this one were given from another transcript. A reading begins
         # with part 1, which is given whatever was read before. What is held stays the
         # sound that was given out: nothing of the new transcript has been, so a later part
@@ -1054,7 +1095,10 @@ def transcript(settings: dict, args: dict) -> dict:
     if part > len(cut):
         raise No(f"This transcript has {len(cut)} part{'' if len(cut) == 1 else 's'}; "
                  f"`part` is a number from 1 to {len(cut)}.", parts=len(cut))
-    READ[read] = meeting["input"]
+    # A turn can begin some seconds behind the end of its meeting, and its line is given as well.
+    last = max([meeting["end"], *(turn["start"] for turn in found["turns"])])
+    now_read(settings, server.job, "meeting", meeting["id"],
+             Reading(meeting.get("wording"), meeting["input"], meeting["start"], last, clock))
     note = (f"Part {part} of {len(cut)}. `me` is the person at the recorded computer, `them` "
             "the others in the meeting.")
     if part < len(cut):
