@@ -174,6 +174,14 @@ class Archive:
             with self._looking:
                 self._arriving -= length
 
+    def spares(self, length: int) -> bool:
+        """Whether the reserve stays free when `length` bytes that are not of a recording are
+        written to the disk, beside the pieces that are being written now. Always where the server
+        keeps no room free."""
+        with self._looking:
+            return (not self.reserve
+                    or free_room(self.root) - self._arriving - length >= self.reserve)
+
     def no_room(self) -> dict | None:
         """The free room and the reserve in bytes, `{"free": ..., "reserve": ...}`, while the
         server takes no recordings because of the reserve, and None while it takes them.

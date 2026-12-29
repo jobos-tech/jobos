@@ -11,7 +11,7 @@ from __future__ import annotations
 import itertools
 import math
 import re
-from typing import Collection
+from typing import Collection, Iterable
 from urllib.parse import parse_qs
 
 from jobos import ring
@@ -78,26 +78,52 @@ def found(store: Store, job: str, clients: Collection[str], first: int, last: in
     had deleted what was recorded. A file whose end is not known is taken to reach the end of its
     period, as on the timeline.
     """
-    # No file reaches further past its start than a period and the late seconds.
-    rows = [row for row in store.segments(job, first - ring.PERIOD - LATE_SECONDS, last)
-            if row["client"] in clients
-            and ring.may_hold(row["start"], row["ended"], first, last)]
-    pictures = [row for row in rows if row["track"] == ring.VIDEO]
-    kept = sorted((row for row in pictures if row["pruned_at"] is None), key=lambda row: (
+    kept = sorted((row for row in _files(store, job, clients, first, last)
+                   if row["track"] == ring.VIDEO and row["pruned_at"] is None), key=lambda row: (
         row["start"], math.inf if row["ended"] is None else row["ended"], row["client"]))
-    reasons = {"not_kept": [_span(row) for row in pictures if row["pruned_at"] is not None],
+    return {"pieces": kept,
+            "gaps": missing(store, job, clients, first, last, map(span, kept))}
+
+
+def missing(store: Store, job: str, clients: Collection[str], first: int, last: int,
+            held: Iterable[tuple[float, float]]) -> list[dict]:
+    """The gaps of a stretch, as `found` gives them, where `held` is what there is to play: from
+    when to when, in the order in which it is played."""
+    rows = _files(store, job, clients, first, last)
+    pictures = [row for row in rows if row["track"] == ring.VIDEO]
+    reasons = {"not_kept": [span(row) for row in pictures if row["pruned_at"] is not None],
                "deleted": _deleted(store, job, clients),
-               "sound": [_span(row) for row in rows if row["track"] == ring.AUDIO],
+               "sound": [span(row) for row in rows if row["track"] == ring.AUDIO],
                "nothing": [(-math.inf, math.inf)]}
     gaps, reached = [], first
-    for begin, end in [*map(_span, kept), (last, last)]:
+    for begin, end in [*held, (last, last)]:
         if min(begin, last) - reached > LATE_SECONDS:
             gaps += _told(reached, min(begin, last), reasons)
         reached = max(reached, end)
-    return {"pieces": kept, "gaps": gaps}
+    return gaps
 
 
-def _span(row: dict) -> tuple[int, int]:
+def apart(stretches: Collection[dict], stands: dict[str, str]) -> set[str]:
+    """The computers of which two pairings recorded at the same time, for longer than the files of
+    one recorder can overlap, by `stretches` of the timeline. Only the name says that pairings are
+    one computer's (`stands`, as `timeline.computers` gives it), and these are taken for two
+    computers that had one name. The page has the same rule for its bars (`doubled` in
+    `pagefiles/timeline.js`)."""
+    return {stands[one["client"]] for one in stretches for other in stretches
+            if one["client"] != other["client"]
+            and one["start"] <= other["start"] < one["end"] - LATE_SECONDS
+            and stands[one["client"]] == stands[other["client"]]}
+
+
+def _files(store: Store, job: str, clients: Collection[str], first: int, last: int) -> list[dict]:
+    """The files of these pairings that may hold a moment of the stretch, as rows of `segments`."""
+    # No file reaches further past its start than a period and the late seconds.
+    return [row for row in store.segments(job, first - ring.PERIOD - LATE_SECONDS, last)
+            if row["client"] in clients
+            and ring.may_hold(row["start"], row["ended"], first, last)]
+
+
+def span(row: dict) -> tuple[int, int]:
     """From when to when a file reaches on the timeline."""
     ended = row["ended"]
     return row["start"], ring.period_end(row["start"]) if ended is None else ended

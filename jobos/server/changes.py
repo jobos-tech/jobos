@@ -59,6 +59,10 @@ WHAT = {
     "statement_corrected": "corrected the statement {}",
     "statement_withdrawn": "withdrew the statement {}",
     "statement_restored": "brought back the statement {}",
+    "download_asked": "asked for the download {}",
+    "download_ready": "built the download {}",
+    "download_canceled": "canceled the download {}",
+    "download_deleted": "deleted the download {}",
 }
 """The words for what was changed, each with the sentence in which it is printed. `{}` stands for
 the name of the thing, and for the number of the statements that were accepted at once. A word that

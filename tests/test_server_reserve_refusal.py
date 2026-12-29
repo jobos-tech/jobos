@@ -134,6 +134,20 @@ class OnePiece(Keeping):
         self.piece(50, 99)
         self.assertEqual(self.disk.asked, [self.data / "incoming"] * 2)
 
+    def test_what_is_no_recording_is_written_only_where_the_reserve_stays_free(self):
+        """A piece that is arriving at that moment counts with all of its bytes."""
+        self.disk.free = RESERVE + 150
+        self.assertEqual([self.archive.spares(length) for length in (0, 150, 151)],
+                         [True, True, False])
+        self.assertEqual(self.disk.asked, [self.data] * 3)
+        request, body = self.arriving(self.client, self.name)
+        self.assertEqual([self.archive.spares(length) for length in (50, 51)], [True, False])
+        body.come.set()
+        self.assertTrue(request.ended())
+        self.assertEqual([self.archive.spares(length) for length in (50, 51)], [True, False])
+        self.archive.reserve = 0
+        self.assertTrue(self.archive.spares(10 ** 18), "this server keeps nothing free")
+
     def test_a_client_is_answered_with_507_and_the_sentence(self):
         self.listening()
         self.disk.free = RESERVE + 99

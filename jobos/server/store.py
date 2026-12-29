@@ -137,7 +137,8 @@ CREATE TABLE IF NOT EXISTS deletions (
     meetings   INTEGER NOT NULL,
     notes      INTEGER NOT NULL,
     done_at    REAL,
-    statements INTEGER
+    statements INTEGER,
+    downloads  INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS deletions_by_job ON deletions (job, number);
 CREATE UNIQUE INDEX IF NOT EXISTS deletions_by_request ON deletions (asked_by, request);
@@ -155,6 +156,32 @@ CREATE TABLE IF NOT EXISTS deleted (
     deletion INTEGER NOT NULL REFERENCES deletions(number),
     PRIMARY KEY (client, name)
 );
+CREATE TABLE IF NOT EXISTS downloads (
+    number   INTEGER PRIMARY KEY AUTOINCREMENT,
+    job      TEXT NOT NULL REFERENCES jobs(slug),
+    request  TEXT,
+    clients  TEXT NOT NULL,
+    first    INTEGER NOT NULL,
+    last     INTEGER NOT NULL,
+    state    TEXT NOT NULL,
+    mark     TEXT,
+    bytes    INTEGER NOT NULL,
+    count    INTEGER NOT NULL,
+    done     INTEGER NOT NULL,
+    files    TEXT,
+    pieces   TEXT,
+    asked_at REAL NOT NULL,
+    ended_at REAL,
+    reason   TEXT,
+    UNIQUE (job, request)
+);
+CREATE TABLE IF NOT EXISTS download_recordings (
+    download INTEGER NOT NULL REFERENCES downloads(number),
+    client   TEXT NOT NULL,
+    name     TEXT NOT NULL,
+    PRIMARY KEY (download, client, name)
+);
+CREATE INDEX IF NOT EXISTS downloads_by_recording ON download_recordings (client, name);
 """
 
 _STEPS = {
@@ -249,6 +276,12 @@ _STEPS = {
         )""",
         # Which words the record of a meeting was written from. NULL where it says nothing of them.
         "ALTER TABLE notes ADD COLUMN wording TEXT",
+    ],
+    # The downloads, whose two tables are new. A JobOS that does not know them would delete a
+    # stretch and leave the files that were made of it.
+    10: [
+        # How many downloads went with the deletion.
+        "ALTER TABLE deletions ADD COLUMN downloads INTEGER NOT NULL DEFAULT 0",
     ],
 }
 """What brings a file from the schema before to each later one, in the order it is applied.

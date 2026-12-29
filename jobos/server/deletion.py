@@ -134,6 +134,8 @@ KEPT = {
     "deletions": "what was deleted, when and at whose word",
     "deletion_work": "what a deletion has left to do; none of it stays when it is done",
     "deleted": "the names of the removed recordings, which turn a later delivery away",
+    "downloads": "what was asked for; no file is built of it yet",
+    "download_recordings": "the names of the recordings that `downloads` would be made from",
     "job_settings": "what the person set for the job; it is not made of recordings",
     "variables": "what the person keeps for the job's tools; it is not made of recordings",
     "usage": "how many tokens the agent's models took and when, which holds no word of a "

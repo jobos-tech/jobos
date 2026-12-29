@@ -162,6 +162,42 @@ class Found(Stretch):
             (0, P, "nothing"), (P, P + LATE + 1, "sound"), (P + LATE + 1, 2 * P, "nothing")])
 
 
+class Held(Stretch):
+    """The two questions that a file of a stretch needs beside its pieces."""
+
+    def test_the_gaps_go_by_what_is_held_and_not_by_what_the_records_have(self):
+        """A file can end before its computer said, or hold nothing at all."""
+        self.file(0, P)
+        self.file(P, 2 * P)
+        self.file(P, 2 * P, ring.AUDIO)
+        for held, gaps in (([], [(0, P, "nothing"), (P, 2 * P, "sound")]),
+                           ([(0, P)], [(P, 2 * P, "sound")]),
+                           ([(0, P - LATE), (P, 2 * P + 60)], []),
+                           ([(0, P - LATE - 1), (P, 2 * P)], [(P - LATE - 1, P, "nothing")])):
+            with self.subTest(held=held):
+                found = pieces.missing(self.store, "acme", [self.one.id], T0, T0 + 2 * P,
+                                       iter([(T0 + first, T0 + last) for first, last in held]))
+                self.assertEqual([(gap["from"] - T0, gap["to"] - T0, gap["why"])
+                                  for gap in found], gaps)
+
+    def test_two_pairings_of_a_name_that_recorded_at_once_are_two_computers(self):
+        """The rule of the page's bars: longer than the files of one recorder can overlap, whichever
+        of the two is named first, and never between two names or within one pairing."""
+        stands = {"one": "again", "again": "again", "other": "other"}
+
+        def apart(*stretches):
+            return pieces.apart([{"client": client, "start": start, "end": end}
+                                 for client, start, end in stretches], stands)
+
+        self.assertEqual(apart(("one", 0, 100), ("again", 100 - LATE, 200)), set())
+        for late in (("one", 0, 100), ("again", 99 - LATE, 200)), (
+                ("again", 0, 100), ("one", 0, 200)):
+            self.assertEqual(apart(*late), {"again"})
+            self.assertEqual(apart(*reversed(late)), {"again"})
+        self.assertEqual(apart(("one", 0, 100), ("other", 0, 100), ("one", 0, 50)), set())
+        self.assertEqual(apart(), set())
+
+
 class Why(Stretch):
     """The word of a gap, and what `frame` answers for a moment in it."""
 

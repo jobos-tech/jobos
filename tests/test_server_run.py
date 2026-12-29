@@ -56,7 +56,7 @@ MARK = b"\xef\xbb\xbf"
 
 RIGHT = {
     "listen": "127.0.0.1:0", "url": "http://192.0.2.10:8760", "ffmpeg": "/opt/ffmpeg/bin/ffmpeg",
-    "keep_video_days": 30, "client_delete_hours": 0, "min_free_gb": 0,
+    "keep_video_days": 30, "client_delete_hours": 0, "min_free_gb": 0, "downloads_gb": 0,
     "transcribe": {"engine": "command", "model": "small", "language": "en",
                    "words": ["Acme", "Globex"], "command": ["recognizer", "--fast"],
                    "during_calls": True},
@@ -77,6 +77,7 @@ WRITTEN = {
     "client_delete_hours": "a whole number of hours, 0 to leave every deletion to the owner, "
                            "such as 24",
     "min_free_gb": "a whole number of gigabytes, 0 to keep no room free, such as 5",
+    "downloads_gb": "a whole number of gigabytes, 0 to build no downloads, such as 10",
     "transcribe": 'an object between { and }, such as {"language": "en"}',
     "transcribe.engine": f'{TEXT}, such as "off"',
     "transcribe.model": f'{TEXT}, such as "small"',
@@ -114,6 +115,10 @@ OTHER_KINDS = (
     ("client_delete_hours", -1, "-1"),
     ("client_delete_hours", True, "true"),
     ("client_delete_hours", None, "null"),
+    ("downloads_gb", "10", '"10"'),
+    ("downloads_gb", 2.5, "2.5"),
+    ("downloads_gb", -1, "-1"),
+    ("downloads_gb", True, "true"),
     ("transcribe", [], "[]"),
     ("transcribe", 5, "5"),
     ("transcribe", "off", '"off"'),

@@ -80,6 +80,7 @@ _OBJECT = (_is_object, "an object between { and }")
 _FLAG = (_is_flag, "true or false")
 _HOURS = (_is_count, "a whole number of hours, 0 to leave every deletion to the owner")
 _GIGABYTES = (_is_count, "a whole number of gigabytes, 0 to keep no room free")
+_DOWNLOADS = (_is_count, "a whole number of gigabytes, 0 to build no downloads")
 
 KINDS = {
     "listen": (_TEXT, '"127.0.0.1:8760"'),
@@ -87,6 +88,7 @@ KINDS = {
     "ffmpeg": (_TEXT, '"/usr/local/bin/ffmpeg"'),
     "client_delete_hours": (_HOURS, "24"),
     "min_free_gb": (_GIGABYTES, "5"),
+    "downloads_gb": (_DOWNLOADS, "10"),
     "transcribe": (_OBJECT, '{"language": "en"}'),
     "transcribe.engine": (_TEXT, '"off"'),
     "transcribe.model": (_TEXT, '"small"'),
@@ -147,6 +149,9 @@ def settings(dirs: paths.Dirs) -> dict:
     `min_free_gb`  how many gigabytes the server keeps free on the disk of its recordings, a
                    whole number; 5 without the setting, and 0 keeps none
                    (`jobos.server.archive`)
+    `downloads_gb`  how many gigabytes the files of all downloads may take together, a whole
+                    number; 10 without the setting, and with 0 the server builds none
+                    (`jobos.server.downloads`)
 
     `transcribe`  how the transcripts of meetings are made: an object, every key of which is
     optional as well. Sound is read with the `ffmpeg` above and the `ffprobe` beside it.
