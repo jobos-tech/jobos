@@ -141,9 +141,9 @@ Tell the person this, and you are done:
 - `jobos client pause` stops the recording until `jobos client resume`, or for a time: `--for 30m`.
 - `jobos client delete --last 15m` deletes what was recorded in the last fifteen minutes.
 - `jobos server page --open` shows a day in their browser. They run it, and not you.
-- [Removing JobOS](install.md#removing-jobos) has the lines that remove it. If you run them for
-  the person one day, tell them where their data lies, which `jobos paths` names, and delete none
-  of it: that is theirs to decide.
+- `jobos uninstall` removes JobOS again ([Removing JobOS](install.md#removing-jobos)). They run it,
+  because it asks about their recordings. If you run it for them one day, `jobos uninstall --yes`
+  keeps their data: tell them where that lies, which `jobos paths` names, and delete none of it.
 - No agent uses the recordings yet. What such an agent reads goes to the provider of its model. If
   the person asks for one, the guide says how for
   [Hermes](agents.md#giving-a-hermes-agent-the-recordings) and for

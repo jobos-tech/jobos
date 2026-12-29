@@ -151,24 +151,21 @@ class InTheGuide(unittest.TestCase):
         self.assertEqual(len([line for line in lines if address in line.split()]), 1)
         self.assertGreater(installing.index(address), max(map(installing.index, scripts)))
 
-    def test_jobos_takes_the_commands_that_remove_it(self):
-        lines = fenced(section(INSTALL, "## Removing JobOS"))[0]
-        self.assertEqual(lines[-1], "uv tool uninstall jobos", "the program goes last")
-        self.assertGreater(len(lines), 1)
-        for line in lines[:-1]:
-            with self.subTest(command=line):
-                self.assertEqual(line.split()[0], "jobos")
-                self.assertEqual(refused(line), "")
+    def test_one_command_removes_jobos_and_jobos_takes_it(self):
+        self.assertEqual(fenced(section(INSTALL, "## Removing JobOS"))[0], ["jobos uninstall"])
+        self.assertEqual(refused("jobos uninstall"), "")
 
     def test_whoever_removes_jobos_is_told_where_the_data_lies_and_given_nothing_that_deletes_it(
             self):
         """Whether the recordings go is the person's to decide, also where an agent removes the
-        program for them."""
-        for name, text in (("install.md", section(INSTALL, "## Removing JobOS")),
-                           ("agent-install.md", FILE.read_text(encoding="utf-8"))):
+        program for them. The guide has the option that deletes them, and the agent's file does
+        not name it."""
+        for name, text, deletes in (
+                ("install.md", section(INSTALL, "## Removing JobOS"), ["--delete-data"]),
+                ("agent-install.md", FILE.read_text(encoding="utf-8"), [])):
             with self.subTest(name):
                 self.assertIn("jobos paths", codes(text))
-                self.assertEqual([code for code in codes(text) if DELETING.search(code)], [])
+                self.assertEqual([code for code in codes(text) if DELETING.search(code)], deletes)
 
 
 if __name__ == "__main__":

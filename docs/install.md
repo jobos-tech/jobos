@@ -126,16 +126,97 @@ Neither way installs the programs the recorder works through. Those come from th
 
 ## Removing JobOS
 
-A command that removes JobOS comes with a later commit. Until then, the first two of these lines end
-the recorder and the server and switch off their start at login ([Starting at
-login](setup.md#starting-at-login)), and the last one has uv take the program away:
-
 ```
-jobos client autostart off
-jobos server autostart off
-uv tool uninstall jobos
+jobos uninstall
 ```
 
-One that you started in a terminal ends with `jobos client stop` or `jobos server stop`, before the
-last line. The recordings, the records and the settings stay in the three directories that `jobos
-paths` names, until you delete them. Run that command first: it goes with the program.
+shows what JobOS has put on this computer and asks before it changes anything. Until you say yes it
+only looks, and asks `uv` and `hermes` where they keep things. The first question names what goes
+with its yes. The second is about your recordings, the server's records and the settings, and is
+asked where they can be deleted now. They stay unless you say yes to that one as well: without that
+yes no recording is removed from this computer, not even one that the server has. What is in JobOS's
+directories and not JobOS's is named before the first question, and stays.
+
+After your answers the recorder ends and closes what it was recording. What is not delivered yet is
+offered to the server that this computer is paired with, for thirty seconds at most, and the
+computer leaves that server, as with `jobos client leave`. What did not arrive stays on this
+computer, unless you have the recordings deleted, and no later pairing sends it. A server of this
+computer ends after that, and what starts the two at login is removed. The plugin leaves each Hermes
+agent that JobOS was installed for, with the pictures of your screen that the agent looked at. The
+logs and the working files go, and at last uv removes the tool. On Windows that is left to you, with
+the line to run, because Windows removes no program that is running.
+
+The command ends with what was removed, what was kept and where, and what it could not remove, with
+the line that removes it by hand where there is one. Where something could not be removed, put that
+right as it says and run the command again: it goes on from there. What you keep lies in the three
+directories that `jobos paths` names, but for recordings that your settings place elsewhere. Run
+`jobos paths` before, because it goes with the tool.
+
+| Option | |
+|---|---|
+| `--yes` | removes JobOS without the first question |
+| `--delete-data` | deletes the recordings, the records and the settings, without the second question |
+| `--keep-tool` | leaves the command `jobos` installed |
+
+Where nobody is there to answer, as in a script, the command removes nothing without `--yes`. `jobos
+uninstall --yes` removes JobOS and keeps the recordings, the records and the settings. What else you
+can meet:
+
+- **Something runs or starts again.** While the recorder or the server still runs, or can be started
+  at login by something that the command leaves, nothing that they use is removed. The command names
+  what is in the way. Where it cannot be told whether one of them runs, it says so and treats it as
+  one that does. One that you start while the files are being removed is named as well, and is not
+  ended. Beside a recorder that has not ended the computer stays paired: that recorder goes on to
+  deliver, and what the server has then leaves this computer. Where nothing can go now, the command
+  asks nothing and says what comes first.
+- **The computer is its own server.** Where the pairing cannot end yet, that server runs on, because
+  the last recordings need it. Where you have ended it yourself before, the plan says what it leaves
+  undone, and how to have that done first.
+- **A link** in one of JobOS's directories, or in the place of one, stays with what it leads to, and
+  the command names both. Where a link stands in the way of ending the pairing, the computer stays
+  paired and JobOS's files stay with it. The command says so, and with which commands you go on.
+  Where a link to the state directory or to `deletions.json` in it leads to a disk that is away,
+  attach that disk first: the list of what you have had deleted is there, and without the list no
+  recording is sent.
+- **What you have had deleted** with `jobos client delete` and what is still here, or here again,
+  goes with the first yes and is sent to no server. Where it still cannot be removed, the list of it
+  stays, also after a yes to everything, and a JobOS that you install later does not deliver it.
+- **What a server has** stays there, and its owner can delete it with `jobos server delete`. The one
+  thing that the command asks a server for is what you have already had deleted, where the server
+  has not done it yet. Before you remove a server, run `jobos client leave` on each other computer
+  that is paired with it. `jobos server clients` lists them. Otherwise they go on recording and can
+  no longer deliver.
+- **An agent** that works for another JobOS of the account keeps the plugin and its pictures, and
+  the plan says so. One that has the plugin and is not on JobOS's list is named, with the line that
+  takes JobOS out of it. Hermes Agent 1.1.2 keeps a note that the plugin is off, and older copies of
+  its own settings in `~/.hermes/backups/config`, in which the job's name and the server's address
+  still stand. Where a gateway of Hermes runs, the command gives the line that starts it anew. Type
+  that line in a terminal that can stay open: where no service runs the gateway, it runs there from
+  then on. An agent that you gave `jobos mcp` keeps the entry for it in its own settings: take it
+  out there. One that is open goes on with the JobOS that it had started. Start it again.
+- **The tool stays** where uv keeps it together with JobOS's own files, and where the JobOS that you
+  run is not uv's copy. The command says so. Where uv cannot remove it, the command gives the line
+  for later.
+- **Not JobOS's to remove** are uv, ffmpeg, Hermes, `chrome-use` and a model that the recognizer has
+  fetched, for which the command does not look. What a pass of an installed package keeps stays in
+  any case, and is named. On Linux what the recorder and the server printed stays in the system's
+  journal for as long as the system keeps it, with the names of recordings in it.
+- **A second copy of JobOS** on the account ([`--home DIR`](privacy.md#what-is-recorded-and-where-it-goes)) is
+  removed with `jobos --home DIR uninstall`. The directory `DIR` itself stays. As long as another
+  copy starts at login or runs, the tool stays, and on macOS the helper application with its
+  permissions. Where the `hermes` command is missing too, the plugin stays in the agents, because
+  nothing then tells whose it is.
+- **Installed again,** JobOS finds what you have kept: the records, the jobs, the archive and the
+  settings. What the recorder still had on this computer is moved aside when the computer is paired,
+  for whichever job, and is not sent. `jobos client join` says where it is, and how much of it a
+  server has.
+
+Tried on Debian 13 with Xfce, with uv, systemd and Hermes Agent 1.1.2, by scripts and at the
+desktop's own terminal: with either answer to the second question and with each option; with the
+server on the same computer, and in a second home of the account in the place of another computer;
+with a link in the place of the state directory, and with one to a disk that was away; with two
+agents; beside a second copy of JobOS; and ended with Ctrl-C at several of its steps and run again.
+That was before its last changes, among them what the plan says of a server that was ended before,
+the question that is not asked where nothing can go, the notes that stay with recordings that are
+kept, and the pictures that go with `jobos hermes remove`. On macOS and Windows its tests ran, with
+stand-ins for the systems' own tools, and nobody has removed JobOS with it there yet.

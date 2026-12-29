@@ -113,15 +113,16 @@ plugin once it is started again.
 jobos hermes remove
 ```
 
-takes JobOS out of the default agent again, and with `--profile NAME` out of another one. The
-plugin is switched off, its settings go out of the agent's `config.yaml`, and the daily job, the
-answers that Hermes had saved of its runs and the plugin's files are removed. The records that the
-agent made stay on the JobOS server, and a file that you put into the plugin's directory stays and
-is named. Hermes keeps the plugin's name under `plugins.disabled`. A gateway that is running drops
-the tools at once, and one that still answers with them has none once it is started again. An agent
-that works for another JobOS of the same account is left as it is. A step that fails is named, and
-the same command goes on from there. Without the `hermes` command the files are removed and the rest
-is named.
+takes JobOS out of the default agent again, and with `--profile NAME` out of another one. The plugin
+is switched off, its settings go out of the agent's `config.yaml`, and the daily job, the answers
+that Hermes had saved of its runs and the plugin's files are removed. With those files go the
+pictures of the screen that the agent looked at. The records that the agent made stay on the JobOS
+server, and a file that you put into the plugin's directory stays and is named. Hermes keeps the
+plugin's name under `plugins.disabled`. A gateway that is running drops the tools at once, and one
+that still answers with them has none once it is started again. An agent that works for another
+JobOS of the same account is left as it is, and so is one whose directory your account may not read.
+A step that fails is named, and the same command goes on from there. Without the `hermes` command
+the files are removed and the rest is named.
 
 Tried with Hermes Agent 1.1.1 and OpenAI's `gpt-6.2-sol` on Debian 13 with Xfce, in a terminal, with
 the agent's tools set to JobOS's and the one that looks at pictures. The model used the seven tools

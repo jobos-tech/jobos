@@ -323,11 +323,11 @@ A computer records for one job at a time. `jobos client leave` ends its pairing 
 computer tells its server, which lists the pairing as ended from then on (`left`) and takes nothing
 more from that computer, and then forgets the server and the switch of the reader of your chats. It
 can then be paired for another job or with another server. A computer that cannot reach its server
-leaves all the same and says that the server could not be told; `jobos server revoke` then ends the
-pairing on the server (`revoked`). Do that before you pair the computer anew: a computer that is
-paired beside an earlier pairing of its name counts as a second one from then on. A server that
-answers that it does not know the computer has no pairing left to end, and the command says that
-instead.
+leaves all the same and says that the server could not be told. It gives the line that ends the
+pairing there (`revoked`), `jobos server revoke` with this computer's identifier, to be typed where
+the server runs. Do that before you pair the computer anew: a computer that is paired beside an
+earlier pairing of its name counts as a second one from then on. A server that answers that it does
+not know the computer has no pairing left to end, and the command says that instead.
 
 Before it ends the pairing, `jobos client leave` has the recordings delivered that were not sent
 yet, and says so. A recorder that runs closes what it is recording, as after `jobos client pause`,
@@ -358,6 +358,10 @@ nothing sends them from there. Where they lie on another volume than that direct
 which can take minutes, and says nothing meanwhile. It does so only as long as two gigabytes stay
 free there. Where there is less room, the computer is not paired and the code is used up. Make room
 then, or delete the recordings with `jobos client leave --delete-recordings`, and use a new code.
+
+Where you kept the recordings while you removed JobOS with `jobos uninstall`, `jobos client join`
+moves all of them there, also for the same job on the same server, and says how many of them a
+server has. Those are in a directory of their own, whose name ends in `.sent-acme` for the job acme.
 
 `jobos client join` looks for them only in the directory that the recorder's settings name at that
 moment, and says so where that one is not there. What turns up later, on a volume that is attached

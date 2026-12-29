@@ -116,9 +116,10 @@ delete it, unless you set after how many days the pictures go.
 | Pause, and go on | `jobos client pause`, `jobos client resume` |
 | Take back the last quarter of an hour | `jobos client delete --last 15m` |
 | Stop it, also for the next login | `jobos client autostart off` |
+| Remove JobOS | `jobos uninstall` |
 
-[Removing JobOS](docs/install.md#removing-jobos) has the lines that take the program away. Your
-recordings stay until you delete them.
+`jobos uninstall` shows what it would remove and asks first. Your recordings stay unless you say yes
+to a second question as well ([Removing JobOS](docs/install.md#removing-jobos)).
 
 ## Where it stands
 

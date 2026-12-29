@@ -146,11 +146,12 @@ settings name that directory again and the command is given once more.
 
 The lock also tells whether a recorder runs, and one that was ended from outside is known at once.
 `jobos client status`, `jobos client stop`, `jobos client leave`, `jobos client delete`, `jobos
-client allow`, `jobos client autostart`, `jobos client helper build`, `jobos setup` and `jobos
-update` take the lock for the moment of the question, so a refusal is tried again, three times in
-all and a twentieth of a second apart, before the lock is taken for a recorder's. A ring without the
-file tells nothing, because a recorder of an older JobOS, which takes no lock, may run for it, and
-neither does a file system that cannot lock. Then the recorder's status file is what tells.
+client allow`, `jobos client autostart`, `jobos client helper build`, `jobos setup`, `jobos update`
+and `jobos uninstall` take the lock for the moment of the question, so a refusal is tried again,
+three times in all and a twentieth of a second apart, before the lock is taken for a recorder's. A
+ring without the file tells nothing, because a recorder of an older JobOS, which takes no lock, may
+run for it, and neither does a file system that cannot lock. Then the recorder's status file is what
+tells.
 
 A Windows recorder also holds a mutex of the login session, `Local\JobOS-recorder-` and the
 first eight hexadecimal digits of the SHA-256 of the ring's directory, which keeps it from
@@ -270,8 +271,9 @@ leave` ends the pairing first.
 A second copy of JobOS on the account, set apart by `JOBOS_HOME` or by `jobos --home DIR`, has
 entries of its own. Their names carry the first eight hexadecimal digits of the SHA-256 of that
 directory, and they pass the directory on with `--home`, so neither copy's `off` touches the other's
-entry. A sentence of JobOS that names a command names it without that option, and typed as it stands
-the command reaches the first copy where `JOBOS_HOME` is not set.
+entry. A sentence of JobOS that names a command names it without that option, but for those of
+`jobos uninstall`, and typed as it stands the command reaches the first copy where `JOBOS_HOME` is
+not set.
 
 A program that is started at login has no terminal, and under `pythonw.exe` it has no standard
 output and no standard error at all. `jobos server run` and `jobos client run` then write to
@@ -372,6 +374,12 @@ last write with those from before it took the digest. Where the file has changed
 of it: the digest that the server was told stands for the bytes from before. The next pass delivers
 the file anew.
 
+What the server has taken is noted in `uploaded.json` in the client's state directory after each
+recording, and leaves the ring at the end of the pass. Where the note cannot be written, as on a
+full disk, the pass goes on: what the server has leaves the ring all the same, which makes room. The
+pass counts as failed at its end. Of a recording that is still in the ring the next one asks the
+server again, and hears that it has it.
+
 When the server does not answer, or refuses with an error that does not end the pairing, the
 uploader notes it in `unanswered.json` in the client's state directory, for `jobos client status` to
 say: the time of the first such pass in a row, the server's words for a refusal, and the time of the
@@ -409,6 +417,14 @@ wrote it, counts from the time at which its file was written. Where there is no 
 another pairing, nobody can tell whose the recordings are: nothing is sent, and the log and `jobos
 client status` say why. Where the directory itself is not found, `jobos client join` and `jobos
 client leave` say so.
+
+A person can remove JobOS and keep the recordings ([Removing](#removing)). The two notes stay with
+the ring then, as long as `uploaded.json` names something in it, and `recorded-for.json` says that
+the ring is `kept`. Where that cannot be written both notes go, and a pairing without them moves the
+same recordings aside. A pairing that is made later, for whichever server and job, sends none of
+what is there and removes none: `jobos client join` moves all of it out of the ring, or a pass of
+the recorder does where the ring was on a disk that was away. What a server has gets a directory of
+its own there, with `.sent` in its name, so that nobody counts it among what no server has.
 
 This goes by the name of a recording alone. The second in it is that of the computer's clock, so a
 clock that was wrong can put a recording on the other side of the moment. And the name does not say
@@ -2665,6 +2681,82 @@ installed files. An update replaces them for both copies and brings the one that
 line. `jobos --home DIR update --finish` does that for the other. On Windows the roles of the other
 copy are in the way as any other program is.
 
+### Removing
+
+`jobos uninstall` (`jobos/uninstall.py`) looks first and changes nothing. What it finds is one
+value, the plan, from which it prints and by which it removes. A person is asked once about JobOS
+and once about the data, and nothing but a yes to the second question or `--delete-data` removes a
+recording, a record or a setting. Where nothing of what is there can go now, nothing is asked. The
+plan opens the server's records only where no server of this home runs and no log is beside them,
+because SQLite can write beside a database that it only reads.
+
+What goes from the three directories is what JobOS writes there, by the names and forms of names in
+one table (`jobos/own_files.py`). One walk makes a list of what is there and gives each file a
+class: the working files and the pairing go with the first yes, the recordings, the records and the
+settings with the second, and what the passes keep never. A file that fits no name of the table, and
+a link or a junction with what it leads to, are the person's: they are named and stay. The plan, the
+second question, the removal, the summary and each line for the shell are made from that list. A
+directory goes when JobOS has made it and it is empty. Some directories are filled by another
+program, such as the reader's session in the browser. Their files go under any name, unless
+something that stays is among them. Outside the three directories everything goes by a name from a
+list, matched whole, and of the places that the recorder's settings name there only the recordings,
+on the second yes. The pictures of an agent are in the temporary directory that Hermes gives its
+tools, below the agent's home. They go or stay with the plugin, because only the plugin has ever
+removed any.
+
+The steps have an order in which each still finds what it needs. The recorder ends first. It makes
+no last pass, because that takes what the server has out of the ring and can take longer than the
+command waits. The command delivers in its place, and the computer leaves its server. Then the
+server of this home ends, unless the computer is still paired with it: the last delivery and the
+leaving need a server that answers. What is shared follows, the plugin leaves the agents, the files
+go, and last the tool, which is what a further run goes on with. A step that fails is noted, and
+what depends on it is not done. A recorder that does not end keeps the computer paired. The command
+starts no server: where somebody has ended the one that the computer is paired with, the plan says
+what it does not do then.
+
+While the recorder ends, the command holds a lock (`ring-kept/recorder.lock` in the state directory)
+at which the uploader looks, so nothing leaves the ring. The recorder asks for it once, before it
+waits for its uploader, because that can take longer than the command holds it. The system gives the
+lock up when the command ends, however it ends, so a command that is killed leaves nothing that
+would keep a later recorder from delivering. Where the lock cannot be made, a recorder whose
+recordings stay is not ended at all.
+
+What the server did with the last recordings is told by the pass that offered them
+(`uploader.Pass`), which the command hands in. So it is known as well where the pass ended early,
+where the server has deleted the time of a recording, and where a full disk kept the pass from
+noting what had arrived.
+
+While a role of this home runs, or it cannot be told whether it does, or something is there that can
+start it at login, its three directories stay, but for what ending the pairing takes. An entry at
+login is known by the command that it runs, not by its name alone: one of this home that somebody
+made by another path to it holds the files, and one that runs something else is the person's. The
+recorder is looked for in the ring that it has claimed ([The ring](#the-ring)), so one that waits
+for a ring on a disk that is away is found as well. Before the files go, and once more before the
+summary, the command looks for both roles again: an agent can take minutes. What it had promised and
+could not do is said there, and the status is 1.
+
+A recording that a deletion covers is delivered by no step. The list of deletions stays as long as
+something that it covers is on the computer or can be, on a disk that is not attached or in a ring
+whose place is not known. That is so after a yes to everything too, and for a deletion that was
+finished, because a disk can bring a recording back. Where the list itself or the recorder's
+settings are on a disk that is away, neither is taken for one that is not there. That holds for
+every pass of the recorder and for each command that asks for the list (`deletions.entries`).
+
+Several copies of JobOS on one account share the tool, on macOS the helper application, the
+temporary directory and the reader's session in the browser. Before each of these is removed, the
+command looks for another copy's entries and for its programs: in `/proc` on Linux, with `ps` on
+macOS and through PowerShell on Windows. The lists of the last two do not show the environment of a
+process, so a role whose command line names no home counts as another copy's unless this one wrote
+its number down and the list shows a role of JobOS under that number. Where the system gives no
+list, another copy is taken to be there.
+
+A program cannot remove the environment that it runs from and then say so. On Linux and macOS the
+command prints its summary and goes on as `uv tool uninstall jobos`. On Windows it leaves that line
+to the person. The uv that it goes on as is the one that it found and asked when it made the plan.
+uv removes the environment whole, so the tool stays where that environment and one of JobOS's
+directories, or the ring, are one in the other, and where the running JobOS was not loaded from it.
+The summary comes before the last step and says so.
+
 ## Hermes
 
 JobOS reaches the agent through a Hermes plugin (`jobos/hermes_plugin`, which `jobos hermes
@@ -2938,7 +3030,10 @@ JobOS keeps a list of the agents that it was installed for, `agents.json` in the
 directory. `jobos hermes remove` takes JobOS out of one of them. It asks Hermes first whose agent it
 is: the settings `token_file` and `state_file` name the files of one JobOS, and an agent of another
 is left as it is. It switches the plugin off before it removes the job, because Hermes can load a
-plugin once more while it switches it off, and this one would make the job again.
+plugin once more while it switches it off, and this one would make the job again. The pictures of
+the screen that the agent looked at go with the plugin's files and stay where those do: once the
+agent is off the list nothing else would find them. An agent whose directory this account cannot
+look into is not taken for one that is gone, and stays on the list.
 
 The page that exists is the server's own ([The page](#the-page)), which needs no Hermes. A pane in
 Hermes's applications, which would reach a person at another computer without a forwarded port, is
@@ -3270,6 +3365,7 @@ Speech recognition, which is heavy, then runs only on the stretches that were fo
 | First run and install scripts | built: `jobos setup`, `install.sh` and `install.ps1`; tried, before their last changes, on Debian 13 with Xfce and with GNOME 48, on macOS 27.2 and on Windows 11: each script installed from a directory on the computer, and the setup was run at a terminal with its questions answered, to its first picture; on Debian 13 also with questions declined and interrupted, and with GNOME 48 for a server on another computer; the wait for the first recording counted down in one row of the terminal with GNOME 48, on macOS 27.2 and on Windows 11, and a terminal that is made narrower meanwhile keeps pieces of the row; on Debian 13 with GNOME 48 and on macOS 27.2 `install.sh` brought a JobOS from a Git repository on the computer up to date while the server and the recorder ran, and kept what was installed beside it, and `jobos --version`, the first line of the server's log and, with GNOME 48, the recorder's status named the commit; on Debian 13 it used a uv that was in the directory of uv's own installer and not on the `PATH`; with GNOME 48 it brought JobOS up to date twice more, beside an archive of 700 recordings of which nothing was lost, kept the recognizer and two other packages, and said at a third time that JobOS was up to date already, and `jobos client status` and `jobos server autostart status` named the recorder and the server that still ran from the older JobOS; on Debian 13 with Xfce `install.sh`, before its last words were changed, brought a JobOS up to date from a directory into which a packed archive had been unpacked, and named its commit; the scripts install JobOS on Python 3.13 from the packed archive of the main branch, for which a computer needs no Git ([Install and upgrade](#install-and-upgrade)); each script has installed JobOS from its network address, and so from that archive, on a computer without JobOS and without uv: `install.sh` on Debian 13 with GNOME 48, fetched with wget where there was neither curl nor Git, and on macOS 27.2, and `install.ps1` on Windows 11 in Windows PowerShell 5.1, and `jobos --version` named the commit of the main branch each time; on that Mac, which lacked Apple's command line developer tools, macOS offered to install them while the script ran, and the install went on to its end unanswered; run again on Windows 11 with JobOS there, in the PowerShell ISE and before its last words were changed, `install.ps1` changed nothing while the server ran and named the steps, and with nothing running it went through the update and found nothing newer, so no newer JobOS has come in by it yet; the setup was tried on Debian 13 with GNOME 48 before its last changes: with `--join` it paired a computer whose recorder ran and asked nothing, where the person refused to share the screen it went on to its end and said there that the computer is not recording, it ended its wait for the first recording when the server was stopped, and on a terminal of forty columns three of its sentences still broke within words; `install.sh` and the setup as they are now were tried with GNOME 48 on a computer without uv: the script installed uv and, from a clone, JobOS on the Python 3.13 of the system, and the setup, given the job, the computer's name and `--yes`, had the computer recording after 54 seconds, of which about 40 were the wait for the answer to the desktop's dialog, where the only screen was chosen already and a click on it took the choice away; built and not yet tried on a real system: that a script installs JobOS anew where the upgrade fails, also over an installation that uv left damaged, that it does not say of a version without a commit that JobOS was up to date already, and that `install.ps1` brings an installed JobOS up to date and changes nothing while a program of it runs; and of the setup, that it starts the recorder of a computer that is paired already, and ends with status 1 where the settings file of the recorder or of the server is refused or another program has the server's port |
 | Installing through a person's own agent | built: `docs/agent-install.md`, which a coding agent follows and which the README names in one sentence to say to it; tests hold that the guide gives every command in it and that it says what is recorded before the command that starts the recording; not yet tried: that an agent follows it |
 | Updating | built: `jobos update`, with `--copy-records`, and `jobos update --finish`; tried on 29 December 2026 with real programs on Debian 13 with GNOME 48 on Wayland, on Windows 11 and on macOS 27, the update itself from the archive of the main branch: a server and a recorder that start at login were ended and started again from the newer JobOS, and every recording was there afterward; `--copy-records` with the way back, an update that found nothing newer, one without a network, one with a recorder that was paused, and one beside a server or a recorder that was started by hand did what [the guide](docs/update.md) says, which has the rest of what was tried and for how long nothing was recorded; on Debian a Hermes agent with a running gateway was beside them; not yet tried: an update beside a Hermes agent on Windows or macOS, on a disk that is full, and on Windows from a JobOS that was installed from a clone, and three things that were changed after the trials: the last words of both install scripts, an update on Windows from an archive that finds nothing newer, and one that is broken off while uv works |
+| Removing JobOS | built: `jobos uninstall` shows what is on the computer, asks twice and removes it, the tool last; its tests have stand-ins for the systems' own tools, for uv and for Hermes, and build 1,090 made-up states of a computer from numbers; tried on Debian 13 with Xfce, with uv, systemd, Hermes Agent 1.1.2 and a real server and recorder, by scripts and at the desktop's own terminal: after a no to the second question the recordings, the records and the settings were there and nothing else of JobOS's, and with `--delete-data` only the person's own files; the last recordings reached the server before the pairing ended, and none that had been deleted did; a command that was ended with Ctrl-C went on when it was run again; the picture that an agent had looked at went with the plugin; a second copy of JobOS stayed whole while the first was removed; and after a restart nothing of JobOS started; changed since then and not tried again there: what the plan says of a server that was ended before, the notes that stay with recordings that are kept, and that a later pairing moves those aside; not yet tried: macOS and Windows, where only the tests have run, a Wayland desktop, a disk that is really away, a server on another computer, the reader's session in a browser, and a package that keeps files of its own |
 | Timeline | stretches of recording to the second they ended and a picture at any moment, from the command line and the owner API, tried with the files of real recorders on Debian 13, on macOS 27.2 and on Windows 11; a page of the server whose timeline shows the last twelve hours or one day of a job and plays a recording with its sound (`jobos server page`), tried with the recordings of a real recorder in Firefox ESR on Debian 13 with GNOME 48, in Safari and in Chrome on macOS 27.2 and in Microsoft Edge on Windows 11: the day and its bars, the picture at a clicked moment, the recording played from there and, in each of them but Chrome, a meeting's transcript beside the player; changed since then, and tried in Firefox 153 on Debian 13 with GNOME 48, in a window of three sizes down to 1024 by 600, with the recordings of a real recorder over two days: one bar for a computer that was paired seven times in a day, a click and a key that land on a recorded moment, the picture and the button below it in sight together, a link from before the change, and a recording that plays on into the next file with a break of less than a second; built since then, run in Chrome and in Firefox without a window against recordings made for the test, and not yet tried on a real desktop: a recording that plays on over a new pairing, a key with Alt, Ctrl or the command key that is left to the browser, views with a link and an address for each, and an address that begins a clean page in a tab that was signed in; built since then as well, run in Chrome 159 and in Firefox ESR 153 on Debian 13 without a window, with a real server, and not yet tried on a real desktop, in Safari or in Edge: the last twelve hours, with which the page opens, over a midnight, with recordings that ffmpeg made, on whose bars the ones with sound stood high; the keys `j` and `k`, which went through their four meetings; a chosen stretch, which was dragged with the mouse, typed into the two fields and trimmed with the keys, with its six pictures, and of which an hour and five minutes were watched at double speed, over a break and ten minutes with sound alone, to the last moment, in files that ffmpeg made in the size and at the rate of a recorder's; and the view of the computers beside a real recorder with the example's test picture, which was paused, resumed and stopped, and each time the page said so within two minutes; in Chrome that recorder's files came into the last hours by themselves, each within a minute after it was closed; not yet tried: a locked or a dark screen in that view, the sound of a real day on the bars, and a finger that drags over one; built and not yet tried on a real system: the picture where one pairing of a computer follows another, and the page of a server under which an update has replaced the installed files; the page as it was before it had views was used in Firefox with GNOME 48 on a computer's first day: after two and a half minutes of recording the recorded time was one or two pixels wide in the bar, a click chose a moment before it, the arrow keys led to recorded ones, the times and the pictures were right and the recording played to its end, but the keys go by whole minutes and gave no way to choose a second, and the transcript beside the player showed the first nine of its 37 lines whatever moment of the meeting was chosen; not yet tried through a forwarded port; clips: the part of the server that makes video files of a stretch ([A stretch as a file](#a-stretch-as-a-file)) is built, and nothing asks it for one yet; tried on Debian 13 with ffmpeg 7.1.6 and the files of real recorders on Linux, macOS and Windows 11: every picture was at its place and the sound stayed with it, a change of the screen's size gave a second file, and in Chrome 159 and in Firefox ESR 153 without a window a file played over its borders and ended with its stretch; not yet tried with another ffmpeg, in Safari or in the players of the systems |
 | Meetings and transcripts | built: the server finds meetings from the sound a computer played and makes a transcript of each, with the two sides kept apart; from the command line, the owner API, the plugin and the page; tried with synthetic voices on Debian 13 with Xfce and with GNOME 48, on macOS 27.2 and on Windows 11, with the built-in recognizer installed by uv beside JobOS: what was played to the computer, and on Debian 13 also what was played into a stand-in for its microphone, was found as one meeting, and the transcript held each sentence as one turn of the right side, in the order said; on Windows 11 the recognizer needed Microsoft's Visual C++ runtime, which JobOS named with the line that installs it, and no process of a transcript outlived its server, before `taskkill` was started by its path; a recognizer as `command` was tried on Debian 13 with a program that prints a fixed list; the line that JobOS prints to install the recognizer was run there as printed, for a JobOS from a Git repository with three other packages beside it, and kept all three; with GNOME 48 a talk of three and a half minutes was listed as one meeting a quarter of an hour after its end, that line installed the recognizer for a JobOS from a clone while the server and the recorder ran, and a minute and a half later the transcript was there: 37 lines, all of them of the other side, as they should be, with four wrong words, one of which turned a sentence into its opposite; over two transcripts the server's unit took 1.7 GB of memory at its peak; that each recording of a call is heard while the call goes on was tried on Debian 13 in real time, with the built-in recognizer and 21 minutes of read speech that a program delivered in the place of a recorder, on a computer that was busy with other work: the words of a recording were there 39 to 67 seconds after it had arrived, and the last ones 278 seconds after they were said; of 2,679 words 48 were wrong or added, and 35 were wrong, added or missing where the same sound was heard as a whole; six of the 48 stood within five seconds of a border between two recordings, which had cut a word or a sentence in two; not yet tried with a call in a meeting program, with people's voices or, on macOS and Windows, with anything said at the computer; what the server holds back during a call was not tried in one, and no recorder says yet whether the far side is quiet; built and not yet tried on a real system: the lines of the server's log about a transcript, the line that installs the recognizer for a JobOS from a packed archive, and a recognizer of the person's own that is found among winget's links; that a transcript asks nobody once the model is there was tried on Debian 13, in a place without a network where every name and every connection that the process asked for was written down, and has not been tried on macOS or Windows; the search in what was said, with `jobos server search`, a request of the owner and the agent's tool `jobos_said`: tried on Debian 13 with a real server and transcripts written for the trial, where the command, the request and the tool, which a script asked through `jobos mcp`, gave the same place, a page key that only reads was answered too, and the server's log had none of the words; timed there over made-up transcripts of 1,250 meetings of an hour; not yet tried: with the transcripts of real meetings, by a model, and on macOS or Windows |
 | Statements | built: the records, the check of a quote against a transcript or a document, what the person can do with a statement, what a deletion takes, the requests about all of this, the commands of `jobos server statement`, and what an agent does with them: `jobos_recall` gives them beside the notes, `jobos_add_statements` writes them from a meeting or a document that the same chat has read, or for a day, and the daily pass reads the new meetings for them where the job's setting `read_meetings` is on, which it is not as shipped; tried on Debian 13 at a terminal at which a script typed, beside a real server and after it was stopped, with a meeting, a document and a fact that were made for the test and with statements that a script sent over HTTP as an agent would: they were listed, found, shown, accepted, corrected, withdrawn, brought back and removed, two of them were made into a text for a chat, a quote that nobody had said was refused, accepting, correcting, withdrawing and bringing back each left a line in `jobos server changes`, and no word that was looked for stood in the server's log; not yet tried: the tools and the reading of the daily pass with a model, statements that an agent wrote of a real meeting, the commands in the hands of a person, and anything on macOS or Windows |

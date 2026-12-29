@@ -307,7 +307,8 @@ recorder and a capture module may change until JobOS has a first release.
 under `DIR`. That is how a second, separate copy of JobOS runs on one account. It has a pairing,
 a ring and a recorder of its own, and entries of its own for the start at login. Its server needs
 a port of its own, as `listen` in its `server.json`. The commands that JobOS names in what it prints
-are without `--home DIR`: add it to each that is meant for the second copy.
+are without `--home DIR`, but for those of `jobos uninstall`: add it to each that is meant for the
+second copy.
 
 ## Deleting a stretch
 
@@ -452,9 +453,10 @@ delete. The computer hears of such a deletion when it delivers. So a recording o
 still being written stays here until its file is closed, after five minutes at the latest, and the
 status says nothing of it until then.
 
-The deletions that are not finished are listed in `deletions.json` in the `state` directory. While
-that file is damaged, nothing is sent and no deletion goes on, because nobody can tell what must not
-be sent. `jobos client status` says so, and how to go on without the file.
+The deletions that are not finished are listed in `deletions.json` in the `state` directory, and
+those that the server refused for good for seven days more. While that file is damaged, or behind a
+link to a disk that is away, nothing is sent and no deletion goes on, because nobody can tell what
+must not be sent. `jobos client status` says so, and how to go on.
 
 The server takes a computer's word only for what that computer delivered under its present pairing,
 and only for a stretch that begins within the last 24 hours. So a day that is over goes from the
@@ -473,7 +475,8 @@ A deletion does not reach everything. These can stay:
   copy that a person saved, and what a package keeps for itself, such as a recognizer or a pass.
 - **A picture that a Hermes agent looked at.** It lies under `jobos-screens/acme/` in the temporary
   directory that Hermes gives its tools, `~/.hermes/cache/scratch` for the default agent, and the
-  server does not look there. It goes when the agent next uses one of its JobOS tools, or when you
+  server does not look there. It goes when the agent next uses one of its JobOS tools, when JobOS is
+  taken out of the agent with `jobos hermes remove` or removed with `jobos uninstall`, or when you
   delete it. The tools ask the server what was deleted, once a minute at most, and remove those
   pictures before they do anything else. The same holds for an agent of another kind that runs under
   another account or has another temporary directory than the server.
