@@ -141,6 +141,28 @@ and says this of itself:
 the finished ones that the server does not have yet. `recorder` is what the recorder says of
 itself, an object, or `null` where there is nothing to say.
 
+The server makes one word of the newest report and its age, for what the computer does now. The
+agent's tool `jobos_computers` gives it as `state`. The server's page has a sentence for it in the
+view Computers and, while the computer does not record, a few words behind its name on the bars of
+the last hours. The first of these that holds is the word:
+
+| Word | When |
+|---|---|
+| `stopped` | `recorder.video.state` and `recorder.audio.state` are both `stopped` |
+| `silent` | the report is more than three minutes old |
+| `paused` | `paused` is true |
+| the text of `recorder.capture.gate` | there is one: `recording` while the client records, and another word for why it records nothing |
+
+Where none of them holds, the computer has no word, and the page says that no recorder runs there.
+So a program that records by itself reports `{"capture": {"gate": "recording"}}` as its `recorder`
+while it does. The words that JobOS knows stand in `docs/capture.md`, under "The gate", `ring_away`
+among them.
+
+Beside that the view Computers shows when the report came, `client.version` as the version of JobOS
+and `waiting` as the number of recordings that wait there to be sent. For a word that the page does
+not know it shows the text that `recorder.sentences` has under that word, or else the word. The name
+and the system are those of the pairing.
+
 | Status | Body | When |
 |---|---|---|
 | 200 | `{"ok": true, "job": {...}, "time": <seconds>}` | the report is kept |

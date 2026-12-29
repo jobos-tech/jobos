@@ -332,8 +332,12 @@ sentences = {
 
 The recorder writes the sentences into its status file, and `jobos client status` says them from
 there. A word without a sentence is said as `The recorder runs and records nothing (no_signal).`
-A sentence for a word that JobOS knows is not used. The server's page shows what was recorded and
-no word of the gate. An agent that asks for the computers of its job is given the word as it is.
+A sentence for a word that JobOS knows is not used. The status reaches the server with every report
+of the computer. For a word that JobOS knows, and for `ring_away`, the server's page has a sentence
+of its own. For another one the view Computers says the module's sentence too, or `It records
+nothing (no_signal).` where there is none, and behind the computer's name on the bars of the last
+hours the page has the word itself. An agent that asks for the computers of its job is given the
+word as it is.
 
 ## The kind of source
 

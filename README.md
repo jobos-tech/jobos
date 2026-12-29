@@ -586,9 +586,8 @@ link under its head leads to each. Timeline shows the last twelve hours or one d
 computer, on which you see what was recorded, where the computer played sound and which meetings
 there were, the screen at any moment, the recording played from there with its sound, and the
 transcript of a meeting beside the player ([Meetings and transcripts](#meetings-and-transcripts)).
-Tasks shows what awaits your answer. Settings shows what you have set for the job and lets you
-change it ([What you set for a job](#what-you-set-for-a-job)). Computers says what each computer
-does now.
+Tasks shows what awaits your answer. Computers says what each computer does now. Settings shows what
+you have set for the job and lets you change it ([What you set for a job](#what-you-set-for-a-job)).
 
 The page opens on the last twelve hours, so the call of an evening is still there after midnight.
 The first hour of a day has its date under it. From there the left arrow leads to yesterday and the
