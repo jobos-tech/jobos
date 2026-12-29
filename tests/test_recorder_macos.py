@@ -593,6 +593,14 @@ class HelperApplication(unittest.TestCase):
         self.assertIn(f"let stoppedByPerson: Int32 = {macos.STOPPED}\n", source)
         self.assertIn(f"let notAllowed: Int32 = {macos.REFUSED}\n", source)
 
+    def test_the_picture_is_asked_for_in_the_colors_that_the_film_says_it_has(self):
+        """By itself macOS gives the values of the display, and that of a MacBook has a wider range
+        of colors than a film."""
+        source = (HELPER / "JobOS.swift").read_text(encoding="utf-8")
+        screen = source[source.index("func screen("):]
+        self.assertIn("    c.colorSpaceName = CGColorSpace.sRGB\n", screen)
+        self.assertIn("    c.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2\n", screen)
+
     @with_a_shell
     def test_the_build_script_is_whole_and_builds_on_a_mac_only(self):
         script = str(HELPER / "build.sh")

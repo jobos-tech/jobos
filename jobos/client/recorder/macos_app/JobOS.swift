@@ -259,6 +259,9 @@ func screen(_ width: Int, _ height: Int, _ fps: Int) -> Never {
     c.height = height
     c.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(fps))
     c.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+    // The colors as the film says it has them (`shared.COLORS`). Without a color space macOS gives
+    // the values of the display, and that of a MacBook has a wider range of colors.
+    c.colorSpaceName = CGColorSpace.sRGB
     c.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
     c.showsCursor = true
     c.scalesToFit = true
