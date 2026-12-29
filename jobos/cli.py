@@ -29,8 +29,29 @@ class _Version(argparse.Action):
         parser.exit()
 
 
+class _Parser(argparse.ArgumentParser):
+    """The parser of `jobos`, and of every command below it: an option is taken as it is written
+    out, and in no shorter form.
+
+    argparse would also take the first letters of an option where no other option of the command
+    begins with them. `jobos uninstall --d` would be a yes to deleting every recording, and what
+    a shorter form means could change with every option that is added.
+    """
+
+    def __init__(self, **more):
+        super().__init__(**{**more, "allow_abbrev": False})
+
+    def add_subparsers(self, **more):
+        """As argparse adds them. The commands get parsers of this class. Where a part names a
+        class of its own for its commands, they get one that is both."""
+        own = more.get("parser_class")
+        if own is not None and not issubclass(own, _Parser):
+            more["parser_class"] = type(own.__name__, (own, _Parser), {})
+        return super().add_subparsers(**more)
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         prog="jobos",
         description="Records the work on a job and keeps it, per job, for an agent to use.",
     )
@@ -181,6 +202,13 @@ def main(argv: list[str] | None = None) -> int:
 def _run(argv: list[str] | None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.home == "":
+        # A script gives this whose variable for the directory is not set. It means another
+        # JobOS than the ordinary one, so the command does not go on with that one.
+        print("jobos: `--home` was given an empty name. Name the directory that holds the files "
+              "of the run, or leave the option out for the ordinary JobOS of this account.",
+              file=sys.stderr)
+        return 2
     if args.home:
         # Through the environment, so that the programs this run starts use the same files.
         # Absolute, because they need not start in this directory.

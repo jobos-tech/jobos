@@ -298,6 +298,13 @@ class Computer(Fixture):
             status = cli.main(["uninstall", *words])
         return status, out.getvalue(), err.getvalue()
 
+    def all_there(self):
+        """Every file of the test's account and of what is around it, without the calls that the
+        stand-in for `hermes` notes."""
+        found = listing(self.home, self.temp, self.runtime, self.agents, self.prefix)
+        del found[str(self.agents / "calls.json")]
+        return found
+
     def recorder(self, dirs=None, minds=True, delivers=False):
         """A program that is the recorder of this home to every command: it holds the lock of the
         ring, says in its status which process it is, and ends when it is asked to. With `minds`

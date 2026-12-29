@@ -119,7 +119,9 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
                                          "and addresses that its tools read",
                              description=f"{WHO}\n\n{USE}",
                              formatter_class=argparse.RawDescriptionHelpFormatter)
-    env.__class__ = _Parser     # `actions` makes others, and `env` makes its commands like itself
+    # `actions` makes others, and `env` makes its commands like itself. It stays what `jobos` has
+    # made it as well, so that an option is taken only as it is written out.
+    env.__class__ = type(_Parser.__name__, (_Parser, type(env)), {})
     env_actions = env.add_subparsers(dest="env_action", metavar="ACTION", required=True)
 
     listing = env_actions.add_parser(
