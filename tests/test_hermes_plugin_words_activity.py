@@ -328,7 +328,8 @@ class WhatTheModelReads(unittest.TestCase):
                      "seen later in it.",
                      "Each row is told once",
                      "Rows in parentheses are times without a recording, times that are deleted or "
-                     "not read, meetings, and what was left out.",
+                     "not read, meetings, times marked `left out`, and how much there was no room "
+                     "for.",
                      "ask for a shorter stretch to see more of it, and look at one moment with "
                      "jobos_screen",
                      "`note` says what the answer cannot know, such as times that are not read, "
@@ -344,7 +345,7 @@ class WhatTheModelReads(unittest.TestCase):
     def test_its_arguments_are_those_that_the_tool_reads(self):
         asked = schemas.ACTIVITY["parameters"]
         self.assertEqual((list(asked["properties"]), asked["required"]),
-                         (["minutes", "from", "to", "computer"], []))
+                         (["minutes", "from", "to", "computer", "application"], []))
 
     def test_both_tools_say_the_same_of_a_computer(self):
         said = [schema["parameters"]["properties"]["computer"]

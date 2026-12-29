@@ -184,17 +184,19 @@ def tell(asked: dict, room: int = ROOM) -> str:
 
     `asked` has the stretch, from `start` to `end`; `now`, after which nothing is missing yet; and
     `offset`, the distance of the asker's clock from UTC in minutes. All moments are in seconds
-    since 1970. `computers` are those that were asked for, each with
+    since 1970. Where the text is about one application, `application` is the part of a name by
+    which that was asked for. `computers` are those that were asked for, each with
 
     - `name`;
     - `pictures`, those that were read and whose stretch holds a moment of what was asked, in the
       order of time and none reaching into the next: each with `recording`, `at`, `from`, `to` and
-      `lines` (`screen_text.Texts.recording`);
+      `lines` (`screen_text.Texts.recording`). Nothing is told of one that has `told` as False, as
+      one of another application, but the desktop's own lines are learned from it;
     - `recorded`, `deleted`, `unread` and `failed`, each a list of stretches as pairs of their ends,
       in the order of time and cut to what was asked;
     - `meetings`, as `meetings.shown` gives them;
-    - `windows`, which can be missing: those that were in front by the log, cut to what was asked,
-      as `front.Front.between` gives them;
+    - `windows`, those that were in front by the log, cut to what was asked, as
+      `front.Front.between` gives them; missing where the computer has no log of that time;
     - `around`, which can be missing: those of its pictures that were read and whose stretches lie
       shortly before or after what was asked, in the form and the order of `pictures` and without
       the plain ones (`plain`). The desktop's own lines are learned from them as well, and nothing
@@ -451,9 +453,11 @@ def _entries(computer: dict, start: float, end: float) -> list[_Entry]:
     shown = [picture for picture in pictures if not plain(picture, left_out)]
     desktop = _desktop(_scenes(sorted([*(computer.get("around") or ()), *shown],
                                       key=lambda picture: picture["from"])))
-    # A scene without words can have plain pictures beside others, such as those of a film.
-    scenes = [list(those) for scene in _scenes(pictures) for empty, those in itertools.groupby(
-        scene, key=lambda picture: plain(picture, left_out)) if not empty]
+    # Pictures that look alike can have others between them that are not told, and a plain one looks
+    # like that of a film.
+    scenes = [list(those) for scene in _scenes(pictures) for counts, those in itertools.groupby(
+        scene, key=lambda picture: picture.get("told", True) and not plain(picture, left_out))
+        if counts]
     entries: list[_Entry] = []
     for scene in scenes:
         seen = [(picture, _rows(picture["lines"], desktop)) for picture in scene]
@@ -571,8 +575,8 @@ def _part(asked: dict, computer: dict, entries: list[_Entry], room: int) -> str:
                       until, f"{since} to {until}  {said}", entry)
 
     top = [f"{computer['name']}:"] if len(asked["computers"]) > 1 else []
-    if computer.get("windows"):
-        top.append(_in_front(computer["windows"]))
+    if "windows" in computer:
+        top.append(_in_front(computer["windows"], asked.get("application")))
     beside = sorted((timed(begins, ends, f"({words})")
                      for begins, ends, words in _aside(asked, computer)),
                     key=lambda one: (-one.lasted, one.begins))
@@ -598,9 +602,10 @@ def _part(asked: dict, computer: dict, entries: list[_Entry], room: int) -> str:
     return "\n".join(_laid(top, everything))
 
 
-def _in_front(windows: list[dict]) -> str:
+def _in_front(windows: list[dict], application: str | None) -> str:
     """The row that says for how long each application was in front, in `ROW` characters at most:
-    the longest first, then how many others there are, and what was left out at the end."""
+    the longest first, then how many others there are, and what was left out at the end. Where the
+    text is about an `application` that never was, it says that."""
     named, left_out = [], []
     for name, seconds, _ in front.lasting(windows):
         lasted = front.duration(seconds)
@@ -608,6 +613,8 @@ def _in_front(windows: list[dict]) -> str:
             left_out.append(f"left out {lasted}")
         else:
             named.append(f"{_cut(_on_one_row(name) or front.NAMELESS, TITLE)} {lasted}")
+    if not named and application is not None:
+        named = [f'nothing with "{_cut(_on_one_row(application), TITLE)}" in its name']
     for others in range(len(named) + 1):
         count = [f"{others} other{'' if others == 1 else 's'}"] if others else []
         row = f"In front: {', '.join([*named[:len(named) - others], *count, *left_out])}"

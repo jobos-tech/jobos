@@ -215,7 +215,7 @@ def progress(store: Store, job: str, settings: dict, now: float, start: float | 
 
 
 def asked(store: Store, job: str, settings: dict, start: float, end: float, now: float,
-          offset: int = 0, clients: Collection[str] | None = None) -> dict:
+          offset: int = 0, clients: Collection[str] | None = None, app: str | None = None) -> dict:
     """What `digest.tell` makes its text of, for the stretch from `start` to `end`: it says what is
     in it. `offset` is the asker's distance from UTC in minutes.
 
@@ -224,12 +224,17 @@ def asked(store: Store, job: str, settings: dict, start: float, end: float, now:
     `around` has the pictures of the `AROUND` seconds before the stretch and after it. `windows` are
     those that were in front, and are missing where the computer has no log of that time.
 
+    With `app` nothing is told but the pictures that were taken while an application with that in
+    its name was in front, and of the windows its own and what was left out.
+
     More of it is for the cut of a day into stretches of work, which counts minutes: `in_part`, as
     `reading` has it; `pairings`, the stretches in which each pairing of the computer recorded the
     screen, as `[client, from, to]` in the order of time; and of each meeting `said`, the beginning
     of its first turn and the end of its last as a pair, None where there are no words, and `sound`,
     the stretches in which its sound was recorded.
     """
+    if app is not None:
+        front.named((), app)        # refuses one without a letter, also for a job without computers
     missing = engines.choose(settings)[1]
     # The records give the meetings that begin in a stretch, so those of the day before are asked
     # for as well.
@@ -248,14 +253,25 @@ def asked(store: Store, job: str, settings: dict, start: float, end: float, now:
             elif not digest.plain(picture, left_out):
                 around.append(picture)
         windows = store.front.between(pairings, start, end)
+        log = {"windows": windows} if windows else {}
+        if app is not None:
+            its = front.named(windows, app)
+            for picture in pictures:
+                # What stood there when the stretch began counts by what was in front then.
+                at = max(picture["at"], start)
+                picture["told"] = any(window["start"] <= at < window["until"] for window in its)
+            if windows:
+                log["windows"] = sorted([*its, *(one for one in windows if one["left_out"])],
+                                        key=lambda window: window["start"])
         computers.append({
             "client": computer.id, "name": computer.name,
             **{name: held[name] for name in ("recorded", "deleted", "unread", "in_part", "failed")},
             "pairings": _by_pairing(store, job, pairings, held["recorded"], start, end),
             "pictures": pictures, "around": around,
             "meetings": [meeting for meeting in there if meeting["client"] in pairings],
-            **({"windows": windows} if windows else {})})
-    return {"start": start, "end": end, "now": now, "offset": offset, "computers": computers}
+            **log})
+    return {"start": start, "end": end, "now": now, "offset": offset, "computers": computers,
+            **({} if app is None else {"application": app})}
 
 
 def _said(store: Store, meeting: dict) -> list[float] | None:

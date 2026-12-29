@@ -75,7 +75,7 @@ class WhatWasInFront(Case):
 
     def test_it_stands_under_the_name_of_each_of_several_computers(self):
         what = asked(computers=[computer(windows=windows((0, SHEET))),
-                                computer(name="laptop", windows=[]),
+                                computer(name="laptop"),
                                 computer(name="desk", windows=windows((0, WEB)))])
         self.told(what, "studio:", "In front: LibreOffice Calc 1 h 0 min", "laptop:", "desk:",
                   "In front: Firefox 1 h 0 min")
@@ -229,14 +229,6 @@ class WhatWasLeftOut(Case):
 
 
 class Always(Case):
-    def test_without_a_log_the_hour_is_the_one_from_before(self):
-        what = hour.asked()
-        for log in (None, []):
-            for one in what["computers"]:
-                one.pop("windows", None)
-                one |= {} if log is None else {"windows": log}
-            self.assertEqual(digest.tell(what), hour.text("whole"))
-
     def test_what_it_is_given_stays_as_it_was(self):
         what = logged(shot(0, 600, "Mail"), shot(600, 621), log=WhatWasLeftOut.log)
         kept = copy.deepcopy(what)
@@ -259,7 +251,12 @@ class Always(Case):
                                 "name": window[1], "title": window[2],
                                 "left_out": window[0] is None})
                     at = until + rng.choice([0, 0, 0, 400])
-                one["windows"] = log
+                if log:
+                    one["windows"] = log
+                for picture in one["pictures"] if turn % 2 else ():
+                    picture["told"] = rng.random() < 0.6
+            if turn % 2:
+                what["application"] = "n" * rng.choice([1, 900])
             whole = digest.tell(what, 10 ** 7)
             enough = 1000 * min(digest.COMPUTERS, len(what["computers"]))
             for room in (digest.ROOM, rng.randint(enough, digest.ROOM), rng.randint(0, enough)):
@@ -271,7 +268,7 @@ class Always(Case):
                         self.assertEqual(text.count("In front: "), whole.count("In front: "))
 
 
-class Asked(Log, test_text_api.Asked):
+class Listener(Log, test_text_api.Asked):
     began = T0
 
     def setUp(self):
@@ -283,6 +280,8 @@ class Asked(Log, test_text_api.Asked):
     def text(self, first: float = 0, last: float = P, **more) -> str:
         return self.get("activity", start=T0 + first, end=T0 + last, **more)["text"]
 
+
+class Asked(Listener):
     def test_the_text_of_a_stretch_says_left_out_and_nothing_of_the_application(self):
         self.noted((0, SHEET), (60, OUT), (81, MAIL), end=P)
         self.assertEqual(self.text().split("\n"), [
@@ -329,6 +328,87 @@ class Asked(Log, test_text_api.Asked):
             "14:01:21 to 14:05:00  Inbox", "  = A reply"])
         self.noted((P, SHEET), end=2 * P)
         self.assertEqual(self.get("activity", start=T0, end=T0 + P), before)
+
+
+class OfOneApplication(Listener):
+    """`app` in the request `activity`."""
+
+    def rows(self, app: str, *stretch, **more) -> list[str]:
+        return self.text(*stretch, app=app, **more).split("\n")
+
+    def test_the_text_has_the_times_of_the_application_and_what_is_not_known(self):
+        self.noted((0, SHEET), (60, OUT), (81, MAIL), end=P)
+        left_out = "14:01:00 to 14:01:21  (left out)"
+        for app in ("calc", "CALC", " LibreOffice "):
+            self.assertEqual(self.rows(app), [
+                "In front: LibreOffice Calc 1 min, left out 21 s",
+                "14:00:00 to 14:01:00  LibreOffice Calc: north-shelves-count.ods",
+                "  = north.ods", "  = Suppliers", left_out], app)
+        self.assertEqual(self.rows("mail"), [
+            "In front: Mail 4 min, left out 21 s", left_out,
+            "14:01:21 to 14:05:00  Mail: Inbox - user@example.com", "  = A reply"])
+
+    def test_the_answer_says_which_application_it_is_about(self):
+        self.noted((0, SHEET), end=200)
+        answer = self.get("activity", start=T0, end=T0 + P, app="Calc")
+        self.assertEqual(answer["application"], "Calc")
+        self.assertEqual(answer["reading"]["computers"][0]["unnoted"], [[T0 + 200, T0 + P]])
+        without = self.get("activity", start=T0, end=T0 + P)
+        self.assertEqual((sorted(without), "unnoted" in without["reading"]["computers"][0]),
+                         (["end", "meetings", "now", "reading", "start", "text"], False))
+
+    def test_where_it_was_never_in_front_the_text_says_so(self):
+        self.noted((0, SHEET), (60, MAIL), end=P)
+        self.assertEqual(self.rows("writer"), ['In front: nothing with "writer" in its name'])
+        self.noted((0, SHEET), (60, OUT), (81, MAIL), end=P)
+        self.assertEqual(self.rows("writer"), [
+            'In front: nothing with "writer" in its name, left out 21 s',
+            "14:01:00 to 14:01:21  (left out)"])
+        long = self.rows("w" * 5000)[0]
+        self.assertEqual(long, f'In front: nothing with "{"w" * 77}..." in its name, left out 21 s')
+
+    def test_a_time_without_a_log_is_not_said_to_have_no_application(self):
+        self.assertEqual(self.rows("calc"), [""])
+        answer = self.get("activity", start=T0, end=T0 + P, app="calc")
+        self.assertEqual(answer["reading"]["computers"][0]["unnoted"], [[T0, T0 + P]])
+
+    def test_the_time_between_two_visits_is_none_of_its(self):
+        """The three pictures are of one recording, and the first shows what the last one does."""
+        self.client = self.paired("laptop")
+        self.shown(T0, (0, ["Suppliers", "one"]), (60, ["Inbox", "two"]),
+                   (240, ["Suppliers", "one", "three"]), ended=T0 + P, client=self.client)
+        self.noted((0, SHEET), (60, MAIL), (240, SHEET), end=P)
+        self.assertEqual(self.rows("calc", client=self.client.id), [
+            "In front: LibreOffice Calc 2 min",
+            "14:00:00 to 14:01:00  LibreOffice Calc: north-shelves-count.ods", "  = Suppliers",
+            "  = one", "14:04:00 to 14:05:00  LibreOffice Calc: north-shelves-count.ods",
+            "  = three"])
+
+    def test_the_lines_of_the_desktop_are_learned_from_every_application(self):
+        """What stands on each screen of one application is its own and not the desktop's."""
+        self.client = self.paired("laptop")
+        words = ["Invoices", "Suppliers", "Travel", "Photographs", "Booking"]
+        self.shown(T0, *(picture for number, word in enumerate(words) for picture in (
+            (40 * number, ["Files", "Insert", word]), (40 * number + 20, ["Files", f"{word} 2"]))),
+            ended=T0 + 200, client=self.client)
+        self.noted(*(window for number in range(5) for window in (
+            (40 * number, ("calc", "Calc", f"Table {number}")), (40 * number + 20, WEB))), end=200)
+        rows = self.rows("calc", 0, 200, client=self.client.id)
+        self.assertEqual([row for row in rows if row[0] == " "],
+                         ["  = Insert", *(f"  = {word}" for word in words)])
+
+    def test_a_picture_from_before_the_stretch_counts_by_what_was_in_front_as_it_began(self):
+        self.noted((0, SHEET), (20, MAIL), (60, SHEET), end=P)
+        self.assertEqual(self.rows("calc", 30, 60), ['In front: nothing with "calc" in its name'])
+        self.assertEqual(self.rows("mail", 30, 60), [
+            "In front: Mail 30 s", "14:00:30 to 14:01:00  Mail: Inbox - user@example.com",
+            "  = north.ods", "  = Suppliers"])
+
+    def test_an_application_has_to_be_named(self):
+        for app in ("", "%20", "%20&client=c_of_none"):
+            status, answer, _ = self.ask(
+                f"{test_text_api.JOB}/activity?start={T0}&end={T0 + P}&app={app}")
+            self.assertEqual((status, answer["error"]), (400, "bad_query"), app)
 
 
 class Command(Log, test_text_cli.CommandCase):

@@ -8,8 +8,8 @@ a query is read and what an answer is made of:
                                          The query has `words` and can have `start`, `end`,
                                          `client`, `limit`, `next` and `app` (`found`)
     GET  /v1/owner/jobs/<job>/activity   what stood on the screens between `start` and `end`, in
-                                         one text. The query has these two and can have `offset`
-                                         and `client` (`told`)
+                                         one text. The query has these two and can have `offset`,
+                                         `client` and `app` (`told`)
     GET  /v1/owner/jobs/<job>/text       how far the screens are read, in numbers. The query can
                                          have `start`, `end` and `client` (`text_search.progress`)
 
@@ -71,8 +71,9 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
     store, settings, now = service.store, service.settings, int(service.clock())
     job, kind = store.job(match.group(1))["slug"], match.group(2)
     asked = _read(query)
+    app = asked.get("app", [None])[0]
     if kind == "search":
-        return 200, found(store, job, settings, *searched(query), asked.get("app", [None])[0])
+        return 200, found(store, job, settings, *searched(query), app)
     start, end, clients = _narrowed(asked)
     if kind == "text":
         return 200, text_search.progress(store, job, settings, now, start, end, clients)
@@ -80,7 +81,7 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
         raise TextError("bad_query", "start and end, the moments between which the text tells "
                                      "what stood on the screens, are required")
     return 200, told(store, job, settings, start, end, now,
-                     _number(asked, "offset", -OFFSET, OFFSET, 0), clients)
+                     _number(asked, "offset", -OFFSET, OFFSET, 0), clients, app)
 
 
 def found(store: Store, job: str, settings: dict, question: str, start: float | None = None,
@@ -95,23 +96,26 @@ def found(store: Store, job: str, settings: dict, question: str, start: float | 
 
 
 def told(store: Store, job: str, settings: dict, start: float, end: float, now: float,
-         offset: int = 0, clients: Collection[str] | None = None) -> dict:
+         offset: int = 0, clients: Collection[str] | None = None, app: str | None = None) -> dict:
     """The answer of `activity`: `start`, `end` and `now`; `text` (`digest.tell`), whose times are
     those of a clock that is `offset` minutes from UTC; `meetings`, those that overlap the stretch,
-    the oldest first; and `reading`. A stretch longer than `LONGEST` is refused, and so is one that
-    begins before 1970 on that clock: Windows has no date for such a time."""
+    the oldest first; `reading`; and `application` where there is an `app`. A stretch longer than
+    `LONGEST` is refused, and so is one that begins before 1970 on that clock: Windows has no date
+    for such a time."""
     if end - start > LONGEST:
         raise TextError("bad_query", f"one text covers {LONGEST // 3600} hours at the most")
     if start + 60 * offset < 0:
         raise TextError("bad_query", "a text begins in 1970 at the earliest")
-    asked = text_search.asked(store, job, settings, start, end, now, offset, clients)
+    asked = text_search.asked(store, job, settings, start, end, now, offset, clients, app)
     return {"start": start, "end": end, "now": now, "text": digest.tell(asked),
             "meetings": sorted(({key: value for key, value in meeting.items()
                                  if key not in text_search.FOR_THE_CUT}
                                 for computer in asked["computers"]
                                 for meeting in computer["meetings"]),
                                key=lambda meeting: meeting["start"]),
-            "reading": text_search.reading(store, job, settings, start, end, clients)}
+            "reading": text_search.reading(store, job, settings, start, end, clients,
+                                           windows=app is not None),
+            **({} if app is None else {"application": app})}
 
 
 # How a query is read

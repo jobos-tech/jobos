@@ -9,6 +9,10 @@ COMPUTER = ("Only this computer, by its name as jobos_computers gives it. Defaul
             "of the job. Where an error lists identifiers, give one of them instead.")
 """What the tools for the words of a job say of `computer`."""
 
+APPLICATION = ("Only the times at which this application was in front, by a part of its name as "
+               "the text of jobos_activity gives it, such as `calc`. Default: every application.")
+"""What the tools for the words of the screens say of `application`."""
+
 COMPUTERS = {
     "name": "jobos_computers",
     "description": (
@@ -55,9 +59,13 @@ ACTIVITY = {
         "order of time, with an entry for each thing that was in front: from when to when, its "
         "title, and rows of its text. A row marked = stood there when the entry began; a row "
         "marked + was first seen later in it. Each row is told once, so a thing that somebody "
-        "went back to has its title again and only its new rows. Rows in parentheses are times "
-        "without a recording, times that are deleted or not read, meetings, and what was left "
-        "out. The text is never longer than 12,000 characters, or twice that where the clock was "
+        "went back to has its title again and only its new rows. Where a computer notes its "
+        "windows, the text begins with the applications that were in front and for how long, and "
+        "a title is that of the window, behind the name of its application. Rows in parentheses "
+        "are times without a recording, times that are deleted or not read, meetings, times "
+        "marked `left out`, and how much there was no room for. Times marked `left out` are ones "
+        "in which the person had something open that JobOS does not record. Do not guess what it "
+        "was. The text is never longer than 12,000 characters, or twice that where the clock was "
         "changed in the stretch: ask for a shorter stretch to see more of it, and look at one "
         "moment with jobos_screen. `note` says what the answer cannot know, such as times that "
         "are not read, and is null where it has nothing to say. Where it says why the words of new "
@@ -88,6 +96,10 @@ ACTIVITY = {
             "computer": {
                 "type": "string",
                 "description": COMPUTER,
+            },
+            "application": {
+                "type": "string",
+                "description": APPLICATION,
             },
         },
         "required": [],
@@ -132,6 +144,10 @@ SEARCH = {
             "computer": {
                 "type": "string",
                 "description": COMPUTER,
+            },
+            "application": {
+                "type": "string",
+                "description": APPLICATION,
             },
             "next": {
                 "type": "string",

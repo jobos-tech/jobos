@@ -387,7 +387,7 @@ class WhatTheModelReads(unittest.TestCase):
     def test_its_arguments_are_those_that_the_tool_reads(self):
         asked = schemas.SEARCH["parameters"]
         self.assertEqual((list(asked["properties"]), asked["required"]),
-                         (["words", "from", "to", "computer", "next"], ["words"]))
+                         (["words", "from", "to", "computer", "application", "next"], ["words"]))
 
     def test_jobos_screen_says_that_it_takes_the_moment_of_a_place(self):
         self.assertIn("With thousandths, as jobos_search gives `at`, it is the picture that was "

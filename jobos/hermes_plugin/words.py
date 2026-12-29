@@ -8,6 +8,10 @@ the words that are missing for words that were never on a screen, so what is mis
 answer as its `note` (`_note`). Where nothing is read, and the server says why, the reason stands in
 the place of an answer (`_refuse_unread`).
 
+Both tools for the screens can be asked for one application (`application`). A server that is older
+than the log of the windows answers such a question for all of them, and that answer is not passed
+off as narrowed (`_about`).
+
 The server writes one text by one distance from UTC. So a stretch in which the clock was put forward
 or back is asked for in parts, and their texts stand under each other.
 
@@ -57,13 +61,16 @@ minutes, is then sent, and is read when its turn comes."""
 KINDS = {"unread": "The words of these times{of} are not read",
          "in_part": "The words of these times{of} are read in part",
          "failed": "The words of these times{of} could not be read",
-         "deleted": "These times{of} were deleted at a person's word"}
+         "deleted": "These times{of} were deleted at a person's word",
+         "unnoted": "Nothing is noted of the windows{of} for these times, so nothing of them is in "
+                    "this answer"}
 """What a note says of the lists of times that the server gives for each computer, in this order.
 `{of}` is the place of the computer's name."""
 
 
 LISTS = ("recorded", "deleted", "read", "in_part", "unread", "failed")
-"""The lists of times that the server gives for each computer, each in the order of time."""
+"""The lists of times that the server gives for each computer, each in the order of time. Asked
+about one application it gives one more, `unnoted`: what has no log of the windows."""
 
 
 @answering
@@ -74,9 +81,10 @@ def activity(settings: dict, args: dict) -> dict:
     known = server.clients(ended=True)
     chosen = tools._client(server, args.get("computer"), known)
     changes = clock.turns(math.floor(begins), math.ceil(ends))
-    parts = [json.loads(server.about_job(
+    app = _application(args)
+    parts = [_about(app, server.about_job(
         "activity", start=_asked(first), end=_asked(last), offset=clock.offset(first) // 60,
-        client=[client["id"] for client in chosen] if chosen else None))
+        client=[client["id"] for client in chosen] if chosen else None, app=app))
         for first, last in pairwise([begins, *changes, ends])]
     text = parts[0]["text"]
     for change, part in zip(changes, parts[1:]):
@@ -84,9 +92,31 @@ def activity(settings: dict, args: dict) -> dict:
     reading, now = _in_one([part["reading"] for part in parts]), parts[-1]["now"]
     _refuse_unread(reading)
     return {"job": server.job, "clock": clock.said, "from": tools._local(begins, clock),
-            "to": tools._local(ends, clock), "now": tools._local(now, clock), "text": text,
+            "to": tools._local(ends, clock), "now": tools._local(now, clock),
+            **_narrowed_to(parts[0]), "text": text,
             "note": _note(reading, _called(server, known) if _several(known) else {}, ends, now,
                           clock)}
+
+
+def _application(args: dict) -> str | None:
+    """The part of an application's name in the arguments, and None where there is none."""
+    return str(args.get("application") or "").strip() or None
+
+
+def _about(app: str | None, answer: bytes) -> dict:
+    """What the server answered to a question about this application, or about all of them. One that
+    knows no applications passes over the key, as over every key that is new to it, and answers for
+    all: its answer does not repeat what was asked for."""
+    said = json.loads(answer)
+    if app and "application" not in said:
+        raise No("This JobOS server is older than the plugin and cannot tell applications apart. "
+                 "Without `application` it answers for all of them.")
+    return said
+
+
+def _narrowed_to(answer: dict) -> dict:
+    """The application that an answer of the server is about, for the answer of a tool."""
+    return {key: answer[key] for key in ("application",) if key in answer}
 
 
 def _changed(change: int, clock: Clock) -> str:
@@ -104,8 +134,9 @@ def _in_one(readings: list[dict]) -> dict:
         return readings[0]
     computers: dict[str, dict] = {}
     for one in (one for reading in readings for one in reading["computers"]):
-        before = computers.get(one["client"], dict.fromkeys(LISTS, []))
-        held = {name: _joined([*before[name], *one[name]]) for name in LISTS}
+        before = computers.get(one["client"], {})
+        held = {name: _joined([*before.get(name, []), *one[name]])
+                for name in (*LISTS, "unnoted") if name in one}
         read = [*held["read"], *held["in_part"]]
         computers[one["client"]] = {
             **one, **held, "read_from": min((begins for begins, _ in read), default=None),
@@ -158,10 +189,11 @@ def _up_to_now(args: dict, clock: Clock) -> tuple[float, float]:
 def search(settings: dict, args: dict) -> dict:
     server = server_of(settings)
     clock, known, (begins, ends), query = _looked_for(server, args)
-    found = json.loads(server.about_job("search", **query))
+    app = _application(args)
+    found = _about(app, server.about_job("search", **query, app=app))
     _refuse_unread(found["reading"])
     called = _called(server, known)
-    return {"job": server.job, "clock": clock.said,
+    return {"job": server.job, "clock": clock.said, **_narrowed_to(found),
             "places": [_place(place, called, clock) for place in found["places"]],
             "next": found["next"],
             "note": _note(found["reading"], called if _several(known) else {}, ends, clock.now,
@@ -327,7 +359,7 @@ def _note(reading: dict, names: dict[str, str], end: float | None, now: float, c
     for kind, begins in KINDS.items():
         if kind != "deleted" or deleted:
             said += [f"{begins.format(of=of(one))}: {_times(one[kind], clock)}."
-                     for one in computers if one[kind]]
+                     for one in computers if one.get(kind)]
     if not found:
         said += [f"The screen{of(one)} is read from {tools._local(one['read_from'], clock)} to "
                  f"{tools._local(one['read_to'], clock)}."
