@@ -44,6 +44,8 @@ Debian, Ubuntu, Windows and macOS.
 
 ## The first hour
 
+In a new terminal, because the one that installed JobOS may not find its command yet:
+
 ```
 jobos setup
 ```
@@ -68,9 +70,10 @@ look at your day in a browser, on the computer that keeps the recordings:
 jobos server page
 ```
 
-This prints an address, which works once and for two minutes. The page shows the last twelve hours.
-Click on a bar, and you see the screen at that moment and can play the recording from there. What
-is recorded now shows within about ten minutes.
+This prints an address, which works once and for two minutes. The page shows the last twelve hours
+as a bar for each computer, with a block where something was recorded. In the first hour that is a
+small one, near the right end. Click on it, and you see the screen at that moment and can play the
+recording from there. What is recorded now shows within about ten minutes.
 
 ## What you can do with it
 
