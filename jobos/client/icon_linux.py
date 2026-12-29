@@ -97,6 +97,12 @@ IDLE_SECONDS = 15
 ASK_MS = 2000
 """How long somebody who may know it can take to answer."""
 
+NO_PLACE = ("This desktop has no place for JobOS's icon. On GNOME the extension AppIndicator gives "
+            "it one.")
+NO_BINDINGS = ("JobOS's icon needs a Python with the GLib bindings, which this computer lacks, so "
+               "nobody tells you when the recording stops. Debian and Ubuntu: apt install "
+               "python3-gi, then run `jobos client icon on`.")
+
 
 # -- how it is started ---------------------------------------------------------------------------
 
@@ -104,6 +110,15 @@ def command() -> list[str]:
     """What starts this program. Empty where no Python of this computer has `gi`."""
     return next(([python, "-I", "-B", str(Path(__file__).resolve())]
                  for python in (SYSTEM_PYTHON, sys.executable) if _has_gi(python)), [])
+
+
+def missing(place: bool | None) -> str:
+    """What this computer lacks for the icon, in sentences for the person, and nothing where it
+    lacks nothing. `place` is what this program has told of it, None where it does not run or has
+    not told of it yet."""
+    if place is None and not command():
+        return NO_BINDINGS
+    return NO_PLACE if place is False else ""
 
 
 def _has_gi(python: str) -> bool:

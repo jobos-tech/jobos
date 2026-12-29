@@ -162,17 +162,17 @@ Description=JobOS {noun}
 ExecStart={command}
 Restart=on-failure
 RestartSec=10
-{more}KillMode=mixed
-TimeoutStopSec={stop}
+{more}TimeoutStopSec={stop}
 
 [Install]
 WantedBy=default.target
 """
 
 _ENDS = ("# The stop signal goes to the main process alone, which ends what it started itself and\n"
-         "# closes its recordings. It has a minute for that.\n")
+         "# closes its recordings. It has a minute for that.\nKillMode=mixed\n")
 _ENDS_ITS_FACE = ("# The stop signal goes to the main process alone, which ends the program that "
-                  "shows the icon.\n")
+                  "shows the icon.\n# What a click has started goes on, such as a browser.\n"
+                  "KillMode=process\n")
 
 _WAITS_LONGER = "RestartSteps=5\nRestartMaxDelaySec=300\n"
 """What the server's unit holds beside `RestartSec=`: systemd waits longer after each failure,
@@ -791,6 +791,11 @@ class _Systemd:
                 "This login has no systemd user manager, which is what starts a program at "
                 "login on this system (`systemctl --user` does not answer). Start the "
                 f"{_NOUN[self.role]} by hand with: jobos {_WORDS[self.role]} run")
+        if self.role == "icon":
+            from jobos.client import icon_linux
+
+            if lacks := icon_linux.missing(None):
+                raise Unsupported(lacks)
 
     def exists(self) -> bool:
         return self.path.is_file()

@@ -88,10 +88,14 @@ as long as the application runs, and macOS never asks again after that."""
 
 NONE_HERE = "JobOS has no icon on this system yet."
 THERE = "JobOS's icon is there, and starts at login from now on."
-IS_FOR = ("JobOS's icon is in the menu bar now. It says whether JobOS records, and lets you pause "
-          "it. It also tells you with a notification when nothing is recorded although you are at "
-          "the computer.")
-"""The same for somebody who has just set JobOS up and does not know of it."""
+IS_FOR = ("JobOS's icon is {} now. It says whether JobOS records, and lets you pause it. It also "
+          "tells you with a notification when nothing is recorded although you are at the "
+          "computer.")
+"""The same for somebody who has just set JobOS up and does not know of it. `on` puts in where."""
+WHERE = {"darwin": "in the menu bar", "linux": "in the panel"}
+UNSEEN = ("JobOS tells you with a notification from now on when nothing is recorded although you "
+          "are at the computer.")
+"""In the place of either on a desktop that has no place for the icon."""
 GONE = ("JobOS's icon is gone and does not come back at login. Nobody tells you now when the "
         "recording stops. `jobos client icon on` brings it back.")
 NOT_THERE = ("does not run, so nobody tells you when the recording stops. `jobos client icon on` "
@@ -245,6 +249,7 @@ def _started(module: str) -> Face:
 
 _FACES: dict[str, Callable[[], Face]] = {
     "darwin": _of_the_application,
+    "linux": lambda: _started("icon_linux"),
 }
 """How this program comes by its face, on each system that has one. On a system without a line here
 there is no icon: nothing starts one, and no command and no sentence speaks of it (`has_face`). The
@@ -429,34 +434,49 @@ def _command(args: argparse.Namespace) -> int:
 
 def on(there: str = THERE) -> str:
     """Install the entry that starts the icon at login, and start an icon where none runs. Returns
-    the sentences to print, which begin with `there` once it runs and comes back at each login.
-    Raises `autostart.Unsupported` or `autostart.Failed`."""
+    the sentences to print. Once it runs and comes back at each login they begin with `there`, or
+    with `UNSEEN` where the desktop shows none. Raises `autostart.Unsupported` or
+    `autostart.Failed`."""
     try:
         said = autostart.on("icon")
     except autostart.NotRunning as kept:
         raise autostart.Failed(f"{kept.installed} But {kept}") from None
     if not _stands():
         return said
-    # An icon that was started a moment ago has not told of it yet. Only that of a Mac ever does.
-    known = notifications(autostart.STARTED_SECONDS if autostart._system() == "darwin" else 0)
+    # An icon that was started a moment ago has not told yet what there is to know of it.
+    system, until = autostart._system(), time.monotonic() + autostart.STARTED_SECONDS
+    tells = {"darwin": "notifications", "linux": "place"}.get(system)
+    while (now := told(paths.dirs())).get(tells) is None and tells and time.monotonic() < until:
+        time.sleep(autostart.POLL_SECONDS)
+    there = UNSEEN if now.get("place") is False else there.format(WHERE.get(system, "there"))
+    known = _known(now)
     return f"{there}\n{known}" if known else there
 
 
-def notifications(seconds: float = 0) -> str:
-    """What the person has to know of the notifications, empty where that is nothing. An icon that
-    has not told of them yet is waited for, for so many seconds at the most."""
-    until = time.monotonic() + seconds
-    while (state := told(paths.dirs()).get("notifications")) is None and time.monotonic() < until:
-        time.sleep(autostart.POLL_SECONDS)
-    return NOTIFICATIONS.get(state, "")
+def _known(now: dict) -> str:
+    """What the person has to know of an icon that runs, by what it has said of itself: that the
+    desktop has no place for it, or how macOS stands on its notifications. Empty for nothing."""
+    return _lacking(now.get("place")) or NOTIFICATIONS.get(now.get("notifications"), "")
+
+
+def _lacking(place: bool | None) -> str:
+    """What a Linux computer lacks for the icon (`icon_linux.missing`), empty on another system."""
+    if autostart._system() != "linux":
+        return ""
+    from jobos.client import icon_linux
+
+    return icon_linux.missing(place)
 
 
 def amiss() -> str:
-    """What `jobos client status` says of the icon: that none runs, or that macOS does not show its
-    notifications. Empty where the person misses nothing, and on a system that has no icon."""
+    """What `jobos client status` says of the icon: that none runs, that this computer lacks what
+    shows it, or that macOS does not show its notifications. Empty where the person misses nothing,
+    and on a system that has no icon."""
     if not has_face():
         return ""
-    return notifications() if runs(paths.dirs()) else f"The icon {NOT_THERE}"
+    if runs(paths.dirs()):
+        return _known(told(paths.dirs()))
+    return _lacking(None) or f"The icon {NOT_THERE}"
 
 
 def off() -> str:
@@ -468,10 +488,10 @@ def off() -> str:
 
 
 def status() -> str:
-    """Whether the icon runs and whether it starts at login, and of one that runs what the person
-    has to know of its notifications, in sentences."""
+    """Whether the icon runs and whether it starts at login, and what the person has to know of one
+    that runs or lacks for one that does not, in sentences."""
     now = "The icon runs, and starts at login." if _stands() else autostart.status("icon")["detail"]
-    known = notifications() if runs(paths.dirs()) else ""
+    known = _known(told(paths.dirs())) if runs(paths.dirs()) else _lacking(None)
     return f"{now}\n{known}" if known else now
 
 

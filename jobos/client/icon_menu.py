@@ -467,7 +467,7 @@ def _refusal(error: Exception) -> str:
     return isinstance(error, OSError) and paths.refused(error) or str(error)
 
 
-def open_the_page(dirs: paths.Dirs) -> int:
+def open_the_page(dirs: paths.Dirs, system: str = sys.platform) -> int:
     """The program of "Open the page of today": have this computer's browser open the server's page
     as `jobos server page --open` does, at the timeline of this computer's job. The day is today by
     the clock of the job, because the page reads it by that one. Returns the status."""
@@ -478,6 +478,11 @@ def open_the_page(dirs: paths.Dirs) -> int:
     from jobos.server import run as server_run
     from jobos.server.store import Store, StoreError
 
+    if system == "linux":
+        # The icon starts at login, before the desktop has told of the display that a browser needs.
+        from jobos.client.recorder import linux
+
+        os.environ.update(linux.display_environment())
     try:
         known, found = pairing.load(dirs), running.find(dirs)
         if known is None or found is None:

@@ -15,7 +15,7 @@ import unittest
 from unittest import mock
 
 from jobos import autostart, files, paths
-from jobos.client import icon
+from jobos.client import icon, icon_linux
 from jobos.client.recorder import macos
 from tests import test_autostart as stand_ins
 from tests.test_icon_watch import Clock
@@ -31,6 +31,13 @@ ASKS = ("macOS asks whether JobOS may give notifications. The question stands at
 SHOWS_NONE = ("macOS shows no notifications of JobOS, so its icon alone says when nothing is "
               "recorded. To change that, open System Settings, Notifications, JobOS, and switch on "
               "Allow notifications.\n")
+UNSEEN = ("JobOS tells you with a notification from now on when nothing is recorded although you "
+          "are at the computer.\n")
+NO_PLACE = ("This desktop has no place for JobOS's icon. On GNOME the extension AppIndicator gives "
+            "it one.\n")
+NO_BINDINGS = ("JobOS's icon needs a Python with the GLib bindings, which this computer lacks, so "
+               "nobody tells you when the recording stops. Debian and Ubuntu: apt install "
+               "python3-gi, then run `jobos client icon on`.")
 
 HELPER = """
 import os, sys
@@ -50,8 +57,11 @@ class Account(stand_ins.Fixture):
         super().setUp()
         self.by_hand, self.notes = False, [{"pid": 4711, "notifications": "allowed"}]
         os.environ.pop("FAKE_HELPER", None)
+        # On a Mac without Apple's tools /usr/bin/python3 asks the person to install them.
+        asks = mock.Mock(side_effect=AssertionError("only Linux needs a Python for the icon"))
         for change in (mock.patch.object(icon, "runs", lambda dirs: self.by_hand or self.up()),
                        mock.patch.object(icon, "told", self.told),
+                       mock.patch.object(icon_linux, "command", asks),
                        mock.patch.object(autostart, "POLL_SECONDS", 0.01)):
             change.start()
             self.addCleanup(change.stop)
@@ -327,22 +337,24 @@ class OnAMac(Account):
 
 
 class OnLinux(Account):
-    """Once a face is there: the line in `icon._FACES` is the test's."""
+    """The program that shows the icon is `jobos.client.icon_linux`. Whether this computer has a
+    Python for it is for the test to say (`shows`)."""
 
     UNIT = "jobos-icon.service"
 
     def setUp(self):
         super().setUp()
-        self.notes = [{"notifications": None}]
-        change = mock.patch.dict(icon._FACES, {"linux": None})
-        change.start()
-        self.addCleanup(change.stop)
+        self.notes, self.shows = [{"place": True, "notifications": None}], ["the face"]
+        for change in (mock.patch.dict(icon._FACES, {"linux": None}),
+                       mock.patch.object(icon_linux, "command", lambda: self.shows)):
+            change.start()
+            self.addCleanup(change.stop)
 
     def up(self):
         return self.UNIT in (self.manager() or {"active": []})["active"]
 
     def test_on_has_systemd_start_it(self):
-        waits = mock.Mock(side_effect=AssertionError("no icon here tells of its notifications"))
+        waits = mock.Mock(side_effect=AssertionError("the icon has told of its place"))
         with mock.patch.object(icon, "time", Clock(sleep=waits)):
             self.assertEqual(self.icon("on"), self.tells(0, ON))
         unit = self.home / ".config" / "systemd" / "user" / self.UNIT
@@ -354,7 +366,8 @@ ExecStart=/opt/py/bin/python3 -P -m jobos client icon run
 Restart=on-failure
 RestartSec=10
 # The stop signal goes to the main process alone, which ends the program that shows the icon.
-KillMode=mixed
+# What a click has started goes on, such as a browser.
+KillMode=process
 TimeoutStopSec=60
 
 [Install]
@@ -363,6 +376,39 @@ WantedBy=default.target
         self.assertEqual(self.changes(), [
             stand_ins.RELOAD, stand_ins.systemctl("enable", self.UNIT),
             stand_ins.systemctl("restart", self.UNIT)])
+        self.assertEqual(self.icon("off"), self.tells(0, OFF))
+
+    def test_a_desktop_without_a_place_for_it_is_said(self):
+        """The icon has told of it a moment after its start. Its notifications come all the same."""
+        self.notes = [{}, {"place": None}, {"place": False}]
+        self.assertEqual(self.icon("on"), self.tells(0, UNSEEN + NO_PLACE))
+        self.assertEqual(len(self.notes), 1)
+        self.assertEqual(self.icon("status"), self.tells(0, STANDS + NO_PLACE))
+        self.notes = [{"place": True}]
+        self.assertEqual(self.icon("on"), self.tells(0, ON))
+        self.assertEqual(self.icon("status"), self.tells(0, STANDS))
+
+    def test_on_waits_no_longer_than_for_the_icon_itself(self):
+        self.notes = [{"place": None}] * 200 + [{"place": False}]
+        with mock.patch.object(autostart, "STARTED_SECONDS", 0.05):
+            self.assertEqual(self.icon("on"), self.tells(0, ON))
+
+    def test_without_a_python_that_can_show_it_nothing_is_installed(self):
+        """An icon could be started again and again there, and nobody would see one."""
+        self.shows = []
+        self.assertEqual(self.icon("on"), self.tells(1, "", NO_BINDINGS))
+        self.assertEqual(self.changes(), [])
+        code, out, _err = self.icon("status")
+        self.assertEqual(code, 0)
+        self.assertTrue(out.endswith(f"\nThe icon does not run now.\n{NO_BINDINGS}\n"), out)
+        # The recorder needs neither, and is started all the same.
+        code, out, err = self.run_command("client", "autostart", "on")
+        self.assertEqual((code, err), (0, f"jobos: {NO_BINDINGS}\n"))
+        self.assertIn("the recorder starts when you log in", out)
+
+    def test_an_icon_that_was_there_before_the_bindings_went_can_be_taken_away(self):
+        self.icon("on")
+        self.shows = []
         self.assertEqual(self.icon("off"), self.tells(0, OFF))
 
     def test_an_icon_that_runs_is_never_ended_by_on(self):
@@ -452,6 +498,11 @@ class OnWindows(Account):
         self.assertEqual(self.icon("off"), self.tells(0, OFF))
         self.assertEqual((self.registry.keys, self.asked), ({self.KEY: {}}, 3))
 
+    def test_on_waits_for_nothing_that_the_icon_does_not_tell(self):
+        waits = mock.Mock(side_effect=AssertionError("there is no word to wait for"))
+        with mock.patch.object(icon, "time", Clock(sleep=waits)):
+            self.assertEqual(self.icon("on"), self.tells(0, ON))
+
     def test_an_icon_that_runs_is_never_ended_by_on(self):
         self.icon("on")
         self.registry.keys[self.KEY]["JobOS icon"] = "another command"
@@ -481,7 +532,13 @@ class OnWindows(Account):
 
 
 class WhereNoFaceIs(Account):
-    """Linux and Windows, until each has a line in `icon._FACES`."""
+    """A system that has no line in `icon._FACES`."""
+
+    def setUp(self):
+        super().setUp()
+        change = mock.patch.dict(icon._FACES, clear=True)
+        change.start()
+        self.addCleanup(change.stop)
 
     def up(self):
         return False

@@ -1,15 +1,17 @@
-"""What `jobos client status` says of JobOS's icon: that none runs, and that macOS does not show its
-notifications. An icon by which the person misses nothing is not spoken of.
+"""What `jobos client status` says of JobOS's icon: that none runs, that macOS does not show its
+notifications, and what a Linux computer lacks for it. An icon by which the person misses nothing is
+not spoken of.
 
 The computer is that of `tests/care_client_support.py`. The system that the test runs on has an icon
 here, and the test says whether one runs.
 """
 
+import sys
 import unittest
 from unittest import mock
 
 from jobos import autostart, files
-from jobos.client import icon, pairing
+from jobos.client import icon, icon_linux, pairing
 from tests import care_client_support as support
 
 MISSING = ("The icon does not run, so nobody tells you when the recording stops. `jobos client "
@@ -26,15 +28,16 @@ ASKED = ("macOS asks whether JobOS may give notifications. The question stands a
 class OfTheIcon(support.Computer):
     def setUp(self):
         super().setUp()
-        self.runs = False
+        self.runs, self.shows = False, ["the face"]
         self.enterContext(mock.patch.dict(icon._FACES, {autostart._system(): None}, clear=True))
         self.enterContext(mock.patch.object(icon, "runs", lambda dirs: self.runs))
+        self.enterContext(mock.patch.object(icon_linux, "command", lambda: self.shows))
 
-    def tells(self, notifications):
-        """The icon runs and has said this of its notifications."""
+    def tells(self, notifications, place=None):
+        """The icon runs and has said this of its notifications and of its place."""
         self.runs = True
         files.write_json(files.private_dir(self.dirs.state / "front") / "icon.json",
-                         {"pid": 4713, "notifications": notifications})
+                         {"pid": 4713, "notifications": notifications, "place": place})
 
     def says(self):
         """The lines between the one on the ring and the one on the reader of the chats, which is
@@ -68,6 +71,16 @@ class OfTheIcon(support.Computer):
         self.tells("refused")
         self.runs = False
         self.assertEqual(self.says(), [MISSING])
+
+    @unittest.skipUnless(sys.platform == "linux", "of the desktops of Linux")
+    def test_what_a_linux_computer_lacks_for_it_is_said(self):
+        self.tells(None, place=True)
+        self.assertEqual(self.says(), [])
+        self.tells(None, place=False)
+        self.assertEqual(self.says(), [icon_linux.NO_PLACE])
+        # That none runs is not all then: the command that starts it would only say this.
+        self.runs, self.shows = False, []
+        self.assertEqual(self.says(), [icon_linux.NO_BINDINGS])
 
     def test_a_computer_that_is_not_paired_misses_nothing(self):
         """It is not meant to record, and the icon would tell it nothing either."""

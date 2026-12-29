@@ -426,7 +426,7 @@ icon is not gone before it: an update cannot replace a program that runs."""
 ICON = """
 import sys, types
 from jobos import autostart
-from jobos.client import icon
+from jobos.client import icon, icon_menu
 
 words = sys.argv[2:]
 sys.modules["jobos.client.icon_of_the_test"] = types.SimpleNamespace(command=lambda: words)
@@ -444,6 +444,8 @@ class Menu:
         return icon.Shown("recording", ())
 
     def choose(self, key):
+        if key == "a program":
+            self.program = icon_menu._Program(["a_module"])
         self.say(key, "was chosen")
 
 
@@ -570,6 +572,31 @@ class TheProcess(unittest.TestCase):
         self.assertEqual((process.returncode, said), (1, ""))
         self.assertIn("a line that a module prints\n", printed)
         self.assertIn("the program that shows JobOS's icon has ended", printed)
+
+    def test_what_a_click_has_started_goes_to_its_end_without_the_icon(self):
+        """As a deletion does, or a browser. That the signal of the system goes to the icon alone is
+        for its entry to say (`tests/test_icon_autostart.py`)."""
+        (self.tmp / "a_module.py").write_text(
+            "import pathlib, time\n"
+            "here = pathlib.Path(__file__).parent\n"
+            "(here / 'begun').touch()\n"
+            "while not (here / 'the icon has ended').exists():\n"
+            "    time.sleep(0.02)\n"
+            "(here / 'done').touch()\n", encoding="utf-8")
+        for number, end in enumerate((lambda icon: icon.stdin.close(), lambda icon: icon.kill())):
+            with self.subTest(number), \
+                    mock.patch.dict(os.environ, {"PYTHONPATH": str(self.tmp)}):
+                for name in ("begun", "the icon has ended", "done"):
+                    (self.tmp / name).unlink(missing_ok=True)
+                process = self.start(way="the application", face=(), stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE)
+                process.stdin.write('{"chosen": "a program"}\n')
+                process.stdin.flush()
+                self.until((self.tmp / "begun").exists)
+                end(process)
+                process.wait(PATIENCE)
+                (self.tmp / "the icon has ended").touch()
+                self.until((self.tmp / "done").exists)
 
     def test_no_application_is_at_the_other_end_of_a_terminal(self):
         for stdin in (None, mock.Mock(isatty=lambda: True)):

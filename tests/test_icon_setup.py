@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 from jobos import autostart, setup
-from jobos.client import icon, pairing
+from jobos.client import icon, icon_linux, pairing
 from tests import test_setup as stand_ins
 
 THERE = ("JobOS's icon is in the menu bar now. It says whether JobOS records, and lets you pause "
@@ -77,14 +77,30 @@ class TheSetup(stand_ins.Computer):
 
 
 class TheStarter(unittest.TestCase):
-    def test_it_says_what_the_icon_is_for_and_where_macos_asks(self):
-        with mock.patch.object(icon, "has_face", lambda: True), \
+    def says(self, system, told):
+        """What it says on a system where the icon has come up and has told this of itself."""
+        with mock.patch.object(autostart, "_system", lambda: system), \
+                mock.patch.object(icon, "has_face", lambda: True), \
                 mock.patch.object(autostart, "on") as on, \
                 mock.patch.object(icon, "_stands", lambda: True), \
-                mock.patch.object(icon, "told", lambda dirs: {"notifications": "asked"}):
+                mock.patch.object(icon, "told", lambda dirs: told):
             said = setup.Starter().icon()
         on.assert_called_once_with("icon")
-        self.assertEqual(said, f"{THERE}\n{icon.NOTIFICATIONS['asked']}")
+        return said
+
+    def test_it_says_what_the_icon_is_for_and_where_macos_asks(self):
+        self.assertEqual(self.says("darwin", {"notifications": "asked"}),
+                         f"{THERE}\n{icon.NOTIFICATIONS['asked']}")
+
+    def test_each_system_has_a_word_of_its_own_for_where_the_icon_is(self):
+        self.assertEqual(self.says("linux", {"place": True}),
+                         THERE.replace("in the menu bar", "in the panel"))
+        self.assertEqual(self.says("win32", {}), THERE.replace("in the menu bar", "there"))
+
+    def test_an_icon_that_the_desktop_does_not_show_is_not_said_to_be_there(self):
+        self.assertEqual(self.says("linux", {"place": False}), (
+            "JobOS tells you with a notification from now on when nothing is recorded although you "
+            f"are at the computer.\n{icon_linux.missing(False)}"))
 
     def test_an_icon_that_does_not_stand_is_not_said_to(self):
         with mock.patch.object(icon, "has_face", lambda: True), \

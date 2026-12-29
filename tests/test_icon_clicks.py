@@ -16,6 +16,7 @@ from unittest import mock
 
 from jobos import files
 from jobos.client import icon_menu, leave_out, pairing
+from jobos.client.recorder import linux
 from jobos.server import page, running
 from jobos.server.run import store_path
 from jobos.server.store import Store, StoreError
@@ -410,6 +411,8 @@ class ThePage(case.Computer):
                                                                            "port": 8760}))
         self.enterContext(mock.patch(
             "webbrowser.open", lambda address: self.opened.append(address) or True))
+        # This login's display, by which another test would know it.
+        self.enterContext(mock.patch.object(linux, "display_environment", lambda: {}))
 
     def opens(self, status=0):
         err = io.StringIO()
@@ -439,6 +442,17 @@ class ThePage(case.Computer):
             self.opens()
             days.add(self.words()["day"])
         self.assertEqual(len(days), 2)
+
+    def test_a_browser_on_linux_gets_the_display_that_the_login_has_now(self):
+        """The icon starts at login, when no desktop has told of its display yet."""
+        given = []
+        with mock.patch.dict(os.environ, {"DISPLAY": ":an-old-one"}), \
+                mock.patch.object(linux, "display_environment", lambda: {"DISPLAY": ":7"}), \
+                mock.patch("webbrowser.open",
+                           lambda address: given.append(os.environ["DISPLAY"]) or True):
+            for system in ("darwin", "linux"):
+                self.assertEqual(icon_menu.open_the_page(self.dirs, system), 0)
+        self.assertEqual(given, [":an-old-one", ":7"])
 
     def test_what_keeps_it_from_opening_is_one_line_and_a_status(self):
         here = "the server does not run on this computer, or does not answer"

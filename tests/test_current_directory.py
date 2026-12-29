@@ -23,7 +23,7 @@ from unittest import mock
 
 import jobos
 from jobos import autostart, files, paths, ring
-from jobos.client import icon_menu, recorder
+from jobos.client import icon_linux, icon_menu, recorder
 from jobos.client.recorder import linux, supervisor
 from jobos.server import text_pass, transcribe
 from jobos.server.archive import Archive
@@ -150,6 +150,23 @@ class Starts(AmongNamesakes):
                 self.assertLess(time.monotonic(), deadline)
                 time.sleep(0.05)
         self.assertEqual((ended[0], "no-such-command" in ended[2]), (2, True), ended)
+        self.assertEqual(self.loaded(), [])
+
+    def test_the_program_that_shows_the_icon_on_linux(self):
+        """It runs with the system's Python, for which JobOS is no package, and with an option that
+        also passes over what the person's environment names. It ends at once: the bus that it is
+        given is not there, or this Python has no bindings for one."""
+        with mock.patch.object(icon_linux, "_has_gi", lambda python: python == sys.executable):
+            words = icon_linux.command()
+        code, errors = self.runs(words, {
+            **os.environ, "PYTHONPATH": str(self.there),
+            "DBUS_SESSION_BUS_ADDRESS": f"unix:path={self.tmp / 'nobody'}"})
+        self.assertEqual((code, self.loaded()), (1, []), errors)
+
+    def test_the_question_whether_an_interpreter_can_show_the_icon(self):
+        (self.there / "gi.py").write_text('open(__file__ + ".loaded", "w").close()\n')
+        with contextlib.chdir(self.there):
+            icon_linux._has_gi(sys.executable)
         self.assertEqual(self.loaded(), [])
 
     def test_the_question_whether_an_interpreter_can_hold_a_share_of_the_screen(self):

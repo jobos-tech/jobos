@@ -4,9 +4,14 @@ The face runs as a program on a bus of the tests' own (`tests/icon_linux_case.py
 asks it what the panels of the desktops ask.
 """
 
+import subprocess
+import sys
 import unittest
+from pathlib import Path
 
-from jobos.client import icon_linux
+import jobos
+from jobos import paths
+from jobos.client import icon, icon_linux, pairing
 from tests import icon_linux_case as case
 
 PAUSES = (("For 5 minutes", "pause 300"), ("Until I resume", "pause"))
@@ -266,6 +271,51 @@ class WhenItOpens(Menu):
         self.assertEqual(self.ask("AboutToShowGroup", "(ai)", [[pause]]), [[], []])
         self.assertEqual(self.face.end(), 0)
         self.assertEqual([line for line in self.face.rest() if "chosen" in line], [])
+
+
+class OfJobos(Menu):
+    """The menu of `jobos client icon run`, which starts the face itself. The computer is one that
+    is not paired, and all that JobOS has on it is in the test's directory."""
+
+    def setUp(self):
+        case.Faced.setUp(self)
+        self.desktop.own(case.WATCHER)
+        self.dirs, self.errors = paths._under(self.directory / "jobos"), self.directory / "errors"
+        with open(self.errors, "wb") as errors:
+            self.icon = subprocess.Popen(
+                [sys.executable, "-P", "-B", "-m", "jobos", "client", "icon", "run"],
+                cwd=self.directory, stdin=subprocess.DEVNULL, stderr=errors, env={
+                    **self.env, "JOBOS_HOME": str(self.directory / "jobos"),
+                    "PYTHONPATH": str(Path(jobos.__file__).resolve().parent.parent)})
+        self.addCleanup(self.icon.wait)
+        self.addCleanup(self.icon.kill)     # its face ends with its pipe
+        [self.name] = self.desktop.called("RegisterStatusNotifierItem")
+
+    def place(self):
+        return icon.told(self.dirs).get("place")
+
+    def test_what_is_clicked_in_the_panel_is_done(self):
+        flag = pairing.paused_flag(self.dirs)
+        numbers = self.numbers()
+        self.assertEqual(min(numbers, key=numbers.get), "JobOS has stopped. Nothing is recorded.")
+        self.assertFalse(flag.exists())
+        self.ask("Event", "(isvu)", f"({numbers['Until I resume']}, 'clicked', <''>, 0)")
+        self.until(flag.exists)
+
+    def test_it_notes_whether_the_desktop_has_a_place_for_it_and_ends_when_it_is_told_to(self):
+        self.until(lambda: self.place() is True)
+        self.desktop.leave(case.WATCHER)
+        self.until(lambda: self.place() is False)
+        self.icon.terminate()
+        self.assertEqual((self.icon.wait(case.SECONDS), self.errors.read_text()), (0, ""))
+        self.assertEqual(icon.told(self.dirs), {})
+
+    def test_nothing_of_it_stays_in_the_panel_when_its_process_is_killed(self):
+        """The entry has systemd end that process alone, so the face has to end by itself."""
+        self.icon.kill()
+        self.until(lambda: self.desktop.ask(
+            "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+            "NameHasOwner", "(s)", [self.name]) == [False])
 
 
 del Menu        # it has no test of its own

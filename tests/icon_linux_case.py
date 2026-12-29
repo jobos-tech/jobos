@@ -211,3 +211,10 @@ class Faced(unittest.TestCase):
     def said(self):
         """What the face has written to its standard error."""
         return self.face.errors.read_text()
+
+    def until(self, holds):
+        """Wait until something holds."""
+        end = time.monotonic() + SECONDS
+        while not holds():
+            self.assertLess(time.monotonic(), end, "it never came to that")
+            time.sleep(.01)

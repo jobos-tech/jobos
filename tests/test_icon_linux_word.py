@@ -60,9 +60,7 @@ class TheWord(case.Faced):
     def test_a_desktop_that_shows_none_is_named_in_the_log(self):
         self.start()
         self.face.tell(say={"title": "JobOS", "text": "x"})
-        until = time.monotonic() + case.SECONDS
-        while not self.said() and time.monotonic() < until:
-            time.sleep(.01)
+        self.until(self.said)
         self.desktop.own(SHOWS_WORDS)
         self.face.tell(say={"title": "JobOS", "text": "y"})
         self.assertEqual(self.desktop.called("Notify")[4], "y")

@@ -131,6 +131,23 @@ class TheProgram(unittest.TestCase):
     def test_there_is_no_command_where_no_python_has_gi(self):
         self.assertEqual(self.command(self.python("one", False), self.python("two", False)), [])
 
+    def test_what_a_computer_lacks_for_it(self):
+        there = mock.Mock(return_value=["the face"])
+        with mock.patch.object(icon_linux, "command", there):
+            self.assertEqual((icon_linux.missing(True), icon_linux.missing(None)), ("", ""))
+            self.assertEqual(icon_linux.missing(False), (
+                "This desktop has no place for JobOS's icon. On GNOME the extension AppIndicator "
+                "gives it one."))
+            there.return_value = []
+            self.assertEqual(icon_linux.missing(None), (
+                "JobOS's icon needs a Python with the GLib bindings, which this computer lacks, so "
+                "nobody tells you when the recording stops. Debian and Ubuntu: apt install "
+                "python3-gi, then run `jobos client icon on`."))
+            # An icon that has told of its place runs, so nobody has to look for a Python for it.
+            there.side_effect = AssertionError("each look starts a program")
+            self.assertEqual(icon_linux.missing(True), "")
+            self.assertIn("no place", icon_linux.missing(False))
+
     def test_the_module_is_imported_without_gi_and_without_the_rest_of_jobos(self):
         # The system's Python can be older than the one that JobOS needs, and does not find the
         # package `jobos` of an installed tool.
