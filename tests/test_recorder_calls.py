@@ -5,7 +5,7 @@ import re
 import unittest
 
 from jobos.client.recorder import calls
-from jobos.server import records
+from jobos.server import meetings, records
 from tests.documents import flat, read
 
 T0 = 1_767_000_000
@@ -312,7 +312,9 @@ class WhatTheDocumentsSay(unittest.TestCase):
                   "held the microphone for ten seconds",
                   f"nothing was heard for {calls.QUIET_SECONDS} seconds, and takes the call for "
                   "over two minutes after its microphone was let go",
-                  "nobody has said a word for five minutes")
+                  "nobody has said a word for five minutes",
+                  "after ten minutes in which little or nothing was heard")
+        self.assertEqual(10 * 60, (meetings.GAP_PERIODS + 1) * meetings.PERIOD)
         self.says(flat("docs/privacy.md"), "looks every two seconds which programs")
 
 

@@ -6,9 +6,9 @@ agent, which asks for it, writes it and tells the person. The rule stands here a
 asks knows nothing of it.
 
 The computer on which the call was made knows its end best: the program in which one talks lets go
-of the microphone (`jobos.client.recorder.calls`). While the computer says that a call goes on, no
-record of that time is due. Once it says that the call ended, the record is due as soon as every
-word up to then is heard.
+of the microphone (`jobos.client.recorder.calls`). While the computer says that a call goes on, the
+record of a meeting in it is due only when the meeting is over by its sound. Once the computer says
+that the call ended, the record is due as soon as every word up to then is heard.
 
 Not every computer can say it, and who only listens to a talk without a microphone is in no call.
 Then silence decides, or the bytes of the recordings, by which the server can tell later that the
@@ -171,8 +171,9 @@ def due(files: list[sqlite3.Row], open: bool, current: bool, told: list[dict],
     last call of its computer (`timeline.last_call`), None where the computer says nothing of one.
 
     Nothing is due while a file waits to be heard, or where none could be; of a meeting whose
-    record is there; of one whose sound ended more than `RECENT` seconds ago; and while a call goes
-    on that had begun when this sound ended.
+    record is there; of one whose sound ended more than `RECENT` seconds ago; and of one that may
+    still be going on, during a call that had begun when this sound ended. A call can go on all day,
+    as in a voice channel that somebody stays in, so it holds back no meeting that is over.
 
     Beside that, the first message is due when the person has taken part (`TOOK_PART`), and a later
     one when the others have said something more since the last (`MORE_WORDS`). It is due once the
@@ -190,8 +191,9 @@ def due(files: list[sqlite3.Row], open: bool, current: bool, told: list[dict],
                           else ("me", -math.inf, TOOK_PART))
     if call and call["since"] < ends:
         if call["ended"] is None:
-            return False
-        if call["ended"] <= ends and _count(files, side, after, call["ended"]) >= least:
+            if open:
+                return False
+        elif call["ended"] <= ends and _count(files, side, after, call["ended"]) >= least:
             return True
     if len(told) > 1 or open and (told or hearing.silence(files) < SILENCE_SECONDS):
         return False

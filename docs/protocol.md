@@ -147,9 +147,10 @@ itself, an object, or `null` where there is nothing to say.
 `call` is the last call at this computer, such as `{"since": 1773482400, "ended": 1773484200}`, in
 whole seconds since 1970 and in at most twelve digits. `ended` is `null` while the call goes on, and
 `call` is `null` where the client knows of none. The server goes by it when it says that the record
-of a meeting is due. None is while a call goes on, which a report says for three minutes. When the
-call has ended, the record is due as soon as every word up to then was heard. Where a client says
-nothing of calls, or something that cannot be true, the server waits for a silence.
+of a meeting is due. That of a meeting that may still be going on is not while a call goes on,
+which a report says for three minutes. When the call has ended, the record is due as soon as every
+word up to then was heard. Where a client says nothing of calls, or something that cannot be true,
+the server waits for a silence.
 
 The server makes one word of the newest report and its age, for what the computer does now. The
 agent's tool `jobos_computers` gives it as `state`. The server's page has a sentence for it in the

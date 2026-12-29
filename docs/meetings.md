@@ -86,10 +86,12 @@ call. A video that you watch is none. Two things can put the end in the wrong pl
   of the call after two minutes, while the others talk on. The recording goes on all the same.
 
 From then on the record of the meeting can be written. The server hands no meeting out for that
-while its call goes on. Where a computer does not see its calls, the server waits until nobody has
-said a word for five minutes, or until the meeting is over. That is so on Linux where `pactl` is
-older than 16, and for a call on a telephone beside the computer. When the server hands the meeting
-out, Hermes Agent writes the record and sends it to you, where you have [named a place for
+while its call goes on. Only after ten minutes in which little or nothing was heard does it take the
+meeting for over all the same, because a voice channel in which you stay is one call all day. Where
+a computer does not see its calls, the server waits until nobody has said a word for five minutes,
+or until the meeting is over. That is so on Linux where `pactl` is older than 16, and for a call on
+a telephone beside the computer. When the server hands the meeting out, Hermes Agent writes the
+record and sends it to you, where you have [named a place for
 it](agents.md#the-record-of-each-meeting). Otherwise it comes with the [daily
 pass](agents.md#the-daily-pass).
 

@@ -14,11 +14,12 @@ from jobos import files, paths, ring
 from jobos.client import api, pairing
 from jobos.client import run as client_run
 from jobos.client.recorder import supervisor
-from jobos.server import records, timeline
+from jobos.server import meetings, records, timeline
 from tests import test_fast_records_due as rule
 from tests.test_fast_records_due import TALK, TEN, file, message, said, waits
 from tests.test_fast_records_next import Handed
 from tests.test_fast_words_transcript import BEGAN, turn
+from tests.test_server_meetings import LOUD, QUIET, row
 
 T0, P = rule.T0, rule.P
 END = T0 + 2 * P + 280
@@ -52,15 +53,45 @@ class WhileACallGoesOn(unittest.TestCase):
         self.holds(
             ("ten minutes of silence, and nothing is said of a call", True, silent),
             ("they are a pause in the call", False, silent, on),
-            ("also where the bytes tell no more sound", False, silent, {**on, "open": False}),
             ("nor is the second message", False, [*TALK, file(2, said(500))],
-             {**on, "open": False, "told": [message(T0 + P + 299)]}),
+             {**on, "told": [message(T0 + P + 299)]}),
             ("it began in the last second of the sound", False, silent,
              {"call": call(since=T0 + 4 * P - 1, ended=None)}))
 
     def test_the_record_of_a_time_before_it_is(self):
         self.holds(("it began when the sound had ended", True, [*TALK, file(2), file(3)],
                     {"call": call(since=T0 + 4 * P, ended=None)}))
+
+    def test_nor_does_it_hold_back_the_record_of_a_meeting_in_it_that_is_over(self):
+        """Somebody stays in a voice channel all day, and its program keeps the microphone."""
+        on = {"call": call(since=T0 - 9 * P, ended=None), "open": False}
+        told = [message(T0 + P + 299)]
+        self.holds(
+            ("the first message", True, [*TALK, file(2), file(3)], on),
+            ("the second", True, [*TALK, file(2, said(100)), file(3)], {**on, "told": told}),
+            ("too little was said since the first", False, [*TALK, file(2, said(99)), file(3)],
+             {**on, "told": told}),
+            ("a third, which silence would decide", False, [*TALK, file(2, said(500)), file(3)],
+             {**on, "told": [message(T0), *told]}))
+
+    def test_a_break_of_nine_minutes_is_none_of_its_ends(self):
+        """A meeting is over after two periods in which little or nothing was heard. The one before
+        this break has at least half of it in talk."""
+        for last in (150, 200, 299):    # the second of that period at which the break begins
+            words = [*TALK, file(2, turn(0, last, "Let us get a coffee.")), file(3), file(4)]
+            sound = [row(period, far=LOUD * share) for period, share in
+                     [(-n, QUIET / LOUD) for n in range(8, 0, -1)]
+                     + [(0, 1), (1, 1), (2, last / P), (3, QUIET / LOUD), (4, QUIET / LOUD)]]
+            began = T0 + 2 * P + last
+            for minutes, wanted in ((0, False), (4, False), (9, False), (15, True)):
+                now = began + minutes * 60
+                [meeting], _ = meetings.found(
+                    [one for one in sound if one["start"] + P <= now], now)
+                there = [one for one in words if one["start"] + P <= now]
+                with self.subTest(last=last, minutes=minutes):
+                    self.assertIs(meeting["open"], not wanted)
+                    self.assertIs(records.due(there, meeting["open"], False, [], now,
+                                              call(ended=None)), wanted)
 
 
 class OnceTheCallHasEnded(unittest.TestCase):
@@ -183,6 +214,20 @@ class TheServer(Handed):
         self.reports(call=call(BEGAN, None))
         self.reports(call=call(BEGAN, self.SOUND_ENDS - 6))
         self.assertEqual(self.given(), self.meeting()["id"])
+
+    def test_a_day_in_a_voice_channel_has_a_record_of_each_meeting_when_it_is_over(self):
+        """The program keeps the microphone from the morning on, so one call goes on all day."""
+        first = self.meeting()["id"]
+        for later in (None, 14):
+            meeting = self.one_more(later) if later else first
+            self.goes_on()
+            self.reports(call=call(BEGAN - 9 * P, None))
+            self.assertIsNone(self.given(), "the meeting may be going on")
+            self.goes_on(open=0)
+            answer = self.next()["meeting"]
+            self.assertEqual(answer["id"], meeting)
+            self.record(answer["wording"], meeting=meeting, input=answer["input"])
+            self.assertIsNone(self.given())
 
     def ends(self, first, last):
         """Another call ends, from file `first` to file `last`, in which much was said."""

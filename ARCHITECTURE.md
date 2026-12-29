@@ -2300,8 +2300,13 @@ nothing of it. A record is due when all of this holds:
 | Or the meeting seems to be over, where the computer says nothing of a call in its time | nobody said a word in the last 300 seconds of its sound, or its mark is gone | the mark goes ten minutes and more after the last word. A stretch that is missing or could not be heard is no silence |
 | It is news | the meeting has no current record, and its sound ended within the last 24 hours | after an absence the older ones are left to the daily pass |
 
-Nothing is due of a time in which a call goes on, as its computer says. That holds for three minutes
-after its last report, because a computer can go off in the middle of a call.
+Of a meeting that may still be going on nothing is due while a call goes on, as its computer says.
+That holds for three minutes after its last report, because a computer can go off in the middle of a
+call. A meeting whose mark is gone is not held back. The program of a voice channel in which
+somebody stays keeps the microphone all day, and every record of that day would else wait for the
+evening. For that, a call can get a record in its middle, after ten minutes in which little or
+nothing was heard. What is said after them is a meeting of its own by its sound, with a record of
+its own.
 
 In 189 meetings of ten minutes and more, 46 of a hundred had a silence of 30 seconds before their
 end, and 5 had one of five minutes. So where silence decides, the first message can come while the
