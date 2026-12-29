@@ -42,10 +42,6 @@ import jobos
 from jobos import files, paths, talk
 from jobos.client import describe, pairing, run
 
-FRONT_SECONDS = 30
-"""For how long the note of the last look at the windows counts, `front/now.json`. Whoever looks
-writes it every ten seconds at least."""
-
 PAUSES = (("For 5 minutes", 300), ("For 15 minutes", 900), ("For 30 minutes", 1800),
           ("For an hour", 3600))
 
@@ -182,10 +178,7 @@ class Menu:
         from jobos.client import leave_out
 
         state = _asked(leave_out.kept_in, self.dirs, otherwise=self.dirs.state)
-        found = _asked(_object, state / "front" / "now.json", otherwise={})
-        at = found.get("at")
-        fresh = isinstance(at, (int, float)) and abs(now - at) <= FRONT_SECONDS
-        return found if fresh else {}
+        return leave_out.seen_now(state, now)
 
     def _way_on(self, state: str, status: dict, known: pairing.Pairing | None,
                 paused: str | None):

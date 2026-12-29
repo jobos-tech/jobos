@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from jobos import files, paths, ring
-from jobos.client import deletions, describe, pairing
+from jobos.client import deletions, describe, leave_out, pairing
 
 LOOK_SECONDS = 15
 """How often the watch looks. Each look stands for as many seconds, however long ago the last one
@@ -46,9 +46,6 @@ HIDDEN_SECONDS = 900
 """After how long the person is told that a window of an application on the list keeps the picture
 from being recorded. That is what the list is for, and not a fault. But a password manager that
 stays open in a corner would cost the picture of the whole day."""
-
-FRONT_SECONDS = 30
-"""For how long that counts which the recorder says of the windows. It says it every ten seconds."""
 
 TEXT_MOST = 255
 """How many characters the text of a notification has room for on Windows. A longer one would lose
@@ -252,10 +249,7 @@ class _Seen:
         self.written = recordings.look(self.root)
         self.whose = _whose_pause(dirs)
         self.status = _read(self.root / "status.json")
-        self.front = _front(dirs)
-        at = self.front.get("at")
-        if not isinstance(at, (int, float)) or now - at > FRONT_SECONDS:
-            self.front = {}
+        self.front = _front(dirs, now)
         # The film is plain, and not because a window of the list can be seen.
         self.blind = bool(self.front.get("error"))
 
@@ -364,17 +358,14 @@ def _recorder_dir(dirs: paths.Dirs) -> Path:
         return dirs.data / "ring"
 
 
-def _front(dirs: paths.Dirs) -> dict:
-    """What was seen at the last look at the windows. The recorder keeps it in the directory that
-    its settings name as `state_dir`. Where they cannot be read no recorder starts, so nobody
-    looks."""
-    from jobos.client.recorder import supervisor
-
+def _front(dirs: paths.Dirs, now: float) -> dict:
+    """What was seen at the last look at the windows. Where the system refuses the recorder's
+    settings, which can name another directory for it, it is looked for at the usual place."""
     try:
-        state = supervisor.load_config(dirs.config / "recorder.json")["state_dir"]
-        return _read(Path(state) / "front" / "now.json")
-    except (OSError, ValueError, TypeError):
-        return {}
+        state = leave_out.kept_in(dirs)
+    except OSError:
+        state = dirs.state
+    return leave_out.seen_now(state, now)
 
 
 def _whose_pause(dirs: paths.Dirs) -> str | None:
