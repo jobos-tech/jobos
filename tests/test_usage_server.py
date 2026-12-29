@@ -528,7 +528,8 @@ class LeftAlone(Records):
         """The foreign names and the directory, which every system has. The link, the pipe and the
         file of another account have tests of their own below."""
         digits = "0123456789abcdef" * 2
-        foreign = ["README", f"{digits}.JSON", f"{digits.upper()}.json", f"{digits}0.json",
+        # Two names that differ by their capitals alone are one file on some systems.
+        foreign = ["README", f"{digits}.JSON", f"{digits[::-1].upper()}.json", f"{digits}0.json",
                    f"{digits[:-1]}.json", f"{digits}.json.bak", f".{digits}.json",
                    f"{digits[:-1]}g.json", f"{digits}.jsonl", f"{digits}json", f"{digits}xjson",
                    f"{digits}.json\n" if not files.WINDOWS else "more", "dropped",
