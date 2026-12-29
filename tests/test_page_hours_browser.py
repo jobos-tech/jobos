@@ -818,7 +818,11 @@ class FourBars(Lately, Sized):
     STEPS = LIES + """
     await begun();
     await sleep(500);
-    await after(function () { document.querySelector("#meetings button").click(); });
+    await after(function () {
+      const box = document.querySelector(".bar svg").getBoundingClientRect();
+      document.querySelector(".bar").dispatchEvent(new MouseEvent("click",
+        { bubbles: true, clientX: box.left + box.width * 0.75 }));
+    });
     seen.moved = scrollY;
     seen.high = document.documentElement.clientHeight;
     for (const name of ["picture", "play", "under", "soon"]) {

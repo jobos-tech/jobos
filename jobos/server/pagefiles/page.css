@@ -305,6 +305,10 @@ h2 {
   background: var(--surface);
   cursor: pointer;
   overflow: hidden;
+  /* A finger drags over it sideways, and scrolls the page up and down. */
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .bar:hover {
@@ -324,6 +328,17 @@ h2 {
 
 .bar .meeting {
   fill: var(--ink);
+}
+
+/* The chosen stretch: a band behind what the bar shows, with a line at each end. */
+.bar .band {
+  fill: var(--line);
+}
+
+.bar .edge {
+  stroke: var(--ink);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
 }
 
 /* The chosen moment: a line that keeps its width however far the bar is stretched. */
@@ -477,6 +492,45 @@ h2 {
   background: var(--surface);
   color: var(--ink);
   font: 0.8125rem var(--mono);
+}
+
+/* The chosen stretch: what it is, with the button that takes it back, then the buttons that trim
+   it, and the meetings in it. */
+.panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+}
+
+.panel .moment,
+.panel .meetings {
+  margin-top: 0;
+}
+
+.panel .meetings {
+  flex: 0 0 100%;
+}
+
+.panel .meetings:empty {
+  display: none;
+}
+
+.trims {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+}
+
+.trims .quiet {
+  padding: 0 0.625rem;
+  white-space: nowrap;
+}
+
+.trims [aria-disabled="true"] {
+  border-color: var(--line);
+  color: var(--muted);
+  cursor: default;
 }
 
 /* The screen at the moment, and the recording played from there. The script gives the two
@@ -1011,7 +1065,8 @@ main {
 
   .choose select,
   .days input,
-  .days button {
+  .days button,
+  .panel .quiet {
     min-height: 2rem;
   }
 

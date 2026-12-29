@@ -14,8 +14,8 @@
    is open already begins a clean page, with nothing on it of the sign-in before.
 
    The job and the view stand after the # of the address as well, and with them the words of the
-   views: the day, the pairing that is asked, the moment and the task that is open. So a view, a
-   moment and a task each have an address that can be kept. */
+   views: the day, the pairing that is asked, the moment, the stretch and the task that is open. So
+   a view, a moment, a stretch and a task each have an address that can be kept. */
 
 import { SAYS, Trouble, byId, empty, joined, make, put, reveal, sentence } from "./common.js";
 import { chosen, whose } from "./clock.js";
@@ -38,8 +38,8 @@ import { chosen, whose } from "./clock.js";
    shown is left and shown anew, and any other one finds it so when it comes into sight again. So
    `show` leaves no time standing that was written by another clock. `whose` tells them apart. */
 const VIEWS = [
-  { name: "timeline", label: "Timeline", file: "./timeline.js", words: ["day", "client", "at"],
-    lasting: ["day"] },
+  { name: "timeline", label: "Timeline", file: "./timeline.js",
+    words: ["day", "client", "at", "from", "to", "clients"], lasting: ["day"] },
   { name: "tasks", label: "Tasks", file: "./tasks.js", words: ["task"], lasting: [] },
   { name: "variables", label: "Environment variables", file: "./variables.js",
     words: ["environment"], lasting: [] },
@@ -850,7 +850,10 @@ const player = {
       URL.revokeObjectURL(file);
     }
     video.hidden = true;
-  }
+  },
+
+  /* What stands above the frame takes more or less room now. */
+  fit: fit
 };
 
 /* A browser may wait for a press of the person before it plays anything. The page says so where a
@@ -866,10 +869,11 @@ function started(begun) {
 /* Make the picture and the player as high as the window leaves room for with the page at
    its top, so that the bars, the picture and the controls below it are in sight together.
    Where that is less than the least height of their frame, which the style sheet says, it
-   is what the window leaves for the section of the screen alone, and `reveal` moves the
-   page there. The size is given to the two elements as their attributes `width` and
-   `height`, in the proportions of the recording, because the page is allowed no style in
-   its markup. The style sheet keeps them from being wider than their frame. */
+   is what the window leaves for the section of the screen with the panel of the chosen
+   stretch above it, and where that is too little as well, for the section alone. `reveal`
+   moves the page there. The size is given to the two elements as their attributes `width`
+   and `height`, in the proportions of the recording, because the page is allowed no style
+   in its markup. The style sheet keeps them from being wider than their frame. */
 function fit() {
   if (!shape) {
     return;
@@ -881,10 +885,13 @@ function fit() {
   const around = box.top - head + foot - box.bottom + 2 * frame.clientTop;
   const least = parseFloat(getComputedStyle(frame).minHeight);
   const view = document.documentElement.clientHeight;
-  let height = view - window.scrollY - head - around;
-  if (height < least) {
-    height = Math.max(least, view - around);
-  }
+  const panel = byId("stretch");
+  const height = [-window.scrollY, panel.hidden ? head : panel.getBoundingClientRect().top, head]
+    .map(function (top) {
+      return view - (head - top) - around;
+    }).filter(function (room) {
+      return room >= least;
+    })[0] || least;
   const width = Math.floor(height * shape);
   [picture, video].forEach(function (element) {
     element.width = width;

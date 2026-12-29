@@ -21,7 +21,7 @@ from tests.test_page_views_browser import Viewed
 HOUR = 3600
 LOUD, QUIET = 650_000, 45_000       # bytes of a period with speech in it, and of a silent one
 
-HOW = "Choose a moment to see the screen: click, or use the arrow keys once a bar has the focus."
+HOW = "To see the screen, click a bar or use the arrow keys on it. Drag over it for a stretch."
 SPEECH = "somebody spoke or a video played"
 WORDS = {"8:02": "quiet", "8:12": SPEECH, "8:22": "recorded, its sound is not measured",
          "8:47": "recorded without sound", "9:30": "no recording"}
@@ -102,6 +102,8 @@ class Heard(Viewed):
     seen.titled.push(titled());
     seen.other = [point("studio", "9:30"), bar("laptop").getAttribute("aria-valuetext")];
     seen.away.push(away("studio"));
+    /* Without the panel of the stretch, which the meeting chose as well. */
+    byId("close").click();
     seen.places.push(places());
     seen.values = {};
     for (const time of /*TIMES*/) {

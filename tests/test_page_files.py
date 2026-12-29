@@ -33,18 +33,19 @@ FILES = ROOT / "jobos" / "server" / "pagefiles"
 SIZES = {
     "clock.js": 14_000,
     "common.js": 11_000,
-    "index.html": 7_000,
-    "page.css": 22_000,
-    "page.js": 34_000,
+    "index.html": 8_000,
+    "page.css": 23_000,
+    "page.js": 35_000,
     "settings.js": 12_000,
     "tasks.js": 21_000,
-    "timeline.js": 40_000,
+    "timeline.js": 44_000,
     "computers.js": 8_000,
     "computers.css": 1_000,
     "usage.css": 5_000,
     "usage.js": 29_000,
     "variables.css": 4_000,
     "variables.js": 34_000,
+    "stretch.js": 13_000,
 }
 NAMES = sorted(SIZES)
 SCRIPTS = [name for name in NAMES if name.endswith(".js")]

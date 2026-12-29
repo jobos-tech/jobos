@@ -18,7 +18,8 @@ from tests.test_page_hours_browser import Lately
 from tests.test_page_settings_browser import HOUR
 
 # What stands on a key in the table, and what a browser calls it.
-SIGNS = {"→": "ArrowRight", "↑": "ArrowUp", "←": "ArrowLeft", "↓": "ArrowDown", "Space": " "}
+SIGNS = {"→": "ArrowRight", "↑": "ArrowUp", "←": "ArrowLeft", "↓": "ArrowDown", "Space": " ",
+         "Esc": "Escape"}
 
 
 class Pressed(Lately):
@@ -301,6 +302,8 @@ class Places(Pressed):
     }
     await clicked(2);
     document.activeElement.blur();
+    /* It takes the stretch back that the meeting chose, and has nothing to do after that. */
+    key("Escape");
     seen.others = [];
     for (const sign of ["x", "K", "Escape"]) {
       seen.others.push(await keyed(sign));
@@ -396,6 +399,10 @@ class Table(Pressed):
         self.assertEqual(self.seen["rows"], [
             [["j", "k"], "The next and the previous meeting. Where none is chosen, both choose the "
                          "last one."],
+            [["[", "]"], "The beginning of the chosen stretch a minute earlier, and a minute "
+                         "later."],
+            [["{", "}"], "The end of the chosen stretch a minute earlier, and a minute later."],
+            [["Esc"], "Take the stretch back."],
             [["→", "↑"], "On a bar: a minute forward, and ten with Shift."],
             [["←", "↓"], "On a bar: a minute back, and ten with Shift."],
             [["Home", "End"], "On a bar: where its recording begins and ends."],
@@ -403,7 +410,7 @@ class Table(Pressed):
 
     def test_each_key_of_the_table_works(self):
         self.assertEqual(self.seen["taken"], dict.fromkeys(self.seen["taken"], True))
-        self.assertEqual(len(self.seen["taken"]), 10)
+        self.assertEqual(len(self.seen["taken"]), 15)
 
 
 # Steps that put a text under the pointer which no type sets in one line of a window, the page's own

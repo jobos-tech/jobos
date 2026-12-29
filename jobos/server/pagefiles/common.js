@@ -36,7 +36,7 @@ export const SAYS = {
   press: "The browser did not start the recording by itself. Press play in the player.",
   unplayable: "The browser cannot play this recording.",
   choose: "No moment is chosen.",
-  how: "Choose a moment to see the screen: click, or use the arrow keys once a bar has the focus.",
+  how: "To see the screen, click a bar or use the arrow keys on it. Drag over it for a stretch.",
   heard: "A moment within a meeting shows here what was said in it.",
   unsaid: "Nothing was said in this meeting that the recognizer made out.",
   nothing_read: "Nothing is read for this job yet: no reader has delivered its chats.",

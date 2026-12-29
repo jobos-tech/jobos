@@ -3,13 +3,14 @@
    the transcript of the meeting that holds the moment, and the list of the meetings.
 
    Its words in the address are the day, the pairing that is asked and the moment, so that a link
-   to a moment can be kept. The last hours have no day in the address. They are asked for again
-   every minute, and a day is not. */
+   to a moment can be kept, and those of the chosen stretch (`stretch.js`). The last hours have no
+   day in the address. They are asked for again every minute, and a day is not. */
 
 import { SAYS, Trouble, byId, drawn, empty, make, reveal, sentence } from "./common.js";
 import {
   dayOf, lastHours, longDay, marks, minute, moved, shortDay, startOf, time, whose
 } from "./clock.js";
+import * as stretch from "./stretch.js";
 
 /* A key that is held down moves the moment many times a second, and each picture is cut
    by a program that the server starts. So the picture is asked for once the moment has
@@ -76,6 +77,9 @@ const state = {
   rows: [],             /* the bars, with the stretches that each shows and what is heard in them */
   pointer: null,        /* the bar and the moment under the pointer */
   meetings: [],
+  known: { stretches: [], meetings: [] },   /* all that was answered of the recordings and the
+                           meetings, which is more than is shown where the chosen stretch is */
+  named: null,          /* the stretch of the address that no answer came for */
   client: null,         /* the pairing and the moment chosen */
   at: null,
   written: null,        /* the moment as the address writes it (`chose`) */
@@ -107,6 +111,14 @@ export function init(given) {
   page = given;
   page.minute(again, missed);
   page.keys(keyed);
+  stretch.init({
+    page: page, range: range, row: rowOf, name: nameOf, recorded: recorded, meetings: overlapping,
+    entry: entry, hear: listen,
+    changed: function () {
+      note();
+      under();
+    }
+  });
   byId("play").addEventListener("click", function () {
     if (state.client && state.at !== null) {
       play([state.client], Math.floor(state.at), null);
@@ -128,23 +140,34 @@ export function init(given) {
   });
 }
 
-/* Show the day and the moment that the address names, or the last hours where it names no day. A
-   moment decides its own date, whatever day stands beside it. One without a day is shown in the
-   last hours if it lies in them. It has a fraction of three digits at most. All of that is there
-   when this ends, so that the entry module learns of an error on the way. */
+/* Show the day, the moment and the stretch that the address names, or the last hours where it names
+   no day. A moment decides its own date, whatever day stands beside it, and so does a stretch by
+   its first moment, also for a moment that lies in it. One without a day is shown in the last hours
+   if it lies in them. A moment has a fraction of three digits at most. All of that is there when
+   this ends, so that the entry module learns of an error on the way. */
 export async function show(words) {
   const at = /^\d{1,12}(\.\d{1,3})?$/.test(words.at || "") ? words.at : null;
+  const named = stretch.read(words);
+  const lies = named && (at === null || named.from <= Number(at) && Number(at) <= named.to);
   let day = startOf(words.day) === null ? null : words.day;
-  if (at !== null) {
+  if (at !== null || named) {
     const last = lastHours();
-    if (day !== null || Number(at) < last.start || Number(at) >= last.end) {
-      day = dayOf(Number(at));
+    const moment = at === null ? named.from : Number(at);
+    if (day !== null || moment < last.start || moment >= last.end) {
+      day = dayOf(lies ? named.from : moment);
     }
   }
-  if (state.fresh || day !== state.day) {
-    await load(day, words.client, at);
-  } else if (words.client && at !== null &&
-             (words.client !== state.client || at !== state.written)) {
+  const other = named && !stretch.same(named);
+  if (state.fresh || day !== state.day ||
+      other && (named.from < state.start || named.to > state.end)) {
+    await load(day, words.client, at, named);
+    return;
+  }
+  if (other) {
+    stretch.open(named);
+  }
+  if (words.client && at !== null &&
+      (words.client !== state.client || at !== state.written)) {
     await choose(words.client, at);
   } else {
     note();
@@ -159,7 +182,8 @@ export function leave(over) {
   state.answered = false;
   quiet();
   if (over) {
-    Object.assign(state, { day: null, clients: {}, apart: [], rows: [], meetings: [] });
+    Object.assign(state, { day: null, clients: {}, apart: [], rows: [], meetings: [],
+                           known: { stretches: [], meetings: [] } });
     empty(byId("bars"));
     empty(byId("meetings"));
     byId("met").textContent = "";
@@ -176,21 +200,25 @@ export function range() {
 
 /* The last hours, or one day */
 
-/* What the server has of a stretch: its recordings, with what is heard in them and the newest one
-   of the job, and its meetings. */
-async function asked(start, end) {
+/* What the server has from one moment to another: the recordings, with what is heard in them and
+   the newest one of the job, and the meetings. The stretch `chosen` can reach further, and what it
+   needs is asked for with that. */
+async function asked(start, end, chosen) {
   const job = { job: page.job().slug };
+  const first = chosen ? Math.min(start, chosen.from) : start;
+  const last = chosen ? Math.max(end, chosen.to) : end;
   const answers = await Promise.all([
-    page.ask("timeline", job, { start: start, end: end, sound: 1 }),
-    page.ask("meetings", job, { start: start - REACH, end: end })
+    page.ask("timeline", job, { start: first, end: last, sound: 1 }),
+    page.ask("meetings", job, { start: first - REACH, end: last })
   ]);
   return Promise.all(answers.map(function (answer) {
     return answer.json();
   }));
 }
 
-/* Show a day, or the last hours where `day` is null. */
-async function load(day, client, at) {
+/* Show a day, or the last hours where `day` is null, with a moment of the pairing `client` and with
+   a stretch, or without them. */
+async function load(day, client, at, named) {
   const turn = ++turnOf.day;
   state.fresh = false;
   state.day = day;
@@ -215,20 +243,22 @@ async function load(day, client, at) {
     /* In the name of the tab the day is short. */
     document.title = "JobOS: " + page.job().name + ", " + day;
   }
-  /* The moment stays in the address until it is known whether there is a bar for it. */
-  page.note({ day: day, client: client, at: at });
+  /* The moment and the stretch stay in the address until it is known whether there is a bar for
+     them. */
+  page.note(Object.assign({ day: day, client: client, at: at }, stretch.words(named)));
   let answers;
   try {
     answers = await Promise.all([
       page.ask("clients").then(function (answer) {
         return answer.json();
       }),
-      asked(state.start, state.end)
+      asked(state.start, state.end, named)
     ]);
   } catch (found) {
     if (turn === turnOf.day) {
       /* What was asked for is kept, for when it is asked for again. */
       state.fresh = true;
+      state.named = named;
       chose(client, at);
       byId("shown").hidden = true;
       page.say(sentence(found));
@@ -240,6 +270,9 @@ async function load(day, client, at) {
   }
   taken(answers[0].clients, answers[1]);
   byId("shown").hidden = false;
+  if (named) {
+    stretch.open(named);
+  }
   if (client && at !== null && rowOf(client)) {
     await choose(client, at);
   } else {
@@ -250,7 +283,8 @@ async function load(day, client, at) {
 /* The question of the minute was answered. While the last hours are shown, ask for them again: the
    hour may be another one by now, and a computer that records sends a file every five minutes. The
    first question since the view came into sight was asked together with what `load` asks for. Where
-   `load` had no answer it is called again, and while it waits for one it is let be. */
+   `load` had no answer it is called again, and while it waits for one it is let be. While a bar is
+   dragged over it is not drawn anew, and the next minute does it. */
 async function again(found) {
   const first = !state.answered;
   state.answered = true;
@@ -258,7 +292,7 @@ async function again(found) {
     return;
   }
   if (state.fresh) {
-    return load(null, state.client, state.written);
+    return load(null, state.client, state.written, state.named);
   }
   if (state.drawn === null) {
     return;
@@ -267,14 +301,14 @@ async function again(found) {
   const now = lastHours();
   let answer;
   try {
-    answer = await asked(now.start, now.end);
+    answer = await asked(now.start, now.end, stretch.chosen());
   } catch (trouble) {
     if (turn === turnOf.day) {
       missed(trouble);
     }
     return;
   }
-  if (turn === turnOf.day) {
+  if (turn === turnOf.day && !stretch.dragging()) {
     Object.assign(state, now);
     taken(found.clients, answer);
   }
@@ -292,7 +326,7 @@ function missed(trouble) {
 
 /* Draw what the server answered of the stretch that is shown, for these pairings. Where that is
    drawn already it is left alone. Otherwise the bars and the list are made anew, and the chosen
-   moment, its screen and the keyboard's place stay. */
+   moment, its screen, the chosen stretch and the keyboard's place stay. */
 function taken(clients, found) {
   const own = clients.filter(function (one) {
     return one.job === page.job().slug;
@@ -312,14 +346,16 @@ function taken(clients, found) {
   own.forEach(function (one) {
     state.clients[one.id] = one;
   });
-  const stretches = found[0].stretches.filter(function (stretch) {
-    return stretch.end > state.start && stretch.start < state.end;
+  state.known = { stretches: found[0].stretches, meetings: found[1].meetings };
+  const stretches = found[0].stretches.filter(function (one) {
+    return one.end > state.start && one.start < state.end;
   });
   state.meetings = found[1].meetings.filter(function (meeting) {
     return meeting.end > state.start && meeting.start < state.end;
   });
   draw(stretches, found[0].sound);
   list();
+  stretch.refresh();
   byId("soon").hidden = state.day !== null;
   if (stretches.length) {
     page.say("");
@@ -347,7 +383,7 @@ function meetingOf(id) {
    pairing and widens each a little, so two of one computer can hold the same moment. The one whose
    transcript is shown already stays. */
 function meetingAt(client, at) {
-  const held = state.meetings.filter(function (one) {
+  const held = state.known.meetings.filter(function (one) {
     return barOf(one.client) === client && one.start <= at && at < one.end;
   });
   return held.filter(function (one) { return one.id === state.heard; })[0] || held[0] || null;
@@ -373,9 +409,16 @@ function none(newest) {
   }
 }
 
-/* Write the day and the chosen moment into the address. */
+/* Write the day, the chosen moment and the chosen stretch into the address. */
 function note() {
-  page.note({ day: state.day, client: state.client, at: state.written });
+  page.note(Object.assign({ day: state.day, client: state.client, at: state.written },
+    stretch.words(stretch.chosen())));
+}
+
+/* A time in words, with its date where it lies behind the day that is shown: a stretch that is
+   watched or looked at can lead there. */
+function dated(at, text) {
+  return (at < state.end ? "" : shortDay(dayOf(at)) + ", ") + text;
 }
 
 /* The pairing and the moment that are chosen from now on. The moment is a number, or a text where
@@ -452,16 +495,39 @@ function doubled(stretches) {
    some seconds the later one holds them too. Where none had begun by then, it is `client`,
    the pairing that was named. */
 function askedOf(client, at) {
-  const row = rowOf(client);
   let found = client;
-  if (row) {
-    row.own.forEach(function (stretch) {
-      if (stretch.start <= at) {
-        found = stretch.client;
-      }
-    });
-  }
+  recordings(client).forEach(function (one) {
+    if (one.start <= at) {
+      found = one.client;
+    }
+  });
   return found;
+}
+
+/* What was recorded on the bar of a pairing, as far as it was asked for. */
+function recordings(client) {
+  return state.known.stretches.filter(function (one) {
+    return barOf(one.client) === barOf(client);
+  });
+}
+
+/* The pairings of the bar of `client` that recorded between two moments, the earliest first. Where
+   none did it is the one that the bar goes by. */
+function recorded(client, from, to) {
+  const found = recordings(client).filter(function (one) {
+    return one.start < to && from < one.end;
+  }).map(function (one) {
+    return one.client;
+  });
+  return found.length ? Array.from(new Set(found)) : [barOf(client)];
+}
+
+/* The meetings that overlap a stretch, on its bar. */
+function overlapping(one) {
+  return state.known.meetings.filter(function (meeting) {
+    return barOf(meeting.client) === barOf(one.clients[0]) &&
+      meeting.end > one.from && meeting.start < one.to;
+  });
 }
 
 /* The pairings to ask, in turn, for what follows a recording of the pairing `client` that
@@ -471,11 +537,10 @@ function askedOf(client, at) {
    period where nobody said when its last file ended. Where the bar has none, it is
    `client`, and the server says that nothing follows. */
 function askedAfter(client, at) {
-  const row = rowOf(client);
-  const next = (row ? row.own : []).filter(function (stretch) {
-    return stretch.start <= at + LATE && at < stretch.end;
+  const next = recordings(client).filter(function (one) {
+    return one.start <= at + LATE && at < one.end;
   });
-  return next.length ? next.map(function (stretch) { return stretch.client; }) : [client];
+  return next.length ? next.map(function (one) { return one.client; }) : [client];
 }
 
 /* A stretch or a meeting as it lies within what is shown: where it begins, counted from the
@@ -564,6 +629,9 @@ function draw(stretches, sound) {
     chosen.setAttribute("visibility", "hidden");
     drawing.appendChild(chosen);
     bar.appendChild(drawing);
+    const made = { client: client, own: own, heard: heard, bar: bar, drawing: drawing,
+                   now: chosen };
+    stretch.draggable(made);
     bar.addEventListener("click", function (event) {
       choose(client, pointed(event.clientX, drawing.getBoundingClientRect(), own));
     });
@@ -582,7 +650,7 @@ function draw(stretches, sound) {
     row.appendChild(name);
     row.appendChild(bar);
     bars.appendChild(row);
-    return { client: client, own: own, heard: heard, bar: bar, now: chosen };
+    return made;
   });
   if (clients.length) {
     bars.appendChild(ruler());
@@ -599,20 +667,23 @@ function holds(row, at) {
     return from <= at && at < to;
   }
   const span = row.heard.filter(function (one) { return has(one[0], one[1]); })[0];
-  const recorded = row.own.some(function (one) { return has(one.start, one.end); });
+  const recorded = recordings(row.client).some(function (one) { return has(one.start, one.end); });
   const meeting = meetingAt(row.client, at);
   return (span ? HEARD[span[2]] : recorded ? "recorded without sound" : "no recording") +
     (meeting ? ", meeting " + lasts(meeting) : "");
 }
 
-/* The line under the bars: what is under the pointer, and without a pointer what the chosen moment
-   is. Where the bars show neither, it says how a moment is chosen. The line has its sentence as
-   its title too: a window that is wide and not high cuts what one line does not hold. */
+/* The line under the bars: what a drag marks, or what is under the pointer, and without a pointer
+   what the chosen moment is. Where the bars show neither, it says how a moment is chosen. The line
+   has its sentence as its title too: a window that is wide and not high cuts what one line does not
+   hold. */
 function under() {
   const place = state.pointer || { client: barOf(state.client), at: state.at };
   const row = place.at !== null && place.at >= state.start && rowOf(place.client);
+  const marks = stretch.dragging();
   const line = byId("under");
-  line.textContent = row ? minute(place.at) + ", " + holds(row, place.at)
+  line.textContent = marks ? stretch.ends(marks)
+    : row ? dated(place.at, minute(place.at)) + ", " + holds(row, place.at)
     : state.rows.length ? SAYS.how : "";
   line.title = line.textContent;
 }
@@ -683,12 +754,12 @@ function pointed(x, box, own) {
 /* Where a step to the moment `at` lands: there where it was recorded, and else at the
    nearest recorded moment that is shown in the direction of the step, `way`, which is 1 for
    forward and -1 for back. That is where the next stretch begins, or the last second of
-   the stretch before. Null where nothing was recorded in that direction. */
-function landed(at, way, own) {
+   the stretch before. Null where nothing was recorded in that direction before the moment `end`. */
+function landed(at, way, own, end = state.end) {
   let found = null;
   let away = Infinity;
   own.forEach(function (stretch) {
-    const last = Math.min(state.end, stretch.end) - 1;
+    const last = Math.min(end, stretch.end) - 1;
     const near = way > 0 ? Math.max(stretch.start, at) : Math.min(last, at);
     if (stretch.start <= near && near <= last && Math.abs(near - at) < away) {
       found = near;
@@ -730,56 +801,93 @@ function stepped(event, client, own) {
   }
 }
 
+/* A button that says of a meeting when it was, how long, on which computer and where its transcript
+   stands. `pressed` is what a click on it does. */
+function entry(meeting, pressed) {
+  const button = make("button", "");
+  button.type = "button";
+  button.appendChild(make("span", "span", lasts(meeting)));
+  button.appendChild(document.createTextNode(" "));
+  let more = Math.round((meeting.end - meeting.start) / 60) + " min, " +
+    nameOf(meeting.client) + ", " + (STANDS[meeting.transcript] || meeting.transcript);
+  if (meeting.reason) {
+    more += ": " + meeting.reason;
+  }
+  if (meeting.long) {
+    more += " (a long one: it may be more than one meeting)";
+  }
+  button.appendChild(make("span", "more", more));
+  button.addEventListener("click", pressed);
+  current(button, meeting.id === state.heard);
+  return button;
+}
+
+/* Say of a button that it is the chosen one of its list, or that it is not. */
+function current(button, is) {
+  if (is) {
+    button.setAttribute("aria-current", "true");
+  } else {
+    button.removeAttribute("aria-current");
+  }
+}
+
 function list() {
   const meetings = byId("meetings");
   empty(meetings);
   state.meetings.forEach(function (meeting) {
-    const button = make("button", "");
-    button.type = "button";
-    button.appendChild(make("span", "span", lasts(meeting)));
-    button.appendChild(document.createTextNode(" "));
-    let more = Math.round((meeting.end - meeting.start) / 60) + " min, " +
-      nameOf(meeting.client) + ", " + (STANDS[meeting.transcript] || meeting.transcript);
-    if (meeting.reason) {
-      more += ": " + meeting.reason;
-    }
-    if (meeting.long) {
-      more += " (a long one: it may be more than one meeting)";
-    }
-    button.appendChild(make("span", "more", more));
-    button.addEventListener("click", function () {
+    meeting.button = entry(meeting, function () {
       chooseMeeting(meeting);
     });
     const item = make("li");
-    item.appendChild(button);
+    item.appendChild(meeting.button);
     meetings.appendChild(item);
-    meeting.button = button;
   });
   byId("met").textContent = state.meetings.length ? "" : "No meeting was found " +
     (state.day === null ? "in the last 12 hours." : "on this day.");
 }
 
-/* Choose the first recorded moment of a meeting, or its first moment where none that is shown was
-   recorded. A meeting is wider than what was heard, so its recording can begin after it does.
-   `held` is that of `choose`. */
-function chooseMeeting(meeting, held) {
+/* Choose the first recorded moment of a meeting between two moments, or its first moment there
+   where none was recorded. A meeting is wider than what was heard, so its recording can begin after
+   it does. `held` is that of `choose`. */
+function chooseFirst(meeting, from, to, held) {
   /* This meeting is meant, also where another one holds the moment too. */
   if (meeting.id !== state.heard) {
     hear(meeting);
   }
-  const first = Math.max(meeting.start, state.start);
-  const recorded = landed(first, 1, rowOf(meeting.client).own);
-  const at = recorded !== null && recorded < meeting.end ? recorded : first;
-  const chosen = choose(meeting.client, at, held);
-  byId("screen-head").scrollIntoView({ block: "nearest" });
+  const first = Math.max(meeting.start, from);
+  const found = landed(first, 1, recordings(meeting.client), to);
+  return choose(meeting.client, found !== null && found < meeting.end ? found : first, held);
+}
+
+/* Choose a meeting: the stretch from its start to its end, and the first moment of it that is
+   shown. */
+function chooseMeeting(meeting, held) {
+  stretch.pick(meeting.client, meeting.start, meeting.end);
+  const chosen = chooseFirst(meeting, state.start, state.end, held);
+  byId("stretch-head").scrollIntoView({ block: "nearest" });
+  return chosen;
+}
+
+/* Show the transcript of a meeting that overlaps the stretch `one`. The transcript is always that
+   of the meeting which holds the chosen moment. So the first moment of this meeting in the stretch
+   is chosen, unless the moment lies in the meeting already. */
+function listen(meeting, one) {
+  const chosen = meeting.id === state.heard ? null : chooseFirst(meeting, one.from, one.to);
+  byId("transcript-head").scrollIntoView({ block: "nearest" });
   return chosen;
 }
 
 /* The keys of the view: `j` chooses the next meeting of the list, and `k` the one before. Where
-   none is chosen both choose the last one. */
+   none is chosen both choose the last one. The others are those of the chosen stretch. */
 function keyed(event) {
   const way = { j: 1, k: -1 }[event.key];
-  if (!way || !state.meetings.length || state.drawn === null) {
+  if (state.drawn === null) {
+    return null;
+  }
+  if (!way) {
+    return stretch.keyed(event);
+  }
+  if (!state.meetings.length) {
     return null;
   }
   event.preventDefault();
@@ -790,11 +898,13 @@ function keyed(event) {
 
 /* The screen at a moment, and the recording played from there */
 
-/* Back to a page on which no moment is chosen. */
+/* Back to a page on which no moment and no stretch is chosen. */
 function quiet() {
   turned();
   turnOf.heard += 1;
   chose(null, null);
+  state.named = null;
+  stretch.quiet();
   state.played = null;
   page.player.stop();
   page.player.still(null);
@@ -809,32 +919,33 @@ function quiet() {
 
 /* Show where the chosen moment lies: on the bars, in words, in the address, in the
    list of meetings and among the turns. A moment stays chosen when it is no longer one of the last
-   hours, and is on no bar then. */
+   hours, and is on no bar then. One behind the end of the range is a moment of a stretch that
+   reaches further, and stands at the edge. */
 function marked() {
   const client = barOf(state.client);
   state.rows.forEach(function (row) {
     const chosen = row.client === client && state.at !== null && state.at >= state.start;
     row.now.setAttribute("visibility", chosen ? "visible" : "hidden");
     if (chosen) {
-      row.now.setAttribute("x1", String(state.at - state.start));
-      row.now.setAttribute("x2", String(state.at - state.start));
-      row.bar.setAttribute("aria-valuenow", String(state.at));
-      row.bar.setAttribute("aria-valuetext", time(state.at) + ", " + holds(row, state.at));
+      const place = String(Math.min(state.at, state.end) - state.start);
+      row.now.setAttribute("x1", place);
+      row.now.setAttribute("x2", place);
+      row.bar.setAttribute("aria-valuenow", String(Math.min(state.at, state.end - 1)));
+      row.bar.setAttribute("aria-valuetext",
+        dated(state.at, time(state.at)) + ", " + holds(row, state.at));
     } else {
       row.bar.setAttribute("aria-valuenow", String(state.start));
       row.bar.setAttribute("aria-valuetext", SAYS.choose);
     }
   });
-  byId("moment").textContent = nameOf(state.client) + ", " + time(state.at);
+  byId("moment").textContent = nameOf(state.client) + ", " + dated(state.at, time(state.at));
   under();
   note();
   const meeting = meetingAt(client, state.at);
-  state.meetings.forEach(function (one) {
-    if (one === meeting) {
-      one.button.setAttribute("aria-current", "true");
-    } else {
-      one.button.removeAttribute("aria-current");
-    }
+  state.known.meetings.forEach(function (one) {
+    [one.button, one.within].filter(Boolean).forEach(function (button) {
+      current(button, one === meeting);
+    });
   });
   if ((meeting ? meeting.id : null) !== state.heard) {
     hear(meeting);
@@ -895,7 +1006,7 @@ async function choose(named, at, held) {
   if (turn !== turnOf.screen) {
     return;
   }
-  page.player.still(blob, "The screen of " + nameOf(client) + " at " + time(at));
+  page.player.still(blob, "The screen of " + nameOf(client) + " at " + dated(at, time(at)));
 }
 
 /* Play the recording that holds the moment, from the moment on, which is a whole second here. It is
