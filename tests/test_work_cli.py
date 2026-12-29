@@ -109,6 +109,8 @@ class ADay(CommandCase):
         rows = self.rows()
         self.assertIn("  15:50 to 16:30           recorded, not read yet", rows)
         self.assertIn("Counts whole, because not all of its words are read: 15:50 to 16:30", rows)
+        self.assertFalse([row for row in rows if row.startswith("The words on the screen")],
+                         "the server reads them, and nothing is to be done")
         self.now += text_search.back_days({}) * 86400
         self.assertIn("  15:50 to 16:30           recorded, not read",
                       self.rows("--day", "2026-03-10"), "nobody will read it any more")
@@ -146,6 +148,18 @@ class ADay(CommandCase):
             "12:25 to 16:30",
             "Not recorded: 09:48 to 09:56, 11:40 to 12:25",
             *text_engines.standing({}, None, self.by).splitlines(), CLOCK])
+
+    def test_that_nothing_reads_is_said_where_something_is_not_read(self):
+        """The recognizer can be gone since the words of this day were read. A meeting that waits
+        for its transcript is nothing that a screen shows."""
+        self.there = False
+        self.assertEqual(self.printed(), TUESDAY)
+        self.forget("a", "10:00", "11:30")
+        with self.store.transaction() as db:
+            db.execute("UPDATE meetings SET state = 'waiting'")
+        self.assertFalse([row for row in self.rows() if "text recognition" in row])
+        self.forget("v", "16:25", "16:30")
+        self.assertTrue([row for row in self.rows() if "text recognition" in row])
 
     def test_what_is_too_short_is_counted_in_one_line(self):
         """Seven minutes in three places, each of them alone."""

@@ -179,7 +179,8 @@ def _day(args: argparse.Namespace) -> int:
     oldest = now - 86400 * text_search.back_days(settings)
     _say_day(args.job, answer, by, names, waits=lambda one: (
         reads and one["to"] > oldest and skipped.isdisjoint(one["clients"])))
-    if not reads and answer["unnamed"]:
+    if not reads and any(one["meeting"] is None and one["words"] in ("unread", "in_part")
+                         for one in answer["unnamed"]):
         tasks_cli._say(text_engines.standing(settings, stands, by))
     tasks_cli._say_whose(by)
     return 0
