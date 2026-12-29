@@ -278,6 +278,12 @@ class NothingIsRecorded(Desk):
         """Such files grow by some bytes a second, and each period has new ones."""
         self.assertEqual(self.passes(2 * HOUR), [])
 
+    def test_a_gap_begins_with_the_end_of_the_newest_recording(self):
+        self.passes(900)
+        self.ended()
+        [found] = self.nothing(300)
+        self.assertIn(f"since {clock(T0 + 900)}.", found.text)
+
     def test_a_gap_of_some_days_has_the_day_on_which_it_began(self):
         self.passes(60)
         self.ended()
