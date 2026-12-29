@@ -718,6 +718,9 @@ class Form(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
+        # Found by what it brings: the step of another part can stand behind it.
+        [self.step] = [number for number, statements in store_module._STEPS.items()
+                       if any("ADD COLUMN downloads" in statement for statement in statements)]
 
     def raw(self, path):
         raw = sqlite3.connect(path, isolation_level=None)
@@ -751,7 +754,8 @@ class Form(unittest.TestCase):
         new = self.tmp / "new.db"
         Store(new).close()
         wanted = self.layout(new)
-        self.assertEqual(wanted["deletions"][0][-1][1:5], ("downloads", "INTEGER", 1, "0"))
+        self.assertIn(("downloads", "INTEGER", 1, "0"),
+                      [column[1:5] for column in wanted["deletions"][0]])
         self.assertIn("downloads_by_recording",
                       [name for name, *_ in wanted["download_recordings"][2]])
         for number in range(1, store_module.SCHEMA):
@@ -764,14 +768,13 @@ class Form(unittest.TestCase):
         """It would delete a stretch and leave the files that were made of it."""
         path = self.tmp / "server.db"
         Store(path).close()
-        before = max(step for step in store_module._STEPS if step < store_module.SCHEMA)
-        with mock.patch.object(store_module, "SCHEMA", before), \
+        with mock.patch.object(store_module, "SCHEMA", self.step - 1), \
                 self.assertRaises(store_module.StoreError) as caught:
             Store(path)
         self.assertEqual(caught.exception.code, "schema")
 
     def test_a_deletion_from_before_took_no_download(self):
-        path = self.of_form(store_module.SCHEMA - 1)
+        path = self.of_form(self.step - 1)
         raw = self.raw(path)
         raw.execute("INSERT INTO jobs VALUES ('acme', 'Acme Ltd', 100.0)")
         raw.execute("INSERT INTO deletions (job, first, last, keep_notes, day_notes, asked_at, "
