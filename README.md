@@ -84,6 +84,7 @@ now shows within about ten minutes.
   find a word in all of your meetings.
 - [Find when words stood on a screen](docs/screen-words.md), and see that screen again.
 - [Keep what is known about a job](docs/notes.md): what it is about, who is who, how things are done.
+- [Keep what was decided and promised](docs/memory.md), with the words that each sentence rests on.
 - [Let an AI agent answer from the recordings and the notes](docs/agents.md): Hermes Agent, which
   can also write a record of each meeting and each day, or another that takes tools by the Model
   Context Protocol.
@@ -140,6 +141,7 @@ something fails on yours, [CONTRIBUTING.md](CONTRIBUTING.md) says how to report 
 - <a name="the-words-on-the-screens"></a>[The words on the screens](docs/screen-words.md)
 - <a name="tasks"></a>[Tasks](docs/tasks.md)
 - <a name="notes-what-is-known-about-a-job"></a>[Notes: what is known about a job](docs/notes.md)
+- [What was decided and promised](docs/memory.md)
 - <a name="what-you-set-for-a-job"></a>[What you set for a job](docs/job.md)
 - [Giving an agent the recordings](docs/agents.md)
 - [What is recorded, and where it goes](docs/privacy.md)

@@ -11,6 +11,7 @@ first hour is like. The guide has everything else, a page for each topic:
 - [The words on the screens](screen-words.md): finding again when something stood on a screen
 - [Tasks](tasks.md): the messages in your work chats that await your answer
 - [Notes: what is known about a job](notes.md): what you and the job's agent write down
+- [What was decided and promised](memory.md): single sentences, each with the words it rests on
 - [What you set for a job](job.md): its time zone, your names there, and its passwords and keys
 - [Giving an agent the recordings](agents.md): Hermes and others, and what they do with them
 - [What is recorded, and where it goes](privacy.md): and how a stretch of time is deleted

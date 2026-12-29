@@ -123,7 +123,7 @@ a job, `jobs/<job>/meetings` the transcripts as files, `passes/<pass>` what a pa
 keeps, and
 the file `server.db` the records: the jobs and what was set for each, the pairings, the index of the
 recordings, the meetings, the words that were said in them, those that were read on the screens, the
-notes, the messages of your
+notes and the statements, the messages of your
 chats with their tasks, and [the variables of your jobs](job.md#the-variables-of-a-job) with their values.
 It also has a row for each request that a job's agent made to a model ([What the agent's models
 took](agents.md#what-the-agents-models-took)), so a copy of it holds the identifiers of the agent's chats
@@ -135,10 +135,11 @@ update ([Bringing JobOS up to date](update.md#bringing-jobos-up-to-date)).
 
 The owner token is the key to everything the server keeps: whoever holds it can ask the server for
 the recordings, the pictures of the screen and the words on them, the transcripts, the notes, the
-chats and the variables of every job, with their values. JobOS makes it the first time it is needed
-and keeps it in the file `owner-token` in the `config` directory, which only your account can read.
-The commands of JobOS and the Hermes plugin read it there, the server gives it to the passes of
-packages that its settings name, and the server takes it only from a program on its own computer.
+statements, the chats and the variables of every job, with their values. JobOS makes it the first
+time it is needed and keeps it in the file `owner-token` in the `config` directory, which only your
+account can read. The commands of JobOS and the Hermes plugin read it there, the server gives it to
+the passes of packages that its settings name, and the server takes it only from a program on its
+own computer.
 Another account on the same computer cannot read the file. It can run a program that listens where
 the server is expected, so before JobOS sends the token anywhere it asks the listener to show that
 it already holds the token, and sends nothing to one that cannot. What such a program can still do
