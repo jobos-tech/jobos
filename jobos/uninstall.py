@@ -8,8 +8,9 @@ removes a recording, a record or a setting.
 
 A JobOS is known by its home, the three directories of `paths.dirs`. A second copy on the account
 has a home and entries for a start at login of its own, and shares the rest with the first: the
-tool and the temporary directory. What is shared stays as long as another home has an entry or a
-role that runs (`_sharing`).
+tool, on a Mac the helper application, the temporary directory and the reader's session in the
+browser. What is shared stays as long as another home has an entry or a role that runs
+(`_sharing`).
 
 What goes from the three directories is what JobOS itself writes there, by the names and forms of
 names in the table of `jobos.own_files`. One list of what is there (`own_files.walk`) is what the
@@ -25,7 +26,8 @@ recorder's settings name there, only the recordings in its ring are removed.
 The removal (`_remove`) takes its steps in an order in which each still finds what it needs. A step
 that fails is noted and ends nothing by itself, but what depends on it is not done. One dependency
 is for the person's data: as long as a role of this home runs, or what starts it at login is there,
-everything that the role uses stays, which are the three directories and the tool.
+everything that the role uses stays, which are the three directories, for the recorder the helper
+application of a Mac, and the tool.
 """
 
 from __future__ import annotations
@@ -52,7 +54,7 @@ import time
 import traceback
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import Callable, Iterable, Iterator
 from urllib.parse import urlsplit
 
 from jobos import autostart, files, hermes, own_files, paths, programs, ring
@@ -62,6 +64,7 @@ from jobos.client import run as client_run
 from jobos.client.api import Api, Refused as ServerRefused, Unreachable
 from jobos.client.reader import browser
 from jobos.client.reader import run as reader_run
+from jobos.client.recorder import macos, macos_build
 from jobos.own_files import Class, Entry, Kind
 from jobos.server import run as server_run
 from jobos.server import running
@@ -112,6 +115,9 @@ directory, below it in one with the short name of the job. An earlier one wrote 
 
 _PICTURES_OF = re.compile(own_files._JOB)
 """The name of such a directory of a job."""
+
+_BUILD = re.compile(r"\.jobos-build-[a-z0-9_]{8}")
+"""The directory in which the helper application is built, beside its place."""
 
 
 # -- the plan ----------------------------------------------------------------------------------
@@ -223,6 +229,11 @@ class Plan:
     """The Hermes agents that have the plugin of this home."""
     pids: frozenset[int]
     """The numbers of the processes in which the roles of this home run."""
+    sessions: tuple[str, ...]
+    """The reader's sessions in the person's browser that this home had, by the names under which
+    `chrome-use` knows them."""
+    reads: bool
+    """Whether the reader of chats is on, or its session was left open (`_left_open`)."""
     sharing: str
     """For whom what all homes share stays (`_sharing`)."""
     tool: Tool
@@ -274,7 +285,7 @@ def look(dirs: paths.Dirs) -> Plan:
     and a person would say yes to less than what goes.
     """
     settings = _recorder_settings(dirs)
-    found = tuple(own_files.walk(dirs))
+    found = tuple(own_files.walk(dirs, _other_applications(settings)))
     ring_ = _ring(dirs, settings, found)
     listed = _processes()
     pids = _own_pids(dirs, ring_, listed)
@@ -296,7 +307,7 @@ def look(dirs: paths.Dirs) -> Plan:
     ends = [role for role in roles
             if not (unheld and role is recorder or serves_on and role is server)]
     (agents, untold, unlisted), tool = _agents(dirs), _tool(dirs, settings)
-    sharing = _sharing(dirs, pids, listed)
+    sharing, on = _sharing(dirs, pids, listed), reader_run.switch(dirs).on
     in_agents = _not_taken_out(dirs, agents, sharing)
     theirs = [(agent, *_whose_plugin(dirs, agent)) for agent in agents]
     go = [] if in_agents else [(agent, daily) for agent, another, daily in theirs if not another]
@@ -313,10 +324,13 @@ def look(dirs: paths.Dirs) -> Plan:
                else _list_that_stays(dirs, found, ring_))
     # Where the place of the recordings is not known, none there goes with a yes either.
     asked = lasting if ring_.place or ring_.listed else None
-    shared = () if stuck or held else tuple(_about_temporary(agents))
+    sessions = _sessions(dirs, known if on else None)
+    shared = (*(() if unheld else _about_reader(dirs, on, sessions)),
+              *([] if unheld or "client" in held else _about_application(settings)),
+              *([] if stuck or held else _about_temporary(agents)))
     return Plan(
         dirs, found, settings, ring_, roles, known, own_server, waiting, agents, pids,
-        sharing, tool,
+        sessions, on or _left_open(dirs), sharing, tool,
         shared if sharing else (),
         removed=(*_about_roles(ends),
                  *(() if stuck else _about_pairing(dirs, found, known, unsent, waiting)),
@@ -346,6 +360,7 @@ def look(dirs: paths.Dirs) -> Plan:
                *_pictures_elsewhere(agents), *untold,
                *unlisted, *_unknown_places(settings, ring_),
                *_moved_files(settings, dirs), *_about_links(dirs, found), *_unread(found),
+               *_builds()[1], *([] if sharing or "client" in held else _allowed_still(settings)),
                # A recorder that goes on, because the same disk is away, delivers.
                *([_not_used(dirs, unused)] if unused and not (unheld and unheld.why == unused)
                  else []),
@@ -1152,6 +1167,38 @@ _AGENT = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 copy that a person keeps, is no agent, and no line with its name goes well."""
 
 
+def _about_reader(dirs: paths.Dirs, on: bool, sessions: Iterable[str]) -> list[Thing]:
+    """The reader's tab in the browser. One that an earlier run of this command could not close is
+    named with what stayed for it."""
+    what = "the tab of the reader of chats in Chrome"
+    if _left_open(dirs):
+        stayed = [*(dirs.state / "reader" / one for one in sessions), reader_run.switch_file(dirs)]
+        what += (", which an earlier `jobos uninstall` could not close and for which "
+                 f"{_and(map(str, stayed))} stayed")
+    elif not on:
+        return []
+    return [Thing(what, name="the tab of the reader of chats")]
+
+
+def _left_open(dirs: paths.Dirs) -> bool:
+    """Whether an earlier run of this command could not end the reader's session (`_end_reader`)."""
+    try:
+        found = files.read_json(reader_run.switch_file(dirs))
+    except OSError:
+        return False
+    return isinstance(found, dict) and found.get("left_open") is True
+
+
+def _sessions(dirs: paths.Dirs, known: pairing.Pairing | None) -> tuple[str, ...]:
+    """The reader's sessions in the browser: each has a directory of its name, which stays when
+    the reader is switched off, and `known` is the pairing for whose job the reader is on."""
+    found = [path.name for path in _readable(dirs.state / "reader", re.compile("jobos-.+"))
+             if path.is_dir()]
+    if known is not None:
+        found.append(browser.session_name(str(known.job.get("slug", ""))))
+    return tuple(dict.fromkeys(found))
+
+
 # -- the files ---------------------------------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -1416,6 +1463,12 @@ def _unread(found: Iterable[Entry]) -> list[str]:
     """What there is to say of a place that the system does not let this command look at."""
     return [f"What is in {one.path} is not known, because it cannot be read: {one.error}. It is "
             "left." for one in found if one.error]
+
+
+def _files_in(directory: Path) -> Iterator[str]:
+    """Every file in `directory` and below it."""
+    for at, _, names in os.walk(directory):
+        yield from (os.path.join(at, name) for name in names)
 
 
 def _size(found: Iterable[Path | str]) -> int:
@@ -1833,6 +1886,145 @@ def _kept(dirs: paths.Dirs, found: Iterable[Entry], ring_: Ring,
                 *([lasting] if lasting else []), *_settings(found), *passes))]
 
 
+# -- a Mac's application -----------------------------------------------------------------------
+
+IDENTIFIER = "tech.jobos.recorder"
+"""By which macOS knows the helper application."""
+
+
+FORGET = (("tccutil", "reset", "ScreenCapture", IDENTIFIER),
+          ("tccutil", "reset", "Microphone", IDENTIFIER))
+"""What has macOS forget which permissions it gave the helper application. Without the identifier,
+or with an empty one in its place, `tccutil` takes the permission from every application of the
+account."""
+
+FORGET_NOTES = ("defaults", "delete", IDENTIFIER)
+"""What removes the application's own preferences, in which it notes that it has asked before."""
+
+
+def _applications() -> Path | None:
+    """The directory of this account in which the helper application is built. None on another
+    system, and where it is the Mac's own directory of applications under another name."""
+    if autostart._system() != "darwin":
+        return None
+    directory = macos_build.place().parent
+    real = Path(os.path.realpath(directory))
+    of_the_mac = any(paths.is_one_place(one, macos.app_dirs()[1])
+                     for one in (real, *real.parents))
+    return None if of_the_mac else directory
+
+
+def _application() -> Path | None:
+    """The helper application where `jobos client helper build` puts it, if it is there and is
+    JobOS's own. A link is a person's, and what one in the application leads to tells nothing."""
+    directory, place = _applications(), macos_build.place()
+    if directory is None or not _of_this_account(place, stat.S_ISDIR):
+        return None
+    held = place / "Contents"
+    ours = (not any(map(own_files.is_link, (held, held / "Info.plist")))
+            and macos_build.identifier(place) == IDENTIFIER)
+    return place if ours else None
+
+
+_OUT = r"out/JobOS\.app/Contents"
+_FILE_OF_A_BUILD = re.compile("|".join([
+    *map(re.escape, macos_build.SOURCES), rf"{_OUT}/Info\.plist",
+    rf"{_OUT}/MacOS/JobOS(?:\.\w+)?", rf"{_OUT}/_CodeSignature/CodeResources"]))
+_DIRECTORY_OF_A_BUILD = re.compile(
+    rf"out|out/JobOS\.app|{_OUT}|{_OUT}/MacOS|{_OUT}/_CodeSignature")
+"""What `macos_build.build` and its script make in the directory of a build, up to the moment in
+which the application is taken out of it."""
+
+
+def _builds() -> tuple[list[Path], list[str]]:
+    """What builds of the application left that were ended, beside its place: the directories in
+    which nothing is but what a build makes, and in sentences those that stay, because a person's
+    application or something else is in them."""
+    directory, goes, stays = _applications(), [], []
+    for path in _readable(directory, _BUILD) if directory else []:
+        if not _of_this_account(path, stat.S_ISDIR):
+            continue
+        more = _not_of_a_build(path)
+        if not more:
+            goes.append(path)
+            continue
+        why = ("`replaced` in it is the application that was there before" if "replaced" in more
+               else f"no build makes {_named(more)} in it")
+        stays.append(f"{path}, which a build of the application left when it was ended, stays as "
+                     f"it is: {why}.")
+    return goes, stays
+
+
+def _not_of_a_build(directory: Path) -> list[str]:
+    """What is in the directory of a build and no build makes, by its path in there. What cannot be
+    looked at is such a thing."""
+    found: list[str] = []
+
+    def refused(error: OSError) -> None:
+        found.append(os.path.relpath(error.filename, directory))
+
+    for at, below, names in os.walk(directory, onerror=refused):
+        for name, form in [*((name, _DIRECTORY_OF_A_BUILD) for name in [*below]),
+                           *((name, _FILE_OF_A_BUILD) for name in names)]:
+            path = Path(at, name).relative_to(directory).as_posix()
+            if own_files.is_link(Path(at, name)) or not form.fullmatch(path):
+                found.append(path)
+                if name in below:
+                    below.remove(name)
+    return sorted(found)
+
+
+def _about_application(settings: dict | None) -> list[Thing]:
+    application, (left, _) = _application(), _builds()
+    said = []
+    if application is not None:
+        noted = "" if _of_jobos(settings) else ", with what macOS allows it and what it has noted"
+        name = f"the application {application.name}"
+        said.append(Thing(f"{name}{noted}", application.parent, _size(_files_in(application)),
+                          name))
+    if left:
+        said.append(Thing("what was left of a build of the application", left[0].parent,
+                          sum(_size(_files_in(path)) for path in left)))
+    return said
+
+
+def _other_applications(settings: dict | None) -> list[Path]:
+    """The helper applications that JobOS did not put where they are, or that are not its own. No
+    step of this command touches one, wherever it is."""
+    if autostart._system() != "darwin":
+        return []
+    named = (settings or {}).get("app")
+    places = [directory / macos.BUNDLE for directory in macos.app_dirs()]
+    if isinstance(named, str) and os.path.isabs(named):
+        places.append(macos.bundle(named) or Path(named))
+    ours, found = _application(), []
+    for place in places:
+        known = [*found, *([ours] if ours and not own_files.is_link(place) else [])]
+        if os.path.lexists(place) and not any(paths.is_one_place(place, one) for one in known):
+            found.append(place)
+    return found
+
+
+def _of_jobos(settings: dict | None) -> list[Path]:
+    """Those of them that macOS takes for JobOS's application: what it allows one of them, and what
+    one notes, is every one's."""
+    ours = _application()
+    return [place for place in _other_applications(settings)
+            if macos_build.identifier(place) == IDENTIFIER
+            and not (ours and paths.is_one_place(place, ours))]
+
+
+def _allowed_still(settings: dict | None) -> list[str]:
+    """What there is to say, where JobOS's application goes, of what macOS goes on allowing."""
+    others = _of_jobos(settings) if _application() else []
+    if not others:
+        return []
+    lines = _and(f"`{' '.join(words)}`" for words in (*FORGET, FORGET_NOTES))
+    return [f"What macOS allows JobOS's application, and what that has noted, stays, because "
+            f"{_and(map(str, others))} {'has' if len(others) == 1 else 'have'} the same "
+            f"identifier. {lines} take it back from each of them."]
+
+
 # -- the tool, and what was never JobOS's ------------------------------------------------------
 
 def _prefix() -> Path:
@@ -1926,6 +2118,7 @@ def _foreign(settings: dict | None, roles: Iterable[Role], agents: Iterable[dict
         said.append("chrome-use")
     if _lingers(roles):
         said.append("the lingering of this account")
+    said += [f"the application {place}" for place in _other_applications(settings)]
     return tuple(said)
 
 
@@ -1947,11 +2140,13 @@ def _system_keeps(dirs: paths.Dirs, settings: dict | None,
                 "the desktop's note that JobOS may record the screen",
                 "The desktop has noted that JobOS may record the screen. Where its settings list "
                 "such permissions, it is taken back there."))
-    elif system == "darwin" and started:
+    elif system == "darwin" and (started or _application() is not None):
         said.append((
             "rows of JobOS in System Settings",
-            "System Settings can go on listing JobOS under General, Login Items. There a row is "
-            "selected and removed with the minus sign."))
+            "System Settings can go on listing JobOS under Privacy & Security and, for what "
+            "started at login, under General, Login Items. There a row is selected and removed "
+            "with the minus sign. A recorder that was started in a terminal has recorded with the "
+            "terminal's permissions, which are the terminal's and stay."))
     return said
 
 
@@ -2170,8 +2365,7 @@ def _about_tool(tool: Tool) -> Thing:
     beside = f" with {_and(tool.beside)}, installed beside it" if tool.beside else ""
     by_hand = ", with a line that you run at the end" if autostart._system() == "win32" else ""
     return Thing(f"JobOS itself, the tool `{TOOL}` of uv{beside}{by_hand}", tool.directory,
-                 _size(os.path.join(at, name) for at, _, names in os.walk(tool.directory)
-                       for name in names))
+                 _size(_files_in(tool.directory)))
 
 
 # -- the removal ---------------------------------------------------------------------------------
@@ -2211,6 +2405,8 @@ def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> in
         still = _end_recorder(plan, keeps, report, terminal, held)
         has_left = _leave(plan, delete, report, terminal)
         still |= _end_server(plan, has_left, report, terminal)
+        _end_reader(plan, report)
+        _remove_application(plan, report, still)
         _leave_agents(plan, report, terminal)
         report.left.append("JobOS's directories and its tool are still there: this JobOS removes "
                            "neither yet.")
@@ -2658,6 +2854,119 @@ def _shared_with(plan: Plan, report: Report) -> str:
     return report.others
 
 
+def _end_reader(plan: Plan, report: Report) -> None:
+    """End the reader's sessions in the person's Chrome: the tab, with the group that it stands in,
+    and the process that `chrome-use` runs for JobOS. Nothing of `chrome-use` itself goes.
+
+    A recorder ends the session itself when it ends, so what is found here is that of one that was
+    killed or that could not reach the browser. While a recorder runs, the session is its own. A
+    reader that is off has ended its session when it was switched off, so a failure to end it once
+    more says nothing.
+
+    Where the session of a reader that is on could not be ended, its directory stays, by which it
+    is found again, and the file of the switch, by which the next run knows that there is something
+    to end (`_left_open`). The switch in it is off: whoever pairs this computer anew has switched no
+    reader on. The file goes once the session is ended, also where everything else has to stay.
+    """
+    start = program("chrome-use")
+    if not plan.sessions or start is None or _running("client", plan)[0] is not False:
+        return
+    shared_with = _shared_with(plan, report)
+    if shared_with:
+        if plan.reads:
+            report.kept.append(f"The reader's tab in Chrome stays for {shared_with}.")
+        return
+    switch = reader_run.switch_file(plan.dirs)
+    for session in plan.sessions:
+        chrome = browser.ChromeUse(session.removeprefix("jobos-"), start[0], dirs=plan.dirs)
+        try:
+            with reader_run.lease(chrome.directory, seconds=0):
+                chrome.end()
+        except browser.BrowserError as error:
+            if plan.reads:
+                report.left.append(
+                    "The reader's tab in Chrome, and what `chrome-use` runs for it: "
+                    f"{error.message} With Chrome open, `{_end_by_hand(start[0], chrome.session)}` "
+                    f"ends both, and so does `{_jobos('uninstall')}`, for which {chrome.directory} "
+                    f"and {switch} stay.")
+                report.needed += [chrome.directory, switch]
+                if not plan.stuck:      # else the pairing is there, and the switch as it was
+                    files.write_json(switch, {"on": False, "left_open": True}, private=True)
+        else:
+            if plan.reads:
+                report.removed.append("The reader's tab in Chrome is closed, and what `chrome-use` "
+                                      "ran for it has ended.")
+    if switch not in report.needed and not plan.stuck and _left_open(plan.dirs):
+        files.remove(switch)
+
+
+def _end_by_hand(chrome_use: str, session: str) -> str:
+    """The line that ends a session of `chrome-use`, which reads its name from the environment."""
+    if autostart._system() == "win32":
+        return (f"$env:AGENT_BROWSER_SESSION = {_in_quotes(session)}; & {_in_quotes(chrome_use)} "
+                "close")
+    return f"AGENT_BROWSER_SESSION={_quoted(session)} {_quoted(chrome_use)} close"
+
+
+def _remove_application(plan: Plan, report: Report, still: set[str]) -> None:
+    """Remove the helper application of a Mac, after macOS has forgotten what it allowed it. macOS
+    looks the application up for that, so where it does not forget, the application stays. Where
+    another application has the identifier of JobOS's, macOS is not asked to forget: it would take
+    the permissions of that one too."""
+    application, (builds, stays) = _application(), _builds()
+    report.kept += stays
+    if application is None and not builds:
+        return
+    what = [*([str(application)] if application else []),
+            *([f"what was left of a build of the application in {builds[0].parent}"] if builds
+              else [])]
+    if "client" in still:
+        report.kept.append(f"{_capital(_and(what))} {'stay' if len(what) > 1 else 'stays'} with "
+                           "the recorder.")
+        return
+    shared_with = _shared_with(plan, report)
+    if shared_with:
+        report.kept.append(f"{application or 'What was left of a build of the application'} stays "
+                           f"for {shared_with}{', with what macOS allows it' * bool(application)}.")
+        return
+    kept = _allowed_still(plan.settings)
+    if application is not None and not kept:
+        # macOS knows the identifier of an application only once it has opened the application.
+        macos.allowed(str(application / macos.PROGRAM))
+        refused = _refusals(*FORGET)
+        if refused:
+            report.left.append(
+                f"{application} stays, because macOS did not forget what it allowed it: {refused}. "
+                "In System Settings, under Privacy & Security, select JobOS in the lists of Screen "
+                "& System Audio Recording and of Microphone and press the minus sign, then "
+                f"`{_by_hand(application, whole=True)}` removes it.")
+            application = None
+    if application is not None:
+        notes = "" if kept else _refusals(FORGET_NOTES)
+        # Preferences that were never written are no failure.
+        if notes and f"Domain ({IDENTIFIER}) not found" not in notes:
+            report.left.append(f"The application's preferences: {notes}. "
+                               f"`{' '.join(FORGET_NOTES)}` removes them.")
+        if _remove_whole(application, report):
+            report.removed.append(f"{application} is removed" + (
+                "." if kept else ", and macOS was told to forget what it allowed it."))
+            report.kept += kept
+    if [path for path in builds if _remove_whole(path, report)]:
+        report.removed.append("What was left of a build of the application is removed from "
+                              f"{builds[0].parent}.")
+
+
+def _refusals(*commands: tuple[str, ...]) -> str:
+    """Run these commands, and return what those said that failed. Empty where none did."""
+    said = []
+    for words in commands:
+        try:
+            _do(*words)
+        except Refused as refused:
+            said.append(str(refused).rstrip("."))
+    return "; ".join(said)
+
+
 def _leave_agents(plan: Plan, report: Report, terminal: Terminal) -> None:
     """Take the plugin of this home out of each Hermes agent (`hermes.remove`). One in which
     something is left stays on JobOS's list, from which the next removal goes on: once the plugin
@@ -2761,6 +3070,40 @@ def _drop_empty(*directories: Path) -> None:
         with contextlib.suppress(OSError):
             if not own_files.is_link(directory):
                 os.rmdir(directory)
+
+
+def _remove_whole(path: Path, report: Report) -> bool:
+    """Remove a directory with all that is in it. Returns whether nothing of it is left. What the
+    system refuses to remove is noted, and the rest goes. A link in it is removed as a link."""
+    refused: list[tuple[str, OSError]] = []
+
+    def again(function, name, raised) -> None:
+        """Windows refuses for a moment to remove a file that another program looks at. Before
+        3.12 Python hands over the error with its type and its traceback."""
+        error = raised if isinstance(raised, BaseException) else raised[1]
+        if function in (os.unlink, os.rmdir):
+            try:
+                files.patiently(function, name)
+                return
+            except OSError as last:
+                error = last
+        # What is gone meanwhile was not refused, and that a directory is not empty in which
+        # something was refused says nothing new.
+        if not (isinstance(error, FileNotFoundError)
+                or refused and error.errno in (errno.ENOTEMPTY, errno.EEXIST)):
+            refused.append((str(name), error))
+
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=again)
+    else:
+        shutil.rmtree(path, onerror=again)
+    if refused:
+        name, error = refused[0]
+        more = f", and {len(refused) - 1} more in it" if len(refused) > 1 else ""
+        report.left.append(f"{path} is not wholly removed: {name} was refused with "
+                           f"{(error.strerror or str(error)).rstrip('.')}{more}. "
+                           f"`{_by_hand(path, whole=True)}` removes it.")
+    return not refused
 
 
 def _own_by_hand(role: str) -> str:

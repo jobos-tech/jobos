@@ -2,17 +2,36 @@
 the account: the reader's side in Chrome, a Mac's application, and beside them the agents."""
 
 import contextlib
+import io
 import itertools
 import json
 import os
 import shutil
+import socket
+import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from unittest import mock
 
-from jobos import files, hermes, paths, uninstall
-from tests.care_uninstall_support import Computer, listing
+from jobos import cli, files, hermes, paths, uninstall
+from jobos.client import api, pairing
+from jobos.client.reader import browser
+from jobos.client.reader import run as reader_run
+from jobos.client.recorder import macos, macos_build
+from tests.care_uninstall_support import T0, Computer, listing
 from tests.test_care_agents_remove import STOCK
+
+CHROME = browser.ChromeUse
+CHROME_USE = f'''#!{sys.executable} -S
+import json, os, sys
+if sys.argv[1:] == ["--version"]:
+    print("chrome-use 1.7.4")
+    sys.exit()
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "asked.jsonl"), "a") as log:
+    log.write(json.dumps([sys.argv[1:], os.environ.get("AGENT_BROWSER_SESSION")]) + "\\n")
+print(json.dumps({{"success": True, "data": {{}}}}))
+'''
 
 
 class Shared(Computer):
@@ -36,6 +55,449 @@ class Shared(Computer):
             self.listed = self.another_home()
         step(plan, report, *more)
         return report
+
+
+class Reader(Shared):
+    def setUp(self):
+        super().setUp()
+        self.programs.add("chrome-use")
+        self.ended_ones = []
+        self.fails = None
+        test = self
+
+        class Chrome:
+            def __init__(self, job, program, dirs):
+                self.job, self.program = job, program
+                self.session = f"jobos-{job}"
+                self.directory = dirs.state / "reader" / self.session
+
+            def end(self):
+                test.ended_ones.append((self.job, self.program))
+                if test.fails:
+                    raise test.fails
+
+        self.enterContext(mock.patch.object(browser, "ChromeUse", Chrome))
+        self.paired()
+
+    def reads(self):
+        reader_run.switch_on(self.dirs, ["You"])
+
+    def step(self, **more):
+        return self.removal(uninstall._end_reader, **more)
+
+    @staticmethod
+    def step_of(plan):
+        report = uninstall.Report()
+        uninstall._end_reader(plan, report)
+        return report
+
+    def test_the_session_of_the_job_is_ended(self):
+        self.reads()
+        report = self.step()
+        self.assertEqual(self.ended_ones, [("acme", sys.executable)])
+        self.assertEqual(report, uninstall.Report(removed=[
+            "The reader's tab in Chrome is closed, and what `chrome-use` ran for it has ended."]))
+
+    def test_a_session_of_a_reader_that_is_off_is_ended_without_a_word(self):
+        """It had ended when the reader was switched off, unless the recorder was gone then."""
+        self.put(self.dirs.state / "reader" / "jobos-globex" / "recorder.lock")
+        self.assertEqual(self.step(), uninstall.Report())
+        self.fails = browser.BrowserError("not_connected", browser.CLOSED)
+        self.assertEqual(self.step(), uninstall.Report())
+        self.assertEqual([job for job, _ in self.ended_ones], ["globex", "globex"])
+
+    def test_a_session_that_cannot_be_ended_is_named_with_the_line_that_ends_it(self):
+        self.reads()
+        self.fails = browser.BrowserError("not_connected", browser.CLOSED)
+        line = uninstall._end_by_hand(sys.executable, "jobos-acme")
+        there, switch = self.dirs.state / "reader" / "jobos-acme", reader_run.switch_file(self.dirs)
+        self.assertEqual(self.step(), uninstall.Report(needed=[there, switch], left=[
+            "The reader's tab in Chrome, and what `chrome-use` runs for it: Chrome is closed, or "
+            f"the chrome-use extension in it is not connected. With Chrome open, `{line}` ends "
+            f"both, and so does `jobos uninstall`, for which {there} and {switch} stay."]))
+        self.assertTrue(line.startswith("AGENT_BROWSER_SESSION=jobos-acme "))
+        with mock.patch.object(uninstall.autostart, "_system", lambda: "win32"):
+            self.assertEqual(uninstall._end_by_hand(r"C:\it's\chrome-use.exe", "jobos-acme"),
+                             "$env:AGENT_BROWSER_SESSION = 'jobos-acme'; & "
+                             r"'C:\it''s\chrome-use.exe' close")
+
+    def test_a_session_that_was_left_open_is_found_again_and_switches_no_reader_on(self):
+        """The next run has no pairing any more that names the job. And whoever pairs the computer
+        anew has switched no reader on."""
+        self.reads()
+        self.fails = browser.BrowserError("not_connected", browser.CLOSED)
+        for number in range(2):
+            with self.subTest(number=number):
+                plan = uninstall.look(self.dirs)
+                self.assertEqual((plan.reads, plan.sessions), (True, ("jobos-acme",)))
+                self.assertIn("the tab of the reader of chats in Chrome", str(plan.removed))
+                pairing.clear(self.dirs)
+                reader_run.forget(self.dirs)
+                self.assertEqual(len(self.step_of(plan).left), 1)
+                self.assertEqual(reader_run.switch(self.dirs), reader_run.Switch())
+                self.assertEqual(files.read_json(reader_run.switch_file(self.dirs)),
+                                 {"on": False, "left_open": True})
+                there = self.dirs.state / "reader" / "jobos-acme"
+                self.assertTrue(there.is_dir())
+        self.fails = None
+        plan, switch = uninstall.look(self.dirs), reader_run.switch_file(self.dirs)
+        self.assertIn("the tab of the reader of chats in Chrome, which an earlier `jobos "
+                      f"uninstall` could not close and for which {there} and {switch} stayed",
+                      map(str, plan.removed))
+        self.assertTrue(switch.exists())
+        self.assertEqual(self.step_of(plan).left, [])
+        self.assertFalse(switch.exists(), "it has said what it was there to say")
+        self.assertEqual([job for job, _ in self.ended_ones], ["acme"] * 3)
+
+    def is_left_open(self):
+        """An earlier run has ended the pairing and could not end the session."""
+        self.paired()
+        self.reads()
+        plan = uninstall.look(self.dirs)
+        pairing.clear(self.dirs)
+        reader_run.forget(self.dirs)
+        self.fails = browser.BrowserError("not_connected", browser.CLOSED)
+        self.assertEqual(len(self.step_of(plan).left), 1)
+        self.fails = None
+
+    def asked(self, *words):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            status = cli.main(["client", *words])
+        return status, out.getvalue()
+
+    def test_a_computer_that_is_paired_anew_after_that_is_as_one_that_never_had_a_reader(self):
+        """For whoever reads the switch, and for whoever switches the reader on."""
+        self.enterContext(mock.patch("time.time", return_value=float(T0)))   # which both print
+        told = []
+        for left_open in (False, True):
+            if left_open:
+                self.is_left_open()
+            self.paired(client="c_00000000beef")
+            self.assertEqual(reader_run.switch(self.dirs), reader_run.Switch())
+            before = self.asked("reader", "status")
+            on = self.asked("reader", "on", "--name", "You")
+            held = files.read_json(reader_run.switch_file(self.dirs))
+            self.assertGreater(held.pop("since"), 0)
+            told.append((before, on, held, self.asked("reader", "status")))
+            self.assertFalse(uninstall._left_open(self.dirs))
+            reader_run.forget(self.dirs)
+        self.assertEqual(*told)
+        self.assertIn("The reader is on: ", told[0][1][1])
+
+    def test_leaving_without_a_removal_takes_the_switch_away_as_ever(self):
+        for left_open in (False, True):
+            with self.subTest(left_open=left_open), \
+                    mock.patch.object(api.Api, "leave", return_value=api.TOLD):
+                self.is_left_open() if left_open else self.reads()
+                self.paired()
+                status, said = self.asked("leave")
+                self.assertEqual(status, 0, said)
+                self.assertFalse(reader_run.switch_file(self.dirs).exists())
+
+    def test_a_reader_of_a_new_pairing_is_not_ended_for_what_was_left_open(self):
+        self.is_left_open()
+        self.paired()
+        pairing.save(self.dirs, replace(pairing.load(self.dirs),
+                                        job={"slug": "globex", "name": "Globex"}))
+        self.assertEqual(uninstall.look(self.dirs).sessions, ("jobos-acme",))
+
+    def test_the_switch_stays_as_it_is_where_the_pairing_does(self):
+        self.reads()
+        self.fails = browser.BrowserError("not_connected", browser.CLOSED)
+        plan = replace(uninstall.look(self.dirs), stuck="a link is in the way")
+        self.assertEqual(len(self.step_of(plan).left), 1)
+        self.assertTrue(reader_run.switch(self.dirs).on)
+
+    def test_a_switch_that_cannot_be_read_is_none_that_was_left_open(self):
+        for held in ("[]", "{", '{"left_open": "yes"}', '{"left_open": 1}'):
+            with self.subTest(held):
+                self.dirs.config.joinpath("reader.json").write_text(held, encoding="utf-8")
+                self.assertFalse(uninstall.look(self.dirs).reads)
+        with mock.patch.object(files, "read_json", side_effect=PermissionError(13, "x")):
+            self.assertFalse(uninstall._left_open(self.dirs))
+
+    def test_another_home_keeps_the_session_and_is_looked_for_at_this_moment(self):
+        self.reads()
+        self.assertEqual(self.step(appears=True), uninstall.Report(kept=[
+            f"The reader's tab in Chrome stays for {self.for_it()}."]))
+        self.assertEqual(self.ended_ones, [])
+
+    def test_while_the_recorder_runs_the_session_is_its_own(self):
+        self.reads()
+        for runs, ended in ((True, 0), (None, 0), (False, 1)):
+            with self.subTest(runs), mock.patch.object(
+                    uninstall, "_runs", lambda role, *_: runs if role == "client" else True):
+                self.assertEqual(self.step().removed != [], runs is False)
+                self.assertEqual(len(self.ended_ones), ended)
+
+    def test_without_the_program_there_is_nobody_to_ask(self):
+        self.reads()
+        self.programs.discard("chrome-use")
+        self.assertEqual(self.step(), uninstall.Report())
+
+    def test_the_line_that_ends_a_session_names_it_as_the_browsers_module_does(self):
+        """The name of a directory can be anything, and would be read by the shell."""
+        self.reads()
+        self.put(self.dirs.state / "reader" / "jobos-a; b" / "x")
+        session = CHROME("a; b", "chrome-use", dirs=self.dirs).session
+        self.assertNotEqual(session, "jobos-a; b")
+        away = browser.BrowserError("no", "It is away.")
+        with mock.patch.object(browser, "ChromeUse", CHROME), \
+                mock.patch.object(CHROME, "end", side_effect=away):
+            left = self.step().left
+        named = f"AGENT_BROWSER_SESSION={session} "
+        self.assertEqual(len([one for one in left if named in one]), 1)
+        self.assertNotIn("a; b ", str(left).replace(str(self.dirs.state), ""))
+
+    def test_a_session_that_another_program_of_jobos_has_now_is_left(self):
+        self.reads()
+        with reader_run.lease(self.dirs.state / "reader" / "jobos-acme"):
+            report = self.step()
+        self.assertEqual((len(report.left), self.ended_ones), (1, []))
+
+
+class ChromeUse(Shared):
+    @unittest.skipUnless(os.name == "posix", "starts a script by its first line")
+    def test_the_program_is_asked_to_close_the_session_and_nothing_else(self):
+        own = self.home / ".local" / "bin" / "chrome-use"
+        self.put(own).write_text(CHROME_USE, encoding="utf-8")
+        own.chmod(0o755)
+        listening = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(listening.close)
+        address = self.put(self.home / ".chrome-use" / "default-cdp-url")
+        address.write_text(f"ws://127.0.0.1:{listening.getsockname()[1]}/x", encoding="utf-8")
+        self.paired()
+        reader_run.switch_on(self.dirs, ["You"])
+        with mock.patch.object(uninstall, "program", lambda name: (
+                [str(own)] if name == "chrome-use" else self.a_program(name))):
+            report = self.removal(uninstall._end_reader)
+        self.assertEqual((len(report.removed), report.left), (1, []))
+        asked = (own.parent / "asked.jsonl").read_text(encoding="utf-8").splitlines()
+        self.assertEqual([json.loads(line) for line in asked], [[["--json", "close"],
+                                                                 "jobos-acme"]])
+
+
+class Application(Shared):
+    SYSTEM = "darwin"
+    TOOLS = ("launchctl",)
+
+    RESETS = [["tccutil", "reset", "ScreenCapture", "tech.jobos.recorder"],
+              ["tccutil", "reset", "Microphone", "tech.jobos.recorder"]]
+    NOTES = ["defaults", "delete", "tech.jobos.recorder"]
+
+    def setUp(self):
+        super().setUp()
+        self.programs |= {"tccutil", "defaults"}
+        self.macs = self.tmp / "Applications of the Mac"
+        self.macs.mkdir()
+        self.place = self.home / "Applications" / "JobOS.app"
+        self.opened = []
+        for change in (
+                mock.patch.object(macos, "app_dirs",
+                                  lambda: (self.home / "Applications", self.macs)),
+                mock.patch.object(macos, "allowed", self.opened.append)):
+            self.enterContext(change)
+
+    def app(self, place=None, **more):
+        return super().app(place or self.place, **more)
+
+    def step(self, still=(), **more):
+        return self.removal(uninstall._remove_application, set(still), **more)
+
+    def made(self):
+        return self.calls("tccutil", "defaults", app=True)
+
+    def test_macos_forgets_the_application_while_it_is_there_and_then_it_goes(self):
+        self.app()
+        build = self.put(self.place.parent / ".jobos-build-ab_9xy01" / "JobOS.swift").parent
+        beside = [self.neighbor(self.place), self.neighbor(self.place, "Another.app/Contents/x"),
+                  self.neighbor(self.place, ".jobos-build-mine/x"),
+                  self.neighbor(self.place, "JobOS.app.txt")]
+        report = self.step()
+        self.assertEqual(self.made(), [[*words, True] for words in (*self.RESETS, self.NOTES)])
+        self.assertEqual(self.opened, [str(self.place / "Contents" / "MacOS" / "JobOS")])
+        self.assertFalse(self.place.exists() or build.exists())
+        self.whole(*beside)
+        self.assertEqual(report, uninstall.Report(removed=[
+            f"{self.place} is removed, and macOS was told to forget what it allowed it.",
+            f"What was left of a build of the application is removed from {self.place.parent}."]))
+
+    def test_where_macos_does_not_forget_the_application_stays(self):
+        for refused in ("tccutil reset ScreenCapture", "tccutil reset Microphone"):
+            with self.subTest(refused=refused), mock.patch.dict(os.environ, {
+                    "FAKE_REFUSES": refused, "FAKE_REFUSAL": "tccutil: Failed to reset."}):
+                self.app()
+                report = self.step()
+                self.assertTrue((self.place / "Contents" / "Info.plist").is_file())
+                self.assertEqual(report.removed, [])
+                self.assertEqual(report.left, [
+                    f"{self.place} stays, because macOS did not forget what it allowed it: "
+                    f"`{refused} tech.jobos.recorder` failed: tccutil: Failed to reset. In System "
+                    "Settings, under Privacy & Security, select JobOS in the lists of Screen & "
+                    "System Audio Recording and of Microphone and press the minus sign, then "
+                    f"`{uninstall._by_hand(self.place, whole=True)}` removes it."])
+        self.assertEqual(self.calls("defaults"), [])
+        self.programs -= {"tccutil"}
+        self.assertIn("the program `tccutil` was not found", self.step().left[0])
+        self.assertTrue(self.place.exists())
+
+    def test_preferences_that_were_never_written_are_no_failure(self):
+        self.app()
+        never = "Domain (tech.jobos.recorder) not found.\nDefaults have not been changed."
+        with mock.patch.dict(os.environ, {"FAKE_REFUSES": "defaults", "FAKE_REFUSAL": never}):
+            self.assertEqual(self.step().left, [])
+        self.app()
+        with mock.patch.dict(os.environ, {"FAKE_REFUSES": "defaults", "FAKE_REFUSAL": "no."}):
+            self.assertEqual(self.step().left, [
+                "The application's preferences: `defaults delete tech.jobos.recorder` failed: no. "
+                "`defaults delete tech.jobos.recorder` removes them."])
+        self.assertFalse(self.place.exists())
+
+    def test_an_application_that_jobos_did_not_put_there_is_left(self):
+        """One at another place, one with another identifier, and one in the Mac's own
+        directory."""
+        elsewhere = self.app(self.tmp / "own" / "JobOS.app")
+        files.write_json(self.dirs.config / "recorder.json",
+                         {"app": str(elsewhere / "Contents" / "MacOS" / "JobOS")})
+        places = [elsewhere, self.app(self.macs / "JobOS.app"),
+                  self.app(identifier="com.example.another")]
+        self.assertEqual(self.step(), uninstall.Report())
+        for place in places:
+            self.assertEqual((place / "Contents" / "MacOS" / "JobOS").stat().st_size, 400)
+        self.assertEqual((self.made(), self.opened), ([], []))
+
+    def test_an_identifier_that_only_begins_or_ends_like_jobos_own_is_another(self):
+        for identifier in ("tech.jobos.recorder2", "com.tech.jobos.recorder", "TECH.JOBOS.RECORDER",
+                           "tech-jobos-recorder", ""):
+            with self.subTest(identifier=identifier):
+                self.app(identifier=identifier)
+                self.assertEqual(self.step(), uninstall.Report())
+                self.assertTrue(self.place.exists())
+
+    def test_the_application_stays_for_another_home_and_while_the_recorder_does(self):
+        self.app()
+        build = self.put(self.place.parent / ".jobos-build-ab_9xy01" / "JobOS.swift")
+        self.assertEqual(self.step(appears=True), uninstall.Report(kept=[
+            f"{self.place} stays for {self.for_it()}, with what macOS allows it."]))
+        self.listed = []
+        self.assertEqual(self.step(still=["client"]), uninstall.Report(kept=[
+            f"{self.place} and what was left of a build of the application in "
+            f"{self.place.parent} stay with the recorder."]))
+        self.assertTrue(self.place.exists() and build.exists())
+        self.assertEqual((self.made(), self.opened), ([], []))
+        self.step(still=["server"])
+        self.assertFalse(self.place.exists() or build.exists())
+
+    def test_a_build_that_holds_something_else_stays_whole_and_is_named(self):
+        """The application that was there before the build is moved aside for a moment, and a
+        build that is killed then leaves it there."""
+        builds = self.place.parent
+        for name, more, why in (
+                ("00000001", "replaced/Contents/Info.plist",
+                 "`replaced` in it is the application that was there before"),
+                ("00000002", "mine.txt", "no build makes mine.txt in it"),
+                ("00000003", "out/JobOS.app/Contents/Resources/x",
+                 "no build makes out/JobOS.app/Contents/Resources in it"),
+                ("00000004", "out/JobOS.app/Contents/MacOS/JobOS/x",
+                 "no build makes out/JobOS.app/Contents/MacOS/JobOS in it")):
+            with self.subTest(more):
+                build = builds / f".jobos-build-{name}"
+                for source in (*macos_build.SOURCES, more):
+                    self.put(build / source)
+                said = (f"{build}, which a build of the application left when it was ended, stays "
+                        f"as it is: {why}.")
+                self.assertIn(said, uninstall.look(self.dirs).notes)
+                self.assertEqual(uninstall.look(self.dirs).removed, ())
+                self.assertEqual(self.step(), uninstall.Report(kept=[said]))
+                self.assertTrue((build / more).is_file() and (build / "build.sh").is_file())
+                uninstall.shutil.rmtree(build)
+
+    @unittest.skipUnless(os.name == "posix" and os.getuid() != 0, "makes links, and shuts one")
+    def test_a_build_with_a_link_or_something_that_cannot_be_looked_at_stays(self):
+        build = self.put(self.place.parent / ".jobos-build-ab_9xy01" / "build.sh").parent
+        kept = self.put(self.tmp / "elsewhere" / "Info.plist")
+        for link, to in (("Info.plist", kept), ("out", kept.parent)):
+            with self.subTest(link):
+                os.symlink(to, build / link)
+                self.assertEqual(self.step().removed, [])
+                self.assertTrue(kept.exists() and (build / "build.sh").exists())
+                (build / link).unlink()
+        (build / "out").mkdir(mode=0)
+        report = self.step()
+        self.assertEqual((report.removed, report.left), ([], []))
+        self.assertTrue((build / "build.sh").exists())
+        (build / "out").rmdir()
+        self.assertEqual(len(self.step().removed), 1)
+        self.assertFalse(build.exists())
+
+    def test_everything_that_a_build_makes_goes(self):
+        build = self.place.parent / ".jobos-build-ab_9xy01"
+        for name in ("Info.plist", "MacOS/JobOS", "MacOS/JobOS.cstemp",
+                     "_CodeSignature/CodeResources"):
+            self.put(build / "out" / "JobOS.app" / "Contents" / name)
+        for name in macos_build.SOURCES:
+            self.put(build / name)
+        self.assertEqual(self.step().removed, ["What was left of a build of the application is "
+                                               f"removed from {self.place.parent}."])
+        self.assertFalse(build.exists())
+
+    def test_the_permissions_stay_for_another_application_with_the_same_identifier(self):
+        """macOS goes by the identifier, and would take them from both."""
+        self.app()
+        other = self.app(self.macs / "JobOS.app")
+        said = (f"What macOS allows JobOS's application, and what that has noted, stays, because "
+                f"{other} has the same identifier. `tccutil reset ScreenCapture "
+                "tech.jobos.recorder`, `tccutil reset Microphone tech.jobos.recorder` and "
+                "`defaults delete tech.jobos.recorder` take it back from each of them.")
+        plan = uninstall.look(self.dirs)
+        self.assertIn(said, plan.notes)
+        self.assertEqual([thing.what for thing in plan.removed], ["the application JobOS.app"])
+        self.assertEqual(self.step(), uninstall.Report(removed=[f"{self.place} is removed."],
+                                                       kept=[said]))
+        self.assertEqual((self.made(), self.opened), ([], []))
+        self.assertTrue(other.exists() and not self.place.exists())
+        self.assertNotIn(said, uninstall.look(self.dirs).notes, "there is none of JobOS's any more")
+        self.app()
+        self.app(other, identifier="com.example.another")
+        self.assertNotIn("What macOS allows", str(uninstall.look(self.dirs).notes))
+        self.step()
+        self.assertEqual(len(self.made()), 3)
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_what_a_link_in_the_application_leads_to_tells_nothing(self):
+        away = self.app(self.tmp / "away" / "JobOS.app")
+        for link in ("Contents", "Contents/Info.plist"):
+            with self.subTest(link):
+                if link == "Contents":
+                    self.place.mkdir(parents=True)
+                else:
+                    self.put(self.place / "Contents" / "MacOS" / "JobOS")
+                os.symlink(away / link, self.place / link)
+                self.assertEqual(self.step(), uninstall.Report())
+                self.assertTrue(self.place.exists())
+                (self.place / link).unlink()
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_one_application_under_two_names_is_one(self):
+        """The settings can name the application of this account by another path to it. A link to it
+        in the Mac's directory is a person's and stays, and holds no permission back."""
+        self.app()
+        os.symlink(self.home, self.tmp / "me")
+        named = self.tmp / "me" / "Applications" / "JobOS.app" / "Contents" / "MacOS" / "JobOS"
+        files.write_json(self.dirs.config / "recorder.json", {"app": str(named)})
+        self.assertEqual(uninstall._other_applications(uninstall._recorder_settings(self.dirs)), [])
+        os.symlink(self.place, self.macs / "JobOS.app")
+        self.assertEqual(uninstall._other_applications(None), [self.macs / "JobOS.app"])
+        self.assertEqual(self.step().removed, [
+            f"{self.place} is removed, and macOS was told to forget what it allowed it."])
+        self.assertTrue((self.macs / "JobOS.app").is_symlink())
+
+    def test_on_another_system_there_is_none(self):
+        self.app()
+        with mock.patch.object(uninstall.autostart, "_system", lambda: "linux"):
+            self.assertEqual(self.step(), uninstall.Report())
+        self.assertTrue(self.place.exists())
 
 
 class Agents(Shared):

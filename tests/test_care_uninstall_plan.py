@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import plistlib
 import re
 import shutil
 import socket
@@ -21,6 +22,8 @@ from jobos import autostart, files, hermes, paths, programs, ring, uninstall
 from jobos.client import deletions
 from jobos.client import run as client_run
 from jobos.client.describe import moment
+from jobos.client.reader import run as reader_run
+from jobos.client.recorder import macos, macos_build
 from jobos.server import run as server_run
 from jobos.server import running
 from jobos.server.store import Store
@@ -314,6 +317,20 @@ class Look(Plan):
         self.assertEqual(plan.removed, (uninstall.Thing("what is left of a pairing",
                                                         self.dirs.config, 80),))
         self.assertEqual((plan.known, plan.kept, plan.data), (None, (), ()))
+
+    def test_the_reader_that_is_on_has_its_tab_in_the_plan(self):
+        self.paired()
+        reader_run.switch_on(self.dirs, ["You"])
+        self.assertIn("the tab of the reader of chats in Chrome",
+                      [str(thing) for thing in self.look().removed])
+        self.assertEqual((self.look().sessions, self.look().reads), (("jobos-acme",), True))
+        self.put(self.dirs.state / "reader" / "jobos-globex" / "recorder.lock")
+        self.put(self.dirs.state / "reader" / "mine.txt")
+        self.assertEqual(self.look().sessions, ("jobos-globex", "jobos-acme"))
+        reader_run.switch_off(self.dirs)
+        plan = self.look()
+        self.assertEqual((plan.sessions, plan.reads), (("jobos-globex",), False))
+        self.assertNotIn("reader", " ".join(map(str, plan.removed)))
 
     def test_what_a_pass_keeps_is_named_and_stays_in_any_case(self):
         paths.prepare(self.dirs)
@@ -1558,6 +1575,35 @@ class Questions(Plan):
                          f"{(self.prefix / 'uv-receipt.toml').stat().st_size} bytes in "
                          f"{self.prefix}")
 
+    def test_the_first_question_names_everything_that_the_yes_is_for(self):
+        """By its name and once, in the order of the plan. That has more rows than a terminal, and
+        its beginning has scrolled away when the question stands."""
+        known = self.paired()
+        self.server_is_here()
+        self.recorder_runs()
+        self.entry("server")
+        self.recording(start=T0)
+        deletions.add(self.dirs, T0, T0 + 300, known)
+        for name in ("work", "at-home"):
+            home = self.agent(self.agents / "profiles" / name, name)
+            self.put(home / "cache" / "scratch" / "jobos-screens" / "screen-1773483300.jpg")
+        self.put(self.temp / "jobos-play-1773483300-ab_9xy01.mp4")
+        reader_run.switch_on(self.dirs, ["You"])
+        plan = self.look()
+        names = ["the recorder", "what starts the server at login", "the pairing with Acme Ltd",
+                 "a deletion that waits for the server", "recordings that you have had deleted",
+                 "JobOS's plugin in Hermes", "pictures that an agent looked at",
+                 "logs and working files", "the recorder's working files",
+                 "the tab of the reader of chats",
+                 "copies of recordings that were made to be played"]
+        self.assertEqual(uninstall._first_question(plan, False, True),
+                         f"Remove JobOS: {', '.join(names[:-1])} and {names[-1]}?")
+        self.assertEqual(uninstall._first_question(plan, True, False), (
+            f"Remove JobOS: {', '.join(names)}, the tool, the recordings, the records and the "
+            "settings?"))
+        nothing = replace(plan, removed=(), stuck="It stays.")
+        self.assertEqual(uninstall._first_question(nothing, False, False), "Remove JobOS?")
+
     def test_a_no_and_everything_that_is_no_yes_leave_every_file_as_it_was(self):
         self.both()
         before = self.all_there()
@@ -1686,6 +1732,71 @@ class Questions(Plan):
             self.assertFalse(Terminal().interactive())
             self.assertFalse(uninstall._agrees(Terminal(), "Remove JobOS?"))
         self.assertEqual(remove.mock_calls, [])
+
+
+class Application(Plan):
+    """The helper application of a Mac."""
+
+    SYSTEM = "darwin"
+    TOOLS = ("launchctl",)
+
+    def setUp(self):
+        super().setUp()
+        self.macs = self.tmp / "Applications of the Mac"
+        self.macs.mkdir()
+        patch = mock.patch.object(macos, "app_dirs",
+                                  lambda: (self.home / "Applications", self.macs))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.place = self.home / "Applications" / "JobOS.app"
+
+    def test_the_place_and_the_identifier_are_those_of_the_build(self):
+        self.assertEqual(macos_build.place(), self.place)
+        sources = plistlib.loads(macos_build.source("Info.plist").read_bytes())
+        self.assertEqual(sources["CFBundleIdentifier"], "tech.jobos.recorder")
+
+    def test_an_application_has_the_identifier_that_its_own_file_names(self):
+        self.assertEqual(macos_build.identifier(self.place), "")
+        self.app(self.place)
+        self.assertEqual(macos_build.identifier(self.place), "tech.jobos.recorder")
+        for broken in (b"", b"<plist><dict></dict></plist>", b"\xff\x00", b"<a", b"bplist00"):
+            (self.place / "Contents" / "Info.plist").write_bytes(broken)
+            self.assertEqual(macos_build.identifier(self.place), "", broken)
+
+    def test_the_application_and_what_a_build_left_are_in_the_plan(self):
+        self.app(self.place)
+        self.put(self.place.parent / ".jobos-build-ab_9xy01" / "JobOS.swift", 60)
+        self.put(self.place.parent / ".jobos-build-mine" / "file")
+        [application, left] = self.look().removed
+        self.assertEqual(application.what, "the application JobOS.app, with what macOS allows it "
+                                           "and what it has noted")
+        self.assertEqual(application.path, self.place.parent)
+        self.assertEqual(left, uninstall.Thing("what was left of a build of the application",
+                                               self.place.parent, 60))
+
+    def test_another_application_is_named_as_not_jobos_own(self):
+        self.app(self.place, identifier="com.example.another")
+        self.app(self.macs / "JobOS.app")
+        named = self.tmp / "own" / "JobOS.app"
+        self.app(named)
+        files.write_json(self.dirs.config / "recorder.json",
+                         {"app": str(named / "Contents" / "MacOS" / "JobOS")})
+        plan = self.look()
+        self.assertEqual([thing.what for thing in plan.removed], [])
+        self.assertEqual(plan.foreign[3:], (
+            f"the application {self.place}", f"the application {self.macs / 'JobOS.app'}",
+            f"the application {named}"))
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_a_link_and_a_directory_that_is_the_macs_own_are_a_persons(self):
+        self.app(self.macs / "JobOS.app")
+        self.place.parent.mkdir()
+        self.place.symlink_to(self.macs / "JobOS.app")
+        self.assertEqual(self.look().removed, ())
+        self.place.unlink()
+        self.place.parent.rmdir()
+        self.place.parent.symlink_to(self.macs)
+        self.assertEqual(self.look().removed, ())
 
 
 if __name__ == "__main__":

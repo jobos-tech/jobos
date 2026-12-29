@@ -1,5 +1,6 @@
 """`jobos uninstall`: the computer leaves its server, and the roles end with what starts them."""
 
+import ast
 import contextlib
 import errno
 import http.client
@@ -27,7 +28,8 @@ from jobos.client.recorder import supervisor
 from jobos.server import running
 from jobos.server import run as server_run
 from jobos.server.store import Store
-from tests.care_uninstall_support import T0, TOKEN, Computer, listing, words_in_windows_powershell
+from tests.care_uninstall_support import (
+    POWERSHELLS, T0, TOKEN, Computer, in_powershell, listing, words_in_windows_powershell)
 
 UNITS = {"client": "jobos-client.service", "server": "jobos-server.service"}
 
@@ -577,6 +579,8 @@ class Unheld(Steps):
     NOT_ENDED = ("At its end it delivers once more, which can take recordings out of the ring that "
                  "stay, and the lock that keeps them there cannot be made: ")
     HEAD = "JobOS is not wholly removed from this computer.\n"
+    PAIRED = "This computer stays paired with Acme Ltd, "
+    STAY = "JobOS's directories and the recordings stay as they are"
 
     def refused(self, recorder, home, *words):
         """Run the command beside this recorder. Returns the plan and the summary, after a look at
@@ -619,6 +623,33 @@ class Unheld(Steps):
         self.assertNotIn("The recorder is not ended", plan)
         return plan, summary
 
+    def test_a_disk_that_locks_no_file(self):
+        """The plan cannot know it. Nothing is left of the lock, and nobody is asked anything."""
+        self.paired()
+        self.recording()
+        self.entry("client")
+        place = client_run.kept_dir(self.dirs)
+        for error, says, then in (
+                (OSError(errno.ENOLCK, "No locks available"),
+                 f"{self.STAY} until the recorder has ended.",
+                 "After that `jobos uninstall` goes on."),
+                (PermissionError(errno.EACCES, "Permission denied"), f"{self.STAY}.",
+                 f"Once files can be made in {self.dirs.state}, `jobos uninstall` goes on.")):
+            with self.subTest(error):
+                before = {path: known[0::3] for path, known in listing(self.home).items()}
+                with mock.patch.object(uninstall, "_remove_application") as application:
+                    _, summary = self.refuses(error)
+                self.assertEqual({path: known[0::3] for path, known in listing(self.home).items()},
+                                 before)
+                self.assertEqual((self.stopped.mock_calls, self.told.mock_calls), ([], []))
+                self.assertEqual(application.call_args.args[2], {"client"}, "it stays as well")
+                self.assertIn(
+                    "Could not be removed:\n  The recorder is not ended, and the systemd user unit "
+                    "jobos-client.service stays, which starts it at login. "
+                    f"{self.NOT_ENDED}{place} cannot be used: {error.strerror}.\n"
+                    f"  {self.PAIRED}and {says} `jobos client stop` ends the recorder. {then}\n",
+                    summary)
+
     @unittest.skipUnless(os.name == "posix", "makes a link, and ends a program with a signal")
     def test_a_recorder_of_a_computer_that_is_not_paired_ends(self):
         """It delivers nothing at its end, so nothing has to keep it from the ring."""
@@ -646,6 +677,23 @@ class Unheld(Steps):
         self.assertEqual(self.stopped.mock_calls, [])
         self.assertIn("  The recorder, if it runs, which cannot be told, is not ended. "
                       f"{self.NOT_ENDED}", summary)
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_what_the_recorder_uses_beside_its_files_is_not_said_to_go(self):
+        """The helper application of a Mac, and the tab in which the recorder reads chats."""
+        self.paired()
+        self.dirs.state.rename(self.tmp / "disk")
+        os.symlink(self.tmp / "away", self.dirs.state)
+        things = {"_about_application": "the application", "_about_reader": "the reader's tab"}
+        for runs in (True, False):
+            with self.subTest(runs), mock.patch.multiple(uninstall, **{
+                    name: lambda *_, what=what: [uninstall.Thing(what)]
+                    for name, what in things.items()}), \
+                    mock.patch.object(uninstall, "_runs",
+                                      lambda role, *_: role == "client" and runs):
+                said = str(uninstall.look(self.dirs).removed)
+                for what in things.values():
+                    self.assertEqual(what in said, not runs)
 
 
 class StillRuns(Steps):
@@ -1066,6 +1114,10 @@ class Roles(Steps):
 
 
 class ByHand(Steps):
+    FOR_ANOTHER = ("`jobos mcp`", "`jobos server frame`", "an earlier `jobos uninstall` could",
+                   "`jobos client leave` there ends that", "`jobos server revoke`")
+    """What the texts of the command say of a command of JobOS that is not to be typed here: a name,
+    one on another computer, and the one that `_jobos` takes the place of."""
 
     def test_each_command_of_jobos_is_for_the_home_of_this_run(self):
         self.assertEqual(uninstall._jobos("client", "leave"), "jobos client leave")
@@ -1114,6 +1166,16 @@ class ByHand(Steps):
                 self.assertEqual((said, len(words), words[1], str(PureWindowsPath(words[2]))),
                                  (line, 4, "--home", home))
 
+    def test_no_text_has_a_command_of_jobos_without_that(self):
+        tree = ast.parse(uninstall.Path(uninstall.__file__).read_text(encoding="utf-8"))
+        told = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
+        texts = [node.value for node in ast.walk(tree) if isinstance(node, ast.Constant)
+                 and isinstance(node.value, str) and id(node) not in told]
+        found = [text for text in texts if "`jobos " in text]
+        self.assertEqual([text for text in found
+                          if not any(one in text for one in self.FOR_ANOTHER)], [])
+        self.assertGreater(len(found), 3)
+
     def test_a_file_that_was_refused_is_named_as_it_is_there(self):
         """The line removes the file with the name that the sentence gives."""
         path = self.tmp / "client.json.ab_9xy01.tmp"
@@ -1151,6 +1213,32 @@ class ByHand(Steps):
         subprocess.run(uninstall._by_hand(path.parent, whole=True), shell=True, check=True,
                        env={"PATH": "/usr/bin:/bin"})
         self.assertFalse(path.parent.exists())
+
+    @unittest.skipUnless(POWERSHELLS, "needs a PowerShell")
+    def test_the_lines_for_windows_do_in_powershell_what_they_say(self):
+        """But for the one that takes a value out of the registry: the entries at login of the
+        computer that runs the tests are there."""
+        program = self.put(self.tmp / "it's here" / ("it.cmd" if os.name == "nt" else "it"))
+        program.write_text("@echo %AGENT_BROWSER_SESSION% %*\n" if os.name == "nt" else
+                           '#!/bin/sh\necho "$AGENT_BROWSER_SESSION $*"\n', encoding="utf-8")
+        program.chmod(0o755)
+        uv = mock.Mock(uv=[str(program)])
+        for powershell in POWERSHELLS:
+            with self.subTest(powershell=powershell), \
+                    mock.patch.object(autostart, "_system", lambda: "win32"):
+                at = self.tmp / "files of it's $HOME (1)"
+                named = [self.put(at / name) for name in (
+                    "a b", "[c] d.json", "it\u2019s", "\u2018e\u201a \u201b", "-f")]
+                others = [self.put(at / name) for name in ("a", "c d.json", "its")]
+                named[0].chmod(0o400)
+                for found in (named[:1], named[1:]):
+                    self.assertEqual(in_powershell(powershell, uninstall._by_hand(*found)), "")
+                self.assertEqual(sorted(at.iterdir()), sorted(others))
+                self.assertEqual(
+                    [in_powershell(powershell, line).split() for line in (
+                        uninstall._end_by_hand(str(program), "jobos-acme"),
+                        uninstall._uninstall(uv))],
+                    [["jobos-acme", "close"], ["tool", "uninstall", "jobos"]])
 
     def test_the_entries_of_a_mac_and_of_windows_are_named_in_the_words_of_their_tools(self):
         with mock.patch.object(autostart, "_system", lambda: "darwin"):

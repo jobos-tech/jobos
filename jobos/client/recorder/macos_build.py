@@ -96,6 +96,25 @@ def source(name: str):
     return resources.files(__package__) / "macos_app" / name
 
 
+def place() -> Path:
+    """Where the application is put when nobody names another directory."""
+    from jobos.client.recorder import macos
+
+    return macos.app_dirs()[0] / macos.BUNDLE
+
+
+def identifier(app: Path) -> str:
+    """The identifier that the application at `app` names in its own `Info.plist`, by which macOS
+    knows it. Empty where there is none to read."""
+    try:
+        found = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
+        return str(found["CFBundleIdentifier"])
+    except Exception:
+        # No application, one without the file, or a file that is no property list. The parser
+        # has an error of its own for each way in which one can be broken.
+        return ""
+
+
 def _has_tools() -> bool:
     """Whether Apple's command line tools are installed on this Mac.
 
@@ -182,7 +201,7 @@ def build(to: str | None, system: str, ask: Callable[[dict], object] | None = No
                   f"and `{tool}` was not found: install them with `xcode-select --install`, "
                   "then run this again.", file=sys.stderr)
             return 1
-    directory = Path(to).expanduser().absolute() if to else macos.app_dirs()[0]
+    directory = Path(to).expanduser().absolute() if to else place().parent
     target = directory / macos.BUNDLE
     # Asked once the tools are there, so that nobody ends a recording for a build that
     # cannot be made yet.
