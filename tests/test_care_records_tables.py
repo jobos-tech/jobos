@@ -69,6 +69,12 @@ class Tables(Case):
             db.execute("INSERT INTO handouts (job, client, meeting, first, last, tries) "
                        "VALUES ('acme', ?, ?, ?, ?, 1)",
                        (self.client.id, meeting["id"], meeting["start"] + 5, meeting["end"] - 5))
+        with self.store.transaction() as db:
+            db.execute("INSERT INTO downloads (number, job, clients, first, last, state, bytes, "
+                       "count, done, asked_at) VALUES (1, 'acme', '[]', 0, 1, 'waiting', 1, 1, 0, "
+                       "0)")
+            db.execute("INSERT INTO download_recordings VALUES (1, ?, ?)",
+                       (self.client.id, self.store.segments("acme")[0]["name"]))
         for table in deletion.KEPT:
             if table not in OF_A_DELETION and not self.rows(table):
                 self.filled(table)

@@ -24,6 +24,10 @@ their recordings. Where one of these recordings is being read, the process that 
 and the pictures that it was given go (`text_pass.Pass.forget`). Where one is being heard, that
 process is ended, and its copy of the sound goes (`transcribe.Maker.give_up`).
 
+A download that is made from one of these recordings goes whole, with its files, whether it is
+ready, waits or is being built (`jobos.server.downloads`): nothing can be cut out of a file that is
+joined. The person can ask for the rest of its stretch again.
+
 Last go the pictures that were made of these recordings and lie outside of the archive: those
 that the job's agent looked at, where it has the server's account and temporary directory, the
 one that `jobos setup` showed, and what a server that was killed had made to be played.
@@ -72,6 +76,7 @@ from jobos import files, ring
 from jobos.hermes_plugin.tools import pictures_dir
 from jobos.server import clock, meetings, play, statements, text_pass, timeline
 from jobos.server.archive import Archive
+from jobos.server.downloads import Downloads
 from jobos.server.store import Client, Store, StoreError
 
 CLIENT_HOURS = 24
@@ -112,6 +117,8 @@ REMOVED = {
     "statement_readings": "that a meeting was read goes where no meeting is left in its time",
     "handouts": "those of a meeting of which none is left go; those of one that is left have the "
                 "times of its words, and none of the words",
+    "downloads": "a download that is made from a removed recording goes whole, with its files",
+    "download_recordings": "as `downloads`",
 }
 """The tables of the records that lose what they hold of a deleted stretch, each with what goes."""
 
@@ -134,8 +141,6 @@ KEPT = {
     "deletions": "what was deleted, when and at whose word",
     "deletion_work": "what a deletion has left to do; none of it stays when it is done",
     "deleted": "the names of the removed recordings, which turn a later delivery away",
-    "downloads": "a file that is made from a removed recording stays with its row",
-    "download_recordings": "the names of the recordings that `downloads` are made from",
     "job_settings": "what the person set for the job; it is not made of recordings",
     "variables": "what the person keeps for the job's tools; it is not made of recordings",
     "usage": "how many tokens the agent's models took and when, which holds no word of a "
@@ -219,7 +224,7 @@ def _answer(made: dict) -> dict:
     `statements` is None for a deletion from before there were statements."""
     return {"number": made["number"], "removed": _whole(made["removed"]),
             **{key: made[key] for key in ("recordings", "bytes", "meetings", "notes",
-                                          "statements", "unfinished")}}
+                                          "statements", "downloads", "unfinished")}}
 
 
 def _whole(removed: dict[str, list[int]]) -> dict | None:
@@ -282,6 +287,11 @@ class _Plan:
     stated: dict
     """The statements that go, and that a meeting was read for them (`statements.gone_with`)."""
 
+    downloads: list[dict]
+    """The downloads that are made from one of the recordings, in the order in which they were asked
+    for. One that is being removed already is among them: the deletion is not done before its last
+    file is gone."""
+
     copies: list[str]
 
     left: list[dict]
@@ -319,11 +329,16 @@ class _Plan:
         nobody who did not ask for such meetings has been given it."""
         return [meeting for meeting in self.meetings if not meeting["open"]]
 
+    @property
+    def taken(self) -> list[dict]:
+        """Those of the downloads that go because of this deletion, and not by an earlier word."""
+        return [one for one in self.downloads if one["state"] != "removing"]
+
     def counted(self) -> dict:
         gone = [note for note in self.day_notes if note["goes"]]
         return {"recordings": len(self.rows), "bytes": _bytes(self.rows),
                 "meetings": len(self.told), "notes": len(self.notes) + len(gone),
-                "statements": len(self.stated["statements"])}
+                "statements": len(self.stated["statements"]), "downloads": len(self.taken)}
 
     def shown(self) -> dict:
         """The plan as the owner is given it."""
@@ -345,6 +360,8 @@ class _Plan:
                                **({"near": True} if note["near"] else {})}
                               for note in self.day_notes],
                 "statements": self.stated["statements"],
+                "downloads": [{"number": one["number"], "from": one["first"], "to": one["last"]}
+                              for one in self.taken],
                 "copies": self.copies}
 
 
@@ -373,6 +390,7 @@ class Deletions:
         self.hours = hours
         self.clock = clock
         self.reader = reader
+        self.downloads = Downloads(store, archive)
         # The numbers of the deletions whose work the thread of their request has. `_looking` is
         # held for a look at this alone.
         self._at_work: set[int] = set()
@@ -489,9 +507,10 @@ class Deletions:
                     self._at_work.add(number)
                 made = self._entry(number)
                 log.info("deletion %d of %s, asked for by %s: %d recordings, %d bytes, "
-                         "%d meetings, %d notes, %d statements", number, job,
+                         "%d meetings, %d notes, %d statements, %d downloads", number, job,
                          asked_by.id if asked_by else "the owner", made["recordings"],
-                         made["bytes"], made["meetings"], made["notes"], made["statements"])
+                         made["bytes"], made["meetings"], made["notes"], made["statements"],
+                         made["downloads"])
                 self._do(made, _UNDER_THE_LOCK)
             self._do(made, _AFTER_IT)
             self._end(made)
@@ -550,12 +569,19 @@ class Deletions:
         if keep_notes:
             stated["statements"] = []
         being_written = self.store.records.being_written(db, job, noted, found, rows)
+        made_from = {number for row in rows for number, in db.execute(
+            "SELECT download FROM download_recordings WHERE client = ? AND name = ?",
+            (row["client"], row["name"]))}
+        downloads = [dict(one) for one in db.execute(
+                         "SELECT number, first, last, state FROM downloads ORDER BY number")
+                     if one["number"] in made_from]
         losing = {row["client"] for row in rows}
         return _Plan(
             clients=[client for client in paired.values()
                      if client.id in (losing if named is None else named)],
             rows=rows, meetings=noted, judged=judged, notes=notes, day_notes=days, stated=stated,
-            copies=copies(self.store.path), left=found, being_written=being_written)
+            downloads=downloads, copies=copies(self.store.path), left=found,
+            being_written=being_written)
 
     def _days(self, job: str, first: int, last: int,
               began: list[int]) -> tuple[set[tuple[str, str]], set[str]]:
@@ -618,12 +644,14 @@ class Deletions:
         days = [note["id"] for note in plan.day_notes if note["goes"]]
         number = db.execute(
             "INSERT INTO deletions (job, clients, first, last, keep_notes, day_notes, asked_by, "
-            "request, asked_at, state, removed, recordings, bytes, meetings, notes, statements) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'started', ?, ?, ?, ?, ?, ?)",
+            "request, asked_at, state, removed, recordings, bytes, meetings, notes, statements, "
+            "downloads) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'started', ?, ?, ?, ?, ?, ?, ?)",
             (job, json.dumps(clients) if clients is not None else None, first, last, keep_notes,
              json.dumps(days), asked_by.id if asked_by else None, request, now,
              json.dumps(plan.removed), counted["recordings"], counted["bytes"],
-             counted["meetings"], counted["notes"], counted["statements"])).lastrowid
+             counted["meetings"], counted["notes"], counted["statements"],
+             counted["downloads"])).lastrowid
         # Every pairing that the deletion covers has its directories looked through, also one
         # that had delivered nothing of the stretch that the records name.
         covered = clients if clients is not None else [
@@ -632,8 +660,10 @@ class Deletions:
                                                  for row in plan.rows) else []),
                 *(("meetings", client, json.dumps(span)) for client, span in plan.judged.items()),
                 *(("transcript", meeting["client"], meeting["id"]) for meeting in plan.meetings),
-                # Before the files go: Windows deletes none that the process has open.
+                # Before the files go: Windows deletes none that a process has open, be it the one
+                # that reads the screens or one that builds a download.
                 *([("reading", None, None)] if plan.rows else []),
+                *(("download", None, one["number"]) for one in plan.downloads),
                 *(("recording", row["client"], row["name"]) for row in plan.rows),
                 *(("rest", client, None) for client in covered),
                 *([("pictures", None, json.dumps(plan.reach))] if plan.rows else [])]
@@ -648,6 +678,9 @@ class Deletions:
                        [(job, note) for note in (*(one["id"] for one in plan.notes), *days)])
         statements.take_out(db, job, plan.stated)
         self.store.records.deleted(db, job, plan.meetings, plan.left)
+        # A build sees this and ends, and no download can become ready any more.
+        db.executemany("UPDATE downloads SET state = 'removing' WHERE number = ?",
+                       [(one["number"],) for one in plan.downloads])
         # From here on no transcript of these meetings is given to anybody, until each was looked
         # for again in the sound that is left (`_meetings`). Its row names the sound that was
         # there until then, and a record that was written from the removed words names that too.
@@ -757,6 +790,10 @@ class Deletions:
         """The process that reads the words on the screens, where it is at work on one of the
         removed recordings, and the pictures that it was given."""
         return self.reader is None or self.reader.forget(self._names(made))
+
+    def _download(self, made: dict, _: None, number: str) -> bool:
+        """A download that is made from one of the removed recordings, once its build has ended."""
+        return self.downloads.removed(made["job"], int(number))
 
     def _recording(self, made: dict, client: str, name: str) -> bool:
         try:
@@ -907,8 +944,9 @@ _UNDER_THE_LOCK = {"child": Deletions._child, "meetings": Deletions._meetings,
                    "transcript": Deletions._transcript}
 """The kinds of work that are done under the lock of the pass for meetings."""
 
-_AFTER_IT = {"reading": Deletions._reading, "recording": Deletions._recording,
-             "rest": Deletions._rest, "pictures": Deletions._pictures}
+_AFTER_IT = {"reading": Deletions._reading, "download": Deletions._download,
+             "recording": Deletions._recording, "rest": Deletions._rest,
+             "pictures": Deletions._pictures}
 """Those that are done after it was given back."""
 
 

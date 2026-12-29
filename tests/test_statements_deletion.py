@@ -188,7 +188,7 @@ class WhichGo(DeletionCase):
 
 class WhatIsTold(DeletionCase):
     NUMBERS = ("number", "removed", "recordings", "bytes", "meetings", "notes", "statements",
-               "unfinished")
+               "downloads", "unfinished")
 
     def test_the_answer_names_the_number_also_where_it_is_none(self):
         """The owner is shown the kind and the text of each before it goes. A recorded computer is

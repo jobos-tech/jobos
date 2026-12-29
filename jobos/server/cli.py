@@ -23,7 +23,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from jobos import autostart, files, logfile, paths, ring
-from jobos.server import clock, deletion, meetings_cli, page, run, running, timeline
+from jobos.server import clock, deletion, engines, meetings_cli, page, run, running, timeline
 from jobos.server import notes_cli
 from jobos.server import tasks_cli
 from jobos.server import text_cli
@@ -658,6 +658,10 @@ def _planned(answer: dict, args: argparse.Namespace, by: clock.Clock, first: int
             lines.append("Whole recordings of five minutes are deleted, so it "
                          f"{' and '.join(wider)} than you asked.")
     lines += _of_each_computer(plan["clients"], by)
+    if plan.get("downloads"):       # a server that still runs an older JobOS names none
+        lines.append("These downloads are made from recordings of that time and are deleted:")
+        lines += _columns([(str(one["number"]), by.span(one["from"], one["to"], sure=True))
+                           for one in plan["downloads"]])
     if plan["meetings"]:
         names = {client["id"]: client["name"] for client in plan["clients"]}
         lines.append("The transcripts of these meetings are deleted:")
@@ -739,6 +743,10 @@ def _deleted(answer: dict, by: clock.Clock) -> str:
     if answer["statements"]:
         said.append(f"{_counted(answer['statements'], 'statement')} "
                     f"{'is' if answer['statements'] == 1 else 'are'} deleted")
+    if answer.get("downloads"):
+        said.append(f"{_counted(answer['downloads'], 'download')} "
+                    f"{'is' if answer['downloads'] == 1 else 'are'} deleted: "
+                    + engines._and([str(one["number"]) for one in answer["plan"]["downloads"]]))
     return " ".join(["; ".join(said) + ".", *_being_written(answer, by)])
 
 
@@ -784,9 +792,9 @@ def _deletions(args: argparse.Namespace) -> int:
             said = ", ".join([
                 f"{_recordings(one['recordings'], one['bytes'])} from "
                 f"{by.span(one['removed']['from'], one['removed']['to'])}",
-                *([_counted(one["meetings"], "meeting")] if one["meetings"] else []),
-                *([_counted(one["notes"], "record")] if one["notes"] else []),
-                *([_counted(one["statements"], "statement")] if one["statements"] else [])])
+                *(_counted(one[key], noun) for key, noun in (
+                    ("meetings", "meeting"), ("notes", "record"), ("statements", "statement"),
+                    ("downloads", "download")) if one[key])])
         print(f"{'':{wide}}  {said}")
         if one["unfinished"]:
             print(f"{'':{wide}}  not done: {_counted(one['unfinished'], 'thing')} "
