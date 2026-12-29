@@ -108,6 +108,19 @@ For the owner, with the owner token and from this computer only:
     GET  /v1/owner/jobs/<job>/statements/<id> one statement, with what it was before
     GET  /v1/owner/jobs/<job>/statements/<id>/source
                                               the passage of a document that a statement quotes
+    POST /v1/owner/jobs/<job>/statements      write up to twenty statements from one source, a
+                                              meeting, a document or a day; each has an answer
+    POST /v1/owner/jobs/<job>/statements/accept
+                                              accept the statements that the body names
+    POST /v1/owner/jobs/<job>/statements/<id>/correct
+                                              give a statement another text, kind or name, and
+                                              accept it
+    POST /v1/owner/jobs/<job>/statements/<id>/withdraw
+                                              take a statement out of every list, and keep it
+    POST /v1/owner/jobs/<job>/statements/<id>/restore
+                                              bring back a statement that was withdrawn
+    POST /v1/owner/jobs/<job>/statements/<id>/remove
+                                              remove a statement for good
 
 For the page, to a browser on this computer (`jobos.server.page` has the rules):
 

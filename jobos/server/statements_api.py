@@ -9,6 +9,17 @@ request over. What is here is how a query is read and what an answer is made of:
     GET  /v1/owner/jobs/<job>/statements/<id>          one, with what it was before
     GET  /v1/owner/jobs/<job>/statements/<id>/source   the passage of a document that one quotes
                                                        (`passage`)
+    POST /v1/owner/jobs/<job>/statements               write some from one source
+                                                       (`Statements.write`)
+    POST /v1/owner/jobs/<job>/statements/accept        accept those that `ids` names, `ACCEPTED` at
+                                                       the most. The answer has under `accepted`
+                                                       the ones that were unread
+    POST /v1/owner/jobs/<job>/statements/<id>/correct  give one another `text`, `kind` or `whose`,
+                                                       and accept it
+    POST /v1/owner/jobs/<job>/statements/<id>/withdraw and .../restore
+                                                       take one out of every list, and bring it back
+    POST /v1/owner/jobs/<job>/statements/<id>/remove   remove one for good. The answer has it under
+                                                       `removed` as it was
 
 The query of the list can have these keys:
 
@@ -35,6 +46,8 @@ from __future__ import annotations
 import re
 from urllib.parse import parse_qs
 
+from jobos.server import clock
+from jobos.server.notes import BODY_BYTES
 from jobos.server.refused import Refused
 from jobos.server.statements import KINDS
 from jobos.server.store import Store
@@ -54,26 +67,68 @@ FACT_CHARACTERS = 2000
 AROUND = 300
 """How many characters of a document are given on each side of a quote at the most."""
 
-_ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/statements(?:/([^/]+)(/source)?)?")
+ACCEPTED = 500
+"""How many statements one request accepts at the most."""
+
+_ADDRESSES = {method: re.compile(f"/v1/owner/jobs/([^/]+)/statements(?:{more})?")
+              for method, more in (
+                  ("GET", "/([^/]+)(/source)?"),
+                  ("POST", "/(accept)|/([^/]+)/(correct|withdraw|restore|remove)"))}
+_IDENTIFIER = "s_[0-9a-f]{12}"
 _MOMENT = r"-?[0-9]{1,12}(?:\.[0-9]+)?"
-_BEFORE = re.compile(rf"({_MOMENT}),(s_[0-9a-f]{{12}})")
+_BEFORE = re.compile(f"({_MOMENT}),({_IDENTIFIER})")
 
 
 def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | None:
     """Answer a request about the statements of a job, and None for any other request. The listener
     has let the request through its gate for the owner's addresses before, and a page key through to
-    what `jobos.server.page` lets it read."""
-    match = _ADDRESS.fullmatch(path)
-    if method != "GET" or not match:
+    what `jobos.server.page` lets it read and change."""
+    match = method in _ADDRESSES and _ADDRESSES[method].fullmatch(path)
+    if not match:
         return None
     store = handler.service.store
-    job, identifier = store.job(match.group(1))["slug"], match.group(2)
-    if match.group(3):
+    job = store.job(match.group(1))["slug"]
+    if method == "POST":
+        return 200, _changed(handler, job, *match.group(2, 3, 4))
+    identifier, source = match.group(2, 3)
+    if source:
         return 200, passage(store, job, identifier)
-    if identifier is not None:
+    if identifier:
         return 200, {"statement": store.statements.one(job, identifier)}
     # An empty value is one that a key may not take, and not the same as a key that is left out.
     return 200, listed(store, job, parse_qs(query, keep_blank_values=True))
+
+
+def _changed(handler, job: str, accept: str | None, identifier: str | None,
+             what: str | None) -> dict:
+    """The answer to a request that writes statements, that accepts some, or that does `what` with
+    one.
+
+    Each can be sent again where its answer was lost. What was written is `there` then, what was
+    accepted is not named again, and what was changed is not changed a second time. One that was
+    removed is not there any more."""
+    service, way = handler.service, handler.way
+    statements = service.store.statements
+    if not accept and not what:
+        return statements.write(job, handler._json(BODY_BYTES), service.archive.root,
+                                clock.of(service.store, job))
+    body = handler._json()
+    if accept:
+        ids = body.get("ids")
+        if (set(body) != {"ids"} or not isinstance(ids, list) or not 1 <= len(ids) <= ACCEPTED
+                or not all(isinstance(one, str) for one in ids)):
+            raise Refused(400, "bad_statement",
+                          f"statements are accepted with `ids`, a list of 1 to {ACCEPTED} of their "
+                          "identifiers, and nothing else")
+        # A text that is no identifier is not there, and the records could not be asked for each.
+        return {"accepted": statements.accept(
+            job, [one for one in ids if re.fullmatch(_IDENTIFIER, one)], way)}
+    if what == "correct":
+        return {"statement": statements.correct(job, identifier, body, way)}
+    if what == "remove":
+        return {"removed": statements.remove(job, identifier)}
+    change = statements.withdraw if what == "withdraw" else statements.restore
+    return {"statement": change(job, identifier, way)}
 
 
 def listed(store: Store, job: str, query: dict[str, list[str]]) -> dict:

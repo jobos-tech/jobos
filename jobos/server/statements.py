@@ -1028,7 +1028,8 @@ class Statements:
         given.
 
         `counts` has for each kind, and for `unread`, how many match whatever `kind`, `standing`,
-        `before` and `limit` say.
+        `before` and `limit` say. A kind that is none of `KINDS`, which a later JobOS can have
+        written, is there where a statement has it.
         """
         query, values = "SELECT * FROM statements WHERE job = ?", [job]
         if not withdrawn:
@@ -1056,7 +1057,7 @@ class Statements:
                             any(word in one for one in held) for word in words):
                         continue
                     its = "unread" if row["accepted"] is None else "accepted"
-                    counts[row["kind"]] += 1
+                    counts[row["kind"]] = counts.get(row["kind"], 0) + 1
                     counts["unread"] += its == "unread"
                     if (kind not in (None, row["kind"]) or standing not in (None, its)
                             or before is not None and (row["at"], row["id"]) >= before):

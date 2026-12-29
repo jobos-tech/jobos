@@ -238,6 +238,18 @@ class TheList(Asked):
             with self.subTest(query=query):
                 self.assertEqual(self.numbers(kind="fact", limit=1, **query), numbers)
 
+    def test_one_of_a_kind_that_a_later_jobos_wrote_is_counted_under_its_word(self):
+        """And is given with it, beside the others."""
+        pilot, crew = self.stated(self.met(), PILOT, CREW)
+        with self.store.transaction() as db:
+            db.execute("UPDATE statements SET kind = 'risk' WHERE id = ?", (crew["id"],))
+        crew = {**crew, "kind": "risk"}
+        self.assertEqual(self.get()["statements"], [crew, pilot])
+        for query in ({}, {"kind": "decision"}, {"limit": 1}):
+            with self.subTest(query=query):
+                self.assertEqual(self.numbers(**query), {"decision": 1, "risk": 1, "unread": 2})
+        self.assertEqual(self.get(f"/{crew['id']}")["statement"], {**crew, "changes": []})
+
     def test_twenty_are_given_unless_it_asks_for_another_number(self):
         for first in range(0, 101, 20):
             self.write(True, day="2026-03-12", statements=[
