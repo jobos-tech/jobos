@@ -73,14 +73,20 @@ ENCODERS = {
                    "-forced-idr", "1"),
     "h264_amf": ("-c:v", "h264_amf", "-rc", "cqp", "-qp_i", "{crf}", "-qp_p", "{crf}",
                  "-bf", "0", "-forced_idr", "1"),
-    "libx264": ("-c:v", "libx264", "-preset", "{preset}", "-crf", "{crf}"),
+    "libx264": ("-c:v", "libx264", "-preset", "{preset}", "-crf", "{crf}",
+                "-threads", "4", "-thread_type", "slice"),
 }
 """The H.264 encoders in the order they are tried, each with its arguments for a constant
 quality. Those of the graphics chip come first, because they leave the processor to the person's
 own work. x264 comes last and is not tried: it runs on every computer.
 
 An encoder of the graphics chip marks the key frames that it is asked for (`QUALITY`) only where its
-own option for that is set, `forced_idr` or `forced-idr`. `h264_amf` has one since ffmpeg 8.0."""
+own option for that is set, `forced_idr` or `forced-idr`. `h264_amf` has one since ffmpeg 8.0.
+
+x264 encodes four slices of a picture side by side. Left to itself it encodes whole pictures side by
+side, one and a half for each processor, and holds back as many. The feeder gives one picture a
+second of a still screen, so the file would hold nothing for the first 22 seconds on a computer with
+4 processors, and for the first 50 on one with 24. With slices it is 13 seconds on each."""
 
 
 @functools.cache

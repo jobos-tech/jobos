@@ -404,6 +404,28 @@ class Recording(WithCapture):
             capture_output=True, timeout=120)
         self.assertEqual((back.returncode, len(back.stdout)), (0, len(pictures)))
 
+    @unittest.skipUnless(FFMPEG, "needs ffmpeg")
+    def test_x264_does_not_hold_back_more_pictures_where_there_are_more_processors(self):
+        """Of a still screen it is given one a second. With whole pictures side by side the first
+        one would come out with the 22nd on a computer with 4 processors."""
+        self.mode, self.encoding = (640, 360, 0), set()
+        self.tick()
+        out = []
+        with subprocess.Popen(
+                [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", *self.video.arguments,
+                 "-flush_packets", "1", "-f", "h264", "-"],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE) as encoder:
+            reader = threading.Thread(target=lambda: out.append(encoder.stdout.read(1)))
+            reader.start()
+            try:
+                encoder.stdin.write(bytes(640 * 360 * 3 // 2) * 16)
+                encoder.stdin.flush()       # and no end: ffmpeg would give all that it holds
+                reader.join(30)
+                self.assertEqual([len(first) for first in out], [1])
+            finally:
+                encoder.kill()
+                reader.join()
+
 
 class OneRecorder(WithCapture):
     """The names a recorder takes, with the kernel replaced."""
