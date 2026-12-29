@@ -5,9 +5,11 @@ program by its path, or by a name that is looked up on the `PATH`.
 
 On Windows a name that is not on the `PATH` is also looked for in the directory in which
 `winget` links what it installs, because a program that was started before the installation
-may lack that directory on its `PATH`. Where `winget` makes no link and puts the package's
-own directory on the `PATH`, only the `PATH` leads to it. Whoever starts a program starts
-the path that `find` returns.
+may lack that directory on its `PATH`. Where `winget` makes no link, it puts the package's own
+directory on the `PATH`, and writes that path wrongly where the name of the account has a letter
+outside ASCII: no terminal finds the program then, however new it is. So `ffmpeg` and `ffprobe`
+are looked for in their package as well. Whoever starts a program starts the path that `find`
+returns.
 
 A program of Windows itself, such as `taskkill`, is started by the path that `of_windows`
 returns.
@@ -21,17 +23,23 @@ that none opens.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
+
+FFMPEG = "Gyan.FFmpeg_*/*/bin"
+"""Where the programs of ffmpeg lie below the directory in which winget unpacks its packages: in
+that of the package which JobOS names to a person, in a folder with the version in its name, such
+as `ffmpeg-9.1-full_build`."""
 
 
 def find(name: str, platform: str | None = None) -> str | None:
     """The path by which to start the program that `name` names; None when it is not here.
 
     `name` is a path, or a name to look up on the `PATH`. On Windows a name that is not
-    found there is looked for among the links of winget. `platform` is this system, unless
-    the caller answers for another one.
+    found there is looked for among the links of winget, and then in its package of ffmpeg.
+    `platform` is this system, unless the caller answers for another one.
     """
     found = shutil.which(name)
     if found or (platform or sys.platform) != "win32" or os.path.dirname(name):
@@ -39,10 +47,23 @@ def find(name: str, platform: str | None = None) -> str | None:
     local = os.environ.get("LOCALAPPDATA")
     if not local:
         return None
+    winget = Path(local, "Microsoft", "WinGet")
     # A link is named as its command is typed, with the suffix of a program.
-    link = Path(local, "Microsoft", "WinGet", "Links",
-                name if Path(name).suffix else name + ".exe")
-    return str(link) if link.is_file() else None
+    file = name if Path(name).suffix else name + ".exe"
+    link = winget / "Links" / file
+    return str(link) if link.is_file() else _unpacked(winget / "Packages", file)
+
+
+def _unpacked(packages: Path, file: str) -> str | None:
+    """The program `file` from winget's package of ffmpeg; None where that has none. An upgrade
+    can leave the folder of an older version, so the newest that has the program is taken."""
+    found = [there / file for there in packages.glob(FFMPEG) if (there / file).is_file()]
+    return str(max(found, key=_version)) if found else None
+
+
+def _version(program: Path) -> list[int]:
+    """The numbers in the name of the folder that has the `bin` with this program in it."""
+    return [int(number) for number in re.findall(r"\d+", program.parent.parent.name)]
 
 
 def of_windows(name: str) -> str:

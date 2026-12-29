@@ -565,8 +565,10 @@ the recorder decides when it starts: it refuses to start without ffmpeg, with a 
 cannot be used, and with `none` where the display or a source of the sound is not named. A program
 is started by the path at which it was found. On Windows a name that is not on the `PATH` is also
 looked for in the directory in which winget links what it installs, because a program that was
-started before the installation may lack that directory on its `PATH`. Where winget makes no link
-and puts the package's own directory on the `PATH`, only the `PATH` leads to it.
+started before the installation may lack that directory on its `PATH`. Where winget makes no link,
+it puts the package's own directory on the `PATH`, and writes that path wrongly where the name of
+the account has a letter outside ASCII. So `ffmpeg` and `ffprobe` are looked for in winget's package
+of ffmpeg as well, and the newest version there is taken.
 
 ### The reader
 
