@@ -432,7 +432,7 @@ opened. The body is a JSON object of at most 4 MiB:
 | `index` | its place in the list, from 0 on |
 | `unread` | whether the list shows it as unread |
 | `kind` | `two` for a chat of two people, `group` for that of a group, `meeting` for that of a meeting, and an empty text where the program cannot tell |
-| `link` | the address that opens the chat, or an empty text |
+| `link` | the address that opens the chat, or an empty text. The server keeps one that begins with `https://` and no other |
 
 | Of a read | Value |
 |---|---|
@@ -466,6 +466,12 @@ above to an older JobOS as well.
 what the application shows and nothing that was guessed: an empty `kind` does less harm than a wrong
 one, and a message that only might have been deleted has no `gone`.
 
+In a chat of two people, and in one whose `kind` is empty, every message of somebody else is for the
+person. In a group and in the chat of a meeting it is one that mentions or names them, or that
+quotes one of their messages. The task of any other is set aside, and so is that of a message with
+one or two words and no question mark. A message that is `gone` closes its task. Where a later read
+has its words again, the task is what it was.
+
 A message that the server has already changes nothing when it comes again. Where its words, its
 quote or its files are others than before, it was edited. So a program gives the newest messages of
 a chat with every read of it, also those that it has delivered. A message that has no author, or
@@ -480,8 +486,9 @@ page had not drawn yet, and the server waits for it to come whole.
 {"ok": true, "filed": 1, "closed": 0}
 ```
 
-`filed` counts the tasks that were made, and `closed` those that a message of the person's own has
-closed. A pass is filed whole or refused whole.
+`filed` counts the tasks that were made, also those that were set aside at once, and `closed` those
+that the pass has closed: the person sent the reply or quoted the message, or its author changed or
+deleted it. A pass is filed whole or refused whole.
 
 | Status | `error` | When |
 |---|---|---|

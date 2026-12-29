@@ -283,13 +283,18 @@ class AMessageThatWasDeleted(OnThePage):
         self.assertNotIn("gone", second)
 
 
-class AWholeRead(OnThePage):
-    def test_it_delivers_the_names_and_the_message_that_was_deleted(self):
+class AWholeRead(OnThePage, TasksCase):
+    def found(self):
+        """What the reader delivers of the chat of a meeting on the page of the trial."""
         self.chrome.show(fixture.page())
         there = teams.look(self.chrome, TAB)["rows"]
         plan = {"known": {entry["id"]: {**entry, "age": 10, "last": ""} for entry in there},
                 "force": [fixture.SYNC], "limits": {"reads": 1, "rotation": 0, "seconds": 40}}
         [found] = teams.read(self.chrome, TAB, there, plan, SINCE, Clock())["reads"]
+        return found
+
+    def test_it_delivers_the_names_and_the_message_that_was_deleted(self):
+        found = self.found()
         self.assertEqual((found["id"], found["kind"]), (fixture.SYNC, "meeting"))
         self.assertEqual([(entry["text"], entry.get("mentions"), entry.get("gone"))
                           for entry in found["messages"]], [
@@ -297,6 +302,17 @@ class AWholeRead(OnThePage):
             ("Ada Example and User Name, who of you has the notes?",
              ["Ada Example", "User Name"], None),
             ("", None, True), ("I have them.", None, None)])
+
+    def test_by_it_the_server_knows_which_message_is_for_the_person(self):
+        """From the page to the list of the tasks."""
+        found = self.found()
+        self.deliver({**found, "messages": [{**entry, "context": False}
+                                            for entry in found["messages"]]}, since=1)
+        self.assertEqual({task["text"]: (task["state"], task["why"], task["kind"])
+                          for task in self.tasks.tasks("acme")}, {
+            "Message 0": ("aside", "not_named", "meeting"),
+            "Ada Example and User Name, who of you has the notes?": ("new", None, "meeting"),
+            "I have them.": ("aside", "not_named", "meeting")})
 
 
 class TheCheck(commands.Case):
@@ -349,28 +365,22 @@ class TheDocument(passes.Case):
         self.assertEqual({key: row[key] for key in ("kind", "link")}, teams.about(row["id"]))
 
 
-class AServerThatDoesNotKnowTheKeys(TasksCase):
-    def records(self, *deliveries):
-        """Every row that a new server holds once it has taken these deliveries."""
-        self.setUp()
-        for made in deliveries:
-            self.tasks.file("acme", "c_1", made)
-        return {table: [tuple(row) for row in self.connection.execute(f"SELECT * FROM {table}")]
-                for table in self.tables()}
+class OnTheServer(TasksCase):
+    """What the server makes of the keys."""
 
-    def test_a_server_of_today_files_the_new_delivery_as_before(self):
+    def test_they_decide_which_message_waits_for_the_person(self):
         told = {"kind": "group", "link": "https://teams.microsoft.com/l/chat/1/0"}
-        asks, thanks = said(5, "User Name, when does it move?"), said(6, "Thank you both.")
-        without = {**thanks, "author": "", "text": ""}
-        before = self.records(delivery(read(asks, thanks), list=[listed()]),
-                              delivery(read(asks, without), list=[listed()]))
-        self.assertEqual(self.records(
-            delivery(read({**asks, "mentions": ["User Name"]}, thanks, **told),
-                     list=[listed(**told)]),
-            delivery(read({**asks, "mentions": ["User Name"]}, {**without, "gone": True}, **told),
-                     list=[listed(**told)])), before)
-        self.assertEqual([(task["text"], task["state"]) for task in self.tasks.tasks("acme")],
-                         [("Thank you both.", "new"), ("User Name, when does it move?", "new")])
+        asks, thanks = said(5, "When does it move?"), said(6, "Thank you both.")
+        self.deliver(read({**asks, "mentions": ["User Name"]}, thanks, **told),
+                     list=[listed(**told)])
+        self.assertEqual([(task["text"], task["state"], task["why"], task["link"])
+                          for task in self.tasks.tasks("acme")],
+                         [("Thank you both.", "aside", "not_named", told["link"]),
+                          ("When does it move?", "new", None, told["link"])])
+        self.assertEqual(self.deliver(read({**asks, "author": "", "text": "", "gone": True},
+                                           **told))["closed"], 1)
+        [task] = self.tasks.tasks("acme", "closed")
+        self.assertEqual((task["text"], task["why"]), ("When does it move?", "gone"))
 
 
 if __name__ == "__main__":
