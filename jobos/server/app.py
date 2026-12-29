@@ -101,6 +101,10 @@ For the owner, with the owner token and from this computer only:
     GET  /v1/owner/jobs/<job>/usage?edges=... what the models of the job's agent took between the
                                               moments that `edges` names, by what it was for, by
                                               model and by bar
+    GET  /v1/owner/jobs/<job>/reads?edges=... what the job's agents have read, by the days that lie
+                                              between the moments `edges`; with `first` and `last`,
+                                              only what was read of that time
+    POST /v1/owner/jobs/<job>/reads/clear     remove the lines about that
     GET  /v1/owner/jobs/<job>/pieces?start=...&end=...&client=...
                                               what a computer has to play of a stretch: its picture
                                               files in order, and why there is none in between
@@ -176,6 +180,9 @@ nothing else.
 Every answer but a picture, a recording and the page's files is a JSON object. An error has
 `error`, a stable word, and `message`, a sentence.
 
+A tool of an agent names that agent in the header `X-JobOS-Agent`. Where its answer gives something
+of a job, a line of that is kept for the person (`jobos.server.reads_api`).
+
 Delivering a segment: each request carries `Content-Range` and `X-JobOS-SHA256`, the digest of
 the whole file. `Content-Range: bytes */<total>` with an empty body asks where the upload
 stands; `bytes <first>-<last>/<total>` adds a piece, which must start where the upload stands.
@@ -226,6 +233,7 @@ from jobos.server import statements, statements_api
 from jobos.server import records
 from jobos.server import downloads
 from jobos.server import work_api
+from jobos.server import reads_api
 from jobos.server.archive import Archive, ArchiveError
 from jobos.server.refused import Refused
 from jobos.server.store import PAIRING_SECONDS, Client, Store, StoreError, out_of_reach
@@ -265,15 +273,16 @@ _STATUS = {
 
 OWNERS = (tasks_api.owner, text_api.owner, changes.owner, job_settings.owner, variables.owner,
           usage.owner, pieces.owner, said_search.owner, statements_api.owner, records.owner,
-          downloads.owner, work_api.owner)
+          downloads.owner, work_api.owner, reads_api.owner)
 """The functions of other modules that answer the owner's addresses, in the order in which they are
 asked: for a job's tasks and its readers, for the words of its recorded screens, for what was
 changed of it, for its settings and its clock, for its variables, for what the models of its agent
 took, for what a stretch of it has to play, for what was said in its meetings, for the statements of
-its memory, for the meetings whose record is due, for its downloads, and for what its days went to.
-Each takes the handler, the method, the path and the query of a request that was let through. It
-gives the status and the body of the answer, or None for a request that is not its own, and the
-first answer holds. A refusal is raised, as `Refused` where the module has no error of its own."""
+its memory, for the meetings whose record is due, for its downloads, for what its days went to, and
+for what its agents have read. Each takes the handler, the method, the path and the query of a
+request that was let through. It gives the status and the body of the answer, or None for a request
+that is not its own, and the first answer holds. A refusal is raised, as `Refused` where the module
+has no error of its own."""
 
 
 class Refusal(Exception):
@@ -750,6 +759,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(data)
+        reads_api.leave(self, method, status, body)
         if self._unread:
             self._take_the_rest()
 

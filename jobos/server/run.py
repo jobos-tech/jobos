@@ -18,8 +18,8 @@ from urllib.parse import urlsplit
 
 import jobos
 from jobos import about, files, newer, paths
-from jobos.server import (deletion, downloads, engines, meetings, page, passes, play, retention,
-                          text_pass, transcribe, usage)
+from jobos.server import (deletion, downloads, engines, meetings, page, passes, play, reads,
+                          retention, text_pass, transcribe, usage)
 from jobos.server.app import Service, make_server
 from jobos.server.archive import MIN_FREE_GB, Archive
 from jobos.server.store import Store
@@ -28,9 +28,9 @@ DEFAULT_LISTEN = "127.0.0.1:8760"
 
 ENDING = 30.0
 """Seconds that a server which ends waits for the deletion of old video, for the deletions that
-are not finished, for the reading of the screens, for the look into what the agent's models took
-and for the passes of packages, for all of them together. What starts the server at login gives it
-a minute."""
+are not finished, for the reading of the screens, for the look into what the agent's models took,
+for the lines of what agents have read and for the passes of packages, for all of them together.
+What starts the server at login gives it a minute."""
 
 log = logging.getLogger("jobos.server")
 
@@ -466,6 +466,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     counting = usage.start(store.usage, dirs.state, stop)
     newer.start(stop, dirs)
     building = downloads.start(service.downloads, stop)
+    noting = reads.start(store.reads, stop)
     # What installed packages add and the settings name, each in a thread of its own.
     added = passes.start(configured, store, service.archive, service.ffmpeg,
                          f"http://{reach(bound_host)}:{bound_port}", service.owner_token, stop)
@@ -487,9 +488,10 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
         play.stop()
         until = time.monotonic() + ENDING
         keeper.join(ENDING)
-        for other in (unfinished, reading, counting):
+        for other in (unfinished, reading, counting, noting):
             other.join(max(0.0, until - time.monotonic()))
         passes.join(added, until - time.monotonic())
+        store.reads.look()      # what agents were given since that thread was told to end
         store.close()
         files.remove(running)
         log.info("JobOS server stopped")
