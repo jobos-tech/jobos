@@ -99,7 +99,10 @@ const ADDRESSES = {
   delete: "/v1/owner/jobs/{job}/downloads/{download}/delete",
   pass: "/v1/owner/jobs/{job}/downloads/{download}/pass",
   file: "/v1/page/download/{pass}",
-  work: "/v1/owner/jobs/{job}/work"
+  work: "/v1/owner/jobs/{job}/work",
+  workSet: "/v1/owner/jobs/{job}/work/set",
+  workJoin: "/v1/owner/jobs/{job}/work/join",
+  workPut: "/v1/owner/jobs/{job}/work/put"
 };
 
 /* The name under which the storage of this tab keeps the key. */

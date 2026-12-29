@@ -67,14 +67,15 @@ SIGHT = """
       await after(act);
       return shown();
     }
-    /* What the view asked for since this was asked last. `held` keeps the answers back. */
+    /* What the view asked for since this was asked last, or sent. `held` keeps the answers back. */
     const asked = [];
     let held = null;
     window.fetch = async function (address, more) {
       const url = new URL(address, location.href);
-      asked.push([url.pathname.split("/work").pop(), Object.fromEntries(url.searchParams)]);
+      asked.push([url.pathname.split("/work").pop(), more && more.body ? JSON.parse(more.body)
+        : Object.fromEntries(url.searchParams)]);
       const works = /\\/work(\\/|$)/.test(url.pathname);
-      if (works && !answers) {
+      if (works && (!answers || !lists && !(more && more.body))) {
         throw new TypeError("no answer");
       }
       const answer = real.call(window, address, more);
@@ -97,8 +98,9 @@ SIGHT = """
         throw new Error(name + " went wrong: " + await answer.text());
       }
     }
-    /* Whether the server answers what the view asks. */
+    /* Whether the server answers what the view sends, and whether it answers with a day. */
     let answers = true;
+    let lists = true;
     /* What went wrong on the page without anybody seeing it. */
     const broken = [];
     window.addEventListener("unhandledrejection", function (event) {
@@ -127,6 +129,7 @@ class Working(Viewed):
 
     START = "job=acme&view=work&date=2026-03-10"
     ZONE = "UTC"
+    READ_ONLY = True    # this module looks at a day with a key that changes nothing
     SECOND = False      # whether the computer `rack` recorded as well
     NAMED = True
     READS = True        # whether the server has something that reads the words of the screens
@@ -222,6 +225,7 @@ class Tuesday(Working):
 
     STEPS = """
     seen.day = shown();
+    seen.buttons = document.querySelectorAll("#view-work .worked button").length;
     seen.asked = works();
     seen.row = links().map(function (link) { return link.textContent; });
     seen.opened = [];
@@ -318,6 +322,9 @@ class Tuesday(Working):
                           "JobOS: Acme Ltd, Work on Tuesday, March 10, 2026"))
         self.assertEqual(day["words"], {"job": "acme", "view": "work", "date": "2026-03-10"})
         self.assertEqual(self.seen["asked"], [["", {"day": "2026-03-10"}]])
+
+    def test_a_key_that_changes_nothing_has_no_button_in_the_list(self):
+        self.assertEqual(self.seen["buttons"], 0)
 
     def test_every_time_opens_its_place_in_the_timeline(self):
         """The Timeline shows the day with that time as the chosen stretch. The day of this view
@@ -1163,9 +1170,9 @@ class Sized(Answered):
                line: took && parseFloat(getComputedStyle(took).fontSize) };
     });
     /* What stands beyond the window, or is wider than the element that holds it. The label of the
-       field is for a screen reader alone. */
+       day is for a screen reader alone, and a field of one line moves its text within itself. */
     seen.beyond = Array.from(document.querySelectorAll(
-      "#view-work :not(.visually-hidden)")).filter(function (one) {
+      "#view-work :not(.visually-hidden):not(input)")).filter(function (one) {
       const its = box(one);
       return its.high && (its.left < -0.5 || its.right > wide + 0.5 ||
         one.scrollWidth > one.clientWidth + 1 && getComputedStyle(one).display !== "inline");
@@ -1176,7 +1183,7 @@ class Sized(Answered):
 
     @classmethod
     def given(cls):
-        return {"PAGE": cls.PAGE}
+        return {**super().given(), "PAGE": cls.PAGE}
 
     @classmethod
     def opened(cls):
