@@ -186,7 +186,8 @@ for the microphone twice in the same words: choose Allow each time. A microphone
 can only be turned on in System Settings, under Microphone.
 
 Without the microphone the recorder records the screen and what the Mac plays, and its status says
-that your voice is missing. Without the screen it records nothing.
+that your voice is missing. When you allow it while the recorder runs, your voice is recorded from
+some seconds later on, in a new file. Without the screen it records nothing.
 
 While the recorder runs:
 

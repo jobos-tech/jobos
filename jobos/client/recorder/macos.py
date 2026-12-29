@@ -266,7 +266,11 @@ class Capture(shared.Capture):
 
     def ask(self) -> None:
         """Learn what macOS allows the application, from a new process of it. A process that
-        runs already keeps being told what was true when it first asked."""
+        runs already keeps being told what was true when it first asked.
+
+        So does the one that records the sound. It goes on from file to file, and a microphone that
+        the person allows meanwhile would be heard only by the next recorder. So the sound gets new
+        programs where the microphone is allowed now and was not, or the other way round."""
         if clock() < self.ask_at:
             return
         try:
@@ -277,7 +281,9 @@ class Capture(shared.Capture):
             answer = {}
         if "screen" in answer:
             self.consent = "granted" if answer["screen"] else "needed"
-            self.microphone = answer.get("microphone", "unknown")
+            before, self.microphone = self.microphone, answer.get("microphone", "unknown")
+            if (self.microphone == "granted") != (before == "granted"):
+                self.audio.renew = True     # a writer that does not run yet begins with the answer
         well = self.consent == "granted" and self.microphone == "granted"
         self.ask_at = clock() + (ASK_AGAIN_SECONDS if well else ASK_SECONDS)
 

@@ -300,7 +300,9 @@ func sound() -> Never {
     capture = made
     made.start(c, c.captureMicrophone ? [.audio, .microphone] : [.audio])
     // Another default microphone, or a changed permission for it, needs another stream: end,
-    // and the capture module starts this program again.
+    // and the capture module starts this program again. But macOS 27.2 does not tell a process
+    // that runs of a changed permission. The recorder learns of one from a new process and then
+    // replaces this one (`Capture.ask` in macos.py).
     everySecond {
         if AVCaptureDevice.default(for: .audio)?.uniqueID != microphone
             || (AVCaptureDevice.authorizationStatus(for: .audio) == .authorized) != allowed { leave() }

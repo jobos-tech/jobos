@@ -46,9 +46,10 @@ fallen silent, the recorder begins a new file of the sound before that. Stop Sha
 but about a tenth of a second of what you say at that moment is missing. JobOS still ends a stream
 by itself where it stops recording, as for a locked or a dark screen, a pause or a deletion, and
 where it has to begin a new one: both after the Mac has slept, that of the picture when the screen
-gets another size, and that of the sound when the Mac gets another microphone. The open menu can
-close then, and a click in that moment can be lost. `jobos client status` says whether the computer
-records, and `jobos client pause` stops the recording whatever the menu shows.
+gets another size, and that of the sound when the Mac gets another microphone or when you allow or
+forbid JobOS the microphone. The open menu can close then, and a click in that moment can be lost.
+`jobos client status` says whether the computer records, and `jobos client pause` stops the
+recording whatever the menu shows.
 
 macOS can go on showing its sign, or a dot beside the clock, for a recording that is over. It does
 so where a program that records crashes, or is ended by force, in the first moments of its

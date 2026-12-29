@@ -8,6 +8,7 @@ change of files, and what ends a stream on a Mac is held in `WhereBothStreamsLas
 The recorder's writers and their way to end a program are the real ones here. The programs are
 only pretended, and so is what macOS answers."""
 
+import json
 import signal
 import time
 import unittest
@@ -403,6 +404,35 @@ class WhereBothStreamsLast(InTheLoop):
         found = []
         self.passes(taken_back, lambda: None, lambda: found.append(self.stands()))
         self.assertEqual(found, [("consent_needed", ["no_signal"] * 2, None, [])])
+
+    def allows(self, screen=True, microphone="granted"):
+        """macOS answers so from now on, and the recorder asks in its next pass. No stream ends by
+        itself: macOS tells a program that runs nothing."""
+        macos.subprocess.run.return_value.stdout = json.dumps(
+            {"screen": screen, "microphone": microphone}).encode()
+        self.made.capture.ask_at = 0.0
+
+    def test_the_sound_begins_anew_where_the_microphone_is_allowed_or_forbidden(self):
+        """The program that records it keeps the answer of its start. The picture goes on."""
+        for before, now, anew in (("denied", "granted", True), ("unknown", "granted", True),
+                                  ("granted", "denied", True), ("granted", "granted", False),
+                                  ("denied", "unknown", False)):
+            with self.subTest(before=before, now=now):
+                self.allows(microphone=before)
+                stands, started = self.after(lambda now=now: self.allows(microphone=now))
+                self.assertEqual(stands, ("recording", ["running"] * 2, None,
+                                          self.PICTURE + ([4, 5] if anew else self.SOUND)))
+                self.assertEqual(started, [one.command for one in self.programs[2:4]]
+                                 if anew else [])
+            self.afresh()
+
+    def test_a_screen_that_is_forbidden_ends_both_and_new_files_begin_once_it_is_allowed(self):
+        found = []
+        self.passes(lambda: self.allows(screen=False),
+                    lambda: (found.append(self.stands()), self.allows()),
+                    lambda: found.append(self.stands()))
+        self.assertEqual(found, [("consent_needed", ["no_signal"] * 2, None, []),
+                                 ("recording", ["idle"] * 2, None, [4, 5, 6, 7])])
 
     def test_another_size_of_the_screen_begins_a_file_of_that_size_and_the_sound_goes_on(self):
         """The feeder of the picture ends by itself then, with 0 (`shared.feed_screen`)."""
