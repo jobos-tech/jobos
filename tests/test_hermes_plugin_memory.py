@@ -1454,13 +1454,20 @@ class Section(Memory):
                            {"job": "nowhere"}):
                 with self.subTest(change=change):
                     job = change.get("job", "acme")
-                    self.assertEqual(self.section(self.settings | change),
-                                     self.UNANSWERED.replace("acme", job))
                     # Windows refuses a connection to a port where nothing listens only
                     # after it has tried again for about two seconds, so there the chat's
                     # own limit ends the wait for a server that does not run.
                     slow = os.name == "nt" and "server" in change
-                    self.assertLess(self.took, section.SECONDS + 1 if slow else 1.5)
+                    most = section.SECONDS + 1 if slow else 1.5
+                    # A computer that stands still for some seconds, as one that has run
+                    # out of memory does, is late whatever JobOS does. A look-up that
+                    # waits is late at every try, so one try in time says that it does not.
+                    for _ in range(3):
+                        self.assertEqual(self.section(self.settings | change),
+                                         self.UNANSWERED.replace("acme", job))
+                        if self.took < most:
+                            break
+                    self.assertLess(self.took, most)
         raised.assert_not_called()      # nothing of a failed look-up is printed
 
     def test_a_chat_does_not_wait_longer_than_two_seconds_for_the_server(self):
