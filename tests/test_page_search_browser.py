@@ -13,14 +13,18 @@ Where no Chrome is found, or the one found does not start, the tests are skipped
 
 import itertools
 import re
+import subprocess
+import threading
+import time
 import types
 import unittest
 from unittest import mock
 
 from jobos import ring
 from jobos.server import notes, page, text_cli, text_engines, text_search
+from tests import test_page_browser
 from tests.clock_case import NOBODYS_ZONE
-from tests.test_page2_bars import DAY, clock
+from tests.test_page2_bars import DAY, clock, painted
 from tests.test_page2_sight import Sized
 from tests.test_page_browser import MARKUP, chrome
 from tests.test_page_settings_browser import HOUR, Settled
@@ -70,6 +74,39 @@ class Searched(Settled):
       }
       return before.call(window, address, more);
     };
+    /* A browser says which elements are in sight when it draws a frame, and this one draws none
+       while the time of the page runs ahead. A class that needs to know it has `frame` say so. */
+    const watching = [];
+    window.IntersectionObserver = class {
+      constructor(heard) {
+        this.heard = heard;
+        this.seen = new Map();
+        watching.push(this);
+      }
+      observe(element) {
+        this.seen.set(element, null);
+      }
+      disconnect() {
+        this.seen.clear();
+      }
+    };
+    function inSight(element) {
+      const box = element.getBoundingClientRect();
+      return box.width > 0 && box.bottom > 0 && box.top < document.documentElement.clientHeight;
+    }
+    function frame() {
+      watching.forEach(function (one) {
+        const news = Array.from(one.seen.keys()).map(function (element) {
+          return { target: element, isIntersecting: inSight(element) };
+        }).filter(function (entry) {
+          return one.seen.get(entry.target) !== entry.isIntersecting;
+        });
+        news.forEach(function (entry) { one.seen.set(entry.target, entry.isIntersecting); });
+        if (news.length) {
+          one.heard(news);
+        }
+      });
+    }
     function one(selector) {
       return byId("view-search").querySelector(selector);
     }
@@ -210,7 +247,7 @@ class Asking(Searched):
     seen.once = await asks("title-only");
     seen.fourth = await asks("fourfold");
     seen.markup = await asks("onerror");
-    seen.inside = every("img, b, script").length;
+    seen.inside = every("b, script, .words img").length;
     seen.empty = await asks("   ");
     seen.last = await asks("budget");
     seen.entries = history.length - entries;
@@ -757,6 +794,339 @@ class OneComputer(Searched):
         self.assertEqual(self.places("found")[0]["when"], " to ".join(self.seen["night"]))
 
 
+class Pictures(Searched):
+    """The pictures of the places, in a window that shows some of them. The server cuts a stand-in
+    for each, and a class sees how many it cut at the same time."""
+
+    WINDOW = "--window-size=1200,1000"
+
+    BEGIN = Searched.BEGIN + """
+    setInterval(frame, 20);
+    /* The addresses that were made for pictures and not given back, and what ends each request. */
+    const files = new Set();
+    const makes = URL.createObjectURL;
+    const gives = URL.revokeObjectURL;
+    URL.createObjectURL = function (blob) {
+      const file = makes.call(URL, blob);
+      files.add(file);
+      return file;
+    };
+    URL.revokeObjectURL = function (file) {
+      files.delete(file);
+      gives.call(URL, file);
+    };
+    const signals = [];
+    const asks_for = window.fetch;
+    window.fetch = function (address, more) {
+      if (address.indexOf("/frame?") > 0) {
+        signals.push(more.signal);
+      }
+      return asks_for.call(window, address, more);
+    };
+    /* Of each place whether its picture is there, whether there is room for one, and whether the
+       window shows something of the place. */
+    function shots() {
+      return every(".place").map(function (place) {
+        const image = place.querySelector("img");
+        return { there: image.getClientRects().length > 0 && image.naturalWidth > 0,
+                 room: place.querySelector(".shot").getClientRects().length > 0,
+                 sight: inSight(place) };
+      });
+    }
+    """
+
+    @classmethod
+    def records(cls):
+        cls.now, cls.most, cls.watch = 0, 0, threading.Lock()
+        super().records()
+
+    @classmethod
+    def words(cls):
+        for number, begins in enumerate(("08:00", "08:05")):
+            cls.read("laptop", begins, *(
+                (5 * second, ["Notes", f"page {30 * number + second // 2 + 1}"]
+                 if second % 2 == 0 else "nothing", 5 * second + 0.204) for second in range(60)))
+        cls.read("laptop", "08:10", (0, ["Notes", "a budget"]), (60, "nothing"))
+
+    @classmethod
+    def opened(cls):
+        """In a window of that size, as `Sized` of `tests/test_page2_sight.py` opens one."""
+        def started(words, **more):
+            return subprocess.Popen([words[0], cls.WINDOW, *words[1:]], **more)
+        names = types.SimpleNamespace(**{**vars(subprocess), "Popen": started})
+        with mock.patch.object(test_page_browser, "subprocess", names):
+            return super().opened()
+
+    @classmethod
+    def cut(cls, path, offset, width, ffmpeg):
+        with cls.watch:
+            cls.now += 1
+            cls.most = max(cls.most, cls.now)
+        time.sleep(0.02)
+        with cls.watch:
+            cls.now -= 1
+        return painted(16, 9, (180, 60, 40))
+
+    def moments(self, step):
+        """The moments of the pictures that a step asked for, in this order."""
+        return [re.fullmatch(rf"client={self.who['laptop']}&at=([0-9.]+)&width=640", query)[1]
+                for query in self.queries(step, "frame")]
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class InSight(Pictures):
+    """Which pictures are asked for, and in which order."""
+
+    STEPS = """
+    seen.first = await asks("page");
+    seen.top = shots();
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    seen.scrolled = await rested();
+    seen.bottom = shots();
+    window.scrollTo(0, 0);
+    seen.again = await rested();
+    one(".older").click();
+    seen.older = await rested();
+    seen.kept = [files.size, signals.some(function (signal) { return signal.aborted; })];
+    seen.words = every("img").map(function (image) { return image.getAttribute("alt"); });
+    """
+
+    def test_a_picture_is_asked_for_when_its_place_comes_into_sight(self):
+        """By the moment as the server wrote it, and the ones between are never asked for."""
+        at = [place["words"]["at"] for place in self.places("first")]
+        self.assertRegex(at[0], r"\.204$")
+        top = [moment for moment, shot in zip(at, self.seen["top"], strict=True) if shot["sight"]]
+        bottom = [moment for moment, shot in zip(at, self.seen["bottom"], strict=True)
+                  if shot["sight"]]
+        self.assertEqual(self.moments("first"), top)
+        self.assertEqual(self.moments("scrolled"), [one for one in bottom if one not in top])
+        self.assertLess(len(top) + len(bottom), len(at), "the window is not as high as the list")
+        self.assertGreater(min(len(top), len(bottom)), 1)
+
+    def test_it_stands_at_its_place_from_then_on(self):
+        for step in ("top", "bottom"):
+            with self.subTest(step=step):
+                self.assertTrue(all(shot["there"] for shot in self.seen[step] if shot["sight"]))
+        self.assertEqual([shot["there"] for shot in self.seen["top"]],
+                         [shot["sight"] for shot in self.seen["top"]])
+
+    def test_none_is_asked_for_twice_and_none_of_a_place_that_is_not_in_sight(self):
+        self.assertEqual((self.moments("again"), self.moments("older")), ([], []))
+
+    def test_they_are_asked_for_one_after_the_other(self):
+        self.assertEqual(self.most, 1)
+
+    def test_a_picture_gives_its_address_back_and_needs_no_words(self):
+        self.assertEqual(self.seen["kept"], [0, False])
+        self.assertEqual(set(self.seen["words"]), {""})
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Late(Pictures):
+    """Pictures that are late, do not come, or are not wanted any more."""
+
+    STEPS = """
+    let release = null;
+    function held() {
+      late.frame = new Promise(function (resolve) { release = resolve; });
+    }
+    held();
+    seen.waits = await asks("page");
+    seen.room = shots();
+    await chosen("Tasks");
+    seen.left = signals.map(function (signal) { return signal.aborted; });
+    late.frame = null;
+    release();
+    seen.away = await rested();
+    await chosen("Search");
+    seen.back = await rested();
+    seen.there = shots();
+
+    signals.length = 0;
+    held();
+    await asks("page");
+    late.frame = null;
+    seen.other = await asks("budget");
+    seen.ended = signals.map(function (signal) { return signal.aborted; });
+    release();
+    seen.released = await rested();
+    seen.one = shots();
+
+    instead.frame = [404, JSON.stringify({ error: "nothing", message: "nothing" })];
+    seen.none = await asks("page");
+    seen.bare = shots();
+    instead.frame = [200, "this is no picture"];
+    seen.damaged = await asks("page");
+    seen.hidden = shots();
+    seen.kept = files.size;
+    delete instead.frame;
+    await chosen("Tasks");
+    requests.length = 0;
+    await chosen("Search");
+    seen.retried = await rested();
+    seen.shown = shots();
+
+    /* The person scrolls down and up again while a picture is on its way. */
+    held();
+    seen.one_way = await asks("page");
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    await sleep(100);
+    window.scrollTo(0, 0);
+    await sleep(100);
+    late.frame = null;
+    release();
+    seen.scrolled = await rested();
+
+    /* The answer of the question before comes while a picture of the next one is on its way. */
+    held();
+    await asks("page");
+    const before_that = release;
+    held();
+    await asks("page");
+    requests.length = 0;
+    before_that();
+    seen.stale = await rested();
+
+    /* Another job is chosen while a picture is on its way. */
+    late.frame = null;
+    await job("globex");
+    release();
+    seen.globex = (await rested()).requests.concat(requests);
+    """
+
+    def test_a_place_keeps_its_room_while_its_picture_is_on_its_way(self):
+        self.assertEqual({(shot["there"], shot["room"]) for shot in self.seen["room"]},
+                         {(False, True)})
+        self.assertEqual(len(self.moments("waits")), 1)
+
+    def test_the_request_ends_when_the_view_is_left_and_is_made_anew_with_the_view(self):
+        self.assertEqual((self.seen["left"], self.moments("away")), ([True], []))
+        in_sight = [place["words"]["at"] for place, shot in zip(
+            self.places("back"), self.seen["there"], strict=True) if shot["sight"]]
+        self.assertEqual(self.moments("back"), in_sight)
+        self.assertEqual(self.moments("back")[0], self.moments("waits")[0])
+        self.assertTrue(all(shot["there"] for shot in self.seen["there"] if shot["sight"]))
+
+    def test_another_question_ends_the_request_for_a_place_that_is_gone(self):
+        self.assertEqual(self.seen["ended"], [True, False])
+        self.assertEqual(self.moments("other"), [f"{DAY + 8 * HOUR + 600}.000"])
+        self.assertEqual((self.moments("released"), self.moments("stale")), ([], []))
+        self.assertEqual([one for one in self.seen["globex"] if "/frame?" in one], [])
+        self.assertEqual([shot["there"] for shot in self.seen["one"]], [True])
+
+    def test_where_a_picture_does_not_come_the_words_stay_and_the_next_one_is_asked_for(self):
+        for step, shots in (("none", "bare"), ("damaged", "hidden")):
+            with self.subTest(step=step):
+                self.assertEqual(len(self.places(step)), 20)
+                rooms = [shot["room"] for shot in self.seen[shots]]
+                asked = len(self.moments(step))
+                self.assertGreater(asked, 1)
+                self.assertEqual(rooms, [False] * asked + [True] * (20 - asked))
+        self.assertEqual(self.seen["kept"], 0)
+
+    def test_scrolling_asks_for_no_second_one_at_a_time_and_for_none_twice(self):
+        first, then = self.moments("one_way"), self.moments("scrolled")
+        self.assertEqual(len(first), 1)
+        self.assertGreater(len(then), 0)
+        self.assertEqual(len({*first, *then}), 1 + len(then))
+
+    def test_one_that_did_not_come_is_asked_for_again_with_the_view(self):
+        self.assertGreater(len(self.moments("retried")), 1)
+        self.assertTrue(self.seen["shown"][0]["there"])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Anew(Pictures):
+    """Another clock for the job has the page leave the view and show it again in one moment, so
+    that no frame is drawn between and nothing says that the places are in sight."""
+
+    SET = {"zone": NOBODYS_ZONE}
+
+    STEPS = """
+    let release = null;
+    await chosen("Tasks");
+    await chosen("Search");
+    late.frame = new Promise(function (resolve) { release = resolve; });
+    await asks("page");
+    await command({ zone: "UTC" });
+    late.frame = null;
+    requests.length = 0;
+    handed.tasks().renew();
+    seen.anew = await rested();
+    release();
+    seen.clock = byId("clock").textContent;
+    seen.shots = shots();
+    """
+
+    def test_the_pictures_that_were_waited_for_are_asked_for_again(self):
+        self.assertIn("(UTC)", self.seen["clock"])
+        in_sight = [place["words"]["at"] for place, shot in zip(
+            self.places("anew"), self.seen["shots"], strict=True) if shot["sight"]]
+        self.assertGreater(len(in_sight), 1)
+        self.assertEqual(self.moments("anew"), in_sight)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Framed(Pictures):
+    """The frames lie over the picture where the lines stood on the screen, whatever its size."""
+
+    STEPS = """
+    seen.found = await asks("budget");
+    seen.shares = every(".place").map(function (place) {
+      const image = place.querySelector("img").getBoundingClientRect();
+      return Array.from(place.querySelectorAll("rect")).map(function (rect) {
+        const box = rect.getBoundingClientRect();
+        return [rect.getAttribute("class"), (box.left - image.left) / image.width,
+                (box.top - image.top) / image.height, box.width / image.width,
+                box.height / image.height];
+      });
+    });
+    const images = every("img").map(function (image) { return image.getBoundingClientRect(); });
+    seen.shape = images.map(function (box) { return box.width / box.height; });
+    seen.width = images.map(function (box) { return box.width; });
+    """
+    LINES_AT = {(1920, 1080): [(400, 300, 250, 20), (1500, 900, 300, 30)],
+                (1280, 1024): [(20, 1000, 640, 18)]}
+
+    @classmethod
+    def words(cls):
+        for number, (size, boxes) in enumerate(cls.LINES_AT.items()):
+            begun = {"client": cls.who["laptop"], "sha256": "0" * 64,
+                     "name": ring.segment_name("v", DAY + 8 * HOUR - 300 * number + 300)}
+            cls.store.screen_text.write(
+                begun, ENGINE, size=list(size),
+                chosen=[[0, 0, 60_000, 1], [60_000, 60_000, 300_000, 1]],
+                read=[[0, [line("Notes"), *(line("budget", top, left, width, height)
+                                            for left, top, width, height in boxes)]],
+                      [60_000, [line("nothing")]]])
+
+    def test_each_frame_lies_around_its_line(self):
+        self.assertEqual(len(self.places("found")), len(self.LINES_AT))
+        for (size, boxes), shares in zip(self.LINES_AT.items(), self.seen["shares"], strict=True):
+            around = size[0] / 80
+            wanted = [(name, (left - around) / size[0], (top - around) / size[1],
+                       (width + 2 * around) / size[0], (height + 2 * around) / size[1])
+                      for left, top, width, height in boxes for name in ("under", "over")]
+            for (name, *share), (called, *found) in zip(wanted, shares, strict=True):
+                with self.subTest(size=size, name=name):
+                    self.assertEqual(called, name)
+                    for one, other in zip(share, found, strict=True):
+                        self.assertAlmostEqual(one, other, delta=0.01)
+
+    def test_a_frame_does_not_hide_its_line(self):
+        """Its two strokes reach two pixels inward."""
+        for ((wide, _), boxes), shares, width in zip(self.LINES_AT.items(), self.seen["shares"],
+                                                     self.seen["width"], strict=True):
+            self.assertGreater(width, 200)
+            for (left, _, across, _), share in zip(boxes, shares[::2], strict=True):
+                self.assertGreater((left / wide - share[1]) * width, 2.5)
+                self.assertGreater((share[1] + share[3] - (left + across) / wide) * width, 2.5)
+
+    def test_the_picture_has_the_proportions_of_the_recorded_one(self):
+        for (width, height), shape in zip(self.LINES_AT, self.seen["shape"], strict=True):
+            self.assertAlmostEqual(shape, width / height, delta=0.02)
+
+
 class HowFar(Searched):
     """Under the places stands how far the screens are read. A class has the computers with what
     became of their recordings, and the sentences are those of `jobos server search`."""
@@ -942,8 +1312,10 @@ class Wide(Sized):
     const root = document.documentElement;
     seen.view = [root.clientWidth, root.scrollWidth];
     seen.boxes = {};
-    ["input", ".asks button", ".place", ".title", ".lines li", ".count", ".read p"].forEach(
-      function (name) { seen.boxes[name] = all("#view-search " + name).map(lies); });
+    ["input", ".asks button", ".place", ".shot", ".words", ".title", ".lines li", ".count",
+     ".read p"].forEach(function (name) {
+      seen.boxes[name] = all("#view-search " + name).map(lies);
+    });
     /* As narrow as the smallest telephones are. */
     one("#view-search").style.width = "18rem";
     seen.small = ["#view-search", "#view-search input", "#view-search .asks button"].map(
@@ -980,6 +1352,16 @@ class Wide(Sized):
         view, field, button = self.seen["small"]
         self.assertLessEqual(button["right"], view["right"] + 0.5)
         self.assertGreater(field["width"], 100)
+
+    def test_a_picture_is_beside_its_words_or_above_them_in_a_narrow_window(self):
+        for shot, words in zip(self.seen["boxes"][".shot"], self.seen["boxes"][".words"],
+                               strict=True):
+            if self.WINDOW[0] > 704:
+                self.assertLess(shot["right"], words["left"])
+                self.assertAlmostEqual(shot["width"], 256, delta=1)
+            else:
+                self.assertLess(shot["bottom"], words["top"])
+                self.assertAlmostEqual(shot["width"], words["width"], delta=1)
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")

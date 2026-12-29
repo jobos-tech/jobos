@@ -9,10 +9,13 @@
    the lines that it is given, by the rule by which the server compares them (`letters`). A line in
    which it finds nothing to mark stands there all the same.
 
-   What stood on a screen can be anything, so it is put into the page as text. */
+   What stood on a screen can be anything, so it is put into the page as text.
+
+   The server cuts each picture out of its recording when it is asked for it. So the page asks for
+   one only when its place is in sight, and for one after the other. */
 
 import {
-  Trouble, byId, empty, joined, line, lines, make, put, quoted, sentence
+  Trouble, byId, drawn, empty, joined, line, lines, make, put, quoted, sentence
 } from "./common.js";
 import { fromTo } from "./clock.js";
 
@@ -23,6 +26,10 @@ const HINT = "All of the words have to have stood on one screen at the same time
    the Korean script. A keyboard writes such a letter as one character, and a program can write it
    as several. */
 const LETTER = /[^][\p{M}\u1160-\u11ff]*/gu;
+
+/* How wide a picture is asked for, in pixels. It is shown smaller than that, and a display that
+   has two pixels for each one of the page shows all of them. */
+const WIDTH = 640;
 
 /* What the entry module gives this view (`init`). */
 let page = null;
@@ -43,16 +50,25 @@ let opened = null;
 /* The pairings of the job, as the question of the minute has them. */
 let people = [];
 
+/* The places that have a picture, and what watches which of them are in sight. `waiting` are those
+   that are in sight without it, in the order in which they came there, and `asked` has the one
+   whose picture is asked for now, with what ends its request. */
+let sight = null;
+let pictured = [];
+let waiting = [];
+let asked = null;
+
 /* The view, as the entry module calls it */
 
 export function init(given) {
   page = given;
   page.minute(heard);
+  sight = new IntersectionObserver(moved);
 }
 
-/* The places of before are there again, with their times by the clock of today. The keyboard's
-   place goes to the one that was opened, and to the field where there is none. What was asked for
-   when the view was left never came, so it is asked for again. */
+/* The places of before are there again, with their times by the clock that the job has now. The
+   keyboard's place goes to the one that was opened, and to the field where there is none. What was
+   asked for when the view was left never came, so it is asked for again. */
 export function show(words) {
   const comes = away;
   away = false;
@@ -68,12 +84,18 @@ export function show(words) {
   } else if (!parts.screens.found.length) {
     page.focus(parts.field);
   }
-  return resumed(parts.screens);
+  return Promise.all([resumed(parts.screens), pictures()]);
 }
 
 export function leave(over) {
   away = true;
+  /* The request ends with the view, so its place waits again. */
+  if (asked) {
+    waiting.unshift(asked.place);
+    asked = null;
+  }
   if (over) {
+    unpictured();
     parts = null;
     question = null;
     opened = null;
@@ -158,6 +180,7 @@ function asks() {
     return { typed: word, compared: letters(word).join("") };
   }) : null;
   opened = null;
+  unpictured();
   fresh(parts.screens);
   return question ? look(parts.screens, "newest") : null;
 }
@@ -242,6 +265,8 @@ function added(list, places) {
     const one = placeOf(place);
     list.found.push(one);
     list.places.appendChild(make("li")).appendChild(one.link);
+    pictured.push(one);
+    sight.observe(one.link);
   });
   list.older.hidden = list.next === null;
   told(list);
@@ -255,7 +280,8 @@ function added(list, places) {
    of the same second. */
 function placeOf(place) {
   const one = { place: place, link: make("a", "place"), when: make("span", "when"),
-                computer: quoted("computer") };
+                computer: quoted("computer"), shot: make("span", "shot"), image: make("img") };
+  const words = make("div", "words");
   const title = make("p", "title");
   const found = make("ul", "lines");
   const more = place.more_lines;
@@ -267,11 +293,93 @@ function placeOf(place) {
   one.link.addEventListener("click", function () {
     opened = one.link;
   });
-  joined(one.link, [
+  joined(words, [
     joined(make("p", "about"), [one.when, one.computer]), title, found,
     make("p", "more", more ? more + (more === 1 ? " more line" : " more lines") : "")
   ]);
+  /* Whoever does not see the picture has its words beside it. */
+  one.image.alt = "";
+  one.image.addEventListener("load", function () {
+    URL.revokeObjectURL(one.image.src);
+  });
+  one.image.addEventListener("error", function () {
+    URL.revokeObjectURL(one.image.src);
+    one.image.removeAttribute("src");
+    one.shot.hidden = true;
+  });
+  one.shot.append(one.image, framed(place));
+  one.link.append(one.shot, words);
   return one;
+}
+
+/* The pictures */
+
+/* Frames around the lines of a place: a drawing over the picture, in the measures that the picture
+   had when it was recorded. A line is a few pixels high here, so its frame keeps a distance from it
+   that does not hide it. It is drawn twice, so that it stands out from any screen. */
+function framed(place) {
+  const drawing = drawn("svg", "frames", { viewBox: "0 0 " + place.size.join(" "),
+                                           "aria-hidden": "true" });
+  const around = place.size[0] / 80;
+  place.lines.forEach(function (shown) {
+    const box = shown.box;
+    ["under", "over"].forEach(function (name) {
+      drawing.appendChild(drawn("rect", name, {
+        x: box[0] - around, y: box[1] - around,
+        width: box[2] + 2 * around, height: box[3] + 2 * around
+      }));
+    });
+  });
+  return drawing;
+}
+
+/* Places have come into sight, or have gone out of it before their pictures were asked for. */
+function moved(seen) {
+  seen.forEach(function (entry) {
+    waiting = waiting.filter(function (one) { return one.link !== entry.target; });
+    waiting.push(...pictured.filter(function (one) {
+      return one.link === entry.target && entry.isIntersecting && !one.image.src &&
+        !(asked && asked.place === one);
+    }));
+  });
+  return pictures();
+}
+
+/* Ask for the picture of the place that has waited the longest, and go on until none waits. Where a
+   picture does not come, the words of its place are all that there is of it. */
+async function pictures() {
+  if (asked || !waiting.length) {
+    return;
+  }
+  const mine = { place: waiting.shift(), ends: new AbortController() };
+  const place = mine.place.place;
+  let blob = null;
+  asked = mine;
+  try {
+    blob = await (await page.ask("frame", { job: page.job().slug },
+      { client: place.client, at: place.moment, width: WIDTH }, mine.ends.signal)).blob();
+  } catch (found) {
+    /* The next one can come all the same. */
+  }
+  if (mine === asked) {
+    asked = null;
+    mine.place.shot.hidden = !blob;
+    if (blob) {
+      mine.place.image.src = URL.createObjectURL(blob);
+    }
+    await pictures();
+  }
+}
+
+/* The places are gone, and nobody waits for their pictures. */
+function unpictured() {
+  sight.disconnect();
+  pictured = [];
+  waiting = [];
+  if (asked) {
+    asked.ends.abort();
+    asked = null;
+  }
 }
 
 /* Write what depends on the clock of the job and on the names of its computers, and the number of

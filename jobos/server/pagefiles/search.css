@@ -28,7 +28,7 @@
   margin-top: 1rem;
 }
 
-/* A place is one link, from its time to the last of its lines. */
+/* A place is one link, from its picture to the last of its lines. */
 
 #view-search .places {
   margin-top: 0.75rem;
@@ -54,6 +54,41 @@
 /* Within the place, so that it does not lie over the next one. */
 #view-search .place:focus-visible {
   outline-offset: -2px;
+}
+
+/* The drawing of the frames gives the picture its height before it is there. */
+#view-search .shot {
+  position: relative;
+  display: block;
+  margin-bottom: 0.5rem;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+#view-search .shot img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+#view-search .frames {
+  position: relative;
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+#view-search .frames rect {
+  fill: none;
+  stroke: var(--paper);
+  stroke-width: 4px;
+  vector-effect: non-scaling-stroke;
+}
+
+#view-search .frames .over {
+  stroke: var(--accent);
+  stroke-width: 2px;
 }
 
 #view-search .when {
@@ -88,4 +123,22 @@
   font-weight: 600;
   text-decoration: underline 2px var(--accent);
   text-underline-offset: 0.2em;
+}
+
+@media (min-width: 44rem) {
+  #view-search .place {
+    display: flex;
+    gap: 1rem;
+  }
+
+  #view-search .shot {
+    flex: 0 0 16rem;
+    align-self: flex-start;
+    margin: 0.25rem 0;
+  }
+
+  #view-search .words {
+    flex: 1 1 0;
+    min-width: 0;
+  }
 }
