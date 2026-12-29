@@ -135,7 +135,7 @@ TABLE: dict[str, tuple[Row, ...]] = {
             _CLIENT, Class.RECORDINGS,
             Row(rf"{_SEGMENT}\.[0-9a-f]{{16}}\.part", Class.RECORDINGS))),
         _directory("set-aside", Class.RECORDINGS,
-                   _directory(rf"{_SECOND}-[a-z0-9-]+", Class.RECORDINGS)),
+                   _directory(rf"{_SECOND}(?:\.sent)?-[a-z0-9-]+", Class.RECORDINGS)),
         _filled("passes", Class.PASSES),
         # SQLite keeps files of its own beside the records, and beside a copy that is being made.
         Row(r"server\.db(?:-(?:wal|shm|journal))?", Class.RECORDS),

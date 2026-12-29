@@ -345,11 +345,20 @@ def set_aside_dir(dirs: paths.Dirs) -> Path:
     return dirs.data / "set-aside"
 
 
-def _aside_for(dirs: paths.Dirs, job: str | None, now: float) -> Path:
-    """The directory for what is set aside at the moment `now` and was recorded for `job`."""
+def _aside_for(dirs: paths.Dirs, job: str | None, now: float, sent: bool = False) -> Path:
+    """The directory for what is set aside at the moment `now` and was recorded for `job`. What a
+    server has, as `sent` says, gets one of its own (`is_sent`)."""
     known = re.fullmatch("[a-z0-9-]+", job or "") is not None
     stamp = time.strftime("%Y%m%dT%H%M%S", time.gmtime(now))
-    return set_aside_dir(dirs) / f"{stamp}-{job if known else 'unknown'}"
+    return set_aside_dir(dirs) / f"{stamp}{_SENT if sent else ''}-{job if known else 'unknown'}"
+
+
+_SENT = ".sent"
+
+
+def is_sent(directory: Path) -> bool:
+    """Whether a directory of what was set aside holds recordings that a server has."""
+    return directory.name.partition("-")[0].endswith(_SENT)
 
 
 def _move_aside(recording: Path, where: Path) -> None:
@@ -375,23 +384,33 @@ def set_aside(dirs: paths.Dirs, new: pairing.Pairing) -> tuple[list[ring.Segment
     deleted, and the recordings no server has are moved to a directory of their own beside the
     ring, where nothing sends them. A ring whose pairing is not known is treated as another's.
 
+    Of a ring that the person kept when JobOS was taken off (`pairing.keep`), all are moved for
+    whichever pairing, and none is deleted. What a server has gets a directory of its own.
+
     Returns the segments moved and where they are now, or `([], None)`. Raises `OSError` when a
     file cannot be moved; nothing may be sent for `new` then.
     """
-    root = pairing.ring_dir(dirs)
+    root, kept = pairing.ring_dir(dirs), pairing.is_kept(dirs)
     before = pairing.recorded_for(dirs)
-    if not ring.list_segments(root) or before == pairing.records_for(new):
+    if not kept and (before == pairing.records_for(new) or not ring.list_segments(root)):
         return [], None
     have = delivered(root, uploaded_file(dirs))
-    where = _aside_for(dirs, (before or {}).get("job"), time.time())
-    moved = []
+    job, now = (before or {}).get("job"), time.time()
+    moved, places = [], set()
     for segment in ring.list_segments(root):
-        if segment.name in have or ring.holds_nothing(root / segment.name):
+        sent = segment.name in have
+        if sent and not kept or ring.holds_nothing(root / segment.name):
             _delete(root / segment.name)
             continue
+        where = _aside_for(dirs, job, now, sent)
         _move_aside(root / segment.name, where)
         moved.append(segment)
-    return moved, where if moved else None
+        places.add(where)
+    if kept:
+        # A pass removes from the ring what this note names, and the ring can have more on a disk
+        # that is not attached now. Without the note a pass sets all of that aside.
+        files.remove(uploaded_file(dirs))
+    return moved, None if not places else places.pop() if len(places) == 1 else set_aside_dir(dirs)
 
 
 def _sets_aside(dirs: paths.Dirs) -> Callable[[ring.Segment], bool]:

@@ -1432,6 +1432,122 @@ class Data(Files):
         self.assertFalse(self.dirs.config.exists())
 
 
+class Notes(Files):
+    """With a no, what says which of the recordings a server has stays with them, for a later plan
+    and for a JobOS that comes again."""
+
+    NOTES = "the notes of which of them a server has"
+
+    def setUp(self):
+        super().setUp()
+        self.of_the_client = (client_run.uploaded_file(self.dirs),
+                              pairing.recorded_for_file(self.dirs))
+
+    def kept(self, takes=3, *, answers=("y", "n"), before=lambda: None):
+        """Three recordings of a paired computer. The server is asked for them and takes the first
+        `takes`, and the person keeps them. Returns the summary."""
+        self.paired()
+        self.made = [self.recording(start=T0 + 300 * number) for number in range(3)]
+        before()
+        stands = [{"complete": True}] * takes + [api.Unreachable("away")] * 3
+        with mock.patch.multiple(
+                api.Api, leave=mock.Mock(return_value=api.TOLD),
+                status=mock.Mock(return_value={"time": 0}),
+                upload_stands=mock.Mock(side_effect=stands)):
+            _, out, _ = self.uninstall(answers=answers)
+        self.told, _, summary = out.partition("Offering the last recordings")
+        return summary
+
+    def test_they_stay_with_a_ring_of_which_a_server_has_some(self):
+        self.assertIn(f"  {self.NOTES}, ", (out := self.kept(2), self.told)[1])
+        size, state = sum(path.stat().st_size for path in self.of_the_client), self.dirs.state
+        self.assertIn(f"  {uninstall._capital(self.NOTES)}, {size} bytes in {state}. "
+                      f"`{uninstall._by_hand(state, whole=True)}` deletes that.\n", out)
+        self.assertEqual(sorted(state.iterdir()), sorted(self.of_the_client))
+        self.assertTrue(pairing.is_kept(self.dirs))
+
+    def test_the_next_plan_tells_apart_what_a_server_has(self):
+        for takes, said in ((3, []), (2, ["among them 1 recording that no server has"]),
+                            (1, ["among them 2 recordings that no server has"])):
+            with self.subTest(takes), self.copy(self.tmp / f"copy {takes}"):
+                self.of_the_client = (client_run.uploaded_file(self.dirs),
+                                      pairing.recorded_for_file(self.dirs))
+                self.kept(takes)
+                plan = uninstall.look(self.dirs)
+                self.assertEqual([one.what for one in plan.kept],
+                                 ["the recordings", *said, self.NOTES])
+                self.assertEqual(plan.data, ("the recordings",))
+                self.assertNotIn(uninstall.LOGS, [one.what for one in plan.removed])
+                # With another no they stay once more, and with a yes they go.
+                self.uninstall("--yes")
+                self.assertTrue(all(path.exists() for path in self.of_the_client))
+                _, out, _ = self.uninstall("--yes", "--delete-data")
+                self.assertEqual(re.findall("Deleted with them: (.+), ", out),
+                                 [one.removeprefix("among them ") for one in said])
+                self.assertFalse(self.dirs.state.exists() or self.dirs.data.exists())
+
+    def test_they_go_where_no_server_has_any(self):
+        out = self.kept(0)
+        self.assertNotIn(uninstall._capital(self.NOTES), out)
+        self.assertFalse(self.dirs.state.exists())
+
+    def test_and_with_a_yes_to_the_recordings(self):
+        out = self.kept(answers=("y", "y"))
+        self.assertIn(f"  {self.NOTES}, ", self.told)
+        self.assertNotIn(uninstall._capital(self.NOTES), out)
+        self.assertFalse(self.dirs.state.exists() or self.dirs.data.exists())
+
+    def test_the_question_does_not_name_them(self):
+        """They are about the recordings, and go or stay with those."""
+        self.kept()
+        self.assertEqual(self.asked[1:],
+                         ["Delete the recordings as well? It cannot be undone. [y/N] "])
+
+    def test_where_the_no_cannot_be_noted_they_go(self):
+        """A later pairing would take a note without it for that of a job that the person has only
+        left, and remove what a server has."""
+        write = files.write_json
+
+        def writes(path, value, *more, **how):
+            if isinstance(value, dict) and "kept" in value:
+                raise OSError(errno.ENOSPC, "No space left on device", str(path))
+            write(path, value, *more, **how)
+
+        with mock.patch.object(files, "write_json", writes):
+            out = self.kept()
+        self.assertNotIn(uninstall._capital(self.NOTES), out)
+        self.assertFalse(self.dirs.state.exists())
+        self.assertTrue(all(path.exists() for path in self.made))
+
+    @unittest.skipUnless(os.name == "posix", "makes a link")
+    def test_a_link_in_the_place_of_that_note_is_left_as_it_is(self):
+        """It is the person's. The other note goes then, and a later pairing deletes nothing."""
+        place, mine = pairing.recorded_for_file(self.dirs), self.tmp / "mine.json"
+
+        def links():
+            place.rename(mine)
+            os.symlink(mine, place)
+            self.noted = mine.read_bytes()
+
+        out = self.kept(before=links)
+        self.assertNotIn(uninstall._capital(self.NOTES), out)
+        self.assertEqual((os.readlink(place), mine.read_bytes()), (str(mine), self.noted))
+        self.assertFalse(client_run.uploaded_file(self.dirs).exists())
+
+    def test_what_a_later_pairing_has_set_aside_is_counted_by_whether_a_server_has_it(self):
+        self.kept(2)
+        later = pairing.Pairing("http://192.0.2.11:8760", "c_ab12cd34ef56", "tok",
+                                {"slug": "globex", "name": "Globex"})
+        moved, _ = client_run.set_aside(self.dirs, later)
+        self.assertEqual(len(moved), 3)
+        self.assertEqual([str(one).rpartition(", ")[0] for one in uninstall.look(self.dirs).kept], [
+            "the recordings", "among them 1 recording of an earlier pairing that no server has"])
+        out = self.removed("--delete-data")
+        self.assertIn("  Deleted with them: 1 recording of an earlier pairing that no server has, "
+                      "2.0 KB.\n", out)
+        self.assertFalse(self.dirs.data.exists())
+
+
 class Covered(Files):
     """A recording that the person has had deleted is still here, because the deletion could not go
     on. No server gets it, now or from a JobOS that is installed later: the list of deletions stays
@@ -1670,7 +1786,9 @@ class Covered(Files):
                 self.assertEqual(asked, [(made.id, now - 3600, now - 30)] if paired else [])
                 self.assertEqual([call.args[0] for call in sent.mock_calls],
                                  [after.name] if paired else [])
-                self.assertFalse(self.dirs.state.exists())
+                self.assertEqual([*map(str, sorted(self.dirs.state.glob("*")))], [
+                    str(self.dirs.state / name) for name in ("recorded-for.json", "uploaded.json")
+                ] if paired else [], "the server has the one that stays")
 
     LISTS = {
         "no JSON": "{", "no list": {"deletions": []}, "no entry": ["x"],

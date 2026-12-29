@@ -124,6 +124,9 @@ def _join(args: argparse.Namespace) -> int:
     before = pairing.recorded_for(dirs)
     try:
         unknown = pairing.ring_unknown(dirs)
+        # Of a ring that is not kept, what a server has is deleted and not moved.
+        have = (run.delivered(pairing.ring_dir(dirs), run.uploaded_file(dirs))
+                if pairing.is_kept(dirs) else ())
         aside, where = run.set_aside(dirs, made)
     except OSError as error:
         return _not_paired(
@@ -148,8 +151,14 @@ def _join(args: argparse.Namespace) -> int:
     print(f"This computer now records for {_job(made)}. Recordings go to {made.server}.")
     if aside:
         whose = f"made for {before['job']}" if before else "made before this pairing"
-        print(f"{_recordings(aside)} that {_was(aside)} {whose} and never sent "
-              f"{_was(aside)} moved to {where}. Nothing there is sent to this server.")
+        sent = sum(one.name in have for one in aside)
+        never = len(aside) - sent
+        print(f"{_recordings(aside)} that {_was(aside)} {whose}{'' if sent else ' and never sent'} "
+              f"{_was(aside)} moved to {where}"
+              + (f": {sent} that a server has, and {never} that {'was' if never == 1 else 'were'} "
+                 "never sent" if sent and never else
+                 f". A server has {'it' if sent == 1 else 'them'}" if sent else "")
+              + ". Nothing there is sent to this server.")
     if unknown is not None:
         print(f"This command could not look for recordings of an earlier pairing. {unknown} What "
               f"lies there from before this computer recorded for {_job(made)} is not sent to this "

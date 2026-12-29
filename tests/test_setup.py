@@ -28,7 +28,7 @@ from unittest import mock
 import jobos
 from jobos import about, cli, files, hermes, paths, ring, setup
 from jobos.client import cli as client_cli
-from jobos.client import describe, pairing
+from jobos.client import describe, pairing, uploader
 from jobos.client import run as client_run
 from jobos.client.recorder import needs
 from jobos.server import run as server_run
@@ -1318,6 +1318,26 @@ class WithAServerOnAnotherComputer(Computer):
         self.assertEqual((code, err), (0, ""))
         self.assertIn("1 recording (2.0 KB) that was made for globex and never sent was moved "
                       "to", out)
+        self.assertEqual(ring.list_segments(root), [])
+
+    def test_of_recordings_that_were_kept_when_jobos_was_taken_off_it_says_who_has_them(self):
+        """`jobos uninstall` leaves the notes with them."""
+        root = pairing.ring_dir(self.dirs)
+        root.mkdir(parents=True)
+        for number in range(2):
+            (root / ring.segment_name("v", T0 + 300 * number)).write_bytes(
+                ring.CLUSTER + os.urandom(1996))
+        pairing.recorded_for_file(self.dirs).write_text(
+            json.dumps({"server": self.url, "job": "acme"}), encoding="utf-8")
+        there = ring.list_segments(root)[0]
+        client_run.uploaded_file(self.dirs).write_text(
+            json.dumps({there.name: uploader._mark(there)}), encoding="utf-8")
+        pairing.keep(self.dirs)
+        code, out, err = self.first_run(join=f"{self.url} {self.code}", yes=True)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("2 recordings (4.0 KB) that were made for acme were moved to "
+                      f"{client_run.set_aside_dir(self.dirs)}: 1 that a server has, and 1 that "
+                      "was never sent. Nothing there is sent to this server.\n", out)
         self.assertEqual(ring.list_segments(root), [])
 
 

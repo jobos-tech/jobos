@@ -19,7 +19,7 @@ from unittest import mock
 
 import jobos
 from jobos import autostart, files, hermes, paths, programs, ring, uninstall
-from jobos.client import deletions
+from jobos.client import deletions, pairing
 from jobos.client import run as client_run
 from jobos.client.describe import moment
 from jobos.client.reader import run as reader_run
@@ -73,8 +73,8 @@ class Look(Plan):
         self.assertEqual([(role.name, role.runs, role.entry) for role in plan.roles], [
             ("client", True, "the systemd user unit jobos-client.service"),
             ("server", False, "the systemd user unit jobos-server.service")])
-        state = self.dirs.state
-        logs = sum(path.stat().st_size for path in state.rglob("*") if path.is_file())
+        state, notes = self.dirs.state, pairing.recorded_for_file(self.dirs).stat().st_size
+        logs = sum(path.stat().st_size for path in state.rglob("*") if path.is_file()) - notes
         status = (self.dirs.data / "ring" / "status.json").stat().st_size
         self.assertEqual([str(thing) for thing in plan.removed], [
             "the recorder, which runs now, and what starts it at login",
@@ -89,6 +89,7 @@ class Look(Plan):
                        for name in ("server.json", "owner-token", "agents.json"))
         self.assertEqual([(thing.what, thing.path, thing.size) for thing in plan.kept], [
             ("the recordings and the records", self.dirs.data, records + 5000 + 4000),
+            ("the notes of which of them a server has", state, notes),
             ("the settings", self.dirs.config, settings)])
         self.assertEqual(plan.data, ("the recordings", "the records", "the settings"))
         self.assertEqual(plan.foreign, ("uv", "ffmpeg", "Hermes"))
@@ -204,8 +205,14 @@ class Look(Plan):
             "for at most 30 seconds)",
             "logs and working files"])
         self.assertEqual([str(thing) for thing in plan.kept],
-                         [f"the recordings, 2.0 KB in {self.dirs.data}"])
+                         [f"the recordings, 2.0 KB in {self.dirs.data}", self.notes()])
         self.assertEqual(plan.data, ("the recordings",), "the pairing is none of the settings")
+
+    def notes(self):
+        """What the plan says of the notes about the ring where the server is offered some of it, or
+        has some."""
+        size = pairing.recorded_for_file(self.dirs).stat().st_size
+        return f"the notes of which of them a server has, {size} bytes in {self.dirs.state}"
 
     def test_what_an_earlier_pairing_has_left_in_the_ring_is_offered_to_no_server(self):
         """A pass of the recorder sets that aside. It is delivered under no pairing."""
@@ -220,7 +227,7 @@ class Look(Plan):
         self.assertEqual([str(thing) for thing in plan.kept], [
             f"the recordings, 6.0 KB in {self.dirs.data}",
             "among them 2 recordings of an earlier pairing that no server has, 4.0 KB in "
-            f"{self.dirs.data / 'ring'}"])
+            f"{self.dirs.data / 'ring'}", self.notes()])
 
     def test_nothing_is_set_up(self):
         plan = self.look()

@@ -90,14 +90,16 @@ WORKING, PAIRING, RECORDING, RECORD, SETTING, PASS, MINE, LINK, OUTSIDE, DELETED
 ENTRY, STARTS, OTHERS = ("entry at login", "entry at login that can start a role of this home",
                          "entry at login of another home")
 APP, BUILD, PICTURE = "file of the application", "file of a build", "picture of the screen"
+NOTE = "note about the ring"
 TOOL, PLUGIN, ANOTHERS = ("file of the tool", "file of the plugin",
                           "file of a plugin that can be another JobOS's")
 
 TAKES, GONE, AWAY = "takes it", "has deleted the time", "goes away"
 """What a server does with a recording that it is offered."""
 
-GOES = {"no": (), "yes, no": (WORKING, PAIRING, DELETED, LIST, ENTRY, APP, BUILD, PLUGIN, PICTURE),
-        "yes, yes": (WORKING, PAIRING, DELETED, LIST, ENTRY, APP, BUILD, PLUGIN, PICTURE,
+GOES = {"no": (),
+        "yes, no": (WORKING, NOTE, PAIRING, DELETED, LIST, ENTRY, APP, BUILD, PLUGIN, PICTURE),
+        "yes, yes": (WORKING, NOTE, PAIRING, DELETED, LIST, ENTRY, APP, BUILD, PLUGIN, PICTURE,
                      DAMAGED, RECORDING, RECORD, SETTING)}
 """What may be gone after each pair of answers. All else is as it was. The list goes no earlier than
 what is on it, and one that is damaged no earlier than every recording."""
@@ -205,6 +207,7 @@ class State:
         self.is_own = False     # whether that is with the server of this home
         self.serves = False     # whether the server runs
         self.heard = False      # and whether it was told, while it ran, that the computer leaves
+        self.server_has = set()     # the names of the recordings that are noted as delivered
         self.offered = []       # the names of the recordings that a server was offered
         self.by_itself = 0      # how many of them the recorder offered at its own end
         self.answers = {}       # what the server says of one, where it does not take it
@@ -807,12 +810,13 @@ class State:
                                                {"slug": "acme", "name": "Acme Ltd"}))
             begins(dirs, T0 - 86400)
             self.note(dirs.config / "client.json", PAIRING)
-            for name in ("paired", "recorded-for.json"):
-                self.note(dirs.state / name, WORKING)
+            self.note(dirs.state / "paired", WORKING)
             there = ring.list_segments(self.ring) if self.ring else []
-            files.write_json(client_run.uploaded_file(dirs), {
-                one.name: uploader._mark(one) for one in there if self.chance(0.5)})
-            self.note(client_run.uploaded_file(dirs), WORKING)
+            has = {one.name: uploader._mark(one) for one in there if self.chance(0.5)}
+            self.server_has = {*has}
+            files.write_json(client_run.uploaded_file(dirs), has)
+            for path in (pairing.recorded_for_file(dirs), client_run.uploaded_file(dirs)):
+                self.note(path, NOTE)
             self.told.append("paired")
         elif self.chance(0.3):
             self.file(dirs.config / "client.json", PAIRING, "damaged")
@@ -1203,8 +1207,8 @@ class Promises(Computer):
         return any(Path(os.path.realpath(path)).is_relative_to(os.path.realpath(one))
                    for one in (state.dirs.config, state.dirs.data, state.dirs.state))
 
-    KINDS = (("working files", (WORKING, LIST, DAMAGED)),
-             ("list of what you asked", (LIST, DAMAGED)),
+    KINDS = (("working files", (WORKING, NOTE, LIST, DAMAGED)),
+             ("notes of which of them", (NOTE,)), ("list of what you asked", (LIST, DAMAGED)),
              ("files of a pairing", (PAIRING,)),
              ("recordings?", (RECORDING, DELETED)), ("records", (RECORD,)),
              ("settings", (SETTING,)), ("passes", (PASS,)), ("pictures", (PICTURE,)))
@@ -1264,7 +1268,7 @@ class Promises(Computer):
                     if ("recorder's working" in whole[1] and "ring" not in path
                             or whole[1].startswith("Recordings among")      # and not in the ring
                             and os.path.dirname(path) == str(state.ring)
-                            or there[path] in (LIST, DAMAGED)       # which has one of its own then
+                            or there[path] in (LIST, DAMAGED, NOTE)     # with one of its own then
                             or any(f"list of agents stays in {path}, " in one for one in kept)
                             or self.nearest(state, path, there[path], out) not in places):
                         continue
@@ -1311,6 +1315,12 @@ class Promises(Computer):
         if state.tool and re.search("(?m)^JobOS is removed from this computer\\.$", out):
             yield "3: JobOS is said to be removed, and uv has not removed the tool yet"
         yield from self.is_taken(state, given, out)
+        taken = {name for name in state.offered if state.answers.get(name, TAKES) == TAKES}
+        if given == "yes, no" and not state.notes_none and any(
+                os.path.basename(path) in state.server_has | taken for path in there
+                if os.path.dirname(path) == str(state.ring)):
+            yield from (f"3: {path} is gone, which says what of the ring a server has"
+                        for path, what in gone.items() if what == NOTE)
         to_go = GOES[given]
         for path, what in there.items():
             if what == DELETED and given == "yes, no" and any(re.match(
@@ -1320,9 +1330,11 @@ class Promises(Computer):
             if os.path.dirname(path) == str(state.films) and any(
                     one.endswith(" Recordings outside JobOS's directories stay.") for one in kept):
                 continue
-            if what in (LIST, DAMAGED) and any(
-                    one.startswith("The list of what you asked to be deleted, ")
-                    and f" in {os.path.dirname(path)}." in one for one in kept):
+            own = {LIST: "The list of what you asked to be deleted, ",
+                   DAMAGED: "The list of what you asked to be deleted, ",
+                   NOTE: "The notes of which of them a server has, "}.get(what)
+            if own and any(one.startswith(own) and f" in {os.path.dirname(path)}." in one
+                           for one in kept):
                 continue
             stays = rf"{re.escape(os.path.basename(path))} stays, which starts (it|the server) at"
             if what == ENTRY and any(re.search(stays, one) for one in left):

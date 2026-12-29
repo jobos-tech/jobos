@@ -325,6 +325,7 @@ def look(dirs: paths.Dirs) -> Plan:
                else _list_that_stays(dirs, found, ring_))
     # Where the place of the recordings is not known, none there goes with a yes either.
     asked = lasting if ring_.place or ring_.listed else None
+    notes = _notes_that_stay(dirs, found, ring_, unsent if known else ())
     sessions = _sessions(dirs, known if on else None)
     shared = (*(() if unheld else _about_reader(dirs, on, sessions)),
               *([] if unheld or "client" in held else _about_application(settings)),
@@ -340,11 +341,12 @@ def look(dirs: paths.Dirs) -> Plan:
                      name == "client" and unheld or name == "server" and serves_on)),
                  *_about_agents(go), *_pictures_of(agent for agent, _ in go),
                  *(() if stuck or held else
-                   (*_about_files(_without(found, lasting)), *_about_sockets())),
+                   (*_about_files(_without(found, lasting, notes)), *_about_sockets())),
                  *(() if sharing else shared)),
         kept=() if stuck or held else tuple(thing for thing, _ in _kept(
             dirs, stays, ringed,
-            _undelivered(dirs, ring_, [] if known else unsent, earlier, deleted), lasting)),
+            _undelivered(dirs, ring_, [] if known else unsent, earlier, deleted),
+            notes, lasting)),
         data=() if stuck or held else _data(stays, ringed, asked),
         foreign=_foreign(settings, roles, agents, tool),
         others=(*_others(found), *_beside_the_plugin(agent for agent, _ in go)),
@@ -1805,7 +1807,7 @@ def _set_aside(dirs: paths.Dirs) -> list[tuple[Path, ring.Segment]]:
     """The recordings of earlier pairings that no server has, each with its directory."""
     try:
         directories = [path for path in client_run.set_aside_dir(dirs).iterdir()
-                       if path.is_dir()]
+                       if path.is_dir() and not client_run.is_sent(path)]
     except OSError:
         return []
     return [(directory, segment) for directory in directories
@@ -1897,6 +1899,39 @@ def _list_that_stays(dirs: paths.Dirs, found: Iterable[Entry], ring_: Ring) -> G
     return Group(f"{LIST}, which {keeps}", Path(those[0].top), those)
 
 
+NOTES = "the notes of which of them a server has"
+
+
+def _notes_that_stay(dirs: paths.Dirs, found: Iterable[Entry], ring_: Ring,
+                     offered: Iterable[ring.Segment] = ()) -> Group | None:
+    """What says which recordings of the ring a server has, and for whom they were recorded, where
+    the ring stays: as long as a server has one that is there or can be there, or takes one of
+    those that are `offered` to it. A later plan counts by them, and a later pairing goes by them
+    (`pairing.keep`). They are working files, and go as such where no server has any."""
+    named = files.read_json(client_run.uploaded_file(dirs), default={})
+    if not offered and not (client_run.delivered(ring_.place, client_run.uploaded_file(dirs))
+                            if ring_.place else isinstance(named, dict) and named):
+        return None
+    names = client_run.uploaded_file(dirs), pairing.recorded_for_file(dirs)
+    those = tuple(one for one in _files(found, Class.WORKING) if any(
+        one.path.endswith(path.name) and _inside(Path(one.path), path) for path in names))
+    return Group(NOTES, Path(those[0].top), those) if those else None
+
+
+def _keeps_notes(dirs: paths.Dirs, ring_: Ring) -> bool:
+    """Have the notes of the ring stay with it, and note that the person keeps it. False where they
+    go: no server has anything of it, or that cannot be noted. A later pairing would take them for
+    those of a job that the person has only left then, and remove what a server has."""
+    if (_notes_that_stay(dirs, own_files.walk(dirs), ring_) is None
+            or _link_in_the_way(dirs, [pairing.recorded_for_file(dirs)])):
+        return False
+    try:
+        pairing.keep(dirs)
+    except OSError:
+        return False
+    return True
+
+
 def _covered(dirs: paths.Dirs, found: Iterable[Entry], ring_: Ring) -> list[str] | None:
     """The recordings for which the list of the deletions stays also after a yes to everything, as
     long as one of them is there: those that it covers, and any where the list cannot be used. None
@@ -1909,23 +1944,24 @@ def _covered(dirs: paths.Dirs, found: Iterable[Entry], ring_: Ring) -> list[str]
     return [str(held.path) for _, those in _unfinished(dirs, noted) for held in those]
 
 
-def _without(found: Iterable[Entry], group: Group | None) -> list[Entry]:
-    but = {one.path for one in group.files} if group else set()
+def _without(found: Iterable[Entry], *groups: Group | None) -> list[Entry]:
+    but = {one.path for group in groups if group for one in group.files}
     return [one for one in found if one.path not in but]
 
 
 def _kept(dirs: paths.Dirs, found: Iterable[Entry], ring_: Ring,
           undelivered: Iterable[Undelivered],
-          lasting: Group | None) -> list[tuple[Thing, Group | None]]:
+          *lasting: Group | None) -> list[tuple[Thing, Group | None]]:
     """What stays unless the person says otherwise, each with its files. What is a part of
-    something that is named already has none. `lasting` is the list of deletions where it stays."""
+    something that is named already has none. `lasting` are the notes about the ring and the list of
+    deletions, where they stay."""
     passes = _grouped(_files(found, Class.PASSES), lambda one: (
         "what the passes of installed packages keep", str(_passes(dirs))))
     parts = [one.thing() for one in undelivered]
     return [*((group.thing, group) for group in _recorded(dirs, found, ring_)),
             *((replace(part, what=f"among them {part.what}"), None) for part in parts),
             *((group.thing, group) for group in (
-                *([lasting] if lasting else []), *_settings(found), *passes))]
+                *filter(None, lasting), *_settings(found), *passes))]
 
 
 # -- a Mac's application -----------------------------------------------------------------------
@@ -3247,11 +3283,13 @@ def _remove_files(plan: Plan, delete: bool, report: Report) -> None:
         return any(Path(path).is_relative_to(one) for one in report.needed)
 
     theirs = _other_applications(plan.settings)
+    keeps = not delete and _keeps_notes(dirs, plan.ring)
     found = own_files.walk(dirs, theirs)
+    notes = _notes_that_stay(dirs, found, plan.ring) if keeps else None
     lasting = _list_that_stays(dirs, found, plan.ring)
     covered = _covered(dirs, found, plan.ring) if lasting and delete else None
     going, gone = _that_go(plan, found, goes)
-    going = [one for one in going if not is_needed(one.path)]
+    going = [one for one in _without(going, notes) if not is_needed(one.path)]
     refused = {one.path: why for one in going if not _is_the_list(dirs, one)
                and (why := _take(one))}
     if covered is not None and not any(map(os.path.lexists, covered)):
@@ -3281,10 +3319,10 @@ def _remove_files(plan: Plan, delete: bool, report: Report) -> None:
     now = own_files.walk(dirs, theirs)
     there = _ring(dirs, plan.settings, now)
     came = [one.path for one in _without(
-        [*_files(now, *goes), *(there.outside if delete else ())], lasting)
+        [*_files(now, *goes), *(there.outside if delete else ())], lasting, notes)
             if one.path not in refused and not is_needed(one.path)]
     report.left += _came_since(came)
-    for thing, group in _kept(dirs, now, there, undelivered, lasting):
+    for thing, group in _kept(dirs, now, there, undelivered, notes, lasting):
         # With `delete` what is left was refused or came since, but for what a pass keeps and the
         # list of the deletions.
         if not delete or thing.path == _passes(dirs) or lasting and group is lasting:

@@ -337,6 +337,25 @@ def _whose(noted: object) -> dict | None:
         return None
 
 
+def keep(dirs: paths.Dirs) -> None:
+    """Note that the person keeps the recordings in the ring while JobOS goes from this computer.
+    They are an earlier pairing's from then on, whichever comes: none sends them, and none removes
+    what a server has of them (`run.set_aside`)."""
+    path = recorded_for_file(dirs)
+    noted = files.read_json(path)
+    whose = {} if _whose(noted) is None else {**noted, "since": _since(noted, path)}
+    files.write_json(path, {**whose, "kept": True})
+
+
+def is_kept(dirs: paths.Dirs) -> bool:
+    """Whether the person keeps the recordings in the ring as they are (`keep`)."""
+    return _says_kept(files.read_json(recorded_for_file(dirs)))
+
+
+def _says_kept(noted: object) -> bool:
+    return isinstance(noted, dict) and noted.get("kept") is True
+
+
 def records_for(pairing: Pairing) -> dict:
     """What `recorded_for` says while `pairing` is the pairing."""
     return {"server": pairing.server, "job": str(pairing.job.get("slug", ""))}
@@ -410,15 +429,16 @@ def save(dirs: paths.Dirs, pairing: Pairing) -> None:
     an earlier pairing has left in the ring goes with this one. A moment that is still to come does
     not go on: a clock wrote it that has been set back since, and until then nothing would be sent.
 
-    Where the note names another server or another job, it goes on to say from which moment to which
-    those were recorded for (`recorded_before`).
+    Where the note names another server or another job, or the person keeps what was recorded until
+    now (`keep`), it goes on to say from which moment to which those were recorded for
+    (`recorded_before`).
     """
     path, now = recorded_for_file(dirs), int(time.time())
     noted = files.read_json(path)
     whose = _whose(noted)
     if whose is None:
         since, before = now, None
-    elif whose == records_for(pairing):
+    elif whose == records_for(pairing) and not _says_kept(noted):
         since, before = min(now, _since(noted, path)), noted.get("before")
     else:
         since, before = now, {**whose, "since": _since(noted, path)}
