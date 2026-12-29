@@ -1297,12 +1297,15 @@ def _working(found: Iterable[Entry]) -> list[Group]:
 
 def _in_place(dirs: paths.Dirs, found: Iterable[Entry]) -> list[Group]:
     """The recordings and the records where JobOS keeps them, and whatever recording is elsewhere in
-    the data directory."""
+    the data directory. What waits for the records is among the logs, in a directory of its own,
+    which is named with it."""
     ours = {one.path for one in found if one.own and one.what is Class.RECORDINGS}
     there: dict[str, list[Entry]] = {}
     for one in _files(found, Class.RECORDINGS, Class.RECORDS):
-        if (one.what is Class.RECORDS or one.top == str(dirs.data)
-                or os.path.dirname(one.path) in ours):
+        beside = os.path.dirname(one.path)
+        if one.what is Class.RECORDS and one.top == str(dirs.state):
+            there.setdefault(beside, []).append(one)
+        elif one.what is Class.RECORDS or one.top == str(dirs.data) or beside in ours:
             there.setdefault(one.top, []).append(one)
     return [Group(_and(f"the {what.value}" for what in (Class.RECORDINGS, Class.RECORDS)
                        if any(one.what is what for one in those)), Path(top), tuple(those))

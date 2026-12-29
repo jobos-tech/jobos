@@ -38,7 +38,8 @@ class Class(enum.Enum):
     RECORDINGS = "recordings"
     """A recording, finished or not, and what was made of recordings: a transcript."""
     RECORDS = "records"
-    """The server's database, SQLite's own files beside it, and the copies that an update makes."""
+    """The server's database, SQLite's own files beside it, the copies that an update makes, and
+    what waits to be taken into the database."""
     SETTINGS = "settings"
     PASSES = "passes"
     """What the passes of installed packages keep. It is theirs (`docs/passes.md`)."""
@@ -167,6 +168,12 @@ TABLE: dict[str, tuple[Row, ...]] = {
         _directory("(?:deletions|ring-kept)", Class.WORKING, Row(r"recorder\.lock", Class.WORKING)),
         _replaced(r"(?:update|helper)\.json", Class.WORKING),
         Row(r"update\.window", Class.WORKING),
+        # A file for each request that a job's agent makes to a model, with what the model took. The
+        # plugin writes it, and the server takes it into its records. The size of each of the three
+        # others is a number.
+        _directory("usage", Class.RECORDS,
+                   Row(r"[0-9a-f]{32}\.(?:json|tmp|odd)", Class.RECORDS),
+                   Row("waiting|dropped|unattributed", Class.RECORDS)),
     ),
 }
 """What JobOS writes at the top of each of the three directories, and below that."""

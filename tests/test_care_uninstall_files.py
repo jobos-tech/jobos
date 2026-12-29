@@ -183,6 +183,61 @@ for _group, _things in (("state", STATE), ("data", DATA), ("config", SETTINGS)):
                 _each(_what, _name, _group))
 
 
+class Counted(Files):
+    """What the job's agent has asked of a model is counted in files that the server takes into its
+    records. Those that wait for that stay as long as the records and the settings do."""
+
+    NAMES = (f"{'0a' * 16}.json", f"{'1b' * 16}.tmp", f"{'2c' * 16}.odd", "waiting", "dropped",
+             "unattributed")
+
+    def setUp(self):
+        super().setUp()
+        self.directory = self.dirs.state / "usage"
+        self.counts = [self.put(self.directory / name, 30) for name in self.NAMES]
+        self.log = self.put(self.dirs.state / "server.log")
+        self.token = self.put(self.dirs.config / "owner-token")
+
+    def beside_them(self):
+        self.beside += [self.neighbor(self.counts[0], name)
+                        for name in ("notes.txt", "0a0a.json", "waiting.txt")]
+
+    def test_the_second_question_is_about_them_too(self):
+        self.beside_them()
+        plan = uninstall.look(self.dirs)
+        self.assertEqual(plan.data, ("the records", "the settings"))
+        [group] = [one for one in uninstall._groups(self.dirs, plan.found, plan.ring)
+                   if one.what == "the records"]
+        self.assertEqual((group.path, sorted(one.path for one in group.files)),
+                         (self.directory, sorted(map(str, self.counts))))
+        self.assertIn(f"notes.txt and waiting.txt in {self.directory}", " ".join(plan.others))
+
+    def test_they_stay_with_the_settings(self):
+        self.beside_them()
+        out = self.removed()
+        self.assertEqual([path.exists() for path in (*self.counts, self.token, self.log)],
+                         [True] * 7 + [False])
+        self.assertIn(f"  The records, 180 bytes in {self.directory}. They are `{self.NAMES[0]}`, ",
+                      out)
+
+    @unittest.skipUnless(os.name == "posix", "a line removes a directory")
+    def test_a_line_removes_their_directory_and_nothing_else_of_the_state(self):
+        out = self.removed()
+        self.assertIn(f"  The records, 180 bytes in {self.directory}. "
+                      f"`{uninstall._by_hand(self.directory, whole=True)}` deletes that.\n", out)
+
+    def test_they_go_with_the_settings(self):
+        self.beside_them()
+        out = self.removed("--delete-data")
+        self.assertEqual([path.exists() for path in (*self.counts, self.token, self.log)],
+                         [False] * 8)
+        self.assertIn(f"  The records are removed from {self.directory}, 180 bytes in 6 files.\n",
+                      out)
+
+    def test_their_directory_goes_with_them_where_nothing_else_is_in_it(self):
+        self.removed("--delete-data")
+        self.assertFalse(self.directory.exists())
+
+
 class Named(Files):
     """What goes by its name out of a directory that stays."""
 

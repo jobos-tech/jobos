@@ -97,6 +97,13 @@ RECORDS = {"data": {
     "a second copy of the same version": "server.db.before-0.0.1-7f424b4-2",
     "a copy that was not made to its end": "server.db.before-0.0.1.tmp",
     "what SQLite keeps beside such a copy": "server.db.before-0.0.1.tmp-journal",
+}, "state": {
+    "the count of a request to a model, which waits for the server": f"usage/{'0a' * 16}.json",
+    "one that was not written to its end": f"usage/{'0a' * 16}.tmp",
+    "one that the server could not read": f"usage/{'0a' * 16}.odd",
+    "how many wait": "usage/waiting",
+    "how many could not be written": "usage/dropped",
+    "how many were of no job that could be told": "usage/unattributed",
 }}
 
 RECORDINGS = {"data": {
@@ -133,7 +140,9 @@ NOT_OWN = {
               "deletions/notes.txt", "server.db", "recorder.json", "portal-token.bak",
               "recorder.log.ab_9xy01.tmp", "jobs/acme/notes.txt", "play/holiday.mp4",
               "play/jobos-play-1773483300-ab_9xy01.mp4", "play/jobos-play-acme-1773483300-cut.mp4",
-              "jobos-play-acme-1773483300-ab_9xy01.mp4"),
+              "jobos-play-acme-1773483300-ab_9xy01.mp4", "usage/notes.txt", "usage/0a0a.json",
+              f"usage/{'0A' * 16}.json", f"usage/{'0a' * 16}.json.bak", "usage/waiting.txt",
+              "waiting", f"{'0a' * 16}.json"),
     "data": ("notes.txt", "server.db.bak", "server.db.before-lunch", "server.db2",
              "my-server.db", "ring/notes.txt", "ring/recorder.lock.ab_9xy01.tmp", "status.json",
              "ring/below/status.json", "jobs/notes.txt", "jobs/acme/notes.txt",
@@ -246,7 +255,8 @@ class Table(Walk):
         self.assertRegex(seen[0], rf"\Apaired{own_files.UNFINISHED}\Z")
 
     def test_a_name_that_jobos_does_not_write_is_unknown(self):
-        self.everything()
+        """Without JobOS's own files beside them. One of these names differs from that of such a
+        file in its capitals alone, and on macOS and Windows both are one file."""
         made = [self.put(getattr(self.dirs, place) / name)
                 for place, names in NOT_OWN.items() for name in names
                 # Windows writes no name that ends with a blank or with the end of a line.
