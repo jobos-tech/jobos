@@ -97,17 +97,41 @@
   font-size: 0.8125rem;
 }
 
-/* A title can be long, and can have no place at which a line may end. The line under the bars keeps
-   its height with it. */
-.under.in-front {
+/* What tells of one window: the line under the bars and the one beside the picture. A title can be
+   long, and can have no place at which a line may end. The two are as high with it as where they
+   say little or nothing, two lines of words on a narrow screen and one on a wide one. So the
+   picture under them stays where it is, also while a recording plays. */
+.under.in-front,
+.moment.window {
   display: -webkit-box;
+  min-height: 3em;
   overflow: hidden;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
 
+/* A sign without a width, so that an empty line stands on the baseline of one with words. */
+.window::before {
+  content: "\200b";
+}
+
+@media (min-width: 62rem) {
+  .under.in-front,
+  .moment.window {
+    display: block;
+    min-height: 1.5em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
 @media (min-width: 62rem) and (max-height: 79.99rem) {
+  /* It takes the rest of the line that the heading and the moment stand in. */
+  .viewer .moment:has(+ .window:not([hidden])) {
+    flex: 0 1 auto;
+  }
+
   .front {
     margin-top: -0.1875rem;
   }
@@ -115,9 +139,5 @@
   .front-label {
     display: block;
     margin-top: -0.1875rem;
-  }
-
-  .under.in-front {
-    display: block;
   }
 }

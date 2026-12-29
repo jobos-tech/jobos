@@ -1,7 +1,8 @@
 /* Which application was in front, on the timeline: a row under the bar of each computer that has a
    log of its windows in the range that is shown. The timeline says here what it shows (`shown`).
-   This file asks the server for the windows, draws the rows, and says in the line under the bars
-   what a row has at a place. Where the server has no log the page is as it is without this file.
+   This file asks the server for the windows, draws the rows, says in the line under the bars what a
+   row has at a place, and beside the picture which window the chosen moment had. Where the server
+   has no log the page is as it is without this file.
 
    A window is what the server gives: from when to when it was in front, the name of its application
    and its title. For a time that was left out all of these but the times are null. A time of which
@@ -12,7 +13,7 @@
    application that was in front for most of it, and has the windows for the pointer and the
    keyboard. */
 
-import { SAYS, byId, drawn, empty, line, make, put, worded } from "./common.js";
+import { SAYS, byId, drawn, empty, line, lines, make, put, worded } from "./common.js";
 import { minute, time } from "./clock.js";
 
 /* How many pixels a block has at the least, and a mark in it. What is narrower goes with what is
@@ -40,9 +41,10 @@ const MARK = 5;
 const BESIDE = 3;
 
 /* What stands in the place of a name where something was left out, and where nobody noted what was
-   in front. */
+   in front. And what is said of a chosen moment that was left out. */
 const OUT = "left out";
 const UNKNOWN = "no application is known";
+const OPEN = "Something was open here that is not recorded.";
 
 /* Which way an arrow key leads. */
 const WAYS = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 };
@@ -302,7 +304,9 @@ function laid() {
   if (place && place.element !== document.activeElement) {
     place.element.focus({ preventScroll: true });
   }
-  byId("front-keys").hidden = !state.rows.length;
+  ["front-keys", "in-front"].forEach(function (name) {
+    byId(name).hidden = !state.rows.length;
+  });
   /* The rows stand above the picture. */
   state.view.page.player.fit();
 }
@@ -475,7 +479,8 @@ function timed(one, at) {
     : [minute(at) + ", " + UNKNOWN];
 }
 
-/* Show the chosen moment on its row. */
+/* Show the chosen moment on its row, and the window of it beside the picture: nothing where none is
+   known. What stands there already is left alone, and with it what is selected of it. */
 function marked() {
   const { client, at, range } = state.view;
   const { first, last } = range();
@@ -490,6 +495,10 @@ function marked() {
     row.element.setAttribute("aria-valuetext", here
       ? worded("p", "", timed(windowAt(row, at), at)).textContent : SAYS.choose);
   });
+  const window = chosen ? windowAt(chosen, at) : null;
+  const says = byId("in-front");
+  lines(says, "span", "", !window ? [] : [window.name === null ? [OPEN] : words(window)]);
+  says.title = says.textContent;
 }
 
 /* The line under the bars tells of a row what is under the pointer, and of the chosen moment as

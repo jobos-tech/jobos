@@ -15,7 +15,7 @@ import re
 import unittest
 
 from tests import front_day
-from tests.front_day import BROWSER, CODE, FILES, HOUR, MAIL, OUT, SHEET
+from tests.front_day import BROWSER, CALL, CODE, FILES, HOUR, MAIL, OUT, SHEET
 from tests.test_page2_bars import DAY, Driven
 from tests.test_page2_sight import Sized
 from tests.test_page_browser import chrome
@@ -26,7 +26,8 @@ from tests.test_page_stretch_browser import Stretched, at
 UNKNOWN = "no application is known"
 UNREAD = ("Which applications were in front could not be read. Load the page again to try it once "
           "more.")
-INBOX, ANSWER = MAIL[2]
+LEFT_OUT = "Something was open here that is not recorded."
+INBOX = MAIL[2][0]
 
 
 def window(first, after, app, title=0):
@@ -752,7 +753,7 @@ class WithoutALog(Stretched):
     await sleep(60000);
     seen.later = questioned().length;
     seen.page = [document.querySelectorAll(".front, .front-label").length,
-                 byId("front-keys").hidden, shows(byId("unread"))];
+                 byId("front-keys").hidden, shows(byId("unread")), shows(byId("in-front"))];
     pointer(bar(LAPTOP), "pointermove", place(bar(LAPTOP), at("8:15")), { buttons: 0 });
     seen.under = byId("under").textContent;
     """
@@ -763,7 +764,7 @@ class WithoutALog(Stretched):
         self.assertEqual(self.seen["meanwhile"], [])
         self.assertEqual([self.seen[name] for name in ("before", "last", "back", "later")], [1] * 4,
                          "another day, the last hours again, the view again, and an hour later")
-        self.assertEqual(self.seen["page"], [0, True, False])
+        self.assertEqual(self.seen["page"], [0, True, False, False])
         self.assertIn("meeting", self.seen["under"])
 
 
@@ -818,6 +819,105 @@ LONG = ("<b>\"bold\"</b> & 'quoted' <img src=x onerror=\"document.title=1\"> "
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Moments(Noted, Sized):
+    """The window of the chosen moment, under the moment itself. In a low, wide window the two share
+    the line of the heading."""
+
+    WINDOW = (1440, 900)
+    BESIDE = True
+    LOGS = {"laptop": [window("8:00", "8:10", MAIL), window("8:10", "8:20", OUT),
+                       window("8:20", "8:30", BROWSER, LONG),
+                       # Nothing is noted until 8:40.
+                       window("8:40", "8:50", CALL, None)]}
+    STEPS = """
+    function moment() {
+      const [one, said, screen] = ["in-front", "moment", "screen"].map(function (name) {
+        return byId(name).getBoundingClientRect();
+      });
+      const text = document.createRange();
+      text.selectNodeContents(byId("moment"));
+      const ends = text.getBoundingClientRect();
+      return { says: byId("in-front").textContent, title: byId("in-front").title,
+               shown: shows(byId("in-front")), high: one.height, picture: screen.top + scrollY,
+               beside: one.left >= said.right && Math.abs(one.top - said.top) < 2,
+               behind: one.left - ends.right, cut: byId("in-front").scrollWidth - one.width > 1,
+               below: one.top >= said.bottom && one.bottom <= screen.top,
+               wide: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+    }
+    await begun();
+    await sleep(500);
+    seen.moments = {};
+    for (const text of ["8:05", "8:15", "8:25", "8:35", "8:45"]) {
+      await opened("job=acme&view=timeline&client=" + WHO.laptop + "&at=" + at(text));
+      seen.moments[text] = moment();
+    }
+    seen.tags = byId("in-front").querySelectorAll("b, img").length;
+    /* What is selected in the words stays while the pointer is on its way over the page. */
+    const stands = byId("in-front").firstChild;
+    pointer(bar(LAPTOP), "pointermove", place(bar(LAPTOP), at("8:15")), { buttons: 0 });
+    rests(LAPTOP, at("8:05"));
+    seen.kept = stands !== null && stands === byId("in-front").firstChild;
+    pointer(front(LAPTOP), "pointerleave", 0);
+    /* A computer without a log, at a moment at which the other one has a window. */
+    await opened("job=acme&view=timeline&client=" + WHO.studio + "&at=" + at("8:05"));
+    seen.studio = moment();
+    byId("in-front").hidden = true;
+    seen.without = byId("screen").getBoundingClientRect().top + scrollY;
+    """
+
+    def test_the_window_of_the_chosen_moment_stands_with_it(self):
+        """The application and its title, and the application alone where it has none."""
+        says = {text: seen["says"] for text, seen in self.seen["moments"].items()}
+        self.assertEqual((says["8:05"], says["8:25"], says["8:45"]),
+                         (f"Mail: {INBOX}", f"Firefox: {LONG}", "Zoom"))
+        self.assertEqual(self.seen["tags"], 0)
+        for seen in self.seen["moments"].values():
+            self.assertEqual(seen["title"], seen["says"], "whole, also where the line is cut")
+
+    def test_a_moment_that_was_left_out_says_so_and_one_without_a_log_says_nothing(self):
+        self.assertEqual(self.seen["moments"]["8:15"]["says"], LEFT_OUT)
+        self.assertEqual(self.seen["moments"]["8:35"]["says"], "")
+        self.assertEqual(self.seen["studio"]["says"], "")
+
+    def test_the_picture_stays_where_it_is_whatever_the_line_says(self):
+        """So the player does not move while a recording goes on from window to window."""
+        found = [*self.seen["moments"].values(), self.seen["studio"]]
+        self.assertEqual({seen["shown"] for seen in found}, {True})
+        for name in ("high", "picture"):
+            self.assertEqual(len({round(seen[name]) for seen in found}), 1, name)
+        self.assertEqual({seen["wide"] for seen in found}, {0})
+
+    def test_the_line_stands_beside_the_moment_where_a_line_of_its_own_would_cost_the_picture(self):
+        """There it has all of the line that the words of the moment leave."""
+        for seen in self.seen["moments"].values():
+            self.assertEqual((seen["beside"], seen["below"]), (self.BESIDE, not self.BESIDE))
+            if self.BESIDE:
+                self.assertLess(seen["behind"], 20)
+        self.assertEqual(round(self.seen["without"]) == round(self.seen["studio"]["picture"]),
+                         self.BESIDE)
+
+    def test_a_long_title_has_an_ellipsis_at_the_end_of_the_line_in_a_wide_window(self):
+        self.assertEqual({text: seen["cut"] for text, seen in self.seen["moments"].items()},
+                         {text: text == "8:25" and self.WINDOW[0] > 992
+                          for text in self.seen["moments"]})
+
+    def test_what_is_selected_in_it_stays_while_the_pointer_moves(self):
+        self.assertTrue(self.seen["kept"])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class MomentsOnANarrowScreen(Moments):
+    WINDOW = (500, 900)
+    BESIDE = False
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class MomentsInAHighWindow(Moments):
+    WINDOW = (1440, 1700)
+    BESIDE = False
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class LongTitles(Noted, Sized):
     """A title of 300 characters with signs that markup has, in which a line can end nowhere."""
 
@@ -866,6 +966,11 @@ class LongTitles(Noted, Sized):
 class LongTitlesInAWideWindow(LongTitles):
     WINDOW = (1440, 900)
     CUT = True
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class LongTitlesInAHighWindow(LongTitlesInAWideWindow):
+    WINDOW = (1440, 1700)
 
 
 class Shades(unittest.TestCase):
