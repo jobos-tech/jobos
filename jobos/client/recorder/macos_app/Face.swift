@@ -18,7 +18,7 @@
 import AppKit
 import UserNotifications
 
-final class Face: NSObject, UNUserNotificationCenterDelegate {
+final class Face: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     /// How often the age of the last key is told.
     static let tellSeconds = 15.0
 
@@ -133,6 +133,20 @@ final class Face: NSObject, UNUserNotificationCenterDelegate {
                                 withCompletionHandler show: @escaping (UNNotificationPresentationOptions) -> Void) {
         show([.banner, .list])
     }
+
+    /// A click on a notification puts this application in front, which has no window. The one that
+    /// the person was working in gets the keyboard back.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler done: @escaping () -> Void) {
+        DispatchQueue.main.async { NSApp.hide(nil) }
+        done()
+    }
+
+    /// macOS has this application quit when it may record the screen since a moment ago ("Quit &
+    /// Reopen"). launchd starts the icon again after a status that is not 0.
+    func applicationWillTerminate(_ notification: Notification) {
+        exit(1)
+    }
 }
 
 /// Run `command`, the program of the icon, and be its face until it has ended.
@@ -151,6 +165,7 @@ func face(_ command: [String]) -> Never {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     let face = Face(output[0], input[1])
+    app.delegate = face
     kept.append(face)
     // Else macOS can hold the clock of a program back that has no window.
     kept.append(ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep,

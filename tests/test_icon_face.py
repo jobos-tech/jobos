@@ -106,6 +106,15 @@ class OnAMac(unittest.TestCase):
         process.send_signal(signal.SIGTERM)
         self.assertEqual(process.wait(PATIENCE), 3)
 
+    def test_it_ends_with_an_error_when_macos_has_it_quit(self):
+        """So that launchd starts it again."""
+        process = self.face("waits")
+        self.says(process, "{")
+        subprocess.run(["osascript", "-l", "JavaScript", "-e", (
+            "ObjC.import('AppKit'); $.NSRunningApplication.runningApplicationWithProcessIdentifier"
+            f"({process.pid}).terminate")], check=True, capture_output=True)
+        self.assertEqual(process.wait(PATIENCE), 1)
+
     def test_the_program_of_the_icon_sees_the_end_of_its_face(self):
         process = self.face("waits")
         self.says(process, "{")
