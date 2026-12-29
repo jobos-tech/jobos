@@ -19,6 +19,8 @@ from unittest import mock
 from jobos import ring
 from jobos.client.recorder import AlreadyRunning, helper_environment
 from jobos.client.recorder import supervisor as S
+from jobos.hermes_plugin import tools
+from jobos.server import timeline
 
 T0 = 1773483300  # 2026-03-14 10:15:00 UTC
 TOOLS = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
@@ -549,7 +551,8 @@ class Status(Case):
         self.assertEqual((status["version"], status["pid"]), (S.VERSION, os.getpid()))
         self.assertEqual(status["started"], S.process_start(os.getpid()))
         self.assertIsNone(status["signal"])
-        self.assertNotIn("capture", status)
+        # No pass has been made, so there is no signal yet, and the status says so in a word.
+        self.assertEqual(status["capture"], {"gate": "no_session"})
 
     def test_named_devices_load_no_capture_module(self):
         with mock.patch.object(S, "capture_module") as load:
@@ -882,6 +885,69 @@ class Gate(Case):
         paired.touch()
         with mock.patch.object(S, "display_alive", return_value=False):
             self.assertEqual(S.desktop_signal(self.cfg), "")
+
+
+class WithoutAModule(Case):
+    """A recorder whose settings name its sources by hand has no capture module that says why it
+    records or does not. It says so itself, as the part `capture` of its status with the word
+    `gate` alone. The server makes its word for a computer from that part (`timeline.state`), and
+    for a report without it the page and the agent's tool say that no recorder runs there."""
+
+    def passed(self, made, sig):
+        """The status after a pass with the signal `sig`, read from the file as the client reads
+        it for its report. No writer starts anything in that pass."""
+        with mock.patch.object(S.Writer, "tick", return_value={"state": "running"}):
+            made.write_status(made.status(made.turns(sig, made.listing())))
+        return S.files.read_json(os.path.join(made.at, "status.json"))
+
+    def word(self, status):
+        """What the server says of a computer whose recorder reported `status` five seconds ago.
+        The agent's plugin has the same rule and has to say the same."""
+        report = {"paused": False, "recorder": status}
+        self.assertEqual(tools.state(report, 5), timeline.state(report, 5))
+        return timeline.state(report, 5)
+
+    def test_no_module_is_there_to_report(self):
+        made = self.new_ring()
+        self.assertIsNone(made.capture)
+        self.assertEqual(self.word({key: value for key, value in self.passed(made, ":7").items()
+                                    if key != "capture"}), None)
+
+    def test_with_a_signal_it_says_that_it_records(self):
+        status = self.passed(self.new_ring(), ":7")
+        self.assertEqual(status["capture"], {"gate": "recording"})
+        self.assertEqual(self.word(status), "recording")
+
+    def test_without_a_signal_it_says_that_nobody_is_logged_in(self):
+        made = self.new_ring()
+        self.passed(made, ":7")
+        status = self.passed(made, "")
+        self.assertEqual(status["capture"], {"gate": "no_session"})
+        self.assertEqual(self.word(status), "no_session")
+        self.assertEqual(self.passed(made, ":7")["capture"], {"gate": "recording"})
+
+    def test_while_it_waits_for_its_ring_it_says_that_the_ring_is_away(self):
+        made = self.new_ring(root=os.path.join(self.tmp, "volume", "ring"),
+                             default_root=self.root,
+                             settings_path=os.path.join(self.tmp, "recorder.json"))
+        self.assertTrue(made.away())
+        status = self.passed(made, "")
+        self.assertEqual(status["capture"], {"gate": "ring_away"})
+        self.assertEqual(self.word(status), "ring_away")
+        self.assertIn("is not there", status["ring_away"])
+
+    def test_a_recorder_that_has_ended_is_said_to_have_stopped(self):
+        made = self.new_ring()
+        self.passed(made, ":7")
+        status = made.status([writer._state("stopped", alive=False) for writer in made.writers])
+        self.assertEqual(self.word(status), "stopped")
+
+    def test_a_module_reports_for_itself(self):
+        made = self.capturing_ring()
+        made.capture.answer = "screen"
+        self.assertEqual(self.passed(made, "screen")["capture"], {"gate": "recording"})
+        made.capture.answer = ""
+        self.assertEqual(self.passed(made, "")["capture"], {"gate": "paused"})
 
 
 class Encoder(Case):

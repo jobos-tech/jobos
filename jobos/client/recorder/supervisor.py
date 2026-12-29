@@ -1341,12 +1341,17 @@ class Ring:
 
     def status(self, per_writer: list[dict], listing: Listing | None = None) -> dict:
         """What the status file says: the JobOS that records, the signal, each writer's
-        state and the file that it has open, what the ring holds, what was pruned and, with a
-        capture module, that module's own report, in which the word for the gate is the
+        state and the file that it has open, what the ring holds, what was pruned and, as the
+        part `capture`, the capture module's own report, in which the word for the gate is the
         recorder's where it has overruled the module. Where the module has sentences for words
         of its own, they are in it for `jobos client status`, which loads no module. `ring_away`
         is there while the recorder waits for its ring, and says why. `version` is the number of
-        the file's form."""
+        the file's form.
+
+        Without a capture module the part `capture` holds the word for the gate alone:
+        `ring_away` while the recorder waits for its ring, `recording` while it has a signal and
+        `no_session` while it has none. The server makes its word for a computer from that part,
+        and takes a report without it for one of a computer on which no recorder runs."""
         cfg = self.cfg
         if listing is None:
             listing = self.listing()
@@ -1381,6 +1386,11 @@ class Ring:
             if self.overruled:
                 report = dict(report if isinstance(report, dict) else {}, gate=self.overruled)
             status["capture"] = report
+        else:
+            # The signal is the display's name, and empty also while recording is paused or this
+            # computer is not paired (`desktop_signal`). The client reports a pause by itself.
+            gate = "ring_away" if self.away() else "recording" if self.signal_text else "no_session"
+            status["capture"] = {"gate": gate}
         sentences = getattr(type(self.capture), "sentences", None)
         if sentences:
             status["sentences"] = sentences

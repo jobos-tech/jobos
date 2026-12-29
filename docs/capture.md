@@ -306,6 +306,11 @@ promises to the person, and it keeps both itself, whatever `signal` answers: the
 at them after each answer, and ends both writers where one of them stands against recording. If
 the answer had allowed it, the word in the status is then `unbound` or `paused`.
 
+With `capture` at `none` there is no module to keep a word. The recorder then writes the part
+`capture` of its status itself, with `gate` alone: `ring_away` while it waits for its ring,
+`recording` while it has a signal, and `no_session` while it has none. It has none while the
+display does not answer, and also while the recording is paused or the computer is not paired.
+
 JobOS knows these words, and `jobos client status` has a sentence for each:
 
 | Word | What it means |

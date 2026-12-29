@@ -335,7 +335,9 @@ class Told(Case):
         self.assertNotIn("sentences", status)
         named = self.new_ring(capture="none", root=os.path.join(self.tmp, "other"),
                               display=":7").status([{}, {}])
-        self.assertEqual((named["profile"], set(status) - set(named)), ("desktop", {"capture"}))
+        self.assertEqual((named["profile"], set(status) ^ set(named)), ("desktop", set()))
+        # Without a module the recorder says the word for the gate itself, and nothing else there.
+        self.assertEqual(sorted(named["capture"]), ["gate"])
 
     def said(self, gate):
         """What `jobos client status` says of a recorder that runs with this gate."""
