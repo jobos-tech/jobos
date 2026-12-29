@@ -106,6 +106,10 @@ an agent that has the tools of `jobos mcp`. It says so and names the steps: end 
 client stop` and `jobos server stop`, close the agent, run the install line again, and start both
 again.
 
+Where uv keeps JobOS elsewhere than usual, as after an install with `UV_TOOL_DIR` set, `jobos update`
+works there by itself. The install line that it prints names the place then: copy it whole, on
+Windows all of its lines.
+
 A newer JobOS can keep the server's records in a newer form. It brings them to that form when it
 first opens them, and `jobos update` says so before it does. An older JobOS does not open them
 afterward, and ends with a line such as

@@ -63,8 +63,11 @@ server's computer.
 A computer that is paired already stays paired as it is. Where its recorder does not run, the setup
 says so and takes the steps that start one: what the recorder needs, the question whether to start
 it now and at every login, and the wait until it records. It then ends with status 0 where the
-recorder runs, and with 1 where it does not. With `--join` nothing is started, and the setup says
-that `jobos client leave` ends that pairing first.
+recorder runs, and with 1 where it does not. Where the recorder runs and you have switched its start
+at login off in the system's settings, the setup says that the next login does not start it, and
+asks. With `--yes`, or where nobody can answer, it stays off, and the setup names the command that
+switches it on. With `--join` nothing is started, and the setup says that `jobos client leave` ends
+that pairing first.
 
 A settings file that is refused ([What is recorded, and where it
 goes](privacy.md#what-is-recorded-and-where-it-goes)) ends the setup with status 1 and a sentence that says
@@ -270,8 +273,8 @@ entry had started it.
   shows a notification that Python, and not JobOS, is set to run when you log in. Windows lists both
   under Settings, Apps, Startup as "Python". What you switch off there does not start at the next
   login: `jobos client autostart status` and `jobos server autostart status` say so, and `autostart
-  on` switches it on again. While the recorder runs, Windows shows its microphone sign in the
-  taskbar.
+  on` switches it on again. `jobos client status` says it of a recorder that runs. While the recorder
+  runs, Windows shows its microphone sign in the taskbar.
 
 On macOS and Windows what the two would print goes to `server.log` and `client.log` in the `state`
 directory that `jobos paths` prints.
