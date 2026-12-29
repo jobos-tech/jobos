@@ -157,13 +157,14 @@ on Windows 11 and on macOS 27. JobOS had been installed with the install line an
 setup`, the server and the recorder ran by their entries for the login, and on Debian a Hermes agent
 with a running gateway was beside them. Every recording was there afterward, and on Debian and
 Windows the settings were as before. Where the newer JobOS writes its entries differently, they were
-written anew, and the command said so. Nothing was recorded for six to eight seconds on Debian,
-where the desktop did not ask for the screen again. On Windows the sound was missing for six to
-eight seconds and the picture for 11 to 16. An update from a JobOS that did not yet fetch before it
-ended both cost about half a minute there, and up to 52 seconds on a laptop that ran on its battery.
-On the Mac it was one to five seconds where macOS asked nothing. Where it asked, which it does for
-the last time in the update that brings the certificate, it was 20 to 39 seconds with every question
-answered at once, and 91 where the person read each one first.
+written anew, and the command said so. On Linux nothing was recorded for one to eight seconds: the
+shortest on a desktop with X11, which was updated once, the longest on GNOME, which did not ask for
+the screen again. On Windows the sound was missing for six to eight seconds and the picture for 11
+to 16. An update from a JobOS that did not yet fetch before it ended both cost about half a minute
+there, and up to 52 seconds on a laptop that ran on its battery. On the Mac it was one to five
+seconds where macOS asked nothing. Where it asked, which it does for the last time in the update
+that brings the certificate, it was 20 to 39 seconds with every question answered at once, and 91
+where the person read each one first.
 
 On each system it was also tried with nothing newer to install, without a network, with a recorder
 that was paused, with a server or a recorder that was started in a terminal, and with
