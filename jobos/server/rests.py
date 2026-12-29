@@ -25,18 +25,24 @@ case and asks for nothing, because an agent takes no request from an answer.
 What an agent makes up it cannot quote, and it does not say so. `loose` finds the numbers and the
 names in a reply that stand in nothing on which it rests, such as a day that was moved. They stop no
 reply. The person is told of them.
+
+`given` is what an agent is given before it writes: the messages, the talk around them, and what is
+known already. What it is not given it has to look up or cannot say.
 """
 
 from __future__ import annotations
 
+import itertools
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Any, Iterable, Iterator
 
-from jobos.server import digest, screen_text, scrub, statements, text_search, transcribe
+from jobos.server import (addressing, digest, screen_text, statements, text_search,
+                          transcribe)
 from jobos.server.clock import Clock
 from jobos.server.notes import NotesError
 from jobos.server.refused import Refused
@@ -58,6 +64,36 @@ TITLE = 80
 LOOSE = 6
 """Of how many loose words all are given. Where there are more, the language is one that writes its
 nouns with a capital, and only those with a digit are."""
+
+MOST = 20_000
+"""How many characters `given` answers with at the most, counted as JSON."""
+
+WORDS = 6_000
+"""How many characters the messages of the tasks have together, which one message can have, and how
+many those of the talk around them."""
+
+EACH, BEFORE = 600, 25
+"""How many characters one message of the talk has, and how many messages from before the first task
+are given."""
+
+LATEST = 3_000
+"""How many characters the newest of the talk have as JSON before anything else that is known takes
+room from them. Somebody can have answered there already."""
+
+OPEN, KNOWN, CHANGED = 10, 8, 6
+"""How many other tasks are given, how many statements and notes, and how many replies beside what
+was sent."""
+
+SIDE, STYLE, LINE, NAME = 300, 500, 120, 80
+"""How many characters are given of a quote and of each side of such a pair, of what the person says
+about how they write, of what is asked in another task, and of a name or a title."""
+
+TELLING, LONG, ASKED = 8, 6, 50
+"""How many words of a question the memory of the job is asked for, how many letters a word without
+a digit has for it at the least, and how many answers to each are looked at."""
+
+_PARTS = ("text", "quote", "files")
+"""What can be read of a message, in the order in which it is given where not all of it can be."""
 
 _ORDER = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth")
 
@@ -344,6 +380,192 @@ def _has_digit(text: str) -> bool:
     return any(map(str.isdecimal, text))
 
 
+def given(store: Store, root: Path, job: str, tasks: list[int], by: Clock) -> dict:
+    """What an agent is given of these tasks before it writes a reply: what a person would have
+    before him, in `MOST` characters. The numbers are of tasks of the job, one or more. The first
+    says which conversation it is, and a task of another one is left out: nobody in this one may
+    know of it, and no quote of it stands here. `by` is the clock of the job. `root` is taken as
+    `look_up` takes it, and nothing is read there.
+
+    - `tasks`: the messages that are to be answered, in the order in which they were sent, each with
+      the `number` of its task. They have `WORDS` characters together. Of several long ones each is
+      cut to an equal share.
+    - `said`: the talk before and after them in the same order, each message with whether it is the
+      person's `own`: the newest `BEFORE` from before the first task, and all from then on. Each has
+      `EACH` characters and all together have `WORDS`. The oldest are left out first.
+    - `open`: what else is open with these people: `number`, `what` is asked and `by` which day.
+    - `known`: statements and notes in which a word of the messages stands by which one can tell
+      them (`_telling`): where a reply can have it `from`, the `id`, the `text` or the title of a
+      note, and a `quote`.
+    - `style`: what the person says about how they write.
+    - `changed`: a `reply` that an agent wrote beside what the person `sent` in its place.
+    - `person`, `job`, `chat` with its `title` and its `kind`, and `clock`, by whose clock the times
+      are and what it shows now.
+    - `seen`: the `id` of the newest message of the conversation. What is written after that one the
+      agent was not given.
+
+    A message has its `id`, its `author`, the time `at` which it was sent and its `text`, and where
+    there is any `quote`, `files` and `images`, the number of its pictures. `cut` is there and true
+    where something of these is left out.
+
+    Where not all of it has room, the oldest of the talk goes first, then the last of what is under
+    `changed`, `known` and `open`, and the newest talk (`LATEST`) after these. Each task is there
+    with its number, however many they are, and `MOST` holds for up to a hundred of them."""
+    whole = [store.tasks.task(job, number) for number in tasks]
+    place = [whole[0][key] for key in ("source", "conversation")]
+    newest = store._one("SELECT MAX(id) AS id FROM messages WHERE job = ? AND source = ? "
+                        "AND conversation = ? AND waiting = 0", (job, *place))["id"]
+    asked = sorted(({"number": one["id"], **_message(one["asked"])} for one in whole
+                    if [one["source"], one["conversation"]] == place), key=lambda one: one["id"])
+    settings, now = store.job_settings.all(job), by.written(store.clock(), _TIME)
+    answer = {
+        "tasks": [], "said": [], "open": [], "known": [],
+        "style": _cut(settings.get("style") or "", STYLE), "changed": [],
+        "person": ", also ".join(filter(None, [settings["person"],
+                                               ", ".join(settings["others"])])),
+        "job": job, "chat": {"title": _cut(whole[0]["title"], NAME), "kind": whole[0]["kind"]},
+        "clock": f"{by.said() or 'Times are the clock of the JobOS server.'} It is {now} now.",
+        "seen": newest}
+    talk = list(_talk(store, job, whole[0], [one["id"] for one in asked], by))
+    latest = sum(size <= LATEST for size in itertools.accumulate(map(_size, talk)))
+    room = MOST - _size(answer)
+    for key, ones in (
+            ("tasks", _asked(asked, room, by)),
+            ("said", talk[:latest]),
+            ("open", _open(store, job, tasks, {one["author"] for one in asked})),
+            ("known", _known(store, job, " ".join(one["text"] for one in asked))),
+            ("changed", _changed(store, job, place)),
+            ("said", talk[latest:])):
+        for one in ones:
+            if _size(one) > room:
+                break
+            answer[key].append(one)
+            room -= _size(one)
+    answer["said"].reverse()
+    return answer
+
+
+_TIME = "%A %Y-%m-%d %H:%M"
+"""A time with the day of the week, by which people name a day."""
+
+
+def _size(value: Any) -> int:
+    """How many characters a value has as JSON, with what stands between it and the next one."""
+    return len(json.dumps(value, ensure_ascii=False)) + 2
+
+
+def _length(message: dict) -> int:
+    """How many characters can be read of a message."""
+    return sum(len(message[part]) for part in _PARTS)
+
+
+def _asked(messages: list[dict], room: int, by: Clock) -> list[dict]:
+    """The messages of the tasks, in `WORDS` characters of what can be read of them, and in fewer
+    where they need more than `room` as JSON, in which one sign can have six characters."""
+    most = WORDS
+    while True:
+        shares = digest._parts([_length(message) for message in messages], most)
+        told = [{"number": message["number"], **_told(message, share, by)}
+                for message, share in zip(messages, shares)]
+        if sum(map(_size, told)) <= room or not most:
+            return told
+        most //= 2
+
+
+def _talk(store: Store, job: str, task: dict, asked: list[str], by: Clock) -> Iterator[dict]:
+    """The messages around those that are `asked`, the newest first."""
+    left, before = WORDS, 0
+    for message in _messages(store, job, task):
+        if message["id"] not in asked:
+            left -= min(EACH, _length(message))
+            before += message["id"] < min(asked)
+            if left < 0 or before > BEFORE:
+                return
+            yield {"own": message["own"], **_told(message, EACH, by)}
+
+
+def _told(message: dict, room: int, by: Clock) -> dict:
+    """A message as an agent is given it, with `room` characters of what can be read of it."""
+    told = {"id": message["id"], "author": _cut(message["author"], NAME),
+            "at": by.written(message["at"], _TIME)}
+    for part in _PARTS:
+        text = _cut(message[part], room)
+        room -= len(text)
+        if text or part == "text":
+            told[part] = text.split("\n") if part == "files" else text
+        if text != message[part]:
+            told["cut"] = True
+    if message["images"]:
+        told["images"] = message["images"]
+    return told
+
+
+def _open(store: Store, job: str, tasks: list[int], people: Iterable[str]) -> list[dict]:
+    """What is open with these people beside the `tasks`, the newest first."""
+    found = [task for task in store.tasks.tasks(job, "open") if task["id"] not in tasks
+             and any(addressing.alike(person, name) for person in people
+                     for name in (task["author"], task["whom"]))]
+    return [{"number": task["id"], "by": task["by"],
+             "what": _cut(task["what"] or task["to_do"] or " ".join(task["text"].split()), LINE)}
+            for task in found[:OPEN]]
+
+
+def _telling(text: str) -> Iterator[list[str]]:
+    """The words of a question by which one can tell what it is about, `TELLING` at the most: those
+    with a digit and those in capitals, such as `OPS-311`. Where the memory of the job has none of
+    them, it is the three longest of `LONG` letters or more, and what is as long as the third."""
+    runs = [run.strip(_AROUND) for run in text.split()]
+    words = [word for word in statements.words(text) if len(word) >= LONG]
+    long = sorted(map(len, set(words)), reverse=True)[:3]
+    for found in ([run for run in runs if _has_digit(run)
+                   or run.isupper() and sum(map(str.isalpha, run)) > 1],
+                  [word for word in words if len(word) >= long[-1]]):
+        yield list(dict.fromkeys(found))[:TELLING]
+
+
+def _known(store: Store, job: str, text: str) -> list[dict]:
+    """The statements and the notes of the job in which a telling word of a question stands, those
+    with the most of these words first and of several with as many the newest."""
+    for words in _telling(text):
+        found: dict[str, tuple[float, dict]] = {}
+        times: Counter[str] = Counter()
+        for word in words:
+            wanted = statements.words(word)
+            for one in store.statements.listed(job, [word], limit=ASKED)["statements"]:
+                quote = one["quote"] or ""
+                if statements.stands(wanted, statements.words(f"{one['text']}\n{quote}")):
+                    times[one["id"]] += 1
+                    found[one["id"]] = one["at"], {
+                        "from": "statement", "id": one["id"], "text": one["text"],
+                        "quote": _cut(quote, SIDE)}
+            for note in store.notes.listed(job, [word], limit=ASKED, whole=True)[0]:
+                piece = statements._Piece(list(enumerate(note["text"].splitlines())))
+                at = next(statements._each(wanted, piece.words), None)
+                if at is not None or statements.stands(wanted, statements.words(note["title"])):
+                    times[note["id"]] += 1
+                    found.setdefault(note["id"], (note["changed"], {
+                        "from": "note", "id": note["id"], "text": note["title"],
+                        "quote": "" if at is None else piece.around(at, at)}))
+        if found:
+            first = sorted(found, key=lambda one: (-times[one], -found[one][0]))
+            return [found[one][1] for one in first[:KNOWN]]
+    return []
+
+
+def _changed(store: Store, job: str, place: list[str]) -> list[dict]:
+    """The replies of which the person changed more than the blanks before they sent them, those of
+    the conversation at `place` first and then the newest first. One whose words went, by its age or
+    because the person had it forgotten, is none of them."""
+    rows = store._all(
+        "SELECT d.text AS reply, m.text AS sent FROM drafts d JOIN messages m ON m.job = d.job "
+        "AND m.source = d.source AND m.conversation = d.sent_in AND m.id = d.sent_message "
+        "WHERE d.job = ? AND d.state = 'sent' AND d.text != '' AND m.gone_at IS NULL "
+        "ORDER BY (m.source, m.conversation) = (?, ?) DESC, m.id DESC", (job, *place))
+    pairs = (dict(row) for row in rows if row["reply"].split() != row["sent"].split())
+    return [{side: _cut(text, SIDE) for side, text in pair.items()}
+            for pair in itertools.islice(pairs, CHANGED)]
+
+
 def _text(value: Any) -> str:
     """A text that was given, as SQLite takes one. "" for everything else."""
     return value.encode("utf-8", "replace").decode() if isinstance(value, str) else ""
@@ -358,19 +580,23 @@ def _moment(value: Any, by: Clock) -> float | None:
 
 
 def _cut(text: str, most: int) -> str:
-    return text if len(text) <= most else text[:most - 3] + "..."
+    return text if len(text) <= most else (text[:max(0, most - 3)] + "...")[:most]
 
 
 def _messages(store: Store, job: str, task: dict) -> Iterator[dict]:
     """The messages of the conversation of a task that are whole and that their authors did not
-    delete, the newest first: `id`, `at`, when it was sent, and as texts its words, what it quotes
-    and the names of its files."""
-    for row in store._all("SELECT id, sent, text, quote, files FROM messages WHERE job = ? "
-                          "AND source = ? AND conversation = ? AND waiting = 0 "
-                          "AND gone_at IS NULL ORDER BY id DESC",
-                          (job, task["source"], task["conversation"])):
-        yield {"id": row["id"], "at": row["sent"] / 1000, "text": row["text"],
-               "quote": row["quote"], "files": "\n".join(json.loads(row["files"]))}
+    delete, the newest first, each as `_message` has it."""
+    for row in store._all("SELECT * FROM messages WHERE job = ? AND source = ? "
+                          "AND conversation = ? AND waiting = 0 AND gone_at IS NULL "
+                          "ORDER BY id DESC", (job, task["source"], task["conversation"])):
+        yield _message({**dict(row), "files": json.loads(row["files"])})
+
+
+def _message(said: dict) -> dict:
+    """A message with the moment `at` which it was sent, and with the names of its files as one
+    text, each on its line."""
+    return {**{key: said[key] for key in ("id", "author", "text", "quote", "images")},
+            "own": bool(said["own"]), "at": said["sent"] / 1000, "files": "\n".join(said["files"])}
 
 
 def _readings(picture: dict) -> tuple[str, str]:
