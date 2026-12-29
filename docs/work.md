@@ -184,8 +184,11 @@ command lists them with their numbers.
 - **What was recorded, in whole minutes.** A minute counts where half of it or more was recorded,
   and it counts once, however many computers recorded it. Hours without a recording cannot be added.
 - **Not what stood still.** Where no line on the screen became another one for ten minutes or more,
-  outside of a meeting, the time is not counted. JobOS cannot tell whether you read or were away. If
-  you read, put that time into its piece of work. It counts from then on, because you say so.
+  outside of a meeting, the time is not counted. JobOS cannot tell whether you read or were away. It
+  does not see digits that change, because a clock would never stand still, and nothing of a drawing
+  without text. So time in which you filled numbers into a table can stand among what is not
+  counted. If you worked then, put that time into its piece of work. It counts from then on, because
+  you say so.
 - **A meeting from its first word to its last.** Without a transcript JobOS does not know these
   moments exactly, and the list says `about`.
 - **Time that is not read, as a whole.** Whether something changed is seen in the words on the
