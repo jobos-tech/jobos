@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 from jobos import ring
-from jobos.hermes_plugin import schemas, tools
+from jobos.hermes_plugin import schemas, statements, tools
 from jobos.server import engines, hearing
 from tests.test_fast_words_told import CUT, NOTHING, TOKEN, could_not
 from tests.test_fast_words_transcript import BEGAN, OfAMeeting, turn
@@ -277,6 +277,23 @@ class InTheRecord(SoFar):
         self.call()
         self.goes(open=False)
         self.refused(AGAIN)
+
+    def test_no_statement_is_written_from_the_words_so_far_either(self):
+        """The server holds a quote against the transcript of a meeting that is over, and the chat
+        has to have read all of its words."""
+        def add():
+            return json.loads(statements.add({**self.settings, "writer": "chat"}, {
+                "meeting": self.meeting()["id"], "statements": [
+                    {"kind": "fact", "text": "It has a third part.", "quote": "this is file 3"}]}))
+
+        self.heard_up_to(5, lambda number: [turn(10, 12, f"this is file {number}")])
+        self.call()
+        self.assertEqual(add()["code"], "no_transcript")
+        self.say(5, turn(10, 12, "and that was all of it"))
+        self.goes(open=False)
+        self.assertEqual(add()["code"], "other_words")
+        self.call()
+        self.assertEqual(add()["added"], 1)
 
 
 class TheDailyPass(unittest.TestCase):

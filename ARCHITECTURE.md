@@ -3103,11 +3103,19 @@ other, and `jobos_remember` does not ask for the meeting again. `jobos_add_state
 `wording` with its quotes. Where the chat was not given the source, it tells the model to read that
 first and asks the server nothing.
 
+The plugin also notes where more words of a meeting were to come when it gave the transcript out.
+`jobos_remember` then does ask for the meeting, and once all of its words are there it has the model
+read them again: a record of the words so far would pass for one of the whole meeting where no more
+sound has come since. The server takes no statement from them while the meeting goes on, and once it
+is over only where no more words have come since.
+
 The later parts of a transcript are held to the `wording` of what was read, and to its `input` only
 where the server is from before it said a `wording`: each recording that arrives makes the `input`
 another, also a silent one. A part of other words is refused, with the advice to read from part 1,
 and what is noted stays what was read: a record that is written before the reading begins anew
-names that sound, and the server refuses it with `stale`, whose sentence the model is shown. Where
+names that sound, and the server refuses it with `stale`, whose sentence the model is shown. A
+reading of the words so far goes on instead, because more words stand behind those that were read,
+or in the place of a stretch that was given as one without any. Where
 the transcript was read in another chat, `jobos_remember` asks for the meeting and sends the
 `input` that it has then. While a transcript of that `input` is ready, the server takes such a
 record, whatever it was written from.
