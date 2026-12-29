@@ -41,6 +41,8 @@ SIZES = {
     "timeline.js": 40_000,
     "computers.js": 8_000,
     "computers.css": 1_000,
+    "usage.css": 1_000,
+    "usage.js": 13_000,
     "variables.css": 4_000,
     "variables.js": 34_000,
 }
@@ -364,12 +366,14 @@ class Files(unittest.TestCase):
                          ["button, source, denied, aloud", "button, code, denied, page.aloud",
                           "button, words, denied, page.aloud",
                           "button, command, denied, page.aloud",
+                          "button, command, denied, page.aloud",
                           "button, command, denied, page.aloud"])
         # The texts: the words of a draft as the server gave them, the command that dismisses a
         # task, made of the job and the task's number, the one that starts a program with the
-        # variables of the job, and those of the view of the computers. Of a computer they have the
-        # identifier of its pairing, which the server made, and nothing that it said of itself. The
-        # first two of that view stand in sentences and have no button.
+        # variables of the job, the one after which Hermes has what the job's agent asks counted,
+        # and those of the view of the computers. Of a computer they have the identifier of its
+        # pairing, which the server made, and nothing that it said of itself. The first two of that
+        # view stand in sentences and have no button.
         self.assertEqual(re.findall(r"jobos (?:client|server) .*", read("computers.js"))[2:], [
             'jobos client " + (one.state === "paused" ? "resume" : "pause"));',
             'jobos server invite " + page.job().slug), denied)',
@@ -379,6 +383,8 @@ class Files(unittest.TestCase):
                       'page.job().slug + " " + number);', self.script)
         self.assertIn('put(parts.command, "jobos server env run " + page.job().slug + ',
                       self.script)
+        self.assertIn('const command = make("code", "", "jobos hermes install " + job);',
+                      read("usage.js"))
         for other in ("readText", "clipboard.read", "clipboardData", "ClipboardItem",
                       "execCommand", '"paste"', '"copy"', '"cut"', "onpaste", "oncopy"):
             with self.subTest(other=other):
@@ -433,14 +439,14 @@ class Files(unittest.TestCase):
         lists = dict(re.findall(r"^const (\w+) = \{\n(.*?)\n\};", read("clock.js"),
                                 re.DOTALL | re.MULTILINE))
         self.assertEqual(re.findall(r"^  (\w+): \{", lists["FORMS"], re.MULTILINE),
-                         ["time", "minute", "when", "hour", "day", "date"],
-                         "a time, a time without seconds, a day with its time, an hour, a day, and "
-                         "a day as it stands under the bars")
+                         ["time", "minute", "when", "hour", "day", "date", "span"],
+                         "a time, a time without seconds, a day with its time, an hour, a day, a "
+                         "day as it stands under the bars, and the days from one to another")
         self.assertIn('calendar: "gregory", numberingSystem: "latn", hourCycle: "h23"',
                       lists["NUMBERS"])
         self.assertEqual(re.findall(r"\bshows(\S+?)\(", self.script),
                          [".numbers.formatToParts", "[form].format", ".hour.format", ".day.format",
-                          ".date.format"])
+                          ".date.format", ".span.formatRangeToParts"])
         for other in ("getHours", "getMinutes", "getSeconds", "toLocale", "toISOString",
                       "toTimeString", "hour12", "hourCycle"):
             with self.subTest(other=other):

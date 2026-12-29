@@ -1,0 +1,738 @@
+"""The view of what the models of a job's agent took, on the server's page, in a headless Chrome.
+
+The page is driven as in `tests/test_page_settings_browser.py`. Its browser is on UTC, and the job's
+clock is twelve hours behind it. The steps set the clock of the browser to a moment at which it is
+another day there than by the job's clock, so a view that went by the wrong one would show other
+days.
+
+The requests are lines as the agent's plugin leaves them (`tests/test_usage_server.py`), with
+made-up numbers and names. The server takes them in and sums them, which
+`tests/test_usage_server_asked.py` holds. What the view says in the words of `jobos server usage`
+is held against what the command prints of the same records.
+
+Where no Chrome is found, or the one found does not start, the tests are skipped.
+"""
+
+import argparse
+import contextlib
+import io
+import os
+import re
+import types
+import unittest
+from datetime import datetime
+from unittest import mock
+
+from jobos import paths
+from jobos.server import usage, usage_cli
+from tests.clock_case import NOBODYS_ZONE
+from tests.test_page2_sight import Sized
+from tests.test_page_browser import chrome
+from tests.test_page_clock_browser import BEHIND, CASE, MADE_UP
+from tests.test_page_settings_browser import Settled
+from tests.test_page_tasks_browser import UNREACHABLE
+from tests.test_usage_server import COUNTS, leave
+
+NOTHING = dict.fromkeys(COUNTS)
+"""The counts of a request that came back without any."""
+
+TOKENS = ("These are tokens, not money: a provider says to no one what a request takes from a "
+          "plan. Input that came from the provider's cache is counted apart. Counted since {}; an "
+          "agent that reaches JobOS through jobos mcp asks its model by itself and is not in here.")
+
+
+def at(text):
+    """A moment by the clock of the job, such as `2026-03-14 22:35`."""
+    return int(datetime.fromisoformat(f"{text}+00:00").timestamp()) + BEHIND
+
+
+def took(when, new=0, cached=0, output=0, **more):
+    """A request at a time by the clock of the job, with what it took."""
+    return {"at": at(when), "new": new, "cached": cached, "written": 0, "output": output, **more}
+
+
+def failed(when, ended, **more):
+    """A request that got no answer."""
+    return {"at": at(when), "ended": ended, **NOTHING, **more}
+
+
+class InUsage(Settled):
+    """A page that shows the view at the moment `NOW`, of a job whose agent made the requests of
+    `HAS`. By the job's clock it is the evening of Saturday the 14th, and by the browser's the
+    15th."""
+
+    SET = {"zone": NOBODYS_ZONE}
+    START = "job=acme&view=usage"
+    NOW = at("2026-03-14 22:35")
+    HAS = ()
+
+    BEGIN = Settled.BEGIN + """
+    /* The clock of the browser: the moment that it is given, and the time that has passed since. */
+    const began = performance.now();
+    Date.now = function () { return /*NOW*/ * 1000 + performance.now() - began; };
+    /* Whether the server gives the view no answer. */
+    let gone = /*GONE*/;
+    const through = window.fetch;
+    window.fetch = function (address, more) {
+      return gone && String(address).indexOf("/usage") >= 0
+        ? Promise.reject(new TypeError("no answer")) : through(address, more);
+    };
+    /* Have the test do something beside the page (`beside`). */
+    async function beside(what) {
+      const answer = await real.call(window, "/v1/owner/beside", {
+        method: "POST", headers: { Authorization: "Bearer owner-token-for-tests" },
+        body: JSON.stringify({ what: what })
+      });
+      if (!answer.ok) {
+        throw new Error("beside the page it was refused: " + await answer.text());
+      }
+    }
+    function visible(element) {
+      return element.getClientRects().length > 0;
+    }
+    /* What is seen of the elements of this kind in a part of the view. */
+    function sees(holder, selector) {
+      return Array.from(holder.querySelectorAll(selector)).filter(visible).map(function (one) {
+        return one.textContent;
+      });
+    }
+    /* The lines of a list: the name, what it took, and the sentences under them. */
+    function uses(selector) {
+      return Array.from(document.querySelectorAll(selector)).filter(visible).map(function (one) {
+        return [sees(one, ".called").join(), sees(one, ".took").join(), sees(one, ".hint")];
+      });
+    }
+    /* What stands in the view. */
+    function usage() {
+      const holder = byId("view-usage");
+      return {
+        title: byId("title").textContent, tab: document.title, said: byId("said").textContent,
+        clock: byId("clock").textContent, words: words(),
+        periods: sees(holder, ".days button"),
+        pressed: sees(holder, ".days button[aria-pressed=true]"),
+        sums: sees(holder, ".sums").filter(Boolean), heads: sees(holder, "h2, h3"),
+        used: uses("#view-usage .used .use"), idle: uses("#view-usage .unused .use"),
+        none: sees(holder, ".none > p:not(.command), .none code, .none .hint"),
+        counting: sees(holder, ".counting .hint")
+      };
+    }
+    /* The moments that the view asked for since the last call, question by question. */
+    function edges() {
+      return asked.splice(0).filter(function (one) { return one[0] === "usage"; }).map(
+        function (one) { return one[1].edges.split(",").map(Number); });
+    }
+    function button(says) {
+      return Array.from(byId("view-usage").querySelectorAll("button")).filter(function (one) {
+        return visible(one) && one.textContent === says;
+      })[0];
+    }
+    async function press(says) {
+      await after(function () { button(says).click(); });
+      return usage();
+    }
+    async function led(address) {
+      await opened(address);
+      return usage();
+    }
+    /* What the browser writes of these moments by the job's clock. */
+    seen.writes = Object.fromEntries(/*MOMENTS*/.map(function (moment) {
+      return [moment, writes(moment, ZONE)];
+    }));
+    await begun();
+    await sleep(500);
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.kept = cls.root / "kept"
+        cls.state = paths.prepare(paths.dirs(env={"JOBOS_HOME": str(cls.kept)})).state
+        cls.store.usage.clock = lambda: cls.NOW
+        cls.leaves(*cls.HAS)
+        while cls.store.usage.take(cls.state):
+            pass
+
+    @classmethod
+    def leaves(cls, *lines):
+        """Leave the lines of these requests as the plugin does."""
+        for values in lines:
+            leave(cls.state, **values)
+
+    @classmethod
+    def counted(cls, name, number, moment):
+        """Have the plugin's number `name` be this one, which last grew at a moment."""
+        path = cls.state / usage.DIRECTORY / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(b"." * number)
+        os.utime(path, (moment, moment))
+
+    @classmethod
+    def beside(cls, what):
+        """What the steps have done beside the page."""
+        raise ValueError(f"nobody knows how to do this: {what}")
+
+    @classmethod
+    def commanded(cls, handler, method, path, query):
+        if path == "/v1/owner/beside":
+            cls.beside(handler._json()["what"])
+            return 200, {}
+        return super().commanded(handler, method, path, query)
+
+    @classmethod
+    def load(cls):
+        cls.service.state = cls.state
+        super().load()
+
+    MOMENTS = ()        # those that a test writes as the page does
+    GONE = False        # whether the first question of the view gets no answer
+
+    @classmethod
+    def given(cls):
+        return {"NOW": cls.NOW, "MOMENTS": list(cls.MOMENTS), "GONE": cls.GONE}
+
+    def day(self, moment):
+        """The day of a moment as the page writes it."""
+        return self.seen["writes"][str(moment)]["day"]
+
+    def timed(self, moment):
+        return f"{self.day(moment)} at {self.seen['writes'][str(moment)]['minute']}"
+
+    @classmethod
+    def printed(cls, *words):
+        """The lines that `jobos server usage` prints of the same records at the same moment."""
+        actions = argparse.ArgumentParser()
+        usage_cli.add_parsers(actions.add_subparsers(), lambda run: run)
+        args, out = actions.parse_args(["usage", *words]), io.StringIO()
+        with (mock.patch.object(usage_cli.run, "store_path", lambda dirs: cls.root / "server.db"),
+              mock.patch.object(usage_cli, "time", types.SimpleNamespace(time=lambda: cls.NOW)),
+              mock.patch.dict(os.environ, {"JOBOS_HOME": str(cls.kept)}),
+              contextlib.redirect_stdout(out)):
+            status = args.run(args)
+        if status:
+            raise AssertionError(f"the command ended with status {status}")
+        return out.getvalue().splitlines()
+
+    def as_the_page(self, sentence):
+        """A sentence of the command with its days and times as the page writes them."""
+        def written(found):
+            day, time = found.groups()
+            moment = at(f"{day} {time or '12:00'}")
+            return self.timed(moment) if time else self.day(moment)
+        return re.sub(r"(\d{4}-\d\d-\d\d)(?: at (\d\d:\d\d))?", written, sentence)
+
+
+WEEK = (
+    # The first moment of the seven days, and the last one before them.
+    took("2026-03-08 00:00", 31_000, 400_000, 2_204),
+    took("2026-03-07 23:59", 5_000, 31_377, 10, what="scheduled"),
+    took("2026-03-10 23:59", 20_000, 500_000, 150),
+    failed("2026-03-11 12:00", "sign_in"),
+    failed("2026-03-12 09:14", "limit"),
+    {**took("2026-03-12 09:20", 18_000, 160_220), "output": None},
+    took("2026-03-12 09:21", 900, 0, 7, task="vision"),
+    failed("2026-03-12 09:22", "time", task="vision"),
+    took("2026-03-14 10:00", 110, 0, 1, task="approval"),
+    took("2026-03-10 22:00", 21_000, 286_940, 300, what="daily_pass"),
+    took("2026-03-13 22:00", 23_000, 100, 1_118, what="daily_pass"),
+    # A word that a later plugin wrote, at the first request of all.
+    {**took("2026-02-27 08:00", 0, 0, 2, what="heartbeat"), "new": None})
+"""What the agent of a job asked for: ten requests in the seven days up to the 14th, one the minute
+before them, and one two weeks before."""
+
+LAST = at("2026-03-12 09:14")
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Week(InUsage):
+    HAS = WEEK
+    BUDGET = 400_000
+    MOMENTS = tuple(at(text) for text in (
+        "2026-02-27 08:00", "2026-02-27 12:00", "2026-03-07 12:00", "2026-03-12 09:14",
+        "2026-03-13 22:00", "2026-03-14 10:00", "2026-03-14 12:00"))
+
+    STEPS = """
+    seen.week = usage();
+    seen.asked = edges();
+    seen.titles = byId("view-usage").getAttribute("aria-labelledby");
+    seen.reads = document.querySelector("#view-usage .sums").getAttribute("role");
+    seen.inks = ["7 days", "Today"].map(function (name) {
+      const style = getComputedStyle(button(name));
+      return [style.backgroundColor, style.color];
+    });
+    for (const name of ["Today", "30 days", "90 days"]) {
+      seen[name] = await press(name);
+    }
+    seen["asked then"] = edges();
+    seen.usual = await press("7 days");
+    seen.unknown = await led("job=acme&view=usage&days=12");
+    seen.named = await led("job=acme&view=usage&days=30");
+    await job("globex");
+    seen.other = usage();
+    await job("acme");
+    await chosen("Tasks");
+    seen.left = byId("view-usage").childElementCount;
+    seen.elsewhere = words();
+    await chosen("AI usage");
+    seen.again = usage();
+    edges();
+    await sleep(150000);
+    seen["by itself"] = edges();
+    """
+
+    def days(self, first, last="2026-03-15"):
+        """The first moments of the days from one to another by the job's clock."""
+        return list(range(at(f"{first} 00:00"), at(f"{last} 00:00") + 1, 24 * 3600))
+
+    def test_it_opens_on_seven_days_up_to_the_jobs_today(self):
+        """The heading is the page's, which says whose clock it is under it."""
+        week = self.seen["week"]
+        self.assertEqual((week["title"], week["tab"], self.seen["titles"]),
+                         ("Acme Ltd, AI usage", "JobOS: Acme Ltd, AI usage", "title"))
+        self.assertEqual(week["clock"], f"Times are acme's clock ({NOBODYS_ZONE}).")
+        self.assertEqual((week["periods"], week["pressed"]),
+                         (["Today", "7 days", "30 days", "90 days"], ["7 days"]))
+        self.assertEqual(self.seen["asked"], [self.days("2026-03-08")])
+        self.assertEqual(week["words"], {"job": "acme", "view": "usage"})
+
+    def test_the_period_that_is_chosen_is_seen_and_its_sums_are_read_out(self):
+        """The button of that period has the colors of the others the other way around."""
+        chosen, other = self.seen["inks"]
+        self.assertNotEqual(chosen[0], other[0])
+        self.assertEqual(chosen[0], other[1])
+        self.assertEqual(self.seen["reads"], "status")
+
+    def test_the_line_of_sums_says_what_was_taken_in_which_period(self):
+        """A sum that lacks a count has a + behind it."""
+        self.assertEqual(self.seen["week"]["sums"], [
+            "117,790+ tokens of new input and output in 10 requests, March 8 to 14. 1,347,260 more "
+            "were read again from the provider's cache."])
+        self.assertEqual(self.seen["Today"]["sums"], [
+            f"111 tokens of new input and output in 1 request on {self.day(self.MOMENTS[-1])}."])
+        self.assertEqual(self.seen["30 days"]["sums"], [
+            "122,802+ tokens of new input and output in 12 requests, February 13 to March 14. "
+            "1,378,637 more were read again from the provider's cache."])
+        self.assertEqual(self.seen["90 days"]["sums"][0].partition(", ")[2].partition(". ")[0],
+                         "December 15, 2025 to March 14, 2026")
+
+    def test_each_period_is_asked_for_by_its_days_and_stands_in_the_address(self):
+        """Seven days are the usual ones, and the address says nothing of them. A number of days
+        that no button has leads to them."""
+        self.assertEqual(self.seen["asked then"], [
+            self.days("2026-03-14"), self.days("2026-02-13"), self.days("2025-12-15")])
+        for name, days in (("Today", "1"), ("30 days", "30"), ("90 days", "90")):
+            with self.subTest(period=name):
+                self.assertEqual(self.seen[name]["pressed"], [name])
+                self.assertEqual(self.seen[name]["words"],
+                                 {"job": "acme", "view": "usage", "days": days})
+        for name in ("usual", "unknown"):
+            self.assertEqual(self.seen[name], self.seen["week"], name)
+        self.assertEqual(self.seen["named"], self.seen["30 days"])
+
+    def test_each_part_says_what_it_is_and_what_it_took(self):
+        """The largest first. One that has no request in the period stands below, also one that a
+        later plugin named."""
+        week = self.seen["week"]
+        self.assertEqual(week["heads"], ["What it was for", "Not used in this period",
+                                         "How this is counted"])
+        (chats, does), (daily, records), (scheduled, runs) = usage.WHAT.values()
+        self.assertEqual([one[:2] for one in week["used"]],
+                         [[chats, "72,372+ tokens in 8 requests"],
+                          [daily, "45,418 tokens in 2 requests"]])
+        self.assertEqual([one[2][:2] for one in week["used"]], [
+            [does, f"Last used on {self.timed(at('2026-03-14 10:00'))}."],
+            [records, f"Last used on {self.timed(at('2026-03-13 22:00'))}."]])
+        self.assertEqual(week["used"][1][2][2:], [])
+        self.assertEqual(week["idle"], [
+            ["heartbeat", "", [f"Last used on {self.day(at('2026-02-27 12:00'))}."]],
+            [scheduled, "", [runs, f"Last used on {self.day(at('2026-03-07 12:00'))}."]]])
+        month = self.seen["30 days"]
+        self.assertEqual([one[0] for one in month["used"]], [chats, daily, scheduled, "heartbeat"])
+        self.assertEqual((month["idle"], month["heads"]),
+                         ([], ["What it was for", "How this is counted"]))
+        self.assertEqual(month["used"][3][1:], ["2+ tokens in 1 request", [
+            f"Last used on {self.timed(at('2026-02-27 08:00'))}."]])
+
+    def test_a_request_without_an_answer_is_told_apart_from_a_side_request_without_one(self):
+        """The last failure is named, with its reason, also after a later request went well."""
+        self.assertEqual(self.seen["week"]["used"][0][2][2:], [
+            "3 of the requests of your chats were side requests of Hermes: vision 2 (1 got no "
+            "answer), approval 1.",
+            f"Of the other requests, 2 got no answer. The last was in your chats on "
+            f"{self.timed(LAST)}: the provider's limit was reached."])
+
+    def test_how_it_is_counted_stands_below(self):
+        since = self.day(at("2026-02-27 12:00"))
+        self.assertEqual(self.seen["week"]["counting"], [
+            TOKENS.format(since),
+            "1 request came back without all of its counts. What it gave is in the sums, and a + "
+            "marks each sum that is too low by the rest."])
+        self.assertEqual(self.seen["Today"]["counting"], [TOKENS.format(since)])
+
+    def test_the_period_stays_with_another_job_and_the_view_keeps_nothing_when_it_is_left(self):
+        other = self.seen["other"]
+        self.assertEqual((other["words"], other["pressed"]),
+                         ({"job": "globex", "view": "usage", "days": "30"}, ["30 days"]))
+        self.assertEqual((other["used"], other["counting"]), ([], []))
+        self.assertEqual(self.seen["left"], 0)
+        self.assertEqual(self.seen["elsewhere"]["days"], "30")
+        self.assertEqual(self.seen["again"], self.seen["30 days"])
+
+    def test_it_does_not_ask_again_by_itself(self):
+        self.assertEqual(self.seen["by itself"], [])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class OnlyReads(InUsage):
+    HAS = WEEK
+    READ_ONLY = True
+
+    STEPS = """
+    seen.week = usage();
+    seen.changes = handed.usage().changes();
+    """
+
+    @classmethod
+    def sent(cls, name, data):
+        data = super().sent(name, data)
+        if name == "usage.js":
+            data += b"\nwindow.handed = { usage: function () { return page; } };\n"
+        return data
+
+    def test_a_key_that_only_reads_sees_the_whole_view(self):
+        week = self.seen["week"]
+        self.assertIs(self.seen["changes"], False)
+        self.assertEqual((week["said"], len(week["used"]), len(week["idle"])), ("", 2, 2))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Words(InUsage):
+    """The sentences that stand in the view and in the command. The numbers that are of all jobs are
+    first several and then one each."""
+
+    HAS = (*WEEK, failed("2026-03-13 22:05", "error", what="daily_pass"),
+           {**took("2026-03-13 22:06", 7), "cached": None})
+    UNTOLD, DROPPED = at("2026-03-02 12:00"), at("2026-03-05 12:00")
+    MOMENTS = (*Week.MOMENTS, at("2026-03-13 22:05"), UNTOLD, DROPPED)
+
+    STEPS = """
+    seen.several = usage();
+    await beside("one each");
+    seen.one = await press("Today");
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.counted("unattributed", 1_300, cls.UNTOLD)
+        cls.counted("dropped", 12, cls.DROPPED)
+
+    @classmethod
+    def load(cls):
+        cls.several = cls.printed("acme")       # before the steps change what is counted
+        super().load()
+
+    @classmethod
+    def beside(cls, what):
+        cls.leaves({**took("2026-03-14 22:00", 7), "cached": None},
+                   failed("2026-03-14 22:01", "model", task="title"))
+        cls.counted("unattributed", 1, cls.UNTOLD)
+        cls.counted("dropped", 1, cls.DROPPED)
+
+    def said(self, name):
+        """The sentences of the view that the command has too, in the view's order."""
+        found = self.seen[name]
+        return [*(sentence for _, _, says in found["used"] for sentence in says[2:]),
+                *found["counting"][1:]]
+
+    def of_the_command(self, lines):
+        """The same of what the command printed: what stands between the days and the sentence on
+        since when."""
+        (last,) = [number for number, line in enumerate(lines) if line.startswith("Counted since")]
+        return [self.as_the_page(line) for line in
+                lines[max(number for number, line in enumerate(lines[:last]) if not line) + 1:last]]
+
+    def test_the_view_says_what_the_command_says_in_its_words_and_in_its_order(self):
+        """Only the requests without an answer are told apart by the part of the agent here, under
+        whose name each sentence stands. The command has one sentence for all of them, which names
+        the last."""
+        self.assertEqual(self.seen["one"]["sums"], [
+            f"118 tokens of new input and output in 3 requests on "
+            f"{self.day(at('2026-03-14 12:00'))}. 0+ more were read again from the provider's "
+            "cache."])
+        told = self.said("one")
+        self.assertEqual(told, self.of_the_command(self.printed("acme", "--days", "1")))
+        self.assertEqual(len(told), 4)
+        self.assertRegex(told[0], "^2 of the requests of your chats were side requests of Hermes: ")
+
+    def test_it_says_of_several_what_the_command_says_of_several(self):
+        view, command = self.said("several"), self.of_the_command(self.several)
+        failure = [sentence for sentence in view if "got no answer. " in sentence]
+        self.assertEqual(failure, [
+            f"Of the other requests, 2 got no answer. The last was in your chats on "
+            f"{self.timed(LAST)}: the provider's limit was reached.",
+            f"1 request got no answer. It was in the daily pass on "
+            f"{self.timed(at('2026-03-13 22:05'))}: the request failed."])
+        self.assertEqual([sentence for sentence in view if sentence not in failure],
+                         [sentence for sentence in command if "got no answer. " not in sentence])
+        self.assertEqual(view[-2:], [
+            f"1,300 requests of this computer's Hermes could not be told to a job, and are in no "
+            f"job's sums. The last was on {self.day(self.UNTOLD)}.",
+            f"At least 12 requests were not counted, the last on {self.day(self.DROPPED)}: the "
+            "server was stopped and too many waited, or the disk took no more."])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Nothing(InUsage):
+    """A job of which nothing was ever counted, and one without a request in the period."""
+
+    START = "job=globex&view=usage"
+    HAS = (took("2026-03-02 09:00", 1, 1),
+           failed("2026-03-03 09:05", "error", what="daily_pass", task="vision"))
+    MOMENTS = tuple(at(f"2026-03-{day} 12:00") for day in ("02", "03", "05"))
+
+    STEPS = """
+    const wrote = [];
+    let refuses = false;
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+      writeText: function (text) {
+        wrote.push(text);
+        return refuses ? Promise.reject(new Error("not allowed")) : Promise.resolve();
+      }
+    } });
+    seen.never = usage();
+    button("Copy the command").click();
+    await sleep(100);
+    seen.copied = [button("Copied") !== undefined, byId("copied").textContent];
+    await sleep(3000);
+    refuses = true;
+    button("Copy the command").click();
+    await sleep(100);
+    seen.refused = [String(getSelection()), sees(byId("view-usage"), ".trouble")];
+    seen.wrote = wrote;
+    await beside("some were not counted");
+    seen.dropped = await press("30 days");
+    seen.lately = await led("job=acme&view=usage");
+    seen.month = await press("30 days");
+    """
+
+    COMMAND = "jobos hermes install globex"
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.settings.change("globex", {"zone": NOBODYS_ZONE}, "command")
+
+    @classmethod
+    def beside(cls, what):
+        cls.counted("dropped", 3, at("2026-03-05 12:00"))
+
+    def test_nothing_counted_and_nothing_in_the_period_are_told_apart(self):
+        never, lately = self.seen["never"], self.seen["lately"]
+        self.assertEqual(" ".join(never["none"]), self.printed("globex")[0])
+        self.assertEqual((never["sums"], never["heads"], never["used"], never["idle"]),
+                         ([], [], [], []))
+        self.assertEqual(lately["none"], ["No request in this period. The last was on "
+                                          f"{self.day(at('2026-03-03 12:00'))}."])
+        self.assertEqual((lately["sums"], lately["heads"]),
+                         ([], ["What it was for", "Not used in this period",
+                               "How this is counted"]))
+        self.assertEqual([one[0] for one in lately["idle"]],
+                         [name for name, _ in usage.WHAT.values()])
+        self.assertEqual([one[2][-1] for one in lately["idle"]],
+                         [f"Last used on {self.day(at('2026-03-02 12:00'))}.",
+                          f"Last used on {self.day(at('2026-03-03 12:00'))}.", "Not used yet."])
+
+    def test_one_of_each_is_said_as_one(self):
+        month = self.seen["month"]
+        self.assertEqual(month["none"], [])
+        self.assertEqual(month["sums"], [
+            "1 token of new input and output in 2 requests, February 13 to March 14. 1 more was "
+            "read again from the provider's cache."])
+        self.assertEqual([one[1] for one in month["used"]],
+                         ["1 token in 1 request", "0 tokens in 1 request"])
+        self.assertEqual(month["used"][1][2][-1], "1 of the requests of the daily pass was a side "
+                                                  "request of Hermes: vision 1 (1 got no answer).")
+
+    def test_the_command_that_begins_the_counting_is_copied(self):
+        self.assertEqual(self.seen["wrote"], [self.COMMAND] * 2)
+        self.assertEqual(self.seen["copied"], [True, "The text is on the clipboard."])
+        self.assertEqual(self.seen["refused"], [self.COMMAND, [
+            "The browser did not let this page copy. The text is selected: copy it yourself."]])
+
+    def test_what_was_counted_for_no_job_stands_under_it(self):
+        """It can be why there is nothing."""
+        self.assertEqual(self.seen["dropped"]["none"][-1],
+                         self.as_the_page(self.printed("globex")[1]))
+        self.assertEqual(self.seen["dropped"]["counting"], [])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Unanswered(InUsage):
+    HAS = WEEK
+    GONE = True
+
+    STEPS = """
+    seen.first = usage();
+    gone = false;
+    seen.then = await press("30 days");
+    gone = true;
+    seen.lost = await press("Today");
+    gone = false;
+    seen.found = await press("Today");
+    """
+
+    def test_where_no_answer_comes_the_view_says_so_and_shows_no_other_period(self):
+        for name, period in (("first", "7 days"), ("lost", "Today")):
+            with self.subTest(step=name):
+                step = self.seen[name]
+                self.assertEqual((step["said"], step["pressed"]), (UNREACHABLE, [period]))
+                self.assertEqual((step["sums"], step["heads"], step["used"]), ([], [], []))
+        for name in ("then", "found"):
+            with self.subTest(step=name):
+                step = self.seen[name]
+                self.assertEqual((step["said"], len(step["sums"]), len(step["used"]) > 0),
+                                 ("", 1, True))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class PassedOver(InUsage):
+    """The clock of the job is put forward over the whole of July 10."""
+
+    CASE = CASE["forward by a day at midnight"]
+    NOW = CASE.change + 36 * 3600
+    HAS = ({"at": CASE.change - 60, "new": 5, "cached": 0, "written": 0, "output": 2},)
+
+    STEPS = MADE_UP + """
+    made = function (moment) {
+      return moment < /*CHANGE*/ ? /*BEFORE*/ : /*AFTER*/;
+    };
+    edges();
+    seen.week = await press("7 days");
+    seen.asked = edges();
+    """
+
+    @classmethod
+    def given(cls):
+        return {**super().given(), "CHANGE": cls.CASE.change, "BEFORE": cls.CASE.before,
+                "AFTER": cls.CASE.after}
+
+    def test_a_day_that_the_clock_passes_over_is_none_of_the_days(self):
+        """The server takes no two moments that are the same."""
+        self.assertEqual(self.seen["asked"],
+                         [[self.CASE.change + day * 24 * 3600 for day in range(-4, 3)]])
+        week = self.seen["week"]
+        self.assertEqual((week["said"], week["sums"]), ("", [
+            "7 tokens of new input and output in 1 request, July 6 to 12."]))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Spans(InUsage):
+    STEPS = """
+    const clock = await import("/page/clock.js");
+    seen.spans = /*SPANS*/.map(function (one) { return clock.span(one[0], one[1]); });
+    """
+
+    SPANS = {("2026-03-08", "2026-03-14"): "March 8 to 14",
+             ("2026-02-13", "2026-03-14"): "February 13 to March 14",
+             ("2025-12-15", "2026-03-14"): "December 15, 2025 to March 14, 2026"}
+
+    @classmethod
+    def given(cls):
+        return {**super().given(), "SPANS": list(cls.SPANS)}
+
+    def test_some_days_are_written_with_the_month_once_and_with_the_years_where_they_differ(self):
+        self.assertEqual(self.seen["spans"], list(self.SPANS.values()))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Placed(InUsage, Sized):
+    """The view with all that can stand in it, in a window of the size `WINDOW`."""
+
+    WINDOW = (1366, 768)
+
+    # A part of the month has a long name.
+    HAS = (*WEEK, took("2026-02-23 10:00", 44_000_000,
+                       what="a_word_of_a_later_plugin_that_is_long"))
+
+    STEPS = """
+    function lies(element) {
+      const box = element.getBoundingClientRect();
+      return [box.left, box.top, box.right, box.bottom];
+    }
+    /* What of the view is cut or lies outside the window, and which words lie over a button that
+       they are not in. */
+    function placed() {
+      const all = Array.from(byId("view-usage").querySelectorAll("*")).filter(visible);
+      const words = all.filter(function (one) {
+        return Array.from(one.childNodes).some(function (node) {
+          return node.nodeType === 3 && node.textContent.trim();
+        });
+      });
+      const width = document.documentElement.clientWidth;
+      function says(one) {
+        return one.textContent;
+      }
+      return {
+        wide: document.documentElement.scrollWidth > width,
+        cut: words.filter(function (one) {
+          return getComputedStyle(one).display !== "inline" &&
+            one.scrollWidth > one.clientWidth + 1;
+        }).map(says),
+        outside: all.filter(function (one) {
+          return lies(one)[0] < 0 || lies(one)[2] > width + 0.5;
+        }).map(says),
+        buttons: all.filter(function (one) { return one.tagName === "BUTTON"; }).map(says),
+        /* In how many lines it stands what each part took. */
+        took: all.filter(function (one) { return one.matches(".took"); }).map(function (one) {
+          const text = document.createRange();
+          text.selectNodeContents(one);
+          return text.getClientRects().length;
+        }),
+        over: all.filter(function (one) { return one.tagName === "BUTTON"; }).flatMap(
+          function (button) {
+            const [left, top, right, bottom] = lies(button);
+            return words.filter(function (one) {
+              const box = lies(one);
+              return !button.contains(one) && box[0] < right && left < box[2] &&
+                box[1] < bottom && top < box[3];
+            }).map(function (one) { return [says(button), says(one)]; });
+          })
+      };
+    }
+    seen.week = placed();
+    seen.month = await after(function () { button("30 days").click(); }) && placed();
+    await job("globex");
+    seen.never = placed();
+    """
+
+    def test_nothing_is_cut_and_nothing_lies_outside_the_window_or_over_a_button(self):
+        for name, buttons in (("week", 4), ("month", 4), ("never", 5)):
+            with self.subTest(view=name):
+                step = self.seen[name]
+                self.assertEqual(len(step["buttons"]), buttons)
+                self.assertEqual({key: step[key] for key in ("wide", "cut", "outside", "over")},
+                                 {"wide": False, "cut": [], "outside": [], "over": []})
+
+    def test_what_a_part_took_stands_in_one_line(self):
+        """Under the name where there is no room beside it."""
+        for name, parts in (("week", 2), ("month", 5)):
+            self.assertEqual(self.seen[name]["took"], [1] * parts)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class InALargeWindow(Placed):
+    WINDOW = (1920, 1080)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class InAWindowThatIsNotHigh(Placed):
+    WINDOW = (1024, 600)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class InANarrowWindow(Placed):
+    WINDOW = (500, 900)
+
+
+if __name__ == "__main__":
+    unittest.main()

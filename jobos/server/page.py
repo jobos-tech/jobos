@@ -91,12 +91,14 @@ READS = tuple(re.compile(pattern) for pattern in (
     r"/v1/owner/jobs/[^/]+/changes",
     r"/v1/owner/jobs/[^/]+/settings",
     r"/v1/owner/jobs/[^/]+/variables",
+    r"/v1/owner/jobs/[^/]+/usage",
 ))
 """What a page key may ask, each with `GET`: the jobs, the paired computers, a job's
 timeline, the screen at a moment, a recording to play, a job's meetings and one meeting's
 transcript, a job's tasks and one task, the state of a job's readers, when words stood on a
-job's screens, how far these are read, what was changed of a job, its settings, and the variables
-of a job without their values. This is the whole list, and the one place where it is held."""
+job's screens, how far these are read, what was changed of a job, its settings, the variables
+of a job without their values, and what the models of a job's agent took. This is the whole list,
+and the one place where it is held."""
 
 
 @dataclass(frozen=True)
@@ -147,6 +149,8 @@ FILES = {
     "/page/tasks.js": ("tasks.js", "text/javascript; charset=utf-8"),
     "/page/variables.js": ("variables.js", "text/javascript; charset=utf-8"),
     "/page/variables.css": ("variables.css", "text/css; charset=utf-8"),
+    "/page/usage.js": ("usage.js", "text/javascript; charset=utf-8"),
+    "/page/usage.css": ("usage.css", "text/css; charset=utf-8"),
     "/page/settings.js": ("settings.js", "text/javascript; charset=utf-8"),
     "/page/computers.js": ("computers.js", "text/javascript; charset=utf-8"),
     "/page/computers.css": ("computers.css", "text/css; charset=utf-8"),

@@ -30,7 +30,8 @@ const FORMS = {
   when: { dateStyle: "medium", timeStyle: "short" },
   hour: { hour: "numeric", timeZone: "UTC" },
   day: { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC" },
-  date: { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }
+  date: { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" },
+  span: { month: "long", day: "numeric", timeZone: "UTC" }
 };
 
 /* The form that the offset is read from. Nobody sees it, and it is the same in every language. */
@@ -315,4 +316,15 @@ export function longDay(day) {
 /* The same in short, without the year, as it stands under an hour. */
 export function shortDay(day) {
   return shows.date.format(dateOf(day));
+}
+
+/* The days from one to a later one, as in March 8 to 14. The month stands there once where it is
+   that of both, and the years where the two days have not the same. Between the two the reader's
+   language has a sign of its own, and here stands the word that the page has between two times. */
+export function span(first, last) {
+  const parts = shows.span.formatRangeToParts(dateOf(first), dateOf(last));
+  return parts.map(function (part, index) {
+    return index && parts[index - 1].source === "startRange" && part.source === "shared"
+      ? " to " : part.value;
+  }).join("");
 }

@@ -1,0 +1,57 @@
+/* The view of what the models of the job's agent took. The colors and the type are those of
+   `page.css`. */
+
+#view-usage .days {
+  margin-top: 0;
+}
+
+/* The period that is chosen has the two inks the other way around. */
+#view-usage .days [aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.sums {
+  max-width: 46rem;
+  margin-top: 1rem;
+  font-size: 1.0625rem;
+  text-wrap: pretty;
+}
+
+.sums:empty {
+  display: none;
+}
+
+.none {
+  margin-top: 1rem;
+}
+
+/* What the requests were for: a line for each, with what it took at its end, and under it the
+   sentences that belong to it. */
+.uses {
+  max-width: 60rem;
+  margin-top: 0.75rem;
+}
+
+.use {
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.use .sum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.125rem 1rem;
+}
+
+.use .called {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.unused {
+  margin-top: 1.25rem;
+}

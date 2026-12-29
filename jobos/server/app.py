@@ -97,11 +97,11 @@ For the page, to a browser on this computer (`jobos.server.page` has the rules):
 
 A page key is a bearer token as the others are. It reads the jobs, the clients, and a job's
 timeline, frame, play, meetings, transcripts, tasks, the state of its readers, the search, how far
-its screens are read, what was changed of it, its settings and the list of its variables, which
-has no value. One that may change something closes a task as well, with `{"why": "dismissed"}` as
-the whole body, saves settings of a job, and changes and removes a variable and is given its value.
-All of these are taken from the server's own page alone, which `Origin` has to name. A page key
-opens nothing else.
+its screens are read, what was changed of it, its settings, what the models of its agent took and
+the list of its variables, which has no value. One that may change something closes a task as well,
+with `{"why": "dismissed"}` as the whole body, saves settings of a job, and changes and removes a
+variable and is given its value. All of these are taken from the server's own page alone, which
+`Origin` has to name. A page key opens nothing else.
 
 Every answer but a picture, a recording and the page's files is a JSON object. An error has
 `error`, a stable word, and `message`, a sentence.
