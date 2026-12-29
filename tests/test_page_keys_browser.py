@@ -11,7 +11,7 @@ Where no Chrome is found, or the one found does not start, the tests are skipped
 
 import unittest
 
-from tests.test_page2_bars import DAY
+from tests.test_page2_bars import DAY, clock
 from tests.test_page2_sight import Sized
 from tests.test_page_browser import chrome
 from tests.test_page_hours_browser import Lately
@@ -42,6 +42,7 @@ class Pressed(Lately):
           return one.getAttribute("aria-current") === "true";
         }).indexOf(true),
         moment: byId("moment").textContent, words: words(), said: all("#turns .words"),
+        under: byId("under").textContent,
         asked: asked.splice(0).filter(function (one) {
           return ["timeline", "meetings", "tasks", "clients"].indexOf(one[0]) < 0;
         })
@@ -149,6 +150,112 @@ class Meetings(Pressed):
         before, after = self.seen["head"]
         self.assertLess(before, 0)
         self.assertGreaterEqual(after, 0)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Begins(Pressed):
+    """Meetings of which the first minutes were not recorded, beside others. A meeting is wider than
+    the sound by which it was found, so one whose recording began with the call is among them.
+
+    The last three go on over a midnight of the job's clock, which is 12:00 here."""
+
+    # What is chosen for each meeting of the list, in its order: the pairing that is asked for the
+    # picture and the moment, and whether the moment was recorded.
+    LATELY = (("late", "2:15:07", True), ("before", "3:10", True), ("desk", "5:10", True),
+              ("laptop", "8:10", True), ("studio", "8:15", True), ("whole", "11:40", True),
+              ("after", "11:45", False), ("over", "12:05", True))
+    # The same of those three on the day before that midnight and on the day after it.
+    DAYS = {"2026-03-13": (("whole", "11:40", True), ("after", "11:45", False),
+                           ("over", "11:50", False)),
+            "2026-03-14": (("whole", "12:00", True), ("after", "12:00", False),
+                           ("over", "12:05", True))}
+
+    STEPS = """
+    await begun();
+    await sleep(500);
+    const many = listed().length;
+    seen.clicked = [];
+    for (let number = 0; number < many; number += 1) {
+      seen.clicked.push(await clicked(number));
+    }
+    /* From the last one, which is chosen now, to the first and back. */
+    seen.k = [];
+    while (seen.k.length < many - 1) {
+      seen.k.unshift(await keyed("k"));
+    }
+    seen.j = [];
+    while (seen.j.length < many - 1) {
+      seen.j.push(await keyed("j"));
+    }
+    seen.days = {};
+    for (const day of /*DAYS*/) {
+      await opened("job=acme&view=timeline&day=" + day);
+      seen.days[day] = [];
+      for (const back of [3, 2, 1]) {
+        seen.days[day].push(await clicked(listed().length - back));
+      }
+    }
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        # Between two stretches, of which the second begins within the meeting.
+        cls.paired("late", "late", "a0a000")
+        cls.recorded("late", "01:00", "02:05")
+        cls.recorded("late", "02:15:07", "03:00")
+        cls.met("late", "02:10", "02:40", "late")
+        # A computer that was paired anew. What it recorded before is on its bar as well.
+        cls.paired("before", "anew", "00a0a0", end="leave")
+        cls.recorded("before", "03:00", "03:12")
+        cls.paired("anew", "anew", "a000a0")
+        cls.recorded("anew", "03:20", "03:50")
+        cls.met("anew", "03:10", "03:40", "anew")
+        cls.paired("whole", "whole", "0000a0")
+        cls.recorded("whole", "11:30", "12:10")
+        cls.met("whole", "11:40", "12:10", "whole")
+        # Its recording begins with the first second after the meeting.
+        cls.paired("after", "after", "a00000")
+        cls.recorded("after", "12:15", "12:25")
+        cls.met("after", "11:45", "12:15", "after")
+        cls.paired("over", "over", "a0a0a0")
+        cls.recorded("over", "12:05", "12:20")
+        cls.met("over", "11:50", "12:20", "over")
+
+    @classmethod
+    def given(cls):
+        return {"DAYS": list(cls.DAYS)}
+
+    def chosen(self, seen, client, time, recorded):
+        """That the pairing was asked for its picture at this moment, that the address names both,
+        and that the line under the bars says whether there is a recording."""
+        at = str(DAY + clock(time))
+        self.assertEqual((seen["words"]["client"], seen["words"]["at"]), (self.who[client], at))
+        self.assertEqual([(asked["client"], asked["at"]) for kind, asked in seen["asked"]
+                          if kind == "frame"], [(self.who[client], at)])
+        self.assertEqual("no recording" in seen["under"], not recorded, seen["under"])
+        self.assertEqual(len(seen["said"]), 1, "its transcript stands beside the screen")
+
+    def test_a_meeting_begins_with_its_first_recorded_second(self):
+        """By a click, by `j` and by `k`. One that was recorded before it began, or was not recorded
+        at all, begins with its own first second."""
+        for how, seen in (("click", self.seen["clicked"]), ("k", self.seen["k"]),
+                          ("j", [None, *self.seen["j"]])):
+            for number, (found, expected) in enumerate(zip(seen, self.LATELY)):
+                if found:
+                    with self.subTest(how=how, meeting=expected[0]):
+                        self.chosen(found, *expected)
+                        self.assertEqual(found["marked"], number)
+        self.assertEqual([len(self.seen[how]) for how in ("clicked", "k", "j")],
+                         [len(self.LATELY), *[len(self.LATELY) - 1] * 2])
+
+    def test_a_moment_that_is_not_shown_is_not_chosen(self):
+        """Neither one of the day before, where the meeting began, nor one of the day after, where
+        its recording does."""
+        for day, meetings in self.DAYS.items():
+            for found, expected in zip(self.seen["days"][day], meetings, strict=True):
+                with self.subTest(day=day, meeting=expected[0]):
+                    self.chosen(found, *expected)
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")

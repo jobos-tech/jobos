@@ -546,7 +546,8 @@ class OneComputer(Driven):
                 self.assertEqual(self.step(name)["words"], [self.HEARD[key]])
 
     def test_a_meeting_that_begins_before_its_pairing_recorded_is_shown_as_well(self):
-        self.assertEqual(self.showed("third", "revoked", NOT_RECORDED), clock("12:55"))
+        """From where the recording begins."""
+        self.assertEqual(self.showed("third", "force"), clock("13:00"))
         self.assertEqual(self.step("third")["current"], [2])
         self.assertEqual(self.step("third")["words"], [self.HEARD["force"]])
 

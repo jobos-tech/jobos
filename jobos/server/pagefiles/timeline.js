@@ -755,13 +755,18 @@ function list() {
     (state.day === null ? "in the last 12 hours." : "on this day.");
 }
 
-/* Choose the first moment of a meeting. `held` is that of `choose`. */
+/* Choose the first recorded moment of a meeting, or its first moment where none that is shown was
+   recorded. A meeting is wider than what was heard, so its recording can begin after it does.
+   `held` is that of `choose`. */
 function chooseMeeting(meeting, held) {
   /* This meeting is meant, also where another one holds the moment too. */
   if (meeting.id !== state.heard) {
     hear(meeting);
   }
-  const chosen = choose(meeting.client, Math.max(meeting.start, state.start), held);
+  const first = Math.max(meeting.start, state.start);
+  const recorded = landed(first, 1, rowOf(meeting.client).own);
+  const at = recorded !== null && recorded < meeting.end ? recorded : first;
+  const chosen = choose(meeting.client, at, held);
   byId("screen-head").scrollIntoView({ block: "nearest" });
   return chosen;
 }
