@@ -36,7 +36,7 @@ Claude's."""
 
 PLAY = {
     "who": "you@example.com",   # the account that a sign-in is made with
-    "plan": "Plus",             # what `hermes usage` says of the plan
+    "plan": "plus",             # OpenAI's word for the plan, to which Hermes gives capitals
     "windows": [["Session", 3.0], ["Weekly", 12.0]],
     "details": [],              # its lines on credits and on extra usage
     "fails": {},                # the first words of a call of `hermes`, and its last line
@@ -45,6 +45,7 @@ PLAY = {
     "shows": "",                # what `hermes auth add` shows in place of its own lines
     "starts": False,            # whether a call that waits has started another program
     "lingers": False,           # whether a sign-in goes on after its last word at Ctrl-C
+    "tier": "max_20x",          # which Max plan Claude's program says it is, after a sign-in
     "claude_code": "a-code#of-the-page",    # the code that Claude's page shows
     "checks": True,             # whether Claude's program checks a code that is typed
     "trial": {},                # what the answer to a question has in place of its own
@@ -85,6 +86,11 @@ def write(path, what):
     beside = path.with_name(f"{path.name}.{os.getpid()}")
     beside.write_text(json.dumps(what), encoding="utf-8")
     os.replace(beside, path)
+
+
+def capitals(word):
+    """A provider's word for a plan as Hermes and its plugin for Claude hand it on."""
+    return word.replace("_", " ").title()
 
 
 def fail(text, status=1):
@@ -223,8 +229,8 @@ class Player:
                       "instead of your Claude subscription. Run `claude auth login` with your "
                       "Claude account, then select this provider again.")
             else:
-                plan = auth.get("subscriptionType", "")
-                print(f"{provider}: signed in" + (f" (Claude {plan.title()})" if plan else ""))
+                plan = capitals(auth.get("subscriptionType", ""))
+                print(f"{provider}: signed in" + (f" (Claude {plan})" if plan else ""))
                 print("  To add another Claude account, run `hermes auth add ...`.")
         elif rows := self.logins(provider):
             if rows[0].get("ended"):        # Hermes goes no further than the agent's own
@@ -290,7 +296,7 @@ class Player:
                  "endpoint.")
         print(json.dumps({
             "provider": provider, "source": "usage_api", "title": "Account limits",
-            "plan": self.play["plan"] if provider == CHATGPT else None,
+            "plan": capitals(self.play["plan"]) if provider == CHATGPT else None,
             "fetched_at": "2026-01-01T00:00:00+00:00",
             "windows": [{"label": label, "used_percent": used, "resets_at": None, "detail": None}
                         for label, used in self.play["windows"]],
@@ -387,7 +393,7 @@ class Player:
             os._exit(1)
         write(self.claude_file(), {"loggedIn": True, "authMethod": "claude.ai",
                                    "apiProvider": "firstParty", "email": self.play["who"],
-                                   "subscriptionType": "max"})
+                                   "subscriptionType": "max", "planTier": self.play["tier"]})
         print("\nLogin successful.", flush=True)
         os._exit(0)     # the thread that reads would wait for the end of the input
 

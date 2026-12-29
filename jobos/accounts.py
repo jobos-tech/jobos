@@ -82,9 +82,24 @@ PAST_THE_LIMIT = {"allow": "goes on at the price of extra usage",
 """What an agent does past the limit of a Claude plan, by the plugin's setting `extra_usage`. With
 any other value it stops there."""
 
-PAID_AS = {"chatgpt": "ChatGPT", "claude": "Claude (Pro or Max)",
+PAID_AS = {"chatgpt": "ChatGPT", "claude": "Claude (Pro, Max or Ultra)",
            "grok": "Grok (SuperGrok or X Premium+)"}
 """The plans as a person knows them who pays for one."""
+
+PLAN_NAMES: dict[str, dict[str, str]] = {
+    "chatgpt": {"free": "Free", "go": "Go", "plus": "Plus", "prolite": "Pro 100",
+                "pro": "Pro 200", "promax": "Pro 500", "team": "Business",
+                "business": "Enterprise", "enterprise": "Enterprise", "edu": "Edu"},
+    "claude": {"max_20x": "Ultra", "max_5x": "Max", "max": "Max", "pro": "Pro", "team": "Team",
+               "enterprise": "Enterprise"},
+    "grok": {}}
+"""What each kind of a plan is called, by the word that a sign-in has for it, in small letters.
+
+For ChatGPT these are the names that OpenAI's own program Codex shows for the same words
+(`codex-rs/tui/src/subscription.rs` in the repository `openai/codex`). Claude's program says the
+kind of a plan, and in a second word which of the Max plans it is: Anthropic calls `max_20x` Ultra.
+That `max_5x` is Max is taken from the likeness of the two words. For Grok, Hermes hands on no
+word."""
 
 PAGE_OF = {"chatgpt": "OpenAI's", "claude": "Claude's", "grok": "xAI's"}
 """On whose own page a sign-in is approved."""
@@ -420,7 +435,7 @@ class _Held(NamedTuple):
     `by_use`, `no_program` and `not_told`."""
     state: str
     who: str = ""               # the e-mail address of the account, where one is known
-    plan: str = ""              # what the provider calls the plan, where that is known
+    plan: str = ""              # what the plan is called, where that is known (`_called`)
     why: str = ""               # why it is signed out or not told, or by what it is charged
     row: str = ""               # the number of a stored API key in Hermes's list
     used: tuple[tuple[str, float], ...] = ()    # each limit of the plan, with its used part
@@ -484,17 +499,27 @@ def _address(name: str) -> str:
     return name if re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", name) else ""
 
 
+def _called(plan: Plan, word: object) -> str:
+    """What a kind of this plan is called, or nothing where a program has no word for it. A word
+    that is not in the table is no name, so it stands in quotes. Hermes writes such a word with
+    capitals, and they are taken off again."""
+    word = str(word or "").strip().lower()
+    return PLAN_NAMES[plan.word].get(word, f'"{word}"') if word else ""
+
+
 def _claude_holds(asked: _Hermes, said: str, lines: list[str]) -> _Held:
     """What holds for Claude. The plugin says in the agent's own environment whether the agent can
-    use the sign-in, and Claude's program says whose it is. Where the two differ, the name is of
-    another sign-in and is left out."""
+    use the sign-in, and Claude's program says whose it is and which of the Max plans it is on.
+    Where the two differ, that is of another sign-in and is left out."""
     program = _claude()
     own = _own_directory(asked) if program else ""
     told = _claude_says(program, own, asked) if program else {}
     if found := re.fullmatch(r"signed in(?: \((?:Claude )?(.*)\))?", said):
-        same = told.get("loggedIn") is True and not _by_use(told)
-        return _Held("signed_in", who=_address(str(told.get("email") or "")) if same else "",
-                     plan=found[1] or "")
+        if told.get("loggedIn") is not True or _by_use(told):
+            told = {}
+        tier = PLAN_NAMES[CLAUDE.word].get(str(told.get("planTier")).lower())
+        return _Held("signed_in", who=_address(str(told.get("email") or "")),
+                     plan=tier or _called(CLAUDE, found[1]))
     if re.match(r"\d+ Claude login", said):         # Hermes changes between several accounts
         used = re.search(r"Requests use '([^']*)'", lines[-1])
         return _Held("signed_in", who=_address(used[1]) if used else "")
@@ -599,7 +624,8 @@ def _with_limits(asked: _Hermes, plan: Plan, held: _Held) -> _Held:
                  and isinstance(each.get("used_percent"), (int, float)))
     besides = tuple(_shown(str(line)) for line in told.get("details") or ()
                     if re.match(r"(?:Usage c|C)redits |Extra usage: (?!off)", str(line)))
-    return held._replace(plan=str(told.get("plan") or held.plan), used=used, besides=besides)
+    return held._replace(plan=held.plan or _called(plan, told.get("plan")), used=used,
+                         besides=besides)
 
 
 # What is said of it

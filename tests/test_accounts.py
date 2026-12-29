@@ -227,6 +227,11 @@ class SignIn(Signing):
             "grok-4.6. `hermes model` chooses another one. `jobos hermes account` says at any "
             "time which account the agent runs on, and `jobos hermes sign-out` signs it out."])
 
+    def test_a_plan_whose_word_nobody_knows_is_named_by_it_in_quotes(self):
+        self.world.play(plan="edu_plus")
+        self.assertEqual(self.signs_in("chatgpt")[-2], (
+            f'Signed in to ChatGPT as {WHO}, on the plan "edu plus". {QUESTION}'))
+
     def test_the_code_is_passed_on_while_hermes_still_waits(self):
         (self.tmp / "go").unlink()
         started = self.command("sign-in", "chatgpt")
@@ -704,7 +709,7 @@ class Claude(Signing):
             "command as one line.\n"
             "Paste code here if prompted > \n"
             "Login successful.\n"
-            f"Signed in to Claude as {WHO}, on the plan Max. {self.LIMIT}\n"
+            f"Signed in to Claude as {WHO}, on the plan Ultra. {self.LIMIT}\n"
             f"{QUESTION}\n"
             f"The Hermes agent at {self.home} answers on your Claude plan now, with the model "
             "sonnet. `hermes model` chooses another one. `jobos hermes account` says at any time "
@@ -730,7 +735,7 @@ class Claude(Signing):
             "command as one line."))
         out, err = started.communicate("a-code#of-the-page\n", timeout=WAIT)
         self.assertEqual((started.returncode, err), (0, ""), out)
-        self.assertIn(f"Signed in to Claude as {WHO}, on the plan Max.", out)
+        self.assertIn(f"Signed in to Claude as {WHO}, on the plan Ultra.", out)
         self.assertNotIn("of-the-page", out)
         for path in [path for top in ("jobos", "tmp", "hermes")
                      for path in (self.tmp / top).rglob("*") if path.is_file()]:
@@ -1303,7 +1308,7 @@ class InATerminal(Signing):
         self.until("Your choice [1]: ")
         self.assertIn("An API key is not a plan: `hermes model` sets one up, and it is charged by "
                       "use.\n\nWhich plan do you pay for? The agent answers on it from then on.\n"
-                      "  1  ChatGPT\n  2  Claude (Pro or Max)\n"
+                      "  1  ChatGPT\n  2  Claude (Pro, Max or Ultra)\n"
                       "  3  Grok (SuperGrok or X Premium+)\n",
                       self.shown.replace("by\nuse", "by use"))
         self.types("\n")

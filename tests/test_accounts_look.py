@@ -96,6 +96,29 @@ class Account(Case):
         self.assertEqual(self.says(), "is set to your Claude plan, Max, with the model sonnet, "
                                       f"and is signed in as {WHO}. {self.LIMITS}")
 
+    def test_a_plan_is_said_with_the_name_that_its_maker_gives_it(self):
+        """The word that a sign-in has for a plan is not always the one that a person knows."""
+        self.on_chatgpt()
+        self.world.play(plan="prolite")
+        self.assertIn("is set to your ChatGPT plan, Pro 100, with the model", self.says())
+        for auth, name in (({"planTier": "max_20x"}, "Ultra"), ({"planTier": "max_5x"}, "Max"),
+                           ({"subscriptionType": "pro", "planTier": None}, "Pro")):
+            with self.subTest(auth=auth):
+                self.on_claude(**auth)
+                self.assertIn(f"is set to your Claude plan, {name}, with the model", self.says())
+
+    def test_a_word_that_nobody_knows_is_no_name_of_a_plan(self):
+        """It is said in quotes and in small letters, for a person to look it up."""
+        self.on_chatgpt()
+        self.world.play(plan="edu_plus")
+        self.assertIn('is set to your ChatGPT plan, "edu plus", with the model', self.says())
+        self.on_claude(subscriptionType="premium")
+        self.assertIn('is set to your Claude plan, "premium", with the model', self.says())
+
+    def test_a_claude_plan_of_an_unknown_tier_is_said_by_its_kind(self):
+        self.on_claude(planTier="max_40x")
+        self.assertIn("is set to your Claude plan, Max, with the model", self.says())
+
     def test_of_grok_it_says_that_the_plan_cannot_be_asked(self):
         self.world.set(settings={"model.provider": GROK, "model.default": "grok-4.6"},
                        logins={GROK: [{"who": WHO}]})
@@ -118,11 +141,15 @@ class Account(Case):
         self.assertIn("is signed in as three@example.com. ", self.says())
 
     def test_where_the_two_programs_differ_the_name_is_left_out(self):
-        """Hermes has the last word, and what Claude's program says is of another sign-in."""
-        self.on_claude(loggedIn=False, email="other@example.com")
+        """Hermes has the last word, and what Claude's program says is of another sign-in. So is
+        the word for which of the Max plans it is."""
         self.world.play(says={"auth status": f"{CLAUDE}: signed in (Claude Pro)"})
-        self.assertEqual(self.says(), "is set to your Claude plan, Pro, with the model sonnet, "
-                                      f"and is signed in. {self.LIMITS}")
+        for other in ({"loggedIn": False}, {"authMethod": "api_key"}):
+            with self.subTest(other=other):
+                self.on_claude(email="other@example.com", planTier="max_20x", **other)
+                self.assertEqual(self.says(), (
+                    "is set to your Claude plan, Pro, with the model sonnet, and is signed in. "
+                    f"{self.LIMITS}"))
 
     def test_of_several_claude_accounts_the_one_in_use_is_named(self):
         self.on_claude()
@@ -452,7 +479,7 @@ class Look(Case):
 
     def test_every_plan_has_its_block_and_the_agent_its_sentence(self):
         self.world.install("claude")
-        self.world.claude()
+        self.world.claude(planTier="max_20x")
         self.world.set(settings={"model.provider": CHATGPT, "model.default": "gpt-6-sol"},
                        logins=SIGNED_IN | {GROK: [{"who": WHO}]}, plugins={CLAUDE: "enabled"})
         limits = [{"label": "Session", "percent": 3.0}, {"label": "Weekly", "percent": 12.0}]
@@ -468,7 +495,7 @@ class Look(Case):
                  "used": limits, "besides": [], "button": True,
                  "command": "jobos hermes sign-in chatgpt"},
                 {"plan": "claude", "name": "Claude", "state": "signed_in",
-                 "text": f"Signed in as {WHO}, on the plan Max. The agent is not set to it.",
+                 "text": f"Signed in as {WHO}, on the plan Ultra. The agent is not set to it.",
                  "used": limits, "besides": [], "button": True,
                  "command": "jobos hermes sign-in claude"},
                 {"plan": "grok", "name": "Grok", "state": "signed_in",
@@ -590,6 +617,28 @@ class Table(unittest.TestCase):
              ("claude.com", "claude.ai", "anthropic.com")),
             ("grok", "Grok", "xai-oauth", "grok-4.6", ("x.ai",))])
         self.assertEqual(list(accounts.PLANS), ["chatgpt", "claude", "grok"])
+
+    NAMES = {"chatgpt": {"free": "Free", "go": "Go", "plus": "Plus", "prolite": "Pro 100",
+                         "pro": "Pro 200", "promax": "Pro 500", "team": "Business",
+                         "business": "Enterprise", "enterprise": "Enterprise", "edu": "Edu"},
+             "claude": {"max_20x": "Ultra", "max_5x": "Max", "max": "Max", "pro": "Pro",
+                        "team": "Team", "enterprise": "Enterprise"},
+             "grok": {}}
+
+    def test_each_plan_has_the_names_that_its_maker_gives_it(self):
+        self.assertEqual(accounts.PLAN_NAMES, self.NAMES)
+        for word, names in self.NAMES.items():
+            for said, name in names.items():
+                for typed in (said, said.title(), said.upper(), f" {said} "):
+                    with self.subTest(plan=word, typed=typed):
+                        self.assertEqual(accounts._called(accounts.PLANS[word], typed), name)
+
+    def test_of_each_plan_an_unknown_word_stays_what_it_is(self):
+        for word, plan in accounts.PLANS.items():
+            with self.subTest(plan=word):
+                self.assertEqual(accounts._called(plan, "Unheard Of"), '"unheard of"')
+                self.assertEqual([accounts._called(plan, none) for none in (None, "", " ")],
+                                 ["", "", ""])
 
 
 if __name__ == "__main__":
