@@ -122,7 +122,7 @@ class One(Built):
         [made] = self.downloads.listed("acme")
         begins = T0 + 57.3
         self.assertEqual(made["files"], [{"name": "1-1.mp4", "bytes": 1000, "begins": begins,
-                                          "ends": T0 + 4 * P - 60}])
+                                          "ends": T0 + 4 * P - 60, "gap": []}])
         self.assertEqual(made["pieces"], [
             {"file": 1, "second": 0.0, "moment": begins, "gap": []},
             {"file": 1, "second": P - 57.28, "moment": T0 + P, "gap": []},
@@ -178,6 +178,38 @@ class One(Built):
         [piece] = self.downloads.listed("acme")[0]["pieces"]
         self.assertEqual(piece["gap"], [{"from": T0, "to": T0 + P, "why": "nothing"}])
 
+    def test_what_is_missing_behind_the_last_file_stands_with_it(self):
+        """What lies between two files is told before the second one, and with neither of them."""
+        self.file(3 * P, 4 * P, ring.AUDIO)
+        self.ask(0, 5 * P)
+
+        def two(kept, job, made_from, first, last, where, *_):
+            for name in ("1.mp4", "2.mp4"):
+                (where / name).write_bytes(b"x")
+            return [Made(where / "1.mp4", T0, T0 + P, [(0.0, T0)]),
+                    Made(where / "2.mp4", T0 + 2 * P, T0 + 2 * P + 200.4, [(0.0, T0 + 2 * P)])]
+
+        with mock.patch.object(building, "build", two):
+            self.build()
+        [made] = self.downloads.listed("acme")
+        self.assertEqual([one["gap"] for one in made["files"]], [[], [
+            {"from": T0 + 2 * P + 200, "to": T0 + 3 * P, "why": "nothing"},
+            {"from": T0 + 3 * P, "to": T0 + 4 * P, "why": "sound"},
+            {"from": T0 + 4 * P, "to": T0 + 5 * P, "why": "nothing"}]])
+        self.assertEqual([len(one["gap"]) for one in made["pieces"]], [0, 1])
+
+    def test_nothing_is_missing_behind_what_an_earlier_piece_has_shown(self):
+        """Two recordings lie beside each other, and the one that began first ended last."""
+        self.ask(0, 2 * P)
+
+        def beside(kept, job, made_from, first, last, where, *_):
+            (where / "1.mp4").write_bytes(b"x")
+            return [Made(where / "1.mp4", T0, T0 + P + 100, [(0.0, T0), (2 * P - 10, T0 + P)])]
+
+        with mock.patch.object(building, "build", beside):
+            self.build()
+        self.assertEqual(self.downloads.listed("acme")[0]["files"][0]["gap"], [])
+
     def test_what_begins_after_a_recording_that_reaches_the_end_is_not_missing(self):
         """The later one is not made, and the file has every moment of the stretch."""
         self.ask(0, P + 5)
@@ -189,8 +221,9 @@ class One(Built):
 
         with mock.patch.object(building, "build", first_alone):
             self.build()
-        self.assertEqual(self.downloads.listed("acme")[0]["pieces"],
-                         [{"file": 1, "second": 0.0, "moment": T0, "gap": []}])
+        [made] = self.downloads.listed("acme")
+        self.assertEqual((made["pieces"], made["files"][0]["gap"]),
+                         ([{"file": 1, "second": 0.0, "moment": T0, "gap": []}], []))
 
     def test_its_recordings_are_looked_up_anew_when_its_build_begins(self):
         """One was deleted since it was asked for, and another one came."""

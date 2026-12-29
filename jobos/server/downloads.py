@@ -412,7 +412,9 @@ class Downloads:
         ready = False
         try:
             made = self._made(work, stop)
-            ready = self._ready(work, self._placed(work, made), self._told(work, made))
+            placed = self._placed(work, made)
+            told, placed[-1]["gap"] = self._told(work, made)
+            ready = self._ready(work, placed, told)
         except BuildError as error:
             if error.code != "gone":
                 self._failed(work, str(error))
@@ -494,14 +496,15 @@ class Downloads:
                 size = os.fstat(finished.fileno()).st_size
             files.patiently(os.replace, one.path, target)
             placed.append({"name": target.name, "bytes": size, "begins": round(one.begins, 3),
-                           "ends": round(one.ends, 3)})
+                           "ends": round(one.ends, 3), "gap": []})
         return placed
 
-    def _told(self, work: _Work, made: list[Made]) -> list[dict]:
+    def _told(self, work: _Work, made: list[Made]) -> tuple[list[dict], list[dict]]:
         """What is in the files, piece by piece: the number of its file, the second of the file at
         which it begins, the moment that it shows there, and what of the stretch is missing before
-        it. What was recorded after one that reaches the end of the stretch is in no file, and is
-        not missing."""
+        it. Then what is missing behind the last one, which is the `gap` of the last file. What was
+        recorded after one that reaches the end of the stretch is in no file, and is not
+        missing."""
         told, reached = [], work.first
         for file, one in enumerate(made, 1):
             ends = [moment + after - second for (second, moment), (after, _)
@@ -511,7 +514,7 @@ class Downloads:
                              "gap": pieces.missing(self.store, work.job, work.clients, reached,
                                                    round(moment), ())})
                 reached = max(reached, round(end))
-        return told
+        return told, pieces.missing(self.store, work.job, work.clients, reached, work.last, ())
 
     def _ready(self, work: _Work, placed: list[dict], told: list[dict]) -> bool:
         """Note that a download is ready, unless it was taken back since. Returns whether it is."""
