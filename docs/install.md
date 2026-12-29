@@ -215,7 +215,8 @@ can meet:
   any case, and is named. So are the modules that Apple's Swift compiler keeps once it has built the
   application on a Mac, some 250 MB: other programs that are built in Swift use them too. On Linux
   what the recorder and the server printed stays in the system's journal for as long as the system
-  keeps it, with the names of recordings in it.
+  keeps it, with the names of recordings in it. On Windows what you have chosen in its settings for
+  JobOS's icon and its notifications stays, in entries that Windows itself has made.
 - **A second copy of JobOS** on the account ([`--home DIR`](privacy.md#what-is-recorded-and-where-it-goes)) is
   removed with `jobos --home DIR uninstall`. The directory `DIR` itself stays. As long as another
   copy starts at login or runs, the tool stays, also where that copy was installed as a tool of its

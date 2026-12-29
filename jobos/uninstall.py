@@ -59,7 +59,7 @@ from urllib.parse import urlsplit
 
 from jobos import about, autostart, files, hermes, own_files, paths, programs, ring
 from jobos.client import cli as client_cli
-from jobos.client import deletions, describe, icon, leaving, pairing
+from jobos.client import deletions, describe, icon, icon_windows, leaving, pairing
 from jobos.client import run as client_run
 from jobos.client.api import NOT_TOLD, Api, Refused as ServerRefused, Unreachable
 from jobos.client.reader import browser
@@ -368,7 +368,7 @@ def look(dirs: paths.Dirs, typed: tuple[str, ...] = ()) -> Plan:
         dirs, found, settings, ring_, roles, known, own_server, waiting, agents, pids,
         sessions, on or _left_open(dirs), sharing, tool,
         shared if sharing else (),
-        removed=(*_about_roles(ends),
+        removed=(*_about_roles(ends), *([] if "icon" in held else _about_name()),
                  *(() if stuck else _about_pairing(dirs, found, known, unsent, waiting, away)),
                  *(() if stuck or blocked or held else _about_deletions(unfinished)),
                  *_about_stale_links(name for name in _roles() if not (
@@ -2742,6 +2742,8 @@ def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> in
         still |= _end_server(plan, has_left, report, terminal)
         if icon.has_face():
             still |= _end_roles(plan, report, terminal, ("icon",))
+            if "icon" not in still:
+                _remove_name(report)
         _end_reader(plan, report)
         _remove_application(plan, report, still)
         _leave_agents(plan, report, terminal)
@@ -3499,6 +3501,44 @@ def _end_by_hand(chrome_use: str, session: str) -> str:
         [named] = about.powershell_lines({"AGENT_BROWSER_SESSION": session})
         return f"{named}; & {about.for_powershell(chrome_use)} close"
     return f"AGENT_BROWSER_SESSION={_quoted(session)} {_quoted(chrome_use)} close"
+
+
+def _name_key() -> str:
+    """The key of the registry that has Windows sign the notifications of this home's icon as
+    JobOS's. Empty where there is none."""
+    if autostart._system() != "win32":
+        return ""
+    winreg, key = autostart._winreg(), icon_windows.name_key()
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key):
+            pass
+    except FileNotFoundError:
+        return ""
+    except OSError:
+        pass        # It is there, and its removal says what is wrong with it.
+    return f"HKCU\\{key}"
+
+
+def _about_name() -> list[Thing]:
+    key = _name_key()
+    return [Thing(f"the registry key {key}, which has Windows sign the icon's notifications as "
+                  "JobOS's", name=f"the registry key {key}")] if key else []
+
+
+def _remove_name(report: Report) -> None:
+    """Remove what `_about_name` names. An icon that was started in a terminal has no entry and
+    leaves this key all the same."""
+    key = _name_key()
+    if not key:
+        return
+    try:
+        icon_windows.forget_name()
+    except OSError as error:
+        report.left.append(f"The registry key {key} stays: {_why(error)}. `reg delete {key} /f` "
+                           "removes it.")
+    else:
+        report.removed.append(f"The registry key {key} is removed, which had Windows sign the "
+                              "icon's notifications as JobOS's.")
 
 
 def _remove_application(plan: Plan, report: Report, still: set[str]) -> None:

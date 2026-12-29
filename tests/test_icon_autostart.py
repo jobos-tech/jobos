@@ -10,12 +10,11 @@ import json
 import os
 import plistlib
 import sys
-import types
 import unittest
 from unittest import mock
 
 from jobos import autostart, files, paths
-from jobos.client import icon, icon_linux
+from jobos.client import icon, icon_linux, icon_windows
 from jobos.client.recorder import macos
 from tests import test_autostart as stand_ins
 from tests.test_icon_watch import Clock
@@ -441,11 +440,10 @@ WantedBy=default.target
 
 
 class OnWindows(Account):
-    """Once a face is there, which is `jobos.client.icon_windows`."""
-
     SYSTEM = "win32"
     TOOLS = ()
     KEY = stand_ins.RUN
+    NAME = r"Software\Classes\AppUserModelId\tech.jobos.icon"
 
     def setUp(self):
         super().setUp()
@@ -462,8 +460,7 @@ class OnWindows(Account):
                 mock.patch.object(autostart, "_winreg", lambda: self.registry),
                 mock.patch.object(autostart, "_detached", self.start),
                 mock.patch.object(icon, "STOP_SECONDS", 0.2),
-                mock.patch.dict(sys.modules, {"jobos.client.icon_windows": types.SimpleNamespace(
-                    request_stop=self.request_stop)})):
+                mock.patch.object(icon_windows, "request_stop", self.request_stop)):
             change.start()
             self.addCleanup(change.stop)
 
@@ -474,8 +471,10 @@ class OnWindows(Account):
         return autostart._wrote(dirs.state / "front" / "icon.json")
 
     def start(self, words, pid=4711, terminal=False):
-        """The icon notes its process, and beside its log too where it has no terminal."""
+        """The icon notes its process, and beside its log too where it has no terminal. Its face has
+        Windows sign the notifications as JobOS's."""
         self.words, self.pid = words, pid
+        self.registry.keys[self.NAME] = {"DisplayName": "JobOS"}
         state = paths.prepare(paths.dirs()).state
         files.write_json(files.private_dir(state / "front") / "icon.json", {"pid": pid})
         if not terminal:
@@ -491,8 +490,8 @@ class OnWindows(Account):
     def test_on_writes_the_value_and_starts_it_and_off_has_its_face_end(self):
         self.stubborn = 3
         self.assertEqual(self.icon("on"), self.tells(0, ON))
-        self.assertEqual(self.registry.keys, {self.KEY: {
-            "JobOS icon": f'"{self.pythonw}" -P -m jobos client icon run'}})
+        self.assertEqual(self.registry.keys[self.KEY], {
+            "JobOS icon": f'"{self.pythonw}" -P -m jobos client icon run'})
         self.assertEqual(self.words, [str(self.pythonw), "-P", "-m", "jobos", "client", "icon",
                                       "run"])
         self.assertEqual(self.icon("off"), self.tells(0, OFF))
@@ -523,6 +522,17 @@ class OnWindows(Account):
         self.assertEqual(self.pid, 4712)
         self.assertIn("was started by hand and was left alone.\n", self.icon("off")[1])
         self.assertEqual((self.asked, self.pid), (0, 4712))
+        self.assertIn(self.NAME, self.registry.keys, "its notifications would lose their name")
+
+    def test_a_registry_that_keeps_the_name_is_said(self):
+        self.icon("on")
+        refused = PermissionError(13, "Access is denied")
+        with mock.patch.object(self.registry, "DeleteKey", side_effect=refused):
+            code, out, err = self.icon("off")
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(err, "jobos: The icon has ended and does not start at login any more. But "
+                              f"the registry key HKCU\\{self.NAME} could not be removed: Access "
+                              "is denied\n")
 
     def test_one_that_has_ended_is_not_asked(self):
         self.icon("on")

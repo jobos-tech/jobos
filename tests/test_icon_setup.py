@@ -14,6 +14,10 @@ from tests import test_setup as stand_ins
 THERE = ("JobOS's icon is in the menu bar now. It says whether JobOS records, and lets you pause "
          "it. It also tells you with a notification when nothing is recorded although you are at "
          "the computer.")
+ON_WINDOWS = ("JobOS's icon is there now. It says whether JobOS records, and lets you pause it. It "
+              "also tells you with a notification when nothing is recorded although you are at the "
+              "computer. Windows hides new icons behind the arrow beside the clock. Drag JobOS's "
+              "out of there to see it always.")
 
 
 class Starts(stand_ins.Starts):
@@ -95,7 +99,10 @@ class TheStarter(unittest.TestCase):
     def test_each_system_has_a_word_of_its_own_for_where_the_icon_is(self):
         self.assertEqual(self.says("linux", {"place": True}),
                          THERE.replace("in the menu bar", "in the panel"))
-        self.assertEqual(self.says("win32", {}), THERE.replace("in the menu bar", "there"))
+
+    def test_on_windows_it_says_where_the_icon_is(self):
+        """Behind the arrow nobody finds it who does not know of it."""
+        self.assertEqual(self.says("win32", {}), ON_WINDOWS)
 
     def test_an_icon_that_the_desktop_does_not_show_is_not_said_to_be_there(self):
         self.assertEqual(self.says("linux", {"place": False}), (

@@ -243,8 +243,71 @@ class OnAMac(Computer):
             "JobOS is installed anew.")])
 
 
-class OnTheOtherSystems(Computer):
-    """The two whose faces come later, each with a stand-in for its face."""
+class OnWindows(Computer):
+    """Windows signs the icon's notifications as JobOS's by a key of the registry, which goes with
+    the icon. What Windows itself notes beside it has the person's own choices in it, and stays."""
+
+    SYSTEM = "win32"
+    KEY = r"Software\Classes\AppUserModelId\tech.jobos.icon"
+    THING = (f"the registry key HKCU\\{KEY}, which has Windows sign the icon's notifications as "
+             "JobOS's")
+    GONE = (f"  The registry key HKCU\\{KEY} is removed, which had Windows sign the icon's "
+            "notifications as JobOS's.\n")
+    OF_WINDOWS = (r"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings"
+                  r"\tech.jobos.icon", r"Control Panel\NotifyIconSettings\4711")
+
+    def setUp(self):
+        super().setUp()
+        self.registry = RunKeys()
+        self.stays = {name: {"DisplayName": "x"} for name in (
+            f"{self.KEY}.0123abcd", self.KEY.replace("jobos", "example"), *self.OF_WINDOWS)}
+        self.registry.keys = {self.KEY: {"DisplayName": "JobOS"}, **self.stays}
+        for change in (mock.patch.dict(icon._FACES, {"win32": None}),
+                       mock.patch.object(autostart, "_winreg", lambda: self.registry),
+                       mock.patch.object(uninstall, "GONE_SECONDS", 0)):
+            self.enterContext(change)
+        paths.prepare(self.dirs)
+
+    def test_the_name_of_the_notifications_goes_with_the_icon(self):
+        self.entry("icon")
+        self.assertEqual([str(thing) for thing in uninstall.look(self.dirs).removed][:2],
+                         ["what starts the icon at login", self.THING])
+        _, out, _ = self.uninstall("--yes")
+        self.assertEqual(out.count(self.GONE), 1, out)
+        self.assertEqual(self.registry.keys, {autostart.RUN_KEY: {}, **self.stays})
+
+    def test_that_of_an_icon_from_a_terminal_goes_as_well(self):
+        """Such an icon has no entry."""
+        self.assertIn(self.THING, map(str, uninstall.look(self.dirs).removed))
+        _, out, _ = self.uninstall("--yes")
+        self.assertIn(self.GONE, out)
+        self.assertEqual(self.registry.keys, self.stays)
+
+    def test_without_one_nothing_is_said_of_it(self):
+        self.entry("icon")
+        del self.registry.keys[self.KEY]
+        self.assertNotIn("registry key", str(uninstall.look(self.dirs).removed))
+        self.assertNotIn("sign", self.uninstall("--yes")[1])
+
+    def test_it_stays_with_an_icon_that_does_not_end(self):
+        with mock.patch.object(icon, "runs", lambda dirs: True), \
+                mock.patch.object(icon, "stop", lambda dirs: False):
+            _, out, _ = self.uninstall("--yes")
+        self.assertIn("The icon still runs.", out)
+        self.assertNotIn(self.GONE, out)
+        self.assertIn(self.KEY, self.registry.keys)
+
+    def test_one_that_the_registry_keeps_is_named_with_what_removes_it(self):
+        refused = PermissionError(13, "Access is denied")
+        with mock.patch.object(self.registry, "DeleteKey", side_effect=refused, create=True):
+            status, out, _ = self.uninstall("--yes")
+        self.assertEqual(status, 1)
+        self.assertIn(f"  The registry key HKCU\\{self.KEY} stays: Access is denied. "
+                      f"`reg delete HKCU\\{self.KEY} /f` removes it.\n", out)
+
+
+class OnLinux(Computer):
+    """Whose face comes later, with a stand-in for it. And Windows, by the name of its entry."""
 
     def test_its_entry_is_known_by_its_name(self):
         registry = RunKeys()

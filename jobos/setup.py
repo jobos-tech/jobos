@@ -175,7 +175,7 @@ class Starter:
         autostart = importlib.import_module("jobos.autostart")
         icon = importlib.import_module("jobos.client.icon")
         try:
-            return icon.on(icon.IS_FOR) if icon.has_face() else ""
+            return icon.on(icon.is_for()) if icon.has_face() else ""
         except autostart.Unsupported as error:
             raise Unsupported(str(error)) from None
         except autostart.Failed as error:

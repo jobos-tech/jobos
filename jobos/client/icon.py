@@ -46,11 +46,12 @@ import queue
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import traceback
 from pathlib import Path
-from typing import Any, Callable, NamedTuple
+from typing import Any, BinaryIO, Callable, NamedTuple
 
 from jobos import about, autostart, files, logfile, paths
 from jobos.client import watch
@@ -91,11 +92,14 @@ THERE = "JobOS's icon is there, and starts at login from now on."
 IS_FOR = ("JobOS's icon is {} now. It says whether JobOS records, and lets you pause it. It also "
           "tells you with a notification when nothing is recorded although you are at the "
           "computer.")
-"""The same for somebody who has just set JobOS up and does not know of it. `on` puts in where."""
+"""The same for somebody who has just set JobOS up and does not know of it (`is_for`). `on` puts in
+where."""
 WHERE = {"darwin": "in the menu bar", "linux": "in the panel"}
 UNSEEN = ("JobOS tells you with a notification from now on when nothing is recorded although you "
           "are at the computer.")
 """In the place of either on a desktop that has no place for the icon."""
+HIDDEN = ("Windows hides new icons behind the arrow beside the clock. Drag JobOS's out of there to "
+          "see it always.")
 GONE = ("JobOS's icon is gone and does not come back at login. Nobody tells you now when the "
         "recording stops. `jobos client icon on` brings it back.")
 NOT_THERE = ("does not run, so nobody tells you when the recording stops. `jobos client icon on` "
@@ -130,12 +134,14 @@ class NoFace(Exception):
 
 
 class Face:
-    """The program that shows the icon, at the other end of two pipes."""
+    """The program that shows the icon, at the other end of two pipes. What it prints to `errors`
+    is printed by this program once it has ended."""
 
-    def __init__(self, reads: int, writes: int, process: subprocess.Popen | None = None) -> None:
+    def __init__(self, reads: int, writes: int, process: subprocess.Popen | None = None,
+                 errors: BinaryIO | None = None) -> None:
         self.place: bool | None = None      # whether the desktop has one for an icon, once told
         self.notifications: str | None = None       # a key of `NOTIFICATIONS`, once told
-        self._writes, self._process = writes, process
+        self._writes, self._process, self._errors = writes, process, errors
         self._refused = False
         self._idle: float | None = None
         self._idle_at = 0.0
@@ -197,6 +203,10 @@ class Face:
             self._process.wait()
         self._reader.join(END_SECONDS)
         self._process.stdout.close()
+        if self._errors is not None:
+            self._errors.seek(0)
+            print(self._errors.read().decode("utf-8", "replace"), end="", file=sys.stderr)
+            self._errors.close()
 
     def _write(self, line: dict) -> None:
         left = json.dumps(line).encode("ascii") + b"\n"
@@ -243,13 +253,17 @@ def _started(module: str) -> Face:
     words = importlib.import_module(f"jobos.client.{module}").command()
     if not words:
         raise NoFace("This computer has no program that can show JobOS's icon.")
-    process = subprocess.Popen(words, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-    return Face(process.stdout.fileno(), process.stdin.fileno(), process)
+    # Without a terminal this program writes into its log itself (`logfile`), and has no standard
+    # error that its face could take over.
+    errors = tempfile.TemporaryFile() if isinstance(sys.stderr, logfile.Log) else None
+    process = subprocess.Popen(words, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors)
+    return Face(process.stdout.fileno(), process.stdin.fileno(), process, errors)
 
 
 _FACES: dict[str, Callable[[], Face]] = {
     "darwin": _of_the_application,
     "linux": lambda: _started("icon_linux"),
+    "win32": lambda: _started("icon_windows"),
 }
 """How this program comes by its face, on each system that has one. On a system without a line here
 there is no icon: nothing starts one, and no command and no sentence speaks of it (`has_face`). The
@@ -432,6 +446,11 @@ def _command(args: argparse.Namespace) -> int:
     return 0
 
 
+def is_for() -> str:
+    """What `on` is to say after the setup: `IS_FOR`, and on Windows where the icon is found."""
+    return f"{IS_FOR} {HIDDEN}" if autostart._system() == "win32" else IS_FOR
+
+
 def on(there: str = THERE) -> str:
     """Install the entry that starts the icon at login, and start an icon where none runs. Returns
     the sentences to print. Once it runs and comes back at each login they begin with `there`, or
@@ -484,7 +503,18 @@ def off() -> str:
     Raises as `on` does."""
     there = autostart._way("icon").exists()
     said = autostart.off("icon")
-    return GONE if there and not runs(paths.dirs()) else said
+    if not there or runs(paths.dirs()):
+        return said
+    if autostart._system() == "win32":
+        from jobos.client import icon_windows
+
+        try:
+            icon_windows.forget_name()
+        except OSError as error:
+            raise autostart.Failed(
+                "The icon has ended and does not start at login any more. But the registry key "
+                f"HKCU\\{icon_windows.name_key()} could not be removed: {error.strerror}") from None
+    return GONE
 
 
 def status() -> str:

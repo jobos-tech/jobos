@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import about, autostart, files, paths
+from jobos import about, autostart, files, logfile, paths
 from jobos.client import icon, pairing, watch
 from jobos.client import recorder as recorder_package
 from jobos.client.recorder import linux, macos, windows
@@ -625,9 +625,36 @@ class ItsFace(unittest.TestCase):
             face.close()
         self.assertNotEqual(face._process.returncode, 0)
 
+    def test_why_it_has_ended_is_in_the_log_of_an_icon_without_a_terminal(self):
+        """Such an icon has no standard error that its face could take over."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "icon.log"
+            log = logfile.Log(path)
+            self.addCleanup(log.close)
+            with mock.patch.object(sys, "stderr", log):
+                print("before it", file=log)
+                face = self.started([sys.executable, "-c", (
+                    "import sys; sys.stdin.read(); sys.exit('a fault')")])
+                print("while it runs", file=log)
+                self.assertEqual(os.listdir(directory), ["icon.log"])
+                face.close()
+            self.assertEqual(path.read_text("utf-8"), "before it\nwhile it runs\na fault\n")
+            log.close()
+
+    def test_in_a_terminal_it_prints_there(self):
+        with mock.patch.object(icon.subprocess, "Popen", side_effect=OSError) as popen, \
+                self.assertRaises(OSError):
+            self.started([sys.executable])
+        self.assertIsNone(popen.call_args.kwargs["stderr"])
+
     def test_without_a_program_there_is_none(self):
         with self.assertRaises(icon.NoFace):
             self.started([])
+
+    def test_that_of_windows_is_such_a_program(self):
+        with mock.patch.object(icon, "_started") as started:
+            self.assertIs(icon._FACES["win32"](), started.return_value)
+        started.assert_called_once_with("icon_windows")
 
 
 if __name__ == "__main__":
