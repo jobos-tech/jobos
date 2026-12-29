@@ -129,6 +129,12 @@ def identity(dirs: paths.Dirs) -> Identity:
         raise Unusable(_refused(error) if isinstance(error, OSError) else str(error)) from None
 
 
+def is_there(dirs: paths.Dirs) -> bool:
+    """Whether the keychain with the certificate of this Mac is there. Where it still is once
+    `identity` has raised `Unusable`, the certificate was kept and cannot be used at this moment."""
+    return os.path.lexists(dirs.config / DIRECTORY / KEYCHAIN)
+
+
 def remove(dirs: paths.Dirs) -> list[str]:
     """Delete the certificate of this Mac with its key and its directory. Returns what the system
     refused, a part of a sentence for each, and nothing where nothing of it is left.

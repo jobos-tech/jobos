@@ -572,8 +572,10 @@ build, in the session of the build. A program that wants the key of a locked fil
 question on the screen, which stays there after the program has ended. So nothing that could ask is
 started unless the unlocking went well. A certificate that cannot be used any more is replaced. It
 is kept where the fault is not its own: where a program cannot be started or does not end, on a full
-disk, and in a directory that takes no change. Where there is none to sign with, the build is signed
-ad hoc, and the command says why.
+disk, and in a directory that takes no change. An application that a certificate has signed is not
+replaced then, because macOS would ask about an ad hoc build, and once more about the next one with
+the certificate. The command says why and ends with status 1. Where a Mac has no certificate and can
+make none, the build is signed ad hoc, and the command says why.
 
 The password keeps no program from the key that runs as the same account. Such a program can sign
 itself as JobOS, and macOS then gives it the screen and the microphone without a question. It can

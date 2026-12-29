@@ -16,6 +16,7 @@ from unittest import mock
 
 from jobos import paths, setup, update
 from jobos.client.recorder import macos, macos_build, macos_sign, needs
+from tests.test_care_update_finish import GOES_ON
 from tests.test_care_update_macos import ALLOWED, NOTHING, STAYS
 from tests.test_care_update_macos import OnAMac as AnUpdate
 from tests.test_macos_permissions import APPLICATION, Building, CtrlC, on_a_stand_in_mac
@@ -32,6 +33,12 @@ NAMED = "`jobos client allow` has macOS ask whether it may use the screen and th
 NONE_HERE = ("jobos: the application gets a signature that stands for this one build, because "
              "JobOS has no certificate for it on this Mac ({}), so macOS asks again whether JobOS "
              "may record after every update that changes the application.\n")
+
+NOT_NOW = ("jobos: the helper application was not built again, because the certificate with which "
+           "JobOS signs it cannot be used at this moment ({}). Without it macOS would ask again "
+           "whether JobOS may record. The application at {} is as it was. If this stays so, delete "
+           "the directory {}: the next build then makes another certificate, and macOS asks once "
+           "more.\n")
 
 LAST_TIME = (" This is the last time that an update asks this of you: JobOS signs the application "
              "with a certificate that it has made on this Mac, and from now on macOS goes by the "
@@ -165,6 +172,75 @@ class WithoutTheCertificate(Signed):
         self.assertIn(FORGOTTEN, self.builds("the third build"))
         self.asked()
         self.assertTrue(self.builds("the fourth build").endswith(f"\n{KEPT}"))
+
+
+@on_a_stand_in_mac
+class WhereItCannotBeUsedNow(Signed):
+    """The certificate of the Mac is there, and at this moment nothing can be signed with it. macOS
+    would ask about an ad hoc build, and once more about the next one with the certificate."""
+
+    def setUp(self):
+        super().setUp()
+        self.own = self.certificate()
+
+    def moments(self, *names):
+        """What is in the way, a program of `names` that stands still or a full disk, with what is
+        said of it."""
+        for name in names:
+            yield (self.mac.standing(name),
+                   f"`{name}` did not end within {macos_sign.SECONDS} seconds")
+        full = OSError(errno.ENOSPC, "No space left on device")
+        yield (mock.patch.object(macos_sign.Path, "write_text", side_effect=full),
+               "No space left on device")
+
+    def test_an_application_that_has_a_certificate_stays_as_it_is(self):
+        """Also where `codesign` does not say how it is signed."""
+        self.builds("the second build")
+        self.forget()
+        before = self.program.read_bytes()
+        for hindered, why in self.moments("security", "codesign"):
+            with self.subTest(why):
+                with hindered:
+                    said = self.build(build="the third build")
+                self.assertEqual(said, (1, "", NOT_NOW.format(why, self.app,
+                                                              signing(paths.dirs()))))
+                self.assertEqual(self.program.read_bytes(), before)
+                self.assertEqual((self.mac.calls("tccutil"), self.asked()), ([], []))
+        self.assertTrue(self.builds("the third build").endswith(f"\n{KEPT}"))
+        self.assertEqual((self.asked(), self.certificate()), ([], self.own))
+
+    def test_one_that_is_signed_ad_hoc_and_the_first_one_of_all_are_built(self):
+        for hindered, why in self.moments("security"):
+            with self.subTest(why), hindered:
+                code, out, err = self.build(build="the second build")
+                self.assertEqual((code, err), (0, NONE_HERE.format(why)))
+                self.assertIn(FORGOTTEN, out)
+                shutil.rmtree(self.app)
+                code, out, err = self.build(build="the first of all")
+                self.assertEqual((code, err), (0, NONE_HERE.format(why)))
+                self.assertTrue(out.endswith(f"\n{NAMED}"), out)
+        self.assertEqual(self.certificate(), self.own)
+
+    def test_one_whose_keychain_is_lost_is_not_waited_for(self):
+        self.builds("the second build")
+        self.own.keychain.unlink()
+        full = OSError(errno.ENOSPC, "No space left on device")
+        with mock.patch.object(macos_sign.files, "write_atomic", side_effect=full):
+            code, _, err = self.build(build="the third build")
+        self.assertEqual((code, err), (0, NONE_HERE.format("No space left on device")))
+
+    def test_nobody_is_kept_from_a_build_for_good(self):
+        """Without the directory another certificate is made, and where none can be made either the
+        application is signed ad hoc."""
+        self.builds("the second build")
+        for number, hindered in enumerate((contextlib.nullcontext(),
+                                           self.mac.standing("security"))):
+            with self.subTest(number=number), hindered:
+                shutil.rmtree(signing(paths.dirs()))
+                self.forget()
+                code, out, _ = self.build(build=f"another build {number}")
+                self.assertEqual((code, self.asked()), (0, BOTH_ASKED))
+                self.assertIn(FORGOTTEN, out)
 
 
 @on_a_stand_in_mac
@@ -308,6 +384,25 @@ class TheUpdate(AnUpdate):
         (signing(self.dirs) / macos_sign.KEYCHAIN).unlink()
         self.assertIn(STAYS.removesuffix("\n") + LAST_TIME, self.finish())
         self.assertEqual(self.mac.kept["asked"], BOTH_ASKED)
+
+    def test_where_it_cannot_be_used_now_nobody_is_asked_and_the_update_goes_on_later(self):
+        self.finish()
+        own = macos_sign.identity(self.dirs)
+        self.next_update("the third build")
+        for name in ("security", "codesign"):
+            with self.subTest(name):
+                self.events.clear()
+                with self.mac.standing(name):
+                    code, out, err = self.run_command("--finish")
+                self.assertEqual((code, err), (1, NOT_NOW.format(
+                    f"`{name}` did not end within {macos_sign.SECONDS} seconds", self.app,
+                    signing(self.dirs)) + GOES_ON))
+                self.assertNotIn("stay at the", out)
+                self.assertNotIn("the third build", self.program.read_text(encoding="utf-8"))
+                self.assertEqual(self.events, ["end client", "start client"])
+        self.assertIn(KEPT, self.finish())
+        self.assertIn("the third build", self.program.read_text(encoding="utf-8"))
+        self.assertEqual((self.mac.kept["asked"], macos_sign.identity(self.dirs)), ([], own))
 
     def test_where_none_can_be_made_nothing_is_said_of_a_last_time(self):
         """Not where the application in place still has the certificate that was lost, either."""

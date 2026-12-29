@@ -442,6 +442,25 @@ class Mac:
         """The calls of the program `name` so far, without its name."""
         return [words for tool, *words in self.kept["calls"] if tool == name]
 
+    @contextlib.contextmanager
+    def standing(self, name):
+        """The program `name` does not end where JobOS gives it a time. That is made short here, and
+        the time of the others is not: a slow computer needs it. The build script gives none, and
+        the program ends there: the moment is over by then."""
+        run = subprocess.run
+
+        def hurries(words, **options):
+            if words[0] != name or "timeout" not in options:
+                return run(words, **options)
+            self.change(stands=[name])
+            try:
+                return run(words, **{**options, "timeout": 1})
+            finally:
+                self.change(stands=[])
+
+        with mock.patch.object(subprocess, "run", hurries):
+            yield
+
 
 @contextlib.contextmanager
 def a_failure(test):

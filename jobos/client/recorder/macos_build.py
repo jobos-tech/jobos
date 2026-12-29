@@ -21,7 +21,9 @@ signed with the certificate that JobOS has made on this Mac (`macos_sign`): macO
 certificate, whatever else changes from one build to the next. `JOBOS_SIGN_IDENTITY` names a
 certificate of the person's own instead, or with `-` the ad hoc signature, which stands for one
 exact build. A build is signed ad hoc as well where the Mac has no certificate and none can be made,
-so that no build fails for want of one.
+so that no build fails for want of one. Where the Mac has one that cannot be used at the moment, an
+application that a certificate has signed is not replaced: macOS would ask the person about the ad
+hoc build, and once more about the next one with the certificate.
 
 Where macOS goes by something else than before, it refuses the new application the screen. It asks
 nothing then, because it still has its entry for the one before: the switch in System Settings
@@ -134,19 +136,30 @@ def asks_about_next(app: Path, own: macos_sign.Identity | None) -> bool:
     """Whether macOS can ask the person about a build that now takes the place of the application at
     `app`. `own` is what `certificate` has given for the build. macOS asks nothing where one
     certificate signs both: the one of this Mac, or one that the person names. Which certificate the
-    person had named for the application at `app` is not known, so any is taken for the same one."""
+    person had named for the application at `app` is not known, so any is taken for the same one.
+    Nor does it ask about an application that `_stays`."""
     if own:
         return not own.has_signed(app)
+    if _stays(app):
+        return False
     named = os.environ.get("JOBOS_SIGN_IDENTITY") or "-"
     return named == "-" or "certificate" not in macos_sign.requirement(app)
+
+
+def _stays(app: Path) -> bool:
+    """Whether the application at `app` is left as it is, where `certificate` has given none for the
+    next one: the Mac has one that cannot be used at this moment, and a certificate has signed the
+    application. That is taken for true where `codesign` does not say how it is signed."""
+    return (not os.environ.get("JOBOS_SIGN_IDENTITY") and macos_sign.is_there(paths.dirs())
+            and os.path.lexists(app) and "cdhash" not in macos_sign.requirement(app))
 
 
 def build(to: str | None, system: str, ask: Callable[[dict], object] | None = None) -> int:
     """Build the application and put it into the Applications directory of the account, or
     into the directory `to`. Prints what a person is to know, and returns the status of the
     command: 0 when the application is in place, or when `system` is not macOS and needs
-    none; 1 when it could not be built, or was not because a recorder runs, with the reason
-    on the standard error.
+    none; 1 when it could not be built, or was not because a recorder runs or because its
+    certificate cannot be used at this moment, with the reason on the standard error.
 
     Where macOS has to be asked about the application, `ask` is called with the settings that
     name it. Without one macOS is asked at once and the person's answer waited for. A caller
@@ -182,6 +195,14 @@ def build(to: str | None, system: str, ask: Callable[[dict], object] | None = No
     own, why = certificate()
     signing = {} if own is None else {
         "JOBOS_SIGN_IDENTITY": own.sha1, "JOBOS_SIGN_KEYCHAIN": str(own.keychain)}
+    if own is None and _stays(target):
+        print("jobos: the helper application was not built again, because the certificate with "
+              f"which JobOS signs it cannot be used at this moment ({why}). Without it macOS would "
+              f"ask again whether JobOS may record. The application at {target} is as it was. If "
+              f"this stays so, delete the directory {paths.dirs().config / macos_sign.DIRECTORY}: "
+              "the next build then makes another certificate, and macOS asks once more.",
+              file=sys.stderr)
+        return 1
     if why:
         print("jobos: the application gets a signature that stands for this one build, because "
               f"JobOS has no certificate for it on this Mac ({why}), so macOS asks again whether "

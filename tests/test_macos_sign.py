@@ -67,24 +67,6 @@ class Signing(OnAMac):
             away.rename(program)
 
     @contextlib.contextmanager
-    def standing(self, name):
-        """A Mac on which the program `name` does not end. Its time is made short here, and that of
-        the others is not: a slow computer needs it."""
-        run = macos_sign.subprocess.run
-
-        def hurries(words, **options):
-            if words[0] == name:
-                options["timeout"] = 1
-            return run(words, **options)
-
-        self.mac.change(stands=[name])
-        try:
-            with mock.patch.object(macos_sign.subprocess, "run", hurries):
-                yield
-        finally:
-            self.mac.change(stands=[])
-
-    @contextlib.contextmanager
     def disk_with(self, free, but=None):
         """A disk that takes no file of more than `free` bytes, and not the file `but`. It is full
         for what the module writes itself: the stand-ins have a disk of their own."""
@@ -413,7 +395,7 @@ class Keeping(Signing):
     def test_a_program_that_stands_still_says_nothing_of_it(self):
         for name in ("security", "codesign"):
             with self.subTest(name):
-                with self.standing(name):
+                with self.mac.standing(name):
                     self.assertEqual(
                         self.kept(), f"`{name}` did not end within {macos_sign.SECONDS} seconds")
                 self.assert_works_again()
@@ -458,7 +440,7 @@ class WhereNoneCanBeMade(Signing):
 
     def test_a_program_that_stands_still_is_ended(self):
         for name in ("security", "codesign", "openssl"):
-            with self.subTest(name), self.standing(name), \
+            with self.subTest(name), self.mac.standing(name), \
                     self.assertRaises(macos_sign.Unusable) as why:
                 self.identity()
             self.assertEqual(str(why.exception),
