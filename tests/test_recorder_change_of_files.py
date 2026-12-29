@@ -1,9 +1,12 @@
-"""A stop in the menu bar of macOS right before a change of files. The recorder starts the writers
-of the next files and then ends the old ones. The feeder of the sound looks at its application
-every two seconds, so it can be that it tells of the stop only as it is ended there.
+"""The person's stop and a change of files, in the recorder's own passes.
 
-The recorder's own passes run here, with its writers and their way to end a program. The programs
-are only pretended, and so is what macOS answers."""
+Where a module's writers do not last, the recorder starts the writers of the next files and then
+ends the old ones, and a feeder can tell of the stop only as it is ended there
+(`AtAChangeOfFiles`). The writers of macOS's module last: no program is started or ended at a
+change of files, and what ends a stream on a Mac is held in `WhereBothStreamsLast`.
+
+The recorder's writers and their way to end a program are the real ones here. The programs are
+only pretended, and so is what macOS answers."""
 
 import signal
 import time
@@ -22,7 +25,9 @@ DELETION = at_the_sign.DELETION
 BEFORE, AFTER = shared.T0 + 290.0, shared.T0 + 301.0
 """Two moments of the recorder's clock, with the end of a period between them."""
 GOES_ON = ("recording", ["running", "running"], None, [4, 5, 6, 7])
-"""What stands after a change of files (`AtAChangeOfFiles.changes`) while the recording goes on."""
+"""What stands after a change of files (`InTheLoop.changes`) while the recording goes on."""
+PAUSED = ("paused", ["no_signal", "no_signal"], "", [])
+"""And what stands once the person has stopped it."""
 
 
 class Program:
@@ -48,7 +53,9 @@ class Program:
         return self.code
 
 
-class AtAChangeOfFiles(at_the_sign.MacOSInTheRecordersLoop):
+class InTheLoop(at_the_sign.MacOSInTheRecordersLoop):
+    """A recorder with macOS's module, whose programs a test ends as it likes."""
+
     def setUp(self):
         super().setUp()
         self.programs, self.waits, self.now = [], 0, BEFORE
@@ -89,10 +96,18 @@ class AtAChangeOfFiles(at_the_sign.MacOSInTheRecordersLoop):
             for number, handler in before.items():
                 signal.signal(number, handler)
 
+    def stands(self):
+        """What stands after a pass: the gate and the writers' states in the status, whose pause it
+        is, and which of the programs run."""
+        said = self.says(self.named)
+        return (said["capture"]["gate"], [said[one]["state"] for one in ("video", "audio")],
+                pairing.whose_pause(self.dirs),
+                [number for number, one in enumerate(self.programs) if one.code is None])
+
     def changes(self, last, writer=1, after=lambda: None):
         """Record up to a change of files, at which the old feeder of the picture (0) or of the
-        sound (1) ends with the code `last`. Returns what stands after that pass: the gate and the
-        writers' states in the status, whose pause it is, and which of the programs run."""
+        sound (1) ends with the code `last` where the recorder ends it. Returns what stands after
+        that pass (`stands`)."""
         def changes():
             self.assertEqual(len(self.programs), 4)
             self.feeders()[writer].last = last
@@ -101,11 +116,7 @@ class AtAChangeOfFiles(at_the_sign.MacOSInTheRecordersLoop):
         found = []
 
         def looks():
-            said = self.says(self.named)
-            found.append((
-                said["capture"]["gate"], [said[one]["state"] for one in ("video", "audio")],
-                pairing.whose_pause(self.dirs),
-                [number for number, one in enumerate(self.programs) if one.code is None]))
+            found.append(self.stands())
             after()
 
         self.passes(changes, looks, lambda: found.append(len(self.programs)))
@@ -116,6 +127,16 @@ class AtAChangeOfFiles(at_the_sign.MacOSInTheRecordersLoop):
         """Another recorder, for the next case of a test."""
         self.doCleanups()
         self.setUp()
+
+
+class AtAChangeOfFiles(InTheLoop):
+    """The recorder ends both streams at a change of files and begins new ones, as it does for every
+    module whose writers do not last. That of macOS stands for one of a package that tells of the
+    person's stop (`stop_codes`)."""
+
+    def setUp(self):
+        super().setUp()
+        self.made.capture.lasting = ()
 
     def test_the_pass_that_changes_the_files_takes_up_the_stop(self):
         """The writer whose old feeder tells of it has begun its next file by then, and that of the
@@ -287,6 +308,130 @@ class AtAChangeOfFiles(at_the_sign.MacOSInTheRecordersLoop):
             self.assertFalse(self.made.stopped_since())
         self.cfg["pause_path"] = None           # nor do settings that name no flag
         self.assertFalse(self.made.stopped_since())
+
+
+class WhereBothStreamsLast(InTheLoop):
+    """macOS's module as it is: one pair of programs for the picture and one for the sound, from the
+    first file to the last. What ends one of them, and what the recorder does then."""
+
+    PICTURE, SOUND = [0, 1], [2, 3]
+    """The numbers of the programs that the first pass starts: a feeder and its ffmpeg."""
+
+    def after(self, happens, moment=BEFORE + 5):
+        """Let `happens` come about between two passes and return what stands after the second
+        (`stands`), and the commands of the programs that it has started."""
+        found = []
+
+        def comes():
+            self.assertEqual(self.stands(),
+                             ("recording", ["running"] * 2, None, self.PICTURE + self.SOUND))
+            self.now = moment
+            happens()
+
+        self.passes(comes, lambda: found.append(
+            (self.stands(), [one.command for one in self.programs[4:]])))
+        return found[0]
+
+    def ends(self, writer, code):
+        """The feeder of the writer with this number ends by itself."""
+        def ends():
+            self.feeders()[writer].code = code
+        return ends
+
+    def test_a_change_of_files_ends_and_starts_nothing(self):
+        found, programs = [], self.PICTURE + self.SOUND
+
+        def next_files():
+            """The clock passes a full five minutes, and ffmpeg begins the files there."""
+            found.append(self.stands())
+            self.now += self.cfg["segment_seconds"]
+            for track in "va":
+                shared.put(self.named, track, self.now, 100 * len(found))
+
+        self.passes(*[next_files] * 4)
+        self.assertEqual(found, [("recording", ["running"] * 2, None, programs)] * 4)
+        self.assertEqual(len(self.programs), 4)
+        for number, track in ((1, "v"), (3, "a")):
+            command = self.programs[number].command
+            self.assertEqual(command[-1], str(self.named / f"{track}-%Y%m%dT%H%M%S.mkv"))
+            self.assertIn("-segment_atclocktime", command)
+
+    def test_the_persons_stop_ends_both_whichever_stream_it_ended(self):
+        """And at a change of files it is heard as anywhere else."""
+        for name, moment in (("within a file", BEFORE + 5), ("at a change of files", AFTER)):
+            for writer, page in enumerate(("the screen", "the sound")):
+                with self.subTest(name, page=page):
+                    self.assertEqual(self.after(self.ends(writer, macos.STOPPED), moment),
+                                     (PAUSED, []))
+                self.afresh()
+
+    def test_a_stop_after_the_modules_look_starts_nothing_either(self):
+        """The pass that has begun by then ends both streams as well."""
+        for writer, page in enumerate(("the screen", "the sound")):
+            looks = self.made.capture.signal
+
+            def signal_(desktop_signal, looks=looks, writer=writer):
+                screen = looks(desktop_signal)
+                if self.now == AFTER:
+                    self.feeders()[writer].code = macos.STOPPED
+                return screen
+
+            with self.subTest(page), mock.patch.object(self.made.capture, "signal", signal_):
+                self.assertEqual(self.after(lambda: None, AFTER), (PAUSED, []))
+            self.afresh()
+
+    def test_a_stream_that_macos_refuses_is_begun_again_and_the_other_goes_on(self):
+        """The module asks macOS at once what it allows now. Where that is not the screen any more,
+        both end."""
+        for writer, goes_on in ((0, self.SOUND), (1, self.PICTURE)):
+            with self.subTest(writer=writer):
+                stands, started = self.after(self.ends(writer, macos.REFUSED))
+                self.assertEqual(stands,
+                                 ("recording", ["running"] * 2, None, sorted(goes_on + [4, 5])))
+                self.assertEqual(started, [self.programs[2 * writer].command,
+                                           self.programs[2 * writer + 1].command])
+            self.afresh()
+
+        def taken_back():
+            macos.subprocess.run.return_value.stdout = (
+                b'{"screen": false, "microphone": "granted"}')
+            self.feeders()[0].code = macos.REFUSED
+
+        found = []
+        self.passes(taken_back, lambda: None, lambda: found.append(self.stands()))
+        self.assertEqual(found, [("consent_needed", ["no_signal"] * 2, None, [])])
+
+    def test_another_size_of_the_screen_begins_a_file_of_that_size_and_the_sound_goes_on(self):
+        """The feeder of the picture ends by itself then, with 0 (`shared.feed_screen`)."""
+        def another_size():
+            macos.main_screen.return_value = (1, 1280, 720, 1.0)
+            self.feeders()[0].code = 0
+
+        stands, (feeder, encoder) = self.after(another_size)
+        self.assertEqual(stands, ("recording", ["running"] * 2, None, self.SOUND + [4, 5]))
+        self.assertEqual(feeder[-3:-1], ["1280", "720"])
+        self.assertIn("1280x720", encoder)
+        self.assertIn("1920x1080", self.programs[1].command)
+
+    def test_a_mac_that_has_slept_begins_new_files_at_once(self):
+        """Both feeders end by themselves then (`shared.SLEPT_SECONDS`), so that the name of a file
+        says when its content began."""
+        def slept():
+            for feeder in self.feeders():
+                feeder.code = 0
+
+        stands, started = self.after(slept, AFTER + 3600)
+        self.assertEqual(stands, ("recording", ["running"] * 2, None, [4, 5, 6, 7]))
+        self.assertEqual(started, [one.command for one in self.programs[:4]])
+
+    def test_a_screen_that_is_locked_ends_both_and_new_files_begin_once_it_is_not(self):
+        """A writer that has begun again after that is `idle` until its file grows."""
+        locked = mock.patch.object(macos, "session_state", return_value=(True, True))
+        found = []
+        self.passes(locked.start, lambda: (found.append(self.stands()), locked.stop()),
+                    lambda: found.append(self.stands()))
+        self.assertEqual(found, [("locked", ["no_signal"] * 2, None, []),
+                                 ("recording", ["idle"] * 2, None, [4, 5, 6, 7])])
 
 
 if __name__ == "__main__":

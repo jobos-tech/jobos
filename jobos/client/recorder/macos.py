@@ -40,7 +40,7 @@ from pathlib import Path
 
 from jobos.client import pairing
 from jobos.client.recorder import helper, shared
-from jobos.client.recorder.shared import NO_PICTURE, QUALITY, feed_screen
+from jobos.client.recorder.shared import NO_PICTURE, QUALITY, UNSTUDIED, feed_screen
 
 BUNDLE, PROGRAM = "JobOS.app", "Contents/MacOS/JobOS"
 """The application's bundle as its build names it, and the program inside the bundle."""
@@ -229,10 +229,16 @@ def recorded_size(wide, high, scale) -> tuple[int, int]:
 class Capture(shared.Capture):
     kind = "macos"
 
+    lasting = ("video", "audio")
+    """Both streams go on from one file to the next, and ffmpeg cuts the files under them. macOS
+    takes longer to begin a stream than the one before it takes to end. With a stream for each file,
+    some of the sound and of the picture would be in neither at every change of files, and a click
+    on Stop Sharing in that moment could meet no stream that still tells of it."""
+
     stop_codes = (STOPPED,)
     """The exit codes by which a feeder tells that the person has stopped the recording, also where
-    it is the supervisor that ends it. At a change of files the supervisor hands an old feeder that
-    ends with such a code to `feeder_exit`, like one that has ended by itself (`Writer.tick`)."""
+    it is the supervisor that ends it. The supervisor looks for them before each writer's turn
+    (`Ring.hear`), so that neither writer starts again after a stop that is known by then."""
 
     def __init__(self, cfg, writers, die_with_parent):
         super().__init__(cfg, writers, die_with_parent)
@@ -299,6 +305,7 @@ class Capture(shared.Capture):
     def video_arguments(self):
         _, width, height = self.shape
         return "h264_videotoolbox", [
+            *UNSTUDIED,
             "-f", "rawvideo", "-pix_fmt", "nv12", "-video_size", f"{width}x{height}",
             "-framerate", str(self.cfg["fps"]), "-use_wallclock_as_timestamps", "1", "-i", "-",
             "-fps_mode", "passthrough",
@@ -351,7 +358,7 @@ class Side(shared.Samples):
         if self.sound:
             # In every turn of the stream, which takes 40 ms, and not only where the devices are
             # looked at, every two seconds: the recorder hears of a person's stop by the end of
-            # this feeder, and has to know it before it begins the next files.
+            # this feeder, and records the picture until then.
             self.sound.keep()
             self.sound.deliver()
 

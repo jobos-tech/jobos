@@ -1099,17 +1099,18 @@ class Writer:
         if self.roll_due():
             # The next file is opened before this one is closed: closing first would lose all of
             # the time that a new writer takes to start. Where that takes longer than the end of
-            # the old one, as on macOS, the rest of it is lost all the same. Where it does not,
-            # the two files overlap by less than a second, and a reader joins them there anyway.
+            # the old one, the rest of it is lost all the same, and a module whose source is like
+            # that names its writers in `lasting`, as macOS's does. Where it does not, the two
+            # files overlap by less than a second, and a reader joins them there anyway.
             old_proc, old_feeder = self.proc, self.feeder
             self._account_segment(old_proc)
             self.encoder_failures = 0       # this one ran a whole period
             self.start()
             self.restarts -= 1              # a new file is not a restart
             self._stop_pair(old_proc, old_feeder)
-            # The old feeder can tell only now that the person has stopped the recording. The module
-            # of macOS names the codes for that, and no module is told of any other end here. A
-            # feeder that was killed because it did not end has said nothing.
+            # The old feeder can tell only now that the person has stopped the recording, where the
+            # module names codes for that (`stop_codes`). No module is told of any other end here.
+            # A feeder that was killed because it did not end has said nothing.
             code = old_feeder.poll() if old_feeder else None
             if code in getattr(self.capture, "stop_codes", ()):
                 self.capture.feeder_exit(code, self.name)

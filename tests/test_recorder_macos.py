@@ -145,6 +145,14 @@ class Supervised(unittest.TestCase):
             ("recording", "macos", "granted", "screencapturekit"))
         self.assertEqual(self.video.encoder, "h264_videotoolbox")
 
+    def test_both_streams_last_and_ffmpeg_studies_neither_before_it_names_their_files(self):
+        self.tick()
+        self.assertEqual(self.capture.lasting, ("video", "audio"))
+        self.assertEqual(self.capture.video_arguments()[1][:6],
+                         ["-analyzeduration", "0", "-probesize", "32", "-f", "rawvideo"])
+        self.assertEqual(self.capture.audio_inputs()[:6],
+                         ["-analyzeduration", "0", "-probesize", "32", "-f", "s16le"])
+
     def test_a_recording_has_a_pixel_per_point_and_fits_the_encoder(self):
         for screen, size in (((1920, 1080, 1.0), (1920, 1080)), ((2560, 1440, 2.0), (2560, 1440)),
                              ((1710, 1107, 2.0), (2560, 1656)), ((5120, 1440, 1.0), (4096, 1152)),
@@ -351,7 +359,7 @@ class Feeders(unittest.TestCase):
         self.assertEqual((list(far.take(9)), list(near.take(9))), ([7, 7, 7, 8], [9, 9]))
 
     def test_the_sound_feeder_learns_of_the_applications_end_in_its_next_turn(self):
-        """A turn takes 40 ms. A stop that is told later than that can miss a change of files."""
+        """A turn takes 40 ms. The picture is recorded until the stop has been told."""
         for code, ends in ((macos.STOPPED, True), (macos.REFUSED, True), (0, False), (1, False)):
             with self.subTest(code):
                 sound = macos.Sound(self.program(f"#!/bin/sh\nexit {code}\n", b""))
@@ -390,6 +398,37 @@ class Feeders(unittest.TestCase):
         # Silence around them, on the clock: what the application sent is all there is to hear.
         self.assertEqual(([s for s in stereo[0::2] if s], [s for s in stereo[1::2] if s]),
                          ([7, 7, 7, 8], [9, 9]))
+
+    def test_another_microphone_is_heard_in_the_same_stream(self):
+        """The application ends by itself then, and the feeder starts it again, at the earliest two
+        seconds after its last start. The recorder notices nothing: the stream goes on, with silence
+        until the other microphone is heard."""
+        program = self.program('#!/bin/sh\necho >> "$0.turns"\ncat "$0.data"\n'
+                               '[ "$(wc -l < "$0.turns")" -gt 1 ] || exit 0\n'
+                               'until [ -e "$0.heard" ]; do sleep 0.1; done\nexit 5\n',
+                               self.sound())
+        heard, far = [], 0
+        with tempfile.TemporaryDirectory() as elsewhere:
+            feeder = subprocess.Popen(recorder.helper("macos", "sound", program), cwd=elsewhere,
+                                      env=recorder.helper_environment(dict(os.environ)),
+                                      stdout=subprocess.PIPE, start_new_session=True)
+            try:
+                while len(heard) < 8 and far < 30 * shared.RATE:
+                    block = array.array("h", feeder.stdout.read(4096))[0::2]
+                    if not block:
+                        break
+                    heard += [(far + at, sample) for at, sample in enumerate(block) if sample]
+                    far += len(block)
+                self.assertEqual([sample for _at, sample in heard], [7, 7, 7, 8] * 2)
+                self.assertGreater(heard[4][0], heard[3][0] + 1)
+                Path(f"{program}.heard").touch()
+                feeder.communicate(timeout=60)
+            finally:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(feeder.pid, signal.SIGKILL)
+                feeder.wait()
+                feeder.stdout.close()
+        self.assertEqual(feeder.returncode, macos.STOPPED)
 
     def test_a_sound_feeder_that_is_told_to_stop_tells_that_the_person_had_stopped_it(self):
         """It looks at the application in each of its turns, and the stream can have ended since."""
