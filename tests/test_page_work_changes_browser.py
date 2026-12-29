@@ -523,6 +523,41 @@ class TakenOut(Changed):
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Anew(Changed):
+    """The mail is no work, and the photographs count to it. Its own time is taken out, and it goes
+    with that. The photographs are a piece of their own then, until that is taken back. The title is
+    the person's, as every title is that he gives back."""
+
+    STEPS = """
+    const WHEN = /*TIMES*/;
+    seen.before = (await then(function () {})).all;
+    await presses("Change", "Mail and small requests");
+    seen.out = await comes(function () {
+      return presses("Take out", plain(byId("work-" + WHEN["16:12"]).innerText));
+    });
+    seen.back = await comes(takesBack);
+    """
+
+    @classmethod
+    def names(cls):
+        pieces = super().names()
+        work_names.join(cls.store, "acme", "person", pieces[3], pieces[5], cls.now, "command")
+        work_names.set_piece(cls.store, "acme", "person", pieces[5], clock.of(cls.store, "acme"),
+                             cls.now, "command", title=MAIL, counts=False)
+        return pieces
+
+    def test_a_piece_that_went_is_given_back_as_it_was(self):
+        """It says what it had said, is no work, and what was joined to it counts to it."""
+        before, out, back = (self.seen[step] for step in ("before", "out", "back"))
+        self.assertEqual([PHOTOS in shown for shown in (before, out["all"])], [False, True])
+        self.assertEqual(back["sent"], [
+            put("16:12-16:30", piece=6, sentence=ANSWERED),
+            put("16:12-16:30", title=MAIL, sentence=ANSWERED),
+            ["/set", {"piece": 7, "counts": False}], ["/join", {"piece": 4, "into": 7}], DAY])
+        self.assertEqual((back["done"], back["all"]), (BACK, [*before, *BACK]))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Known(Changed):
     """A title that another piece has or had. One of them is too old to be proposed, and since the
     planning was joined to it, it has time on the Tuesday and that one's sentence."""
@@ -859,7 +894,10 @@ class Unanswered(Changed):
     types("Piece of work", "Mail");
     seen.unread = await comes(function () { return presses("Save"); });
     seen.unread.open = document.querySelectorAll(".change").length;
+    await presses("Change", "Mail and small requests");
+    await presses("Take out");
     lists = true;
+    seen.old = await comes(takesBack);
     await presses("Change", "Booking rules for returns");
     await presses("Take out");
     await presses("Leave it");
@@ -871,6 +909,11 @@ class Unanswered(Changed):
         unread = self.seen["unread"]
         self.assertEqual((unread["said"], unread["open"]), (UNREACHABLE, 0))
         self.assertEqual(unread["done"], self.says("13:45-13:54 is in Mail now."))
+
+    def test_what_went_is_given_back_although_the_list_still_has_it(self):
+        self.assertEqual(self.seen["old"]["sent"], [
+            put("16:12-16:30", piece=6, sentence=ANSWERED),
+            put("16:12-16:30", title=MAIL, sentence=ANSWERED), DAY])
 
     def test_what_could_not_be_taken_back_can_be_taken_back_once_more(self):
         vain = self.seen["vain"]

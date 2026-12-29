@@ -263,7 +263,8 @@ function busy() {
 
 /* Send changes, one after the other, then ask for the day again and say what was done. Each of
    `steps` has the function that does it (`act`) with the `body` of its request, the body that takes
-   it `back`, and what it `says` (`worded`), or a function that says it of the piece in the answer.
+   it `back`, or a function that gives what does so as the list is then, and what it `says`
+   (`worded`), or a function that says it of the piece in the answer.
    `fields` is the identifier of the fields in which that was typed: they go once everything was
    done, unless they `stay`. The keyboard's place goes to the first element of `then` that is there,
    or of `undone` when it was taken back.
@@ -318,7 +319,8 @@ async function change({ steps, fields, stay, then, undone, offer }) {
   }
 }
 
-/* Where a piece has gone in the meantime, a step can have another body `or` for that. */
+/* Where a piece has gone in the meantime, a step can have another body `or` for that, which begins
+   it anew, and the steps `anew` that make of the new one what the old one was. */
 async function sent(step) {
   try {
     return await step.act(step.body);
@@ -326,7 +328,11 @@ async function sent(step) {
     if (trouble.error !== "no_piece" || !step.or) {
       throw trouble;
     }
-    return step.act(step.or);
+    const answer = await step.act(step.or);
+    for (const one of step.anew(answer.piece.id)) {
+      await one.act(one.body);
+    }
+    return answer;
   }
 }
 
@@ -346,9 +352,7 @@ function putting(body) {
 /* Say what was done, with a button that takes it back, the last step first. The next change takes
    the place of this one, and one that takes another back has no button of its own. */
 function did(steps, undone) {
-  const back = steps.filter(function (one) { return one.back; }).reverse().map(function (one) {
-    return { act: one.act, body: one.back, or: one.or };
-  });
+  const back = steps.filter(function (one) { return one.back; }).reverse();
   empty(parts.done);
   parts.done.append(joined(make("span"), back.length ? steps.map(function (one) {
     return worded("span", "", one.says);
@@ -356,7 +360,10 @@ function did(steps, undone) {
   page.aloud(parts.done.textContent);
   if (back.length) {
     parts.done.append(" ", pressed("Undo", function () {
-      return change({ steps: back, then: undone });
+      return change({ steps: back.map(function (one) {
+        return Object.assign({ act: one.act },
+          typeof one.back === "function" ? one.back() : { body: one.back });
+      }), then: undone });
     }));
   }
 }
@@ -507,23 +514,18 @@ function join(id, one, into) {
   });
 }
 
-/* Take a stretch out of a piece. What lies in its gaps was not in the piece. A sentence goes with
-   the last time of its day, and a piece with its last time of all, so to take that back can need
-   the sentence and a new piece with the title. */
+/* Take a stretch out of a piece. What lies in its gaps was not in the piece. */
 function takeOut(id, one, each) {
   const times = parted(each);
   const place = "work-" + each.from;
-  const said = one.sentences.find(function (its) { return its.piece === one.id; }) ||
-    one.sentences[0];
-  const again = one.stretches.length === 1 && said ? { sentence: said.text } : {};
+  const known = found.known.find(function (its) { return its.id === one.id; });
   return change({
     fields: id,
     stay: true,
     steps: [{
       act: putting,
       body: { times: times, out: true },
-      back: Object.assign({ times: times, piece: one.id }, again),
-      or: Object.assign({ times: times, title: one.title }, again),
+      back: function () { return returned(one, times, known ? known.joined : []); },
       says: [between(each.from, each.to) + " is in no piece now."]
     }],
     then: one.stretches.slice(one.stretches.indexOf(each) + 1).map(function (other) {
@@ -531,6 +533,32 @@ function takeOut(id, one, each) {
     }).concat(id + "-title", place),
     undone: [id + "-open", id + "-title", place]
   });
+}
+
+/* What puts times back into a piece that was `one`. A sentence goes with the last time that its
+   piece has on the day, and a piece with its last time of all. What was joined to it, `titles`,
+   stands alone then. So the piece is begun anew, as no work where it was none, and these are joined
+   to it again. */
+function returned(one, times, titles) {
+  const there = found.pieces.flatMap(function (each) { return each.sentences; });
+  const lost = one.sentences.filter(function (said) {
+    return one.stretches.length === 1 || !there.some(function (its) {
+      return its.piece === said.piece;
+    });
+  });
+  const said = lost.find(function (its) { return its.piece === one.id; }) || lost[0];
+  const again = said ? { sentence: said.text } : {};
+  const apart = choices().filter(function (each) { return titles.includes(each.title); });
+  return {
+    body: Object.assign({ times: times, piece: one.id }, again),
+    or: Object.assign({ times: times, title: one.title }, again),
+    anew: function (piece) {
+      return (one.counts ? [] : [{ act: setting, body: { piece: piece, counts: false } }])
+        .concat(apart.map(function (each) {
+          return { act: joining, body: { piece: each.id, into: piece } };
+        }));
+    }
+  };
 }
 
 /* What the view says */
