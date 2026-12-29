@@ -986,6 +986,7 @@ class TwoComputers(unittest.TestCase):
             code, _, _ = self.client("run")
         self.assertEqual(code, 1)
         self.assertTrue(self.recorder.stop_flag, "the recorder was told to stop")
+        self.assertTrue(self.recorder.failed, "its status is to say that nobody stopped it")
         self.assertIn("the upload loop ended", logged.output[0])
 
     def recorder_whose_run(self, ends):

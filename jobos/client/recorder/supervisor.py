@@ -1363,6 +1363,7 @@ class Ring:
         # the sentences in the status it is the class's, whose form was checked (`modules`).
         cfg["profile"] = getattr(type(self.capture), "profile", PROFILE)
         self.stop_flag = False
+        self.failed = False     # it ends because something in its program does not go on
         self.signal_text: str | None = None
         # The word for the gate where the last pass recorded nothing although the capture
         # module allowed it (`allowed`), "" where the module's own word stands.
@@ -1744,8 +1745,11 @@ class Ring:
             if self.capture:
                 self.capture.close()
             log(self.logfh, "recorder stopped")
+            # Both writers have ended. That it was stopped is said only by a recorder that was told
+            # to end, so that whoever reads the status can tell it from one that has failed.
+            state = "stopped" if self.stop_flag and not self.failed else "no_signal"
             self.write_status(self.status(
-                [writer._state("stopped", alive=False) for writer in self.writers]))
+                [writer._state(state, alive=False) for writer in self.writers]))
             self.forget()
         return 0
 

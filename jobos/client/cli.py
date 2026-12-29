@@ -864,7 +864,7 @@ def _run(args: argparse.Namespace) -> int:
             # instead, so that whoever started it sees it end and can start it again.
             run.log.exception("the upload loop ended; the recorder stops with it")
             broken.append(True)
-            recorder.stop_flag = True
+            recorder.failed = recorder.stop_flag = True
 
     uploader = threading.Thread(target=deliver, name="uploader", daemon=True)
     uploader.start()
