@@ -381,13 +381,21 @@ class Notes:
                 return identifier
 
     def remove(self, job: str, identifier: str) -> dict:
-        """Remove a note of the job. Returns it whole, as it was."""
+        """Remove a note of the job. Returns it whole, as it was, and where replies to colleagues
+        rest on it how many lost their words with it (`forgetting.removed`)."""
+        from jobos.server import forgetting     # which imports this module
+
+        replied = {}
         with self._write() as db:
             row = db.execute(_NOTE, (job, identifier)).fetchone()
             if row is None:
                 raise NotesError("no_note", f"the job {job} has no note {identifier}")
             db.execute("DELETE FROM notes WHERE job = ? AND id = ?", (job, identifier))
-        return _given(row)
+            if self._store is not None:
+                replied = forgetting.removed(self._store, db, job, noted=[identifier])
+        if replied:
+            self._store.settle(forgetting.SETTLE_SECONDS)
+        return {**_given(row), **replied}
 
     # Reading
 

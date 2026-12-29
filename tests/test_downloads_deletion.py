@@ -220,7 +220,8 @@ class Deleting(Builds, care_records_case.Case):
             self.delete(T0 + 10, T0 + 20)
         self.assertEqual(logs.records[0].getMessage(),
                          "deletion 1 of acme, asked for by the owner: 1 recordings, 100 bytes, "
-                         "0 meetings, 0 notes, 0 statements, 1 downloads, 0 pieces of work")
+                         "0 meetings, 0 notes, 0 statements, 1 downloads, 0 pieces of work, "
+                         "0 replies")
 
 
 class Told(Builds, test_care_records_commands.CommandCase):

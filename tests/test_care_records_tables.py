@@ -10,6 +10,9 @@ from tests.care_records_case import P, T0, Case
 
 OF_A_DELETION = {"deletions", "deletion_work", "deleted"}
 
+WORDS = {"tasks": "what", "drafts": "text"}
+"""The tables whose rows stay and lose words, each with a column that has some."""
+
 
 class Tables(Case):
     def tables(self) -> set[str]:
@@ -83,6 +86,15 @@ class Tables(Case):
                        (first, last, self.client.id))
             db.execute("INSERT INTO work_sentences VALUES (1, ?, ?, 'Made it.', 'pass', 1)",
                        (first, rests))
+            db.execute("INSERT INTO tasks (id, job, source, conversation, message, version, "
+                       "author, text, quote, files, images, state, filed_at, what) VALUES (1, "
+                       "'acme', 'teams', '1', '1', 1, 'Ben Sample', 'When?', '', '[]', 0, 'ready', "
+                       "0, 'The day')")
+            db.execute("INSERT INTO drafts (job, source, task, conversation, text, state, "
+                       "created_at) VALUES ('acme', 'teams', 1, '1', 'On Monday.', 'ready', 0)")
+            db.execute("INSERT INTO draft_sources (task, round, number, job, kind, client, at, "
+                       "until, quote) VALUES (1, 1, 1, 'acme', 'meeting', ?, ?, ?, 'on Monday')",
+                       (self.client.id, first + 5, first + 9))
         for table in deletion.KEPT:
             if table not in OF_A_DELETION and not self.rows(table):
                 self.filled(table)
@@ -92,8 +104,11 @@ class Tables(Case):
         kept = {table: self.rows(table) for table in deletion.KEPT if table not in OF_A_DELETION}
         days = [note["id"] for note in self.plan(first, last)["plan"]["day_notes"]]
         self.assertEqual(self.delete(first, last, day_notes=days)["unfinished"], 0)
-        self.assertEqual({table: self.rows(table) for table in deletion.REMOVED},
-                         dict.fromkeys(deletion.REMOVED, []))
+        self.assertEqual({table: self.rows(table) for table in deletion.REMOVED.keys() - WORDS},
+                         dict.fromkeys(deletion.REMOVED.keys() - WORDS, []))
+        for table, column in WORDS.items():
+            [row] = self.store._connection.execute(f"SELECT {column} FROM {table}")
+            self.assertEqual(tuple(row), ("",), table)
         self.assertEqual({table: self.rows(table) for table in kept}, kept)
         self.assertEqual({table: len(self.rows(table)) for table in OF_A_DELETION},
                          {"deletions": 1, "deletion_work": 0, "deleted": 12})

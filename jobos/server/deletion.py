@@ -24,6 +24,9 @@ and with it every sentence that rests on it and every piece of work of which no 
 (`work.gone_with`), also where the owner keeps the records of the meetings: nobody could check an
 hour whose recording is gone.
 
+A reply that an agent drafted for a colleague rests on such recordings, notes and statements. Where
+one of them goes, the words of the reply go, and the task stays (`forgetting.gone_with`).
+
 The words that were read on the screens and those that were heard in the sound go with the rows of
 their recordings. Where one of these recordings is being read, the process that reads it is ended,
 and the pictures that it was given go (`text_pass.Pass.forget`). Where one is being heard, that
@@ -79,7 +82,8 @@ from typing import Any, Callable
 
 from jobos import files, ring
 from jobos.hermes_plugin.tools import pictures_dir
-from jobos.server import clock, meetings, play, statements, text_pass, timeline, work
+from jobos.server import (clock, forgetting, meetings, play, statements, text_pass, timeline,
+                          work)
 from jobos.server.archive import Archive
 from jobos.server.downloads import Downloads
 from jobos.server.store import Client, Store, StoreError
@@ -127,6 +131,11 @@ REMOVED = {
     "work": "a piece of work goes with its last minute, and with it its title",
     "work_times": "the minutes of a removed recording go, and what is left of their stretch stays",
     "work_sentences": "a sentence goes where a minute goes on which it rests",
+    "draft_sources": "those that lie in a removed recording go, or whose note or statement goes, "
+                     "with all that the same reply rests on",
+    "drafts": "the words go of those that rest on what is removed; that there was one stays",
+    "tasks": "what was said of a task goes with the words of its reply; the task stays, with the "
+             "message of the colleague",
 }
 """The tables of the records that lose what they hold of a deleted stretch, each with what goes."""
 
@@ -139,9 +148,6 @@ KEPT = {
     "pairings": "digests of the codes that computers were paired with",
     "conversations": "what was read of the person's chats, which is not made of recordings",
     "messages": "as `conversations`",
-    "tasks": "as `conversations`, with what was done about it",
-    "drafts": "as `conversations`, with what an agent wrote for it",
-    "draft_sources": "as `drafts`, with what that rests on",
     "readers": "how the readers of the chats are doing",
     "reader_events": "as `readers`",
     "reader_since": "as `readers`",
@@ -323,6 +329,9 @@ class _Plan:
     worked: dict
     """What the pieces of work lose (`work.gone_with`)."""
 
+    replied: dict
+    """The replies that lose their words, and those that name nothing (`forgetting.gone_with`)."""
+
     copies: list[str]
 
     left: list[dict]
@@ -364,7 +373,7 @@ class _Plan:
                 "meetings": len(self.told), "notes": len(self.notes) + len(gone),
                 "statements": len(self.stated["statements"]), "downloads": len(self.taken),
                 "work": sum(bool(piece["days"]) for piece in self.worked["pieces"]),
-                "replies": 0}
+                "replies": self.replied["replies"]}
 
     def shown(self) -> dict:
         """The plan as the owner is given it."""
@@ -534,10 +543,11 @@ class Deletions:
                     self._at_work.add(number)
                 made = self._entry(number)
                 log.info("deletion %d of %s, asked for by %s: %d recordings, %d bytes, "
-                         "%d meetings, %d notes, %d statements, %d downloads, %d pieces of work",
+                         "%d meetings, %d notes, %d statements, %d downloads, %d pieces of work, "
+                         "%d replies",
                          number, job, asked_by.id if asked_by else "the owner", made["recordings"],
                          made["bytes"], made["meetings"], made["notes"], made["statements"],
-                         made["downloads"], made["work"])
+                         made["downloads"], made["work"], made["replies"])
                 self._do(made, _UNDER_THE_LOCK)
             self._do(made, _AFTER_IT)
             self._end(made)
@@ -610,6 +620,9 @@ class Deletions:
                      if client.id in (losing if named is None else named)],
             rows=rows, meetings=noted, judged=judged, notes=notes, day_notes=days, stated=stated,
             downloads=downloads, worked=work.gone_with(db, job, rows, clock.of(self.store, job)),
+            replied=forgetting.gone_with(
+                db, job, rows, [one["id"] for one in stated["statements"]],
+                [note["id"] for note in notes] + [note["id"] for note in days if note["goes"]]),
             copies=copies(self.store.path), left=found, being_written=being_written)
 
     def _days(self, job: str, first: int, last: int,
@@ -711,6 +724,7 @@ class Deletions:
         db.executemany("UPDATE downloads SET state = 'removing' WHERE number = ?",
                        [(one["number"],) for one in plan.downloads])
         work.take_out(db, job, plan.worked)
+        forgetting.take_out(self.store, db, plan.replied, now)
         # From here on no transcript of these meetings is given to anybody, until each was looked
         # for again in the sound that is left (`_meetings`). Its row names the sound that was
         # there until then, and a record that was written from the removed words names that too.
