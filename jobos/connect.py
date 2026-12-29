@@ -516,6 +516,15 @@ def _starts(made: object) -> tuple | None:
     return (made.get("command"), made.get("args")) if isinstance(made, dict) else None
 
 
+def another(entry: Entry) -> str | None:
+    """The Python of another JobOS that an entry of the list starts, by the rule by which an update
+    leaves a role to that one. None where the entry starts this JobOS, or one that is gone. Two
+    JobOS with one home have one list."""
+    from jobos import update        # which uses this module itself
+
+    return update.of_another(str(entry.made.get("command") or ""), mcp.command(entry.job)[0])
+
+
 def enter(dirs: paths.Dirs, entry: Entry) -> None:
     """Put the entry into the agent's settings as this JobOS makes it, and onto the list. Raises
     `NotDone`, `Unexpected` or `OSError`, and then an entry that the settings do not have is not on
@@ -558,14 +567,15 @@ class Taken(NamedTuple):
     """What JobOS leaves alone, because the person has changed it."""
     left: list[str]
     """What could not be done, each with what the person can do. The entry stays on the list, and
-    the next call goes on with it."""
+    the next call goes on with it. Beside something `done` it is the list alone that could not be
+    changed."""
 
 
 def take_out(dirs: paths.Dirs, entry: Entry) -> Taken:
     """Take an entry out of the agent's settings and off the list. Prints nothing and raises
     nothing."""
     agent = AGENTS[entry.agent]
-    where = _settings(entry)
+    where = in_settings(entry)
     listed = [one.job for one in entries(dirs) if one.agent == entry.agent]
     try:
         before = stand(dirs, entry)
@@ -575,53 +585,64 @@ def take_out(dirs: paths.Dirs, entry: Entry) -> Taken:
             said = agent.take(Path(entry.file), entry.name)
             if stand(dirs, entry) is not Stand.NONE:
                 raise NotDone(f"{said}, and the entry is still there.")
-        _forget(dirs, entry)
     except (NotDone, Unexpected, OSError) as error:
         return Taken([], [], [_not_out(entry, "could not", _why(entry, error))])
+    try:
+        _forget(dirs, entry)
+        left = []
+    except OSError as error:
+        left = [f"JobOS's list of its entries still has `{entry.name}`. {_why(entry, error)}"]
     if before is Stand.NONE and entry.job in listed:
-        return Taken([f"There was no entry `{entry.name}` any more in {where}."], [], [])
+        return Taken([f"There was no entry `{entry.name}` any more in {where}."], [], left)
     if before is Stand.NONE:
         # A slip in the name: the agent goes on with what is entered, and the person has to know.
         others = f" JobOS has entered {_in_a_row(listed, 'and')} there." if listed else ""
-        return Taken([f"There is no entry `{entry.name}` in {where}.{others}"], [], [])
+        return Taken([f"There is no entry `{entry.name}` in {where}.{others}"], [], left)
     return Taken([f"The entry `{entry.name}` is out of {where}. {_capital(agent.name)} has the "
-                  "tools of JobOS until it is started anew."], [], [])
+                  "tools of JobOS until it is started anew."], [], left)
 
 
 class Entered(NamedTuple):
+    """What becomes of the entries of the list when JobOS is removed. Those that stay are in
+    sentences, which say why and how a person takes the entry out."""
+
     goes: list[Entry]
-    stays: list[str]
-    """Of each other entry why it stays, in sentences that say how a person takes it out."""
+    kept: list[str]
+    """Those that the person has changed or that start another JobOS."""
+    left: list[str]
+    """Those that JobOS cannot take out."""
+    theirs: list[Entry]
+    """Those among the kept that another JobOS with this home made, which finds them by the same
+    list."""
 
 
 def entered(dirs: paths.Dirs) -> Entered:
-    """What `take_out` will do with the entries of the list, for a plan that a person reads before
-    they agree. It looks into the settings and changes nothing. An entry that is no longer there
-    is in neither of the two lists."""
-    goes, stays = [], []
+    """What the removal of JobOS does with the entries of the list, for a plan that a person reads
+    before they agree. It looks into the settings and changes nothing. An entry that is no longer
+    there is in none of these lists."""
+    found = Entered([], [], [], [])
     for entry in entries(dirs):
-        why = AGENTS[entry.agent].unable()
+        agent = AGENTS[entry.agent]
+        why = agent.unable()
         try:
             now = stand(dirs, entry)
         except (Unexpected, OSError) as error:
             now, why = None, _why(entry, error)
+        theirs = another(entry) if now in (Stand.OLDER, Stand.OTHER) else None
+        if theirs:
+            found.theirs.append(entry)
         if now is Stand.OTHER:
-            stays.append(_of_another(entry))
+            found.kept.append(_of_another(entry))
+        elif theirs:
+            found.kept.append(f"The entry `{entry.name}` in {in_settings(entry)}, starts another "
+                              f"JobOS, that of {theirs}, and stays for that one. To take it out, "
+                              f"{agent.by_hand(entry.name, entry.file)}.")
         elif now is not Stand.NONE:
             if why:
-                stays.append(_not_out(entry, "cannot", why))
+                found.left.append(_not_out(entry, "cannot", why))
             else:
-                goes.append(entry)
-    return Entered(goes, stays)
-
-
-def another(entry: Entry) -> str | None:
-    """The Python of another JobOS that an entry of the list starts, by the rule by which an update
-    leaves a role to that one. None where the entry starts this JobOS, or one that is gone. Two
-    JobOS with one home have one list."""
-    from jobos import update        # which uses this module itself
-
-    return update.of_another(str(entry.made.get("command") or ""), mcp.command(entry.job)[0])
+                found.goes.append(entry)
+    return found
 
 
 def refresh(dirs: paths.Dirs, entry: Entry) -> str:
@@ -666,13 +687,14 @@ def told(dirs: paths.Dirs) -> str:
     return f"JobOS has entered {jobs}. `jobos connect` says how these entries stand."
 
 
-def _settings(entry: Entry) -> str:
+def in_settings(entry: Entry) -> str:
+    """Where an entry is, as a part of a sentence."""
     return f"the settings of {AGENTS[entry.agent].name}, {entry.file}"
 
 
 def _not_out(entry: Entry, could: str, why: str) -> str:
     """That an entry stays although it is JobOS's, why, and how a person takes it out."""
-    return (f"The entry `{entry.name}` {could} be taken out of {_settings(entry)}. {why} To take "
+    return (f"The entry `{entry.name}` {could} be taken out of {in_settings(entry)}. {why} To take "
             f"it out yourself, {AGENTS[entry.agent].by_hand(entry.name, entry.file)}.")
 
 

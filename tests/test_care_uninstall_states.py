@@ -19,6 +19,9 @@ no, with a yes and a no, and with two yeses. What it promises is held each time:
 5. The plan has named what is not JobOS's before anything is asked, and the second question names
    every kind of thing that its yes deletes.
 
+In every second state `jobos connect` has entered a job into AI agents (`State.of_ai_agents`). What
+the five say of those entries stands in one place (`Promises.takes_out`).
+
 A state that breaks one of them prints its seed, the promise and what the state is. One alone:
 
     python3 -m unittest tests.test_care_uninstall_states.States.test_state_017
@@ -62,12 +65,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from jobos import autostart, cli, files, hermes, own_files, paths, ring, uninstall
+from jobos import autostart, cli, connect, files, hermes, own_files, paths, ring, uninstall
 from jobos.client import api, deletions, icon, pairing, uploader
 from jobos.client import run as client_run
 from jobos.client.recorder import macos, supervisor
 from jobos.own_files import Class, Kind
 from jobos.server.store import Store
+from tests import connect_support
 from tests.care_uninstall_support import RECEIPT, T0, TOKEN, Computer, begins
 
 (FURTHER, UNTOLD, ENTRIES, MACS, TOOLS, PLACED, LINKED, SHUT, OWN, SEEN, ANSWERS, AGAIN, BEGUN,
@@ -153,6 +157,18 @@ APP, BUILD, PICTURE = "file of the application", "file of a build", "picture of 
 NOTE = "note about the ring"
 TOOL, PLUGIN, ANOTHERS = ("file of the tool", "file of the plugin",
                           "file of a plugin that can be another JobOS's")
+OF_AN_AGENT = "file with the settings of an AI agent"
+
+STANDS = {"own": "/opt/py/bin/python3", "gone": "/opt/gone/bin/python3",
+          "another's": "/opt/theirs/bin/python3", "changed": "/opt/py/bin/python3",
+          "taken out": "/opt/py/bin/python3", "in settings that nobody can read":
+          "/opt/py/bin/python3", "in an agent without its command": "/opt/py/bin/python3"}
+"""How an entry in an AI agent can stand, each with the Python that it starts: this JobOS made it,
+or one that is gone, or another one that is here. The person has changed it or taken it out. Or
+JobOS cannot take it out."""
+
+GO, HINDERED = ("own", "gone"), tuple(STANDS)[-2:]
+"""The entries that go with a yes, and those that nobody but the person can take out."""
 
 PID = 4711
 """The number of a process, where the list of the programs is one of the test."""
@@ -275,6 +291,11 @@ class State:
             self.seed = 32 * (seed - ICON)
         self.test, self.random, self.at = test, random.Random(made), at
         self.later = random.Random(f"the list and the icon {seed}")
+        self.entering = random.Random(f"the entries in AI agents {seed}")
+        self.entries = {}       # how the entry of each AI agent stands, by the agent's word
+        self.list_of_entries = Path("/")    # JobOS's, of what it has entered
+        self.knows = False      # whether the command finds that list
+        self.is_behind = False  # and whether a link is in its place, or in that of its directory
         self.shows = False      # whether an icon runs
         self.in_use = set()     # the files that the system does not remove
         self.detached = []      # the directories whose disk is away while the command runs
@@ -478,6 +499,42 @@ class State:
             self.told.append("which is on the list")
         self.looked_at(agent, another, known=listing_it or not another)
 
+    def of_ai_agents(self, dirs, links):
+        """AI agents have settings of their own, into which JobOS has entered a job (`STANDS`). Its
+        list of the entries can be on another disk, with a link in its place."""
+        self.test.agent_commands.clear()
+        self.test.have_jobos.clear()
+        self.test.have_jobos.add(STANDS["another's"])
+        if self.entering.random() < 0.5:
+            return
+        self.list_of_entries = connect.entries_file(dirs)
+        for word in self.entering.sample(("cursor", "vscode", "gemini", "claude-code"),
+                                         self.entering.choice((1, 1, 2))):
+            command, how = connect_support.COMMANDS.get(word), self.entering.choice([*STANDS])
+            if how == "in an agent without its command" and not command:
+                how = "own"
+            agent, was = connect.AGENTS[word], connect_support.SETTINGS[word]
+            file = Path(agent.place())
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(was, encoding="utf-8")
+            self.test.agent_commands.add(command)
+            with mock.patch.object(self.test, "python", STANDS[how]):
+                connect.enter(dirs, connect.of(agent, "acme"))
+            if how == "in an agent without its command":
+                self.test.agent_commands.discard(command)
+            file.write_text({"changed": file.read_text(encoding="utf-8").replace(
+                '"acme"', '"acme", "more"'), "taken out": was,
+                "in settings that nobody can read": "{"}.get(
+                    how, file.read_text(encoding="utf-8")), encoding="utf-8")
+            self.entries[word], self.what[str(file)] = how, OF_AN_AGENT
+            self.told.append(f"an entry in {agent.name}, {how}")
+        self.note(self.list_of_entries, WORKING)
+        if links and self.entering.random() < 0.1:
+            there = self.at / "my list.json"
+            self.list_of_entries.rename(there)
+            self.what[str(there)] = OUTSIDE
+            self.link(self.list_of_entries, there)
+
     def looked_at(self, agent, another, known=True):
         """An agent has looked at pictures in the temporary directory that Hermes gives its tools,
         and one of another kind in that of the terminal, which can be the same. Files of the
@@ -513,6 +570,11 @@ class State:
                 self.what[str(there / Path(name).relative_to(link))] = OUTSIDE
             if known and top.is_dir():
                 self.unseen[str(link)] = top
+
+    @property
+    def lists(self):
+        """The lists of JobOS's from which a removal takes what it has taken out elsewhere."""
+        return self.list_of_agents, str(self.list_of_entries)
 
     @contextlib.contextmanager
     def entered(self):
@@ -578,6 +640,7 @@ class State:
             for path in beside:
                 if self.chance(0.2):
                     self.file(getattr(dirs, name) / path, MINE)
+        self.of_ai_agents(dirs, links=POSIX and seed)
         if POSIX and seed:
             self.links(dirs)
         for name in ("config", "data", "state") if seed else ():
@@ -1194,6 +1257,8 @@ class State:
         self.server_has &= {*noted} if isinstance(noted, dict) else set()
         missing = [path for path in self.what if not os.path.lexists(path)]
         assert not missing, missing
+        self.is_behind = self.list_of_entries.is_symlink() or dirs.state.is_symlink()
+        self.knows = self.list_of_entries.is_file() and not self.is_away(self.list_of_entries)
         self.above = {str(above) for path in self.what for above in Path(path).parents}
         return self
 
@@ -1274,7 +1339,7 @@ class Promises(Computer):
                     continue
                 is_cut = "The command was ended before it was done." in out
                 for held in (self.stays, self.goes_on, self.serves_on, self.shows_on, self.is_said,
-                             self.is_named) if not is_cut else (self.stays,):
+                             self.is_named, self.takes_out) if not is_cut else (self.stays,):
                     broken += [f"{one} ({given})" for one in held(state, given, before, after, out)]
                 broken += [f"{one} ({given})" for one in self.commands(state, out)]
                 if given != "no" and state.seed > NO_CHANGE:
@@ -1537,7 +1602,8 @@ class Promises(Computer):
         aside = self.set_aside(state, before)
         for path, was in before.items():
             what = state.what.get(path)
-            if after.get(path) == was or path in after and path == state.list_of_agents:
+            if (after.get(path) == was or path in after and path == state.list_of_agents
+                    or what == OF_AN_AGENT):        # of which `takes_out` tells
                 continue
             if after.get(aside.get(path)) == was:
                 continue
@@ -1581,7 +1647,7 @@ class Promises(Computer):
                     *((RECORDING,) if given == "yes, yes" else ()),
                     *((APP, BUILD) if state.untold != "client" else ()))
                     and os.path.basename(path) not in (LEAVING[1:] if waits else LEAVING)
-                    and path != state.list_of_agents):
+                    and what != OF_AN_AGENT and path not in state.lists):
                 yield f"2: {path} is taken from a role that may run or be started"
         for one, covers in ((LIST, (DELETED,)), (DAMAGED, (DELETED, RECORDING))):
             if any(what == one and path not in after for path, what in state.what.items()):
@@ -1602,7 +1668,7 @@ class Promises(Computer):
         for path, what in state.what.items():
             if (after.get(path) != before.get(path) and what not in (PLUGIN, TOOL, PICTURE)
                     and not (what == LIST and path in after)    # the end of a deletion is noted
-                    and path != state.list_of_agents and not (what == ENTRY and (
+                    and what != OF_AN_AGENT and path not in state.lists and not (what == ENTRY and (
                         state.is_frozen or re.search("server|icon", os.path.basename(path))))):
                 yield f"2: {path}, a {what}, is taken from a recorder that still runs"
         if not any(re.match("The recorder (is not ended|still runs)", one) for one in left):
@@ -1725,7 +1791,8 @@ class Promises(Computer):
                             or whole[1].startswith("Recordings among")      # and not in the ring
                             and os.path.dirname(path) == str(state.ring)
                             or there[path] in (LIST, DAMAGED, NOTE)     # with one of its own then
-                            or any(f"list of agents stays in {path}, " in one for one in kept)
+                            or any(one.startswith("JobOS's list ") and f" stays in {path}, " in one
+                                   for one in kept)
                             or self.nearest(state, path, there[path], out) not in places):
                         continue
                     yield f"3: {path} is there, and is said to be removed: {sentence}"
@@ -2027,6 +2094,49 @@ class Promises(Computer):
                         what in self.kinds(word) for word in asked.split()):
                     yield f"5: a {what} is gone, and was not asked about: {asked or 'nothing was'}"
 
+    def takes_out(self, state, given, before, after, out):
+        """Of all five what is about the entries in AI agents. One that this JobOS has made, or one
+        that is gone, leaves the settings, and nothing else in them changes. Every other one stays
+        as it is. The plan names each with the file, and so does the summary, which says of one that
+        stays how the person takes it out. One that nobody can take out keeps the tool, and as long
+        as such a one or that of another JobOS is there the list of them stays."""
+        plan = re.split(r"(?m)^(?:This )?JobOS is (?:not wholly )?removed from this computer",
+                        out)[0].splitlines()
+        said = self.sections(out)
+        ends = [*said.get("Kept", ()), *said.get("Could not be removed", ())]
+        for word, how in state.entries.items():
+            agent, was = connect.AGENTS[word], connect_support.SETTINGS[word]
+            file, entry = agent.place(), "`jobos-acme`"
+            goes = given != "no" and state.knows and not state.is_behind and how in GO
+            if goes:
+                now = Path(file).read_text(encoding="utf-8")
+                if now != was and (word in ("cursor", "vscode") or re.sub(r"\s", "", now).replace(
+                        ',"mcpServers":{}', "") != re.sub(r"\s", "", was)):
+                    yield f"3: the entry is not out of {file}, or more than that is: {now}"
+                if not any(one.startswith(f"The entry {entry} is out of the settings of "
+                                          f"{agent.name}, {file}. ")
+                           for one in said.get("Removed", ())):
+                    yield f"3: the entry is out of {file}, and the summary does not say so"
+            elif after.get(file) != before.get(file):
+                yield f"2: {file}, with an entry that is {how}, is changed"
+            if not state.knows or how == "taken out":
+                continue
+            if not any(entry in line and file in line for line in plan):
+                yield f"5: the entry in {file} is not named in the plan"
+            if given != "no" and not goes and not any(
+                    entry in one and file in one and re.search("take it out|takes it out", one)
+                    for one in ends):
+                yield f"3: the entry stays in {file}, and the summary does not say how it goes"
+        if given == "no" or not state.knows:
+            return
+        stands = {*state.entries.values()}
+        if self.became and (stands & {*HINDERED} or state.is_behind and stands != {"taken out"}):
+            yield "3: the tool is gone, and an entry could not be taken out"
+        for word, how in state.entries.items():
+            if how in ("another's", *HINDERED) and word not in {
+                    one.agent for one in connect.entries(state.dirs)}:
+                yield f"2: the list by which the entry in {word} is found has it no more"
+
     def commands(self, state, out):
         """The fourth, of the commands of JobOS that are given: each names the home that this run
         was for, and one that goes on has the options that were typed."""
@@ -2186,6 +2296,27 @@ class IconFaults(Broken):
             **vars(own_files), "walk": lambda *of: [
                 replace(one, what=Class.UNKNOWN) if one.path.parent.name == "front" else one
                 for one in walk(*of)]}))
+
+
+@unittest.skipUnless(ONE_BY_ONE, "elsewhere these numbers make other states")
+class EntryFaults(Broken):
+    """The same with entries in AI agents."""
+
+    def test_an_entry_that_is_said_to_go_and_stays(self):
+        self.shows(3, 40, "_take_entries_out", lambda *_: None)
+
+    def test_an_entry_of_another_jobos_that_goes(self):
+        self.shows(2, 12, "_entered", lambda dirs: connect.Entered(
+            connect.entries(dirs), [], [], []))
+
+    def test_a_plan_that_does_not_name_an_entry(self):
+        self.shows(5, 40, "_about_entered", lambda _: [])
+
+    def test_an_entry_that_nobody_can_take_out_and_of_which_nothing_is_said(self):
+        self.shows("3, 5", 77, "_entered", lambda dirs: connect.entered(dirs)._replace(left=[]))
+
+    def test_a_list_that_goes_although_another_jobos_finds_its_entry_by_it(self):
+        self.shows(2, 12, "_entered", lambda dirs: connect.entered(dirs)._replace(theirs=[]))
 
 
 class InARun(unittest.TestCase):

@@ -31,8 +31,8 @@ BY_HAND = "JobOS is removed from this computer, but for its tool, which the last
 THE_TOOL_STAYS = "JobOS is removed from this computer, but for its tool, which stays."
 SHARED = "This JobOS is removed from this computer. What it shares with another one stays."
 NOT_WHOLLY = "JobOS is not wholly removed from this computer."
-MCP = ("An AI agent that was given `jobos mcp` keeps the entry for it in its own settings. Without "
-       "the tool the entry starts nothing. Take it out there.")
+MCP = ("An AI agent to which you gave `jobos mcp` yourself keeps the entry for it in its own "
+       "settings. Without the tool the entry starts nothing. Take it out there.")
 
 
 class Ends(Computer):
@@ -1161,7 +1161,7 @@ class Windows(Ends):
         self.assertEqual(lines[0], BY_HAND)
         self.assertEqual(lines[-3:], [
             MCP, "One thing is left to run, because Windows removes no program that is running. "
-                 "Close each AI agent that was given `jobos mcp` first: as long as it is open, it "
+                 "Close each AI agent that has the tools of JobOS first: as long as it is open, it "
                  f"keeps a `python.exe` in {self.prefix} running. Then run:",
             f"    & '{sys.executable}' tool uninstall jobos"])
         self.assertNotIn("What the system keeps:", lines)

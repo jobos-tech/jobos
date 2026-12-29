@@ -180,6 +180,8 @@ TABLE: dict[str, tuple[Row, ...]] = {
         _replaced(r"deletions\.json", Class.WORKING),
         _directory("(?:deletions|ring-kept)", Class.WORKING, Row(r"recorder\.lock", Class.WORKING)),
         _replaced(r"(?:update|helper|newer)\.json", Class.WORKING),
+        # What JobOS has entered into the settings of AI agents (`jobos.connect`).
+        _replaced(r"agent-entries\.json", Class.WORKING),
         Row(r"update\.window", Class.WORKING),
         # A file for each request that a job's agent makes to a model, with what the model took. The
         # plugin writes it, and the server takes it into its records. The size of each of the three

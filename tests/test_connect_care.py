@@ -72,6 +72,7 @@ class Refresh(Account):
         self.connected("cursor")
         self.edit("cursor", '"acme"', '"acme", "more"')
         text = self.text("cursor")
+        self.have_jobos.add(mcp.command("acme")[0])     # whichever JobOS made it
         self.moves(MOVED)
         self.assertEqual(self.refresh(), [
             f"The entry `jobos-acme` in {self.file('cursor')} was changed since JobOS made it, and "
@@ -219,15 +220,15 @@ class Removal(Account):
             self.connected(agent)
         self.moves(MOVED)       # what an older JobOS made goes as well
         texts, calls = [self.text(agent) for agent in FILES], self.calls()
-        goes, stays = connect.entered(self.dirs)
-        self.assertEqual(([(one.agent, one.name, one.file) for one in goes], stays), (
-            [(agent, "jobos-acme", str(self.file(agent))) for agent in FILES], []))
+        goes, kept, left, theirs = connect.entered(self.dirs)
+        self.assertEqual(([(one.agent, one.name, one.file) for one in goes], kept, left, theirs), (
+            [(agent, "jobos-acme", str(self.file(agent))) for agent in FILES], [], [], []))
         self.assertEqual(([self.text(agent) for agent in FILES], self.calls()), (texts, calls))
         for entry in goes:
             done, kept, left = connect.take_out(self.dirs, entry)
             self.assertEqual((len(done), kept, left), (1, [], []))
             self.assertNotIn("jobos-acme", self.servers(entry.agent))
-        self.assertEqual(connect.entered(self.dirs), ([], []))
+        self.assertEqual(connect.entered(self.dirs), ([], [], [], []))
         self.assertFalse(connect.entries_file(self.dirs).exists())
 
     def test_what_does_not_go_is_said_with_the_way_to_take_it_out(self):
@@ -238,9 +239,9 @@ class Removal(Account):
         self.edit("cursor", '"acme"', '"acme", "more"')
         self.file("claude-app").write_text("[]", encoding="utf-8")
         self.file("gemini").write_bytes(SETTINGS["gemini"].encode("utf-8"))
-        goes, stays = connect.entered(self.dirs)
-        self.assertEqual([one.agent for one in goes], ["claude-code"])
-        self.assertEqual(stays, [
+        goes, kept, left, theirs = connect.entered(self.dirs)
+        self.assertEqual(([one.agent for one in goes], theirs), (["claude-code"], []))
+        self.assertEqual(left, [
             "The entry `jobos-acme` cannot be taken out of the settings of Codex, "
             f"{self.file('codex')}. The command `codex`, with which Codex changes its settings, "
             "was not found. To take it out yourself, take `jobos-acme` under `mcp_servers` out of "
@@ -249,7 +250,8 @@ class Removal(Account):
             f"{self.file('claude-app')}. {self.file('claude-app')} is not as the Claude "
             "application keeps its settings: it does not hold an object, so it is left alone. To "
             "take it out yourself, take `jobos-acme` under `mcpServers` out of "
-            f"{self.file('claude-app')}.",
+            f"{self.file('claude-app')}."])
+        self.assertEqual(kept, [
             f"Cursor (Grok Build) has an entry `jobos-acme` in {self.file('cursor')} that this "
             "JobOS did not make, or that was changed since. It is left alone. To take it out, take "
             f"`jobos-acme` under `mcpServers` out of {self.file('cursor')}."])
@@ -267,13 +269,33 @@ class Removal(Account):
         self.has("vscode")
         self.connected("vscode")
         self.commands = set()
-        [entry], stays = connect.entered(self.dirs)
-        self.assertEqual(stays, [])
+        [entry], *others = connect.entered(self.dirs)
+        self.assertEqual(others, [[], [], []])
         self.assertEqual(len(connect.take_out(self.dirs, entry).done), 1)
         self.assertEqual(self.text("vscode"), SETTINGS["vscode"])
 
+    @unittest.skipUnless(os.name == "posix" and os.geteuid(), "the rights of a directory")
+    def test_one_that_is_out_and_still_on_the_list(self):
+        """Where the list cannot be changed, that is what is said, and not that the entry stays."""
+        self.has("cursor")
+        self.connected("cursor")
+        self.dirs.state.chmod(0o500)
+        self.addCleanup(self.dirs.state.chmod, 0o700)
+        status, out, err = self.jobos("disconnect", "acme")
+        self.assertEqual((status, self.text("cursor")), (1, SETTINGS["cursor"]))
+        self.assertTrue(out.startswith("The entry `jobos-acme` is out of the settings of Cursor "),
+                        out)
+        self.assertEqual(err, (
+            "jobos: JobOS's list of its entries still has `jobos-acme`. "
+            f"{connect.entries_file(self.dirs)} cannot be used: Permission denied.\n"))
+        self.dirs.state.chmod(0o700)
+        self.assertEqual(self.jobos("disconnect", "acme"), (0, (
+            "There was no entry `jobos-acme` any more in the settings of Cursor (Grok Build), "
+            f"{self.file('cursor')}.\n"), ""))
+        self.assertEqual(self.noted(), [])
+
     def test_an_account_without_an_entry(self):
-        self.assertEqual(connect.entered(self.dirs), ([], []))
+        self.assertEqual(connect.entered(self.dirs), ([], [], [], []))
         self.assertEqual(sorted(COMMANDS), ["claude-code", "codex", "gemini"])
 
 

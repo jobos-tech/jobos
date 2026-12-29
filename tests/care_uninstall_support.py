@@ -24,11 +24,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import autostart, cli, files, hermes, paths, ring, uninstall
+from jobos import autostart, cli, connect, files, hermes, paths, ring, uninstall, update
 from jobos.client import deletions, pairing
 from jobos.server import run as server_run
 from jobos.server.store import Store
 from jobos.setup import Terminal
+from tests import connect_support
 from tests.test_autostart import PYTHON, Fixture, Registry
 from tests.test_care_agents_remove import EVENING, MINE, STOCK
 
@@ -174,6 +175,9 @@ class Computer(Fixture):
         self.uv = self.put(self.bin / ("uv.exe" if os.name == "nt" else "uv"))
         self.uv.chmod(0o755)
         self.programs = {"uv", "ffmpeg"}
+        self.agent_commands = set()     # of the AI agents that are here (`connect_support.FAKE`)
+        self.have_jobos = set()     # the other Pythons that have a JobOS of their own
+        (self.tmp / "agent.py").write_text(connect_support.FAKE, encoding="utf-8")
         self.hermes = [PYTHON, str(self.tmp / "hermes.py")]
         self.listed = []        # what `_processes` tells
         self.became = []        # what this command has gone on as
@@ -192,11 +196,15 @@ class Computer(Fixture):
                 mock.patch.object(uninstall, "_package", lambda: self.package),
                 mock.patch.object(uninstall, "_processes", lambda: self.listed),
                 mock.patch.object(uninstall, "_become", self.becomes),
+                mock.patch.object(connect, "program", self.an_agent),
+                mock.patch.object(connect, "_system", lambda: self.SYSTEM),
+                mock.patch.object(update, "_has_jobos", self.have_jobos.__contains__),
                 mock.patch.object(hermes, "program", lambda: self.hermes)):
             change.start()
             self.addCleanup(change.stop)
         for name in ("FAKE_REFUSES", "FAKE_REFUSAL", "FAKE_LISTS", "XDG_BIN_HOME",
-                     "FAKE_HERMES_FAILS"):
+                     "FAKE_HERMES_FAILS", "FAKE_AGENT", "CLAUDE_CONFIG_DIR", "CODEX_HOME",
+                     "GEMINI_CLI_HOME", "COPILOT_HOME"):
             os.environ.pop(name, None)
 
     @property
@@ -214,6 +222,10 @@ class Computer(Fixture):
         if name == "hermes":
             return self.hermes
         return [PYTHON, str(self.script), name] if name in self.programs else None
+
+    def an_agent(self, name):
+        """In the place of `connect.program`."""
+        return [PYTHON, str(self.tmp / "agent.py"), name] if name in self.agent_commands else None
 
     def becomes(self, command, gone=uninstall.GONE):
         """In the place of `uninstall._become`, which this process would not come back from."""
@@ -298,6 +310,17 @@ class Computer(Fixture):
         files.write_json(hermes.agents_file(dirs), [
             *hermes.known_agents(dirs), {"home": str(home), "profile": profile, "job": "acme"}])
         return home
+
+    def enters(self, agent, job="acme"):
+        """An AI agent has settings of its own, and this JobOS has entered a job there. Returns the
+        file with the settings."""
+        file = self.home / connect_support.FILES[agent]
+        if not file.exists():
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(connect_support.SETTINGS[agent].encode("utf-8"))
+        self.agent_commands.add(connect_support.COMMANDS.get(agent))
+        connect.enter(paths.prepare(self.dirs), connect.of(connect.AGENTS[agent], job))
+        return file
 
     def put(self, path, size=10):
         """A file of this size, with its directory. Returns its path."""

@@ -27,7 +27,9 @@ directory goes when JobOS has made it and nothing is in it any more.
 What lies outside the three directories is known by its name as well. Every such name stands in a
 list below, and a name with a part that changes is matched as a whole by the form in which JobOS
 writes it, so that no file of the person's is taken for one of JobOS's. Of the places that the
-recorder's settings name there, only the recordings in its ring are removed.
+recorder's settings name there, only the recordings in its ring are removed. The entries in the
+settings of AI agents are known by the list that `jobos.connect` keeps of them, and that module
+takes them out.
 
 The removal (`_remove`) takes its steps in an order in which each still finds what it needs. A step
 that fails is noted and ends nothing by itself, but what depends on it is not done. One dependency
@@ -63,7 +65,7 @@ from pathlib import Path
 from typing import Iterable, Iterator
 from urllib.parse import urlsplit
 
-from jobos import about, autostart, files, hermes, own_files, paths, programs, ring
+from jobos import about, autostart, connect, files, hermes, own_files, paths, programs, ring
 from jobos.client import cli as client_cli
 from jobos.client import deletions, describe, icon, icon_windows, leaving, pairing
 from jobos.client import run as client_run
@@ -272,6 +274,8 @@ class Plan:
     """What the system goes on keeping: each by its name, and in a sentence that says where."""
     notes: tuple[str, ...]
     """What else a person has to know before the answer, in sentences."""
+    entered: connect.Entered
+    """The entries of this home in the settings of AI agents (`_entered`)."""
     stuck: str = ""
     """Why this command does not end the pairing, as sentences. The files stay then."""
     blocked: str = ""
@@ -306,7 +310,7 @@ class Plan:
         """Whether something of JobOS that is here cannot go before something is put right. The
         notes say what."""
         return bool([role for role in self.roles if not role.other or role.stays]
-                    or self.stuck or self.in_agents)
+                    or self.stuck or self.in_agents or self.entered.left)
 
     @property
     def held(self) -> bool:
@@ -359,6 +363,7 @@ def look(dirs: paths.Dirs, typed: tuple[str, ...] = ()) -> Plan:
     in_agents = _not_taken_out(dirs, agents, sharing, again)
     theirs = [(agent, *_whose_plugin(dirs, agent)) for agent in agents]
     go = [] if in_agents else [(agent, daily) for agent, another, daily in theirs if not another]
+    entered = _entered(dirs)
     since = _begins(dirs, known)
     unsent, earlier = _unsent(dirs, ring_, since)
     # Where no recorder runs, every recording has its end.
@@ -394,6 +399,7 @@ def look(dirs: paths.Dirs, typed: tuple[str, ...] = ()) -> Plan:
                  *_about_stale_links(name for name in _roles() if not (
                      name == "client" and unheld or name == "server" and serves_on)),
                  *_about_agents(go), *_pictures_of(agent for agent, _ in go),
+                 *_about_entered(entered.goes),
                  *(() if stuck or held else
                    (*_about_files(_without(found, lasting, notes)), *_about_sockets())),
                  *(() if sharing else shared)),
@@ -412,6 +418,7 @@ def look(dirs: paths.Dirs, typed: tuple[str, ...] = ()) -> Plan:
                *(then if serves_on else _still_paired(computers or [], known)),
                *_about_entries(dirs, roles, known is not None and not stuck, again,
                                data if "--delete-data" in typed else ()),
+               *entered.kept, *entered.left,
                *([in_agents] if in_agents else []), *_plugins_of_others(theirs),
                *(said for agent, _, daily in theirs for said in (
                    hermes.pictures_behind_a_link if (agent, daily) in go
@@ -426,6 +433,7 @@ def look(dirs: paths.Dirs, typed: tuple[str, ...] = ()) -> Plan:
                  else []),
                *(_not_carried_out(blocked) if blocked and unfinished and not (stuck or held)
                  else [])),
+        entered=entered,
         stuck=stuck, blocked=blocked, unused=unused, unheld=unheld, untold=untold,
         in_agents=in_agents, typed=typed, built=_application() is not None, since=since)
 
@@ -460,7 +468,8 @@ def _plan_beside(dirs: paths.Dirs, settings: dict | None, found: tuple[Entry, ..
         sharing=_sharing(dirs, pids, listed), tool=tool, shared=shared,
         removed=(*_about_roles(own), *_about_stale_links(_roles())), kept=(), data=(),
         foreign=_foreign(settings, own, agents, tool), others=(), system=(),
-        notes=(*notes, *_about_entries(dirs, roles, False, _go_on(typed))), typed=typed)
+        notes=(*notes, *_about_entries(dirs, roles, False, _go_on(typed))),
+        entered=_entered(dirs), typed=typed)
 
 
 def _switch(role: str) -> list[str]:
@@ -733,6 +742,12 @@ def _plugins_of_others(agents: Iterable[tuple[dict, str, bool]]) -> list[str]:
     return [f"The plugin in the Hermes agent at {agent['home']} stays: the settings of that agent "
             f"name {another}, so it works for another JobOS."
             for agent, another, _ in agents if another]
+
+
+def _about_entered(entries: Iterable[connect.Entry]) -> list[Thing]:
+    """The entries that `jobos connect` made in the settings of AI agents."""
+    return [Thing(f"the entry `{one.name}` in {connect.in_settings(one)}",
+                  name="JobOS's entries in AI agents") for one in entries]
 
 
 def _job(known: pairing.Pairing) -> str:
@@ -1350,6 +1365,20 @@ def _not_taken_out(dirs: paths.Dirs, agents: Iterable[dict], sharing: str, again
                 f"nothing tells whether the plugin is for this JobOS or for {sharing}. Once the "
                 f"command is there, {again} takes out what is for this one.")
     return ""
+
+
+def _entered(dirs: paths.Dirs) -> connect.Entered:
+    """The entries that `jobos connect` made in the settings of AI agents, and which of them go
+    (`connect.entered`). To take one out is to change JobOS's list of them, so none goes where a
+    link stands in the way to that."""
+    found = connect.entered(dirs)
+    link = _link_in_the_way(dirs, [connect.entries_file(dirs)])
+    if not link:
+        return found
+    return found._replace(goes=[], left=[*found.left, *(
+        f"The entry `{one.name}` stays in {connect.in_settings(one)}: taking it out changes "
+        f"JobOS's list of its entries, and {link} is a link. "
+        f"`{_jobos('disconnect', one.job, one.agent)}` takes it out." for one in found.goes)])
 
 
 def _whose_plugin(dirs: paths.Dirs, agent: dict) -> tuple[str, bool]:
@@ -2834,6 +2863,7 @@ def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> in
         _end_reader(plan, report)
         _remove_application(plan, report, still)
         _leave_agents(plan, report, terminal)
+        _take_entries_out(plan, report, terminal)
         if has_left and not still:
             # An agent can take minutes, in which somebody can have started a role again.
             still = _end_roles(plan, report, terminal)
@@ -3041,14 +3071,14 @@ def _summary(plan: Plan, report: Report, tool_goes: bool, by_hand: bool) -> list
             said += [heading, *map(_item, dict.fromkeys(sentences))]
     if not tool_goes:
         return said
-    said.append("An AI agent that was given `jobos mcp` keeps the entry for it in its own "
-                "settings. Without the tool the entry starts nothing. Take it out there.")
+    said.append("An AI agent to which you gave `jobos mcp` yourself keeps the entry for it in its "
+                "own settings. Without the tool the entry starts nothing. Take it out there.")
     if by_hand:
         lines = _uninstall_lines(plan.tool)
         these = "" if len(lines) == 1 else (f" these {('two', 'three')[len(lines) - 2]} lines, one "
                                             "after the other in PowerShell")
         said.append("One thing is left to run, because Windows removes no program that is running. "
-                    "Close each AI agent that was given `jobos mcp` first: as long as it is open, "
+                    "Close each AI agent that has the tools of JobOS first: as long as it is open, "
                     f"it keeps a `python.exe` in {plan.tool.directory} running. Then run{these}:")
         return [*said, *(f"    {line}" for line in lines)]
     # uv can have removed a part of the tool when it breaks off, and with it what this command is.
@@ -3798,6 +3828,25 @@ def _leave_agents(plan: Plan, report: Report, terminal: Terminal) -> None:
         _drop_empty(*missing)
 
 
+def _take_entries_out(plan: Plan, report: Report, terminal: Terminal) -> None:
+    """Take the entries of `jobos connect` out of the AI agents, as they stand by now. JobOS's list
+    of them goes with the files, unless a further run needs it, or another JobOS with this home for
+    an entry that it made."""
+    now = _entered(plan.dirs)
+    left = [*now.left]
+    for entry in now.goes:
+        terminal.say(f"Taking the entry `{entry.name}` out of {connect.AGENTS[entry.agent].name}.")
+        done, kept, undone = connect.take_out(plan.dirs, entry)
+        report.removed += done
+        report.kept += kept
+        if not done:    # else it is about the list, and what becomes of that is said with the files
+            left += undone
+    report.kept += now.kept
+    report.left += left
+    if left or now.theirs:
+        report.needed.append(connect.entries_file(plan.dirs))
+
+
 def _has_plugin(agent: dict) -> bool | None:
     """Whether the plugin is in this agent, None where this account cannot look for it."""
     return None if hermes.shut(agent) else os.path.isfile(hermes.plugin_in(agent))
@@ -3834,6 +3883,10 @@ def _remove_files(plan: Plan, delete: bool, report: Report) -> bool:
             f"because it cannot be used ({why}) and can name an agent that has the plugin. Once it "
             f"is put right or deleted, {again} goes on." if why
             else "for the agents in which something is left."))
+    entered = connect.entries_file(dirs)
+    if entered in report.needed and os.path.lexists(entered):
+        report.kept.append(f"JobOS's list of its entries in AI agents stays in {entered}, for "
+                           "those that are still there.")
 
     def is_needed(path: str) -> bool:
         return any(Path(path).is_relative_to(one) for one in report.needed)

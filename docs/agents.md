@@ -668,9 +668,10 @@ JobOS notes in `agent-entries.json`, in its `state` directory, what it has enter
 status` says in one line which jobs are entered where, and `jobos update` writes an entry anew where
 it no longer starts the JobOS that is installed ([Bringing JobOS up to
 date](update.md#bringing-jobos-up-to-date)). Where your account has two JobOS, it leaves an entry
-that starts the other one as it is. An entry that you have changed yourself is yours:
-`jobos disconnect` and `jobos update` name it and leave it as it is. What Codex notes in the entry
-when you allow a tool for good is no such change.
+that starts the other one as it is. `jobos uninstall` takes the entries out ([Removing
+JobOS](install.md#removing-jobos)). An entry that you have changed yourself is yours: these commands
+name it and leave it as it is, and so does `jobos disconnect`. What Codex notes in the entry when
+you allow a tool for good is no such change.
 
 ### The requests that are ready to choose
 

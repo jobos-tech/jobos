@@ -155,9 +155,10 @@ computer, unless you have the recordings deleted, and no later pairing sends it.
 computer ends after that, and what starts the two at login is removed. [JobOS's icon](icon.md) ends
 then, and what starts it at login goes too. macOS remembers whether JobOS may give notifications,
 and does not ask again when you install JobOS anew. The plugin leaves each Hermes agent that JobOS
-was installed for, with the pictures of your screen that the agent looked at. The logs and the
-working files go, and at last uv removes the tool. On Windows that is left to you, with the line to
-run, because Windows removes no program that is running.
+was installed for, with the pictures of your screen that the agent looked at. The entries that
+`jobos connect` made leave the settings of the AI agents. The logs and the working files go, and at
+last uv removes the tool. On Windows that is left to you, with the line to run, because Windows
+removes no program that is running.
 
 The command ends with what was removed, what was kept and where, and what it could not remove, with
 the line that removes it by hand where there is one. Where something could not be removed, put that
@@ -209,8 +210,13 @@ can meet:
   its own settings in `~/.hermes/backups/config`, in which the job's name and the server's address
   still stand. Where a gateway of Hermes runs, the command gives the line that starts it anew. Type
   that line in a terminal that can stay open: where no service runs the gateway, it runs there from
-  then on. An agent that you gave `jobos mcp` keeps the entry for it in its own settings: take it
-  out there. One that is open goes on with the JobOS that it had started. Start it again.
+  then on.
+- **An entry of `jobos connect`** stays in the settings of an AI agent where you have changed it
+  yourself, and where it starts another JobOS of the account. It also stays where JobOS cannot take
+  it out, as without the command with which Claude Code, Codex or Gemini CLI changes its settings,
+  and the tool stays with it then. The plan names each, and says how you take it out. An entry that
+  you made yourself with `jobos mcp` is not looked for: take it out in the agent's settings. An
+  agent that is open goes on with the JobOS that it had started. Start it again.
 - **The tool stays** where uv keeps it together with JobOS's own files, and where the JobOS that you
   run is not uv's copy. The command says so. Where uv cannot remove it, the command gives the line
   for later. Where uv keeps JobOS elsewhere than usual, as after an install with `UV_TOOL_DIR` set,
