@@ -15,7 +15,7 @@ from typing import Collection, Iterable, Iterator
 
 from jobos import programs, ring
 from jobos.server import clock
-from jobos.server.archive import Archive, ffmpeg_input
+from jobos.server.archive import JPEG_COLORS, Archive, ffmpeg_input
 from jobos.server.store import Client, Store
 
 FRAME_SECONDS = 30
@@ -420,10 +420,9 @@ def cut_frame(path: Path, offset: float, width: int | None, ffmpeg: str) -> byte
     when it is not the recording that a segment is (`archive.ffmpeg_input`)."""
     # Looked up for every picture: an ffmpeg that was installed while the server ran is found.
     command = [programs.find(ffmpeg) or ffmpeg, "-v", "error", "-nostdin",
-               "-ss", f"{max(0.0, offset):.3f}", *ffmpeg_input(path), "-frames:v", "1"]
-    if width:
-        command += ["-vf", f"scale={int(width)}:-2"]
-    command += ["-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "4", "-"]
+               "-ss", f"{max(0.0, offset):.3f}", *ffmpeg_input(path), "-frames:v", "1",
+               "-vf", "scale=" + (f"{int(width)}:-2:" if width else "") + JPEG_COLORS,
+               "-f", "image2pipe", "-vcodec", "mjpeg", "-q:v", "4", "-"]
     try:
         done = subprocess.run(command, capture_output=True, timeout=FRAME_SECONDS,
                               **programs.quiet())

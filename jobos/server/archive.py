@@ -343,6 +343,15 @@ def ffmpeg_input(path: Path | str) -> list[str]:
     return ["-f", "matroska", "-protocol_whitelist", "file", "-i", str(path)]
 
 
+JPEG_COLORS = "out_color_matrix=bt601"
+"""How a JPEG has its colors coded, in words of ffmpeg's filter `scale`.
+
+A JPEG cannot say how it is coded, and every reader takes it for BT.601. Without these words ffmpeg
+writes the colors into it as the film has them coded, which is another way in most films (seen with
+ffmpeg 7.1 and 9.0). `scale` believes what a film says of itself, and takes one that says nothing
+for BT.601."""
+
+
 def _check(job: str | None, client: str, name: str | None = None,
            sha256: str | None = None) -> None:
     """Refuse anything that could name a place outside the archive.

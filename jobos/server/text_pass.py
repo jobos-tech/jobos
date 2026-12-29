@@ -68,7 +68,7 @@ from typing import Any, Callable, Collection, Iterator
 import jobos
 from jobos import files, paths, programs
 from jobos.server import archive, engines, text_engines, transcribe
-from jobos.server.archive import Archive, ArchiveError, ffmpeg_input
+from jobos.server.archive import JPEG_COLORS, Archive, ArchiveError, ffmpeg_input
 from jobos.server.store import Store
 
 log = logging.getLogger("jobos.server.text_pass")
@@ -191,6 +191,7 @@ def get_out(path: Path, directory: Path, ffmpeg: str) -> Pictures | None:
     power it gives the pictures that are there, and complains. `engines.stop_children` ends it.
     """
     keys = ("[0:v:0]select='isnan(prev_selected_t)+gte(t-prev_selected_t,4)',split[a][b];"
+            f"[a]scale={JPEG_COLORS}[jpeg];"
             "[b]scale=ceil(iw/12):ceil(ih/12):flags=area,format=gray,split[c][d]")
     each = ("-frames:v", str(KEPT), "-fps_mode", "passthrough", "-threads", "1")
     # The name of the pictures is a pattern to ffmpeg, in which a percent sign is written twice.
@@ -199,7 +200,7 @@ def get_out(path: Path, directory: Path, ffmpeg: str) -> Pictures | None:
         [programs.find(ffmpeg) or ffmpeg, "-v", "error", "-nostdin", "-filter_complex_threads",
          "1", "-threads", "1", "-skip_frame", "nokey", *ffmpeg_input(path),
          "-filter_complex", keys,
-         "-map", "[a]", *each, "-c:v", "mjpeg", "-q:v", "4", str(Path(pictures, "%03d.jpg")),
+         "-map", "[jpeg]", *each, "-c:v", "mjpeg", "-q:v", "4", str(Path(pictures, "%03d.jpg")),
          "-map", "[c]", *each, "-f", "rawvideo", str(directory / "small.gray"),
          "-map", "[d]", *each, "-enc_time_base", "1:1000000", "-f", "framecrc",
          str(directory / "times.txt")])

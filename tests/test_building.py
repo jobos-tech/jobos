@@ -27,6 +27,7 @@ from jobos.server import building, play, running, timeline
 from jobos.server.archive import Archive
 from jobos.server.building import BuildError
 from jobos.server.store import Store
+from tests import color_patches
 from tests.test_server_play import stated
 
 T0 = 1773483300  # 2026-03-14 10:15:00 UTC, the start of a period
@@ -591,6 +592,19 @@ class Files(Case):
         times = [at for at, _ in pictures(made.path)]
         self.assertEqual((len(times), round(times[-1], 2)), (70, 6.9))
         self.hold(made, last=7)
+
+    def test_a_file_says_of_its_colors_what_its_recordings_say(self):
+        """An encoder says it in the description that the copying keeps. A recording that says
+        nothing has another description, and so it begins a file of its own."""
+        marked = ("-vf", "format=yuv420p,setparams=range=tv:colorspace=bt709:"
+                         "color_primaries=bt709:color_trc=bt709")
+        self.picture(T0, keys=(0, 3), more=marked)
+        self.picture(T0 + 6, more=marked)
+        self.picture(T0 + 12)
+        joined, alone = self.build(4, 18)
+        self.assertEqual([moment - T0 for _, moment in joined.pieces], [3, 6])
+        self.assertEqual(color_patches.marks(joined.path), color_patches.MARKS)
+        self.assertNotIn("color_space", color_patches.marks(alone.path))
 
     def test_no_moment_after_the_end_is_shown_where_it_lies_in_two_recordings(self):
         """The first goes on until a second after the end, and the second one has begun before."""
