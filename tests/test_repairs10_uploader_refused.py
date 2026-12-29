@@ -229,7 +229,7 @@ class TheLeave(Case, leaving.Leaving):
         with self.away():
             said = self.leave()
         self.assertEqual(said, [
-            leaving.FIRST, leaving.LEFT, NOT_TOLD,
+            leaving.FIRST, leaving.LEFT, NOT_TOLD.format(self.known.client),
             f"The server at {self.url} has not answered since {self.moment(T0)}.",
             self.left_behind()])
 

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import logging
 import math
 import os
 import re
 import secrets
+import shlex
 import signal
 import sys
 import threading
@@ -167,12 +169,17 @@ def _join(args: argparse.Namespace) -> int:
 
 
 _NOT_TOLD = ("The server could not be told, so it still lists this computer as paired; "
-             "`jobos server revoke` ends the pairing there.")
+             "`jobos server revoke {}` ends the pairing there.")
 _NOT_KNOWN = "The server no longer knows this computer: the pairing had already ended there."
 
 _SERVER = {TOLD: "", NOT_TOLD: _NOT_TOLD, NOT_KNOWN: _NOT_KNOWN}
-"""What is said of a server that was to learn that a pairing has ended, for each answer of
-`Api.leave`. Of a server that took note, nothing is."""
+
+
+def _the_server(answer: str, client: str) -> str:
+    """What is said of a server that was to learn that the pairing of the computer `client` has
+    ended, for each answer of `Api.leave`. Of a server that took note, nothing is. The computer is
+    named by what the server calls it, so that its owner can type the line there as it stands."""
+    return _SERVER[answer].format(shlex.quote(client))
 
 
 def _not_paired(made: pairing.Pairing, why: str, again: str, more: str = "") -> int:
@@ -184,7 +191,7 @@ def _not_paired(made: pairing.Pairing, why: str, again: str, more: str = "") -> 
     computer from the pairing, `again` what the person does about the code, which is used
     up, and `more` a sentence to follow these.
     """
-    server = _SERVER[Api.leave(made.server, made.token)]
+    server = _the_server(Api.leave(made.server, made.token), made.client)
     print(f"jobos: {why}. This computer was not paired. The code is used up: {again}.{more}"
           + (f" {server}" if server else ""), file=sys.stderr)
     return 1
@@ -226,8 +233,8 @@ def _leave(args: argparse.Namespace) -> int:
         print("This computer was not paired.")
     else:
         print(f"This computer no longer records for {_job(left.known)}.")
-        if _SERVER[left.server]:
-            print(_SERVER[left.server])
+        if said := _the_server(left.server, left.known.client):
+            print(said)
     # What the server did not take, and then what is still on this computer now that it has left.
     there = [replace(one, here=False) for one in left.deletions]
     here = [replace(one, request=None) for one in deletions.as_they_stand(dirs)]
@@ -839,6 +846,9 @@ def _run(args: argparse.Namespace) -> int:
         print(f"jobos: {supervisor.failure(cfg, 'the recorder failed', error)}", file=sys.stderr)
         return 1
     finally:
+        # Asked before the threads are waited for: whoever keeps the ring while this recorder ends
+        # (`run.ring_kept`) does not wait for as long as they can take.
+        kept = run.ring_is_kept(dirs)
         stop.set()
         uploader.join(30)
         reader.join(reader_run.END_SECONDS)
@@ -847,6 +857,9 @@ def _run(args: argparse.Namespace) -> int:
     if code:
         print(f"jobos: the recorder ended with status {code}. Its log may say why: "
               f"{cfg['log_path']}", file=sys.stderr)
+    if kept:
+        run.log.info("the ring is kept as it is, so the last recordings stay in it")
+        return code
     # The recorder has closed its files. Without this pass the last minutes it recorded
     # would stay here until the next start.
     try:
@@ -888,8 +901,11 @@ def _stop(args: argparse.Namespace) -> int:
         if found:
             # That process is waited for, and not looked up anew: a recorder that ends has no note
             # any more, by which it is found where the settings name another ring by now.
+            # One that Ctrl-Z has stopped in its terminal takes the signal only when it goes on.
             pid, started = process
-            os.kill(pid, signal.SIGTERM)
+            with contextlib.suppress(ProcessLookupError):       # it has ended by now
+                os.kill(pid, signal.SIGCONT)
+                os.kill(pid, signal.SIGTERM)
             while (still := supervisor.process_start(pid) == started) \
                     and time.monotonic() < deadline:
                 time.sleep(0.25)

@@ -29,7 +29,7 @@ from jobos.server.store import Store
 
 T0 = 1773483300  # 2026-03-14 10:15:00 UTC
 NOT_TOLD = ("The server could not be told, so it still lists this computer as paired; `jobos "
-            "server revoke` ends the pairing there.")
+            "server revoke {}` ends the pairing there.")
 NOT_KNOWN = "The server no longer knows this computer: the pairing had already ended there."
 
 
@@ -213,11 +213,17 @@ class TwoComputers(unittest.TestCase):
         code, out, err = self.client("leave")
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(out.splitlines(),
-                         ["This computer no longer records for Acme Ltd.", NOT_TOLD])
+                         ["This computer no longer records for Acme Ltd.",
+                          NOT_TOLD.format(known.client)])
         self.assertEqual(NOT_TOLD.count("."), 1, "one sentence")
         self.assertIsNone(pairing.load(self.client_dirs))
         self.assertFalse(pairing.paired_flag(self.client_dirs).exists())
         self.assertIsNone(self.paired_on_the_server().ended_at)
+
+    def test_what_a_server_calls_the_computer_is_one_word_of_the_line(self):
+        """The line is typed at the server, and the name came from a server."""
+        said = client_cli._the_server(client_api.NOT_TOLD, "c_1; touch x")
+        self.assertEqual(said, NOT_TOLD.format("'c_1; touch x'"))
 
     def test_a_server_that_does_not_know_the_computer_is_not_said_to_list_it(self):
         """The server answers, and says that it does not know the token. It lists no pairing
@@ -398,7 +404,8 @@ class TwoComputers(unittest.TestCase):
                          "the server is told with the token of the pairing it just made")
         self.assertIn("could not be moved", err)
         self.assertTrue(err.rstrip().endswith(
-            f" try again once the recorder has closed its files. {NOT_TOLD}"), err)
+            " try again once the recorder has closed its files. "
+            + NOT_TOLD.format(made["client"])), err)
         self.assertEqual(len(err.strip().splitlines()), 1, err)
         self.assertNotIn(made["token"], out + err)
         self.assertIsNone(pairing.load(self.client_dirs))
@@ -484,8 +491,8 @@ class TwoComputers(unittest.TestCase):
         self.assertEqual(asked, [(self.url, made["token"])],
                          "the server is told with the token of the pairing it just made")
         self.assertIn("the pairing could not be saved", err)
-        self.assertTrue(err.rstrip().endswith(f" make a new one to try again. {NOT_TOLD}"),
-                        err)
+        self.assertTrue(err.rstrip().endswith(
+            " make a new one to try again. " + NOT_TOLD.format(made["client"])), err)
         self.assertEqual(len(err.strip().splitlines()), 1, err)
         self.assertNotIn(made["token"], out + err)
         self.assertIsNone(pairing.load(self.client_dirs))
@@ -815,6 +822,38 @@ class TwoComputers(unittest.TestCase):
         self.assertNoComplaint(err)
         self.assertIn(self.last, [found["name"] for found in store.segments("acme")])
 
+    def test_run_makes_no_last_pass_over_a_ring_that_was_kept_as_the_recorder_ended(self):
+        """`jobos uninstall` keeps the ring as it is while it waits for the recorder to end. The
+        pass that is under way then can take longer than the command waits."""
+        from jobos.client.recorder import supervisor
+        self.assertEqual(self.join()[0], 0)
+        store = Store(server_run.store_path(self.server_dirs))
+        self.addCleanup(store.close)
+        kept, there = contextlib.ExitStack(), []
+
+        def ends():
+            """The person has said no, and the command asks the recorder to end."""
+            if not there:
+                there.append(kept.enter_context(client_run.ring_kept(self.client_dirs)))
+            return True
+
+        def upload_until(stop, dirs):
+            """The pass that is under way. The command has given up before it is through."""
+            stop.wait()
+            kept.close()
+
+        with mock.patch.object(supervisor, "Ring", self.recorder_that_ends(ends)), \
+                mock.patch.object(supervisor, "cannot_start", lambda cfg: None), \
+                mock.patch.object(client_run, "upload_until", upload_until):
+            code, _, err = self.client("run")
+        self.assertEqual(code, 0)
+        self.assertNoComplaint(err)
+        self.assertFalse(client_run.ring_is_kept(self.client_dirs), "it is given up by now")
+        self.assertEqual([one.name for one in ring.list_segments(
+            pairing.ring_dir(self.client_dirs))], [*self.recorded, self.last])
+        self.assertEqual(store.segments("acme"), [])
+        self.assertIn("the ring is kept as it is, so the last recordings stay in it", err)
+
     def test_run_tells_the_server_that_the_recorder_has_ended(self):
         """The loop reports once a minute. Without a report after the recorder's end, the
         server would go on showing what the computer said while it still recorded."""
@@ -1134,6 +1173,41 @@ class TwoComputers(unittest.TestCase):
         code, out, _ = self.client("stop")
         self.assertEqual((code, out.strip()), (0, "The recorder has ended."))
         self.assertEqual(recorder.wait(5), -signal.SIGTERM)
+
+    @unittest.skipIf(os.name == "nt", "on Windows the recorder is stopped through a named event")
+    def test_stop_ends_a_recorder_that_ctrl_z_has_stopped_in_its_terminal(self):
+        """The signal that ends it reaches it only once it goes on. The recorder that follows says
+        in its log that it was asked, as the real one closes its files."""
+        from jobos.client.recorder import supervisor
+        root, noted = pairing.ring_dir(self.client_dirs), self.client_home / "noted"
+        root.mkdir(parents=True, exist_ok=True)
+        recorder = subprocess.Popen([sys.executable, "-c", (
+            "import pathlib, signal, sys, time\n"
+            "def ends(*_):\n"
+            "    pathlib.Path(sys.argv[1]).write_text('asked')\n"
+            "    sys.exit(0)\n"
+            "signal.signal(signal.SIGTERM, ends)\n"
+            "print('ready', flush=True)\n"
+            "time.sleep(60)\n"), str(noted)], stdout=subprocess.PIPE)
+        self.addCleanup(recorder.stdout.close)
+        self.addCleanup(recorder.wait, 5)
+        self.addCleanup(recorder.kill)
+        recorder.stdout.readline()
+        (root / "status.json").write_text(json.dumps({
+            "pid": recorder.pid, "started": supervisor.process_start(recorder.pid)}),
+            encoding="utf-8")
+        recorder.send_signal(signal.SIGSTOP)
+        with mock.patch.object(client_cli, "STOP_SECONDS", 10):
+            code, out, err = self.client("stop")
+        self.assertEqual((code, out.strip(), err), (0, "The recorder has ended.", ""))
+        self.assertEqual((recorder.wait(5), noted.read_text()), (0, "asked"))
+
+    @unittest.skipIf(os.name == "nt", "on Windows the recorder is stopped through a named event")
+    def test_stop_says_that_a_recorder_has_ended_which_ends_before_the_signal(self):
+        with mock.patch.object(client_cli, "_recorder", return_value=(4711, "a start")), \
+                mock.patch.object(os, "kill", side_effect=ProcessLookupError(3, "No such")):
+            code, out, err = self.client("stop")
+        self.assertEqual((code, out.strip(), err), (0, "The recorder has ended.", ""))
 
     @unittest.skipIf(os.name == "nt", "on Windows the recorder is stopped through a named event")
     def test_stop_leaves_another_program_with_the_recorders_old_number_alone(self):

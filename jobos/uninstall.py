@@ -2756,12 +2756,11 @@ def _leave(plan: Plan, delete: bool, report: Report, terminal: Terminal) -> bool
             report.server.append(f"The server at {left.known.server} keeps the recordings that it "
                                  "has, the name of this computer, and what was read of chats. "
                                  "They are its owner's to delete.")
-        said = client_cli._SERVER[left.server]
+        said = client_cli._the_server(left.server, left.known.client)
         if said:
-            # The line is typed where the server is: here for this home, or on another computer.
-            words = ("server", "revoke", left.known.client)
-            line = _jobos(*words) if plan.own_server else _quoted("jobos", *words)
-            of_the_server.append(said.replace("`jobos server revoke`", f"`{line}`"))
+            # The line is typed where the server is. Where that is here it is for this home.
+            of_the_server.append(said if not plan.own_server else said.replace(
+                "`jobos server revoke ", f"`{_jobos('server', 'revoke')} "))
     still_there(left.deletions)
     return True
 
@@ -3045,11 +3044,6 @@ def _stop(role: str, dirs: paths.Dirs, ring_: Ring) -> list[str]:
         if not ring_.whole:
             return ["it is found by its ring, for which its settings give no whole path"]
         said = io.StringIO()
-        if autostart._system() != "win32" and (pid := client_cli._recorder_pid(dirs)):
-            # A recorder that Ctrl-Z has stopped in its terminal takes the signal that ends it only
-            # when it goes on. One that was not stopped takes no note of this one.
-            with contextlib.suppress(ProcessLookupError):
-                os.kill(pid, signal.SIGCONT)
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(said):
             client_cli._stop(argparse.Namespace())
         refused = said.getvalue().strip().removeprefix("jobos: ")

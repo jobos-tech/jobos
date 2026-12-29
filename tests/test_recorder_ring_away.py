@@ -877,7 +877,7 @@ class ARealOne(OnAVolume):
         found from then on is another one, or none."""
         self.named.mkdir()
         self.names()
-        ring_dir, looks = self.named, []
+        ring_dir, looks, signals = self.named, [], []
         files.write_json(ring_dir / "status.json", {"pid": 4711, "started": "then"})
 
         def process_start(pid):
@@ -885,13 +885,16 @@ class ARealOne(OnAVolume):
             return "then" if len(looks) < 5 else None
 
         def asks(pid, number):
-            self.assertEqual((pid, number), (4711, signal.SIGTERM))
-            self.names(root=None)
+            signals.append((pid, number))
+            if number == signal.SIGTERM:
+                self.names(root=None)
 
         with mock.patch.object(S, "process_start", process_start), \
                 mock.patch.object(client_cli.os, "kill", asks), \
                 mock.patch.object(client_cli.time, "sleep", lambda seconds: None):
             self.assertEqual(self.stop(), "The recorder has ended.\n")
+            # One that Ctrl-Z has stopped takes the second only when the first has it go on.
+            self.assertEqual(signals, [(4711, signal.SIGCONT), (4711, signal.SIGTERM)])
             self.assertGreaterEqual(looks.count(4711), 5)
             err = io.StringIO()
             self.names()

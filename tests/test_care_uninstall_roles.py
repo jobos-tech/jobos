@@ -1047,20 +1047,17 @@ class StillRuns(Steps):
                 self.assertIsNone(pairing.load(self.dirs))
                 self.assertNotIn("This computer stays paired", out)
 
-    def test_on_windows_no_signal_is_sent_to_it(self):
-        """That system has none that one program can send another."""
+    def test_it_is_asked_as_jobos_client_stop_asks_and_in_no_other_way(self):
         ring_ = uninstall.look(self.dirs).ring
-        goes_on = [mock.call(4711, signal.SIGCONT)] if os.name == "posix" else None
         with mock.patch.object(client_cli, "_recorder_pid", return_value=4711), \
                 mock.patch.object(client_cli, "_stop", return_value=0) as asked, \
                 mock.patch.object(os, "kill") as sent:
-            for system, signals in (("win32", []), *(
-                    [("darwin", goes_on), ("linux", goes_on)] if goes_on else [])):
+            for system in ("win32", "darwin", "linux"):
                 with self.subTest(system), \
                         mock.patch.object(autostart, "_system", return_value=system):
                     self.assertEqual(uninstall._stop("client", self.dirs, ring_), [])
-                    self.assertEqual((sent.mock_calls, len(asked.mock_calls)), (signals, 1))
-                sent.reset_mock(), asked.reset_mock()
+                    self.assertEqual((sent.mock_calls, len(asked.mock_calls)), ([], 1))
+                asked.reset_mock()
 
     def test_a_line_that_nobody_has_tried_is_given(self):
         """The list of the programs shows the recorder. It has not been sent the signal of `kill`
@@ -1449,7 +1446,7 @@ class Roles(Steps):
 
 class ByHand(Steps):
     FOR_ANOTHER = ("`jobos mcp`", "`jobos server frame`", "an earlier `jobos uninstall` could",
-                   "`jobos client leave` there ends that", "`jobos server revoke`")
+                   "`jobos client leave` there ends that", "`jobos server revoke ")
     """What the texts of the command say of a command of JobOS that is not to be typed here: a name,
     one on another computer, and the one that `_jobos` takes the place of."""
 

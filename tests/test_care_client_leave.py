@@ -158,7 +158,7 @@ class TheCommand(Leaves):
         self.assertEqual(out.splitlines(), [
             "This computer no longer records for Acme Ltd.",
             "The server could not be told, so it still lists this computer as paired; `jobos "
-            "server revoke` ends the pairing there.",
+            f"server revoke {self.known.client}` ends the pairing there.",
             said.format(self.at(FIRST), self.at(LAST)), said.format(self.at(T0), self.at(FIRST))])
         self.assertIn(said.format(self.at(FIRST), self.at(LAST)), self.command("status")[1])
 
