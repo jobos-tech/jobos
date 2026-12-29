@@ -120,8 +120,9 @@ IN_FRONT = {"app": EDITOR, "name": "Editor"}
 def story(says, steps, film, until, **told):
     """One story. `steps` are the moment and what happens then, `film` is the moment of each picture
     in the film and which one it is, and `until` is the end. `told` is what else the application
-    has to answer: the number of its looks (`looks`), whether the stream needs another filter at
-    the end (`wants`), or what `now.json` says then (`now`)."""
+    has to answer: the number of its looks (`looks`), and of the end whether the stream needs
+    another filter (`wants`), how many processes that run the one in force leaves out (`cut`), and
+    what `now.json` says (`now`)."""
     return {"case": says, "screen": SCREEN, "until": until, "film": film,
             "story": [{"at": at, **what} for at, what in sorted(steps, key=lambda one: one[0])],
             **told}
@@ -153,6 +154,10 @@ STORIES = [
     story("a window comes up and goes while the screen moves",
           [begin(), *stream(0.05, 4.05), (1.0, {"windows": OPEN}), (2.0, {"windows": WORK})],
           written(0.05, 0.95) + [[1.0, "plain"]] + written(2.55, 4.05), 4.09),
+    story("the next window gets a plain picture as the first one did",
+          [begin(), *stream(0.05, 3.55), (1.0, {"windows": OPEN}), (1.3, {"windows": WORK}),
+           (3.0, {"windows": OPEN})],
+          written(0.05, 0.95) + [[1.0, "plain"]] + written(1.85, 2.95) + [[3.0, "plain"]], 3.59),
     story("the look is made after the picture has arrived",
           [begin(), (1.02, {"windows": OPEN}), (1.05, {"picture": 1.04})], [[1.05, "plain"]], 1.09),
     story("on a screen that stands still a single picture brings the film back",
@@ -186,10 +191,10 @@ STORIES = [
           [begin(windows=[window(VAULT, [1920, 0, 400, 300], front=True), *WORK]),
            *stream(0.05, 0.95)], written(0.05, 0.95), 0.99),
     story("a word of a title is looked for with each picture, whatever runs",
-          [begin({"apps": [], "titles": ["example bank"]}, running=[]), *stream(0.05, 2.05),
-           (1.0, {"windows": [window(BROWSER, WHOLE, title="Example Bank - Browser")]}),
-           (1.3, {"windows": [window(BROWSER, WHOLE, title="Example news - Browser")]})],
-          written(0.05, 0.95) + [[1.0, "plain"]] + written(1.85, 2.05), 2.09),
+          [begin({"apps": [], "titles": ["example bank"]}, running=[]), *stream(0.05, 2.35),
+           (1.32, {"windows": [window(BROWSER, WHOLE, title="Example Bank - Browser")]}),
+           (1.62, {"windows": [window(BROWSER, WHOLE, title="Example news - Browser")]})],
+          written(0.05, 1.25) + [[1.35, "plain"]] + written(2.15, 2.35), 2.39),
     story("a window whose application macOS did not tell of is found within a second",
           [begin(running=[]), *stream(0.05, 2.35), (0.42, {"windows": OPEN}),
            (1.42, {"windows": WORK})],
@@ -225,7 +230,7 @@ STORIES = [
           now={"at": 2.05, "front": {"app": VAULT, "name": "Vault"}, "left_out": ["Vault"],
                "how": "plain", "since": 0.0, "seen": 2.0, "error": ""}),
     story("what is left out is told by its name, with the moments",
-          [begin(), (1.0, {"windows": [*OPEN, window(VAULT, [0, 0, 50, 50])]})], [[1.0, "plain"]],
+          [begin(), (1.0, {"windows": [window(VAULT, [0, 0, 50, 50]), *OPEN]})], [[1.0, "plain"]],
           3.09, now={"at": 3.09, "front": {"app": VAULT, "name": "Vault"}, "left_out": ["Vault"],
                      "how": "plain", "since": 1.0, "seen": 3.0, "error": ""}),
     story("the last application in front stays for a minute while there is none",
@@ -243,7 +248,7 @@ STORIES = [
     # What the filter of the stream leaves out is in no picture that was taken since.
     story("a window that the filter leaves out costs no picture and no look",
           [begin(), (0.0, {"cut": [VAULT]}), *stream(0.05, 2.95), (1.0, {"windows": OPEN})],
-          written(0.05, 2.95), 2.99, looks=4, wants=False,
+          written(0.05, 2.95), 2.99, looks=4, wants=False, cut=1,
           now={"at": 2.99, "front": {"app": VAULT, "name": "Vault"}, "left_out": ["Vault"],
                "how": "cut", "since": 1.0, "seen": None, "error": ""}),
     story("an application that is cut out before its first window is there costs nothing",
@@ -252,13 +257,20 @@ STORIES = [
     story("one that is cut out after its window has come is covered until then",
           [begin(running=[EDITOR]), *stream(0.05, 3.05), (1.0, {"running": [EDITOR, VAULT]}),
            (1.3, {"windows": OPEN}), (1.4, {"cut": [VAULT]})],
-          written(0.05, 1.25) + [[1.3, "plain"]] + written(2.05, 3.05), 3.09),
+          written(0.05, 1.25) + [[1.3, "plain"]] + written(1.55, 3.05), 3.09),
     story("a picture that was taken before the filter came into force can still show the window",
           [begin(), (1.02, {"windows": OPEN}), (1.04, {"cut": [VAULT]}), (1.05, {"picture": 1.03})],
-          [[1.05, "plain"], [1.85, "single"]], 9.0),
+          [[1.05, "plain"], [1.25, "single"]], 9.0),
     story("it can as well within a tenth of a second after that",
           [begin(), (1.02, {"windows": OPEN}), (1.04, {"cut": [VAULT]}), (1.2, {"picture": 1.13})],
-          [[1.1, "plain"], [1.95, "single"]], 9.0),
+          [[1.1, "plain"], [1.25, "single"]], 9.0),
+    story("what the filter has cut out does not uncover what it lets through",
+          [begin({"apps": [VAULT, BROWSER], "titles": []}, running=[VAULT, BROWSER]),
+           *stream(0.05, 3.05), (1.0, {"windows": [window(BROWSER, [600, 0, 900, 900]), *OPEN]}),
+           (1.2, {"cut": [VAULT]}), (2.0, {"windows": OPEN})],
+          written(0.05, 0.95) + [[1.0, "plain"]] + written(2.55, 3.05), 3.09, wants=True,
+          now={"at": 3.09, "front": {"app": VAULT, "name": "Vault"}, "left_out": ["Vault"],
+               "how": "cut", "since": 1.0, "seen": 1.95, "error": ""}),
     story("after a change of the filter a picture is taken of a screen that stands still",
           [begin(), (0.0, {"cut": [VAULT]}), (0.05, {"picture": 0.04}), (0.3, {"windows": OPEN}),
            (2.0, {"list": {"apps": [], "titles": []}}), (2.12, {"cut": []})],
@@ -285,10 +297,16 @@ STORIES = [
           [[0.25, "single"]], 2.0, wants=True),
     story("and when a window shows whose application macOS did not tell of",
           [begin(running=[], windows=OPEN)], [[0.0, "plain"]], 0.95, wants=True),
+    story("and none any more once that one is cut out, also before the next look",
+          [begin(running=[], windows=OPEN), (0.95, {"cut": [VAULT]})], [[0.0, "plain"]], 0.99,
+          wants=False),
+    story("nor after a look for a picture that is older than the filter",
+          [begin(running=[], windows=OPEN), (0.95, {"cut": [VAULT]})], [[0.0, "plain"]], 1.02,
+          wants=False),
     story("the last window of an application that has ended is still left out by the filter",
           [begin(), (0.0, {"cut": [VAULT]}), *stream(0.05, 2.55), (1.0, {"windows": OPEN}),
            (1.95, {"running": [EDITOR]}), (2.05, {"windows": WORK})], written(0.05, 2.55), 2.59,
-          wants=False),
+          wants=False, cut=0),
     story("another process with the number of one that has ended is not",
           [begin(), (0.0, {"cut": [VAULT]}), (1.0, {"running": [EDITOR]}),
            (2.0, {"running": [EDITOR, VAULT]}), (2.5, {"windows": OPEN})],
@@ -365,7 +383,7 @@ class TheHelperItself(unittest.TestCase):
         """The pictures, the looks and what is told, on a clock that nobody waits for."""
         for one, answer in zip(STORIES, self.judged(STORIES)):
             with self.subTest(one["case"]):
-                for name in ("film", "looks", "wants", "now"):
+                for name in ("film", "looks", "wants", "cut", "now"):
                     if name in one:
                         self.assertEqual(answer[name], one[name], name)
 

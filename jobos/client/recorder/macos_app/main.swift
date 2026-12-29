@@ -131,9 +131,12 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     var film: Film<CVPixelBuffer>?
     /// Single pictures that macOS was asked for on the main queue and has not brought yet.
     let singles = DispatchGroup()
-    // On the main queue: whether the filter is being changed, and has to be once more (`cut`).
+    // On the main queue, for `cut`: the applications that the filter leaves out, whether it is
+    // being changed, when there was a reason for that last, and the next look at it.
+    var cutOut: [pid_t: SCRunningApplication] = [:]
     var cutting = false
-    var cutAgain = false
+    var changedAt = 0.0
+    var nextCut: DispatchWorkItem?
 
     /// Write nothing more, stop the stream by macOS's own call, and end the program when that has
     /// returned. A start that is under way is finished first.
@@ -165,10 +168,10 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
         SCShareableContent.getExcludingDesktopWindows(
             false, onScreenWindowsOnly: judge == nil) { content, error in
             guard let content else { self.refused(error) }
-            guard let (filter, processes) = self.leavingOut(content) else {
+            guard let (filter, out) = self.leavingOut(content) else {
                 fail("The main screen cannot be recorded.")
             }
-            self.judge?.cuts(processes, since: -.infinity)
+            self.judge?.cuts(Set(out.keys), since: -.infinity)
             let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
             do {
                 for output in outputs {
@@ -178,13 +181,13 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
             DispatchQueue.main.async {
                 if self.leaving { exit(0) }
                 self.stream = stream
-                self.filter = filter
+                (self.filter, self.cutOut) = (filter, out)
                 stream.startCapture { error in
                     if let error { self.refused(error) }
                     DispatchQueue.main.async {
                         self.started = true
                         if self.leaving { self.stop() }
-                        self.cut()      // what has started since then
+                        self.cutAnew()  // what has started since then
                     }
                 }
             }

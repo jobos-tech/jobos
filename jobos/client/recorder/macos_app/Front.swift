@@ -197,9 +197,9 @@ func moment() -> Double { CMClockGetTime(CMClockGetHostTimeClock()).seconds }
 /// first half is for a window that comes. The second is for one that goes, because a picture that
 /// has waited for its turn can still show it.
 ///
-/// It passes over a window whose application the filter leaves out, where the picture was taken
-/// since then. A tenth of a second is added to that: macOS confirms a new filter, and does not say
-/// of a picture with which one it was made.
+/// Neither half counts for a window whose application the filter leaves out, where the picture was
+/// taken since then. A tenth of a second is added to that: macOS confirms a new filter, and does
+/// not say of a picture with which one it was made.
 ///
 /// A look is made with each picture, and ten times a second besides: a window can come and go while
 /// the pictures wait for a slow reader. **While nothing of the list runs that the filter lets
@@ -216,6 +216,8 @@ func moment() -> Double { CMClockGetTime(CMClockGetHostTimeClock()).seconds }
 final class Judge {
     static let goneSeconds = 0.5
     static let cutSeconds = 0.1
+    /// Stands for what cannot be told where otherwise a process has its number.
+    private static let unknown: pid_t = -1
 
     private let screen: Box, clock: () -> Double, look: () -> [Window]?
     private let looking = NSLock()          // around a look, so that no two are made at once
@@ -225,7 +227,7 @@ final class Judge {
     private var ours: Set<pid_t> = []       // those of them that the list names
     private var cut: [pid_t: Double] = [:]  // what the filter leaves out, since when
     private var ended: Set<pid_t> = []      // those of them that do not run any more
-    private var seenAt = -Double.infinity   // when a look saw a window that a picture can show last
+    private var seen: [pid_t: Double] = [:] // when a look saw a window last that a picture can show
     private var shown = false               // whether the last look did
     private var uncut = false               // whether that was one for the filter to leave out
     private var names: [String] = []        // the applications of the list that it saw at all
@@ -240,11 +242,15 @@ final class Judge {
     /// Whether a picture may be written that was taken at the moment `taken`. Asked once it came.
     func allows(_ taken: Double) -> Bool {
         if lock.withLock({ matters(taken) }) { see(taken) }
-        return lock.withLock { taken >= seenAt + Judge.goneSeconds }
+        return lock.withLock { isClear(taken, Judge.goneSeconds) }
     }
 
     /// Whether nothing that is to be left out has been seen for so many seconds.
-    func clear(for seconds: Double) -> Bool { lock.withLock { clock() >= seenAt + seconds } }
+    func clear(for seconds: Double) -> Bool { lock.withLock { isClear(clock(), seconds) } }
+
+    private func isClear(_ moment: Double, _ seconds: Double) -> Bool {
+        seen.allSatisfy { moment >= $0.value + seconds || isCut($0.key, moment) }
+    }
 
     /// To be called ten times a second: look where something can be there that is to be left out,
     /// or `anyway`. The answer says whether the look has found something new.
@@ -289,6 +295,7 @@ final class Judge {
         lock.withLock {
             cut = Dictionary(uniqueKeysWithValues: processes.map { ($0, cut[$0] ?? since) })
             ended.formIntersection(processes)
+            uncut = false
         }
     }
 
@@ -299,11 +306,17 @@ final class Judge {
     /// through, or it leaves one out that is not on the list any more.
     var needsCut: Bool {
         let leavesOut = self.leavesOut
-        return lock.withLock { list != nil && (uncut || leavesOut != ours) }
+        return lock.withLock {
+            list != nil && (uncut || !ours.isSubset(of: leavesOut)
+                            || leavesOut.contains { running[$0] != nil && !ours.contains($0) })
+        }
     }
 
     /// Whether the last look saw a window that the filter has to leave out and lets through.
     var seesUncut: Bool { lock.withLock { uncut } }
+
+    /// Whether the process runs and the list names its application.
+    func lists(_ process: pid_t) -> Bool { lock.withLock { ours.contains(process) } }
 
     /// Those of `applications` that the list names.
     func listed(_ applications: [SCRunningApplication]) -> [SCRunningApplication] {
@@ -346,11 +359,11 @@ final class Judge {
                 let name = one.name.isEmpty ? one.app : one.name
                 if !names.contains(name) { names.append(name) }
                 if isCut(one.process, taken) { continue }
-                shown = true
-                if list.has(one.app) { uncut = true }
+                (shown, seen[one.process]) = (true, now)
+                if list.has(one.app) && cut[one.process] == nil { uncut = true }
             }
         }
-        if shown || !error.isEmpty { seenAt = now }
+        if !error.isEmpty { seen[Judge.unknown] = now }
         since = names.isEmpty ? nil : since ?? now
         failing = error.isEmpty ? nil : failing ?? now
         if let one = windows?.first(where: \.front) {
@@ -372,7 +385,7 @@ final class Judge {
             }
             return ["at": wall, "front": front ?? NSNull(), "left_out": names,
                     "how": shown || !error.isEmpty ? "plain" : "cut",
-                    "since": at(lasts ? failing : since), "seen": at(seenAt),
+                    "since": at(lasts ? failing : since), "seen": at(seen.values.max()),
                     "error": lasts ? error : ""]
         }
     }
@@ -484,7 +497,7 @@ extension Capture {
             judge.runs(Dictionary(all.runningApplications.map {
                 ($0.processIdentifier, $0.bundleIdentifier ?? $0.localizedName ?? "")
             }) { $1 })
-            self.cut()
+            self.cutAnew()
         })
         if let pictures {
             let width = pictures.width, height = pictures.height
@@ -502,19 +515,19 @@ extension Capture {
             flags: .strict, queue: DispatchQueue(label: "tech.jobos.looks", qos: .userInitiated))
         beat.schedule(deadline: .now(), repeating: 1 / Double(inOneSecond),
                       leeway: .milliseconds(10))
-        var beats = 0, uncut = 0
+        var beats = 0, uncut = false
         beat.setEventHandler {
             let second = beats % inOneSecond == 0
             beats += 1
             let found = judge.beat(second && film != nil)
             if let film { self.queue.async { if !self.quiet { film.beat() } } }
-            // macOS may not name an application before it has a window. Where it still does not
-            // after ten questions, it is asked once a second.
-            uncut = judge.seesUncut ? uncut + 1 : 0
-            if uncut > 0 && (uncut <= 10 || second) { DispatchQueue.main.async(execute: self.cut) }
+            if judge.seesUncut != uncut {
+                uncut.toggle()
+                if uncut { DispatchQueue.main.async(execute: self.cutAnew) }
+            }
             if !found && !second { return }
             disk.async {
-                if judge.take(files.list()) { DispatchQueue.main.async(execute: self.cut) }
+                if judge.take(files.list()) { DispatchQueue.main.async(execute: self.cutAnew) }
                 if film != nil { files.keep(judge.told(Date().timeIntervalSince1970)) }
             }
         }
@@ -522,32 +535,44 @@ extension Capture {
         kept.append(beat)
     }
 
-    /// Have the filter of the stream leave out the applications of the list, as far as macOS names
-    /// them, where the one in force does not. To be called on the main queue whenever an
-    /// application has started or ended, the list is another one, or a look finds a window that the
-    /// filter lets through. Before the stream has started nothing is changed: `start` calls it too.
-    func cut() {
-        guard let judge, let stream, started, !leaving, judge.needsCut else { return }
-        if cutting {
-            cutAgain = true
-            return
-        }
-        (cutting, cutAgain) = (true, false)
+    /// To be called on the main queue when the filter may have to be another one: an application
+    /// has started or ended, the list has changed, a look has found a window that the filter lets
+    /// through, or the stream has started.
+    func cutAnew() {
+        changedAt = moment()
+        cut()
+    }
+
+    /// Have the filter of the stream leave out the applications of the list, where it does not.
+    ///
+    /// macOS names an application only once it has a window, shown or not. In the trials that was
+    /// 0.06 to 0.7 seconds after macOS had told that it runs, and 0.15 to 0.4 seconds before the
+    /// window could be seen. So macOS is asked until the filter is right, at first after 0.02
+    /// seconds and later after a tenth of the time that has passed.
+    private func cut() {
+        nextCut?.cancel()
+        guard let judge, let stream, started, !leaving, !cutting, judge.needsCut else { return }
+        cutting = true
         func done() {
             cutting = false
-            if cutAgain { cut() }
+            let next = DispatchWorkItem(block: self.cut)
+            nextCut = next
+            DispatchQueue.main.asyncAfter(
+                deadline: .now() + max(0.02, (moment() - changedAt) / 10), execute: next)
         }
         // Not those alone that have a window on the screen: the filter is to be there before one.
         SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { all, _ in
             DispatchQueue.main.async {
-                guard let all, let (filter, processes) = self.leavingOut(all),
-                      processes != judge.leavesOut else { return done() }
+                guard let all, let (filter, out) = self.leavingOut(all),
+                      Set(out.keys) != judge.leavesOut else { return done() }
                 stream.updateContentFilter(filter) { error in
                     let since = moment()
                     DispatchQueue.main.async {
+                        // After an error the next one has only what macOS names by itself.
+                        self.cutOut = error == nil ? out : [:]
                         if error == nil {
                             self.filter = filter
-                            judge.cuts(processes, since: since)
+                            judge.cuts(Set(out.keys), since: since)
                             self.queue.async { self.film?.renew() }
                         }
                         done()
@@ -557,16 +582,22 @@ extension Capture {
         }
     }
 
-    /// The filter for the main screen that leaves out what the list names of `content`, and the
-    /// processes of that. Nil where macOS does not name the screen.
-    func leavingOut(_ content: SCShareableContent) -> (SCContentFilter, Set<pid_t>)? {
+    /// The filter for the main screen that leaves out what the list names, and the applications by
+    /// the numbers of their processes. Nil where `content` does not have the screen.
+    func leavingOut(_ content: SCShareableContent)
+        -> (SCContentFilter, [pid_t: SCRunningApplication])? {
         let main = CGMainDisplayID()
         guard let display = content.displays.first(where: { $0.displayID == main })
         else { return nil }
-        let out = judge?.listed(content.applications) ?? []
-        if out.isEmpty { return (SCContentFilter(display: display, excludingWindows: []), []) }
-        return (SCContentFilter(display: display, excludingApplications: out, exceptingWindows: []),
-                Set(out.map(\.processID)))
+        var out: [pid_t: SCRunningApplication] = [:]
+        if let judge {
+            // One that has no window at this moment is not named, and stays left out all the same.
+            out = cutOut.filter { judge.lists($0.key) }
+            for one in judge.listed(content.applications) { out[one.processID] = one }
+        }
+        if out.isEmpty { return (SCContentFilter(display: display, excludingWindows: []), [:]) }
+        return (SCContentFilter(display: display, excludingApplications: Array(out.values),
+                                exceptingWindows: []), out)
     }
 
     /// Have one picture taken of the screen as it is, and hand it over on `queue` with the moment
@@ -609,7 +640,8 @@ func judge(_ file: String) {
 /// the filter leaves out. Or it has a `picture`, which arrives then and was taken at the moment
 /// that it names. `single` is how long macOS takes for a single picture from then on, a twentieth
 /// of a second without that word, and null where it gives none. The judge has its ten beats a
-/// second. `until` is the story's end, and `wants` whether another filter is needed then.
+/// second. `until` is the story's end. Then `wants` says whether another filter is needed, and
+/// `cut` how many processes that run the one in force leaves out.
 func filmed(_ one: [String: Any]) -> [String: Any] {
     guard let size = one["screen"] as? [Int], size.count == 2, let until = one["until"] as? Double,
           var steps = one["story"] as? [[String: Any]] else { return [:] }
@@ -665,7 +697,8 @@ func filmed(_ one: [String: Any]) -> [String: Any] {
     }
     now = until
     let told = judge.told(now).mapValues { ($0 as? Double).map(rounded) ?? $0 }
-    return ["film": film, "looks": looks, "wants": judge.needsCut, "now": told]
+    return ["film": film, "looks": looks, "wants": judge.needsCut, "cut": judge.leavesOut.count,
+            "now": told]
 }
 
 /// The windows of a case that can be seen, and those of them that its list names, by their places.
