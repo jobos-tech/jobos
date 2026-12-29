@@ -36,7 +36,8 @@ Up to date already: the systemd user unit jobos-server.service and the systemd u
   run is not started, and the command names it at its end with the line that starts it. One that
   runs from the installed JobOS already goes on running.
 - An entry that is not as the newer JobOS writes it is written anew, also where you have changed it
-  yourself. One that you have switched off stays off.
+  yourself, and macOS then shows a notice that JobOS or its Python can run in the background, which
+  wants no answer. One that you have switched off stays off.
 - On macOS the helper application is built again unless JobOS has noted that it was made from the
   sources of the installed version. Only an update makes that note, so the first one builds the
   application also where nothing in it has changed. The build takes about a minute. The recorder is
@@ -158,7 +159,7 @@ Windows the settings and entries were as before. Nothing was recorded for six to
 Debian, where the desktop did not ask for the screen again. On Windows the sound was missing for six
 to eight seconds and the picture for 11 to 16. An update from a JobOS that did not yet fetch before
 it ended both cost about half a minute there. On the Mac it was one to five seconds where macOS
-asked nothing, 20 to 34 where it did and was answered at once, and 91 where the person read each
+asked nothing, 20 to 39 where it did and was answered at once, and 91 where the person read each
 question first.
 
 On each system it was also tried with nothing newer to install, without a network, with a recorder

@@ -57,6 +57,21 @@ class Document(Computer):
         self.assertIn("\nInstalled as before: JobOS ", self.update(self.installed))
         self.assertIn("`Installed as before:`", flat(self.guide))
 
+    def test_it_names_the_notice_of_macos_that_wants_no_answer(self):
+        """It comes while macOS also asks what does want one, and the command says nothing of it."""
+        self.assertIn(
+            "An entry that is not as the newer JobOS writes it is written anew, also where you have "
+            "changed it yourself, and macOS then shows a notice that JobOS or its Python can run in "
+            "the background, which wants no answer. One that you have switched off stays off.",
+            flat(self.guide))
+
+    def test_how_long_a_mac_recorded_nothing(self):
+        """As measured. The longest with an answer at once was the change to the certificate."""
+        self.assertIn(
+            "On the Mac it was one to five seconds where macOS asked nothing, 20 to 39 where it did "
+            "and was answered at once, and 91 where the person read each question first.",
+            flat(self.guide))
+
     def test_the_command_takes_every_form_in_which_it_is_written(self):
         written = {document: set(re.findall(r"`(jobos (?:--home DIR )?update[^`]*)`",
                                             flat(read(document)))) for document in every()}
