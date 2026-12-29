@@ -11,9 +11,6 @@ from tests.test_icon_watch import HOUR, Desk
 
 TEXT = (Path(__file__).resolve().parent.parent / "docs" / "icon.md").read_text(encoding="utf-8")
 FLAT = " ".join(TEXT.split())
-OWN = TEXT.partition("\n## What it shows\n")[0]
-"""The page without its sections on the icon and the menu, which name some commands without what has
-to follow them."""
 
 
 class WhatItSays(Desk):
@@ -80,8 +77,8 @@ class WhatItAsks(unittest.TestCase):
                 self.assertIn(words, said)
 
     def test_jobos_takes_every_command_that_is_named(self):
-        named = {line for line in fenced(OWN)[0] if line.startswith("jobos ")}
-        named |= set(re.findall(r"`(jobos [^`]+)`", OWN.replace("\n", " ")))
+        named = {line for line in fenced(TEXT)[0] if line.startswith("jobos ")}
+        named |= set(re.findall(r"`(jobos [^`]+)`", TEXT.replace("\n", " ")))
         self.assertLess({"jobos client icon on", "jobos client icon off",
                          "jobos client icon status", "jobos client autostart off"}, named)
         for command in sorted(named):

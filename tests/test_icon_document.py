@@ -1,0 +1,66 @@
+"""docs/icon.md on the menu of the icon, held against the one that the code makes."""
+
+import re
+import unittest
+from pathlib import Path
+
+from jobos.client import icon_menu, pairing
+from tests import icon_case as case
+from tests.icon_case import FIREFOX, NOW
+
+TEXT = (Path(__file__).resolve().parent.parent / "docs" / "icon.md").read_text(encoding="utf-8")
+MENU = TEXT.partition("\n## The menu\n")[2].partition("\n## ")[0]
+"""The section on the menu. In the others the marks around a word can stand for something else."""
+
+
+class TheMenu(case.Computer):
+    def setUp(self):
+        super().setUp()
+        self.menu = icon_menu.Menu(self.dirs, self.fail, clock=lambda: NOW, system=self.system)
+
+    def texts(self, items=None):
+        """The text of every item, also of those in the menus below."""
+        for item in self.menu.shown().menu if items is None else items:
+            yield item.text
+            yield from self.texts(item.items)
+
+    def test_the_pictures_show_the_menus_of_the_code(self):
+        """A picture is held by the words that describe it. Where a word of the menu changes, both
+        have to be made anew."""
+        def described(picture):
+            [words] = re.findall(rf"!\[.*?, from top to bottom: (.*?)\]\({picture}\)", TEXT)
+            return words
+
+        def read(items):
+            return " ".join(item.text if item.text.endswith(".") else item.text + "."
+                            for item in items if item.text)
+
+        self.leave_out.added.append(case.Listed(case.SIGNAL, "Signal"))
+        recording = self.menu.shown().menu
+        self.assertEqual(described("icon-recording.png"), read(recording))
+        [listed] = [item.items for item in recording if item.text == "What is left out"]
+        self.assertEqual(described("icon-left-out.png").partition(" Below them")[0],
+                         read(listed[:2]))
+        pairing.pause(self.flag, NOW + 1800)
+        self.assertEqual(described("icon-paused.png"), read(self.menu.shown().menu))
+
+    def test_every_item_that_the_page_names_is_in_the_menu_of_some_state(self):
+        texts = set(self.texts())
+        self.leave_out.added.append(case.Listed(FIREFOX, "Firefox"))
+        texts |= set(self.texts())
+        pairing.pause(self.flag)
+        texts |= set(self.texts())
+        self.flag.unlink()
+        self.recorder_says("consent_needed")
+        texts |= set(self.texts())
+        self.held = False
+        texts |= set(self.texts())
+        named = {one for one in re.findall(r"`([^`\n]+)`", MENU) if not one.startswith("jobos ")}
+        self.assertGreater(len(named), 4)
+        self.assertEqual(named - texts, set())
+        self.assertEqual({one for one in re.findall(r"^- \*\*(.+?)\*\*", MENU, re.MULTILINE)}
+                         - texts, set())
+
+
+if __name__ == "__main__":
+    unittest.main()
