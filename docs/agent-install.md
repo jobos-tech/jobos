@@ -34,7 +34,7 @@ no transcript. Of what JobOS keeps, read only what the commands below print.
    - Windows: Windows 11, without a graphics chip
    - macOS 15 or later: macOS 27.2 on Apple silicon
 3. Find out how much room is free on the disk of the person's home directory, and tell them. Eight
-   hours of a Linux desktop can come to four gigabytes of video, and JobOS takes no recording that
+   hours of a Linux desktop can come to three gigabytes of video, and JobOS takes no recording that
    would leave less than 5 gigabytes free.
 4. Find out whether there is a `jobos` command already. If `jobos --version` answers, stop and ask
    the person what they want: the guide says how to

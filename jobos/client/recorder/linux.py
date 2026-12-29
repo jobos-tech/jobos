@@ -126,7 +126,8 @@ ENCODERS = {
         "scale=trunc(iw/2)*2:trunc(ih/2)*2:out_color_matrix=bt709:out_range=tv,format=yuv420p",
         b"I420",
         shared.COLORS, ("-c:v", "libx264", "-preset", "{video_preset}", "-crf", "{video_crf}",
-                        "-threads", "4", "-thread_type", "slice", *shared.COLORS)),
+                        "-qmin", "{finest}", "-threads", "4", "-thread_type", "slice",
+                        *shared.COLORS)),
     "vaapi": (
         "crop=trunc(iw/2)*2:trunc(ih/2)*2,scale=out_color_matrix=bt709:out_range=tv,format=nv12",
         b"NV12",
@@ -138,7 +139,7 @@ ENCODERS = {
 """How the picture of an X display is made and encoded, for each encoder that the supervisor chooses
 from (`supervisor.Writer.video_encoder`): the filters of the program that grabs, the form of its raw
 pictures (`shared.Dated`), and the words of the writer's ffmpeg before and after its input, with the
-names of settings in braces.
+names of settings in braces. `finest` is none of them, but made of `video_crf` (`FINER`).
 
 The film is the one that ffmpeg makes where it grabs and encodes in one program, as it does without
 a capture module (`supervisor.Writer.video_command`). Both code the colors by BT.709 in limited
@@ -148,6 +149,15 @@ x264 gets four threads that share each picture. By itself it takes three threads
 processors, each at work on a picture of its own, and holds back as many pictures as it has threads.
 A screen at rest gives it one a second, so a file would grow for the first time after 22 seconds
 with 4 processors and after 50 with 24. This way it is 13 seconds on every computer."""
+
+FINER = 5
+"""How far below `-crf` the quantizer of x264 may go, which makes a picture finer and larger.
+
+By itself x264 goes the lower the longer a picture stands. On a still screen a single ffmpeg gives
+it ten equal pictures a second and the feeder one, so each key frame would take a third more room in
+the film of the feeder. With this bound a still screen takes about the room that it takes there, and
+is as sharp. What moves stays as it is, because x264 does not go as low there. Only a text of very
+little contrast gets coarser."""
 
 AS_THEY_COME = ("-enc_time_base", "1:1000", "-g", "600", "-force_key_frames",
                 "expr:gte(t,n_forced*{gop_seconds})")
@@ -564,7 +574,8 @@ class Capture:
         if not self.wayland:
             encoder = self.video.video_encoder()
             _filters, _form, before, after = ENCODERS[encoder]
-            return encoder, [word.format(**self.cfg) for word in (
+            finest = max(0, int(float(self.cfg["video_crf"])) - FINER)
+            return encoder, [word.format(**self.cfg, finest=finest) for word in (
                 *before, "-f", "matroska", "-i", "-", *after, *AS_THEY_COME)]
         # The stream is bare H.264 without times; ffmpeg dates the pictures by counting them at
         # the frame rate. It names its first file when it opens it, which is after it has

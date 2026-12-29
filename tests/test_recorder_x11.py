@@ -115,7 +115,7 @@ class Words(Case):
         video, audio = self.writers()
         self.assertEqual(video.capture.video_arguments(), ("libx264", [
             *shared.COLORS, "-f", "matroska", "-i", "-",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "28", "-qmin", "23",
             "-threads", "4", "-thread_type", "slice", *shared.COLORS, *self.LASTS]))
         self.assertEqual(video.feeder_command(), recorder.helper(
             "linux", "screen", self.root / "state" / "front", self.cfg["ffmpeg"], "libx264", 10,
@@ -124,6 +124,13 @@ class Words(Case):
         # Each file of the picture has a feeder of its own, and its name is the second in which it
         # began.
         self.assertEqual(video.capture.lasting, ("audio",))
+
+    def test_a_person_who_sets_a_finer_film_gets_it_at_rest_as_well(self):
+        for crf, finest in ((18, "13"), (22.5, "17"), (3, "0")):
+            self.cfg["video_crf"] = crf
+            _encoder, words = self.writers()[0].capture.video_arguments()
+            self.assertEqual(words[words.index("-crf") + 1:words.index("-crf") + 4],
+                             [str(crf), "-qmin", finest])
 
     def test_the_graphics_chip_gets_pictures_that_are_converted_and_say_how(self):
         self.cfg |= {"video_encoder": "vaapi", "vaapi_device": "/dev/dri/chip", "video_qp": 24}
@@ -267,6 +274,20 @@ class TheFilm(Films):
                               strict=True):
             apart = sum(abs(a - b) for a, b in zip(one[::7], other[::7])) / len(one[::7])
             self.assertLess(apart, 6)
+
+    def test_a_still_screen_takes_the_room_and_has_the_sharpness_of_the_single_film(self):
+        """The single program encodes ten equal pictures a second, and the feeder hands over one.
+        x264 makes a picture finer the longer it stands."""
+        self.WIDE, self.HIGH, self.SIZE = 640, 360, 640 * 360 * 3 // 2
+        self.screen(f"testsrc2=size={self.WIDE}x{self.HIGH}:rate=10,"
+                    "loop=loop=199:size=1:start=0,trim=end_frame=200")
+        subprocess.run(self.alone(), check=True, timeout=120)
+        before, picture = self.root / "alone.mkv", self.grabbed()[0]
+        after = self.encoded([picture] * 20, range(20), (self.WIDE, self.HIGH))
+        self.assertLess(after.stat().st_size, 1.15 * before.stat().st_size)
+        off, was_off = (sum(abs(a - b) for a, b in zip(self.pictures(film, self.SIZE)[-1], picture))
+                        for film in (after, before))
+        self.assertLess(off, 1.25 * was_off)
 
     def test_a_display_whose_pictures_come_unevenly_hands_each_over_once(self):
         """As one does on a busy computer. ffmpeg would keep to the rate and write some twice."""

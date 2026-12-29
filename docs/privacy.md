@@ -176,8 +176,8 @@ what an archive holds. At 1920 by 1080 pixels, eight hours of a Linux desktop on
 and windows move come to about three gigabytes of video. Eight hours of a still screen come to a
 third of one there, and to three quarters of one on a Mac with a photograph as its background. These
 sizes are reckoned from recordings of ten minutes. A still screen takes more room the more text it
-shows: on a Linux desktop with X11, a terminal full of small text, in which nothing moved, took 7.6
-megabytes a minute, which makes 3.7 gigabytes in eight hours. That was measured for five minutes on
+shows: on a Linux desktop with X11, a terminal full of small text, in which nothing moved, took 6.4
+megabytes a minute, which makes 3.1 gigabytes in eight hours. That was measured for five minutes on
 a virtual computer. Eight hours of sound come to about 0.3 gigabytes where neither side is ever
 silent, and to a tenth of that where nothing is heard.
 
