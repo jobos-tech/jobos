@@ -11,7 +11,8 @@ from unittest import mock
 
 from jobos import hermes_plugin
 from jobos.hermes_plugin import evening
-from tests.test_hermes_plugin_evening import SKILL, Context, Cron, InARun, load, settled
+from tests.test_hermes_plugin_evening import (SKILL, SKILLS, Context, Cron, InARun, load,
+                                              settled)
 
 HOME = contextvars.ContextVar("home", default="of no agent")
 """A stand-in for the context variable in which Hermes keeps the home of the agent it works for."""
@@ -109,8 +110,7 @@ class Load(unittest.TestCase):
             with self.loading({"evening": "18:30", "deliver": "telegram"}) as loaded:
                 # What Hermes takes from a load is there, and the job waits for the lock.
                 self.assertEqual((len(loaded.tools), list(loaded.sections), loaded.skills),
-                                 (len(hermes_plugin.TOOLS), ["jobos-job"],
-                                  {"jobos:evening": SKILL}))
+                                 (len(hermes_plugin.TOOLS), ["jobos-job"], SKILLS))
                 self.assertEqual((self.cron.calls, self.cron.jobs), ([], {}))
         job = self.job()
         self.assertEqual({key: job[key] for key in ("name", "schedule", "prompt", "skills",
@@ -209,7 +209,7 @@ class Load(unittest.TestCase):
             "The JobOS plugin could not start the thread that asks for the meetings whose record "
             "is due (RuntimeError: can't start new thread). Its tools work all the same."])
         self.assertEqual((len(loaded.tools), loaded.skills),
-                         (len(hermes_plugin.TOOLS), {"jobos:evening": SKILL}))
+                         (len(hermes_plugin.TOOLS), SKILLS))
 
     def test_two_loads_close_after_each_other_leave_one_job(self):
         with self.assertNoLogs("jobos.hermes_plugin", "WARNING"):
@@ -223,7 +223,7 @@ class Load(unittest.TestCase):
 
     def test_inside_a_run_of_a_job_the_thread_leaves_the_job_alone(self):
         with self.loading({"evening": "18:30"}, InARun) as loaded:
-            self.assertEqual(loaded.skills, {"jobos:evening": SKILL})
+            self.assertEqual(loaded.skills, SKILLS)
         self.assertEqual((self.cron.calls, self.cron.jobs), ([], {}))
 
 

@@ -41,6 +41,9 @@ log = logging.getLogger(__name__)
 NAME = "jobos-following"
 """The name of the thread."""
 
+SKILL = "meeting"
+"""The skill's name as the plugin registers it. Hermes puts the plugin's name before it."""
+
 SKILLS = ("jobos:meeting",)
 """The skills of a job. A run gets their whole text at the top of its prompt."""
 
@@ -162,12 +165,18 @@ def _failed(do: str, error: Exception) -> str:
 
 
 def arrange(ctx, settings: Callable[[], dict]) -> None:
-    """Start the thread, which ends when Hermes unloads the plugin. This is what `register` does for
-    the records of meetings. It waits for nothing and never raises. `settings` gives the plugin's
-    settings as they are at that moment.
+    """Register the skill, and start the thread, which ends when Hermes unloads the plugin. This is
+    what `register` does for the records of meetings. It waits for nothing and never raises.
+    `settings` gives the plugin's settings as they are at that moment.
 
+    Without the skill there is no thread, because a job would run a prompt that points at nothing.
     The thread runs in a copy of the context that `register` is called in, because Hermes keeps
     there which agent's home it works for."""
+    try:
+        ctx.register_skill(SKILL, Path(__file__).parent / "skills" / SKILL / "SKILL.md")
+    except Exception as error:
+        log.warning("%s", _failed("register the skill jobos:meeting", error))
+        return
     ended = threading.Event()
     try:
         ctx.on_unload(ended.set)

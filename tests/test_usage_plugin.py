@@ -30,7 +30,7 @@ from unittest import mock
 
 from jobos import files, hermes_plugin
 from jobos.hermes_plugin import evening, usage
-from tests.test_hermes_plugin_evening import SKILL, Context, load, settled
+from tests.test_hermes_plugin_evening import SKILLS, Context, load, settled
 
 LOG = "jobos.hermes_plugin.usage"
 CANNOT = "JobOS cannot count the requests of this agent"
@@ -1366,11 +1366,11 @@ class Registering(Disk):
                          "evening": "18:30"}
 
     def assertTheRest(self, context) -> None:
-        """The tools, the section, the skill and the cron job of the daily pass are there."""
+        """The tools, the section, the skills and the cron job of the daily pass are there."""
         self.assertEqual(sorted(context.tools),
                          sorted(schema["name"] for schema, handler in hermes_plugin.TOOLS))
         self.assertEqual((list(context.sections), context.skills),
-                         (["jobos-job"], {"jobos:evening": SKILL}))
+                         (["jobos-job"], SKILLS))
         [job] = context.cron.jobs.values()
         self.assertEqual((job["name"], job["schedule"]), ("jobos-evening", "30 18 * * *"))
 
@@ -1380,7 +1380,7 @@ class Registering(Disk):
             load(context)
             self.assertTheRest(context)
             self.assertEqual(context.before, (len(hermes_plugin.TOOLS), ["jobos-job"],
-                                              ["jobos:evening"]))
+                                              list(SKILLS)))
             self.assertEqual(list(context.hooks), list(usage.HOOKS))
             self.assertEqual(sorted(context.hooks), sorted(HOOKS))
             self.assertIsNone(context.hooks["post_api_request"](**answered()))

@@ -16,6 +16,8 @@ from jobos.hermes_plugin import evening
 
 SOURCE = Path(hermes_plugin.__file__).parent
 SKILL = SOURCE / "skills" / "evening" / "SKILL.md"
+SKILLS = {"jobos:evening": SKILL, "jobos:meeting": SOURCE / "skills" / "meeting" / "SKILL.md"}
+"""The skills that a load registers: that of the daily pass, and that of one meeting's record."""
 PROJECT = Path(__file__).parent.parent / "pyproject.toml"
 
 
@@ -229,7 +231,7 @@ class Job(unittest.TestCase):
         self.assertEqual(self.cron.toolsets[job["id"]], ("jobos", "no_mcp"))
         self.assertEqual({toolset for toolset, _, _ in loaded.tools.values()}, {"jobos"})
         # The skill that the job names is the plugin's own file.
-        self.assertEqual(loaded.skills, {"jobos:evening": SKILL})
+        self.assertEqual(loaded.skills, SKILLS)
 
     ASKED = evening.PROMPT.partition(" If no skill stands above these words, ")[0]
     """What a run is asked that has the skill. The rest of the prompt is for one that has not."""
@@ -387,7 +389,7 @@ class Job(unittest.TestCase):
                 loaded = self.start(setting, InARun)
                 self.assertEqual(self.cron.calls, [])
                 # The run gets the skill's text by its name, so the skill is registered.
-                self.assertEqual(loaded.skills, {"jobos:evening": SKILL})
+                self.assertEqual(loaded.skills, SKILLS)
         # A Hermes that cannot say whether a run is executing: there is none.
         self.cron.raises = {}
         self.start("18:30", Context)
@@ -448,7 +450,7 @@ class Job(unittest.TestCase):
                 ("none", "18:30", without("cron"), {}, "make the cron job jobos-evening"),
                 ("none", "", without("cron"), {}, "pause the cron job jobos-evening"),
                 ("none", "18:30", without("register_skill"), {}, "register the skill"),
-                ("none", "18:30", failing("register_skill", FileNotFoundError("SKILL.md")),
+                ("none", "18:30", self.without_the_skill(FileNotFoundError("SKILL.md")),
                  {}, "register the skill jobos:evening"),
                 ("none", "18:30", failing("current_cron_execution", RuntimeError("a fault")),
                  {}, "tell whether a scheduled run is executing"),
@@ -482,12 +484,13 @@ class Job(unittest.TestCase):
                         self.start(setting, context, quiet=False)
                     except Exception as error:
                         self.fail(f"`register` raised {error!r}")
-                [warning] = [record.getMessage() for record in logged.records]
+                # The records of meetings have a skill of their own, with a warning of its own.
+                [warning] = [record.getMessage() for record in logged.records
+                             if record.name == evening.__name__]
                 self.assertIn(f"The JobOS plugin could not {said}", warning)
                 [error] = list(raises.values()) or [None]
                 if error is not None:
                     self.assertIn(f"{type(error).__name__}: {error}", warning)
-                self.assertEqual(logged.records[0].name, evening.__name__)
 
     def test_a_skill_that_cannot_be_registered_leaves_the_scheduler_alone(self):
         """A run of the job would be asked to do as a skill says that it was not given."""
@@ -574,12 +577,13 @@ class Job(unittest.TestCase):
 
     @staticmethod
     def without_the_skill(error):
-        """The context of a Hermes that cannot register the plugin's skill."""
-        def made(settings, cron):
-            loaded = Context(settings, cron)
-            loaded.register_skill = unittest.mock.Mock(side_effect=error)
-            return loaded
-        return made
+        """The context of a Hermes that cannot register the skill of the daily pass."""
+        class Refusing(Context):
+            def register_skill(self, name, path):
+                if name == evening.SKILL:
+                    raise error
+                super().register_skill(name, path)
+        return Refusing
 
     def test_a_pass_that_is_off_is_paused_where_the_skill_cannot_be_registered(self):
         """A person who turned the pass off has it off, whatever comes of the skill."""
@@ -610,7 +614,7 @@ class Job(unittest.TestCase):
         """The skill is listed in every chat, where the pass can be asked for by its name."""
         for setting in ("", "18:30", ""):
             with self.subTest(setting=setting):
-                self.assertEqual(self.start(setting).skills, {"jobos:evening": SKILL})
+                self.assertEqual(self.start(setting).skills, SKILLS)
 
     def test_a_hermes_that_says_that_no_run_is_executing_gets_the_job(self):
         class Outside(Context):
@@ -647,7 +651,7 @@ class Job(unittest.TestCase):
         loaded.register_system_prompt_section.assert_called_once()
         # The daily pass is arranged all the same.
         self.assertEqual((self.job()["schedule"], self.job()["state"], loaded.skills),
-                         ("30 18 * * *", "scheduled", {"jobos:evening": SKILL}))
+                         ("30 18 * * *", "scheduled", SKILLS))
 
 
 class Skill(unittest.TestCase):
@@ -736,7 +740,7 @@ class Shipped(unittest.TestCase):
             target = hermes.copy_plugin(Path(tmp))
             copied = sorted(path.relative_to(target).as_posix()
                             for path in target.rglob("*") if path.is_file())
-        self.assertIn("skills/evening/SKILL.md", copied)
+        self.assertLessEqual({"skills/evening/SKILL.md", "skills/meeting/SKILL.md"}, set(copied))
         project = tomllib.loads(PROJECT.read_text(encoding="utf-8"))
         patterns = project["tool"]["setuptools"]["package-data"]["jobos.hermes_plugin"]
         shipped = {path.relative_to(SOURCE).as_posix()

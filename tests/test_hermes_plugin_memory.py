@@ -1344,7 +1344,7 @@ class Section(Memory):
         # The skill is the one that the plugin registers: Hermes puts the plugin's name before it.
         context = Telling(self.settings)
         load(context)
-        self.assertEqual([f"jobos:{name}" for name in context.skills], ["jobos:evening"])
+        self.assertIn("jobos:evening", [f"jobos:{name}" for name in context.skills])
 
     def test_an_agent_of_the_mcp_server_is_told_of_no_skill(self):
         """It has the tools without the plugin, whose skill it is."""
