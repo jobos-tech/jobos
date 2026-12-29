@@ -4,11 +4,13 @@ The supervisor loads this module in the recorder, which is an ordinary process o
 who is logged in. `Capture` decides when recording is allowed and gives each writer its feeder,
 which is this module run as a program:
 
-    python -m jobos.client.recorder.windows screen FFMPEG WIDTH HEIGHT TURN FPS GRABBER
+    python -m jobos.client.recorder.windows screen FRONT FFMPEG WIDTH HEIGHT TURN FPS GRABBER
     python -m jobos.client.recorder.windows sound
 
 The screen feeder writes raw NV12 pictures to its standard output, the sound feeder 16-bit
-stereo samples at 48 kHz.
+stereo samples at 48 kHz. While a window of an application can be seen that the person has left out
+of the recording, a plain picture takes the place of each one that the screen feeder reads. The
+directory FRONT has the list of those applications (`jobos.client.recorder.front`).
 
 ffmpeg's `ddagrab` reads the screen through Desktop Duplication, which hands over a picture only
 when the screen has changed. The screen feeder writes the last picture again meanwhile, so a
@@ -44,6 +46,7 @@ import threading
 import time
 import uuid
 from ctypes import POINTER, byref, c_int, c_int64, c_uint32, c_ushort, c_void_p, c_wchar_p
+from pathlib import Path
 
 from jobos.client import recorder
 from jobos.client.recorder import shared
@@ -407,8 +410,9 @@ class Capture(shared.Capture):
         # The first screen feeder of a run is told that it is the first, and gives up at once
         # where its grabbing program cannot begin (`feeder_exit`). Every later one is patient.
         first, self.fed = () if self.fed else ("first",), True
-        return recorder.helper("windows", "screen", self.cfg["ffmpeg"], width, height, turn,
-                               self.cfg["fps"], self.grabber, *first, python=python)
+        return recorder.helper("windows", "screen", os.path.join(self.cfg["state_dir"], "front"),
+                               self.cfg["ffmpeg"], width, height, turn, self.cfg["fps"],
+                               self.grabber, *first, python=python)
 
     def feeder_exit(self, code, writer="video"):
         """The video writer ended by itself, and its feeder with `code`.
@@ -623,7 +627,8 @@ def feed_sound(out) -> int:
 
 
 USAGE = """\
-usage: python -m jobos.client.recorder.windows screen FFMPEG WIDTH HEIGHT TURN FPS GRABBER [first]
+usage: python -m jobos.client.recorder.windows screen FRONT FFMPEG WIDTH HEIGHT TURN FPS GRABBER \
+[first]
        python -m jobos.client.recorder.windows sound"""
 
 
@@ -631,9 +636,9 @@ def main(argv=None) -> int:
     """Run one feeder, as `Capture.feeder_command` asks for it."""
     argv = sys.argv[1:] if argv is None else list(argv)
     # The word `first` makes this the first screen feeder of a run.
-    first = argv[7:] == ["first"]
-    screen = (len(argv) == 7 + first and argv[0] == "screen"
-              and all(number.isdecimal() for number in argv[2:6]))
+    first = argv[8:] == ["first"]
+    screen = (len(argv) == 8 + first and argv[0] == "screen"
+              and all(number.isdecimal() for number in argv[3:7]))
     if not screen and argv != ["sound"]:
         print(USAGE, file=sys.stderr)
         return 2
@@ -643,15 +648,23 @@ def main(argv=None) -> int:
     try:
         if not screen:
             return feed_sound(out)
-        ffmpeg, grabber = argv[1], argv[6]
-        width, height, turn, fps = map(int, argv[2:6])
+        from jobos.client.recorder import front, front_windows
+
+        ffmpeg, grabber = argv[2], argv[7]
+        width, height, turn, fps = map(int, argv[3:7])
         shape = (width, height, turn)
         still = None
         if grabber == "ddagrab":
             still = grab_command(ffmpeg, *shape, fps, "gdigrab", once=True)
         size = (width & ~1) * (height & ~1) * 3 // 2        # one NV12 picture
-        return feed_screen(grab_command(ffmpeg, *shape, fps, grabber), size, out, still,
-                           lambda: display_mode() == shape, strict=first)
+        judge = front.Judge(front_windows.look, (width, height), Path(argv[1]),
+                            gone_seconds=front_windows.GONE_SECONDS)
+        try:
+            return feed_screen(grab_command(ffmpeg, *shape, fps, grabber), size, out, still,
+                               lambda: display_mode() == shape, strict=first, judge=judge,
+                               plain=front.plain(width & ~1, height & ~1))
+        finally:
+            judge.close()
     except KeyboardInterrupt:
         # Ctrl-C in the terminal that started the recorder, where it reaches a feeder: the
         # supervisor ends the feeder in that same moment anyway. Ending here closes the

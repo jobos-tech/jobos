@@ -27,7 +27,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos.client import recorder
-from jobos.client.recorder import shared
+from jobos.client.recorder import front, front_windows, shared
 from jobos.client.recorder import windows as W
 
 FFMPEG = shutil.which("ffmpeg")
@@ -137,8 +137,9 @@ class Recording(WithCapture):
     def test_each_writer_has_a_feeder_and_the_sound_two_sides(self):
         report = self.tick()
         program = ["python.exe", "-B", "-m", "jobos.client.recorder.windows"]
-        self.assertEqual(self.video.command, [*program, "screen", "ffmpeg.exe", "1920", "1080",
-                                              "0", "15", "ddagrab", "first"])
+        self.assertEqual(self.video.command, [
+            *program, "screen", os.path.join(self.cfg["state_dir"], "front"), "ffmpeg.exe", "1920",
+            "1080", "0", "15", "ddagrab", "first"])
         self.assertEqual(self.audio.command, [*program, "sound"])
         arguments = " ".join(self.video.arguments)
         self.assertIn("-f rawvideo -pix_fmt nv12 -video_size 1920x1080 -framerate 15", arguments)
@@ -518,9 +519,9 @@ class OneRecorder(WithCapture):
 
 class Feeders(unittest.TestCase):
     def run_main(self, *argv):
-        """`main` with its feeders replaced; what they were given."""
+        """`main` with its feeders and its judge replaced; what the feeders were given."""
         out = mock.Mock()
-        with mock.patch.object(W, "own_job") as own_job, \
+        with mock.patch.object(W, "own_job") as own_job, mock.patch.object(front, "Judge"), \
                 mock.patch.object(W, "feed_screen", return_value=0) as screen, \
                 mock.patch.object(W, "feed_sound", return_value=0) as sound, \
                 mock.patch.object(W.sys, "stdout", mock.Mock(buffer=out)), \
@@ -530,7 +531,7 @@ class Feeders(unittest.TestCase):
 
     def test_the_screen_feeder_grabs_changes_and_takes_the_first_picture_from_gdi(self):
         code, own_job, screen, _, out = self.run_main(
-            "screen", "ffmpeg.exe", "1081", "1921", "1", "15", "ddagrab")
+            "screen", "front", "ffmpeg.exe", "1081", "1921", "1", "15", "ddagrab")
         self.assertEqual(code, 0)
         own_job.assert_called_once_with()
         command, size, to, still, same_screen = screen.call_args.args
@@ -545,7 +546,7 @@ class Feeders(unittest.TestCase):
 
     def test_gdi_as_the_grabber_needs_no_second_look(self):
         _, _, screen, _, _ = self.run_main(
-            "screen", "ffmpeg.exe", "1920", "1080", "0", "15", "gdigrab")
+            "screen", "front", "ffmpeg.exe", "1920", "1080", "0", "15", "gdigrab")
         command, _, _, still, _ = screen.call_args.args
         self.assertEqual(command, W.grab_command("ffmpeg.exe", 1920, 1080, 0, 15, "gdigrab"))
         self.assertIsNone(still)
@@ -561,9 +562,10 @@ class Feeders(unittest.TestCase):
         """Ctrl-C that reaches a feeder is raised in its loop. The feeder then ends as when
         the supervisor ends it, which closes its output; the encoder that reads it closes
         the file. The program still ends by the exit that takes its code from here."""
-        screen = ("screen", "ffmpeg.exe", "1920", "1080", "0", "15", "gdigrab")
+        screen = ("screen", "front", "ffmpeg.exe", "1920", "1080", "0", "15", "gdigrab")
         for argv, loop in ((("sound",), "feed_sound"), (screen, "feed_screen")):
             with self.subTest(loop), mock.patch.object(W, "own_job"), \
+                    mock.patch.object(front, "Judge"), \
                     mock.patch.object(W, loop, side_effect=KeyboardInterrupt), \
                     mock.patch.object(W.sys, "stdout", mock.Mock()), \
                     mock.patch.object(W.sys, "stderr", mock.Mock()):
@@ -575,11 +577,13 @@ class Feeders(unittest.TestCase):
                 self.assertEqual(code, 0)
 
     def test_other_arguments_are_refused_before_anything_is_done(self):
-        for argv in ((), ("paint",), ("sound", "loud"), ("screen", "ffmpeg.exe"),
-                     ("screen", "ffmpeg.exe", "wide", "1080", "0", "15", "ddagrab"),
-                     ("screen", "ffmpeg.exe", "1920", "1080", "0", "15", "ddagrab", "second"),
-                     ("screen", "ffmpeg.exe", "1920", "1080", "0", "15", "ddagrab", "first",
-                      "first")):
+        shape = ("1920", "1080", "0", "15", "ddagrab")
+        for argv in ((), ("paint",), ("sound", "loud"), ("screen", "front", "ffmpeg.exe"),
+                     ("screen", "ffmpeg.exe", *shape),      # no directory with a list
+                     ("screen", "ffmpeg.exe", *shape, "first"),
+                     ("screen", "front", "ffmpeg.exe", "wide", *shape[1:]),
+                     ("screen", "front", "ffmpeg.exe", *shape, "second"),
+                     ("screen", "front", "ffmpeg.exe", *shape, "first", "first")):
             code, own_job, screen, sound, _ = self.run_main(*argv)
             self.assertEqual(code, 2, argv)
             for done in (own_job, screen, sound):
@@ -591,7 +595,7 @@ class Feeders(unittest.TestCase):
             done = subprocess.run(recorder.helper("windows", "paint"), cwd=elsewhere, env=env,
                                   capture_output=True, text=True, timeout=120)
         self.assertEqual(done.returncode, 2, done.stderr)
-        self.assertIn("screen FFMPEG WIDTH HEIGHT TURN FPS GRABBER [first]", done.stderr)
+        self.assertIn("screen FRONT FFMPEG WIDTH HEIGHT TURN FPS GRABBER [first]", done.stderr)
 
     def test_the_structures_have_the_layout_windows_reads(self):
         form = W.WaveFormat(1, 1, W.RATE, W.RATE * 2, 2, 16, 0)
@@ -667,6 +671,9 @@ class ScreenFeeder(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.said = io.StringIO()
+        # Nothing is left out of the recording.
+        (self.root / "list.json").write_text('{"apps": [], "titles": []}', encoding="utf-8")
+        self.enterContext(mock.patch.object(front_windows, "look", return_value=[]))
         # A test that this computer held up for a while is not a computer that slept.
         self.enterContext(mock.patch.object(shared, "SLEPT_SECONDS", 3600.0))
 
@@ -681,7 +688,7 @@ class ScreenFeeder(unittest.TestCase):
                                   lambda *shape, once=False: programs[once]), \
                 mock.patch.object(W.sys, "stdout", mock.Mock(buffer=pipe)), \
                 contextlib.redirect_stderr(self.said):
-            return W.main(["screen", "ffmpeg.exe", "64", "48", "0", "15", way,
+            return W.main(["screen", str(self.root), "ffmpeg.exe", "64", "48", "0", "15", way,
                            *(["first"] if first else [])])
 
     def test_the_pictures_of_desktop_duplication_are_written_and_repeated(self):

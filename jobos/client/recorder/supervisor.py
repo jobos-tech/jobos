@@ -519,22 +519,24 @@ first and then moves into the file's place."""
 
 
 def remove_leftovers(cfg: dict) -> None:
-    """Remove the temporary files that an earlier run has left of four files which are
+    """Remove the temporary files that an earlier run has left of five files which are
     replaced in one step: the recorder's status and the kept sizes of the sound tracks in the
-    ring, and the capture module's status and the note of the ring (`Ring.note`) in the state
-    directory.
+    ring, and in the state directory the capture module's status, the note of the ring
+    (`Ring.note`) and what the judge of the pictures says (`front.Judge`).
 
     A run that ends between the writing and the move, as at a loss of power, leaves such a
-    file, and nothing uses it again. The caller has claimed the ring, so no other recorder is
-    writing the status. The other files may be written at this moment, by a call for the
-    sizes and by the recorder of another ring with the same state directory. Either does
-    without a write that fails and writes the file anew later.
+    file, and so can a feeder, which Windows ends without a warning. Nothing uses it again. The
+    caller has claimed the ring, so no other recorder is writing the status. The other files may
+    be written at this moment, by a call for the sizes and by the recorder of another ring with
+    the same state directory. Either does without a write that fails and writes the file anew
+    later.
 
     A file that cannot be removed is left where it is.
     """
     note = [cfg["note_path"]] if "note_path" in cfg else []
     for written in (cfg["status_path"], os.path.join(cfg["root"], TRACKS_CACHE),
-                    os.path.join(cfg["state_dir"], "capture.json"), *note):
+                    os.path.join(cfg["state_dir"], "capture.json"),
+                    os.path.join(cfg["state_dir"], "front", "now.json"), *note):
         directory, name = os.path.split(os.path.abspath(written))
         try:
             found = os.listdir(directory)
