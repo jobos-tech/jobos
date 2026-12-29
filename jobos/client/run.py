@@ -16,8 +16,9 @@ from typing import Callable, Iterator
 
 import jobos
 from jobos import files, paths, programs, ring
-from jobos.client import pairing
-from jobos.client.api import Api, Refused, Unreachable, system_name
+from jobos.client import front_log, leave_out, pairing
+from jobos.client.api import (FRONT_BYTES, FRONT_STRETCHES, Api, Elsewhere, Refused, Unreachable,
+                              encoded, system_name)
 from jobos.client.uploader import Pass, Uploader, delivered, open_files
 
 INTERVAL = 15.0
@@ -37,6 +38,9 @@ the first pass is a short one, and the next follows at once with the rest."""
 LAST_PASS_BUDGET = 20.0
 """Seconds the pass after the recorder's end may spend sending. What it leaves goes with the
 next start."""
+
+WINDOWS_AGAIN = 3600.0
+"""Seconds until the log of the windows is offered again to a server that does not take it."""
 
 LOOK = 1.0
 """Seconds between two looks for a request (`ask_for_a_pass`) while the loop waits."""
@@ -192,6 +196,26 @@ def unanswered_since(dirs: paths.Dirs, current: pairing.Pairing) -> int | None:
     (`standstill`)."""
     still = standstill(dirs, current)
     return still.since if still is not None and still.refusal is None else None
+
+
+def untaken_file(dirs: paths.Dirs) -> Path:
+    """The note about a server that does not take the log of the windows (`send_windows`)."""
+    return dirs.state / "untaken.json"
+
+
+def windows_wait(dirs: paths.Dirs, current: pairing.Pairing) -> str | None:
+    """What a person is told while the server of the pairing `current` does not take the log of the
+    windows. None where nothing of that kind is noted of it."""
+    try:
+        note = files.read_json(untaken_file(dirs))
+    except OSError:
+        return None
+    if not isinstance(note, dict) or note.get("client") != current.client:
+        return None
+    return ("The server is older than this JobOS and does not take the log of the windows yet."
+            if note.get("older") else
+            "The log of the windows does not reach the server: what stands in front of it does "
+            "not pass on `/v1/front`.") + f" It is kept here for {front_log.KEPT_DAYS} days."
 
 
 def request_file(dirs: paths.Dirs) -> Path:
@@ -625,11 +649,80 @@ def deliver_the_rest(dirs: paths.Dirs, budget_seconds: float = LAST_PASS_BUDGET,
         except (Unreachable, Refused) as error:
             # The recordings are delivered. Only the server's view of this computer is old.
             log.warning("the server was not told that the recorder has ended: %s", error)
+        else:
+            with contextlib.suppress(Unreachable, Refused, OSError):
+                send_windows(dirs, current, api, quiet=0.0)     # or else at the next start
         if heard:
             answered(dirs)
         return last
     finally:
         api.close()
+
+
+def send_windows(dirs: paths.Dirs, current: pairing.Pairing, api: Api,
+                 quiet: float = front_log.QUIET_SECONDS) -> bool:
+    """Deliver the log of the windows (`front_log`) to the server behind `api`, which is that of
+    `current`: every file that was last written at least `quiet` seconds ago, the oldest first.
+    What the server has taken is deleted here, and so is what it cannot read. The same file could
+    not be read another time either, and it must not hold up the later ones.
+
+    Returns False where the server does not take the log. One that is older than the log does not
+    know the address, and a proxy in front of a newer one can keep the request from it. The files
+    stay then, `jobos client status` says why (`windows_wait`), and nothing is raised: the
+    recordings are taken all the same, and must not wait for this. Any other refusal is raised as
+    that of a recording is.
+    """
+    while True:
+        going, stretches = _next_windows(dirs, api, quiet)
+        if not going:
+            return True
+        try:
+            damaged = api.front(stretches)
+        except (Elsewhere, Refused) as error:
+            older = isinstance(error, Refused)
+            if older and error.status != 404:
+                raise
+            log.info("the log of the windows is not taken and stays here: %s", error)
+            with contextlib.suppress(OSError):
+                files.write_json(untaken_file(dirs), {"client": current.client, "older": older})
+            return False
+        with contextlib.suppress(OSError):
+            files.remove(untaken_file(dirs))
+        for place, path in enumerate(going):
+            if place in damaged:
+                log.warning("deleted %s of the log of the windows: the server cannot read it",
+                            path.name)
+            files.remove(path)
+
+
+def _next_windows(dirs: paths.Dirs, api: Api, quiet: float) -> tuple[list[Path], list[dict]]:
+    """The files of the log that go with the next request, and what it says of each. One that holds
+    no line is deleted, and so is one that cannot be read."""
+    # The files are found before it is asked since when this pairing records. So none of them is of
+    # a pairing that was made in between.
+    found = [one for one in front_log.written(leave_out.kept_in(dirs) / "front")
+             if abs(time.time() - one.last) >= quiet]
+    since = _since(dirs, api)
+    going, stretches, size = [], [], len(encoded({"stretches": []}))
+    for one in found:
+        if one.first < since:
+            continue
+        try:
+            stretch = front_log.entry(one)
+        except FileNotFoundError:
+            continue        # a deletion has just taken it
+        except ValueError as error:
+            log.warning("deleted %s of the log of the windows: %s", one.path.name, error)
+            stretch = {"rows": []}
+        if not stretch["rows"]:
+            files.remove(one.path)
+            continue
+        size += len(encoded(stretch)) + len(", ")
+        if len(going) == FRONT_STRETCHES or size > FRONT_BYTES:
+            break
+        going.append(one.path)
+        stretches.append(stretch)
+    return going, stretches
 
 
 def forget_ended(dirs: paths.Dirs, current: pairing.Pairing, refused: Refused) -> str | None:
@@ -702,6 +795,7 @@ class _Loop:
         self.failures = 0
         self.refused = False                # whether the server takes no recordings now
         self.reported = float("-inf")
+        self.windows_at = float("-inf")     # from when on the log of the windows may be offered
         self.last: Pass | None = None
         self.taken: str | None = None       # the word of the request that was taken last
         self.unmoved: str | None = None     # why the last pass could not set something aside
@@ -721,7 +815,8 @@ class _Loop:
         if current != self.known:
             self.close()
             self.api = Api(current.server, current.token) if current else None
-            self.known, self.reported, self.last = current, float("-inf"), None
+            self.known, self.last = current, None
+            self.reported = self.windows_at = float("-inf")
         closed = closed_for_a_pause(dirs)
         go_on_with_deletions(dirs, current, self.api, closed)
         if self.api is None:
@@ -745,8 +840,14 @@ class _Loop:
             self.unmoved = unmoved
             # A pass with nothing to send and no report to make has asked the server nothing.
             heard = bool(self.last.sent or self.last.deleted or self.last.undeleted)
-            if self.report() or heard:
+            due = self.report()
+            if due or heard:
                 answered(dirs)
+            # The recordings go first, because nobody can make them again. Once a pause has closed
+            # the files the log goes at once, as they do.
+            if (due or closed) and time.monotonic() >= self.windows_at and not send_windows(
+                    dirs, current, self.api, 0.0 if closed else front_log.QUIET_SECONDS):
+                self.windows_at = time.monotonic() + WINDOWS_AGAIN
         except Unreachable:
             unanswered(dirs, current)
             raise

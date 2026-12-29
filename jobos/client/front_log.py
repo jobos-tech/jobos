@@ -21,6 +21,9 @@ such as the time in which the computer slept.
 `Log.look` sees to it, because it has the list. What waits here until it has stood for a second is
 dropped then, and has been in no file.
 
+The files wait here until the server has them (`jobos.client.run.send_windows`). `written` finds
+them, and `entry` is what a request says of one.
+
 `tests/front_log_cases.json` has looks and the files that come of them. The helper application of a
 Mac, which is not written in Python, is held against the same table.
 """
@@ -32,6 +35,7 @@ import json
 import os
 import threading
 import unicodedata
+from dataclasses import dataclass
 from pathlib import Path
 
 from jobos import files, ring
@@ -60,6 +64,13 @@ FILE_BYTES = 64 * 1024
 """The size at which a file is full and another one begins. One request to the server holds several
 of them."""
 
+QUIET_SECONDS = 10.0
+"""How long ago a file was written last that nobody writes any more. That another one was begun
+since does not tell it: the feeder of a period goes on for a moment beside that of the next."""
+
+KEPT_DAYS = 30
+"""For how many days a file waits for a server that does not take it."""
+
 SUFFIX = ".jsonl"
 
 LEFT_OUT = None, None, None
@@ -70,6 +81,50 @@ def file_name(start: float) -> str:
     """The name of a file that begins in the second `start`. It is a recording's, with a letter and
     an ending of its own."""
     return Path(ring.segment_name("w", start)).stem + SUFFIX
+
+
+@dataclass(frozen=True)
+class Written:
+    """A file of the log, as whoever has not written it finds it."""
+
+    path: Path
+    first: int
+    """The second in which it begins, by its name."""
+    last: float
+    """When it was written last."""
+
+
+def written(directory: Path | str) -> list[Written]:
+    """The files of the log in `directory`, the oldest first. Every other file is passed over, and
+    so is one that goes meanwhile."""
+    found = []
+    for path in Path(directory).glob("w-*" + SUFFIX):
+        named = ring.parse_name(path.name.removesuffix(SUFFIX) + ".mkv")
+        try:
+            if named is not None:
+                found.append(Written(path, named[1], path.stat().st_mtime))
+        except FileNotFoundError:
+            pass
+    return sorted(found, key=lambda one: one.first)
+
+
+def entry(file: Written) -> dict:
+    """What a request says of a file: from when to when it was written, and a row for each line,
+    with the moment, the application, its name and the title. The last three are None where
+    something was left out, whatever else the line has. A last line without its line feed is one at
+    which the program was ended, and is no row.
+
+    Raises `ValueError` where the file holds anything else than such lines, or more than a file of
+    the log ever does, and `OSError` where it cannot be read."""
+    if file.path.stat().st_size > 2 * FILE_BYTES:
+        raise ValueError("it is too large")
+    try:
+        said = [json.loads(line) for line in file.path.read_bytes().split(b"\n")[:-1]]
+        rows = [[one["at"], *(LEFT_OUT if one.get("left_out") else
+                              (one["app"], one["name"], one.get("title")))] for one in said]
+    except (LookupError, TypeError, ValueError):
+        raise ValueError("it holds something else than lines of the log") from None
+    return {"from": file.first, "to": max(file.first, round(file.last, 1)), "rows": rows}
 
 
 class Log:

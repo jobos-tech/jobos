@@ -723,6 +723,8 @@ def _status(args: argparse.Namespace) -> int:
     still = None if known is None else run.standstill(dirs, known)
     if still is not None:
         print(still.why(known.server), still.waits(runs, time.time()))
+    if known is not None and (waits := run.windows_wait(dirs, known)):
+        print(waits)
     try:
         undeleted = describe.undeleted(deletions.as_they_stand(dirs), now,
                                        pairing.ring_unknown(dirs))
@@ -824,6 +826,7 @@ def _upload(args: argparse.Namespace) -> int:
         done = run.uploader_for(dirs, api).run_once()
         api.status(run.report(dirs, done))
         run.answered(dirs)
+        run.send_windows(dirs, known, api)
     except Refused as refused:
         # A pairing that the server has ended is forgotten here as the loop of `jobos
         # client run` forgets it, or this computer would go on recording for a server that

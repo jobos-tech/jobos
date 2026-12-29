@@ -16,6 +16,11 @@ class Unreachable(Exception):
     """The server did not answer. Nothing is wrong with the request; it can be tried again."""
 
 
+class Elsewhere(Unreachable):
+    """Something answered that is no JobOS server, such as a proxy that stands in front of one and
+    does not pass this request on."""
+
+
 class Refused(Exception):
     """The server answered that it will not do this. `error` is its stable word for why."""
 
@@ -33,6 +38,10 @@ whatever the answer, so it does not wait long for one."""
 PASS_BYTES = 4 * 1024 ** 2
 """The most bytes that the server takes as the delivery of one pass of a reader, counted as
 `encoded` writes it."""
+
+FRONT_STRETCHES, FRONT_BYTES = 200, 256 * 1024
+"""The most stretches of the log of the windows that the server takes in one request, and the most
+bytes that such a request has, counted as `encoded` writes it."""
 
 TOLD, NOT_TOLD, NOT_KNOWN = "told", "not told", "not known"
 """What became of telling a server that a pairing has ended, as `Api.leave` answers it."""
@@ -144,6 +153,16 @@ class Api:
         """
         return self._ask("POST", "/v1/delete", {"id": identifier, "from": first, "to": last})
 
+    def front(self, stretches: list[dict]) -> list[int]:
+        """Deliver stretches of the log of the windows (`jobos.client.front_log.entry`). Returns the
+        places, counted from 0, of those that the server cannot read. It has taken all others."""
+        answer = self._ask("POST", "/v1/front", {"stretches": stretches})
+        damaged = answer.get("damaged", [])
+        if type(answer.get("taken")) is not int or not isinstance(damaged, list):
+            raise Elsewhere(f"{self.server} did not answer as a server that has taken the log of "
+                            "the windows")
+        return damaged
+
     def reader_plan(self, source: str) -> dict:
         """What the server knows of the person's chats in the application `source`, for the
         pass of a reader that is about to read them."""
@@ -184,7 +203,7 @@ class Api:
         except ValueError:
             answer = None
         if not isinstance(answer, dict):
-            raise Unreachable(f"{self.server} did not answer as a JobOS server (HTTP {status})")
+            raise Elsewhere(f"{self.server} did not answer as a JobOS server (HTTP {status})")
         if status >= 400:
             raise Refused(status, answer)
         return answer
