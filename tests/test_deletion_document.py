@@ -37,6 +37,13 @@ class Deletion(unittest.TestCase):
         self.assertIn(f"in the directory `{where.name}` below the state directory",
                       self.architecture)
 
+    def test_the_question_of_the_server_names_the_asked_time_and_then_the_reach(self):
+        self.assertIn(
+            "So a deletion usually begins earlier and ends later than what was asked for. The "
+            "question names the time that you asked for, and then how far the recordings reach "
+            "that go. A recording that holds nothing of the time you asked for stays, even where "
+            "it lies within that reach, such as one of another computer.", self.guide)
+
     def test_a_log_that_was_put_aside_has_the_name_that_is_given_for_it(self):
         log = logfile.Log(self.root / "server.log")
         self.addCleanup(log.close)

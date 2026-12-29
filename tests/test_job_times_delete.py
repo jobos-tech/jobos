@@ -48,7 +48,7 @@ class TheStretchOfADeletion(TimesCase):
             with self.subTest(case=case.name), self.zone(case), this_computer():
                 _, out, _ = self.deletes("--day", case.day, keyboard=Keyboard("n"))
                 self.assertIn("This deletes what was recorded for acme from "
-                              f"{span(case, first + 300, last - 1, sure=True)}: 2 recordings", out)
+                              f"{span(case, case.begins, case.ends, sure=True)}: 2 recordings", out)
                 self.assertEqual(self.deleted("--day", case.day), (case.begins, case.ends))
         self.assertEqual(len(self.names(self.client)), 2)
 

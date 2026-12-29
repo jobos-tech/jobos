@@ -643,7 +643,11 @@ def _planned(answer: dict, args: argparse.Namespace, by: clock.Clock, first: int
              last: int) -> list[str]:
     """What the person is shown before a stretch from `first` to `last` is deleted, line by line:
     the server's plan, what stays, and what is out of reach. This is what the person confirms, so
-    every time has its offset, and the last line says whose clock that is."""
+    every time has its offset, and the last line says whose clock that is.
+
+    The stretch is named as it was asked for. More than that goes, because a recording goes as a
+    whole, and how far those reach stands behind it: a recording that lies in that reach and holds
+    nothing of the stretch stays."""
     plan, removed = answer["plan"], answer["removed"]
     computer = plan["clients"][0]["name"] if args.client else None
     if removed is None:
@@ -652,13 +656,12 @@ def _planned(answer: dict, args: argparse.Namespace, by: clock.Clock, first: int
                  f"{by.span(first, last, sure=True)}."]
     else:
         lines = [f"This deletes what {computer or 'was'} recorded for {args.job} from "
-                 f"{by.span(removed['from'], removed['to'], sure=True)}: "
+                 f"{by.span(first, last, sure=True)}: "
                  f"{_with_words(answer['recordings'], answer['bytes'])}."]
-        wider = ["begins earlier"] * (removed["from"] < first)
-        wider += ["ends later"] * (removed["to"] > last)
-        if wider:
-            lines.append("Whole recordings of five minutes are deleted, so it "
-                         f"{' and '.join(wider)} than you asked.")
+        if removed["from"] < first or removed["to"] > last:
+            lines.append("A recording that holds some of that time is deleted as a whole, and any "
+                         "other stays. What is deleted reaches from "
+                         f"{by.span(removed['from'], removed['to'], sure=True)}.")
     lines += _of_each_computer(plan["clients"], by)
     if plan.get("downloads"):       # a server that still runs an older JobOS names none
         lines.append("These downloads are made from recordings of that time and are deleted:")

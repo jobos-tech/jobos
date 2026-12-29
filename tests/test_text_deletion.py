@@ -306,7 +306,7 @@ class WhatAPersonIsTold(Reading):
         """What `jobos server delete` says of such a deletion before it and afterward, without
         the times."""
         by, gone = clock.by_zone("acme", None), (answer["removed"]["from"], answer["removed"]["to"])
-        before = cli._planned(answer, self.ARGUMENTS, by, T0, T0 + 1)[0]
+        before = cli._planned(answer, self.ARGUMENTS, by, *gone)[0]
         return (before.replace(by.span(*gone, sure=True), "THEN"),
                 cli._deleted(answer, by).replace(by.span(*gone), "THEN"))
 

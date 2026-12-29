@@ -22,6 +22,8 @@ STAYS = ("What an agent or an AI provider has kept of an answer, what a person h
          "meeting by its first minute, are kept.")
 LATER = ("A recording of that time that a computer has not delivered yet is turned away when it "
          "comes. It can hold up to five minutes before or after the time you asked for as well.")
+WHOLE = "A recording that holds some of that time is deleted as a whole, and any other stays. "
+"""What stands before how far the recordings reach, where that is further than was asked."""
 
 OWN = clock.by_zone("acme", None)
 """The clock of a job without a time zone: this computer's own."""
@@ -126,14 +128,14 @@ class ThePlan(CommandCase):
         self.asked = (T0 + 8 * P + 60, T0 + 15 * P)
         self.words = self.stretch(*self.asked)
 
-    def shown(self, *, records=(), days=(), wider="begins earlier") -> str:
+    def shown(self, *, records=(), days=()) -> str:
         """The plan as it is printed."""
         gone = span(T0 + 8 * P, T0 + 15 * P - 1, sure=True)
         tower = span(T0 + 8 * P + 3, T0 + 9 * P, sure=True)
         lines = [
-            f"This deletes what was recorded for acme from {gone}: 8 recordings (2.0 MB) "
-            "and the words read from them.",
-            f"Whole recordings of five minutes are deleted, so it {wider} than you asked.",
+            f"This deletes what was recorded for acme from {span(*self.asked, sure=True)}: 8 "
+            "recordings (2.0 MB) and the words read from them.",
+            f"{WHOLE}What is deleted reaches from {gone}.",
             *sorted(table(
                 (f"laptop ({self.client.id})", gone, "7 recordings (0.0 MB)"),
                 (f"tower ({self.other.id})", tower,
@@ -249,10 +251,9 @@ class ThePlan(CommandCase):
                 self.assertEqual(status, 1)
                 gone = span(T0 + 8 * P + 3, T0 + 9 * P, sure=True)
                 self.assertTrue(out.startswith(
-                    f"This deletes what tower recorded for acme from {gone}: 1 recording "
-                    "(2.0 MB) and the words read from it.\nWhole recordings of five minutes are "
-                    "deleted, so it begins earlier than you asked.\n"
-                    f"  tower ({self.other.id})  {gone}  1 recording"), out)
+                    f"This deletes what tower recorded for acme from {span(*self.asked, sure=True)}"
+                    f": 1 recording (2.0 MB) and the words read from it.\n{WHOLE}What is deleted "
+                    f"reaches from {gone}.\n  tower ({self.other.id})  {gone}  1 recording"), out)
                 self.assertNotIn("laptop", out)
         status, out, err = self.deletes(*self.words, "--client", "tablet", "--yes")
         self.assertEqual((status, out), (1, ""))
@@ -288,10 +289,9 @@ class ThePlan(CommandCase):
                     self.assertTrue(between, out)
                     self.assertTrue(again.startswith(
                         "This deletes what was recorded for acme from "
-                        f"{span(T0 + 8 * P, T0 + 15 * P + 7, True)}: 9 recordings (2.0 MB) and the "
-                        "words read from them.\n"
-                        "Whole recordings of five minutes are deleted, so it begins earlier and "
-                        "ends later than you asked.\n"), again)
+                        f"{span(*self.asked, sure=True)}: 9 recordings (2.0 MB) and the words read "
+                        f"from them.\n{WHOLE}What is deleted reaches from "
+                        f"{span(T0 + 8 * P, T0 + 15 * P + 7, True)}.\n"), again)
                     self.assertTrue(again.endswith("Go on? [y/N] Nothing was deleted.\n"))
                     self.assertEqual(self.store.deletions(), [])
         self.assertEqual(len(self.names(self.client)), 12)
@@ -441,17 +441,35 @@ class TheStretch(CommandCase):
         self.assertTrue(out.startswith(f"The server has no recording of laptop for acme from "
                                        f"{span(T0, T0 + 60, sure=True)}.\n"), out)
 
-    def test_a_whole_recording_that_lies_in_the_stretch_makes_it_no_wider(self):
+    def test_a_whole_recording_that_lies_in_the_stretch_reaches_no_further(self):
         self.deliver(self.client, T0 + 10, T0 + 20)
         gone = span(T0 + 10, T0 + 20, sure=True)
         for first, last in ((T0, T0 + 60), (T0 + 10, T0 + 20)):
             with self.subTest(first=first - T0):
                 _, out, _ = self.deletes(*self.stretch(first, last), keyboard=Keyboard("n"))
                 self.assertTrue(out.startswith(
-                    f"This deletes what was recorded for acme from {gone}: 1 "
-                    "recording (0.0 MB) and the words read from it.\n"
+                    f"This deletes what was recorded for acme from {span(first, last, sure=True)}: "
+                    "1 recording (0.0 MB) and the words read from it.\n"
                     f"  laptop ({self.client.id})  "
                     f"{gone}  1 recording (0.0 MB)\n"), out)
+
+    def test_a_recording_that_holds_nothing_of_the_asked_time_is_not_said_to_go(self):
+        """It is of the same five minutes as one that goes, and lies within what that one holds."""
+        other = self.paired("tower", system="macos")
+        self.deliver(self.client, T0, T0 + P - 1)
+        stays = self.deliver(other, T0 + 10, T0 + 60)
+        gone = span(T0, T0 + P - 1, sure=True)
+        # It reaches further on both sides, on the one, and on the other.
+        for first, last in ((T0 + 100, T0 + 200), (T0 + 100, T0 + P + 50), (T0, T0 + 5)):
+            with self.subTest(first=first - T0, last=last - T0):
+                _, out, _ = self.deletes(*self.stretch(first, last), keyboard=Keyboard("n"))
+                self.assertTrue(out.startswith(
+                    f"This deletes what was recorded for acme from {span(first, last, sure=True)}: "
+                    f"1 recording (0.0 MB) and the words read from it.\n{WHOLE}What is deleted "
+                    f"reaches from {gone}.\n  laptop ({self.client.id})  {gone}  "), out)
+                self.assertNotIn("tower", out)
+        self.assertEqual(self.deletes(*self.stretch(T0 + 100, T0 + 200), "--yes")[0], 0)
+        self.assertEqual((self.names(self.client), self.names(other)), ([], [stays]))
 
     def test_a_stretch_over_midnight_is_shown_with_both_days(self):
         _, out, _ = self.deletes("--day", "2026-03-13", keyboard=Keyboard("n"))

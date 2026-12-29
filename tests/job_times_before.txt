@@ -17,7 +17,7 @@ $ jobos server deletions acme
 1  2026-07-14 12:13:20  the owner had all recordings from 2026-07-14 09:15:10 to 09:16:00 deleted
    1 recording (0.0 MB) from 2026-07-14 09:15:00 to 09:19:59
 $ jobos server delete acme --last 14h
-This deletes what was recorded for acme from 2026-07-14 11:15:00 to 2026-07-15 00:03:20: 16 recordings (0.0 MB) and the words read from them.
+This deletes what was recorded for acme from 2026-07-14 10:15:00 to 2026-07-15 00:15:00: 16 recordings (0.0 MB) and the words read from them.
   laptop (c_ab1200000001)  2026-07-14 11:15:00 to 2026-07-15 00:03:20  16 recordings (0.0 MB)
 The transcripts of these meetings are deleted:
   20260714T1030-ab12  2026-07-14 11:30 to 12:00  laptop  what is left of it is no meeting, or one with another beginning
@@ -27,8 +27,8 @@ These records of the meetings are deleted:
 
 It cannot be undone. Go on? [y/N] Nothing was deleted.
 $ jobos server delete acme --from 2026-07-14T11:32:00 --to 2026-07-14T11:41:00
-This deletes what was recorded for acme from 2026-07-14 11:30:00 to 11:44:59: 3 recordings (0.0 MB) and the words read from them.
-Whole recordings of five minutes are deleted, so it begins earlier and ends later than you asked.
+This deletes what was recorded for acme from 2026-07-14 11:32:00 to 11:41:00: 3 recordings (0.0 MB) and the words read from them.
+A recording that holds some of that time is deleted as a whole, and any other stays. What is deleted reaches from 2026-07-14 11:30:00 to 11:44:59.
   laptop (c_ab1200000001)  2026-07-14 11:30:00 to 11:44:59  3 recordings (0.0 MB)
 The transcripts of these meetings are deleted:
   20260714T1030-ab12  2026-07-14 11:30 to 12:00  laptop  what is left of it is no meeting, or one with another beginning
@@ -38,7 +38,7 @@ These records of the meetings are deleted:
 
 It cannot be undone. Go on? [y/N] Nothing was deleted.
 $ jobos server delete acme --from 2026-07-14T06:00
-This deletes what was recorded for acme from 2026-07-14 11:15:00 to 2026-07-15 00:03:20: 16 recordings (0.0 MB) and the words read from them.
+This deletes what was recorded for acme from 2026-07-14 06:00:00 to 2026-07-15 00:15:00: 16 recordings (0.0 MB) and the words read from them.
   laptop (c_ab1200000001)  2026-07-14 11:15:00 to 2026-07-15 00:03:20  16 recordings (0.0 MB)
 The transcripts of these meetings are deleted:
   20260714T1030-ab12  2026-07-14 11:30 to 12:00  laptop  what is left of it is no meeting, or one with another beginning
@@ -53,7 +53,7 @@ The server has no recording for acme from 2026-07-13 00:00:00 to 2026-07-14 00:0
 
 It cannot be undone. Go on? [y/N] Nothing was deleted.
 $ jobos server delete acme --day 2026-07-15 --client laptop
-This deletes what laptop recorded for acme from 2026-07-15 00:00:00 to 00:03:20: 1 recording (0.0 MB) and the words read from it.
+This deletes what laptop recorded for acme from 2026-07-15 00:00:00 to 00:15:00: 1 recording (0.0 MB) and the words read from it.
   laptop (c_ab1200000001)  2026-07-15 00:00:00 to 00:03:20  1 recording (0.0 MB)
 ...
 
@@ -216,8 +216,8 @@ $ jobos server text acme
 The words on the screen are not read since 2026-07-14 11:36: It could not read a picture.
 laptop  4 recordings in the last 7 days: 2 read, 2 waiting
 $ jobos server delete acme --from 2026-07-14T11:32:00 --to 2026-07-14T11:41:00 --yes
-This deletes what was recorded for acme from 2026-07-14 11:30:00 to 11:44:59: 3 recordings (0.0 MB) and the words read from them.
-Whole recordings of five minutes are deleted, so it begins earlier and ends later than you asked.
+This deletes what was recorded for acme from 2026-07-14 11:32:00 to 11:41:00: 3 recordings (0.0 MB) and the words read from them.
+A recording that holds some of that time is deleted as a whole, and any other stays. What is deleted reaches from 2026-07-14 11:30:00 to 11:44:59.
   laptop (c_ab1200000001)  2026-07-14 11:30:00 to 11:44:59  3 recordings (0.0 MB)
 The transcripts of these meetings are deleted:
   20260714T1030-ab12  2026-07-14 11:30 to 12:00  laptop  what is left of it is no meeting, or one with another beginning
