@@ -10,7 +10,7 @@
    nowhere else: a browser keeps addresses in its history, so it is in none. What stands here in the
    words of `jobos server statement` has these from the command. */
 
-import { byId, empty, joined, line, make, ordered, pressed, put, quoted,
+import { byId, copier, empty, joined, line, make, ordered, pressed, put, quoted,
          sentence } from "./common.js";
 import { dayOf, daysBetween, longDay, minute, when } from "./clock.js";
 
@@ -37,6 +37,9 @@ const MOST = 100;
 
 /* How many facts among the notes the server gives at the most. */
 const FACTS = 20;
+
+/* How many statements one text for a chat takes. */
+const FOR_CHAT = 40;
 
 /* How many milliseconds after the last key the words are asked for. */
 const REST = 300;
@@ -76,9 +79,10 @@ const HEARD = {
 /* What the entry module gives this view (`init`). */
 let page = null;
 
-/* The word of the button that is chosen, what stands in the field for words, and the timer that
-   runs while somebody types there. */
+/* The word of the button that is chosen, whether the withdrawn statements are listed as well, what
+   stands in the field for words, and the timer that runs while somebody types there. */
 let kind = null;
+let also = false;
 let typed = "";
 let resting = null;
 
@@ -92,8 +96,15 @@ let place = null;
    text and whose it is. It stays while another view is shown. */
 let drafts = null;
 
+/* The statements that are chosen for a chat, in the order in which they were: whether each is
+   unread, by its identifier. They stay while another view is shown. */
+let picked = null;
+
 /* The question for the list that was asked last. The next one ends it. */
 let question = new AbortController();
+
+/* The question for the text for a chat, which another choice ends. */
+let texting = new AbortController();
 
 /* How many changes the server has made for this view. */
 let done = 0;
@@ -111,6 +122,7 @@ let items = null;
 export function init(given) {
   page = given;
   drafts = new Map();
+  picked = new Map();
 }
 
 export function show(words) {
@@ -132,8 +144,10 @@ export function leave(over) {
   if (over) {
     count = FIRST;
     place = null;
+    also = false;
     typed = "";
     drafts.clear();
+    picked.clear();
   }
 }
 
@@ -148,7 +162,7 @@ function sought() {
   if (kind) {
     asked[kind === UNREAD ? "standing" : "kind"] = kind;
   }
-  if (parts.withdrawn.checked) {
+  if (also) {
     asked.withdrawn = 1;
   }
   return asked;
@@ -266,6 +280,9 @@ async function sent(change, trouble) {
    also where one is not among what is chosen any more, so that nothing goes from under the hand. */
 async function changed(statements) {
   const now = new Map(statements.map(function (one) { return [one.id, one]; }));
+  if (statements.some(function (one) { return picked.has(one.id); })) {
+    unprepared();
+  }
   held = held.map(function (one) { return now.get(one.id) || one; });
   listed(!parts.more.hidden);
   const signal = question.signal;
@@ -340,6 +357,81 @@ async function save(item) {
     page.aloud("The statement is saved.");
     await changed([found.statement]);
   }
+}
+
+/* Choosing for a chat */
+
+/* Put a statement on the list for the chat, or take it off, as its box says. */
+function pick(item) {
+  const on = item.box.input.checked;
+  const full = on && picked.size === FOR_CHAT;
+  if (on && !full) {
+    picked.set(item.one.id, item.one.standing === UNREAD);
+  } else {
+    picked.delete(item.one.id);
+  }
+  boxed(item);
+  unprepared();
+  barred();
+  parts.refused.textContent = full ? "A text for a chat takes " + FOR_CHAT +
+    " statements at the most." : "";
+}
+
+/* The box of a statement. The text for a chat leaves out one that is withdrawn, so the box of such
+   a one is there only for as long as it is chosen. */
+function boxed(item) {
+  const one = item.one;
+  item.box.block.hidden = one.withdrawn !== null && !picked.has(one.id);
+  item.box.input.checked = picked.has(one.id);
+  put(item.box.label, "For the chat" + (one.standing === UNREAD ? ", unread" : ""));
+}
+
+/* Take all of them off. The keyboard's place goes from the bar to the last one in the list. */
+function pickNone() {
+  const last = Array.from(picked.keys()).filter(function (id) { return items.has(id); }).pop();
+  picked.clear();
+  listed(!parts.more.hidden);
+  page.focus(last ? items.get(last).block : byId("title"));
+}
+
+/* Say in the bar at the lower edge what is chosen. Without a choice the bar is not there. */
+function barred() {
+  const unread = Array.from(picked.values()).filter(Boolean).length;
+  parts.bar.hidden = !picked.size;
+  put(parts.picked, counted(picked.size, "statement") + " for the chat" + (!unread ? ""
+    : picked.size === 1 ? ", unread" : ", " + number(unread) + " of them unread"));
+}
+
+/* Take the text away: it is made of another choice, or of statements as they were. */
+function unprepared() {
+  texting.abort();
+  parts.refused.textContent = parts.denied.textContent = "";
+  parts.prepared.hidden = true;
+}
+
+/* Ask for the text of the statements that are chosen, in the order in which they were. The server
+   makes it, as it does for the command `jobos server statement chat`, and takes an unread one only
+   where the question says so. */
+async function prepare() {
+  const asked = { as: "chat", ids: Array.from(picked.keys()).join(",") };
+  if (Array.from(picked.values()).some(Boolean)) {
+    asked.unread = 1;
+  }
+  unprepared();
+  texting = new AbortController();
+  const signal = texting.signal;
+  let found;
+  try {
+    found = await (await page.ask("statements", { job: page.job().slug }, asked, signal)).json();
+  } catch (trouble) {
+    if (!signal.aborted) {
+      parts.refused.textContent = sentence(trouble);
+    }
+    return;
+  }
+  parts.text.textContent = found.text;
+  parts.prepared.hidden = false;
+  page.focus(parts.text);
 }
 
 /* What the view says */
@@ -460,6 +552,7 @@ function listed(more) {
   }));
   count = held.length;
   parts.more.hidden = !more;
+  barred();
 }
 
 /* The facts among the notes, below the statements, and what is said where there is neither. */
@@ -563,6 +656,7 @@ function madeItem(id) {
                  marks: make("p", "hint marks"), form: make("div"), trouble: troubled(),
                  field: null, controls: make("p", "controls"), one: null };
   const said = make("div");
+  item.box = ticked("", "chat-" + id, function () { pick(item); });
   item.whose = item.named.lastChild;
   item.said = joined(make("p"), [item.text]);
   item.quote = opens("quote", "The quote", function (body) { return showWords(item, body); });
@@ -580,13 +674,14 @@ function madeItem(id) {
     });
     item.correct = pressed("Correct", function () { return correct(item); });
     item.keep = pressed("", function () { return keep(item); });
-    joined(item.controls, [item.accept, item.correct, item.keep]);
-    /* A list of buttons that are named alike would not say whose each is. */
-    item.text.id = "memory-said-" + id;
-    Array.from(item.controls.children).forEach(function (button) {
-      button.setAttribute("aria-describedby", item.text.id);
-    });
   }
+  const buttons = [item.accept, item.correct, item.keep].filter(Boolean);
+  joined(item.controls, [item.box.block].concat(buttons));
+  /* A list of buttons that are named alike would not say whose each is. */
+  item.text.id = "memory-said-" + id;
+  buttons.concat(item.box.input).forEach(function (one) {
+    one.setAttribute("aria-describedby", item.text.id);
+  });
   return item;
 }
 
@@ -613,6 +708,10 @@ function filled(item, one) {
   put(item.marks, marks(one));
   item.quote.hidden = one.quote === null;
   item.before.hidden = !one.corrected;
+  if (picked.has(one.id)) {
+    picked.set(one.id, one.standing === UNREAD);
+  }
+  boxed(item);
   if (page.changes()) {
     item.accept.hidden = !waits(one);
     put(item.keep, one.withdrawn === null ? "Withdraw" : "Bring back");
@@ -754,16 +853,35 @@ function finder() {
   return field("Find words", input, "words");
 }
 
-/* The box that has the withdrawn statements listed as well, with its label. */
-function box() {
+/* A box with its label behind it. */
+function ticked(words, name, changes) {
   const input = make("input");
-  const label = make("label", "", "Also withdrawn ones");
+  const label = make("label", "", words);
   input.type = "checkbox";
-  input.id = "memory-withdrawn";
-  label.htmlFor = input.id;
-  input.addEventListener("change", function () { return load(FIRST); });
-  parts.withdrawn = input;
-  return joined(make("p", "ticked"), [input, label]);
+  input.id = label.htmlFor = "memory-" + name;
+  input.addEventListener("change", changes);
+  return { block: joined(make("span", "ticked"), [input, label]), input: input, label: label };
+}
+
+/* The bar at the lower edge, which is there while something is chosen for a chat, and over it the
+   text once that was asked for. The text is as long as it is, so it scrolls within the bar, and
+   takes the keyboard's place for that. */
+function madeBar() {
+  const button = make("button", "button", "Copy");
+  const preparing = pressed("Prepare for chat", prepare);
+  button.type = "button";
+  parts.text.tabIndex = 0;
+  copier(button, parts.text, parts.denied, page.aloud);
+  parts.prepared.append(parts.text, joined(make("p", "controls"), [button,
+    pressed("Close", function () {
+      unprepared();
+      page.focus(preparing);
+    })]), parts.denied, make("p", "hint", "Nothing is sent. Paste it into a chat with the job's " +
+      "agent."));
+  parts.picked.setAttribute("role", "status");
+  parts.bar.append(parts.prepared, joined(make("p", "controls"), [parts.picked, preparing,
+    pressed("Choose none", pickNone)]), parts.refused);
+  parts.bar.hidden = parts.prepared.hidden = true;
 }
 
 /* What stands there for a job without a memory. */
@@ -784,21 +902,29 @@ function made() {
   items = new Map();
   parts = { tally: make("p", "said tally"), checked: make("p", "hint checked", CHECKED),
             reads: make("span"), begin: begun(), seek: make("div", "seek"), counts: [],
-            shown: make("div"), none: make("p", "none"), list: make("ol", "remembered"),
+            shown: make("div", "shown"), none: make("p", "none"), list: make("ol", "remembered"),
             blocks: new Map(), asking: null, more: make("button", "quiet more", "More"),
             trouble: troubled(), facts: make("div", "facts"), newest: make("p", "hint"),
-            notes: make("ul") };
+            notes: make("ul"), bar: make("div", "for-chat"), prepared: make("div", "prepared"),
+            text: make("p", "words"), picked: make("span", "picked"), denied: troubled(),
+            refused: troubled() };
   settings.href = page.link("settings");
   joined(reads, [parts.reads, settings]);
   parts.buttons = BUTTONS.map(chooser);
   parts.none.setAttribute("role", "status");
   parts.more.type = "button";
   parts.more.addEventListener("click", further);
-  parts.seek.append(finder(), joined(buttons, parts.buttons), box());
+  const withdrawn = ticked("Also withdrawn ones", "withdrawn", function () {
+    also = withdrawn.input.checked;
+    return load(FIRST);
+  });
+  withdrawn.input.checked = also;
+  parts.seek.append(finder(), joined(buttons, parts.buttons), withdrawn.block);
+  madeBar();
   parts.facts.append(make("h2", "", "Facts among the notes"), parts.newest, parts.notes);
   parts.shown.append(parts.none, parts.list, parts.more, parts.trouble, parts.facts);
   parts.checked.hidden = reads.hidden = parts.begin.hidden = parts.seek.hidden = true;
   parts.shown.hidden = true;
   byId("view-memory").append(parts.tally, parts.checked, reads, parts.begin, parts.seek,
-    parts.shown);
+    parts.shown, parts.bar);
 }

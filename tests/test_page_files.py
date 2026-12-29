@@ -39,8 +39,8 @@ SIZES = {
     "settings.js": 13_000,
     "tasks.js": 21_000,
     "timeline.js": 53_000,
-    "memory.css": 3_000,
-    "memory.js": 31_000,
+    "memory.css": 5_000,
+    "memory.js": 36_000,
     "computers.js": 8_000,
     "computers.css": 1_000,
     "search.css": 5_000,
@@ -371,22 +371,24 @@ class Files(unittest.TestCase):
         self.assertIn("    await copy(found.value);\n", read("variables.js"))
         self.assertEqual(re.findall(r"\bcopier\((.*?)\)", self.script),
                          ["button, source, denied, aloud", "button, code, denied, page.aloud",
+                          "button, parts.text, parts.denied, page.aloud",
                           "button, digest.text, denied, page.aloud",
                           "button, words, denied, page.aloud",
                           "button, command, denied, page.aloud",
                           "button, command, denied, page.aloud",
                           "button, command, denied, page.aloud"])
-        # The texts: the words of a draft as the server gave them, the command that dismisses a
-        # task, made of the job and the task's number, the one that starts a program with the
-        # variables of the job, the one after which Hermes has what the job's agent asks counted,
-        # what stood on the screens in a stretch of time as the server tells it, and those of the
-        # view of the computers. Of a computer they have the identifier of its
-        # pairing, which the server made, and nothing that it said of itself. The first three of
-        # that view stand in sentences and have no button.
+        # The texts: the statements for a chat as the server put them into one text, what stood on
+        # the screens in a stretch of time as the server tells it, the words of a draft as it gave
+        # them, the command that dismisses a task, made of the job and the task's number, the one
+        # that starts a program with the variables of the job, the one after which Hermes has what
+        # the job's agent asks counted, and those of the view of the computers. Of a computer they
+        # have the identifier of its pairing, which the server made, and nothing that it said of
+        # itself. The first three of that view stand in sentences and have no button.
         self.assertEqual(re.findall(r"jobos (?:client|server) .*", read("computers.js"))[3:], [
             'jobos client " + (one.state === "paused" ? "resume" : "pause"));',
             'jobos server invite " + page.job().slug), denied)',
             'jobos server revoke " + one.id),'])
+        self.assertIn("  parts.text.textContent = found.text;\n", read("memory.js"))
         self.assertIn("put(row.draft.words, task.draft);", self.script)
         self.assertIn('const command = make("code", "", "jobos server dismiss " + '
                       'page.job().slug + " " + number);', self.script)
