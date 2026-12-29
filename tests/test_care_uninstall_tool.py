@@ -1192,6 +1192,10 @@ class Windows(Ends):
         self.server_is_here()
         with self.copy(self.tmp / "another copy"):
             way = self.entry("client")
+        size = (self.prefix / "uv-receipt.toml").stat().st_size
+        _, out, _ = self.uninstall(answers=["n"])
+        self.assertIn("\n  JobOS itself, the tool `jobos` of uv, "
+                      f"{size} bytes in {self.prefix}\n", out, "no line is run for what stays")
         lines = self.ends()
         self.assertEqual(lines[0], SHARED)
         self.assertEqual(self.group(lines, "Kept:")[-1], (

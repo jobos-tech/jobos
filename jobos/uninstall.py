@@ -2673,7 +2673,7 @@ def _told(plan: Plan, delete: bool, keep_tool: bool) -> list[str]:
         said.append(_tool_stays(plan.tool))
     elif plan.sharing:
         said += [f"This stays for {plan.sharing}:",
-                 *(_item(str(one)) for one in (*plan.shared, _about_tool(plan.tool)))]
+                 *(_item(str(one)) for one in (*plan.shared, _about_tool(plan.tool, False)))]
     elif plan.untold and not keep_tool:
         said.append(_for_untold_agents(plan.tool, _go_on(plan.typed)))
     return said
@@ -2687,10 +2687,11 @@ def _for_untold_agents(tool: Tool, again: str, shared: bool = False) -> str:
             + ("" if shared else f" `{_uninstall(tool)}` removes it."))
 
 
-def _about_tool(tool: Tool) -> Thing:
+def _about_tool(tool: Tool, goes: bool = True) -> Thing:
     beside = f" with {_and(tool.beside)}, installed beside it" if tool.beside else ""
-    by_hand = ", with a line that you run at the end" if autostart._system() == "win32" else ""
-    return Thing(f"JobOS itself, the tool `{TOOL}` of uv{beside}{by_hand}", tool.directory,
+    if goes and autostart._system() == "win32":
+        beside += ", with a line that you run at the end"
+    return Thing(f"JobOS itself, the tool `{TOOL}` of uv{beside}", tool.directory,
                  _size(_files_in(tool.directory)))
 
 
