@@ -121,12 +121,12 @@ let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 
 /// The menu of `status` from its items: the text of each, whether it can be chosen, and the items
-/// below it.
+/// below it. Only the line between two groups has no text.
 func told(_ menu: NSMenu) -> [Any] {
     menu.items.map { one -> [Any] in
         if one.isSeparatorItem { return ["", false, [Any]()] }
-        let label = one.view.flatMap { texts($0).first }
-        return [label?.stringValue ?? one.title, one.isEnabled,
+        let text = one.view.flatMap { texts($0).first }?.stringValue ?? one.title
+        return [text.isEmpty ? "an item without a text" : text, one.isEnabled,
                 one.submenu.map(told) ?? [Any]()]
     }
 }
