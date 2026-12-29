@@ -123,7 +123,7 @@ def each_tool(case, now):
             {"path": mock.ANY, "at": at(AT), "note": mock.ANY}),
         "jobos_meetings": (
             {}, clients | {JOB + "/meetings": (200, {"meetings": [meeting]})},
-            {"meetings": of_day(case, today)},
+            {"meetings": of_day(case, today) | {"open": ["1"]}},
             days | {"meetings": [{"id": "m", "computer": "laptop", "from": at(AT),
                                   "to": at(AT + 1800), "minutes": 30, "transcript": "ready"}]}),
         "jobos_said": (
@@ -218,14 +218,16 @@ class EachTool(Clocks):
         """Also the 25 hours of the day on which the clock is put back."""
         for case, about in ((JOBS, zone_of(JOBS)),
                             (OWN, (200, answer(zone=None, known=False, now=NOW)))):
-            for name, what in (("jobos_timeline", "stretches"), ("jobos_meetings", "meetings")):
+            for name, what, more in (("jobos_timeline", "stretches", {}),
+                                     ("jobos_meetings", "meetings", {"open": ["1"]})):
                 self.anew({CLOCK: about, f"{JOB}/{name.partition('_')[2]}": (200, {what: []})})
                 for day in (JOBS.day, OWN.day):
                     with self.subTest(clock=case.name, tool=name, day=day):
                         del self.queries[:]
                         told_of = self.by_the_plugin(name, {"day": day, "days": 1})
                         self.assertEqual((told_of["from_day"], told_of["to_day"]), (day, day))
-                        self.assertEqual(self.asked(name.partition("_")[2]), [of_day(case, day)])
+                        self.assertEqual(self.asked(name.partition("_")[2]),
+                                         [of_day(case, day) | more])
 
     def test_the_newest_picture_is_looked_for_up_to_now_by_the_server(self):
         self.anew({JOB + "/segments": (200, {"segments": [{"client": "c_1", "start": AT}]}),

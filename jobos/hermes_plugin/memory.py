@@ -212,10 +212,13 @@ def remember(settings: dict, args: dict) -> dict:
         # sound by now. Where the transcript was read elsewhere or not at all, the meeting
         # is asked for, and the sound is the one that it has now.
         read = tools.was_read(settings, server.job, "meeting", identifier)
-        sound = read.input if read else None
+        sound = read.input if read and not read.so_far else None
         if sound is None:
             meeting = tools.transcribed(server, identifier)["meeting"]
             identifier, sound = meeting["id"], meeting["input"]
+            if read:
+                raise No("You have read this meeting while more of its words were to come. Read "
+                         "its transcript again from part 1, and write the record from that.")
         note |= {"meeting": identifier, "input": sound}
     # Asked for before the note is written: after a failure behind that, a model writes it again.
     clock = clock_of(server)

@@ -908,6 +908,7 @@ class Reading(NamedTuple):
     first: float = 0                # and between which moments its lines begin
     last: float = 0
     clock: Clock | None = None      # by which their times were written
+    so_far: bool = False            # more words of it were to come: none to write a record from
 
 
 READ: dict[tuple[str, str, str, str], Reading] = {}
@@ -937,6 +938,10 @@ def was_read(settings: dict, job: str, source: str, identifier: str) -> Reading 
     return READ.get((settings.get("chat", ""), job, source, identifier))
 
 
+BEING_MADE = "being made into words"
+"""The server's reason for a stretch that has no words yet and will have some."""
+
+
 def _days(args: dict, clock: Clock) -> tuple[date, date, int, int]:
     """The days the arguments `day` and `days` ask for: the first and the last, and the
     moments at which the first begins and the last ends. A `day` that is left out is today."""
@@ -954,13 +959,31 @@ def _days(args: dict, clock: Clock) -> tuple[date, date, int, int]:
     return first, last, clock.day(first)[0], clock.day(last)[1]
 
 
+def _minute(moment: int) -> int:
+    """The nearest minute to the end of a recording, which can lie in the last second of one."""
+    return (moment + 30) // 60 * 60
+
+
+def _so_far(meeting: dict, clock: Clock) -> dict:
+    """What is told of a meeting of which more words can come: `so_far`, with the end of what is
+    there of it, where it may still be going on, and up to when its words can be read. Nothing of
+    any other, and of none that an older server gives."""
+    told: dict = {}
+    if meeting.get("so_far"):
+        told |= {"to": _local(_minute(meeting["end"]), clock), "so_far": True}
+    stands, until = meeting["transcript"], meeting.get("said_until")
+    if until is not None and stands != "failed" and (told or stands != "ready"):
+        told["words_until"] = _local(_minute(until), clock)
+    return told
+
+
 def _meeting(meeting: dict, names: dict, clock: Clock) -> dict:
     """A meeting as the agent is told of it."""
     told = {"id": meeting["id"],
             "computer": names.get(meeting["client"], meeting["client"]),
             "from": _local(meeting["start"], clock), "to": _local(meeting["end"], clock),
             "minutes": round((meeting["end"] - meeting["start"]) / 60),
-            "transcript": meeting["transcript"]}
+            "transcript": meeting["transcript"], **_so_far(meeting, clock)}
     if meeting.get("reason"):
         told["reason"] = meeting["reason"]
     if meeting.get("long"):
@@ -982,7 +1005,7 @@ def _meeting(meeting: dict, names: dict, clock: Clock) -> dict:
 def meetings(server: Server, clock: Clock, args: dict) -> dict:
     first, last, start, end = _days(args, clock)
     names = {client.get("id"): client.get("name") for client in server.clients()}
-    found = json.loads(server.about_job("meetings", start=start, end=end))
+    found = json.loads(server.about_job("meetings", start=start, end=end, open=1))
     # Whether the daily pass reads meetings for statements, which an older server does not say.
     reading = {"reading": found["reading"]} if "reading" in found else {}
     listed = [_meeting(meeting, names, clock) for meeting in found["meetings"]]
@@ -1017,13 +1040,15 @@ def named_meeting(args: dict) -> str:
     return identifier
 
 
-def transcribed(server: Server, identifier: str) -> dict:
+def transcribed(server: Server, identifier: str, so_far: bool = False) -> dict:
     """What the server has of a meeting whose transcript is ready: the meeting and the
     turns of its transcript. A meeting the job does not have and one whose transcript is
-    not ready are told in a `No`, the second with where its transcript stands."""
+    not ready are told in a `No`, the second with where its transcript stands. So is one that may
+    still be going on, whose transcript the server says to be waiting. With `so_far` the asker knows
+    that more words can come, and is given those that are there."""
     try:
         found = json.loads(server.about_job(
-            "meetings/" + quote(identifier, safe="", errors=HALVES)))
+            "meetings/" + quote(identifier, safe="", errors=HALVES), open=1 if so_far else None))
     except No as no:
         if no.more.get("code") == "no_meeting":
             raise No(f"This job has no meeting {identifier!r}. jobos_meetings lists the "
@@ -1031,6 +1056,8 @@ def transcribed(server: Server, identifier: str) -> dict:
         raise
     meeting = found["meeting"]
     stands, reason = meeting["transcript"], meeting.get("reason")
+    if stands != "failed" and meeting.get("said_until") is not None:
+        return found        # `said_until` comes to an asker with `so_far` alone
     if stands != "ready":
         raise No({
             "waiting": "The transcript of this meeting is not made yet. The JobOS server "
@@ -1047,19 +1074,19 @@ def transcribed(server: Server, identifier: str) -> dict:
 def _between(start: int, end: int, clock: Clock) -> str:
     """A stretch by its two minutes. A recording's end is told by its last second, so the end is
     given to the nearest minute."""
-    return (f"{clock.written(start, '%H:%M')} to "
-            f"{clock.written((end + 30) // 60 * 60, '%H:%M')}")
+    return f"{clock.written(start, '%H:%M')} to {clock.written(_minute(end), '%H:%M')}"
 
 
 def _lines(turns: list[dict], missing: list[dict], clock: Clock) -> list[str]:
-    """A transcript in lines: one for each turn, and one in its place for each stretch whose sound
-    could not be made into words, as `jobos server transcript` prints it."""
+    """A transcript in lines: one for each turn, and one in its place for each stretch without
+    words, as `jobos server transcript` prints it."""
     said = [(turn["start"], 1, _line(turn, clock)) for turn in turns]
     for hole in missing:
         # The error of a package can have several lines.
         reason = " ".join(filter(None, map(str.strip, hole["reason"].splitlines())))
+        why = "is " if reason == BEING_MADE else "could not be made into words: "
         said.append((hole["start"], 0, f"{_between(hole['start'], hole['end'], clock)}: this "
-                                       f"stretch could not be made into words: {reason}"))
+                                       f"stretch {why}{reason}"))
     return [line for *_, line in sorted(said, key=lambda one: one[:2])]
 
 
@@ -1080,6 +1107,15 @@ def without_words(missing: list[dict], clock: Clock) -> str:
             f"words, {when}. Say so in what you write of it.")
 
 
+def _until(meeting: dict, clock: Clock) -> str:
+    """The sentence of the commands and of the page on a meeting of which more words can come.
+    Whether it still goes on nobody knows."""
+    words = f"These are its words up to {clock.written(_minute(meeting['said_until']), '%H:%M')}"
+    if meeting.get("so_far"):
+        return f"This meeting may still be going on. {words}."
+    return f"{words}, and more of its sound waits to be made into words."
+
+
 def _same_words(read: Reading, meeting: dict) -> bool:
     """Whether a meeting still has the words that were read. A server from before it said the
     `wording` is taken by the sound, which more than the words changes."""
@@ -1095,10 +1131,12 @@ def transcript(settings: dict, args: dict) -> dict:
     part = _number(args.get("part") or 1)
     if part < 1:
         raise No("`part` is a whole number, 1 or more.")
-    found = transcribed(server, identifier)
+    found = transcribed(server, identifier, so_far=True)
     meeting = found["meeting"]
     read = was_read(settings, server.job, "meeting", meeting["id"])
-    if part > 1 and read is not None and not _same_words(read, meeting):
+    # Words that come while a meeting goes on stand behind those that were read, or in a stretch
+    # that was given as one without words. A reading of what there was so far goes on with them.
+    if part > 1 and read is not None and not read.so_far and not _same_words(read, meeting):
         # The parts before this one were given from another transcript. A reading begins
         # with part 1, which is given whatever was read before. What is held stays the
         # sound that was given out: nothing of the new transcript has been, so a later part
@@ -1113,20 +1151,25 @@ def transcript(settings: dict, args: dict) -> dict:
     if part > len(cut):
         raise No(f"This transcript has {len(cut)} part{'' if len(cut) == 1 else 's'}; "
                  f"`part` is a number from 1 to {len(cut)}.", parts=len(cut))
+    so_far = _so_far(meeting, clock)
     # A turn can begin some seconds behind the end of its meeting, and its line is given as well.
     last = max([meeting["end"], *(turn["start"] for turn in found["turns"])])
     now_read(settings, server.job, "meeting", meeting["id"],
-             Reading(meeting.get("wording"), meeting["input"], meeting["start"], last, clock))
+             Reading(meeting.get("wording"), meeting["input"], meeting["start"], last, clock,
+                     bool(so_far)))
     note = (f"Part {part} of {len(cut)}. `me` is the person at the recorded computer, `them` "
             "the others in the meeting.")
     if part < len(cut):
         note += f" Ask for part {part + 1} for what follows."
     if not found["turns"]:
         note = "Nothing was said in this meeting that the recognizer made out."
-    if missing:
-        # In the note of every part, because a run can begin with a later one.
-        note += " " + without_words(missing, clock)
+    # Both in the note of every part, because a run can begin with a later one.
+    if so_far:
+        note = f"{_until(meeting, clock)} {note}"
+    lost = [hole for hole in missing if hole["reason"] != BEING_MADE]
+    if lost:
+        note += " " + without_words(lost, clock)
     return {"meeting": meeting["id"],
             "computer": names.get(meeting["client"], meeting["client"]), "clock": clock.said,
-            "from": _local(meeting["start"], clock), "to": _local(meeting["end"], clock),
+            "from": _local(meeting["start"], clock), "to": _local(meeting["end"], clock), **so_far,
             "part": part, "parts": len(cut), "text": "\n".join(cut[part - 1]), "note": note}

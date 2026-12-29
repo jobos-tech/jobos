@@ -1,0 +1,314 @@
+"""What an agent is told of a meeting that may still be going on: that it goes so far, up to when
+its words can be read, and that nothing is written of it yet. The tools ask the server of the test,
+and an answer without the server's new words is that of an older server."""
+
+import json
+import unittest
+from unittest import mock
+
+from jobos import ring
+from jobos.hermes_plugin import schemas, tools
+from jobos.server import engines, hearing
+from tests.test_fast_words_told import CUT, NOTHING, TOKEN, could_not
+from tests.test_fast_words_transcript import BEGAN, OfAMeeting, turn
+from tests.test_hermes_plugin_evening import SKILL, Context, load
+
+P = ring.PERIOD
+DAY = "2026-03-14"
+
+PART = ("Part {} of {}. `me` is the person at the recorded computer, `them` the others in the "
+        "meeting.")
+GOES_ON = "This meeting may still be going on. These are its words up to {}."
+MORE = "These are its words up to {}, and more of its sound waits to be made into words."
+MADE = "this stretch is being made into words"
+NOT_YET = ("The transcript of this meeting is not made yet. The JobOS server makes it; ask again "
+           "in a few minutes.")
+AGAIN = ("You have read this meeting while more of its words were to come. Read its transcript "
+         "again from part 1, and write the record from that.")
+
+
+class SoFar(OfAMeeting):
+    """The six recordings of a call from 10:30 to 11:00, by the clock of a job in UTC. The records
+    end it at 11:05, because the recording that comes next belongs to it as well."""
+
+    def setUp(self):
+        super().setUp()
+        self.store.job_settings.change("acme", {"zone": "UTC"}, "command")
+        self.service.owner_token = TOKEN
+        self.listening()
+        token = self.tmp / "owner-token"
+        token.write_text(TOKEN, encoding="utf-8")
+        self.settings = {"job": "acme", "token_file": str(token),
+                         "server": f"http://127.0.0.1:{self.port}"}
+        tools.READ.clear()
+        self.addCleanup(tools.READ.clear)
+        self.lacks = None       # what recognition lacks on the server
+        patch = mock.patch.object(engines, "choose", lambda settings: (None, self.lacks))
+        patch.start()
+        self.addCleanup(patch.stop)
+        with self.store.transaction() as db:        # what comes after the call is not there yet
+            for table in ("sound", "segments"):
+                db.execute(f"DELETE FROM {table} WHERE start >= ?", (BEGAN + 6 * P,))
+        self.goes()
+
+    def goes(self, open=True, sound="a" * 64, periods=7):
+        self.store.set_meetings("acme", self.client.id, BEGAN, [
+            {"start": BEGAN, "end": BEGAN + periods * P, "sound": sound, "open": open}])
+
+    def heard_up_to(self, count, turns=lambda number: [turn(10, 12, f"file {number}")]):
+        for number in range(count):
+            self.say(number, *turns(number))
+
+    def tool(self, name, **args):
+        context = Context(self.settings)
+        load(context)
+        return json.loads(context.tools[name][2](args))
+
+    def call(self, **args):
+        return self.tool("jobos_transcript", meeting=self.meeting()["id"], **args)
+
+    def listed(self):
+        [meeting] = self.tool("jobos_meetings", day=DAY)["meetings"]
+        return meeting
+
+    def remember(self):
+        return self.tool("jobos_remember", kind="meeting", title="The call", text="It was short.",
+                         meeting=self.meeting()["id"])
+
+
+class InTheList(SoFar):
+    def test_an_open_meeting_is_said_to_be_so_far(self):
+        """With the end of the sound that is there. The end in the records lies ahead, and no tool
+        names it."""
+        self.heard_up_to(5)
+        told = self.listed()
+        self.assertEqual(
+            {key: told.get(key) for key in ("from", "to", "minutes", "transcript", "so_far",
+                                            "words_until")},
+            {"from": f"{DAY}T10:30:00", "to": f"{DAY}T11:00:00", "minutes": 30,
+             "transcript": "waiting", "so_far": True, "words_until": f"{DAY}T10:55:00"})
+        self.say(5)
+        told = self.listed()
+        self.assertEqual((told["transcript"], told["so_far"], told["words_until"]),
+                         ("ready", True, f"{DAY}T11:00:00"))
+
+    def test_before_its_first_words_it_has_no_time_of_them(self):
+        told = self.listed()
+        self.assertEqual((told["so_far"], told["transcript"]), (True, "waiting"))
+        self.assertNotIn("words_until", told)
+        for number in range(6):
+            self.fails(number, CUT, CUT)
+        told = self.listed()
+        self.assertEqual((told["transcript"], told["reason"]), ("failed", CUT))
+        self.assertNotIn("words_until", told, "there are none")
+        self.assertEqual(self.call()["transcript"], "failed")
+
+    def test_an_end_is_given_to_the_nearest_minute(self):
+        """A recording can have a little less sound than its five minutes."""
+        name = self.files[5]["name"]
+        self.store.note_sound(
+            self.client.id, "acme", name, self.files[5]["start"], self.files[5]["sha256"],
+            {"far": 900_000, "near": 0, "seconds": 298.8})
+        self.heard_up_to(4)
+        self.say(4, turn(1, 2, "yes"), seconds=299.1)
+        told = self.listed()
+        self.assertEqual((told["to"], told["minutes"], told["words_until"]),
+                         (f"{DAY}T11:00:00", 30, f"{DAY}T10:55:00"))
+        answer = self.call()
+        self.assertTrue(answer["note"].startswith(GOES_ON.format("10:55")), answer["note"])
+        self.assertEqual((answer["to"], answer["words_until"]), (told["to"], told["words_until"]))
+
+    def test_words_that_are_still_to_come_are_told_once_the_mark_has_gone(self):
+        self.heard_up_to(5)
+        self.goes(open=False)
+        told = self.listed()
+        self.assertNotIn("so_far", told)
+        self.assertEqual((told["transcript"], told["words_until"]),
+                         ("waiting", f"{DAY}T10:55:00"))
+
+    def test_a_meeting_whose_words_are_all_there_is_told_as_by_an_older_server(self):
+        self.goes(open=False, periods=6)
+        self.heard_up_to(6)
+        new = self.listed(), self.call()
+        about = tools.Server.about_job
+
+        def older(server, what, *more, **query):
+            """An older server passes over what it does not know, and says nothing of it."""
+            query.pop("open", None)
+            answer = json.loads(about(server, what, *more, **query))
+            for meeting in answer.get("meetings", [answer.get("meeting", {})]):
+                self.assertNotIn("so_far", meeting)
+            return json.dumps(answer).encode()
+
+        with mock.patch.object(tools.Server, "about_job", older):
+            self.assertEqual((self.listed(), self.call()), new)
+            self.goes()
+            self.assertEqual(self.tool("jobos_meetings", day=DAY)["meetings"], [])
+
+
+class InTheWords(SoFar):
+    def test_the_words_that_are_there_are_given_with_how_far_they_go(self):
+        self.heard_up_to(4)
+        answer = self.call()
+        self.assertEqual(answer["text"].splitlines(), [
+            "10:30:10 them: file 0", "10:35:10 them: file 1", "10:40:10 them: file 2",
+            "10:45:10 them: file 3"])
+        self.assertEqual(answer["note"], f"{GOES_ON.format('10:50')} {PART.format(1, 1)}")
+        self.assertEqual((answer["so_far"], answer["to"], answer["words_until"]),
+                         (True, f"{DAY}T11:00:00", f"{DAY}T10:50:00"))
+
+    def test_every_part_says_so(self):
+        self.heard_up_to(6, turns=lambda number: [turn(at, at + 5, "a sentence of the meeting")
+                                                  for at in range(0, 300, 10)])
+        with mock.patch.object(tools, "PART_CHARACTERS", 4000):
+            for part in (1, 2):
+                with self.subTest(part=part):
+                    self.assertTrue(self.call(part=part)["note"].startswith(
+                        f"{GOES_ON.format('11:00')} Part {part} of 2."))
+
+    def test_a_hole_is_said_in_every_place_that_gives_words(self):
+        """One that waits is told apart from one that failed, of which a record has to speak."""
+        self.assertEqual(tools.BEING_MADE, hearing.BEING_MADE)
+        self.say(0, turn(10, 12, "file 0"))
+        self.fails(1, CUT)
+        self.fails(2, CUT, CUT)
+        self.say(3, turn(10, 12, "file 3"))
+        answer = self.call()
+        self.assertEqual(answer["text"].splitlines(), [
+            "10:30:10 them: file 0", f"10:35 to 10:40: {MADE}",
+            f"10:40 to 10:45: {could_not(CUT)}", "10:45:10 them: file 3"])
+        self.assertTrue(answer["note"].endswith(
+            " 5 minutes of this meeting could not be made into words, 10:40 to 10:45. Say so in "
+            "what you write of it."), answer["note"])
+
+    def test_where_nothing_was_made_out_so_far_both_is_said(self):
+        self.say(0)
+        answer = self.call()
+        self.assertEqual((answer["text"], answer["note"]),
+                         ("", f"{GOES_ON.format('10:35')} {NOTHING}"))
+
+    def test_before_its_first_words_the_agent_is_asked_to_come_back(self):
+        self.assertEqual(self.call(), {"error": NOT_YET, "transcript": "waiting"})
+
+    def test_the_words_stay_when_the_mark_goes_and_say_that_more_of_them_come(self):
+        self.heard_up_to(5)
+        self.goes(open=False)
+        answer = self.call()
+        self.assertEqual(len(answer["text"].splitlines()), 5)
+        self.assertTrue(answer["note"].startswith(f"{MORE.format('10:55')} Part 1 of 1."))
+        self.assertNotIn("so_far", answer)
+        self.assertEqual(answer["words_until"], f"{DAY}T10:55:00")
+
+    def test_words_are_given_as_well_where_the_recognizer_is_gone(self):
+        self.heard_up_to(5)
+        self.lacks = "No recognizer is installed."
+        told, answer = self.listed(), self.call()
+        self.assertEqual((told["transcript"], told["reason"]), ("unavailable", self.lacks))
+        self.assertTrue(answer["note"].startswith(GOES_ON.format("10:55")), answer)
+
+
+class InParts(SoFar):
+    """A meeting that grows while an agent reads it part by part."""
+
+    TURNS = [turn(at, at + 5, "a sentence of the meeting") for at in range(0, 300, 10)]
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(tools, "PART_CHARACTERS", 1500)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.heard_up_to(3, turns=lambda number: self.TURNS)
+
+    def test_words_that_come_behind_do_not_disturb_a_reading(self):
+        """Nor does the sound that they were made from, with which the meeting is another one."""
+        first = self.call()
+        self.assertEqual(first["parts"], 3)
+        self.say(3, *self.TURNS)
+        self.goes(sound="b" * 64)
+        second = self.call(part=2)
+        self.assertEqual((second.get("part"), second.get("parts")), (2, 4), second)
+        self.assertEqual(second["words_until"], f"{DAY}T10:50:00")
+
+    def test_a_reading_goes_on_to_the_end_when_the_last_words_have_come(self):
+        """It is one of the whole meeting then, and a record can be written from it."""
+        self.call()
+        self.goes(open=False, sound="b" * 64)
+        for number in (3, 4, 5):
+            self.say(number)
+        self.assertNotIn("words_until", self.call(part=2))
+        self.assertNotIn("error", self.remember())
+
+
+class InTheRecord(SoFar):
+    def refused(self, sentence, **more):
+        self.assertEqual(self.remember(), {"error": sentence, **more})
+        self.assertEqual(self.store.notes.listed("acme")[0], [])
+
+    def test_a_meeting_that_may_go_on_gets_no_record(self):
+        """Whether it was read or not, and also where every word of it is there."""
+        self.heard_up_to(6)
+        self.refused(NOT_YET, transcript="waiting")
+        self.call()
+        self.refused(NOT_YET, transcript="waiting")
+
+    def test_nor_does_one_whose_words_are_not_all_there(self):
+        self.heard_up_to(5)
+        self.goes(open=False)
+        self.call()
+        self.refused(NOT_YET, transcript="waiting")
+
+    def test_nobody_writes_a_record_from_the_words_that_were_there_so_far(self):
+        """Although all of them are there by now, and also where no more sound has come."""
+        self.heard_up_to(4)
+        self.call()
+        self.goes(open=False)
+        for number in (4, 5):
+            self.say(number)
+        for _ in range(2):
+            self.refused(AGAIN)
+        self.assertNotIn("words_until", self.call())
+        self.assertNotIn("error", self.remember())
+
+    def test_a_meeting_that_was_read_as_a_whole_and_goes_on_has_to_be_read_again(self):
+        self.heard_up_to(6)
+        self.goes(open=False)
+        self.call()
+        self.goes()
+        self.call()
+        self.goes(open=False)
+        self.refused(AGAIN)
+
+
+class TheDailyPass(unittest.TestCase):
+    def step(self, number):
+        said = " ".join(SKILL.read_text(encoding="utf-8").split())
+        return said.split(f" {number}. **", 1)[1].split(f" {number + 1}. **", 1)[0]
+
+    def test_the_daily_pass_is_told_to_leave_an_open_meeting(self):
+        order = [self.step(1).index(words) for words in (
+            "Take each meeting whose `transcript` is `ready` and whose `record` is `none` or "
+            "`older`",
+            "Leave every other meeting as it is, and so each that has `so_far`, whatever its "
+            "`transcript` says: it may still be going on, and the pass of the next day takes it")]
+        self.assertEqual(order, sorted(order))
+
+    def test_the_record_of_the_day_names_it_as_one_that_may_go_on(self):
+        self.assertIn("One that has `so_far` is named as a meeting that may still be going on.",
+                      self.step(4))
+
+
+class Declared(unittest.TestCase):
+    def test_the_model_is_told_what_the_marks_mean(self):
+        for schema, words in (
+                (schemas.MEETINGS, "While `so_far` is true it may still be going on"),
+                (schemas.MEETINGS, "`words_until`, where it is there, says up to when"),
+                (schemas.TRANSCRIPT, "Of a meeting that may still be going on it gives the words "
+                                     "so far"),
+                (schemas.REMEMBER, "A meeting gets a record once its transcript is ready and "
+                                   "jobos_meetings lists it without `so_far`.")):
+            with self.subTest(tool=schema["name"], words=words):
+                self.assertIn(words, schema["description"])
+
+
+if __name__ == "__main__":
+    unittest.main()

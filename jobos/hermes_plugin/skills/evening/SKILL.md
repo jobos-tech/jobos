@@ -11,7 +11,9 @@ steps in this order.
 
 1. **Find the meetings.** Ask `jobos_meetings` for the last fourteen days (`days` is 14).
    Take each meeting whose `transcript` is `ready` and whose `record` is `none` or `older`,
-   the oldest first, whatever day it is of. Leave every other meeting as it is.
+   the oldest first, whatever day it is of. Leave every other meeting as it is, and so each
+   that has `so_far`, whatever its `transcript` says: it may still be going on, and the pass
+   of the next day takes it.
 
 2. **Write the record of each.** Read the meeting's transcript whole with
    `jobos_transcript`: every part, until the answer names no further part. Then write the
@@ -43,7 +45,7 @@ steps in this order.
    message: it is a setting of the server or of the person and no fault of this pass. Write
    the day's record with `jobos_remember`, kind `day`: when work was recorded, what was
    worked on by what the screens showed, which meetings there were and what came of each,
-   and what is open.
+   and what is open. One that has `so_far` is named as a meeting that may still be going on.
 
 5. **Then read meetings for statements,** where `jobos_meetings` said that `reading` is
    true. Ask it once more for the last fourteen days, and take each meeting whose
