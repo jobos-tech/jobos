@@ -31,10 +31,11 @@ else. Do its steps in this order.
 4. **End with the message for the person, and nothing else.** One line with what the meeting
    was about and its times. Then what was decided, what the person is to do, what others are
    to do and what stayed open, one short line each and at most eight in all. Leave out what
-   there is none of, and say nothing that the record does not say. If you were told that the
-   meeting may still be going on, write "so far" behind its times and end with "If much more
-   is said after 10:58, the whole meeting follows once it is over.", with its own last time.
-   If you were told that this is the whole meeting, begin with "The whole meeting," and its
-   times. If you were told of an earlier record, say up to when it went and that this one
+   there is none of, and say nothing that the record does not say. If the words below this
+   skill say that the meeting may still be going on, write "so far" behind its times and end
+   with "If much more is said after 10:58, the whole meeting follows once it is over.", with
+   its own last time. The transcript can say it of a meeting that is over, so go by the words
+   below alone. If they say that this is the whole meeting, begin with "The whole meeting,"
+   and its times. If they name an earlier record, say up to when it went and that this one
    replaces it. If the transcript is no conversation that the person took part in, but a
    video, a broadcast or music, answer `[SILENT]` alone.

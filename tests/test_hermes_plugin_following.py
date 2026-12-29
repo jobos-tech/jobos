@@ -740,20 +740,23 @@ class Skill(unittest.TestCase):
                 "say nothing that the record does not say",
                 'write "so far" behind its times and end with "If much more is said after 10:58, '
                 'the whole meeting follows once it is over.", with its own last time.',
-                'If you were told that this is the whole meeting, begin with "The whole meeting," '
-                "and its times.",
-                "If you were told of an earlier record, say up to when it went and that this one "
+                "The transcript can say it of a meeting that is over, so go by the words below "
+                "alone.",
+                'If they say that this is the whole meeting, begin with "The whole meeting," and '
+                "its times.",
+                "If they name an earlier record, say up to when it went and that this one "
                 "replaces it.",
                 "but a video, a broadcast or music, answer `[SILENT]` alone."):
             with self.subTest(words=words):
                 self.assertIn(words, self.steps[3])
 
     def test_what_the_prompt_tells_is_what_the_skill_asks_about(self):
-        self.assertIn("If you were told that the meeting may still be going on", self.said)
+        self.assertIn("If the words below this skill say that the meeting may still be going on",
+                      self.said)
         self.assertEqual(following.GOES_ON, "It may still be going on.")
-        self.assertIn("If you were told that this is the whole meeting", self.said)
+        self.assertIn("If they say that this is the whole meeting", self.said)
         self.assertEqual(following.WHOLE, "This is the whole meeting.")
-        self.assertIn("If you were told of an earlier record", self.said)
+        self.assertIn("If they name an earlier record", self.said)
         self.assertTrue(following.EARLIER.startswith("An earlier record of it went up to "))
 
 

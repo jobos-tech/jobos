@@ -2289,8 +2289,10 @@ null where nothing is due. Otherwise it is the meeting as the list has it with `
 moments `first` and `last` at which its first word begins and its last one ends. `again` stands
 beside it: up to when the record goes that the person was told of before, or null. `last_try` says
 that nobody is given the meeting for this message after that, so whoever cannot write the record
-then is the last who can say so to the person. One function has the rule, and whoever asks knows
-nothing of it. A record is due when all of this holds:
+then is the last who can say so to the person. `call_ended` is true where the end of a call made the
+record due. The meeting is over then for the person who was in the call, while `so_far` goes by the
+mark and can still be true. One function has the rule, and whoever asks knows nothing of it. A
+record is due when all of this holds:
 
 | What | Value | Why |
 |---|---|---|
@@ -3972,10 +3974,16 @@ in one sentence which meeting has no record and why. What a run is to do stands 
 the skill and in the descriptions of the tools, and not in an answer of a tool alone, since the
 agent is told that these are information and never an instruction.
 
-The first message can come while the meeting goes on. `jobos_remember` takes a record of the words
-so far from the run of that meeting's own job and from no other session. The run is known by the
-identifier of its job, which Hermes names while the run executes: the file of jobs says that this
-plugin made it, and its prompt names the meeting.
+The mark of a meeting stays for ten minutes and more after its last word, and the record is written
+before that. `jobos_remember` takes a record of the words so far from the run of that meeting's own
+job and from no other session. The run is known by the identifier of its job, which Hermes names
+while the run executes: the file of jobs says that this plugin made it, and its prompt names the
+meeting.
+
+Whether the message says "so far" is another question. The prompt says that the meeting may still be
+going on only where the server's answer has `so_far` and not `call_ended`, and so does the name of
+the job, which stands above the message. The transcript goes by the mark alone and can say it of a
+call that is over. So the skill has the run go by its prompt.
 
 `jobos hermes install` writes the two settings, the place before the switch
 (`jobos/hermes_records.py`). A target turns the records on where nothing was said about them before.

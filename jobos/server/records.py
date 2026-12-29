@@ -185,19 +185,34 @@ def due(files: list[sqlite3.Row], open: bool, current: bool, told: list[dict],
     ends = hearing.ends(files)
     if now - ends > RECENT:
         return False
-    # Every word that a message covers has ended by its last moment, also where the next file had
-    # begun by then. What ends later was said in the files behind.
-    side, after, least = (("them", told[-1]["last"], MORE_WORDS) if told
-                          else ("me", -math.inf, TOOK_PART))
-    if call and call["since"] < ends:
-        if call["ended"] is None:
-            if open:
-                return False
-        elif call["ended"] <= ends and _count(files, side, after, call["ended"]) >= least:
-            return True
+    if open and call and call["ended"] is None and call["since"] < ends:
+        return False
+    if call_ended(files, told, call):
+        return True
     if len(told) > 1 or open and (told or hearing.silence(files) < SILENCE_SECONDS):
         return False
+    side, after, least = _sought(told)
     return _count(files, side, after) >= least
+
+
+def call_ended(files: list[sqlite3.Row], told: list[dict], call: dict | None) -> bool:
+    """Whether it is the end of a call that makes the record of these files due, which is a part of
+    the rule (`due`): the last `call` of the computer ended within their sound, and enough was said
+    up to its end. The meeting is over then for the person who was in the call, also where its mark
+    says that it may still be going on."""
+    side, after, least = _sought(told)
+    return (call is not None and call["ended"] is not None
+            and call["ended"] <= hearing.ends(files)
+            and _count(files, side, after, call["ended"]) >= least)
+
+
+def _sought(told: list[dict]) -> tuple[str, float, int]:
+    """What has to have been said for the message after those that were `told`: by which side, after
+    which moment, and how many words.
+
+    Every word that a message covers has ended by its last moment, also where the next file had
+    begun by then. What ends later was said in the files behind."""
+    return ("them", told[-1]["last"], MORE_WORDS) if told else ("me", -math.inf, TOOK_PART)
 
 
 class Records:
@@ -212,8 +227,9 @@ class Records:
         list of meetings gives it to who knows of open ones, with the `first` and the `last` moment
         of its words, and `again`, up to when the record goes that the person was told of before,
         None where there was none. `last_try` says that nobody is given it for this message after
-        that. `meeting` is None where nothing is due, or where somebody is at work on a meeting of
-        the job. Nothing is written then.
+        that, and `call_ended` that the end of a call made it due. The person knows then that it is
+        over, whatever `so_far` says, which goes by the mark. `meeting` is None where nothing is
+        due, or where somebody is at work on a meeting of the job. Nothing is written then.
 
         The meetings come in the order of time, and behind the others those that were handed out
         before without a record. All of it is one transaction that writes, so two who ask at the
@@ -250,7 +266,8 @@ class Records:
                     return {"meeting": {**given, "first": first, "last": last},
                             "again": next((one["last"] for one in reversed(told)
                                            if one["how"] == "written"), None),
-                            "last_try": ends}
+                            "last_try": ends,
+                            "call_ended": call_ended(files, told, calls[meeting["client"]])}
         return {"meeting": None}
 
     @staticmethod

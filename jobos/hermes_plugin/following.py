@@ -176,14 +176,17 @@ def words_for(answer: dict, clock) -> tuple[str, str]:
     meeting, again = answer["meeting"], answer["again"]
     first, last = (clock.written(meeting[key], "%H:%M") for key in ("first", "last"))
     said = [ASKED.format(id=meeting["id"], first=first, last=last)]
-    if meeting["so_far"]:
+    # The mark by which a meeting is so far stays for ten minutes and more after its last word. The
+    # end of a call is known within seconds.
+    so_far = meeting["so_far"] and not answer.get("call_ended")
+    if so_far:
         said.append(GOES_ON)
     elif again is not None:
         said.append(WHOLE)
     if again is not None:
         said.append(EARLIER.format(again=clock.written(again, "%H:%M")))
     said.append(LAST_TRY.format(first=first, last=last) if answer.get("last_try") else ANOTHER_TRY)
-    return (f"Meeting of {first} to {last}" + (", so far" if meeting["so_far"] else ""),
+    return (f"Meeting of {first} to {last}" + (", so far" if so_far else ""),
             " ".join(said))
 
 

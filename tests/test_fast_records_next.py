@@ -84,7 +84,7 @@ class TheQuestion(Handed):
                 [listed] = self.ask("GET", MEETINGS + "?open=1", TOKEN)[1]["meetings"]
                 self.assertEqual(answer, {
                     "meeting": {**listed, "first": FIRST, "last": LAST}, "again": None,
-                    "last_try": False})
+                    "last_try": False, "call_ended": False})
                 self.assertEqual((listed["so_far"], listed["wording"]),
                                  (bool(open), self.wording()))
                 self.assertEqual(self.next(), NOTHING)
