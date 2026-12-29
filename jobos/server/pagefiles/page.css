@@ -291,6 +291,11 @@ h2 {
   font: 400 0.8125rem var(--mono);
 }
 
+.computer .doing {
+  color: var(--muted);
+  font-weight: 400;
+}
+
 .bar {
   display: block;
   height: 2.75rem;

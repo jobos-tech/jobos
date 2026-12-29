@@ -146,6 +146,8 @@ FILES = {
     "/page/timeline.js": ("timeline.js", "text/javascript; charset=utf-8"),
     "/page/tasks.js": ("tasks.js", "text/javascript; charset=utf-8"),
     "/page/settings.js": ("settings.js", "text/javascript; charset=utf-8"),
+    "/page/computers.js": ("computers.js", "text/javascript; charset=utf-8"),
+    "/page/computers.css": ("computers.css", "text/css; charset=utf-8"),
 }
 """The page's own addresses: the file behind each, and the kind it is sent as."""
 

@@ -41,7 +41,8 @@ const VIEWS = [
   { name: "timeline", label: "Timeline", file: "./timeline.js", words: ["day", "client", "at"],
     lasting: ["day"] },
   { name: "tasks", label: "Tasks", file: "./tasks.js", words: ["task"], lasting: [] },
-  { name: "settings", label: "Settings", file: "./settings.js", words: [], lasting: [] }
+  { name: "settings", label: "Settings", file: "./settings.js", words: [], lasting: [] },
+  { name: "computers", label: "Computers", file: "./computers.js", words: [], lasting: [] }
 ];
 
 /* Every address this script asks the server for. At the first a ticket is exchanged for a key. At

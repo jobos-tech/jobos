@@ -1,0 +1,21 @@
+/* What the view of the computers has alone. The rest of its look is the page's (`page.css`). */
+
+/* The first block stands under the line that begins the view. */
+#view-computers .part:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* A command, what it does and the button that copies it stand in one line where they fit. */
+#view-computers .command {
+  max-width: 64rem;
+}
+
+#view-computers .command code {
+  flex: 1 1 22rem;
+}
+
+#view-computers code + span {
+  flex: 1 1 14rem;
+}

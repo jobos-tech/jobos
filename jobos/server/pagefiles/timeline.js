@@ -44,6 +44,20 @@ const HEARD = {
   unheard: "recorded, its sound is not measured"
 };
 
+/* What stands behind the name of a computer that does not record now, by the word that the server
+   has for what it does (`timeline.state`). The view of the computers has a sentence for each. */
+const NOW = {
+  paused: "paused now",
+  locked: "locked now",
+  dark: "screen off now",
+  no_session: "nobody logged in now",
+  consent_needed: "not allowed yet",
+  opening: "opening now",
+  share_ended: "sharing ended",
+  unbound: "not paired yet",
+  stopped: "stopped"
+};
+
 /* What the entry module gives this view (`init`). */
 let page = null;
 
@@ -283,7 +297,7 @@ function taken(clients, found) {
     return one.job === page.job().slug;
   });
   const says = JSON.stringify([state.start, state.end, found, own.map(function (one) {
-    return [one.id, one.name, one.computer];
+    return [one.id, one.name, one.computer, doing(one)];
   })]);
   if (says === state.drawn) {
     return;
@@ -374,6 +388,23 @@ function chose(client, at) {
 
 function nameOf(client) {
   return state.clients[client] ? state.clients[client].name : client;
+}
+
+/* What a computer does now, in the few words that stand behind its name, or nothing: where it
+   records, where its pairing has ended, and on a day that is chosen, because the state is that of
+   now and explains no empty stretch. */
+function doing(one) {
+  if (state.day !== null || one.revoked_at !== null || one.left_at !== null ||
+      one.state === "recording") {
+    return "";
+  }
+  if (one.state === null) {
+    return one.status === null ? "not here yet" : "no recorder";
+  }
+  if (one.state === "silent") {
+    return "silent since " + minute(one.seen_at);
+  }
+  return Object.keys(NOW).includes(one.state) ? NOW[one.state] : one.state;
 }
 
 /* The computer that a pairing is one of. A computer that is paired anew leaves its
@@ -481,6 +512,10 @@ function draw(stretches, sound) {
     })) {
       name.appendChild(make("span", "which", client));
     }
+    const now = state.clients[client] ? doing(state.clients[client]) : "";
+    if (now) {
+      name.appendChild(make("span", "doing", " · " + now));
+    }
     const bar = make("div", "bar");
     bar.tabIndex = 0;
     bar.setAttribute("role", "slider");
@@ -524,9 +559,9 @@ function draw(stretches, sound) {
           { x: place.x, y: 0, width: place.width, height: 3 }));
       }
     });
-    const now = drawn("line", "now", { x1: 0, x2: 0, y1: 0, y2: 12 });
-    now.setAttribute("visibility", "hidden");
-    drawing.appendChild(now);
+    const chosen = drawn("line", "now", { x1: 0, x2: 0, y1: 0, y2: 12 });
+    chosen.setAttribute("visibility", "hidden");
+    drawing.appendChild(chosen);
     bar.appendChild(drawing);
     bar.addEventListener("click", function (event) {
       choose(client, pointed(event.clientX, drawing.getBoundingClientRect(), own));
@@ -546,7 +581,7 @@ function draw(stretches, sound) {
     row.appendChild(name);
     row.appendChild(bar);
     bars.appendChild(row);
-    return { client: client, own: own, heard: heard, bar: bar, now: now };
+    return { client: client, own: own, heard: heard, bar: bar, now: chosen };
   });
   if (clients.length) {
     bars.appendChild(ruler());

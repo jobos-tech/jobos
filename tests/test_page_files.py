@@ -33,12 +33,14 @@ FILES = ROOT / "jobos" / "server" / "pagefiles"
 SIZES = {
     "clock.js": 13_000,
     "common.js": 11_000,
-    "index.html": 6_000,
+    "index.html": 7_000,
     "page.css": 21_000,
     "page.js": 34_000,
     "settings.js": 12_000,
     "tasks.js": 21_000,
-    "timeline.js": 38_000,
+    "timeline.js": 39_000,
+    "computers.js": 8_000,
+    "computers.css": 1_000,
 }
 NAMES = sorted(SIZES)
 SCRIPTS = [name for name in NAMES if name.endswith(".js")]
@@ -246,7 +248,7 @@ class Files(unittest.TestCase):
 
     def setUp(self):
         self.script = scripts()
-        self.css = read("page.css")
+        self.css = "\n".join(read(name) for name in NAMES if name.endswith(".css"))
 
     def test_they_are_files_of_text(self):
         self.assertEqual(sorted(path.name for path in FILES.iterdir()), NAMES)
@@ -359,10 +361,17 @@ class Files(unittest.TestCase):
         self.assertEqual(re.findall(r"\bcopy\((.*?)\)", self.script),
                          ["text", "source.textContent"])
         self.assertEqual(re.findall(r"\bcopier\((.*?)\)", self.script),
-                         ["button, source, denied, aloud", "button, words, denied, page.aloud",
+                         ["button, source, denied, aloud", "button, code, denied, page.aloud",
+                          "button, words, denied, page.aloud",
                           "button, command, denied, page.aloud"])
-        # The two texts: the words of a draft as the server gave them, and the command that
-        # dismisses a task, made of the job and the task's number.
+        # The texts: the words of a draft as the server gave them, the command that dismisses a
+        # task, made of the job and the task's number, and those of the view of the computers. Of a
+        # computer they have the identifier of its pairing, which the server made, and nothing that
+        # it said of itself.
+        self.assertEqual(re.findall(r"jobos (?:client|server) .*", read("computers.js"))[1:], [
+            'jobos client " + (one.state === "paused" ? "resume" : "pause"));',
+            'jobos server invite " + page.job().slug), denied)',
+            'jobos server revoke " + one.id),'])
         self.assertIn("put(row.draft.words, task.draft);", self.script)
         self.assertIn('const command = make("code", "", "jobos server dismiss " + '
                       'page.job().slug + " " + number);', self.script)

@@ -520,6 +520,7 @@ class ReadsOnly(Walked):
         self.assertLessEqual({"Play from here", "Keys"}, set(self.seen["pressed"]["timeline"]))
         self.assertEqual(self.seen["pressed"]["tasks"].count("Copy the command"), 2,
                          "one for each task, which the walk opens")
+        self.assertEqual(self.seen["pressed"]["computers"], ["Copy the command"] * 3)
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -530,6 +531,10 @@ class MayChange(Walked):
     def test_the_walk_meets_the_control_that_changes_something(self):
         self.assertEqual(self.seen["sent"]["tasks"],
                          [self.change("task"), self.change("report")])
+
+    def test_the_view_of_the_computers_has_no_more_controls_than_with_the_other_key(self):
+        self.assertEqual((self.seen["pressed"]["computers"], self.seen["sent"]["computers"]),
+                         (["Copy the command"] * 3, []))
 
 
 if __name__ == "__main__":
