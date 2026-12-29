@@ -140,11 +140,12 @@ $env:JOBOS_SOURCE = "https://github.com/jobos-tech/jobos/archive/4b066ec.tar.gz"
 irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex
 ```
 
-Delete `server.db-wal` and `server.db-shm` where they are there, copy the file from before the update
-over `server.db`, and start the server with `jobos server autostart on`. Then start the recorder
-again from the older JobOS with the commands that `jobos client status` names, and on Windows with
-`jobos client autostart on`. On a Mac it records through the newer helper application, which stays,
-and macOS asks nothing.
+Leave out `jobos update --finish`, which the script names at its end: the older JobOS cannot open
+the records before the copy is back. Delete `server.db-wal` and `server.db-shm` where they are
+there, copy the file from before the update over `server.db`, and start the server with `jobos
+server autostart on`. Then start the recorder again from the older JobOS with the commands that
+`jobos client status` names, and on Windows with `jobos client autostart on`. On a Mac it records
+through the newer helper application, which stays, and macOS asks nothing.
 
 The copy knows nothing of what came after it. Recordings that reached the server after it stay on
 the disk, and nothing shows them any more. So go back soon, or not at all. JobOS stays at that
@@ -155,12 +156,14 @@ commit, and `jobos update` finds nothing newer, until you run the same lines wit
 on Windows 11 and on macOS 27. JobOS had been installed with the install line and set up with `jobos
 setup`, the server and the recorder ran by their entries for the login, and on Debian a Hermes agent
 with a running gateway was beside them. Every recording was there afterward, and on Debian and
-Windows the settings and entries were as before. Nothing was recorded for six to eight seconds on
-Debian, where the desktop did not ask for the screen again. On Windows the sound was missing for six
-to eight seconds and the picture for 11 to 16. An update from a JobOS that did not yet fetch before
-it ended both cost about half a minute there. On the Mac it was one to five seconds where macOS
-asked nothing, 20 to 39 where it did and was answered at once, and 91 where the person read each
-question first.
+Windows the settings were as before. Where the newer JobOS writes its entries differently, they were
+written anew, and the command said so. Nothing was recorded for six to eight seconds on Debian,
+where the desktop did not ask for the screen again. On Windows the sound was missing for six to
+eight seconds and the picture for 11 to 16. An update from a JobOS that did not yet fetch before it
+ended both cost about half a minute there, and up to 52 seconds on a laptop that ran on its battery.
+On the Mac it was one to five seconds where macOS asked nothing. Where it asked, which it does for
+the last time in the update that brings the certificate, it was 20 to 39 seconds with every question
+answered at once, and 91 where the person read each one first.
 
 On each system it was also tried with nothing newer to install, without a network, with a recorder
 that was paused, with a server or a recorder that was started in a terminal, and with

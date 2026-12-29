@@ -65,12 +65,32 @@ class Document(Computer):
             "the background, which wants no answer. One that you have switched off stays off.",
             flat(self.guide))
 
-    def test_how_long_a_mac_recorded_nothing(self):
-        """As measured. The longest with an answer at once was the change to the certificate."""
+    def test_what_the_trials_found_as_before_and_what_not(self):
         self.assertIn(
-            "On the Mac it was one to five seconds where macOS asked nothing, 20 to 39 where it did "
-            "and was answered at once, and 91 where the person read each question first.",
+            "Every recording was there afterward, and on Debian and Windows the settings were as "
+            "before. Where the newer JobOS writes its entries differently, they were written anew, "
+            "and the command said so.", flat(self.guide))
+
+    def test_how_long_nothing_was_recorded(self):
+        """As measured. The longest was a laptop on its battery, updated by an earlier JobOS."""
+        self.assertIn(
+            "Nothing was recorded for six to eight seconds on Debian, where the desktop did not ask "
+            "for the screen again. On Windows the sound was missing for six to eight seconds and "
+            "the picture for 11 to 16. An update from a JobOS that did not yet fetch before it "
+            "ended both cost about half a minute there, and up to 52 seconds on a laptop that ran "
+            "on its battery. On the Mac it was one to five seconds where macOS asked nothing. Where "
+            "it asked, which it does for the last time in the update that brings the certificate, "
+            "it was 20 to 39 seconds with every question answered at once, and 91 where the person "
+            "read each one first.", flat(self.guide))
+
+    def test_the_way_back_leaves_out_what_the_install_script_names_at_its_end(self):
+        """The older JobOS would meet the records in their newer form."""
+        self.assertIn(
+            "Leave out `jobos update --finish`, which the script names at its end: the older JobOS "
+            "cannot open the records before the copy is back. Delete `server.db-wal`",
             flat(self.guide))
+        for script in ("install.sh", "install.ps1"):
+            self.assertIn("jobos update --finish", read(script))
 
     def test_the_command_takes_every_form_in_which_it_is_written(self):
         written = {document: set(re.findall(r"`(jobos (?:--home DIR )?update[^`]*)`",
