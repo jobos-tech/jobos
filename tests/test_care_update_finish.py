@@ -608,7 +608,8 @@ class Helper(Finishing):
         for patch in (mock.patch.object(macos_build, "_recorder_runs",
                                         lambda: "client" in self.roles),
                       mock.patch.object(macos_build, "_ask_anew", self.asks),
-                      mock.patch.object(macos, "ask", lambda app: None),
+                      mock.patch.object(update, "_at_a_terminal", lambda: True),
+                      mock.patch.object(macos, "ask", lambda app, wait: None),
                       mock.patch.object(macos, "allowed", lambda app: {
                           "screen": True, "microphone": "granted"})):
             patch.start()

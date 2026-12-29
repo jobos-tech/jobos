@@ -6,7 +6,6 @@ import os
 import shutil
 import sqlite3
 import stat
-import subprocess
 import unittest
 from unittest import mock
 
@@ -219,8 +218,7 @@ class WithoutRoom(Copying):
         with self.without_room():
             self.fails()
         self.installed = OLD
-        done = subprocess.CompletedProcess([], 0)
-        with mock.patch.object(update.subprocess, "run", return_value=done), \
+        with mock.patch.object(update, "_ask_uv", return_value=0), \
                 mock.patch.object(update, "_become"):
             self.assertEqual(self.run_command()[0], 0)
         self.installed = NEW
@@ -310,8 +308,7 @@ class Asked(Copying):
 
     def asks_uv(self, status, *words):
         """The first half of the command, with a uv that ends with this status."""
-        done = subprocess.CompletedProcess([], status)
-        with mock.patch.object(update.subprocess, "run", return_value=done), \
+        with mock.patch.object(update, "_ask_uv", return_value=status), \
                 mock.patch.object(update, "_become") as become:
             return self.run_command(*words), become.call_args
 

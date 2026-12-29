@@ -114,7 +114,7 @@ class Uv(Computer):
 
     def test_an_update_that_is_broken_off_while_uv_works(self):
         self.set_up()
-        with mock.patch.object(update.subprocess, "run", side_effect=KeyboardInterrupt):
+        with mock.patch.object(update, "_ask_uv", side_effect=KeyboardInterrupt):
             code, _, err = self.run_command()
         self.assertEqual((code, err, self.events), (1, (
             "\njobos: the update was broken off. `jobos update --finish` goes on from there.\n"),

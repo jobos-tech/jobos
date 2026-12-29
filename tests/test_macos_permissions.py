@@ -284,8 +284,9 @@ if tool == "open":
     program = Path(bundle, "Contents", "MacOS", "JobOS")
     if not program.is_file():
         end(1, complaint=f"The file {bundle} does not exist.")
-    if "-W" not in options or "-n" not in options:
-        end(1, complaint="this stand-in only opens a new instance that is waited for")
+    if "-n" not in options or ("-W" not in options and words):
+        end(1, complaint="this stand-in only opens a new instance that is waited for, or one that "
+                         "is given no word and asks for its five minutes")
     mac["known"] = True
     FILE.write_text(json.dumps(mac))
     with open(answer or os.devnull, "a") as out:

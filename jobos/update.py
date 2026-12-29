@@ -41,12 +41,13 @@ import hashlib
 import os
 import re
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import NamedTuple
+from typing import Iterator, NamedTuple
 
 from jobos import about, autostart, files, hermes, paths
 from jobos.client import cli as client_cli
@@ -700,8 +701,8 @@ class _Finish:
             return
         print("The application JobOS, through which the recorder works, is built again now. "
               "Where it comes out different, macOS asks again whether JobOS may record, and "
-              "nothing is recorded until somebody at this Mac has answered. So stay at the "
-              "Mac until this command has ended."
+              "nothing is recorded until somebody at this Mac has answered."
+              + (" So stay at the Mac until this command has ended." if _at_a_terminal() else "")
               + (" This is the last time that an update asks this of you: JobOS signs the "
                  "application with a certificate that it has made on this Mac, and from now on "
                  "macOS goes by the certificate and not by the one build." if certificate else ""))
@@ -874,20 +875,26 @@ class _Finish:
 
     def has_macos_ask(self) -> bool:
         """Have macOS ask about the application that was built, wait for the answers, and return
-        whether it lets JobOS record the screen. A Ctrl-C ends the wait and nothing else."""
+        whether it lets JobOS record the screen. A Ctrl-C ends the wait and nothing else.
+
+        Without a terminal nothing is waited for. An agent's tool ends a command after a while, and
+        the application would end with it, with its question still on the screen."""
         from jobos.client.recorder import macos
 
-        app = self.questions[-1]["app"]
-        print(client_cli.MACOS_ASKS, flush=True)
+        app, waits = self.questions[-1]["app"], _at_a_terminal()
+        print(client_cli.MACOS_ASKS if waits else
+              "macOS asks about the application JobOS now, on the screen of this Mac, for five "
+              "minutes. This command has no terminal, so it does not wait for the answers.",
+              flush=True)
         try:
-            macos.ask(app)
+            macos.ask(app, waits)
         except OSError as error:
             print(f"jobos: macOS did not open the helper application at {macos.bundle(app)}: "
                   f"{error}", file=sys.stderr)
             return False
         except KeyboardInterrupt:
             print()     # below the sign that the terminal wrote for the Ctrl-C
-        return client_cli._macos_lets(app)
+        return waits and client_cli._macos_lets(app)
 
     def refresh_agents(self) -> None:
         known = hermes.known_agents(self.dirs)
@@ -904,6 +911,13 @@ class _Finish:
 
 
 # -- uv's part, and the command ---------------------------------------------------------------
+
+def _ask_uv(words: list[str]) -> int:
+    """Run uv, and return the status with which it ends. Where this command is ended meanwhile, uv
+    comes to its own end: it takes the installed JobOS away before the newer one is in its place,
+    and ended in between it would leave no `jobos` command. A Ctrl-C reaches it by itself."""
+    return subprocess.Popen(words).wait()
+
 
 def _become(words: list[str]) -> None:
     """Go on as another program, in the place of this one."""
@@ -931,7 +945,7 @@ def _upgrade(dirs: paths.Dirs, found: Found, journal: dict) -> int:
     print("Asking uv for the newest ...", flush=True)
     why = "uv did not bring JobOS up to date"
     try:
-        if subprocess.run([*found.uv, *UPGRADE]).returncode == 0:
+        if _ask_uv([*found.uv, *UPGRADE]) == 0:
             why = "the installed JobOS did not start"
             _become([autostart._python(), *FINISH])
             return 0
@@ -1062,7 +1076,54 @@ def _update(dirs: paths.Dirs, copy: bool) -> int:
     return _upgrade(dirs, found, journal)
 
 
+def _at_a_terminal() -> bool:
+    """Whether somebody can be waited for: the input is a terminal. The tool with which an agent
+    runs a command gives it none as a rule, and ends it after a few minutes."""
+    return sys.stdin is not None and sys.stdin.isatty()
+
+
+@contextlib.contextmanager
+def _ends_as_by_ctrl_c() -> Iterator[None]:
+    """Have an end from outside go the way of a Ctrl-C: that of a tool which ends what it has
+    started (SIGTERM), and that of a terminal which is closed (SIGHUP). So the person is told what
+    does not run, and a step after which the command goes on is followed by the start of what was
+    ended. Only the first such signal counts, and one that is ignored, as under `nohup`, stays so.
+
+    Of a terminal that is gone every write fails, and would do so in the middle of the steps that
+    are left. What is said goes nowhere then."""
+    streams = {name: getattr(sys, name) for name in ("stdout", "stderr")}
+    terminals = [name for name, stream in streams.items() if stream and stream.isatty()]
+    numbers = [getattr(signal, name) for name in ("SIGTERM", "SIGHUP") if hasattr(signal, name)]
+    before = {number: signal.getsignal(number) for number in numbers}
+    heeded = [number for number in numbers if before[number] is not signal.SIG_IGN]
+
+    def ended(*_) -> None:
+        for number in heeded:
+            signal.signal(number, signal.SIG_IGN)
+        for name in terminals:
+            if not streams[name].isatty():
+                setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
+        raise KeyboardInterrupt
+
+    for number in heeded:
+        signal.signal(number, ended)
+    try:
+        yield
+    finally:
+        for number in heeded:
+            signal.signal(number, before[number])
+        for name in terminals:
+            if getattr(sys, name) is not streams[name]:
+                getattr(sys, name).close()
+                setattr(sys, name, streams[name])
+
+
 def _command(args: argparse.Namespace) -> int:
+    with _ends_as_by_ctrl_c():
+        return _run(args)
+
+
+def _run(args: argparse.Namespace) -> int:
     dirs = paths.dirs()
     try:
         if args.finish:

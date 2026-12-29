@@ -58,8 +58,10 @@ class OnAMac(Finishing):
                           JOBOS_SIGN_IDENTITY="-")
         self.app = self.home / "Applications" / "JobOS.app"
         self.program = self.mac.install(self.app)
+        self.terminal = True
         for patch in (mock.patch.object(macos_build, "_recorder_runs",
                                         lambda: "client" in self.roles),
+                      mock.patch.object(update, "_at_a_terminal", lambda: self.terminal),
                       mock.patch.object(client_cli, "_system", lambda: self.system)):
             patch.start()
             self.addCleanup(patch.stop)
@@ -81,10 +83,10 @@ class TheQuestion(OnAMac):
     def test_both_roles_run_again_before_macos_is_asked_and_the_update_is_done_by_then(self):
         ask, seen = macos.ask, []
 
-        def asks(app):
+        def asks(app, wait):
             seen.append((app, dict(self.roles), list(self.events), self.journal(),
                          files.read_json(self.dirs.state / "helper.json")))
-            ask(app)
+            ask(app, wait)
 
         with mock.patch.object(macos, "ask", asks):
             out = self.finish()
@@ -132,8 +134,8 @@ class TheQuestion(OnAMac):
         self.assert_both_run_and_nothing_is_left()
         ask = macos.ask
 
-        def leaves(app):
-            ask(app)
+        def leaves(app, wait):
+            ask(app, wait)
             raise KeyboardInterrupt
 
         self.program.write_text("an older build\n", encoding="utf-8")
@@ -160,6 +162,54 @@ class TheQuestion(OnAMac):
         self.assertEqual(code, 1)
         self.assertTrue(err.endswith(f"{GOES_ON}{NOTHING}"), err)
         self.assertEqual(list(self.journal()["ends"]), ["server"])
+
+
+class WithoutATerminal(OnAMac):
+    """As an agent's tool runs the command, which ends it after two or three minutes."""
+
+    def setUp(self):
+        super().setUp()
+        self.terminal = False
+        self.mac.change(calls=[])
+
+    def asked_with(self):
+        """The calls that opened the application to ask, without those that asked for its state."""
+        return [words for words in self.mac.calls("open") if "state" not in words]
+
+    def test_macos_asks_and_nobody_is_waited_for(self):
+        """The application is told of no program with which it would end."""
+        code, out, err = self.run_command("--finish")
+        self.assertEqual((code, err), (1, NOTHING))
+        self.assertEqual(self.asked_with(), [["-n", str(self.app)]])
+        self.assertEqual(self.mac.kept["asked"], BOTH_ASKED)
+        self.assertTrue(out.endswith(
+            "\nmacOS asks about the application JobOS now, on the screen of this Mac, for five "
+            "minutes. This command has no terminal, so it does not wait for the answers.\n"), out)
+        self.assertNotIn("stay at the Mac", out)
+        self.assertIn("nothing is recorded until somebody at this Mac has answered.\n", out)
+        self.assert_both_run_and_nothing_is_left()
+        self.finish()       # once it is answered
+
+    def test_at_a_terminal_the_application_ends_with_the_command(self):
+        self.terminal = True
+        self.finish()
+        self.assertEqual(self.asked_with(),
+                         [["-n", "-W", str(self.app), "--args", "--for", str(os.getpid())]])
+
+    def test_an_application_that_macos_does_not_open_is_named(self):
+        with mock.patch.object(macos, "ask", side_effect=OSError("The file does not exist.")):
+            code, _, err = self.run_command("--finish")
+        self.assertEqual((code, err), (1, (
+            f"jobos: macOS did not open the helper application at {self.app}: The file does not "
+            f"exist.\n{NOTHING}")))
+
+
+class ATerminal(unittest.TestCase):
+    def test_it_is_told_by_the_input(self):
+        for stdin, there in ((None, False), (io.StringIO(), False),
+                             (mock.Mock(isatty=lambda: True), True)):
+            with self.subTest(stdin), mock.patch.object(sys, "stdin", stdin):
+                self.assertIs(update._at_a_terminal(), there)
 
 
 class ALaterUpdate(OnAMac):

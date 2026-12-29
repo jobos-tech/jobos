@@ -96,10 +96,11 @@ def bundle(app: str) -> Path | None:
 # what such a one is told, the recorder is told. So the two functions below have macOS open the
 # application, with `open`, and never start its program themselves.
 
-def ask(app: str) -> None:
+def ask(app: str, wait: bool = True) -> None:
     """Have the application whose program is `app` ask the person for what macOS does not allow it
     yet. Returns once the screen is allowed, or after the five minutes that the application waits
-    for that.
+    for that. Without `wait` it returns as soon as the application is open, which then waits its
+    five minutes whatever becomes of this program.
 
     The application is no child of this program, so a Ctrl-C does not reach it. It is told the
     number of this process, and ends with it. One that was built before it knew that word asks all
@@ -107,7 +108,7 @@ def ask(app: str) -> None:
 
     Raises `OSError` with what `open` said where macOS does not open the application.
     """
-    _open(app, [], ["--for", str(os.getpid())])
+    _open(app, ["-W"] if wait else [], ["--for", str(os.getpid())] if wait else [])
 
 
 def allowed(app: str) -> dict:
@@ -118,7 +119,7 @@ def allowed(app: str) -> dict:
         # A new directory for every answer: `open` writes at the end of a file that is there.
         with tempfile.TemporaryDirectory(prefix="jobos-") as directory:
             answer = Path(directory, "state")
-            _open(app, ["-g", "-o", str(answer)], ["state"], timeout=20)
+            _open(app, ["-W", "-g", "-o", str(answer)], ["state"], timeout=20)
             found = json.loads(answer.read_bytes())
     except (OSError, ValueError, subprocess.SubprocessError):
         return {}
@@ -126,12 +127,14 @@ def allowed(app: str) -> dict:
 
 
 def _open(app: str, options: list[str], words: list[str], timeout: float | None = None) -> None:
-    """Have macOS open a new instance of the application and wait until it has ended.
+    """Have macOS open a new instance of the application, which is given `words`. With `-W` among
+    the `options` of `open` this waits until it has ended.
 
     `open` ends well whatever became of the application, and complains of one that ended before
     it was looked at, so what it prints is read only where it fails.
     """
-    done = subprocess.run(["open", "-n", "-W", *options, str(bundle(app)), "--args", *words],
+    done = subprocess.run(["open", "-n", *options, str(bundle(app)),
+                           *(["--args", *words] if words else [])],
                           stdin=subprocess.DEVNULL, capture_output=True, text=True,
                           errors="replace", timeout=timeout)
     if done.returncode != 0:
