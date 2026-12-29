@@ -1114,6 +1114,56 @@ class Built(Downloading):
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class IntoSight(Downloading):
+    """The timeline is chosen. What it shows is asked for beside the question of the minute, and
+    either answer can come first, or none."""
+
+    STEPS = """
+    const answering = window.fetch;
+    let slow = null;
+    let refused = false;
+    window.fetch = async function (address, more) {
+      const name = String(address).split("?")[0].split("/").pop();
+      if (name === "tasks") {
+        await slow;
+      }
+      if (name === "timeline" && refused) {
+        throw new TypeError("no answer");
+      }
+      return answering(address, more);
+    };
+    await begun();
+    await sleep(500);
+    await chosen("Tasks");
+    let answered;
+    slow = new Promise(function (done) { answered = done; });
+    looks();
+    await chosen("Timeline");
+    await sleep(700);
+    seen.drawn = [shows(byId("shown")), looks()];
+    answered();
+    await sleep(700);
+    seen.answered = looks();
+
+    await chosen("Tasks");
+    refused = true;
+    looks();
+    await chosen("Timeline");
+    await sleep(700);
+    seen.refused = [shows(byId("shown")), looks()];
+    refused = false;
+    await sleep(60000);
+    seen.after = [shows(byId("shown")), looks()];
+    """
+
+    def test_the_list_is_asked_for_once_when_the_minute_is_answered_last(self):
+        self.assertEqual((self.seen["drawn"], self.seen["answered"]), ([True, 1], 0))
+
+    def test_the_list_is_asked_for_once_there_is_something_to_show_above_it(self):
+        self.assertEqual((self.seen["refused"], self.seen["after"]), ([False, 0], [True, 1]))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Joined(Downloading):
     """A download that is asked for elsewhere comes into the list, and goes from it again."""
 
