@@ -2246,8 +2246,10 @@ server's half. The Hermes plugin does not ask yet, so an agent writes the record
 An agent asks with `POST /v1/owner/jobs/<job>/records/next` and `{}`. In the answer `meeting` is
 null where nothing is due. Otherwise it is the meeting as the list has it with `open=1`, with the
 moments `first` and `last` at which its first word begins and its last one ends. `again` stands
-beside it: up to when the record goes that the person was told of before, or null. One function has
-the rule, and whoever asks knows nothing of it. A record is due when all of this holds:
+beside it: up to when the record goes that the person was told of before, or null. `last_try` says
+that nobody is given the meeting for this message after that, so whoever cannot write the record
+then is the last who can say so to the person. One function has the rule, and whoever asks knows
+nothing of it. A record is due when all of this holds:
 
 | What | Value | Why |
 |---|---|---|

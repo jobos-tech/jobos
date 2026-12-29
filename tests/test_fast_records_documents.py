@@ -34,7 +34,8 @@ class WhatTheDocumentsSay(unittest.TestCase):
         self.assertEqual(sorted(ways), ["deleted", "given_up", "gone", "written"])
 
     def test_the_request_and_the_refusals(self):
-        self.says(self.section, NEXT.replace("acme", "<job>"), '`{"not_made": "<meeting>"}`')
+        self.says(self.section, NEXT.replace("acme", "<job>"), '`{"not_made": "<meeting>"}`',
+                  "`again`", "`last_try`")
         self.says(self.architecture, "the error `other_words` with the status "
                                      f"{app._STATUS['other_words']}")
         self.says(app.__doc__, "POST /v1/owner/jobs/<job>/records/next", "`not_made`", "`wording`")

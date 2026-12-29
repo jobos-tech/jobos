@@ -184,8 +184,9 @@ class Records:
         """Hand out the meeting of the job whose record is to be written next: `meeting`, as the
         list of meetings gives it to who knows of open ones, with the `first` and the `last` moment
         of its words, and `again`, up to when the record goes that the person was told of before,
-        None where there was none. `meeting` is None where nothing is due, or where somebody is at
-        work on a meeting of the job. Nothing is written then.
+        None where there was none. `last_try` says that nobody is given it for this message after
+        that. `meeting` is None where nothing is due, or where somebody is at work on a meeting of
+        the job. Nothing is written then.
 
         The meetings come in the order of time, and behind the others those that were handed out
         before without a record. All of it is one transaction that writes, so two who ask at the
@@ -211,10 +212,11 @@ class Records:
                 files, told = self._store.heard.files(meeting), self._told(db, meeting)
                 if due(files, given["so_far"], given["record"] == "current", told, now):
                     first, last = stretch(files)
-                    self._hand_out(db, job, given, first, last, tried.get(meeting["id"]), now)
+                    ends = self._hand_out(db, job, given, first, last, tried.get(meeting["id"]),
+                                          now)
                     return {"meeting": {**given, "first": first, "last": last},
                             "again": told[0]["last"] if told and told[0]["how"] == "written"
-                            else None}
+                            else None, "last_try": ends}
         return {"meeting": None}
 
     @staticmethod
@@ -228,9 +230,9 @@ class Records:
 
     @staticmethod
     def _hand_out(db: sqlite3.Connection, job: str, meeting: dict, first: float, last: float,
-                  before: sqlite3.Row | None, now: float) -> None:
+                  before: sqlite3.Row | None, now: float) -> bool:
         """Note that a meeting is handed out with the words that it has. `before` is its row from
-        the tries before, None at the first one."""
+        the tries before, None at the first one. Returns whether this is the last try."""
         tries = before["tries"] + 1 if before else 1
         ends = tries == TRIES
         db.execute(
@@ -239,6 +241,7 @@ class Records:
             (before["id"] if before else None, job, meeting["client"], meeting["id"],
              meeting["wording"], first, last, tries, now, now + TRY_SECONDS if ends else None,
              "given_up" if ends else None))
+        return ends
 
     def give_back(self, job: str, identifier: str) -> None:
         """Take back that a meeting was handed out, because who got it could not begin. That was no

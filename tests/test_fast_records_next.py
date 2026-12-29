@@ -83,7 +83,8 @@ class TheQuestion(Handed):
                 answer = self.next()
                 [listed] = self.ask("GET", MEETINGS + "?open=1", TOKEN)[1]["meetings"]
                 self.assertEqual(answer, {
-                    "meeting": {**listed, "first": FIRST, "last": LAST}, "again": None})
+                    "meeting": {**listed, "first": FIRST, "last": LAST}, "again": None,
+                    "last_try": False})
                 self.assertEqual((listed["so_far"], listed["wording"]),
                                  (bool(open), self.wording()))
                 self.assertEqual(self.next(), NOTHING)
@@ -258,6 +259,17 @@ class TheTries(Handed):
             self.assertIsNone(self.given())
             self.now += 900
         self.assertEqual(self.rows("tries", "how", "ended"), [(3, "given_up", began + 900)])
+
+    def test_who_is_given_a_meeting_for_the_last_time_is_told_so(self):
+        """Nobody is given it after that, so a run that cannot write the record then is the one that
+        can still say so to the person."""
+        for number in range(3):
+            for back in (True, False):
+                self.assertIs(self.next()["last_try"], number == 2)
+                if back:
+                    self.next(not_made=self.meeting()["id"])
+            self.now += records.TRY_SECONDS
+        self.assertEqual(self.next(), NOTHING)
 
     def test_the_clock_of_the_server_can_be_set_back(self):
         self.given()
