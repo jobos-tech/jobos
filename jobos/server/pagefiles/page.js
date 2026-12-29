@@ -43,6 +43,7 @@ const VIEWS = [
   { name: "search", label: "Search", file: "./search.js", words: ["since", "until", "of"],
     lasting: [] },
   { name: "tasks", label: "Tasks", file: "./tasks.js", words: ["task"], lasting: [] },
+  { name: "memory", label: "Memory", file: "./memory.js", words: ["kind"], lasting: [] },
   { name: "variables", label: "Environment variables", file: "./variables.js",
     words: ["environment"], lasting: [] },
   { name: "usage", label: "AI usage", file: "./usage.js", words: ["days", "on", "what"],
@@ -80,7 +81,8 @@ const ADDRESSES = {
   value: "/v1/owner/jobs/{job}/variables/value",
   set: "/v1/owner/jobs/{job}/variables",
   remove: "/v1/owner/jobs/{job}/variables/remove",
-  usage: "/v1/owner/jobs/{job}/usage"
+  usage: "/v1/owner/jobs/{job}/usage",
+  statements: "/v1/owner/jobs/{job}/statements"
 };
 
 /* The name under which the storage of this tab keeps the key. */
@@ -975,7 +977,8 @@ video.addEventListener("error", function () {
    the key then. */
 document.addEventListener("keydown", function (event) {
   const sign = event.getModifierState("AltGraph") || !(event.altKey || event.ctrlKey);
-  const typed = document.activeElement.matches("input:not([type=radio]), select, textarea");
+  const typed = document.activeElement.matches(
+    "input:not([type=radio]):not([type=checkbox]), select, textarea");
   if (sign && !event.metaKey && !typed && state.key && state.view) {
     if (event.key === "/") {
       location.hash = viewOf("search").link.hash;

@@ -95,14 +95,15 @@ READS = tuple(re.compile(pattern) for pattern in (
     r"/v1/owner/jobs/[^/]+/pieces",
     r"/v1/owner/jobs/[^/]+/said",
     r"/v1/owner/jobs/[^/]+/activity",
+    r"/v1/owner/jobs/[^/]+/statements",
 ))
 """What a page key may ask, each with `GET`: the jobs, the paired computers, a job's
 timeline, the screen at a moment, a recording to play, a job's meetings and one meeting's
 transcript, a job's tasks and one task, the state of a job's readers, when words stood on a
 job's screens, how far these are read, what was changed of a job, its settings, the variables
 of a job without their values, what the models of a job's agent took, what a stretch has to play,
-when words were said in its meetings, and what stood on its screens in a stretch of time. This is
-the whole list, and the one place where it is held."""
+when words were said in its meetings, what stood on its screens in a stretch of time, and the
+statements of a job's memory. This is the whole list, and the one place where it is held."""
 
 
 @dataclass(frozen=True)
@@ -161,6 +162,8 @@ FILES = {
     "/page/computers.js": ("computers.js", "text/javascript; charset=utf-8"),
     "/page/computers.css": ("computers.css", "text/css; charset=utf-8"),
     "/page/stretch.js": ("stretch.js", "text/javascript; charset=utf-8"),
+    "/page/memory.js": ("memory.js", "text/javascript; charset=utf-8"),
+    "/page/memory.css": ("memory.css", "text/css; charset=utf-8"),
 }
 """The page's own addresses: the file behind each, and the kind it is sent as."""
 

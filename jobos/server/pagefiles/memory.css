@@ -1,0 +1,82 @@
+/* The view of a job's memory. The colors and the type are those of `page.css`. */
+
+#view-memory a {
+  color: inherit;
+}
+
+/* The button that is chosen has the two inks the other way around. */
+#view-memory .days [aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.kinds .number {
+  font-variant-numeric: tabular-nums;
+}
+
+.ticked {
+  margin-top: 0.75rem;
+}
+
+.none,
+.begin,
+.more {
+  margin-top: 1rem;
+}
+
+.none:empty {
+  display: none;
+}
+
+/* The list: a day under its heading, in it the sources of that day, and under each its statements.
+   A source without a line of its own is told from the one above by the room between them. */
+.remembered {
+  max-width: 72rem;
+}
+
+.remembered > li {
+  margin-top: 2rem;
+}
+
+.source {
+  margin-top: 1.25rem;
+}
+
+.source h3 {
+  overflow-wrap: anywhere;
+}
+
+.statement {
+  margin-top: 0.5rem;
+  padding: 0.75rem 0 0.25rem;
+  border-top: 1px solid var(--line);
+}
+
+/* What a statement is, in one line over its text. */
+.statement .about {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.75rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.statement .about > *,
+.statement .text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.statement .unread {
+  padding-inline: 0.375rem;
+  border: 1px solid currentColor;
+  border-radius: 0.25rem;
+  color: var(--ink);
+  font-size: 0.8125rem;
+}
+
+.statement .marks {
+  margin-top: 0.125rem;
+}

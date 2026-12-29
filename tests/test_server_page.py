@@ -127,7 +127,7 @@ class Tickets(unittest.TestCase):
                    "/v1/owner/jobs/acme/settings",
                    "/v1/owner/jobs/acme/variables", "/v1/owner/jobs/acme/usage",
                    "/v1/owner/jobs/acme/pieces", "/v1/owner/jobs/acme/said",
-                   "/v1/owner/jobs/acme/activity",
+                   "/v1/owner/jobs/acme/activity", "/v1/owner/jobs/acme/statements",
                    ]
         self.assertEqual(len(page.READS), len(allowed))
         for path in allowed:
@@ -138,6 +138,7 @@ class Tickets(unittest.TestCase):
                      "/v1/owner/jobs/acme/segments", "/v1/owner/jobs/acme/notes",
                      "/v1/owner/jobs/acme/activity/", "/v1/owner/jobs/acme/search/",
                      "/v1/owner/jobs/acme/changes/7", "/v1/owner/jobs/acme/tasks/12/close",
+                     "/v1/owner/jobs/acme/statements/",
                      "/v1/owner/jobs/acme/settings/zone", "/v1/owner/jobs/acme/clock",
                      "/v1/owner/jobs/acme/timeline/", "/v1/owner/jobs/acme/frame/x",
                      "/v1/owner/jobs/acme/meetings/one/two", "/v1/owner/jobs//timeline",

@@ -206,6 +206,11 @@ export function moved(day, by) {
   return written(date);
 }
 
+/* How many days a day is later than another one. */
+export function daysBetween(first, last) {
+  return (dateOf(last) - dateOf(first)) / 1000 / HOUR / 24;
+}
+
 /* The first second of a day, which is the first at which the clock shows its date. Null for a text
    that is no day. */
 export function startOf(day, clock = offset) {

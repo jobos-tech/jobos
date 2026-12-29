@@ -1,0 +1,439 @@
+/* The view of a job's memory: the statements of what was decided, promised and left open in the
+   job, under the days and the sources that they are from, the newest first.
+
+   Each rests on words that stand in the transcript of a meeting or in a document. The server has
+   looked for them there and has checked nothing else (`jobos.server.statements`). So what an agent
+   wrote is unread until the person has accepted it, and the view says of each who wrote it.
+
+   The list is asked for when the view is opened and when something else is chosen, and not once a
+   minute. What stands here in the words of `jobos server statement` has these from the command. */
+
+import { byId, empty, joined, line, make, ordered, put, quoted, sentence } from "./common.js";
+import { dayOf, daysBetween, longDay, minute } from "./clock.js";
+
+/* The buttons over the list, one of which is chosen: the word of each in the address, what it says,
+   and what a statement of that kind is called. The first one stands for all, and `UNREAD` for those
+   of every kind that nobody has accepted. */
+const UNREAD = "unread";
+const BUTTONS = [
+  { word: null, says: "All" },
+  { word: UNREAD, says: "Unread" },
+  { word: "decision", says: "Decisions", one: "Decision" },
+  { word: "constraint", says: "Constraints", one: "Constraint" },
+  { word: "commitment", says: "Commitments", one: "Commitment" },
+  { word: "question", says: "Open questions", one: "Open question" },
+  { word: "action", says: "Next actions", one: "Next action" },
+  { word: "fact", says: "Facts", one: "Fact" }
+];
+
+/* How many statements are listed at first, how many more at each press, and how many the server
+   gives at once. */
+const FIRST = 20;
+const MORE = 30;
+const MOST = 100;
+
+/* From how many days on it is said how long after a meeting a statement was written down. */
+const LATE = 7;
+
+const CHECKED = "JobOS has checked that the quoted words stand in their source. It has not " +
+  "checked that a statement follows from them, or whose it is: an unread one is an agent's, and " +
+  "nobody has read it yet.";
+
+/* Who wrote a statement, by the word of the server. Of what the person wrote nothing is said. */
+const WROTE = {
+  pass: "Written by the daily pass.", chat: "Written by the agent in a chat.",
+  mcp: "Written by an agent over MCP."
+};
+
+/* What is said of a statement whose source is another one by now, by the kind of the source. */
+const SINCE = {
+  meeting: {
+    changed: "The transcript of this meeting was made again since; the quote is of the earlier " +
+      "one.",
+    gone: "There is no meeting at that time any more; the quote is of the transcript that was " +
+      "there."
+  },
+  document: {
+    changed: "This document was changed since; the quote is of its earlier text.",
+    gone: "This document was removed since; the quote is of its text."
+  }
+};
+
+/* What the entry module gives this view (`init`). */
+let page = null;
+
+/* The word of the button that is chosen. */
+let kind = null;
+
+/* How many statements are listed, and the identifier of the one from which a link led away. The
+   view shows as many when it comes into sight again, and brings the keyboard's place back to that
+   one. */
+let count = FIRST;
+let place = null;
+
+/* The question for the list that was asked last. The next one ends it. */
+let question = new AbortController();
+
+/* The elements of the view that change after it was made. Null while the view is empty. */
+let parts = null;
+
+/* The statements that are listed, in the order in which the server gave them, and what the page has
+   of each by its identifier (`madeItem`). */
+let held = null;
+let items = null;
+
+/* The view, as the entry module calls it */
+
+export function init(given) {
+  page = given;
+}
+
+export function show(words) {
+  const back = parts ? null : place;
+  const number = parts ? FIRST : Math.max(FIRST, count);
+  kind = BUTTONS.some(function (one) { return one.word === words.kind; }) ? words.kind : null;
+  place = null;
+  if (!parts) {
+    made();
+  }
+  return load(number, back);
+}
+
+/* The view is made anew when it comes into sight again. With `over` nothing of the job stays. */
+export function leave(over) {
+  parts = held = items = null;
+  empty(byId("view-memory"));
+  if (over) {
+    count = FIRST;
+    place = null;
+  }
+}
+
+/* Asking */
+
+/* What is asked for, whatever part of the list is wanted. */
+function sought() {
+  const asked = {};
+  if (kind) {
+    asked[kind === UNREAD ? "standing" : "kind"] = kind;
+  }
+  if (parts.withdrawn.checked) {
+    asked.withdrawn = 1;
+  }
+  return asked;
+}
+
+async function answer(more, signal) {
+  return (await page.ask("statements", { job: page.job().slug }, Object.assign(sought(), more),
+    signal)).json();
+}
+
+/* Ask for the first statements of what is chosen, as many as `number` says, and show them. The
+   keyboard's place goes to the one that `back` names. Where no answer comes, none is shown, because
+   what stood there was something else, and the buttons stay to be pressed again. */
+async function load(number, back) {
+  parts.buttons.forEach(function (button, index) {
+    button.setAttribute("aria-pressed", String(BUTTONS[index].word === kind));
+  });
+  page.note({ kind: kind });
+  question.abort();
+  question = new AbortController();
+  const signal = question.signal;
+  let found;
+  try {
+    found = await answer({ limit: Math.min(number, MOST) }, signal);
+  } catch (trouble) {
+    if (!signal.aborted) {
+      parts.shown.hidden = true;
+      page.say(sentence(trouble));
+    }
+    return;
+  }
+  page.say("");
+  parts.trouble.textContent = "";
+  numbered(found);
+  held = found.statements;
+  listed(found.more);
+  if (items.has(back)) {
+    page.focus(items.get(back).at);
+  }
+}
+
+/* Ask for those behind the last one that is listed. A second press while the first one waits asks
+   for nothing. Where no answer comes, the view says so below the button, which can be pressed
+   again. The button goes with the last statement, and the keyboard's place on to what came. */
+async function further() {
+  const signal = question.signal;
+  const last = held[held.length - 1];
+  if (!last || parts.asking === signal) {
+    return;
+  }
+  parts.asking = signal;
+  parts.trouble.textContent = "";
+  let found;
+  try {
+    found = await answer({ limit: MORE, before: last.at + "," + last.id }, signal);
+  } catch (trouble) {
+    if (!signal.aborted) {
+      parts.asking = null;
+      parts.trouble.textContent = sentence(trouble);
+    }
+    return;
+  }
+  parts.asking = null;
+  const within = document.activeElement === parts.more;
+  held = held.concat(found.statements);
+  listed(found.more);
+  if (within && !found.more) {
+    page.focus(items.get((found.statements[0] || last).id).item);
+  }
+}
+
+/* What the view says */
+
+function number(count) {
+  return String(count).replace(/\B(?=(\d{3})+$)/g, ",");
+}
+
+function counted(count, noun) {
+  return number(count) + " " + noun + (count === 1 ? "" : "s");
+}
+
+/* What the memory holds, in one line. */
+function summed(of) {
+  if (!of.statements) {
+    return of.withdrawn === 1 ? "The only statement of this job was withdrawn."
+      : "All " + number(of.withdrawn) + " statements of this job were withdrawn.";
+  }
+  const from = [["meetings", "meeting"], ["documents", "document"], ["days", "day"]].filter(
+    function (one) { return of[one[0]]; }).map(function (one) {
+    return counted(of[one[0]], one[1]);
+  });
+  const last = from.pop();
+  return counted(of.statements, "statement") + " from " +
+    (from.length ? from.join(", ") + " and " : "") + last + ". " +
+    (of.unread ? number(of.unread) + (of.unread === 1 ? " is" : " are") : "None is") + " unread.";
+}
+
+/* The numbers of an answer: what the memory holds, and how many each button shows, the first one
+   those of all kinds together. The sentences for a job without a memory stand in the place of the
+   numbers, the buttons and the list. Where every statement was withdrawn, these stand there, so
+   that one can be brought back. */
+function numbered(found) {
+  const some = found.of.statements + found.of.withdrawn > 0;
+  parts.begin.hidden = some;
+  parts.seek.hidden = parts.shown.hidden = parts.tally.hidden = parts.checked.hidden = !some;
+  if (some) {
+    put(parts.tally, summed(found.of));
+  }
+  put(parts.reads, "The daily pass " + (found.reading ? "reads" : "does not read") +
+    " this job's meetings for statements.");
+  parts.reads.parentNode.hidden = false;
+  parts.counts.forEach(function (element, index) {
+    const word = BUTTONS[index].word;
+    put(element, number(word ? found.counts[word] : Object.keys(found.counts).reduce(
+      function (sum, name) { return name === UNREAD ? sum : sum + found.counts[name]; }, 0)));
+  });
+}
+
+/* What a statement of a kind is called. A word that this page does not know stands for itself. */
+function called(word) {
+  const known = BUTTONS.filter(function (one) { return one.word === word; })[0];
+  return known ? known.one : word;
+}
+
+/* The day of a statement: the one that it is for, and else that of its moment. */
+function dayFor(one) {
+  return one.day || dayOf(one.at);
+}
+
+/* What is said under a statement, one sentence after the other. */
+function marks(one) {
+  const said = [];
+  const days = daysBetween(dayOf(one.at), dayOf(one.recorded));
+  if (one.writer !== "person") {
+    said.push(WROTE[one.writer] || "Written by " + one.writer + ".");
+  }
+  if (one.source === "meeting" && days >= LATE) {
+    said.push("Written down " + number(days) + " days after it was said.");
+  }
+  if (one.source_now === "changed" || one.source_now === "gone") {
+    said.push(SINCE[one.source][one.source_now]);
+  }
+  if (one.corrected) {
+    said.push("Corrected on " + longDay(dayOf(one.corrected)) + ".");
+  }
+  if (one.withdrawn !== null) {
+    said.push("Withdrawn on " + longDay(dayOf(one.withdrawn)) + ".");
+  }
+  return said.join(" ");
+}
+
+/* The list */
+
+/* Bring the list to the statements that are held. A day, a source and a statement that stand there
+   already stay the same elements, so that nobody loses the keyboard's place or what is selected. */
+function listed(more) {
+  const before = { items: items, blocks: parts.blocks };
+  const days = new Map();
+  items = new Map();
+  parts.blocks = new Map();
+  held.forEach(function (one) {
+    const day = dayFor(one);
+    const item = before.items.get(one.id) || madeItem(one.id);
+    const sources = days.get(day) || new Map();
+    const source = one.meeting || one.document || "";
+    items.set(one.id, item);
+    filled(item, one);
+    days.set(day, sources.set(source, (sources.get(source) || []).concat(one)));
+  });
+  function block(key, fresh) {
+    const found = before.blocks.get(key) || fresh();
+    parts.blocks.set(key, found);
+    return found;
+  }
+  ordered(parts.list, Array.from(days, function ([day, sources]) {
+    const under = block(day, madeDay);
+    put(under.head, longDay(day));
+    ordered(under.list, Array.from(sources, function ([source, statements]) {
+      const own = block(day + " " + source, madeSource);
+      headed(own, statements[0]);
+      ordered(own.list, statements.map(function (one) { return items.get(one.id).item; }));
+      return own.block;
+    }));
+    return under.block;
+  }));
+  count = held.length;
+  parts.more.hidden = !more;
+  put(parts.none, held.length ? "" : page.job().slug + " has no such statement.");
+}
+
+function madeDay() {
+  const day = { block: make("li"), head: make("h2"), list: make("ul") };
+  day.block.append(joined(make("div", "head"), [day.head]), day.list);
+  return day;
+}
+
+function madeSource() {
+  const source = { block: make("li", "source"), head: make("h3"), link: make("a"),
+                   title: quoted(""), list: make("ul") };
+  source.head.append(source.link, source.title);
+  source.block.append(joined(make("div", "head"), [source.head]), source.list);
+  source.link.addEventListener("click", function () { place = source.first; });
+  return source;
+}
+
+/* The line of a source: when a meeting began, as a link to its beginning, or the title of a
+   document. A meeting that is not there any more has no beginning, and such a document no title. */
+function headed(source, one) {
+  const began = one.source === "meeting" && one.began !== null;
+  source.first = one.id;
+  source.head.hidden = one.source === "day";
+  source.link.hidden = !began;
+  source.title.hidden = began;
+  if (began) {
+    put(source.link, minute(one.began) + ", a meeting");
+    source.link.href = watched(one.client, one.began);
+  } else {
+    put(source.title, one.title === null ? "a " + one.source : line(one.title));
+  }
+}
+
+/* The address at which the timeline shows a computer at a moment. The button that is chosen here
+   stays in it, as it does in the links of the row, for the way back. */
+function watched(client, at) {
+  return page.link("timeline", { client: client, at: at, kind: kind });
+}
+
+/* A statement: whether it is unread, its kind, whose it is and its moment, then its text, and what
+   is said of it. The names and the texts are what a person or a model wrote. */
+function madeItem(id) {
+  const one = { item: make("li", "statement"), unread: make("strong", "unread", "Unread"),
+                kind: quoted("kind"), whose: quoted(""), at: make("a"), text: quoted("text"),
+                marks: make("p", "hint marks") };
+  one.named = make("span", "whose", "whose: ");
+  one.named.appendChild(one.whose);
+  one.item.tabIndex = -1;
+  one.item.append(joined(make("p", "about"), [one.unread, one.kind, one.named, one.at]),
+    make("p"), one.marks);
+  one.item.children[1].appendChild(one.text);
+  one.at.addEventListener("click", function () { place = id; });
+  return one;
+}
+
+function filled(item, one) {
+  item.unread.hidden = one.standing !== UNREAD;
+  put(item.kind, called(one.kind));
+  item.named.hidden = !one.whose;
+  put(item.whose, one.whose);
+  item.at.hidden = one.source !== "meeting";
+  if (one.source === "meeting") {
+    put(item.at, minute(one.at));
+    item.at.href = watched(one.client, one.at);
+  }
+  put(item.text, one.text);
+  put(item.marks, marks(one));
+}
+
+/* Making the view */
+
+/* The buttons over the list, each with the element of its number. */
+function chooser(one) {
+  const button = make("button", "", one.says + " ");
+  const number = button.appendChild(make("span", "number"));
+  button.type = "button";
+  button.addEventListener("click", function () {
+    kind = one.word;
+    return load(FIRST);
+  });
+  parts.counts.push(number);
+  return button;
+}
+
+/* The box that has the withdrawn statements listed as well, with its label. */
+function box() {
+  const input = make("input");
+  const label = make("label", "", "Also withdrawn ones");
+  input.type = "checkbox";
+  input.id = "memory-withdrawn";
+  label.htmlFor = input.id;
+  input.addEventListener("change", function () { return load(FIRST); });
+  parts.withdrawn = input;
+  return joined(make("p", "ticked"), [input, label]);
+}
+
+/* What stands there for a job without a memory. */
+function begun() {
+  const said = make("p", "begin", "Nothing is in the memory of this job yet. The daily pass " +
+    "writes statements after a meeting once you turn that on under Settings, and an agent writes " +
+    "them in a chat when you ask it to. You can write one yourself: ");
+  said.appendChild(make("code", "", "jobos server statement add " + page.job().slug +
+    " --kind fact TEXT"));
+  return said;
+}
+
+function made() {
+  const reads = make("p", "hint reads");
+  const settings = make("a", "", "Settings");
+  const buttons = make("p", "days kinds");
+  held = [];
+  items = new Map();
+  parts = { tally: make("p", "said tally"), checked: make("p", "hint checked", CHECKED),
+            reads: make("span"), begin: begun(), seek: make("div"), shown: make("div"),
+            counts: [], blocks: new Map(), none: make("p", "none"), list: make("ol", "remembered"),
+            asking: null, more: make("button", "quiet more", "More"),
+            trouble: make("p", "trouble") };
+  settings.href = page.link("settings");
+  joined(reads, [parts.reads, settings]);
+  parts.buttons = BUTTONS.map(chooser);
+  parts.none.setAttribute("role", "status");
+  parts.trouble.setAttribute("role", "alert");
+  parts.more.type = "button";
+  parts.more.addEventListener("click", further);
+  parts.seek.append(joined(buttons, parts.buttons), box());
+  parts.shown.append(parts.none, parts.list, parts.more, parts.trouble);
+  parts.checked.hidden = reads.hidden = parts.begin.hidden = parts.seek.hidden = true;
+  parts.shown.hidden = true;
+  byId("view-memory").append(parts.tally, parts.checked, reads, parts.begin, parts.seek,
+    parts.shown);
+}
