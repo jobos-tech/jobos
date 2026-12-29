@@ -1168,13 +1168,18 @@ class Statements:
         shortest, and no more of them than last `READ_SECONDS` together, so that a run comes to an
         end.
         """
-        # A list can have hundreds of meetings and as many readings, so each meeting is held against
-        # those of its pairing alone that begin before its end and not too early to reach it.
+        # A list can have hundreds of meetings and as many readings. Most of the meetings were read
+        # with the words that they have now, and a pairing has one reading of a wording, so that one
+        # is looked up. Any other meeting is held against those readings of its pairing alone that
+        # begin before its end and not too early to reach it.
+        read: dict[tuple[str, str], sqlite3.Row] = {}
         readings: dict[str, tuple[list[int], list[sqlite3.Row]]] = {}
         longest = 0
         for one in self._store._all("SELECT client, first, last, wording, at, refused "
                                     "FROM statement_readings WHERE job = ? ORDER BY first", (job,)):
-            client, first, last, *_ = one
+            client, first, last, wording, _, refused = one
+            if not refused:
+                read[client, wording] = one
             firsts, its = readings.setdefault(client, ([], []))
             firsts.append(first)
             its.append(one)
@@ -1183,12 +1188,18 @@ class Statements:
         on = settings.changed(job, "read_meetings") if settings.all(job)["read_meetings"] else None
         marked, waiting = [], []
         for meeting in meetings:
-            firsts, its = readings.get(meeting["client"], ([], []))
-            its = [one for one in its[bisect_right(firsts, meeting["start"] - longest):
-                                      bisect_left(firsts, meeting["end"])] if _is_of(one, meeting)]
-            taken = [one["wording"] for one in its if not one["refused"]]
-            state = ("read" if meeting["wording"] in taken else "older" if taken else
-                     "refused" if its else "none")
+            one = read.get((meeting["client"], meeting["wording"]))
+            if one is not None and _is_of(one, meeting):
+                marked.append({**meeting, "statements": "read", "to_read": False})
+                continue
+            its = []
+            if meeting["client"] in readings:
+                firsts, its = readings[meeting["client"]]
+                its = [one for one in its[bisect_right(firsts, meeting["start"] - longest):
+                                          bisect_left(firsts, meeting["end"])]
+                       if _is_of(one, meeting)]
+            state = ("none" if not its else "refused" if all(one["refused"] for one in its) else
+                     "older")
             marked.append({**meeting, "statements": state, "to_read": False})
             if (on is not None and meeting["start"] > on and meeting["record"] == "current"
                     and meeting["wording"] is not None

@@ -142,12 +142,16 @@ class WhatWasRead(ReadingsCase):
                   "end": number * day + 60, "wording": f"{number}", "record": "current"}
                  for number in range(8)]
         after = {**found[3], "id": "after", "start": 3 * day + 60, "end": 3 * day + 120}
-        marked = self.store.statements.marked(
-            "acme", [*reversed(found), after, {**found[4], "id": "tower", "client": tower}])
+        marked = self.store.statements.marked("acme", [
+            *reversed(found), after, {**found[4], "id": "tower", "client": tower},
+            {**found[4], "id": "tower, heard again", "client": tower, "wording": "new"},
+            {**found[7], "id": "words of m1", "wording": "1"},
+            {**found[5], "id": "words of m6", "wording": "6"}])
         self.assertEqual([(one["id"], one["statements"]) for one in marked], [
             ("m7", "none"), ("m6", "read"), ("m5", "read"), ("m4", "none"), ("m3", "older"),
             ("m2", "read"), ("m1", "read"), ("m0", "older"), ("after", "none"),
-            ("tower", "read")], "in the order in which they came")
+            ("tower", "read"), ("tower, heard again", "older"), ("words of m1", "none"),
+            ("words of m6", "older")], "in the order in which they came")
 
 
 class WhichAreToBeRead(ReadingsCase):
