@@ -153,9 +153,12 @@ server autostart on`. Then start the recorder again from the older JobOS with th
 through the newer helper application, which stays, and macOS asks nothing.
 
 The copy knows nothing of what came after it. Recordings that reached the server after it stay on
-the disk, and nothing shows them any more. So go back soon, or not at all. JobOS stays at that
-commit, and `jobos update` finds nothing newer, until you run the same lines with
-`archive/refs/heads/main.tar.gz` in the place of `archive/4b066ec.tar.gz`.
+the disk, and nothing shows them any more. So go back soon, or not at all. A JobOS from before there
+were downloads ([Saving a stretch with a command](page.md#saving-a-stretch-with-a-command)) also
+leaves their video files on the disk when you delete the stretch, because it does not know them:
+delete them before you go back. JobOS stays at that commit, and `jobos update` finds nothing newer,
+until you run the same lines with `archive/refs/heads/main.tar.gz` in the place of
+`archive/4b066ec.tar.gz`.
 
 `jobos update` was tried from the archive of the main branch on Debian 13 with GNOME 48 on Wayland,
 on Windows 11 and on macOS 27. JobOS had been installed with the install line and set up with `jobos
