@@ -7,6 +7,7 @@ import io
 import itertools
 import json
 import os
+import plistlib
 import shutil
 import socket
 import sys
@@ -403,16 +404,72 @@ class Application(Shared):
         self.assertTrue(self.place.exists())
 
     def test_preferences_that_were_never_written_are_no_failure(self):
-        self.app()
-        never = "Domain (tech.jobos.recorder) not found.\nDefaults have not been changed."
-        with mock.patch.dict(os.environ, {"FAKE_REFUSES": "defaults", "FAKE_REFUSAL": never}):
-            self.assertEqual(self.step().left, [])
+        for never in ("Domain (tech.jobos.recorder) not found.\nDefaults have not been changed.",
+                      "Error: Domain 'tech.jobos.recorder' not found.\n"      # of macOS 27.2
+                      "Defaults have not been changed."):
+            with self.subTest(never), mock.patch.dict(os.environ, {
+                    "FAKE_REFUSES": "defaults", "FAKE_REFUSAL": never}):
+                self.app()
+                self.assertEqual(self.step().left, [])
         self.app()
         with mock.patch.dict(os.environ, {"FAKE_REFUSES": "defaults", "FAKE_REFUSAL": "no."}):
             self.assertEqual(self.step().left, [
                 "The application's preferences: `defaults delete tech.jobos.recorder` failed: no. "
                 "`defaults delete tech.jobos.recorder` removes them."])
         self.assertFalse(self.place.exists())
+
+    def test_the_file_of_its_preferences_goes_once_nothing_is_in_it(self):
+        """macOS empties it and leaves it, and can write that a moment after `defaults` has ended.
+        What is in it was the application's, unless macOS has deleted nothing."""
+        held = self.home / "Library" / "Preferences" / "tech.jobos.recorder.plist"
+        full, empty = (plistlib.dumps(one, fmt=plistlib.FMT_BINARY) for one in ({"asked": 1}, {}))
+        gone = f"The application's preferences are removed from {held.parent}."
+        for before, later, said in ((empty, None, gone), (full, empty, gone), (full, None, ""),
+                                    (b"no preferences", None, "")):
+            def sleeps(_, later=later):
+                if later is not None:
+                    held.write_bytes(later)
+
+            with self.subTest(before, later=later), \
+                    mock.patch.object(uninstall, "GONE_SECONDS", 1), \
+                    mock.patch.object(uninstall.time, "sleep", sleeps):
+                self.app()
+                self.put(held).write_bytes(before)
+                report = self.step()
+                self.assertEqual((held.exists(), gone in report.removed), (not said, bool(said)))
+                self.assertEqual((report.left, report.kept), ([], [] if said else [
+                    f"{held} stays, because macOS has not emptied it. `{uninstall._by_hand(held)}` "
+                    "removes the application's preferences."]))
+        self.app()
+        self.app(self.macs / "JobOS.app")
+        self.put(held).write_bytes(empty)
+        self.step()
+        self.assertTrue(held.exists(), "macOS was not asked, because of the other application")
+
+    def test_the_locks_with_which_it_asked_for_its_permissions_go(self):
+        """Each build that asks makes one, under the number of its program file, and writes nothing
+        into it."""
+        made = [self.put(self.temp / f"tech.jobos.asking.{number}", 0) for number in (431134, 7)]
+        for name in ("tech.jobos.asking", "tech.jobos.asking.12a", "a.tech.jobos.asking.12",
+                     "tech.jobos.asking.12/x", "tech.jobos.asking.13"):
+            self.neighbor(made[0], name)
+        thing = uninstall.Thing("empty files that the application left behind", self.temp)
+        self.assertIn(thing, uninstall.look(self.dirs).removed)
+        self.listed = self.another_home()
+        report = self.removal(uninstall._remove_temporary)
+        self.assertEqual((report.kept, report.removed), ([
+            f"Empty files that the application left behind stay in {self.temp} for "
+            f"{report.others}."], []))
+        self.listed = []
+        report = self.removal(uninstall._remove_temporary)
+        self.assertEqual(report.removed, [
+            f"The empty files that the application left behind are removed from {self.temp}."])
+        self.assertEqual(sorted(path.name for path in self.temp.iterdir()), [
+            "a.tech.jobos.asking.12", "tech.jobos.asking", "tech.jobos.asking.12",
+            "tech.jobos.asking.12a", "tech.jobos.asking.13"])
+        with mock.patch.object(uninstall.autostart, "_system", lambda: "linux"):
+            self.put(made[0], 0)
+            self.assertEqual(uninstall._locks_of_the_application(), [], "a Mac alone has them")
 
     def test_an_application_that_jobos_did_not_put_there_is_left(self):
         """One at another place, one with another identifier, and one in the Mac's own

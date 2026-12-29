@@ -71,6 +71,8 @@ elif words[0] == "ps" and "-p" in words:
     print("".join(line[2] + behind for line in lines if line[0] == words[-1]))
 elif words[0] in ("ps", "powershell"):
     sys.stdout.buffer.write(os.environ.get("FAKE_LISTS", "").encode("utf-8"))
+elif words == ["getconf", "DARWIN_USER_CACHE_DIR"]:
+    print(root / "caches of the Mac", end="/\n")
 elif words[0] not in ("tccutil", "defaults", "chrome-use"):
     sys.exit(f"no stand-in for {words}")
 '''

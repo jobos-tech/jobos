@@ -413,6 +413,26 @@ class Look(Plan):
                 uninstall.Thing("among them 1 recording that no server has",
                                 self.dirs.data / "ring", 2000)))
 
+    def test_what_lies_beside_the_three_in_the_directory_around_them_is_named(self):
+        """That one has JobOS's name on a Mac and on Windows, so a person takes it for JobOS's. One
+        that `JOBOS_HOME` names is the person's, with what is in it."""
+        for system in ("darwin", "win32"):
+            with self.subTest(system):
+                dirs = paths.dirs({}, platform=system, home=self.tmp / system)
+                around = dirs.state.parent
+                for name in ("state/server.log", "state/mine.txt", "notes.txt", "films/x.mkv"):
+                    self.put(around / name)
+                plan, report = uninstall.look(dirs), uninstall.Report()
+                there = (f"films and notes.txt in {around}", f"mine.txt in {dirs.state}")
+                self.assertEqual(plan.others, there)
+                uninstall._remove_files(plan, True, report)
+                self.assertEqual(report.foreign, [f"{one}." for one in there])
+                self.assertEqual(sorted(os.listdir(around)), ["films", "notes.txt", "state"])
+        with self.copy(self.tmp / "named"):
+            self.put(self.dirs.state / "server.log")
+            self.put(self.dirs.state.parent / "notes.txt")
+            self.assertEqual(self.look().others, ())
+
     def test_what_lies_in_the_temporary_directory_is_known_by_its_whole_name(self):
         played = self.put(self.temp / "jobos-play-1773483300-ab_9xy01.mp4", 300)
         seen = [self.put(self.temp / "jobos-screens" / "acme" / name, 20)

@@ -1093,6 +1093,26 @@ class Since(Files):
                       "  The tool stays, so that `jobos uninstall` can go on ", out)
         self.assertEqual(status, 1)
 
+    def test_a_directory_that_the_plan_left_to_the_person_is_left(self):
+        """One that another program fills holds a recording, so nothing tells whose the rest is. It
+        would count as JobOS's again once the recording is gone: with a yes to all, or by the
+        person's own hand while the question waits."""
+        place = self.dirs.state / "screen-text"
+        for words, change in ((("--delete-data",), lambda: None),
+                              ((), lambda: self.recorded.unlink())):
+            with self.subTest(words):
+                self.put(self.dirs.state / "server.log")
+                self.recorded = self.recording(where=place)
+                self.beside = [self.neighbor(self.recorded, name) for name in ("1.jpg", "a/2.jpg")]
+                self.assertEqual(uninstall.look(self.dirs).others, (
+                    f"screen-text in {self.dirs.state}",))
+                with self.meanwhile(change):
+                    out = self.removed(*words)
+                self.assertFalse(self.recorded.exists())
+                self.assertNotIn("came after the plan was shown", out)
+                self.assertIn(f"screen-text in {self.dirs.state}.",
+                              self.group(out, "Not JobOS's, and left:"))
+
     def test_a_file_that_is_another_thing_now_stays(self):
         """In its place is a directory with a file in it, or a pipe."""
         log, records = self.dirs.state / "server.log", self.dirs.data / "server.db"

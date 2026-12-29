@@ -80,6 +80,12 @@ _NOUN = {"server": "server", "client": "recorder"}
 TOOL = "jobos"
 """The name under which uv keeps JobOS as a tool."""
 
+GONE = "JobOS is removed from this computer. What stays is listed above."
+"""The last line, once uv has removed the tool."""
+
+SHELL = "/bin/sh"
+"""The shell that says it (`_become`)."""
+
 ASK_SECONDS = 60
 """How long a program that is asked something may take to answer."""
 
@@ -108,6 +114,10 @@ _SOCKET = re.compile(r"jobos-ring-([0-9]+)\.sock")
 _TO_PLAY = re.compile(r"jobos-play-[0-9]+-[a-z0-9_]{8}\.mp4")
 """A copy of a recording that the server of an earlier JobOS made to be played, in the temporary
 directory. The later ones make it in their state directory (`jobos.server.play`)."""
+
+_ASKING = re.compile(r"tech\.jobos\.asking\.[0-9]+")
+"""The lock that the helper application of a Mac holds while it asks for its permissions, in the
+temporary directory, with the number of the application's program file."""
 
 _BUILD = re.compile(r"\.jobos-build-[a-z0-9_]{8}")
 """The directory in which the helper application is built, beside its place."""
@@ -264,6 +274,8 @@ class Plan:
     """The options of this run that the line to go on with repeats (`_go_on`)."""
     agreed: bool = False
     """Whether the `--delete-data` in `typed` stands for a yes to the second question."""
+    built: bool = False
+    """Whether the helper application is here, which JobOS has built on this Mac."""
     since: int = 0
     """From which second on what is in the ring was recorded for the pairing `known` (`_begins`).
     The note that says so can go in this run before the rest is counted (`_keep_the_ring`)."""
@@ -367,7 +379,8 @@ def look(dirs: paths.Dirs, typed: tuple[str, ...] = ()) -> Plan:
             notes, lasting)),
         data=() if held else data,
         foreign=_foreign(settings, roles, agents, tool),
-        others=(*_others(found), *_beside_the_plugin(agent for agent, _ in go)),
+        others=(*_beside_the_three(dirs), *_others(found),
+                *_beside_the_plugin(agent for agent, _ in go)),
         system=tuple(_system_keeps(dirs, settings, roles)),
         notes=(*first, *([] if serves_on else unread),
                *([_not_ended(unheld, recorder.runs, recorder.entry)] if unheld else []),
@@ -389,7 +402,7 @@ def look(dirs: paths.Dirs, typed: tuple[str, ...] = ()) -> Plan:
                *(_not_carried_out(blocked) if blocked and unfinished and not (stuck or held)
                  else [])),
         stuck=stuck, blocked=blocked, unused=unused, unheld=unheld, untold=untold,
-        in_agents=in_agents, typed=typed, since=since)
+        in_agents=in_agents, typed=typed, built=_application() is not None, since=since)
 
 
 def _and(words: Iterable[str]) -> str:
@@ -1444,6 +1457,15 @@ def _others(found: Iterable[Entry]) -> list[str]:
     return [*said[:NAMED], *([f"more in {more} other directories of JobOS"] if more > 0 else [])]
 
 
+def _beside_the_three(dirs: paths.Dirs) -> list[str]:
+    """What else is in the directory that JobOS has made around the three, in one line. That one has
+    JobOS's name, so a person takes what is in it for JobOS's."""
+    around, three = _made_around(dirs), _three(dirs)
+    names = [path.name for path in own_files.readable(around, re.compile(".+", re.DOTALL))
+             if path not in three] if around else []
+    return [f"{_named(names)} in {around}"] if names else []
+
+
 def _beside_the_plugin(agents: Iterable[dict]) -> list[str]:
     """What stays in the plugin's directory of these agents, because JobOS did not put it there, in
     one line for each directory. `hermes.remove` tells it the same way once the plugin is gone."""
@@ -1867,6 +1889,14 @@ def _made_to_play() -> list[Path]:
             if own_files.of_this_account(path, stat.S_ISREG)]
 
 
+def _locks_of_the_application() -> list[Path]:
+    """The locks that the helper application of a Mac has made. It writes nothing into one."""
+    if autostart._system() != "darwin":
+        return []
+    return [path for path in own_files.readable(Path(tempfile.gettempdir()), _ASKING)
+            if own_files.of_this_account(path, stat.S_ISREG) and not _size([path])]
+
+
 def _screens(temporary: Path | None = None) -> list[Path]:
     """`own_files.picture_dirs`, of the temporary directory of this command where none is given."""
     return own_files.picture_dirs(temporary or Path(tempfile.gettempdir()))
@@ -1893,6 +1923,8 @@ def _about_temporary(agents: Iterable[dict]) -> list[Thing]:
     here, played = Path(tempfile.gettempdir()), _made_to_play()
     said = [Thing("copies of recordings that were made to be played", here,
                   _size(played))] if played else []
+    if _locks_of_the_application():
+        said.append(Thing("empty files that the application left behind", here))
     if any(paths.is_one_place(hermes.temporary_of(agent), here) for agent in agents):
         return said
     return [*said, *_about_pictures(here)]
@@ -2136,6 +2168,10 @@ account."""
 
 FORGET_NOTES = ("defaults", "delete", IDENTIFIER)
 """What removes the application's own preferences, in which it notes that it has asked before."""
+
+_NO_NOTES = re.compile(rf"{re.escape(IDENTIFIER)}\W*not found")
+"""What `defaults` says where it finds no such preferences. macOS 27.2 has the identifier between
+quotation marks there, and an older one in round brackets."""
 
 
 def _applications() -> Path | None:
@@ -2824,9 +2860,15 @@ def _uninstall(tool: Tool) -> str:
 
 def _become(command: list[str]) -> None:
     """Have this process go on as uv. A program that runs from the tool's environment cannot remove
-    it, and once this one is uv it runs from there no longer."""
+    it, and once this one is another it runs from there no longer.
+
+    uv tells of the tool alone, and in a window of ordinary height the summary is out of sight by
+    then. So this process goes on as a shell, which starts uv and, where that has ended well, says
+    that JobOS is removed. The status is that of uv. Raises `OSError` where uv cannot be started."""
     sys.stdout.flush()
     sys.stderr.flush()
+    if os.access(SHELL, os.X_OK) and os.access(command[0], os.X_OK):
+        command = [SHELL, "-c", f'"$@" && echo "{GONE}"', TOOL, *command]
     os.execve(command[0], command, _for_uv())
 
 
@@ -2852,7 +2894,8 @@ def _summary(plan: Plan, report: Report, tool_goes: bool, by_hand: bool) -> list
                                ("What the server keeps of this computer:",
                                 [*report.server, *own_server]),
                                ("Not JobOS's, and left:",
-                                [*foreign, *report.foreign, *_places_of_uv(plan.tool)])):
+                                [*foreign, *report.foreign, *_places_of_uv(plan.tool),
+                                 *(_modules_of_swift() if plan.built else ())])):
         if sentences:
             # A step that is done a second time can meet the same thing in the same way again.
             said += [heading, *map(_item, dict.fromkeys(sentences))]
@@ -2881,6 +2924,18 @@ def _places_of_uv(tool: Tool) -> list[str]:
         ("its downloads", ("cache",)))]
     named = [f"{what} in {where}" for what, where in asked if where]
     return [f"uv keeps {_and(named)}."] if named else []
+
+
+def _modules_of_swift() -> list[str]:
+    """What the compiler of the helper application keeps, which can be more than all that JobOS and
+    uv have brought. A program that the person builds uses it too."""
+    caches = _last_line(_ask("getconf", "DARWIN_USER_CACHE_DIR"))
+    kept = Path(caches, "clang")
+    if not caches or not own_files.of_this_account(kept, stat.S_ISDIR):
+        return []
+    return [f"Apple's Swift compiler, which built the application, keeps modules in {kept}, "
+            f"{describe.size(_size(_files_in(kept)))}. Every program that is built in Swift on "
+            "this Mac uses them, so they stay."]
 
 
 def _item(text: str) -> str:
@@ -3449,16 +3504,42 @@ def _remove_application(plan: Plan, report: Report, still: set[str]) -> None:
     if application is not None:
         notes = "" if kept else _refusals(FORGET_NOTES)
         # Preferences that were never written are no failure.
-        if notes and f"Domain ({IDENTIFIER}) not found" not in notes:
+        failed = bool(notes) and not _NO_NOTES.search(notes)
+        if failed:
             report.left.append(f"The application's preferences: {notes}. "
                                f"`{' '.join(FORGET_NOTES)}` removes them.")
         if _remove_whole(application, report):
             report.removed.append(f"{application} is removed" + (
                 "." if kept else ", and macOS was told to forget what it allowed it."))
             report.kept += kept
+        if not (kept or failed):
+            _remove_preferences(report, _go_on(plan.typed))
     if [path for path in builds if _remove_whole(path, report)]:
         report.removed.append("What was left of a build of the application is removed from "
                               f"{builds[0].parent}.")
+
+
+def _remove_preferences(report: Report, again: str) -> None:
+    """Remove the file of the application's preferences once nothing is in it. macOS empties the
+    file when it deletes them, which can be a moment later, and leaves it. `again` is the line that
+    goes on (`_go_on`)."""
+    held = Path.home() / "Library" / "Preferences" / f"{IDENTIFIER}.plist"
+    until = time.monotonic() + GONE_SECONDS
+    while own_files.of_this_account(held, stat.S_ISREG):
+        if _is_empty_plist(held):
+            return _remove_named([held], "The application's preferences", report, again)
+        if time.monotonic() >= until:
+            report.kept.append(f"{held} stays, because macOS has not emptied it. "
+                               f"`{_by_hand(held)}` removes the application's preferences.")
+            return
+        time.sleep(0.25)
+
+
+def _is_empty_plist(path: Path) -> bool:
+    try:
+        return plistlib.loads(path.read_bytes()) == {}
+    except Exception:       # no such list, for which the module has errors of several kinds
+        return False
 
 
 def _refusals(*commands: tuple[str, ...]) -> str:
@@ -3563,9 +3644,8 @@ def _remove_files(plan: Plan, delete: bool, report: Report) -> bool:
     def is_needed(path: str) -> bool:
         return any(Path(path).is_relative_to(one) for one in report.needed)
 
-    theirs = _other_applications(plan.settings)
     keeps = not delete and _keeps_notes(dirs, plan.ring)
-    found = own_files.walk(dirs, theirs)
+    found = _walk_again(plan)
     notes = _notes_that_stay(dirs, found, plan.ring) if keeps or delete else None
     lasting = _list_that_stays(dirs, found, plan.ring)
     covered = _covered(dirs, found, plan.ring) if lasting and delete else None
@@ -3605,7 +3685,7 @@ def _remove_files(plan: Plan, delete: bool, report: Report) -> bool:
         if not os.path.lexists(server_run.store_path(dirs)):
             report.own_server.clear()
     report.kept += _drop_directories(dirs, found)
-    now = own_files.walk(dirs, theirs)
+    now = _walk_again(plan)
     there = _ring(dirs, plan.settings, now)
     came = [one.path for one in _without(
         [*_files(now, *goes), *(there.outside if delete else ())], lasting, notes)
@@ -3625,8 +3705,19 @@ def _remove_files(plan: Plan, delete: bool, report: Report) -> bool:
     for one in now:
         if one.error:
             (report.left if one.what in goes else report.kept).extend(_unread([one]))
-    report.foreign += [f"{said}." for said in _others(now)] + _links_there(dirs, now)
+    report.foreign += [f"{said}." for said in (*_beside_the_three(dirs), *_others(now))]
+    report.foreign += _links_there(dirs, now)
     return bool(came)
+
+
+def _walk_again(plan: Plan) -> list[Entry]:
+    """What is in the three directories now. What the plan has left to the person stays theirs: a
+    directory that another program fills would count as JobOS's again once the recording or the
+    link that was in it is gone."""
+    others = {one.path for one in plan.found if one.what is Class.UNKNOWN}
+    return [replace(one, what=Class.UNKNOWN)
+            if one.what is Class.WORKING and one.path in others else one
+            for one in own_files.walk(plan.dirs, _other_applications(plan.settings))]
 
 
 def _that_go(plan: Plan, now: Iterable[Entry],
@@ -3863,9 +3954,10 @@ def _remove_temporary(plan: Plan, report: Report) -> None:
     is the one of an agent, its pictures have gone or stay with the plugin (`_leave_agents`)."""
     here = Path(tempfile.gettempdir())
     played, seen, directories = _made_to_play(), _looked_at(), _screens()
+    locks = _locks_of_the_application()
     if any(paths.is_one_place(hermes.temporary_of(agent), here) for agent in plan.agents):
         seen, directories = [], []
-    if not (played or seen or directories):
+    if not (played or locks or seen or directories):
         return
     shared_with = _shared_with(plan, report)
     if shared_with:
@@ -3874,6 +3966,7 @@ def _remove_temporary(plan: Plan, report: Report) -> None:
         return
     again = _go_on(plan.typed)
     _remove_named(played, "The copies of recordings that were made to be played", report, again)
+    _remove_named(locks, "The empty files that the application left behind", report, again)
     if directories:
         _remove_pictures(here, report, again)
 

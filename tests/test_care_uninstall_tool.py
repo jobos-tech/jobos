@@ -5,6 +5,7 @@ import json
 import os
 import plistlib
 import shlex
+import shutil
 import subprocess
 import sys
 import unittest
@@ -301,9 +302,38 @@ class Last(Ends):
         with mock.patch.object(uninstall.sys, "stdout", out), mock.patch.object(
                 uninstall.sys, "stderr", out), mock.patch.object(
                 uninstall.os, "execve", lambda *words: order.append(words)):
-            BECOMES(["/x/uv", "tool", "uninstall", "jobos"])
-        self.assertEqual(order, ["said", "said",
-                                 ("/x/uv", ["/x/uv", "tool", "uninstall", "jobos"], os.environ)])
+            for shell in (sys.executable, "/there/is/none"):
+                with mock.patch.object(uninstall, "SHELL", shell):
+                    BECOMES([sys.executable, "tool", "uninstall", "jobos"])
+        words = [sys.executable, "tool", "uninstall", "jobos"]
+        path, given, _ = order[2]
+        self.assertEqual((order[:2], path, given[0], given[-5:]),
+                         (["said", "said"], sys.executable, sys.executable, ["jobos", *words]))
+        self.assertEqual(order[3:], ["said", "said", (sys.executable, words, os.environ)])
+
+    @unittest.skipUnless(os.path.exists("/bin/sh"), "there is no shell that could say it")
+    def test_the_last_word_is_not_uvs(self):
+        """The summary is out of sight by then in a window of ordinary height. Where uv ends badly
+        its own words are the last, with its status."""
+        for status, more in ((0, f"{uninstall.GONE}\n"), (2, "")):
+            with self.subTest(status):
+                uv = self.put(self.tmp / "a b" / "uv")
+                uv.write_text(f"#!/bin/sh\necho \"uv: $*\"\nexit {status}\n", encoding="utf-8")
+                uv.chmod(0o755)
+                ended = subprocess.run([sys.executable, "-c", (
+                    "import sys; from jobos import uninstall; print('the summary'); "
+                    "uninstall._become(sys.argv[1:])"), str(uv), "tool", "uninstall", "jobos"],
+                    capture_output=True, encoding="utf-8", cwd=Path(__file__).parent.parent)
+                self.assertEqual((ended.returncode, ended.stdout, ended.stderr), (
+                    status, f"the summary\nuv: tool uninstall jobos\n{more}", ""))
+        uv.unlink()
+        ended = subprocess.run([sys.executable, "-c", (
+            "import sys; from jobos import uninstall\n"
+            "try: uninstall._become(sys.argv[1:])\n"
+            "except OSError: print('the person gets the line for it')"), str(uv)],
+            capture_output=True, encoding="utf-8", cwd=Path(__file__).parent.parent)
+        self.assertEqual((ended.returncode, ended.stdout, ended.stderr),
+                         (0, "the person gets the line for it\n", ""))
 
     def test_the_line_names_the_uv_that_was_found(self):
         for system, uv, line in (
@@ -1056,6 +1086,24 @@ class Mac(Ends):
             "had it written. JobOS keeps no list of them.",
             f"The tool stays for {whom}."])
         self.assertEqual(self.calls("tccutil", "defaults"), [])
+
+    def test_what_the_compiler_of_the_application_keeps_is_named(self):
+        """Every program that is built in Swift uses it. It can be more than all that JobOS and uv
+        have brought."""
+        self.programs.add("getconf")
+        kept = self.put(self.tmp / "caches of the Mac/clang/ModuleCache/x.pcm", 2_000_000)
+        said = (f"Apple's Swift compiler, which built the application, keeps modules in "
+                f"{kept.parent.parent}, 2.0 MB. Every program that is built in Swift on this Mac "
+                "uses them, so they stay.")
+        heading = "Not JobOS's, and left:"
+        self.everything()
+        self.assertEqual(self.group(self.ends(), heading)[-1], said)
+        self.assertTrue(kept.exists())
+        self.assertNotIn(said, self.group(self.ends("--delete-data"), heading),
+                         "no application is here that JobOS has built")
+        shutil.rmtree(kept.parent.parent)
+        self.app(self.place)
+        self.assertNotIn("Swift", "\n".join(self.ends()))
 
     def test_a_home_that_only_the_environment_names_is_told_and_nothing_else_of_it(self):
         """A server that was started with `JOBOS_HOME` in a terminal. An environment can have

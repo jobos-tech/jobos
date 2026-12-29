@@ -203,8 +203,10 @@ can meet:
   the line names the place: copy it whole, on Windows all of its lines.
 - **Not JobOS's to remove** are uv, ffmpeg, Hermes, `chrome-use` and a model that the recognizer has
   fetched, for which the command does not look. What a pass of an installed package keeps stays in
-  any case, and is named. On Linux what the recorder and the server printed stays in the system's
-  journal for as long as the system keeps it, with the names of recordings in it.
+  any case, and is named. So are the modules that Apple's Swift compiler keeps once it has built the
+  application on a Mac, some 250 MB: other programs that are built in Swift use them too. On Linux
+  what the recorder and the server printed stays in the system's journal for as long as the system
+  keeps it, with the names of recordings in it.
 - **A second copy of JobOS** on the account ([`--home DIR`](privacy.md#what-is-recorded-and-where-it-goes)) is
   removed with `jobos --home DIR uninstall`. The directory `DIR` itself stays. As long as another
   copy starts at login or runs, the tool stays, also where that copy was installed as a tool of its
@@ -224,5 +226,11 @@ with a link in the place of the state directory, and with one to a disk that was
 agents; beside a second copy of JobOS; and ended with Ctrl-C at several of its steps and run again.
 That was before its last changes, among them what stays noted of a deletion while the disk with the
 recordings is away, the counts of an agent's requests, and the notes that stay with a recording
-which could not be removed. On macOS and Windows its tests ran, with
-stand-ins for the systems' own tools, and nobody has removed JobOS with it there yet.
+which could not be removed.
+
+Tried on macOS 27.2 as well, typed in Terminal: with either answer to the second question and with
+the option that answers it beforehand, beside a second copy of JobOS, and where `uv` was not found.
+What the plan named went, the recordings that were to stay were unchanged, and System Settings
+listed JobOS no longer. What the command passed over there it names or removes since. No Hermes
+agent was on that Mac. On Windows its tests ran, with stand-ins for the system's own tools, and
+nobody has removed JobOS with it there yet.
