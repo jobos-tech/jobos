@@ -919,6 +919,8 @@ class Pictures(Stretched):
     await drag(STUDIO, "11:40", "12:10");
     await filled();
     seen.pairings = six.splice(0);
+    /* The browser says that the last one has loaded a moment after it is there. */
+    await sleep(100);
     seen.files = files;
     /* One whose sixths do not begin with a second. */
     await opened("job=acme&view=timeline&from=" + at("8:10:20") + "&to=" + at("8:30:21") +
