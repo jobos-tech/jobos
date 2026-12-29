@@ -205,26 +205,27 @@ class EverybodyElse(OneGoesOn):
 
 
 class TheCommands(Home):
-    """No command says that it knows of open meetings."""
+    """A person is told of an open meeting (`tests/test_so_far_commands.py`). A script that takes
+    the JSON is not, unless it says that it knows of open ones."""
 
     def setUp(self):
         super().setUp()
         [self.open] = self.store.set_meetings("acme", self.laptop.id, T0, [
             {"start": T0, "end": T0 + 3 * P, "sound": "0" * 64, "open": True}])["added"]
 
-    def test_the_list_is_as_before_the_meeting_was_over(self):
-        self.assertEqual(self.run_command("server", "meetings", "acme"),
-                         (0, "No meetings are found for acme yet.\n", ""))
+    def test_the_json_of_the_list_is_as_before_the_meeting_was_over(self):
         self.assertEqual(self.run_command("server", "meetings", "acme", "--json"), (0, "[]\n", ""))
+        code, out, _ = self.run_command("server", "meetings", "acme")
+        self.assertEqual((code, out.split()[0]), (0, self.open))
 
-    def test_the_transcript_is_not_there_yet_also_where_the_mark_came_back(self):
+    def test_the_json_of_the_transcript_is_not_there_yet_also_where_the_mark_came_back(self):
         files.write_json(transcribe.kept(self.dirs.data, "acme", self.open)[0],
                          {"input": "0" * 64, "turns": TURNS})
         for state in ("waiting", "running", "failed", "ready"):
             with self.subTest(state=state):
                 self.store.mark_meeting("acme", self.open, state, "It failed.")
                 self.assertEqual(
-                    self.run_command("server", "transcript", "acme", self.open),
+                    self.run_command("server", "transcript", "acme", self.open, "--json"),
                     (1, "", f"jobos: the meeting {self.open} waits for its transcript, which the "
                             "running server makes: jobos server run\n"))
 

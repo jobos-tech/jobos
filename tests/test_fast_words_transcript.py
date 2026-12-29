@@ -693,11 +693,15 @@ class WhatIsPrinted(Home):
         text = transcribe.text(document, transcribe.clock.by_zone("acme", None))
         self.assertEqual(text.splitlines()[2:], lines)
 
-    def test_the_transcript_of_which_a_file_waits_is_not_printed(self):
+    def test_a_script_is_not_given_the_transcript_of_which_a_file_waits(self):
+        """A person is, with a last line that says so."""
         self.say(0, turn(299, 299.9, "Shall we?"))
-        code, out, err = self.run_command("server", "transcript", "acme", self.meeting)
+        code, out, err = self.run_command("server", "transcript", "acme", self.meeting, "--json")
         self.assertEqual((code, out), (1, ""))
         self.assertNotIn("Shall we?", err)
+        first, _, last = self.printed().splitlines()
+        self.assertTrue(first.endswith("Shall we?"), first)
+        self.assertTrue(last.endswith("more of its sound waits to be made into words."), last)
 
 
 if __name__ == "__main__":

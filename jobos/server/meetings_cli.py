@@ -7,6 +7,11 @@ the passes over the recordings.
 Like the other managing commands they work on the records directly and do not need the
 server to be running. Finding meetings and making transcripts is the running server's work;
 these show what it found and tell it what to make again.
+
+A meeting is found while it goes on, and its words are there some minutes after they were said.
+What is printed for a person has such a meeting, and says that it goes `so far` and up to when its
+words are there. A script that takes the JSON is given it with `--open` alone: one that does not
+know of such meetings would take what there is of one for the whole.
 """
 
 from __future__ import annotations
@@ -17,7 +22,7 @@ import sys
 import time
 
 from jobos import paths
-from jobos.server import clock, engines, meetings, passes, run, transcribe
+from jobos.server import clock, engines, hearing, meetings, passes, run, transcribe
 from jobos.server.store import Store
 
 
@@ -29,12 +34,16 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     found.add_argument("--days", type=int, metavar="N",
                        help="only the meetings that began in the last N days")
     found.add_argument("--json", action="store_true")
+    found.add_argument("--open", action="store_true",
+                       help="with --json: also the meetings that may still be going on")
     found.set_defaults(run=guarded(_meetings))
 
     said = actions.add_parser("transcript", help="print what was said in a meeting")
     said.add_argument("job")
     said.add_argument("meeting", help="its identifier, as `jobos server meetings` shows it")
     said.add_argument("--json", action="store_true")
+    said.add_argument("--open", action="store_true",
+                      help="with --json: the words that are there, also while more are to come")
     said.set_defaults(run=guarded(_transcript))
 
     again = actions.add_parser("transcribe", help="have the transcript of a meeting made again")
@@ -60,8 +69,8 @@ def _meetings(args: argparse.Namespace) -> int:
     dirs = paths.prepare(paths.dirs())
     store = Store(run.store_path(dirs))
     try:
-        found = meetings.listed(store, args.job, since,
-                                settings=run.command_settings(dirs))
+        found = meetings.listed(store, args.job, since, settings=run.command_settings(dirs),
+                                open=args.open or not args.json)
         by = clock.of(store, args.job)
         # Each with what the job's notes hold of it, as the owner's address gives it.
         found = store.notes.marked(args.job, found)
@@ -81,20 +90,31 @@ def _meetings(args: argparse.Namespace) -> int:
                   "about once a minute: jobos server run")
         return 0
     for meeting in found:
-        minutes = (meeting["end"] - meeting["start"]) // 60
-        print(f"{meeting['id']}  {by.span(meeting['start'], meeting['end'], '%H:%M')}"
+        end = _minute(meeting["end"]) if meeting["so_far"] else meeting["end"]
+        minutes = (end - meeting["start"]) // 60
+        print(f"{meeting['id']}  {by.span(meeting['start'], end, '%H:%M')}"
+              f"{' so far' if meeting['so_far'] else ''}"
               f"  {minutes:4} min  {names.get(meeting['client'], meeting['client']):20}"
-              f"  {_standing(args.job, meeting)}{_record(meeting)}")
+              f"  {_standing(args.job, meeting, by)}{_record(meeting)}")
     if said := by.said():
         print(said)
     return 0
 
 
-def _standing(job: str, meeting: dict) -> str:
-    """Where a meeting's transcript stands, in words."""
+def _minute(moment: int) -> int:
+    """The nearest minute to the end of a recording, by which that end is told: a recording can end
+    with the last second of its period, and one with a little less sound some seconds earlier."""
+    return (moment + 30) // 60 * 60
+
+
+def _standing(job: str, meeting: dict, by: clock.Clock) -> str:
+    """Where a meeting's transcript stands, in words. While a recording of it waits, that is up to
+    when its words are there."""
     said = {"ready": "transcript ready", "waiting": "waiting for its transcript",
             "running": "its transcript is being made",
             "unavailable": f"no transcript: {meeting['reason']}"}.get(meeting["transcript"])
+    if meeting["transcript"] in ("waiting", "running") and meeting["said_until"] is not None:
+        said = f"words up to {by.written(_minute(meeting['said_until']), '%H:%M')}"
     if said is None:
         said = f"no transcript: {meeting['reason']} {_again(job, meeting)}"
     if meeting["long"]:
@@ -121,16 +141,24 @@ def _again(job: str, meeting: dict) -> str:
 
 def _transcript(args: argparse.Namespace) -> int:
     dirs = paths.prepare(paths.dirs())
+    missing = engines.choose(run.command_settings(dirs))[1]
+    open = args.open or not args.json
     store = Store(run.store_path(dirs))
     try:
         store.job(args.job)
         by = clock.of(store, args.job)
         recorded = store.meeting(args.job, args.meeting)
-        document = transcribe.published(store, dirs.data, recorded)
+        document = transcribe.published(store, dirs.data, recorded, open, missing)
+        meeting = meetings.given(store, recorded, missing, open)
     finally:
         store.close()
-    meeting = meetings.shown(recorded, engines.choose(run.command_settings(dirs))[1])
-    if document is None:
+    until = None
+    if document is not None and open:
+        # One that was made of the meeting as a whole does not name a moment.
+        until = document.get("said_until", meeting["end"])
+        document = {**document, "so_far": meeting["so_far"], "said_until": until,
+                    "meeting": {**document.get("meeting", {}), "end": meeting["end"]}}
+    if document is None or meeting["transcript"] == "failed" or open and until is None:
         lacks = {
             "ready": f"has lost its transcript. {_again(args.job, meeting)}",
             "waiting": "waits for its transcript, which the running server makes: "
@@ -142,12 +170,35 @@ def _transcript(args: argparse.Namespace) -> int:
         raise ValueError(f"the meeting {meeting['id']} {lacks}")
     if args.json:
         print(json.dumps(document, indent=2))
-    elif said := transcribe.lines(document, by):
-        said += [] if document["turns"] else [transcribe.NOTHING]
-        print("\n".join([*said, *filter(None, [by.said()])]))
-    else:
-        print(transcribe.NOTHING)
+        return 0
+    said, last = _lines(document, by), _until(meeting, until, by)
+    whose = by.said() if said or last else ""       # else there is no time to say it of
+    said += [] if document["turns"] else [transcribe.NOTHING]
+    print("\n".join([*said, *filter(None, [whose, last])]))
     return 0
+
+
+def _lines(document: dict, by: clock.Clock) -> list[str]:
+    """The lines of a transcript. That of a recording which is still to be heard says so, where
+    `transcribe.lines` says of every one without words that it could not be made into some."""
+    said = transcribe.lines(document, by)
+    for hole in document.get("missing") or ():
+        if hole["reason"] == hearing.BEING_MADE:
+            [line] = transcribe.lines({"turns": [], "missing": [hole]}, by)
+            said[said.index(line)] = (f"{line.partition(': ')[0]}: this stretch is "
+                                      f"{hearing.BEING_MADE}")
+    return said
+
+
+def _until(meeting: dict, until: int, by: clock.Clock) -> str:
+    """How far the words of a meeting go, of which more can come, and nothing where all of them are
+    there. Whether a meeting goes on is known to nobody, so no more is said than that it may."""
+    words = f"These are its words up to {by.written(_minute(until), '%H:%M')}"
+    if meeting["so_far"]:
+        return f"The meeting may still be going on. {words}."
+    if meeting["transcript"] != "ready":
+        return f"{words}, and more of its sound waits to be made into words."
+    return ""
 
 
 def _transcribe(args: argparse.Namespace) -> int:
