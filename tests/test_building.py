@@ -1,21 +1,32 @@
 """One video file of a stretch of a recorded day.
 
-A file is built from the pieces that the player plays, so the first thing held here is what the
-player starts.
+A file is built from the pieces that the player plays, so what the player starts is held here
+too. The programs of a build are run by a function that ends them: it is shown with programs of
+the tests' own, which stop writing, write without end or fill their error output.
 """
 
+import contextlib
 import json
+import os
+import signal
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import ring
-from jobos.server import play, timeline
+from jobos import files, ring
+from jobos.server import building, play, running, timeline
 from jobos.server.archive import Archive
+from jobos.server.building import BuildError
 from jobos.server.store import Store
 
 T0 = 1773483300  # 2026-03-14 10:15:00 UTC, the start of a period
+
+LIMIT = 60
+"""Seconds a test waits at most for what is due at once."""
 
 
 class Case(unittest.TestCase):
@@ -115,6 +126,177 @@ class Player(Case):
         self.assertEqual(found, [(paths[-3], -3, 2), (paths[5], 5, 1)])
         self.assertEqual(counted, list(paths.values()), "each file is asked once, in its order")
         self.assertEqual(play.laid(self.archive, "acme", self.rows("v")[0], [], count), [])
+
+
+STAND_IN = """import os
+import subprocess
+import sys
+import time
+
+way, noted = sys.argv[1], sys.argv[2]
+if way != "second":
+    second = subprocess.Popen([sys.executable, __file__, "second", noted])
+    with open(noted + ".part", "w") as numbers:
+        numbers.write(f"{os.getpid()} {second.pid}")
+    os.replace(noted + ".part", noted)
+os.write(1, b"a little")
+for _ in range(9000):
+    if way == "writes":
+        os.write(1, bytes(65536))
+    time.sleep(0.01)
+"""
+"""A stand-in for a small program that starts the real one, as some that are called ffmpeg are on
+Windows. It notes the numbers of both in a file, writes a little, and then stops or writes on
+without end. Both go on for longer than a test waits for their end."""
+
+
+class Runner(unittest.TestCase):
+    """How the programs of a build are run and ended. ffmpeg is not needed."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(files.patiently, tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.where = self.root / "1.part"
+        self.where.mkdir()
+        self.noted = self.root / "numbers"
+        self.program = self.root / "program.py"
+        self.program.write_text(STAND_IN, encoding="utf-8")
+        self.addCleanup(self.end)
+        self.started, real = [], subprocess.Popen
+
+        def start(*arguments, **more):
+            self.given = more
+            self.started.append(real(*arguments, **more))
+            return self.started[-1]
+
+        patch = mock.patch.object(building.subprocess, "Popen", start)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def end(self):
+        """End what a test has left running, by the numbers that were noted."""
+        for number in self.numbers():
+            if running.alive(number):
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(number, getattr(signal, "SIGKILL", signal.SIGTERM))
+
+    def numbers(self):
+        try:
+            return [int(number) for number in files.patiently(self.noted.read_text).split()]
+        except FileNotFoundError:
+            return []
+
+    def run_it(self, words, seconds=LIMIT, most=10 ** 7, gone=lambda: False):
+        return building.worked([sys.executable, *words], self.where, seconds, most, gone)
+
+    def refused(self, code, *arguments, **more):
+        with self.assertRaises(BuildError) as caught:
+            self.run_it(*arguments, **more)
+        self.assertEqual(caught.exception.code, code)
+        return caught.exception
+
+    def test_it_returns_the_status_and_keeps_both_outputs(self):
+        status = self.run_it(["-c", "import os, sys; print(repr(sys.stdin.read()), os.getcwd()); "
+                                    "print('a word', file=sys.stderr); raise SystemExit(3)"])
+        self.assertEqual(status, 3)
+        read, place = (self.where / "out").read_text().strip().split(" ", 1)
+        self.assertEqual((read, self.given["stdin"]), ("''", subprocess.DEVNULL),
+                         "its input is empty, whatever that of the tests is")
+        self.assertEqual(Path(place).resolve(), self.where.resolve())
+        self.assertEqual((self.where / "said").read_text().strip(), "a word")
+        self.assertEqual(self.run_it(["-c", ""]), 0)
+        self.assertEqual((self.where / "said").read_text(), "", "the words are of the last one")
+
+    def test_the_log_has_the_last_line_that_a_failed_program_said(self):
+        lines = ("import sys; sys.stderr.write('first\\n' * 5000 + 'x' * 300 + '\\n\\n'); "
+                 "sys.exit(1)")
+        with self.assertLogs("jobos.server", "INFO") as logs:
+            self.run_it(["-c", lines])
+            self.run_it(["-c", "raise SystemExit(2)"])
+        self.assertEqual([line.split(" ended with ")[1] for line in logs.output],
+                         ["status 1: " + "x" * 200, "status 2: it said nothing"])
+        with self.assertNoLogs("jobos.server"):
+            self.run_it(["-c", "import sys; print('a word', file=sys.stderr)"])
+
+    def test_a_program_that_stops_writing_is_ended_at_its_deadline(self):
+        began = time.monotonic()
+        error = self.refused("timeout", [str(self.program), "stops", str(self.noted)], seconds=1)
+        self.assertEqual(str(error), "ffmpeg took too long over a part of it")
+        self.assertGreaterEqual(time.monotonic() - began, 1)
+        self.assertLess(time.monotonic() - began, 40, "it was left to end by itself")
+
+    def test_a_program_that_writes_without_end_is_ended_at_the_bound(self):
+        """What lies in the directory from before counts too."""
+        (self.where / "p0000.mp4").write_bytes(bytes(100_000))
+        error = self.refused("too_large", [str(self.program), "writes", str(self.noted)],
+                             seconds=20, most=300_000)
+        self.assertEqual(str(error), "the file grew larger than it can be")
+
+    def test_a_program_that_has_ended_above_the_bound_is_refused_too(self):
+        writes = ["-c", "import sys; sys.stdout.write('x' * 5000)"]
+        self.refused("too_large", writes, most=4999)
+        self.assertEqual(self.run_it(writes, most=5000), 0)
+
+    def test_a_program_that_fills_its_error_output_is_waited_for(self):
+        """A pipe that nobody empties takes 64 KB, and the program then waits for ever."""
+        self.assertEqual(self.run_it(["-c", "import sys; sys.stderr.write('x' * 4_000_000)"],
+                                     seconds=20), 0)
+        self.assertEqual((self.where / "said").stat().st_size, 4_000_000)
+
+    def test_no_program_is_left_after_a_cancel_a_deadline_the_bound_and_an_error_of_jobos(self):
+        """Neither the program nor the one that it started itself, and the first has been waited
+        for when the function returns. Each way out is taken once both have begun."""
+        def begun():
+            return self.noted.exists()
+
+        def fails():
+            if begun():
+                raise OSError("the records cannot be read")
+            return False
+
+        class Clock:
+            @staticmethod
+            def monotonic():
+                return 1000 * begun()
+
+        ways = {"a cancel": ("stops", {"gone": begun}, "gone"),
+                "a deadline": ("stops", {"seconds": 900}, "timeout"),
+                "the bound": ("writes", {"most": 1000}, "too_large"),
+                "an error": ("stops", {"gone": fails}, None)}
+        for name, (way, more, code) in ways.items():
+            with self.subTest(name):
+                self.noted.unlink(missing_ok=True)
+                before = len(self.started)
+                clock = Clock if name == "a deadline" else time
+                with mock.patch.object(building, "time", clock), \
+                        self.assertRaises(BuildError if code else OSError) as caught:
+                    self.run_it([str(self.program), way, str(self.noted)], **more)
+                self.assertIsNotNone(self.started[before].returncode, "it was not waited for")
+                self.assertEqual(getattr(caught.exception, "code", None), code)
+                self.assertEqual(len(self.numbers()), 2)
+                self.assertEqual(self.left(), [], "a program still runs")
+
+    def left(self):
+        """The noted numbers of programs that have not ended after some seconds."""
+        deadline = time.monotonic() + 20
+        while (still := [one for one in self.numbers() if running.alive(one)]) \
+                and time.monotonic() < deadline:
+            time.sleep(0.05)
+        return still
+
+    def test_nothing_is_started_for_a_build_that_nobody_waits_for(self):
+        error = self.refused("gone", ["-c", ""], gone=lambda: True)
+        self.assertEqual(str(error), "nobody waits for the file any more")
+        self.assertEqual((self.started, list(self.where.iterdir())), ([], []))
+
+    def test_a_missing_program_is_told_from_a_missing_directory(self):
+        with self.assertRaises(BuildError) as caught:
+            building.worked([str(self.root / "no-such-program")], self.where, 1, 1, lambda: False)
+        self.assertEqual((caught.exception.code, str(caught.exception)),
+                         ("no_ffmpeg", "ffmpeg was not found on the server"))
+        with self.assertRaises(FileNotFoundError):
+            building.worked([sys.executable, "-c", ""], self.root / "nowhere", 1, 1, lambda: False)
 
 
 if __name__ == "__main__":
