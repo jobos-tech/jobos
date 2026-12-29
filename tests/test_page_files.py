@@ -38,7 +38,7 @@ SIZES = {
     "page.js": 34_000,
     "settings.js": 12_000,
     "tasks.js": 21_000,
-    "timeline.js": 39_000,
+    "timeline.js": 40_000,
     "computers.js": 8_000,
     "computers.css": 1_000,
 }
@@ -367,8 +367,8 @@ class Files(unittest.TestCase):
         # The texts: the words of a draft as the server gave them, the command that dismisses a
         # task, made of the job and the task's number, and those of the view of the computers. Of a
         # computer they have the identifier of its pairing, which the server made, and nothing that
-        # it said of itself.
-        self.assertEqual(re.findall(r"jobos (?:client|server) .*", read("computers.js"))[1:], [
+        # it said of itself. The first two of that view stand in sentences and have no button.
+        self.assertEqual(re.findall(r"jobos (?:client|server) .*", read("computers.js"))[2:], [
             'jobos client " + (one.state === "paused" ? "resume" : "pause"));',
             'jobos server invite " + page.job().slug), denied)',
             'jobos server revoke " + one.id),'])

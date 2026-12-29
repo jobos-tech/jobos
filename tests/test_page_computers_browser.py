@@ -37,6 +37,8 @@ WORDS = {
     "opening": ("Its recorder is opening the share of the screen.", "opening now"),
     "share_ended": ("Its desktop has ended the sharing of the screen.", "sharing ended"),
     "unbound": ("Its recorder waits for the pairing.", "not paired yet"),
+    "ring_away": ("Its recorder does not find the directory of its ring, so nothing is recorded. "
+                  "The command jobos client status there says where it looks.", "ring not found"),
     "stopped": ("Its recorder was stopped.", "stopped")}
 
 
@@ -103,6 +105,12 @@ class States(Paired):
 
     ALLOWS = "The system <b>holds</b> the screen back."
     ODD = "held <i>back</i>"
+    RING = "/media/disk/ring"
+
+    # The report of a recorder that waits for its ring names the directory.
+    WAITS = report(recorder={
+        "capture": {"gate": "ring_away"},
+        "ring_away": f"The directory that `root` in recorder.json names is not there: {RING}."})
 
     # The reports whose computer has another name than its word.
     MORE = {
@@ -117,15 +125,20 @@ class States(Paired):
     EVENING, NIGHT = DAY + 9 * HOUR + 12 * 60, DAY + 12 * HOUR + 10 * 60     # 21:12 and 0:10
 
     STEPS = """
+    function names(directory) {
+      return document.documentElement.outerHTML.includes(directory);
+    }
     await begun();
     await sleep(500);
     seen.names = texts(byId("bars"), ".computer");
+    seen.ring = [names(/*RING*/)];
     seen.bold = byId("bars").querySelectorAll(".computer b, .computer i").length;
     await pressed("earlier");
     seen.day = texts(byId("bars"), ".computer");
     await chosen("Computers");
     seen.sight = sight();
     seen.computers = computers();
+    seen.ring.push(names(/*RING*/));
     seen.all = byId("view-computers").textContent;
     const buttons = Array.from(byId("view-computers").querySelectorAll("button"));
     buttons.forEach(function (button) { button.click(); });
@@ -143,7 +156,8 @@ class States(Paired):
 
     @classmethod
     def given(cls):
-        return {"MOMENTS": {"now": cls.NOW - 5, "evening": cls.EVENING, "night": cls.NIGHT}}
+        return {"MOMENTS": {"now": cls.NOW - 5, "evening": cls.EVENING, "night": cls.NIGHT},
+                "RING": cls.RING}
 
     @classmethod
     def records(cls):
@@ -152,7 +166,7 @@ class States(Paired):
         cls.store.job_settings.change("globex", {"zone": NOBODYS_ZONE}, "command")
         statuses = {**{word: report(word) for word in WORDS}, **cls.MORE,
                     "paused": report("paused", paused=True),
-                    "stopped": report(video="stopped", audio="stopped")}
+                    "stopped": report(video="stopped", audio="stopped"), "ring_away": cls.WAITS}
         for number, name in enumerate((*statuses, "evening", "night", "new", "<b>bold</b>")):
             cls.paired(name, name, f"{number + 16:02x}8080")
             cls.recorded(name, "10:00", "11:00")
@@ -248,6 +262,10 @@ class States(Paired):
         self.assertEqual(sorted(self.seen["names"]), sorted(
             f"{name} · {words}" if words else name for name, words in beside.items()))
         self.assertEqual(sorted(self.seen["day"]), sorted(beside))
+
+    def test_the_directory_of_a_ring_that_is_not_found_is_nowhere_on_the_page(self):
+        """The report names it. The page names the command that says it on that computer."""
+        self.assertEqual(self.seen["ring"], [False, False])
 
     def test_a_pairing_that_has_ended_is_not_listed(self):
         """Whichever side ended it. The others are listed by name."""

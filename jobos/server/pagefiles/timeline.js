@@ -55,6 +55,7 @@ const NOW = {
   opening: "opening now",
   share_ended: "sharing ended",
   unbound: "not paired yet",
+  ring_away: "ring not found",
   stopped: "stopped"
 };
 

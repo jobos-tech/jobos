@@ -26,6 +26,8 @@ const DOES = {
   opening: "Its recorder is opening the share of the screen.",
   share_ended: "Its desktop has ended the sharing of the screen.",
   unbound: "Its recorder waits for the pairing.",
+  ring_away: "Its recorder does not find the directory of its ring, so nothing is recorded. " +
+    "The command jobos client status there says where it looks.",
   stopped: "Its recorder was stopped."
 };
 

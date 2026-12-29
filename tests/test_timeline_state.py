@@ -5,18 +5,62 @@ plugin and does not say the word (`jobos.hermes_plugin.tools.state`). So both ar
 that stands here, and they have to say the same of each.
 """
 
+import ast
 import json
+import re
 import unittest
+from pathlib import Path
 
-from jobos.client import describe
+import jobos
 from jobos.hermes_plugin import tools
 from jobos.server import timeline
 from tests.test_server_app import OWNER, ListenerCase
 
-GATES = sorted({*describe._NOT_RECORDING, *describe._TAKES_A_PAUSE})
-"""The words for what stands against recording, or for that nothing does, which the recorders
-write and the client's own commands have a sentence for."""
+PACKAGE = Path(jobos.__file__).parent
 
+
+def gates():
+    """The words that the recorders of JobOS write for what stands against recording, or for that
+    nothing does, out of their source. A capture module keeps its word as `gate`, and the recorder
+    one as `overruled` where it answers in the module's place. What is assigned to them is followed
+    through a condition, a name and a method. An assignment that cannot be followed raises."""
+    functions = [one for path in sorted(PACKAGE.glob("client/recorder/*.py"))
+                 for one in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+                 if isinstance(one, ast.FunctionDef)]
+
+    def assigned(function, *names):
+        for one in ast.walk(function):
+            for target in one.targets if isinstance(one, ast.Assign) else ():
+                each = isinstance(target, ast.Tuple) and isinstance(one.value, ast.Tuple)
+                for to, value in (zip(target.elts, one.value.elts, strict=True) if each
+                                  else [(target, one.value)]):
+                    if any(getattr(part, "attr", getattr(part, "id", None)) in names
+                           for part in ast.walk(to)):
+                        yield function, value
+
+    def words(function, value):
+        if isinstance(value, ast.Constant):
+            return {value.value}
+        found = set()
+        if isinstance(value, ast.IfExp):
+            found = {(function, value.body), (function, value.orelse)}
+        elif isinstance(value, ast.Name):
+            found = set(assigned(function, value.id))
+        elif isinstance(value, ast.Call):
+            found = {(other, one.value) for other in functions
+                     if other.name == getattr(value.func, "attr", None)
+                     for one in ast.walk(other) if isinstance(one, ast.Return)}
+        if not found:
+            raise AssertionError(f"{function.name} makes a word of the gate from "
+                                 f"`{ast.unparse(value)}`, which is not followed here")
+        return {word for one in found for word in words(*one)}
+
+    return sorted({word for function in functions
+                   for one in assigned(function, "gate", "overruled")
+                   for word in words(*one)} - {""})
+
+
+GATES = gates()
 HOUR = 3600
 
 
@@ -101,6 +145,24 @@ class Rule(unittest.TestCase):
         for name, status, age, _ in (*TODAY, *DAMAGED, *STOPPED):
             with self.subTest(report=name):
                 self.assertEqual(timeline.state(status, age), tools.state(status, age))
+
+
+class OnThePage(unittest.TestCase):
+    """The two tables of the page that go by the word: the sentences of the view of the computers,
+    and what stands behind the name of a computer on its bar."""
+
+    def table(self, name, file):
+        script = (PACKAGE / "server" / "pagefiles" / file).read_text(encoding="utf-8")
+        (block,) = re.findall(rf"^const {name} = \{{\n(.*?)^\}};", script, re.DOTALL | re.MULTILINE)
+        return re.findall(r"^  (\w+): ", block, re.MULTILINE)
+
+    def test_each_word_that_a_recorder_writes_is_in_both(self):
+        """The page takes any other for the word of a capture module and shows it as it is. A
+        computer that records has its name alone on its bar."""
+        for word in GATES:
+            with self.subTest(word=word):
+                self.assertIn(word, self.table("DOES", "computers.js"))
+                self.assertIn(word, ["recording", *self.table("NOW", "timeline.js")])
 
 
 class OwnersAnswer(ListenerCase):
