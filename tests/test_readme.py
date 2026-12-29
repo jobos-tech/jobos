@@ -4,9 +4,10 @@ lead."""
 import re
 import unittest
 
-from tests.documents import anchors, headings, read
+from tests.documents import anchors, fenced, headings, read
+from tests.test_agent_install import codes, refused, section
 
-README = read("README.md")
+README, INSTALL = read("README.md"), read("docs/install.md")
 
 # The sections that the README had while it held the whole guide, by the names under which a link
 # leads to them. Such links are in pages of other people and of the project's website, so nothing
@@ -20,6 +21,48 @@ KNOWN = ("how-it-is-built", "what-it-needs", "installing", "removing-jobos",
          "signing-the-agent-in-to-your-plan", "what-the-agent-knows-and-remembers",
          "the-daily-pass", "what-the-agents-models-took", "giving-another-agent-the-recordings",
          "what-is-recorded-and-where-it-goes", "deleting-a-stretch", "license")
+
+
+class FirstScreen(unittest.TestCase):
+    def test_it_is_short_enough_to_be_read_whole(self):
+        """By a person who has never heard of JobOS, and by an agent that was told to look at it.
+        What does not fit belongs into a page of the guide."""
+        self.assertLessEqual(len(README.splitlines()), 200)
+        self.assertLessEqual(len(README.split()), 1500)
+
+    def test_the_install_lines_of_the_guide_stand_near_the_top(self):
+        """Each in a block of its own, which the code host shows with a button that copies it."""
+        lines = [line for line in fenced(section(INSTALL, "## Installing"))[0]
+                 if re.search(r"/install\.(sh|ps1) \|", line)]
+        self.assertEqual(len(lines), 3)
+        top = "\n".join(README.splitlines()[:30])
+        for line in lines:
+            with self.subTest(line=line):
+                self.assertIn(f"\n```\n{line}\n```", top)
+
+    def test_the_sentence_for_a_coding_agent_is_the_one_of_the_guide(self):
+        [sentence] = [line for line in fenced(section(INSTALL, "## Installing"))[0]
+                      if "docs/agent-install.md" in line]
+        self.assertIn(sentence, fenced(section(README, "## Installing"))[0])
+
+
+class Claims(unittest.TestCase):
+    def test_jobos_takes_every_command_that_is_named(self):
+        """In a sentence as in a block: a stranger types what stands here before anything else."""
+        commands = [code for code in codes(README) if code.split()[0] == "jobos"]
+        self.assertLess({"jobos setup", "jobos server page", "jobos client pause"}, set(commands))
+        for command in commands:
+            with self.subTest(command=command):
+                self.assertEqual(refused(command), "")
+
+    def test_the_systems_are_those_on_which_the_guide_says_that_jobos_was_tried(self):
+        rows = re.findall(r"^\| [^|]+ \| [^|]+ \| ([^|]+) \|$",
+                          section(INSTALL, "## What it needs"), re.MULTILINE)[1:]
+        self.assertGreater(len(rows), 3)
+        stands = " ".join(section(README, "## Where it stands").split())
+        for tried in rows:
+            with self.subTest(tried=tried):
+                self.assertIn(tried.split(",")[0], stands)
 
 
 class Earlier(unittest.TestCase):
