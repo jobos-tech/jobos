@@ -89,6 +89,9 @@ class Find(Computer):
         (without / "ffmpeg.exe").mkdir()                # a directory of that name is no program
         self.assertEqual(programs.find("ffmpeg", "win32"), str(newest / "ffmpeg.exe"))
         self.assertEqual(programs.find("ffprobe", "win32"), str(without / "ffprobe.exe"))
+        # The package of another source, whose name has a number of its own.
+        self.installed("ffmpeg-9.9-full_build", package=self.packages / "Gyan.FFmpeg_Source.99")
+        self.assertEqual(programs.find("ffmpeg", "win32"), str(newest / "ffmpeg.exe"))
 
     def test_the_path_and_the_links_come_before_the_package(self):
         os.environ["PATH"] = str(self.root / "elsewhere")
@@ -108,7 +111,7 @@ class Find(Computer):
         self.installed(package=self.packages / "Somebody.Else_Microsoft.Winget.Source_8wekyb3d8")
         self.assertIsNone(programs.find("ffmpeg", "win32"), "the program of another package")
         self.installed()
-        for path in (os.path.join("tools", "ffmpeg.exe"),
+        for path in (os.path.join("..", "bin", "ffmpeg.exe"),       # from the current directory
                      str(self.root / "missing" / "ffmpeg.exe")):
             self.assertIsNone(programs.find(path, "win32"), "a path is taken as it is")
         self.assertIsNone(programs.find("ffm*", "win32"), "a name is no pattern")
