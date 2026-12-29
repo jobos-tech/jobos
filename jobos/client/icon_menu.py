@@ -101,9 +101,18 @@ class Menu:
         elif what == "leave-out":
             self._do(f"JobOS still records {name}", leave_out.add, self.dirs, of, name)
         elif what == "record":
-            self._do(f"JobOS still leaves out {name}", leave_out.remove, self.dirs, name)
+            self._do(f"JobOS still leaves out {name}", self._record, of)
         elif what in FAILED:
             self._do(FAILED[what], self._begin, key)
+
+    def _record(self, app: str) -> None:
+        """Take an application off the person's list, which goes by names. Where it is not there any
+        more, because a command has taken it off since the menu was shown, nothing is to be done."""
+        from jobos.client import leave_out
+
+        for one in leave_out.current(self.dirs).added:
+            if one.app == app:
+                return leave_out.remove(self.dirs, one.name)
 
     def _do(self, title: str, action: Callable, *arguments: Any) -> None:
         try:
@@ -203,8 +212,9 @@ class Menu:
         said = [_item(sentence) for sentence in sentences]
         if listed is None:
             return [None, _item("What is left out", items=said) if said else None]
-        names = list(dict.fromkeys(one.name for one in listed.brought))
-        items = [item for one in listed.added if (item := self._again(one, listed)) is not None]
+        names = [one.name for one in _once(listed.brought)]
+        items = [item for one in _once(listed.added)
+                 if (item := self._again(one, listed)) is not None]
         items += [_item(_brought(names))] * bool(names)
         items += [_item("")] * bool(items and said) + said
         looked = state in ("recording", "left_out")     # nobody looks while nothing is recorded
@@ -325,6 +335,11 @@ def _delete():
     goes."""
     return _item("Delete the last minutes", items=[
         _item(WHAT_GOES), *(_item(text, f"delete {last}") for text, last in DELETIONS)])
+
+
+def _once(entries) -> list:
+    """One entry for each name. The list has one for each identifier of an application."""
+    return list({one.name.casefold(): one for one in entries}.values())
 
 
 def _brought(names: list[str]) -> str:

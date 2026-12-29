@@ -70,8 +70,9 @@ class Listed(NamedTuple):
 
 
 class LeaveOut(types.ModuleType):
-    """`jobos.client.leave_out` with a list that the test makes. `refuses` is an error that reading
-    or changing the list ends with."""
+    """`jobos.client.leave_out` with a list that the test makes. It has an entry for each identifier
+    of an application, and takes off all that have a name, whatever the case of its letters.
+    `refuses` is an error that reading or changing the list ends with."""
 
     def __init__(self):
         super().__init__("jobos.client.leave_out")
@@ -94,7 +95,11 @@ class LeaveOut(types.ModuleType):
 
     def remove(self, dirs, name):
         self._open()
-        self.added = [one for one in self.added if one.name != name]
+        left = [[one for one in listed if one.name.lower() != name.lower()]
+                for listed in (self.added, self.brought)]
+        if left == [self.added, self.brought]:
+            raise ValueError(f"nothing with the name {name} is on the list")
+        self.added, self.brought = left
 
     def how(self, dirs):
         self.asked += 1

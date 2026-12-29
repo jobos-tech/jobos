@@ -128,6 +128,28 @@ class AtOnce(Case):
         self.assertEqual((self.said, self.started), ([], []))
 
 
+class TheList(Case):
+    """It has an entry for each identifier of an application, and a name is taken off as a whole."""
+
+    def test_an_application_with_two_identifiers_has_one_item_that_takes_off_both(self):
+        self.leave_out.added += [Listed(SIGNAL, "Signal"), Listed("org.example.notes", "Notes"),
+                                 Listed("signal", "signal")]
+        [listed] = [item for item in self.menu.shown().menu if item.text == "What is left out"]
+        self.assertEqual([item.text for item in listed.items if item.key],
+                         ["Record signal again", "Record Notes again"])
+        self.click("Record Notes again")
+        self.assertEqual([one.app for one in self.leave_out.added], [SIGNAL, "signal"])
+        self.click("Record signal again")
+        self.assertEqual(self.leave_out.added, [])
+
+    def test_one_that_a_command_has_taken_off_meanwhile_is_no_trouble(self):
+        self.leave_out.added.append(Listed(SIGNAL, "Signal"))
+        key = self.keys()["Record Signal again"]
+        self.leave_out.added.clear()
+        self.menu.choose(key)
+        self.assertEqual((self.said, len(self.leave_out.brought)), ([], len(case.BROUGHT)))
+
+
 class ThePasswordManagers(Case):
     """JobOS's own list takes a name off, whichever identifier the click was about."""
 
