@@ -93,6 +93,9 @@ meeting that may still be going on has `so far` behind its times, and the last l
 transcript says up to when its words go. More of them come by themselves while the page is open, and
 what you read or have marked meanwhile stays where it is.
 
+In recordings that an earlier JobOS made, strong colors can differ from those on the screen, and
+they stay so.
+
 Drag over a bar to choose a stretch of it, or click a meeting, which chooses the stretch from its
 beginning to its end. You can also type the two ends into the fields above the bars, by the clock of
 the job. A time that comes twice, on a day on which that clock is put back, stands beside the field
