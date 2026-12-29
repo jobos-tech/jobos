@@ -312,10 +312,13 @@ second of the sound, is in no file. About one start in six thousand falls into t
 
 ### A file that is closed early
 
-The recorder closes the file of the sound before its five minutes are over in two cases. It hears
-both in the file, by the packets of the stream `far` that ffmpeg has written there. So they hold for
-every module, and none has to do anything for them. The file of the picture goes on.
+The recorder closes the file of the sound before its five minutes are over in three cases. The file
+of the picture goes on. The first case needs the module's answer to `sound_users`. The recorder
+hears the two others in the file, by the packets of the stream `far` that ffmpeg has written there,
+so they hold for every module, and none has to do anything for them.
 
+- A call is over, which the recorder tells by the programs that use the sound. So the last words are
+  sent at once, whoever said them.
 - The others in a call have fallen silent: at most three of the last 45 seconds were loud, and at
   least 15 of the 300 before them. So their last words are sent soon. The file is closed once more a
   minute later where it has stayed quiet.

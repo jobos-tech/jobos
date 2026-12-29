@@ -1,9 +1,12 @@
 """The recorder knows a call by the program that listens and plays, and its end by the moment at
 which that program lets go of the microphone (`jobos.client.recorder.calls`)."""
 
+import re
 import unittest
 
 from jobos.client.recorder import calls
+from jobos.server import records
+from tests.documents import flat, read
 
 T0 = 1_767_000_000
 
@@ -279,6 +282,38 @@ class WithoutLooks(unittest.TestCase):
         looks.look(60, "b", "b")
         looks.look(20)
         self.assertEqual({"since": T0, "ended": T0 + 58}, looks.calls.report(looks.t))
+
+
+class WhatTheDocumentsSay(unittest.TestCase):
+    """The numbers of the rules stand in the documents as well."""
+
+    def says(self, text, *sentences):
+        for sentence in sentences:
+            with self.subTest(sentence=sentence):
+                self.assertIn(sentence, text)
+
+    def test_the_architecture(self):
+        [section] = re.findall(r"^### The end of a call\n(.*?)^### ", read("ARCHITECTURE.md"),
+                               re.M | re.S)
+        self.assertEqual(2, calls.LOOK_SECONDS)
+        self.says(" ".join(section.split()),
+                  "asks the system every two seconds which programs",
+                  f"it has held the microphone for {calls.HOLD_SECONDS} seconds and played",
+                  f"neither listened nor played for {calls.NEITHER_SECONDS} seconds",
+                  f"was quiet for {calls.QUIET_SECONDS} seconds since the microphone was let go, "
+                  f"or that was {calls.PLAYS_ON_SECONDS} seconds ago",
+                  f"has had no sound open for {calls.ALONE_SECONDS} seconds",
+                  f"the last look is more than {calls.STALE_SECONDS} seconds old")
+
+    def test_what_a_person_reads(self):
+        self.assertEqual((2, 10, 2 * 60, 5 * 60), (calls.LOOK_SECONDS, calls.HOLD_SECONDS,
+                                                   calls.PLAYS_ON_SECONDS, records.SILENCE_SECONDS))
+        self.says(flat("docs/meetings.md"), "looks every two seconds which programs",
+                  "held the microphone for ten seconds",
+                  f"nothing was heard for {calls.QUIET_SECONDS} seconds, and takes the call for "
+                  "over two minutes after its microphone was let go",
+                  "nobody has said a word for five minutes")
+        self.says(flat("docs/privacy.md"), "looks every two seconds which programs")
 
 
 if __name__ == "__main__":

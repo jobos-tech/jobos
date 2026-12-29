@@ -66,13 +66,32 @@ that much longer or shorter than the five minutes. In the next recording it is r
 
 The sound is made into words while the meeting goes on: each recording of five minutes is heard
 when it has arrived, and its words are in the transcript from then on. The recorder closes a
-recording early when the others have been silent for 45 seconds, so the last words of a call can be
-read some minutes after they were said. This was tried on Debian 13, in a virtual machine with four
-processor threads that recorded a call and made it into words: the first words were there five
-minutes after the call had begun, while it went on, and the last ones 73 seconds after they were
-said. On a busy computer with 24 threads a recording had been heard 39 to 67 seconds after it had
-arrived. It takes longer where the recognizer does not keep up with the calls or the computer cannot
-deliver what it records.
+recording early when the call is over, and when the others have been silent for 45 seconds, so the
+last words of a call can be read some minutes after they were said. This was tried on Debian 13, in
+a virtual machine with four processor threads that recorded a call and made it into words: the first
+words were there five minutes after the call had begun, while it went on, and the last ones 73
+seconds after they were said. On a busy computer with 24 threads a recording had been heard 39 to 67
+seconds after it had arrived. It takes longer where the recognizer does not keep up with the calls
+or the computer cannot deliver what it records.
+
+JobOS knows that a call is over by the program in which you talk. The recorder looks every two
+seconds which programs use the microphone and which play sound. One that has held the microphone for
+ten seconds and has played something is in a call, and the call is over a few seconds after it has
+let go of both. So nobody has to fall silent for it, and a pause in which nobody says a word ends no
+call. A video that you watch is none. Two things can put the end in the wrong place:
+
+- A browser plays on after the call, such as music in another tab. JobOS then waits until nothing
+  was heard for 45 seconds, and takes the call for over two minutes after its microphone was let go.
+- Most programs hold the microphone while you are muted. One that lets go of it looks like the end
+  of the call after two minutes, while the others talk on. The recording goes on all the same.
+
+From then on the record of the meeting can be written. The server hands no meeting out for that
+while its call goes on. Where a computer does not see its calls, the server waits until nobody has
+said a word for five minutes, or until the meeting is over. That is so on Linux where `pactl` is
+older than 16, and for a call on a telephone beside the computer. When the server hands the meeting
+out, Hermes Agent writes the record and sends it to you, where you have [named a place for
+it](agents.md#the-record-of-each-meeting). Otherwise it comes with the [daily
+pass](agents.md#the-daily-pass).
 
 Where more words can come, the last line says so:
 

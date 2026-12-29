@@ -17,6 +17,10 @@ to nowhere else: JobOS has no service of its own, and nothing in it sends data t
 server. If you have agreed to it, JobOS also asks GitHub once a day whether there is a newer one,
 and that request holds nothing about you ([What JobOS asks GitHub](#what-jobos-asks-github)).
 
+So that it knows when a call is over, the recorder looks every two seconds which programs use the
+microphone and the loudspeaker. It keeps no name of them, and tells the server two times: since when
+a call goes on or went on, and when it ended.
+
 On a Mac, on Windows and on Linux with X11 the password managers that JobOS knows are left out from
 the start, and so is every application that you name. [What is left out of the
 recording](leave-out.md) says what that covers, and what is recorded all the same.
