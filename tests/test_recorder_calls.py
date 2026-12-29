@@ -121,8 +121,33 @@ class Ends(unittest.TestCase):
 
     def test_it_goes_on_while_the_program_listens_however_quiet_the_others_are(self):
         self.assertEqual([], self.looks.look(3600, "b", "b", quiet_since=30))
-        self.assertEqual([], self.looks.look(3600, "b", "", quiet_since=30))
+        self.assertEqual([], self.looks.look(600, "b", "", quiet_since=30))
         self.goes_on()
+
+    def test_a_program_that_has_played_nothing_for_ten_minutes_is_in_no_call(self):
+        """The others have left, and somebody has left the page open."""
+        self.assertEqual([660], self.looks.look(3600, "b"))
+        self.ended(58)
+        self.looks.look(2, "b", "b")
+        self.goes_on(since=3660)        # somebody has come into the room
+
+    def test_a_sound_in_between_begins_the_ten_minutes_anew(self):
+        for _ in range(3):
+            self.assertEqual([], self.looks.look(600, "b"))
+            self.assertEqual([], self.looks.look(2, "b", "b"))
+        self.goes_on()
+
+    def test_the_ten_minutes_are_counted_from_a_look_and_not_from_the_sleep_before_it(self):
+        self.looks.t += 3600
+        self.assertEqual([], self.looks.look(600, "b"))
+        self.goes_on()
+        self.assertEqual([60 + 3600 + 600], self.looks.look(2, "b"))
+        self.ended(58)
+
+    def test_who_lets_go_of_the_microphone_after_a_while_without_a_sound_ended_it_then(self):
+        self.assertEqual([], self.looks.look(300, "b"))
+        self.assertEqual([366], self.looks.look(60))
+        self.ended(358)
 
     def test_who_is_muted_can_have_let_go_of_the_microphone(self):
         self.assertEqual([], self.looks.look(118, "", "b"))

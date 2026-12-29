@@ -35,6 +35,11 @@ QUIET_SECONDS = 45
 quiet for so long since. It may have muted its person, who then hears the others: of 45 seconds in
 which nobody else says a word there are few in a call to which somebody only listens."""
 
+ALONE_SECONDS = 600
+"""A program that holds the microphone and has had no sound open for so long is in no call. The
+program of a call keeps its sound open while nobody speaks. A page that was left open in a room where
+nobody is any more does not, nor does a program that takes dictation and gave a signal once."""
+
 PLAYS_ON_SECONDS = 120
 """And it has ended the call so long after it let go of the microphone, whatever it plays. A browser
 goes on with the music of another tab, and nothing tells that from the voices of a call. Most
@@ -50,33 +55,44 @@ class _Use:
 
     began: float                    # that look
     listened: float                 # the last one that found it at the microphone
-    used: float                     # the last one that found it listening or playing
-    played: float | None = None     # the first one that found it playing while it listened
-    let_go: float | None = None     # the first one behind `listened`: it did not listen
-    idle: float | None = None       # the first one behind `used`: it did neither
+    let_go: float | None = None     # the first one behind that: it did not listen
+    first: float | None = None      # the first one that found it playing while it listened
+    played: float = -math.inf       # the last one that found it playing
+    still: float | None = None      # the first one behind that: it did not play
 
     def see(self, t: float, listens: bool, plays: bool) -> None:
         if listens:
             self.listened, self.let_go = t, None
-            if plays and self.played is None:
-                self.played = t
+            if plays and self.first is None:
+                self.first = t
         elif self.let_go is None:
             self.let_go = t
-        if listens or plays:
-            self.used, self.idle = t, None
-        elif self.idle is None:
-            self.idle = t
+        if plays:
+            self.played, self.still = t, None
+        elif self.still is None:
+            self.still = t
 
     def is_call(self) -> bool:
-        return self.played is not None and self.listened - self.began >= HOLD_SECONDS
+        return self.first is not None and self.listened - self.began >= HOLD_SECONDS
+
+    def idle(self) -> float | None:
+        """The look that found it doing neither for the first time, None where it does something."""
+        if self.let_go is None or self.still is None:
+            return None
+        return max(self.let_go, self.still)
+
+    def used(self) -> float:
+        """The last look that found it listening or playing."""
+        return max(self.listened, self.played)
 
     def over(self, t: float, quiet_since: float | None) -> float | None:
         """When the call of this program ended, None while it goes on. Each stretch is counted from
         the look that found it begun: the computer can have slept since the one before."""
         if self.let_go is None:
-            return None
-        if self.idle is not None and t - self.idle >= NEITHER_SECONDS:
-            return self.used
+            alone = self.still is not None and t - self.still >= ALONE_SECONDS
+            return self.played if alone else None
+        if (idle := self.idle()) is not None and t - idle >= NEITHER_SECONDS:
+            return self.used()
         quiet = t if quiet_since is None else max(quiet_since, self.let_go)
         if t - self.let_go >= PLAYS_ON_SECONDS or t - quiet >= QUIET_SECONDS:
             return self.listened
@@ -102,7 +118,7 @@ class Calls:
             self.__init__()         # the clock was set back: no time that was noted fits any more
         self.at = t
         for program in listening:
-            self.uses.setdefault(program, _Use(t, t, t))
+            self.uses.setdefault(program, _Use(t, t))
         for program, use in list(self.uses.items()):
             use.see(t, program in listening, program in playing)
             if not use.is_call():
@@ -113,7 +129,7 @@ class Calls:
                 self.latest = max(self.latest, end)
         calls, went_on = self._calls(), self.goes_on()
         if calls and not went_on:
-            self.since, self.ended = min(use.played for use in calls), None
+            self.since, self.ended = min(use.first for use in calls), None
         elif went_on and not calls:
             self.ended = self.latest
         return went_on and not calls
@@ -122,10 +138,10 @@ class Calls:
         """Nobody looks any more, because the sound is not recorded. A call has ended where the last
         look found its program doing neither. Of any other one nobody knows what becomes of it."""
         calls = self._calls()
-        if any(use.idle is None for use in calls):
+        if any(use.idle() is None for use in calls):
             self.since = None
         elif calls:
-            self.ended = max([self.latest, *(use.used for use in calls)])
+            self.ended = max([self.latest, *(use.used() for use in calls)])
         self.uses = {}
 
     def goes_on(self) -> bool:
