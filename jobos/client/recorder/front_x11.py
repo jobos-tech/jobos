@@ -27,6 +27,8 @@ from dataclasses import dataclass, replace
 
 from jobos.client.recorder import front
 
+LIBRARY = "libxcb.so.1"
+
 NAMES = ("_NET_ACTIVE_WINDOW", "_NET_CLIENT_LIST_STACKING", "_NET_CURRENT_DESKTOP",
          "_NET_FRAME_EXTENTS", "_NET_SUPPORTING_WM_CHECK", "_NET_WM_DESKTOP", "_NET_WM_NAME",
          "_NET_WM_OPAQUE_REGION", "_NET_WM_STATE", "_NET_WM_STATE_HIDDEN", "_NET_WM_STATE_SHADED",
@@ -74,6 +76,14 @@ windows away. And some show two desktops at once, each on a screen of its own: a
 on the present one can be in the picture there."""
 
 
+def there() -> bool:
+    """Whether this computer has the library, without which there is no `Display`."""
+    try:
+        return bool(ctypes.CDLL(LIBRARY))
+    except OSError:
+        return False
+
+
 class Screens(Structure):
     """xcb_screen_iterator_t. A screen begins with the number of its root window."""
 
@@ -85,7 +95,7 @@ class Display:
 
     def __init__(self):
         """Raises OSError where `libxcb` is not there or the X server does not answer."""
-        self.xcb, self.lock = ctypes.CDLL("libxcb.so.1"), threading.Lock()
+        self.xcb, self.lock = ctypes.CDLL(LIBRARY), threading.Lock()
         number = c_int()
         self.connection = self.library("xcb_connect", c_void_p, (c_char_p, None),
                                        (c_void_p, byref(number)))

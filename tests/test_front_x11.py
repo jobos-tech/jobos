@@ -51,6 +51,12 @@ class Case(unittest.TestCase):
 
 
 class TheDisplay(Case):
+    def test_whether_the_library_is_there_that_opens_it(self):
+        self.assertTrue(X.there())
+        with mock.patch.object(X, "LIBRARY", "libxcb-that-nobody-has.so.1"):
+            self.assertFalse(X.there())
+            self.assertRaises(OSError, X.Display)
+
     def test_its_size_is_the_one_of_this_moment(self):
         display = self.display()
         self.assertEqual(display.size(), SCREEN)

@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos.client.recorder import linux, macos, needs
+from jobos.client.recorder import front_x11, linux, macos, needs
 
 ENCODERS = """Encoders:
  V..... = Video
@@ -40,6 +40,7 @@ class Computer(unittest.TestCase):
         self.lists = {"encoders": ENCODERS, "devices": DEVICES, "filters": FILTERS}
         self.elements = {"pipewiresrc", "videorate", "videoconvert", "x264enc", "h264parse"}
         self.session = ("2", "x11", False)
+        self.libxcb = True
         self.bindings = {linux.SYSTEM_PYTHON}
         self.cfg = {"ffmpeg": "ffmpeg", "python": "/venv/bin/python"}
         local = tempfile.TemporaryDirectory()
@@ -53,6 +54,7 @@ class Computer(unittest.TestCase):
                 mock.patch.object(needs.autostart, "login_path", self.login_path),
                 mock.patch.object(needs.subprocess, "run", self.answer),
                 mock.patch.object(linux, "local_session", lambda: self.session),
+                mock.patch.object(front_x11, "there", lambda: self.libxcb),
                 mock.patch.object(linux, "has_bindings", lambda python: python in self.bindings)):
             stand_in.start()
             self.addCleanup(stand_in.stop)
@@ -110,6 +112,16 @@ class OnLinux(Computer):
         self.assertIn("apt install x11-utils", found["xdpyinfo"].detail)
         self.assertIn("whether the display answers", found["xdpyinfo"].detail)
         self.assertIn("apt install pulseaudio-utils", found["pactl"].detail)
+
+    def test_the_library_by_which_a_display_is_asked_is_looked_for_on_x11_alone(self):
+        self.assertIn("libxcb", self.check())
+        self.libxcb = False
+        self.assertEqual(self.missing(), ["libxcb"])
+        self.assertEqual(self.check()["libxcb"].detail,
+                         "it asks the display for its size and its windows. Debian and Ubuntu: "
+                         "apt install libxcb1")
+        self.session = ("2", "wayland", False)
+        self.assertNotIn("libxcb", self.check())
 
     def test_an_ffmpeg_without_an_encoder_or_a_device_is_said_to_lack_it(self):
         self.lists["encoders"] = ENCODERS.replace("libopus", "opus")
@@ -197,7 +209,7 @@ class AtLogin(Computer):
             "login does not. Install the system's (Debian and Ubuntu: apt install ffmpeg), or name "
             "that path as \"ffmpeg\" in the recorder's settings")
         self.assertEqual(needs.verdict(dict(self.cfg, capture="auto"), list(found.values())), (
-            "1 of 4 missing. The recorder does not start without ffmpeg.", True))
+            "1 of 5 missing. The recorder does not start without ffmpeg.", True))
 
     def test_an_ffmpeg_that_neither_finds_is_missing_as_on_every_computer(self):
         self.at_login.discard("ffmpeg")

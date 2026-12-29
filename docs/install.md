@@ -18,7 +18,7 @@ installed there, with the programs of the system that the recorder works through
 
 | System | Besides ffmpeg | Tried on |
 |---|---|---|
-| Linux with X11 | `pactl`, `xdpyinfo` | Debian 13 with Xfce |
+| Linux with X11 | `pactl`, `xdpyinfo`, the library `libxcb` | Debian 13 with Xfce |
 | Linux with Wayland | `pactl`, GStreamer with its PipeWire source and its x264 encoder, and the system's Python with the D-Bus and GLib bindings | Debian 13 with GNOME 48, and no other Wayland desktop |
 | Windows | nothing | Windows 11, without a graphics chip |
 | macOS 15 or later | Xcode's command line tools, with which `jobos client helper build` builds a helper application on the Mac ([`helpers/macos`](../helpers/macos/README.md)) | macOS 27.2 on Apple silicon |

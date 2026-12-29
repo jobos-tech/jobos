@@ -182,7 +182,7 @@ def _program(name: str, use: str, package: str, path: str | None) -> Need:
 
 
 def _linux(cfg: dict, ffmpeg: str | None) -> list[Need]:
-    from jobos.client.recorder import linux
+    from jobos.client.recorder import front_x11, linux
 
     needs = _can(ffmpeg, "encoders", {"libx264": "to encode the pictures",
                                      "libopus": "to encode the sound"})
@@ -198,6 +198,10 @@ def _linux(cfg: dict, ffmpeg: str | None) -> list[Need]:
         needs += _can(ffmpeg, "devices", {"x11grab": "to read the screen"})
         needs.append(_program("xdpyinfo", "it tells whether the display answers", "x11-utils",
                               path))
+        found = front_x11.there()
+        needs.append(Need("libxcb", found, "" if found else
+                          "it asks the display for its size and its windows. Debian and Ubuntu: "
+                          "apt install libxcb1"))
     elif kind == "wayland":
         needs.append(_program("gst-launch-1.0", "it reads the screen that the desktop shares",
                               "gstreamer1.0-tools", path))
