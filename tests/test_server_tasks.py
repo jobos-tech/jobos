@@ -78,8 +78,9 @@ def own(number, text="It is attached.", **more):
 
 
 def read(*messages, chat=CHAT, **more):
-    return {"id": chat, "ok": True, "title": "Ben Sample", "complete": True, "mark": "",
-            "messages": list(messages), **more}
+    """What was read of a chat of two people, in which every message is for the person."""
+    return {"id": chat, "ok": True, "title": "Ben Sample", "kind": "two", "complete": True,
+            "mark": "", "messages": list(messages), **more}
 
 
 def delivery(*reads, names=("User Name",), **more):
@@ -2063,11 +2064,11 @@ class Jobs(TasksCase):
         self.deliver(read(said(5, text="Please send the report today.")), job="acme")
         self.tasks.card("acme", self.whole(job="acme")["id"], "card-2", "working")
         waiting = self.filed(job="globex")
-        self.assertEqual(self.deliver(read(said(5, text="Changed.")), job="globex")["filed"], 0)
+        self.assertEqual(self.deliver(read(said(5, text="This was changed.")), job="globex")["filed"], 0)
         self.assertEqual([(task["id"], task["version"]) for task in self.tasks.tasks("globex")],
                          [(waiting, 1)])
         self.tasks.card("globex", waiting, "card-9", "working")
-        self.assertEqual(self.deliver(read(said(5, text="Changed again.")), job="globex")["filed"],
+        self.assertEqual(self.deliver(read(said(5, text="This was changed again.")), job="globex")["filed"],
                          1)
         self.assertEqual([task["version"] for task in self.tasks.tasks("globex")], [2, 1])
         self.assertEqual([task["version"] for task in self.tasks.tasks("acme")], [2, 1])
@@ -2075,11 +2076,11 @@ class Jobs(TasksCase):
 
 class Views(TasksCase):
     def test_tasks_are_listed_newest_first(self):
-        self.deliver(read(said(5, text="first")))
+        self.deliver(read(said(5, text="This is the first.")))
         self.clock.now += 60
-        self.deliver(read(said(7, text="third"), said(6, text="second")))
+        self.deliver(read(said(7, text="This is the third."), said(6, text="This is the second.")))
         self.assertEqual([task["text"] for task in self.tasks.tasks("acme")],
-                         ["third", "second", "first"])
+                         ["This is the third.", "This is the second.", "This is the first."])
         self.assertEqual(len(self.tasks.tasks("acme", "new")), 3)
         self.assertEqual(len(self.tasks.tasks("acme", "open")), 3)
         self.assertEqual(self.tasks.tasks("acme", "closed"), [])

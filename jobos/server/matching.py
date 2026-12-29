@@ -191,13 +191,13 @@ def _quotes(message, draft, others) -> bool:
     of its own. The quote must show that message and no other message of the conversation:
     a quote that shows two messages ties the answer to neither."""
     quote, asked = message["quote"], draft["asked"]
-    if not _letters(message["text"]) or not _shows(quote, asked["text"]):
+    if not _letters(message["text"]) or not shows(quote, asked["text"]):
         return False
-    return not any(_shows(quote, other["text"])
+    return not any(shows(quote, other["text"])
                    for other in others if other["id"] != asked["id"])
 
 
-def _shows(quote: str | None, text: str | None) -> bool:
+def shows(quote: str | None, text: str | None) -> bool:
     """Whether a quote shows the message `text`: the words of the message's head stand in
     the quote as one run, in their order. What stands before and after them in the quote
     does not matter, because a quote is read with the name of whoever is quoted and may end

@@ -80,6 +80,9 @@ class Conversations(Tasked):
 
         cls.lone = deliver(message("lone", said, "", "Dee Sample", images=1),
                            "19:lone@thread.v2", "Dee Sample")
+        # A message without words is set aside when it is filed. This one waits.
+        with cls.store.transaction() as db:
+            cls.tasks.put(db, cls.lone, "new", cls.clock.now)
         cls.lost = deliver(message("lost", said, "And the minutes?"), "19:lost@thread.v2",
                            "Minutes")
         with cls.store._lock:

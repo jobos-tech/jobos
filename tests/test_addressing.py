@@ -1,0 +1,146 @@
+"""Whether a message is meant for the person: one test for each rule, and what is too short to be
+a question."""
+
+import unittest
+
+from jobos.server import addressing
+
+NAMES = ("Ben Sample", "Benny")
+LONG = "The count of the north shelves is done, returns are counted apart."
+"""A message of the person's own that is long enough to be known in a quote."""
+
+
+def meant(text="Please look at the build.", author="Ada Example", quote="", mentions=(),
+          title="Release", kind="group", follow=None, names=NAMES, his=()):
+    return addressing.meant(
+        {"author": author, "text": text, "quote": quote, "mentions": list(mentions)},
+        {"title": title, "kind": kind, "follow": follow}, names, iter(his))
+
+
+class ForThePerson(unittest.TestCase):
+    """The first rule that fits decides."""
+
+    def test_every_message_of_a_chat_that_the_person_set_to_every_message(self):
+        for kind in ("group", "meeting", "two", ""):
+            self.assertEqual(meant(kind=kind, follow="all"), "", kind)
+
+    def test_every_message_of_a_chat_of_two_people(self):
+        self.assertEqual(meant(kind="two", title="Ada Example"), "")
+        self.assertEqual(meant(kind="two", title="Builds"), "", "the reader has said it")
+
+    def test_a_chat_of_two_in_which_only_a_name_counts(self):
+        """As one with a program that reports each build."""
+        self.assertEqual(meant(kind="two", follow="named"), "not_named")
+        self.assertEqual(meant("Ben Sample broke the build.", kind="two", follow="named"), "")
+
+    def test_a_mention_of_him_is_for_him_and_one_of_somebody_else_is_not(self):
+        self.assertEqual(meant(mentions=["Ada Other", "Ben Sample"]), "")
+        self.assertEqual(meant(mentions=["Ben"]), "", "a mention can be the first name alone")
+        self.assertEqual(meant(mentions=["Ada Other"]), "not_named")
+        self.assertEqual(meant(mentions=["Everyone"]), "not_named")
+
+    def test_his_name_in_the_words_whole_and_in_any_case(self):
+        for text in ("benny, can you look at this?", "Can BEN  SAMPLE look at this?",
+                     "Look at this (Ben Sample)."):
+            self.assertEqual(meant(text), "", text)
+        for text in ("Can Ben look at this?", "The Bennys look at this.",
+                     "Ben and Ada Sample look at this.", "Sample Ben is not his name."):
+            self.assertEqual(meant(text), "not_named", text)
+
+    def test_a_name_without_capitals_is_found_where_no_space_parts_it_from_other_words(self):
+        for name, text in (("\u7530\u4e2d", "\u7530\u4e2d\u3055\u3093\u3001\u898b\u3066\u304f"
+                                              "\u3060\u3055\u3044"),
+                           ("\u7530\u4e2d \u592a\u90ce", "@\u7530\u4e2d\u592a\u90ce \u898b"
+                                                       "\u3066"),
+                           ("\ubbfc\uc218", "\ubbfc\uc218\uc528 \ud655\uc778 "
+                                              "\ubd80\ud0c1\ud569\ub2c8\ub2e4")):
+            with self.subTest(name=name):
+                self.assertEqual(meant(text, names=[name]), "")
+                self.assertEqual(meant(text, names=["\u4f50\u85e4"]), "not_named")
+
+    def test_a_quote_of_a_message_of_his(self):
+        quote = "The count of the north shelves is done, returns are"
+        self.assertEqual(meant("Which returns do you mean?", quote=quote, his=["Yes.", LONG]), "")
+        self.assertEqual(meant("Which returns do you mean?", quote=quote, his=["Yes."]),
+                         "not_named")
+
+    def test_a_quote_under_his_name(self):
+        """A quote is read with the name of whoever is quoted, and one of a short message shows
+        nothing else of it."""
+        self.assertEqual(meant("That is a holiday, no?", quote="Ben Sample\n14:03\nYes, Friday",
+                               his=["Yes, Friday"]), "")
+        self.assertEqual(meant("That is a holiday, no?", quote="Ada Other\n14:03\nYes, Friday"),
+                         "not_named")
+
+    def test_nothing_else(self):
+        for kind in ("group", "meeting"):
+            for follow in (None, "named"):
+                self.assertEqual(meant(kind=kind, follow=follow), "not_named")
+        self.assertEqual(meant(title="Ada Example"), "not_named",
+                         "a group that is called like the one who wrote")
+
+    def test_no_name_is_in_every_message(self):
+        self.assertEqual(meant(mentions=["Ada Other"], names=["", "  ", "-"]), "not_named")
+        self.assertEqual(meant(mentions=[""]), "not_named")
+
+
+class WhereTheReaderDoesNotSay(unittest.TestCase):
+    def test_a_chat_that_is_called_like_the_one_who_wrote_is_one_of_two(self):
+        self.assertEqual(meant(kind="", title="ada  example"), "")
+        self.assertEqual(meant(kind="", title="Ada Example, Ben Sample"), "not_named")
+        self.assertEqual(meant(kind="", title="Ada Example", follow="named"), "not_named")
+
+    def test_where_nothing_tells_what_a_chat_is_its_messages_are_for_the_person(self):
+        self.assertEqual(meant(kind="", title=" "), "")
+        self.assertEqual(meant(kind="", title="", follow="named"), "not_named")
+        self.assertEqual(meant(kind="group", title=""), "not_named")
+
+    def test_it_is_not_taken_for_one_of_two(self):
+        """All that waits in a chat of two goes aside when the person writes there."""
+        self.assertFalse(addressing.two({"kind": "", "title": ""}, ""))
+        self.assertFalse(addressing.two({"kind": "", "title": ""}, "Ada Example"))
+        self.assertTrue(addressing.two({"kind": "", "title": "Ada Example"}, "Ada Example"))
+        self.assertTrue(addressing.two({"kind": "two", "title": ""}, "Ada Example"))
+        self.assertFalse(addressing.two({"kind": "group", "title": "Ada Example"}, "Ada Example"))
+
+
+class TooShort(unittest.TestCase):
+    def test_one_or_two_words_that_ask_nothing(self):
+        for text in ("Thanks!", "ok", "Call me", "", "   ", "\U0001f44d", "+1", "\u8c22\u8c22"):
+            with self.subTest(text=text):
+                self.assertEqual(meant(text, kind="two"), "short")
+
+    def test_a_question_mark_is_a_question_whatever_stands_beside_it(self):
+        for text in ("Ben?", "Any news?", "?", "\u5728\u5417\uff1f",
+                     "\u0647\u0644 \u0627\u0646\u062a\u0647\u064a\u062a\u061f"):
+            with self.subTest(text=text):
+                self.assertEqual(meant(text, kind="two"), "")
+
+    def test_three_words_are_not_short(self):
+        self.assertEqual(meant("Send it over", kind="two"), "")
+
+    def test_a_sentence_without_spaces_is_not_one_word(self):
+        self.assertEqual(meant("\u8bf7\u628a\u62a5\u544a\u53d1\u7ed9\u6211", kind="two"), "")
+
+    def test_what_is_not_for_him_is_not_called_short(self):
+        self.assertEqual(meant("Thanks!"), "not_named")
+
+
+class Alike(unittest.TestCase):
+    def test_each_word_of_the_shorter_name_stands_in_the_longer_one(self):
+        for one, other in (("Ben", "Ben Sample"), ("ben sample", "Sample, Ben"),
+                           ("Ben Sample (Guest)", "Ben Sample"), ("Ben", "BEN")):
+            with self.subTest(one=one, other=other):
+                self.assertTrue(addressing.alike(one, other))
+                self.assertTrue(addressing.alike(other, one))
+
+    def test_a_word_that_the_other_does_not_have_parts_them(self):
+        for one, other in (("Ben Sample", "Ben Other"), ("Ben S.", "Ben Sample"),
+                           ("Benny", "Ben Sample"), ("", "Ben Sample"), ("", ""), ("-", "Ben")):
+            with self.subTest(one=one, other=other):
+                self.assertFalse(addressing.alike(one, other))
+                self.assertFalse(addressing.alike(other, one))
+
+
+if __name__ == "__main__":
+    unittest.main()

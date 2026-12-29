@@ -17,7 +17,7 @@ from tests.reader_run_support import Caller, Chrome, Served, Site
 from tests.test_reader_run_cli import READY
 from tests.test_reader_teams import A, BASE, Clock, at, chat
 
-ASKED = "Could you send me the report today?"
+ASKED = "User Name, could you send me the report today?"
 DRAFT = "Of course. It is attached, with the numbers of last week."
 
 

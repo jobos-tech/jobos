@@ -153,7 +153,7 @@ class Putting(StatesCase):
 
 class WhatIsAnswered(StatesCase):
     def test_a_new_task_has_every_key_with_nothing_in_it(self):
-        self.filed()
+        self.deliver(read(said(5), kind=""))
         [task] = self.tasks.tasks("acme")
         self.assertEqual(set(task), LISTED)
         self.assertEqual({key: task[key] for key in UNSAID}, UNSAID)

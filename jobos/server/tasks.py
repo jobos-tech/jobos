@@ -22,11 +22,13 @@ five are open. `Tasks.put` is the one place that writes a state.
 
 A task that is not open says why: `sent` (the person sent a draft), `answered` (the person
 answered without a draft), `no_reply` (there was nothing to send), `dismissed` (the person said
-that it needs none) or `done` (the person, or an agent on their word, said that it is done).
+that it needs none), `done` (the person, or an agent on their word, said that it is done),
+`not_named` (the message is for others) or `short` (it asks nothing). The last two are found when
+a message is filed, by the rules of `jobos.server.addressing`.
 
-An edit of a message whose task still waits changes that task's words. An edit of one that was
-taken is a new version, and so a new task, because whoever took the first was given the old
-words. A task holds the words of its own version: what is shown of a task, and what a draft of
+An edit of a message whose task nobody has looked at changes that task's words, and whom it is
+meant for is asked anew. An edit of one that was taken is a new version, and so a new task,
+because whoever took the first was given the old words. A task holds the words of its own version: what is shown of a task, and what a draft of
 it is held against, is what its message said when the task was taken, and what the message says
 now while the task still waits.
 
@@ -63,9 +65,9 @@ import re
 import sqlite3
 import threading
 import time
-from typing import Any, Callable
+from typing import Any, Callable, Collection
 
-from jobos.server import changes
+from jobos.server import addressing, changes
 
 SOURCES = ("teams",)
 """The applications a reader delivers from."""
@@ -75,6 +77,7 @@ SOURCES = ("teams",)
 TEXT_LIMIT = 6000      # characters of a message's words
 QUOTE_LIMIT = 600      # characters of the reply a message quotes
 FILES_LIMIT = 10       # file names of a message
+MENTIONS_LIMIT = 20    # names that a message mentions
 LIST_LIMIT = 200       # conversations in the list
 READS_LIMIT = 50       # conversations read in one pass
 MESSAGES_LIMIT = 500   # messages of one read
@@ -118,6 +121,10 @@ NO_FAULT = ("busy", "shown")
 the browser (`busy`), or the person was looking at the reader's tab (`shown`). Nothing is
 wrong then, so such deliveries are counted apart from those that failed, the two together."""
 
+KINDS = ("", "two", "group", "meeting")
+"""What a reader says of who is in a conversation: that it cannot tell, two people, a group, or
+those of a meeting."""
+
 MARKS = ("", "restored", "lost")
 """What a read says of the unread mark of its conversation: nothing, that it took the mark
 and gave it back, or that it took the mark and could not give it back."""
@@ -125,6 +132,8 @@ and gave it back, or that it took the mark and could not give it back."""
 STATES = ("new", "working", "ready", "yours", "waiting", "aside", "closed")
 _WHO = {"new": "nobody", "working": "agent", "ready": "you", "yours": "you", "waiting": "other",
         "aside": "nobody", "closed": "nobody"}
+_UNSEEN = ("not_named", "short")
+"""Why a task can be set aside when it is filed, and so before anybody was given its words."""
 _PLACE = ("why", "own_message", "was")
 """The columns that say of a task that is off the list how it came there."""
 _SAID = ("what", "missing", "to_do", "deadline", "whom", "part_of", "kept", "lost_at")
@@ -361,9 +370,10 @@ CREATE TABLE IF NOT EXISTS drafts (
 """The four tables that a step of the records adds columns to, as they were before it: a file from
 before there were tasks has none of them when the step runs (`jobos.server.store`)."""
 
-# A conversation goes by the newest title that was given for it. A list or a read that gives
-# none leaves the title that is known.
-_TITLE = "title = CASE WHEN excluded.title != '' THEN excluded.title ELSE title END"
+# A conversation goes by the newest title, kind and link that were given for it. A list or a read
+# that gives none leaves what is known.
+_GIVEN = ", ".join(f"{name} = CASE WHEN excluded.{name} != '' THEN excluded.{name} ELSE {name} END"
+                   for name in ("title", "kind", "link"))
 
 # A task with what the list says of it: the task itself, which holds the author and the words
 # of its version, what is known of its conversation, the words of its draft that awaits the
@@ -432,15 +442,20 @@ class Tasks:
     conversation that are whole, the newest `OTHERS` at most, each `{"id", "text"}`, in the
     order they were sent. It is called inside the transaction that files the delivery, so a
     fault in it leaves nothing of that delivery.
+
+    `names(job)` gives the names by which the settings of a job know the person. They count
+    beside those that a delivery gives, where a message is held against who it is meant for.
     """
 
     def __init__(self, connection: sqlite3.Connection, lock: threading.RLock,
                  clock: Callable[[], float] = time.time,
-                 answered: Callable[[dict, list, list], dict | None] | None = None):
+                 answered: Callable[[dict, list, list], dict | None] | None = None,
+                 names: Callable[[str], Collection[str]] = lambda job: ()):
         self._connection = connection
         self._lock = lock
         self.clock = clock
         self._answered = answered
+        self._names = names
 
     @contextlib.contextmanager
     def _write(self):
@@ -554,17 +569,18 @@ class Tasks:
 
     def _listed(self, db, job: str, delivery: dict) -> None:
         """Store each conversation that the list shows for the first time, with what the
-        list shows of it. Of a conversation that is stored already a list changes the title
-        only: its place, its section and its unread mark are kept as of its last turn, so
-        that a change for which a pass had no read left is still a change at the next pass.
+        list shows of it. Of a conversation that is stored already a list changes the title,
+        the kind and the link only: its place, its section and its unread mark are kept as of
+        its last turn, so that a change for which a pass had no read left is still a change at
+        the next pass.
         """
         for row in delivery["list"]:
             db.execute(
-                "INSERT INTO conversations (job, source, id, title, section, position, unread) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (job, source, id) DO UPDATE SET "
-                + _TITLE,
+                "INSERT INTO conversations (job, source, id, title, section, position, unread, "
+                "kind, link) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT (job, source, id) DO UPDATE SET " + _GIVEN,
                 (job, delivery["source"], row["id"], row["title"], row["section"], row["index"],
-                 row["unread"]))
+                 row["unread"], row["kind"], row["link"]))
 
     def _read(self, db, reader: tuple, delivery: dict, read: dict, at: float,
               since: int) -> tuple:
@@ -589,9 +605,10 @@ class Tasks:
         job, _, source = reader
         key = (job, source, read["id"])
         if read["ok"]:
-            db.execute("INSERT INTO conversations (job, source, id, title) VALUES (?, ?, ?, ?) "
-                       "ON CONFLICT (job, source, id) DO UPDATE SET " + _TITLE,
-                       (*key, read["title"]))
+            db.execute("INSERT INTO conversations (job, source, id, title, kind, link) "
+                       "VALUES (?, ?, ?, ?, ?, ?) "
+                       "ON CONFLICT (job, source, id) DO UPDATE SET " + _GIVEN,
+                       (*key, read["title"], read["kind"], read["link"]))
         # The reader holds the next list against what the list showed when a conversation
         # last had its turn. A conversation that the list of this delivery does not show
         # keeps what was shown of it before.
@@ -614,11 +631,17 @@ class Tasks:
             # The newest stored message moves on all the same, so that nothing but this event
             # shows the gap afterward.
             self._event(db, reader, at, "incomplete", read["id"])
+        # What decides whom a message is for: what is known of the conversation, and the names
+        # of the person.
+        chat = dict(db.execute("SELECT title, kind, follow FROM conversations WHERE job = ? "
+                               "AND source = ? AND id = ?", key).fetchone())
+        chat["names"] = [*delivery["names"], *self._names(job)]
         # Every message of the read is stored before any is acted on, so that whatever is
         # asked about one of them sees the conversation as far as it is known. They are acted
         # on in the order they were sent, whatever order the read gave them in.
-        messages = [{**message, "context": message["context"] or message["sent"] <= since}
-                    for message in read["messages"]]
+        messages = [{**message, "context": message["context"] or message["sent"] <= since,
+                     "named": addressing.mentions(message["mentions"], chat["names"])
+                     if message["mentions"] else None} for message in read["messages"]]
         told = [(message, self._store(db, key, message)) for message in messages]
         filed = closed = 0
         for message, was in sorted(told, key=lambda pair: pair[0]["id"]):
@@ -627,9 +650,9 @@ class Tasks:
                     closed += self._offer(db, key, message, at)
                 continue
             if was == "new":
-                filed += self._version(db, key, message, 1, at)
+                filed += self._version(db, key, chat, message, 1, at)
             elif was == "edited":
-                filed += self._edited(db, key, message, at)
+                filed += self._edited(db, key, chat, message, at)
         # The reader is told both with its next plan: how long ago a conversation had its
         # turn decides whose turn it is, and its newest stored message is how far the server
         # knows it. A conversation had its turn when the pass that read it began, which is
@@ -712,53 +735,75 @@ class Tasks:
         if stored is None or (stored["waiting"] and whole):
             db.execute(
                 "INSERT OR REPLACE INTO messages (job, source, conversation, id, author, own, "
-                "sent, text, quote, files, images, digest, context, waiting) VALUES (?, ?, ?, ?, "
-                "?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "sent, text, quote, files, images, digest, context, waiting, named) VALUES (?, "
+                "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (*values, message["author"], message["own"], message["sent"], message["text"],
                  message["quote"], files, message["images"], message["digest"],
-                 message["context"], not whole))
+                 message["context"], not whole, message["named"]))
             if not whole:
                 return "waiting"
             return "context" if message["context"] else "new"
         if not whole or stored["digest"] == message["digest"]:
             return "same"
         db.execute("UPDATE messages SET text = ?, quote = ?, files = ?, images = ?, digest = ?, "
-                   "edited = 1" + where,
+                   "named = ?, edited = 1" + where,
                    (message["text"], message["quote"], files, message["images"],
-                    message["digest"], *values))
+                    message["digest"], message["named"], *values))
         return "edited"
 
-    def _version(self, db, key: tuple, message: dict, version: int, at: float) -> int:
-        """File one version of a message as a task that waits, with the words of that
-        version. A version exists once, and filing it again changes nothing. -> 1 if it was
-        filed, else 0."""
-        return db.execute("INSERT OR IGNORE INTO tasks (job, source, conversation, message, "
+    def _version(self, db, key: tuple, chat: dict, message: dict, version: int,
+                 at: float) -> int:
+        """File one version of a message as a task, with the words of that version. It waits,
+        or is set aside at once (`_judge`). A version exists once, and filing it again changes
+        nothing. In a conversation of which the person wants nothing no task is filed. -> 1 if
+        it was filed, else 0."""
+        if chat["follow"] == "none":
+            return 0
+        made = db.execute("INSERT OR IGNORE INTO tasks (job, source, conversation, message, "
                           "version, author, text, quote, files, images, state, filed_at) "
                           "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?)",
-                          (*key, message["id"], version, *_words(message), at)).rowcount
+                          (*key, message["id"], version, *_words(message), at))
+        if made.rowcount:
+            self._judge(db, key, chat, message, made.lastrowid, at)
+        return made.rowcount
 
-    def _edited(self, db, key: tuple, message: dict, at: float) -> int:
+    def _judge(self, db, key: tuple, chat: dict, message: dict, identifier: int,
+               at: float) -> None:
+        """Have the task of a message wait, or set it aside where the message is not meant for
+        the person or is too short to ask anything."""
+        his = (row["text"] for row in db.execute(
+            "SELECT text FROM messages WHERE job = ? AND source = ? AND conversation = ? "
+            "AND own = 1 AND waiting = 0 ORDER BY id DESC", key))
+        why = addressing.meant(message, chat, chat["names"], his)
+        self.put(db, identifier, "aside" if why else "new", at, why=why or None)
+
+    def _edited(self, db, key: tuple, chat: dict, message: dict, at: float) -> int:
         """Take an edit of somebody else's message to the tasks of that message. -> how many
         tasks that filed.
 
-        Nobody was given the words of a task that still waits, so that task takes the new
-        ones. Whoever took a task was given its words: the new ones are then the next
-        version, a task of its own, and every earlier version stays as it was. An edit that
-        reads as context files no version, and a message that never was a task stays none.
+        Nobody was given the words of a task that still waits, or that was set aside when it
+        was filed (`_UNSEEN`), so that task takes the new ones, and is judged by them: an edit
+        can add the name of the person. In a conversation of which the person wants nothing
+        by now it stays where it is. Whoever took a task was given its words: the new ones are
+        then the next version, a task of its own, and every earlier version stays as it was. An
+        edit that reads as context files no version, and a message that never was a task stays
+        none.
         """
         latest = db.execute(
-            "SELECT id, version, state FROM tasks WHERE job = ? AND source = ? "
+            "SELECT id, version, state, why FROM tasks WHERE job = ? AND source = ? "
             "AND conversation = ? AND message = ? ORDER BY version DESC LIMIT 1",
             (*key, message["id"])).fetchone()
         if latest is None:
             return 0
-        if latest["state"] == "new":
+        if latest["state"] == "new" or latest["state"] == "aside" and latest["why"] in _UNSEEN:
             db.execute("UPDATE tasks SET author = ?, text = ?, quote = ?, files = ?, images = ? "
                        "WHERE id = ?", (*_words(message), latest["id"]))
+            if chat["follow"] != "none":
+                self._judge(db, key, chat, message, latest["id"], at)
             return 0
         if message["context"]:
             return 0
-        return self._version(db, key, message, latest["version"] + 1, at)
+        return self._version(db, key, chat, message, latest["version"] + 1, at)
 
     # The life of a task
 
@@ -1218,6 +1263,19 @@ def _named(value: Any, name: str) -> str:
     return _text(value, name)
 
 
+def _kind(value: Any, name: str) -> str:
+    if value not in KINDS:
+        _refuse(f'{name} must be "", "two", "group" or "meeting"')
+    return value
+
+
+def _link(value: Any, name: str) -> str:
+    """The address that opens a conversation. The page offers it as a link, and an address of
+    another kind can be one that the browser runs, so any but one of the web is taken for none."""
+    value = _text(value, name)
+    return value if re.fullmatch(r"https://[^\s/]\S*", value) else ""
+
+
 def _mark(value: Any, name: str) -> str:
     if value not in MARKS:
         _refuse(f'{name} must be "", "restored" or "lost"')
@@ -1273,6 +1331,7 @@ def _delivery(body: Any) -> dict:
         _refuse("frames must be an object")
     return {
         "source": body["source"],
+        "names": names,
         "since": since,
         "ok": _flag(body.get("ok"), "ok"),
         "error": _text(body.get("error", ""), "error"),
@@ -1304,7 +1363,9 @@ def _listed(row: dict, name: str) -> dict:
             "title": _text(row.get("title", ""), f"{name}.title"),
             "section": _text(row.get("section", ""), f"{name}.section"),
             "index": _whole_number(row["index"], f"{name}.index") if "index" in row else None,
-            "unread": _flag(row.get("unread", False), f"{name}.unread")}
+            "unread": _flag(row.get("unread", False), f"{name}.unread"),
+            "kind": _kind(row.get("kind", ""), f"{name}.kind"),
+            "link": _link(row.get("link", ""), f"{name}.link")}
 
 
 def _reading(row: dict, name: str, own: set[str], source: str) -> dict:
@@ -1318,6 +1379,8 @@ def _reading(row: dict, name: str, own: set[str], source: str) -> dict:
     return {**read, "ok": _flag(row.get("ok"), f"{name}.ok"),
             "error": _text(row.get("error", ""), f"{name}.error"),
             "title": _text(row.get("title", ""), f"{name}.title"),
+            "kind": _kind(row.get("kind", ""), f"{name}.kind"),
+            "link": _link(row.get("link", ""), f"{name}.link"),
             "complete": _flag(row.get("complete", True), f"{name}.complete"),
             "mark": _mark(row.get("mark", ""), f"{name}.mark"),
             "messages": [message for message in told if message is not None]}
@@ -1342,6 +1405,12 @@ def _message(row: dict, name: str, own: set[str], source: str) -> dict | None:
     if len(files) > FILES_LIMIT:
         _refuse(f"{name}.files holds more than {FILES_LIMIT} entries")
     files = [_text(file, f"{name}.files[{number}]") for number, file in enumerate(files)]
+    mentions = row.get("mentions", [])
+    if not isinstance(mentions, list):
+        _refuse(f"{name}.mentions must be a list of names")
+    if len(mentions) > MENTIONS_LIMIT:
+        _refuse(f"{name}.mentions holds more than {MENTIONS_LIMIT} entries")
+    mentions = [_text(one, f"{name}.mentions[{number}]") for number, one in enumerate(mentions)]
     context = _flag(row.get("context", False), f"{name}.context")
     return {
         "id": identifier, "author": author, "sent": sent, "text": text, "quote": quote,
@@ -1352,5 +1421,6 @@ def _message(row: dict, name: str, own: set[str], source: str) -> dict | None:
         # older than the moment its job goes by is seen when the delivery is filed. Context
         # is no work, and is kept for whoever works on a later message.
         "context": context,
+        "mentions": mentions,
         "digest": hashlib.sha256(json.dumps([text, quote, files]).encode()).hexdigest(),
     }

@@ -134,7 +134,8 @@ class Listing(CommandCase):
     def test_what_awaits_the_person_comes_first_then_what_an_agent_has_then_what_waits(self):
         ids = []
         for number in range(6):
-            ids.append(self.filed(5 + number, f"Message {number}.", f"19:{number}@thread.v2"))
+            ids.append(self.filed(5 + number, f"This is message {number}.",
+                                  f"19:{number}@thread.v2"))
             self.clock.now += 60
         first_new, working, first_ready, second_new, second_ready, closed = ids
         self.kept.card("acme", working, "card-1", "working")
@@ -168,13 +169,16 @@ class Listing(CommandCase):
                                "it. ...")
         self.assertEqual(len(line.partition("Ben Sample  Ben Sample  ")[2]), 80 + 3)
         self.assertEqual(tasks_cli.FIRST, 80)
-        exact = self.filed(6, "x" * 80, OTHER_CHAT)
+        exact = self.filed(6, "I ask " + "x" * 74, OTHER_CHAT)
         [line, _] = self.printed("tasks", "acme").splitlines()
-        self.assertTrue(line.endswith("  " + "x" * 80), "what fits is not marked as cut")
+        self.assertTrue(line.endswith("  I ask " + "x" * 74), "what fits is not marked as cut")
         self.assertEqual(int(line.split()[0]), exact)
 
     def test_a_task_without_words_or_without_a_title_says_what_it_has(self):
         task = self.filed(5, "", title="", files=["report.pdf"])
+        # A message without words is set aside when it is filed.
+        with self.store.transaction() as db:
+            self.kept.put(db, task, "new", self.clock.now)
         self.assertEqual(self.printed("tasks", "acme"),
                          f"   {task}  new      Ben Sample  (no words)\n")
 
@@ -214,11 +218,11 @@ class Listing(CommandCase):
                                                      encoding="ascii"))
 
     def test_the_tasks_of_one_job_are_listed_and_a_job_that_is_not_there_is_said(self):
-        ours = self.filed(5, "For acme.")
-        theirs = self.filed(5, "For globex.", job="globex")
+        ours = self.filed(5, "This is for acme.")
+        theirs = self.filed(5, "This is for globex.", job="globex")
         self.assertEqual([line.split()[0] for line in self.printed("tasks", "acme").splitlines()],
                          [str(ours)])
-        self.assertIn("For globex.", self.printed("tasks", "globex"))
+        self.assertIn("This is for globex.", self.printed("tasks", "globex"))
         self.assertNotEqual(ours, theirs)
         self.assertEqual(self.refused("tasks", "nowhere"),
                          "jobos: there is no job called nowhere")

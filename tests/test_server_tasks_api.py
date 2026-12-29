@@ -531,7 +531,7 @@ class Listing(OwnerCase):
             "filed": self.clock.now - 60, "closed": None, "source": "teams",
             "conversation": CHAT, "title": "Ben Sample", "message": str(SINCE + 5),
             "version": 1, "author": "Ben Sample", "text": "Please send the report.",
-            "draft": None, **UNSAID})
+            "draft": None, **UNSAID, "kind": "two"})
         self.assertEqual((set(found[0]), found[0]["state"], found[0]["draft"]),
                          (LISTED, "ready", "Both are attached."))
         self.assertEqual(self.listing(job="globex"), [])
@@ -876,8 +876,8 @@ class WhoMayAskAsTheOwner(OwnerCase):
                          identifier, "the key reads a narrowed list as well")
 
     def test_two_jobs_neither_sees_nor_changes_a_task_of_the_other(self):
-        ours = self.filed(5, "For acme.")
-        theirs = self.filed(5, "For globex.", token=self.other_token)
+        ours = self.filed(5, "This is for acme.")
+        theirs = self.filed(5, "This is for globex.", token=self.other_token)
         self.assertEqual(ours, 1)
         self.assertEqual(theirs, 2)
         for identifier, job, other in ((ours, "acme", "globex"), (theirs, "globex", "acme")):

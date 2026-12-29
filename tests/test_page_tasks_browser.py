@@ -250,6 +250,9 @@ class Shown(Tasked):
         cls.long = cls.ask(7, LONG, "Ada Example", ADA, "Ada Example")
         cls.invoice = cls.ask(8, "Where is the invoice?", TURNED)
         cls.picture = cls.ask(9, "", images=1)
+        # A message without words is set aside when it is filed. This one waits.
+        with cls.store.transaction() as db:
+            cls.tasks.put(db, cls.picture, "new", cls.clock.now)
         cls.tag = cls.ask(10, ASKED, MARKUP, PLANS, TITLE)
         cls.thanks = cls.ask(11, "Thank you.")
         cls.tasks.card("acme", cls.invoice, "card-1", "working")

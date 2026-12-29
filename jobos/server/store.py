@@ -495,7 +495,8 @@ class Store:
                 raise unusable(self.path, error) from error
             raise
         self.notes = notes.Notes(self._connection, self._lock, clock, self)
-        self.tasks = tasks.Tasks(self._connection, self._lock, clock, matching.answered)
+        self.tasks = tasks.Tasks(self._connection, self._lock, clock, matching.answered,
+                                 self._person)
         self.variables = variables.Variables(self)
         self.screen_text = screen_text.Texts(self._connection, self._lock, clock, self.variables)
         self.heard = hearing.Heard(self)
@@ -507,6 +508,11 @@ class Store:
         self.records = records.Records(self)
         self.work = _work().Work(self)
         self.reads = reads.Reads(self)
+
+    def _person(self, job: str) -> list[str]:
+        """The names by which the settings of a job know the person."""
+        kept = self.job_settings.all(job)
+        return [kept["person"], *kept["others"]]
 
     def _prepare(self) -> None:
         """Create what a new file lacks and bring an older file up to date.
