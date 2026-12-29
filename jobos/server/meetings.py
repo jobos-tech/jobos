@@ -1,7 +1,7 @@
 """Meetings: the stretches of a job's recording in which a conversation was heard.
 
 Nothing has to be started for a meeting. A computer is recorded all day, and conversations are
-found afterward from the sound it delivered, in three steps:
+found in the sound it delivers, in three steps:
 
 1. **Measure.** A sound segment holds two mono streams: `far`, what the computer played, and
    `near`, its microphone. Opus spends next to nothing on silence, so the bytes of a stream
@@ -9,18 +9,20 @@ found afterward from the sound it delivered, in three steps:
    archived segment is measured once with `ffprobe`: the bytes of each side, and how long it
    is. The records keep the result.
 2. **Judge.** A period of five minutes has sound when its far side holds more than `FACTOR`
-   times what a silent stream of its length holds. Only the far side is judged: a person
-   who talks in the room with nothing playing fills the microphone's side and the file, and
-   is not in a meeting. What silence holds is taken from the measurements themselves,
-   because it depends on the encoder (`floor`).
+   times what a silent stream of its length holds, or of a whole period for as long as more of
+   it is awaited (`sounding`). Only the far side is judged: a person who talks in the room with
+   nothing playing fills the microphone's side and the file, and is not in a meeting. What
+   silence holds is taken from the measurements themselves, because it depends on the encoder
+   (`floor`).
 3. **Join.** Periods with sound that follow each other are a run, and a run is a meeting,
    widened by a period at each end. It is one from its first period on, and is marked as open
    until the periods that end the run are over (`found`).
 
-`Pass` does this in the running server about once a minute and brings the meetings in the
-records in line with what it finds. Between its rounds it has the transcripts made
-(`jobos.server.transcribe`). The numbers below were measured on real working days
-against sound that was decoded and listened to. They are kept as they were measured.
+`Pass` does this in the running server, when a sound file arrives and about once a minute,
+and brings the meetings in the records in line with what it finds. Between its rounds it has
+the transcripts made (`jobos.server.transcribe`). The numbers below were measured on real
+working days against sound that was decoded and listened to. They are kept as they were
+measured.
 
 Two limits follow from reading sizes. A call taken somewhere else than on the recorded
 computer plays nothing there, so it has no far side and is not found. And any sound the
@@ -101,10 +103,11 @@ PROBE_SECONDS = 60
 second."""
 
 EVERY = 60.0
-"""Seconds from one pass to the next."""
+"""Seconds from one pass to the next, where no sound file arrives in between."""
 
 TICK = 2.0
-"""Seconds from one look at the transcript that is being made to the next."""
+"""Seconds from one look at the transcript that is being made to the next, and the time for which
+no sound file has arrived before such a look (`Pass.run`)."""
 
 
 class MeetingsError(Exception):
@@ -425,16 +428,17 @@ def listed(store: Store, job: str, start: int | None = None, end: int | None = N
 
 
 class Pass:
-    """What the running server does for meetings about once a minute: measure the sound
-    segments that are new, work the meetings out again, and bring the records in line.
+    """What the running server does for meetings whenever a sound file arrives, and about once a
+    minute: measure the sound segments that are new, work the meetings out again, and bring the
+    records in line.
 
     Working them out again is safe to repeat. A meeting that is found as the records have
     it is not touched; one that a late segment extended, or joined with the next, is
     updated and its transcript is due again.
 
     `maker` is what makes the transcripts (`jobos.server.transcribe.Maker`). The pass tells
-    it of meetings that changed or are gone, looks after it every `TICK` seconds, and ends
-    it when the pass ends.
+    it of meetings that changed or are gone, looks after it every `TICK` seconds in which no
+    sound file arrives, and ends it when the pass ends.
 
     `lock` is held while the pass writes a measurement down, while it works the meetings of a
     computer out and while it looks after the maker. All of that is short, and measuring, which
@@ -449,6 +453,7 @@ class Pass:
         self.clock = clock
         self.maker = maker
         self.lock = threading.RLock()
+        self._woken = threading.Event()
         self.ffprobe = probe_for(settings)
         self._said = False
 
@@ -532,30 +537,51 @@ class Pass:
                         self.maker.forget(job, identifier)
         return changes
 
+    def wake(self) -> None:
+        """Have a pass begin now, because a sound file has arrived. This waits for nothing, also
+        where somebody holds the lock. A pass that is at work can have asked for the new files
+        already, so another one follows it."""
+        self._woken.set()
+
     def run(self, stop: threading.Event, every: float = EVERY, tick: float | None = None) -> None:
-        """Pass after pass until `stop` is set, with a look at the transcripts in between.
-        A pass that fails is logged, and the next one is tried: the listener must not lose
-        its meetings to one bad file."""
+        """Pass after pass until `stop` is set, with a look at the transcripts in between: one
+        whenever a sound file has arrived (`wake`), and one after `every` seconds, for what the
+        clock decides. A pass that fails is logged, and the next one is tried: the listener must
+        not lose its meetings to one bad file."""
         wait = every if self.maker is None else min(every, TICK if tick is None else tick)
         if self.maker is not None:
             with self.lock:
                 self.maker.begin()
+
+        def end() -> None:
+            stop.wait()
+            self._woken.set()
+
+        # There is one thing to wait for between two looks, so the end of the server wakes too.
+        threading.Thread(target=end, name="jobos-meetings-end", daemon=True).start()
         due = time.monotonic()
         try:
             while not stop.is_set():
-                if time.monotonic() >= due:
+                woken = self._woken.is_set()
+                if woken or time.monotonic() >= due:
+                    self._woken.clear()     # what arrives from here on is for the next pass
                     due = time.monotonic() + every
                     try:
                         self.once(stop)
                     except Exception as error:
                         log.exception("the pass for meetings failed: %s", error)
-                if self.maker is not None:
+                # Files that follow each other closely are what a computer could not deliver before.
+                # A transcript that is begun between two of them is of half a meeting, and the
+                # next file has it given up. So the maker waits until none has come for a tick.
+                if self.maker is not None and not woken:
                     try:
                         with self.lock:
                             self.maker.tend()
                     except Exception as error:
                         log.exception("making transcripts failed: %s", error)
-                stop.wait(wait)
+                # The wake of an end that came before the wakes were taken above went with them.
+                if not stop.is_set():
+                    self._woken.wait(wait)
         finally:
             if self.maker is not None:
                 with self.lock:

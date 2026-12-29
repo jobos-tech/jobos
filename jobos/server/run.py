@@ -409,8 +409,9 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
             if hasattr(signal, name):
                 signal.signal(getattr(signal, name), lambda *_: stop.set())
 
-    # Meetings are found by a pass of its own, about once a minute. It also has their
-    # transcripts made, one at a time in a child process, and ends both with `stop`.
+    # Meetings are found by a pass of its own, when a sound file arrives and about once a
+    # minute. It also has their transcripts made, one at a time in a child process, and ends
+    # both with `stop`.
     service.settings = configured
     service.state = dirs.state      # where the lines of the agent's requests wait
     # The engine that the settings choose is asked for now, so that one that is broken
@@ -418,6 +419,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     engines.choose(configured)
     maker = transcribe.Maker(store, service.archive, dirs.state, configured)
     finder = meetings.Pass(store, service.archive, configured, maker=maker)
+    service.sound_arrived = finder.wake
     # The pictures that a server which was ended in the middle of a recording left go now, also
     # where this one reads none.
     reader = text_pass.Pass(store, service.archive, dirs.state, configured)

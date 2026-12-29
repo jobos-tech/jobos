@@ -367,6 +367,8 @@ class Service:
                     resumed=first is None):
                 # The deletion was made while the last piece arrived.
                 return self._turn_away(client, name, total)
+            if parsed[0] == ring.AUDIO and self.sound_arrived is not None:
+                self.sound_arrived()
             # An upload of other bytes is one of the file as it was before it changed. Its client
             # does not go on with it, because it asks by the digest that the file has now. Whoever
             # still sends one is told `out_of_step` and begins it again. The recording is held,
@@ -483,6 +485,10 @@ class Service:
 
     deletions: deletion.Deletions
     """What deletes a stretch at a person's word, which `run.serve` gives the service."""
+
+    sound_arrived: Callable[[], None] | None = None
+    """What is called when a sound file has arrived and the records have its row, which `run.serve`
+    gives the service: it wakes the pass for meetings, and returns at once."""
 
     def meetings(self, job: str, query: dict[str, list[str]],
                  identifier: str | None = None) -> dict:
