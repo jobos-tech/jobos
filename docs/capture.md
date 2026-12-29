@@ -242,8 +242,10 @@ A file is named by the second in which it was begun, and that is what every late
 a moment is answered from. In the first pass after each full five minutes of the clock the
 recorder starts a new writer, with a feeder of its own, and then ends the one before it. So two
 programs read the source for a moment. The new file begins with the first picture that the new
-feeder writes. That picture has to be a key frame, and what passes before it comes is in no file:
-a feeder that needs a second for it costs that second at every change of files.
+feeder writes. That picture has to be a key frame, and what passes before it comes is in no
+file: a feeder that needs a second for it costs that second at every change of files. JobOS's
+own module for macOS loses about a third of a second of the sound there, and a little less of
+the picture.
 
 A source that only one program can read, or that takes longer to open than can be missed, has
 `lasting = ("video",)`. Its writer is started once, with its feeder if it has one, and ffmpeg cuts

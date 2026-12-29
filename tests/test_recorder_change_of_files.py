@@ -210,7 +210,7 @@ class AtAChangeOfFiles(at_the_sign.MacOSInTheRecordersLoop):
                 self.afresh()
 
     def test_the_next_files_begin_before_the_old_ones_end(self):
-        """So that nothing is missing between them where nobody has stopped the recording."""
+        """So that as little as possible is missing between them where nobody has stopped it."""
         happened = []
 
         def starts():

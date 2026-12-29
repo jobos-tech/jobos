@@ -1092,9 +1092,10 @@ class Writer:
         if self.stopped():
             return self._state("waiting")
         if self.roll_due():
-            # The next file is opened before this one is closed. The two overlap by less than
-            # a second, at the boundary, where a reader joins the files anyway; closing first
-            # would lose the seconds a new writer takes to start.
+            # The next file is opened before this one is closed: closing first would lose all of
+            # the time that a new writer takes to start. Where that takes longer than the end of
+            # the old one, as on macOS, the rest of it is lost all the same. Where it does not,
+            # the two files overlap by less than a second, and a reader joins them there anyway.
             old_proc, old_feeder = self.proc, self.feeder
             self._account_segment(old_proc)
             self.encoder_failures = 0       # this one ran a whole period

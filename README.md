@@ -2117,15 +2117,23 @@ Stop Sharing ends the one whose page is on show, and that pauses the whole recor
 ends the other within some seconds, and nothing is recorded until `jobos client resume`. A second
 click does no harm.
 
-Every five minutes the recorder begins new files. The open menu can close by itself at that moment;
-open it again. If you click on Stop Sharing right before it, the recording stops, but macOS can go
-on showing its sign, or a dot beside the clock, until the Mac is started anew. Stop Sharing does
-nothing on an entry that is left like this, and the menu does not tell it from the entry of a
-recording that runs. So go by `jobos client status`, which says whether the computer records.
-`jobos client pause` stops the recording whatever the menu shows. When this was tried on macOS
-27.2, in a virtual machine, 24 of 33 clicks on Stop Sharing reached the recorder, and each of these
-stopped the recording. The other nine did nothing: eight were made while such an entry stood in the
-menu, and one when the menu had just closed.
+Every five minutes the recorder begins new files, and for that it ends both streams and begins them
+again. About a third of a second of the sound is missing there each time, and a little less of the
+picture. The open menu can close by itself at that moment, and a click on Stop Sharing that falls
+into it can be lost. So if the purple sign is still there ten seconds after your click, the
+recording goes on: open the menu again and click once more. `jobos client status` says whether the
+computer records, and `jobos client pause` stops the recording whatever the menu shows.
+
+macOS can go on showing its sign, or a dot beside the clock, for a recording that is over. It does
+so where a program that records crashes, or is ended by force, in the first moments of its
+recording. Stop Sharing does nothing on such an entry, and the menu does not tell it from the entry
+of a recording that runs. So go by `jobos client status` there, and log out of the Mac and in again
+to remove the entry.
+
+When this was tried on macOS 27.2, in a virtual machine, sixteen of nineteen clicks on Stop Sharing
+stopped the recording, and nothing stayed in the menu bar after any of them. Thirteen of the
+nineteen were aimed at a change of files. Three of these came within a fifth of a second after the
+recorder had begun to change them, and there the recording went on.
 
 The server's page is served to a browser on the server's own computer and loads nothing from
 anywhere else. To play a recording, the server makes a file of it in the directory `play` under
@@ -2591,8 +2599,10 @@ On macOS 27.2, in a virtual machine and with the server on the same computer, `j
 --last 1m` was given seventeen times while the computer recorded. Each time it deleted the
 recording that was being written, and once an earlier one that was at the server. Nine times a
 click on Stop Sharing had reached the recorder, from five seconds before the command to nearly five
-seconds after it, and recording stayed paused. The other eight times it went on by itself. The
-other forms of the command have not been tried there.
+seconds after it, and recording stayed paused. The other eight times it went on by itself. After
+the changes since then it was given six times more, with the same result: three clicks, from four
+seconds before the command to one second after it, were kept, and the other three times recording
+went on by itself. The other forms of the command have not been tried there.
 
 The words of the screens in a deleted stretch, recordings of an earlier day and a server with
 several computers have not been tried, and neither has the command on Windows, where another
