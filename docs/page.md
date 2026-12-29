@@ -333,7 +333,8 @@ the time of a day have one together. A line names a task, a download and a piece
 numbers, a statement by its identifier and the others by their names, and holds no word of a task or
 of a statement, no title and no value. Without a job the command lists the changes of every job. It
 gives the newest 50, or as many as `--limit` says, up to 1000. What was deleted is in a list of its
-own ([Deleting a stretch](privacy.md#deleting-a-stretch)).
+own, in which a deletion by the name of an application has an entry for each stretch that it took
+([Deleting a stretch](privacy.md#deleting-a-stretch)).
 
 To see the page from another computer, forward the server's port to yours with the same number
 on both sides, run `jobos server page` on the server's computer and open the address it prints

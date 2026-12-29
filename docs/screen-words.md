@@ -235,7 +235,8 @@ stood on the screens, and `--said` only what was said.
 An answer has up to twenty places of each kind, or as many as `--limit` says, up to 100. Where there
 are older ones it names the `--next` that asks for them, behind the `--screens` or the `--said` that
 it belongs to. `--last 2h`, `--day 2026-03-14`, or `--from` and `--to` narrow the search to a
-stretch of time, and `--client` to one computer.
+stretch of time, and `--client` to one computer. `--app calc` narrows it to what stood on the
+screens while an application with that in its name was in front.
 
 ```
 jobos server activity acme --last 1h
@@ -260,7 +261,8 @@ Under the title of a window, `=` marks what stood there when it came to the fron
 first seen later. Each row is told once, where it was first seen. Beside the windows the text tells
 the meetings and the times without a recording, those that were deleted and those that were not
 read. The text has 12,000 characters at most. Of a longer stretch it says less about each window
-and counts what it leaves out. The stretch and the computer are named as for the search.
+and counts what it leaves out. The stretch, the computer and an application are named as for the
+search.
 
 Where the clock is put forward or back within the stretch, there are two texts of up to 12,000
 characters each, one for each side of the change. The times in a text have no offset from UTC, so a
@@ -273,6 +275,11 @@ front has changed a few times. Before that, as in the first minutes of a day, th
 in the place of the title. What stands at one height is one row, with ` | ` between its parts, so
 two windows side by side are read across. [The text of a
 stretch](../ARCHITECTURE.md#the-text-of-a-stretch) has the rules.
+
+Where a computer keeps a log of its windows, the text begins with the applications that were in
+front and for how long, and the title in it is that of the window, behind the name of the
+application. No recorder of JobOS keeps this log yet. Until one does, `--app` finds nothing, and
+both commands say that nothing is noted of the windows.
 
 The three commands read the records themselves, beside a server that runs and without one. With
 `--json` they print what the server answers a program that has the owner token, at

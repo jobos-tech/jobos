@@ -417,6 +417,7 @@ what that computer recorded. On the server's computer:
 jobos server delete acme --last 15m
 jobos server delete acme --from 2026-03-14T10:17:00 --to 2026-03-14T10:40:00 --client laptop
 jobos server delete acme --day 2026-03-14
+jobos server delete acme --app Signal
 ```
 
 The command shows what goes and asks before anything is changed; `--yes` leaves the question out.
@@ -480,6 +481,17 @@ What was deleted stays deleted. A computer that was away and delivers that time 
 away, also when it has left since and was paired anew under the same name. It then deletes its own
 copy. Until its recorder runs again that copy stays, and `jobos client delete` on that computer
 removes it at once. The question cannot count what has not arrived yet.
+
+`--app` deletes what was recorded while one application was in front: on any day, or only in the
+time that `--last`, `--day` or `--from` names. The command says for how long the application was in
+front of which computer, how many recordings that takes, and what goes with them. These are whole
+recordings too, so what else the screen showed in the same minutes goes as well. A part of the name
+is enough where no other application has it in its name. Where several do, nothing is deleted: the
+command lists them, and you give the whole name of one. It goes by the log that a recorded computer
+keeps of its windows. The log has the window in front and none beside it, and the command says of
+which times it has nothing. What a computer has not delivered yet is not found either, so give the
+command again once a computer that was away has delivered. No recorder of JobOS keeps this log yet,
+so for now the command finds nothing by a name.
 
 A deletion without `--client` covers every computer of the job. One with `--client` covers the
 computer that has this name, across its pairings. A computer that is paired anew under another name,

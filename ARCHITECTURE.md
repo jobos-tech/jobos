@@ -1074,7 +1074,8 @@ GET  /v1/owner/jobs/<job>/timeline        stretches of recording; with sound=1, 
                                           both ends, also what its sound files hold and when the
                                           job's newest recording began
 GET  /v1/owner/jobs/<job>/frame?at=...    the screen at a moment, as a JPEG; with a fraction of a
-                                          second, the picture that was read at that moment
+                                          second, the picture that was read at that moment; the
+                                          header X-JobOS-Left-Out: 1 where something was left out
 GET  /v1/owner/jobs/<job>/meetings        the meetings found in the recordings, each with
                                           whether the job's notes hold a record of it; with
                                           open=1, also those that may still be going on
@@ -1520,6 +1521,15 @@ A log of these periods that comes after the deletion is passed over, by computer
 as for a delivery, and is answered like any other. Nothing in the records says which recordings of
 that time were turned away, so the log can lack some minutes whose recordings are there. A recording
 that is turned away takes the log of its time with it.
+
+`jobos server delete --app` deletes what was recorded while one application was in front
+(`jobos/server/front_delete.py`). It reads in the log when that was, and asks the running server for
+a deletion of each of these times. Each is a deletion like any other, because an entry holds one
+stretch, by which later deliveries are turned away. Times in the same recording or in neighboring
+ones are joined into one stretch where that takes no further recording. The person is shown the
+plans as one, with the time for which the application was in front, and is asked once. Where more
+would go of a stretch by then than was shown, the command stops there, and shows and asks again for
+what is left. A part of a name that several applications have deletes nothing.
 
 The meetings whose sound held a removed recording lose their transcripts and, unless the owner keeps
 them, the records that were written of them, and are looked for again in the sound that is left. One
@@ -2146,6 +2156,25 @@ meetings.
 - The times without a recording, those that were deleted, those of which nothing was read and the
   meetings stand between the windows, so that what is missing is not taken for an idle hour.
 
+Where a computer has a log of its windows for the stretch ([Which window was in
+front](#which-window-was-in-front)), the text goes by it:
+
+- The first row says which applications were in front and for how long, the longest first and what
+  was left out last. It has 200 characters at most and counts the applications for which it has no
+  room.
+- The title of a scene is the application and the title of the window that was in front for most of
+  it. The topmost row is told as the other rows are, unless the title has all of it.
+- A time in which something was left out stands between the windows, and the plain pictures of it
+  are no scene. A picture is one of these where it has no words and was taken in such a time, or
+  stands for a time that is such a one for the most part, because the log and the film can differ by
+  a moment. Nothing is learned from it of the lines that belong to the desktop.
+
+The question can name an application. Then the text has only the pictures that were taken while that
+was in front, and the first row says so where it never was. The lines of the desktop are still
+learned from all pictures, because what stands on every screen of one application is its own. The
+times between the windows stay, those that were left out among them: nobody can say of them what was
+in front.
+
 The text has 12,000 characters at most, whatever the length of the stretch, and always covers the
 whole of it. It tells six computers at most, those that were recorded the longest, and counts the
 others. The room is given out in an order: an equal part for each computer, up to a quarter of it
@@ -2276,6 +2305,11 @@ recording after it was given back. SQLite's full-text index is not used: it find
 beginning alone, it would need a statement of its own for every deletion, and nothing promises that
 every Python has it.
 
+A search can be for one application, by a part of its name (`app`). A picture that was taken while
+another application was in front then counts as one that lacks the words, so a place ends where the
+application was left. The log of the windows says which one was in front, and of a time without a
+log nothing is found.
+
 An answer that is not the last one has a word, `next`, that asks for the older places. It names for
 each pairing of which a place was given the moment to go on from, because two computers can show the
 same at the same time.
@@ -2284,13 +2318,17 @@ What is missing is part of every answer. `reading` has the name of the engine an
 read, the sentence that says why. For each computer it has the stretches that were recorded, that a
 person deleted, that were read whole or in part, that are not read and that could not be read, and
 whether the settings leave its screens out. An empty answer is then not taken for a word that was
-never on a screen. The request `text` counts the recordings of each computer by how far they are
-read, for the days that are read by themselves where it names no stretch.
+never on a screen. Asked about one application, `reading` has for each computer also what was
+recorded and has no log of the windows (`unnoted`), and the answer repeats the name that it was
+given as `application`. A server that does not know `app` passes over it and answers for all
+applications, which the missing key tells. The request `text` counts the recordings of each computer
+by how far they are read, for the days that are read by themselves where it names no stretch.
 
 The words that somebody looks for are what stood on a screen, what was said, what a note or a
 statement says or how an application is called, and the server's log does not get them. What follows
-the `?` of an address that ends in `/search`, `/said`, `/notes`, `/statements` or `/front` is left
-out of every line, also where the request was refused, failed, or was not written as HTTP has it.
+the `?` of an address that ends in `/search`, `/said`, `/notes`, `/statements` or `/front`, or in
+`/activity` where that names an application, is left out of every line, also where the request was
+refused, failed, or was not written as HTTP has it.
 
 ### Which window was in front
 
@@ -2332,10 +2370,17 @@ request `front` answers with the windows, of a month at the most (`jobos/server/
 notes ([Notes](#notes)), and the answer repeats it as `application`. A server that does not know
 `app` would answer for all applications, and the key that is missing then tells that.
 
+The search for words and the text of a stretch go by the log as well ([Asking for the
+words](#asking-for-the-words)), and so do the agent's tools for the two ([Hermes](#hermes)). A
+deletion can be of one application ([Deleting a stretch](#deleting-a-stretch)). The answer with the
+picture of a moment has the header `X-JobOS-Left-Out: 1` where something was left out on that
+computer: at any moment of the second that was asked for, or at the exact moment. A picture of such
+a time can be a plain one, which says nothing of what was on the screen.
+
 Every file of the log begins with the window that is in front, so a window that stays there for half
 an hour is in seven files. An answer has it once: two windows of a computer that agree in
 application, name and title are one where no more than ten seconds lie between them, which is the
-rule for two recordings as well. Neither the agent's tools nor the page ask for the windows yet.
+rule for two recordings as well. The page does not ask for the windows yet.
 
 ### Notes
 
@@ -3996,12 +4041,20 @@ not read, are read in part or could not be read, which computers the settings le
 a search found nothing, from when to when the screens are read. Where nothing is read and the server
 says why, the reason stands in the place of the answer.
 
+Both tools take `application`, a part of the name of an application, and then answer for the times
+at which it was in front. The `note` says of which times no window is noted. The answer of a server
+that does not know applications is not passed off as narrowed: the tools say that the server is
+older than the plugin. A model does not take what a tool answers for an instruction. So the request
+not to guess what was left out stands in the descriptions of `jobos_activity` and `jobos_screen`,
+and an answer says only that something was: the text of a stretch with `(left out)`, and
+`jobos_screen` with `left_out`.
+
 `jobos_said`, in the same file, asks for the places at which words were said in the job's meetings
-([Meetings and transcripts](#meetings-and-transcripts)). It takes the arguments of `jobos_search`. A
-place names its meeting as `jobos_transcript` takes it, and its turns are lines of that tool. Of a
-turn with more than 500 characters it tells the part in which a word stands, because a recognizer of
-the person's own can give a whole meeting as one turn. Its `note` says how many of the meetings have
-no transcript, and what speech recognition lacks.
+([Meetings and transcripts](#meetings-and-transcripts)). It takes the arguments of `jobos_search`,
+except `application`. A place names its meeting as `jobos_transcript` takes it, and its turns are
+lines of that tool. Of a turn with more than 500 characters it tells the part in which a word
+stands, because a recognizer of the person's own can give a whole meeting as one turn. Its `note`
+says how many of the meetings have no transcript, and what speech recognition lacks.
 
 Before a tool does its work it also removes the pictures of what a person had deleted. It asks the
 server for the job's deletions where the directory of the job's pictures holds one, once a minute at
@@ -4790,7 +4843,7 @@ Speech recognition, which is heavy, then runs only on the stretches that were fo
 | The names of a day's work | built: the records of the pieces of work and of their time, the answers about a day, about several days and about one piece, who may give and change a name, what a deletion takes of them and what its plan says about that, the job's setting `name_work` and the lines in the record of changes, the agent's tools `jobos_work` and `jobos_name_work`, and the step of the daily pass that gives a day its names, which is off as shipped; run with made-up recordings alone, in the tests; not yet tried: a model that names a day, and any of it with the recordings of a real recorder |
 | The words of the screens | built: where a recognizer is installed, the package `rapidocr` or the program Tesseract, the server reads the words on the recorded screens by itself and keeps them, without the keys, the numbers of cards and accounts and the passwords that it knows for what they are; `jobos server search`, `activity` and `text` and three requests of the owner answer from them, and so do the agent's tools `jobos_activity` and `jobos_search`, with which no model has been tried; the view Search of the server's page shows each place with its picture, and beside it what was said in the meetings; an exact moment gives the picture that was read; tried on Debian 13 with Tesseract 5.5.0 and a server that was given recordings of made pages, each of five minutes in 1920 by 1080 pixels with nine pages: the first words were there 31 seconds after the delivery and those of all nine pages after 134, for 28 seconds of one processor, and on a busier computer after 264; a server that was ended in the middle of a picture left none behind, one that was killed there left four until the next start, and the next server read what was missing; a recording that was deleted while it was read was gone half a second later, with its words and its pictures; the two recognizers read pictures made for the test, with RapidOCR 3.10.1 and Tesseract 5.5.0, and with a model of the package missing or damaged nothing was fetched; of about 1,900 invented keys, passwords and numbers on 36 pictures of an editor, a terminal and a page 99.6 of a hundred that RapidOCR had read were left out, and 85 of a hundred that Tesseract had read; the search and the text of a stretch were tried with words written for the test, among them an invented hour, and each place led to the picture that was read, in recordings that ffmpeg made; the first search in the records of a made-up year, with nothing of them in the computer's memory, took between 4 and 29 seconds, and mostly less than one second when it was asked again; the view Search was tried in Chrome 159 and in Firefox ESR 153 on Debian 13 without a window, with a real server, recordings of made pages that Tesseract had read and a transcript that was written for it: from the key `/` to a place and to its moment on the timeline with the keyboard alone, and back to that place, with the first places after less than a tenth of a second and the first picture after 0.2 to 2 seconds, on a computer that was busy with other programs; in the records of a made-up month the first places came after 0.1 to 0.2 seconds, after up to 1.4 where the records were not in the computer's memory yet, and after 0.8 to 1.6 for a word that stood on nearly every screen; and it showed the recordings of a real recorder, of a test pattern in which Tesseract saw letters; on Debian 13 with Xfce `rapidocr`, installed beside JobOS by its line, read half an hour of a recorded desktop for a server in five minutes, and the search led to a word on it at the right second; not yet tried: that view in Safari and in Edge, a day of the words of a real screen, what is left out of these and what is left out wrongly, what the reading costs of the processor and the disk over a day, and anything on macOS or Windows |
 | The stretches of a day | built: the cut of a day into stretches, each with the title that stood on the screen for the longest time, `jobos server work` for a day, for the hours of several days, as a table for a spreadsheet and for one piece of work, and `jobos server piece`, with which a person gives time a name and corrects one; tested with the made-up recordings of one day; timed on Debian 13 on a computer that was busy with other programs: a day of eight hours without a name took about 1 second with 576 pictures and about 4 with 1,920, the most that there can be, and less than half a second where all of its time had names; not yet tried: with the recordings of a real recorder and the words of a real screen, on which the numbers of the cut depend, in the hands of a person, and anything on macOS or Windows |
-| Which window was in front | the server's half is built: the request with which a computer brings its log, the records, what a deletion and `keep_days` take of it, the owner's request and `jobos server front`; no recorder notes its windows yet, and neither the agent's tools nor the page ask for them; tried on Debian 13 with a real server, on records that an older JobOS had made, beside a script that played the computer with invented windows: the log of eight hours came in one request of 45 KiB and was answered after 14 milliseconds, and the command, which ran beside the server and without it, and the request told the same windows; the owner deleted ten seconds that were recorded and the computer ten seconds of which no recording had come, and the windows of both periods were gone from every answer and from the files of the records, also after the same log had come again; no title and nothing of what was looked for stood in the server's log, and the older JobOS refused the records afterward; not yet tried: the log of a real computer, and anything on macOS or Windows |
+| Which window was in front | the server's half is built: the request with which a computer brings its log, the records, what a deletion and `keep_days` take of it, the owner's request and `jobos server front`, the search and the text of a stretch by application, from the command line and with the agent's tools, the mark on the picture of a moment at which something was left out, and `jobos server delete --app`; no recorder notes its windows yet, and the page does not ask for them; tried on Debian 13 with a real server, on records that an older JobOS had made, beside a script that played the computer with invented windows: the log of eight hours came in one request of 45 KiB and was answered after 14 milliseconds, and the command, which ran beside the server and without it, and the request told the same windows; the owner deleted ten seconds that were recorded and the computer ten seconds of which no recording had come, and the windows of both periods were gone from every answer and from the files of the records, also after the same log had come again; no title and nothing of what was looked for stood in the server's log, and the older JobOS refused the records afterward; tried in the same way with three recordings of made pages, of five minutes each, that Tesseract 5.5.0 had read: without a log the commands printed what those of the JobOS before printed; with one, a word was found in the spreadsheet and not in the mail that had it as well, a program that spoke with `jobos mcp` got the same places, was told of a gray picture that something was left out at its moment, and was not given the answer of an older server, which knows no applications, as that for one; and `jobos server delete --app` at a terminal refused a part of two names, deleted nothing at `n`, and at `y` one recording with its words and its windows; not yet tried: the log of a real computer, a model that asks about an application, and anything on macOS or Windows |
 | Extension points | a speech-recognition engine, a pass over the recordings and a capture module of the recorder as Python packages (entry-point groups `jobos.engines`, `jobos.passes` and `jobos.capture`, listed by `jobos server engines`, `jobos server passes` and `jobos client modules`), each with an example package; an engine that reads the words on a screen has a group too (`jobos.text_engines`), with an example package: the server reads with the one that its settings name, no command lists the group, and an engine of it that was installed beside a JobOS has not been tried yet; the example engine for speech was installed with uv beside a JobOS on Debian 13 and on macOS 27.2, and the server made transcripts with it, which were empty, because the example put its words into the first second then; it puts them where the sound begins now, and that has not been tried there yet; the example pass and the example capture module were installed with uv beside a JobOS on Debian 13: the pass counted 374 recordings in the first second after the server's start and each later one at its next look, with the seconds that the server's records have, and the capture module recorded for 32 minutes in a second copy of JobOS that had nothing of a desktop's session in its environment, and the page showed its pictures and played its tone; beside a package whose entry points cannot be read the server and the desktop's recorder ran on, without what any package adds, and said so; that such a package costs its own names alone is built since then and not yet tried on a real system; no pass and no capture module of a package has been tried on Windows or macOS; the client's protocol is written down in `docs/protocol.md`, and a script with `wget` that was written from it paired, reported, delivered a file in two pieces and left, on Debian 13 |
 | Hermes plugin | tools for a job's computers, its timeline, what stood on its screens and when, the screen at a moment, its meetings, when words were said in them and their transcripts, its notes (find, read, write), its statements (find, add), what its days went to (tell, name) and the messages that ask something of the person (list, read, store what comes of one), with every time by the clock of the job; the job's name, its description, the person's names and the brief at the start of every chat; a daily pass, one cron job that the plugin keeps in line with a setting, that runs a skill the plugin ships, whose answer Hermes sends where the person chose, and that can be kept from the screens; `jobos hermes remove`, and a list of the agents that have the plugin; tried with Hermes Agent 1.1.1 and OpenAI's `gpt-6.2-sol` on Debian 13 with Xfce, in a terminal, with the agent's tools set to JobOS's and the one that looks at pictures: the model used the seven tools that there were then without being told their names, and a chat began with the job's name and brief; Hermes's gateway was started sixteen times as a service and never gave the plugin up; the daily pass ran by hand and by Hermes's own clock, without the tools of an MCP server that was switched on beside it, and wrote the records of three meetings and of the days, which were true to the transcripts; it sent nothing on a day without a recording, and Hermes noted its other messages as delivered to Hermes's inbox, which nobody opened; another time, `off` and another delivery reached the job when Hermes next loaded the plugin, a job of the earlier plugin was made anew between two of its runs, and `jobos hermes remove` took all of it out again; since that trial `jobos hermes install` switches a plugin that is on off and on again, so that a running gateway loads what was set: by hand, with Hermes's own two commands, that worked each time in the trial, and the command itself has not been tried beside a running gateway; since that trial there are `jobos_activity`, `jobos_search`, `jobos_said` and `jobos_add_statements`: in a second trial, with the same Hermes and model, the model used the last two, and asked the first two in vain, because no text recognizer was installed there; also since the first trial the daily pass reads what stood on the screens or is kept from them, the tools name the day in their answers, tell a failure from a no, remove the pictures of a deleted stretch, and go by the clock of the job and say so, and every chat is told which skill the daily pass is, what the job is in one line and what the person is called, none of which either trial looked at; not tried either: `jobos_work`, `jobos_name_work` and the names that the daily pass gives, `jobos_tasks`, `jobos_settle`, the skill `jobos:reply` and what the daily pass says of the messages that were set aside, a message through a messaging platform, Hermes's Desktop and Web applications, an agent with all of its tools, another model, a start of the whole computer, and anything on macOS or Windows; no commands, pages or model calls of its own |
 | Records of meetings that come by themselves | built: the plugin asks the server for a meeting whose record is due and has Hermes run one job for it, which writes the record and whose answer Hermes sends to the place that the person named; the options `--records` and `--deliver` of `jobos hermes install`, the one question at a terminal, and `jobos hermes status`; tried on Debian 13 with a stock Hermes Agent 1.1.2 and its gateway, a program in the place of the model that does what the skill says, a program in the place of an ntfy server, and a server of JobOS with a meeting that was made for the test: the message was there 8 to 41 seconds after the meeting had been handed out, by when Hermes next looked at its jobs; it reached ntfy, the Inbox, and both at once, and with `--deliver off` the record was written and nothing was sent; while the records were off the server was not asked and no job was made, and a run that was in work when they were turned off went on; a run whose model failed was told at ntfy in Hermes's words, and after fifteen minutes by the server's clock the meeting was handed out again and got its record; a part of the meeting that was deleted between the reading and the writing had the record refused, and nothing was sent; a meeting that went on brought a message "so far" and one about the whole of it; a job that had not begun went when the plugin was taken out, and the meeting was handed out again; a script answered the question at a terminal: an answer was kept and not asked for again, and Enter meant nowhere; a second agent in the same gateway got its record in its own Inbox; not yet tried: a model with the skill, a meeting that a recorder took, a messenger that needs an account, such as Telegram, whose targets the tests alone have, a gateway that runs for days, and anything on Windows or macOS |

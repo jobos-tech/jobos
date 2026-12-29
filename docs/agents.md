@@ -67,6 +67,17 @@ and the other tools work without it. The `note` of an answer says which times ar
 the agent does not take what is missing for something that was never on a screen. What is being
 recorded now can be asked for some minutes later.
 
+Both take the name of an application, or a part of it such as `calc`, and then answer for the times
+at which it was in front. So "What did I do in the spreadsheet on Tuesday?" is one question of one
+tool. That goes by the log which a recorded computer keeps of its windows. No recorder of JobOS
+keeps one yet, so an answer about an application has nothing today, and its `note` says that nothing
+is noted of the windows. A server that is older than the plugin cannot tell applications apart. The
+tools then say that, and do not give its answer for all of them.
+
+The log can say that something was open which the computer does not record. The agent then learns
+from when to when something was left out, and not what it was. The descriptions of `jobos_activity`
+and `jobos_screen` ask the model not to guess.
+
 `jobos_said` finds words in the transcripts of the meetings, and its `note` says how many of the
 meetings have none. `jobos_transcript` gives the whole of a meeting that it names.
 
