@@ -109,8 +109,8 @@ class Uv(Computer):
         self.answers(2)
         _, _, err = self.run_command()
         self.assertEqual(self.journal()["ends"], {"client": 5.5})
-        self.assertIn(" `jobos update --finish` starts again what an earlier update had ended.\n",
-                      err)
+        self.assertTrue(err.endswith(" `jobos update --finish` starts the recorder again, which an "
+                                     "earlier update had ended.\n"), err)
 
     def test_an_update_that_is_broken_off_while_uv_works(self):
         self.set_up()

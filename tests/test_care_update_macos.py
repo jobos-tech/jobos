@@ -17,7 +17,7 @@ from unittest import mock
 from jobos import files, update
 from jobos.client import cli as client_cli
 from jobos.client.recorder import macos, macos_build
-from tests.care_update_support import NEW
+from tests.care_update_support import NEW, OLD
 from tests.test_care_update_finish import GOES_ON, PATH, Finishing
 from tests.test_macos_permissions import APPLICATION, Mac, on_a_stand_in_mac
 
@@ -123,6 +123,8 @@ class TheQuestion(OnAMac):
             client_cli.MACOS_ASKS, ALLOWED)]
         self.assertNotIn(-1, at, out)
         self.assertEqual(at, sorted(at))
+        self.assertIn(", and nothing is recorded until macOS has been answered).\n", out,
+                      "the recorder runs, and that alone records nothing yet")
 
     def test_where_the_person_does_not_allow_it_the_last_words_are_that_nothing_is_recorded(self):
         self.mac.change(allows=[])
@@ -233,6 +235,13 @@ class ALaterUpdate(OnAMac):
                 self.assertIn(f"\nUp to date already: the helper application at {self.app}, ", out)
                 self.assertTrue(out.endswith(" and the server.\n"), out)
                 self.assertEqual(self.mac.kept["asked"], [], "the question that stands is enough")
+
+    def test_a_recorder_that_was_started_again_is_not_said_to_begin_recording(self):
+        self.starts("client", jobos=OLD)
+        code, out, err = self.run_command("--finish")
+        self.assertEqual((code, err, self.events), (1, ASK, ["end client", "start client"]))
+        self.assertIn("The recorder was started again from the installed JobOS (it had stopped for "
+                      "5 s, and nothing is recorded until macOS has been answered).\n", out)
 
     def test_once_it_is_allowed_the_recorder_is_up_to_date(self):
         self.mac.change(allows=["microphone", "screen"])

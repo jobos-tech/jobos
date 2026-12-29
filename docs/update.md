@@ -20,7 +20,7 @@ after the second:
 JobOS 0.0.1 (4b066ec) is installed. The server and the recorder run and were started by their entries; both are started again after the update, and the recorder stops for a moment.
 Asking uv for the newest ...
 Installed: JobOS 0.0.1 (a27b6a9).
-The server and the recorder were started again from the installed JobOS (the recorder had stopped for 9 s).
+The server and the recorder were started again from the installed JobOS (the recorder had stopped for 9 s, and the recording begins some seconds after its start).
 The Hermes agent at /home/you/.hermes has the plugin of this JobOS. A gateway that is running has it after `hermes -p default gateway restart`.
 Up to date already: the systemd user unit jobos-server.service and the systemd user unit jobos-client.service.
 ```

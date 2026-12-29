@@ -332,13 +332,15 @@ class Asked(Copying):
         self.assertNotIn("--copy-records", self.asks_uv(2)[0][2])
 
     def test_where_the_update_cannot_begin_it_is_named_too(self):
-        for system, hinders in (("linux", self.no_uv), ("linux", self.not_of_uv),
-                                ("win32", self.another_program)):
+        for system, hinders, names in (
+                ("linux", self.no_uv, f"{self.OF_THE_COPY}\n"),
+                ("linux", self.not_of_uv, f"{self.OF_THE_COPY}\n"),
+                ("win32", self.another_program, " Then run `jobos update --copy-records` again. ")):
             with self.on(system):
                 hinders()
                 code, _, err = self.run_command("--copy-records")
                 self.assertEqual(code, 1)
-                self.assertTrue(err.endswith(f"{self.OF_THE_COPY}\n"), err)
+                self.assertIn(names, err)
                 self.assertNotIn("--copy-records", self.run_command()[2])
 
     def no_uv(self):

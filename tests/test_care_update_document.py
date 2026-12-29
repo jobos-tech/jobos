@@ -50,7 +50,7 @@ class Document(Computer):
         said = self.update(NEW).replace(str(agent), "/home/you/.hermes")
         [example] = [block for block in re.findall(r"(?ms)^```\n(.*?)^```$", self.guide)
                      if "Asking uv" in block]
-        self.assertEqual(re.sub(r"for \d+ s\)", "for 9 s)", said), example)
+        self.assertEqual(re.sub(r"for \d+ s,", "for 9 s,", said), example)
 
     def test_the_line_that_tells_of_an_update_without_a_newer_jobos(self):
         self.set_up()

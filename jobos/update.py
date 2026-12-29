@@ -47,11 +47,11 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Iterator, NamedTuple
+from typing import Collection, Iterator, NamedTuple
 
 from jobos import about, autostart, files, hermes, paths
 from jobos.client import cli as client_cli
-from jobos.client import pairing
+from jobos.client import deletions, describe, pairing
 from jobos.server import cli as server_cli
 from jobos.server import run, running, store
 
@@ -383,6 +383,52 @@ def _plan(found: Found) -> str:
     return " ".join(said)
 
 
+# -- what does not run at the end ------------------------------------------------------------
+
+_MEANS = {"server": "no recording reaches it", "client": "nothing is recorded"}
+"""What it means for the person that a role does not run."""
+
+
+def _start_line(dirs: paths.Dirs, role: str) -> str | None:
+    """The line with which a person starts `role` on this computer. None where nothing tells that it
+    is to run here. A role that starts at login is, and so are the recorder of a computer that is
+    paired and the server that such a computer has of its own. Those two are started by hand where
+    no entry does it."""
+    if _starts_at_login(role):
+        return f"jobos {role} autostart on"
+    known = pairing.load(dirs)
+    here = known is not None and (role == "client" or run.reaches_only_this_computer(known.server))
+    return f"jobos {role} run" if here else None
+
+
+def _runs(role: str) -> bool | None:
+    """Whether the role runs now; None where that cannot be told."""
+    try:
+        return autostart.runs(role)
+    except OSError:
+        return None
+
+
+def _idle(dirs: paths.Dirs, spoken: Collection[str] = ()) -> list[str]:
+    """The last words of the command, wherever it ends: of each role that is to run on this computer
+    and does not, a sentence with the one line that starts it. A person who has paused the recording
+    is told that it is paused, and nothing of the recorder. `spoken` are the roles of which the
+    caller has said already how they are started."""
+    said, paused = [], pairing.whose_pause(dirs)
+    for role in autostart.ROLES:
+        if role == "client" and paused is not None and not deletions.pauses(paused):
+            said.append(describe.PAUSED)
+        elif role not in spoken and _runs(role) is False and (line := _start_line(dirs, role)):
+            said.append(f"The {_NOUN[role]} does not run, and {_MEANS[role]} until it does. "
+                        f"`{line}` starts it.")
+    return said
+
+
+def _again_with(copy: bool) -> str:
+    """The command that a person runs again, with what they had asked it for."""
+    return "`jobos update --copy-records`" if copy else "`jobos update`"
+
+
 def _by_other_means(copy: bool) -> str:
     """What is left to do after an update that this command did not make. `copy` is whether the
     person has asked for a copy of the records."""
@@ -408,12 +454,15 @@ def _hindrance(found: Found, copy: bool) -> str | None:
         return None
     what = [f"the {_NOUN[role]}, which was started by hand" for role in by_hand] + found.others
     steps = [f"`jobos {role} stop` ends the {_NOUN[role]}." for role in by_hand]
+    # Not before the window is through: a program that runs again would be in its way.
+    starts = [f"`jobos {role} run` starts the {_NOUN[role]} again" for role in by_hand]
     if found.others:
         steps.append("Close every AI agent that was given `jobos mcp`: it keeps a program of JobOS "
                      "running for as long as it is open. End every other `jobos` command too.")
+        starts.append("the agents can be opened again")
     return ("Windows cannot replace a program that runs, and from the directory of JobOS runs: "
-            f"{'; '.join(what)}. Nothing was changed. {' '.join(steps)} Then run `jobos update` "
-            f"again. {_by_other_means(copy)}")
+            f"{'; '.join(what)}. Nothing was changed. {' '.join(steps)} Then run "
+            f"{_again_with(copy)} again. Once its window asks for Enter, {_joined(starts)}.")
 
 
 def _install_line() -> str:
@@ -623,6 +672,7 @@ class _Finish:
         for role in ends:
             self.end(role)
         withheld = self.copy_records() or self.open_records()
+        ended = [role for role, at in self.journal["ends"].items() if at is not None]
         gaps: dict[str, float | None] = {}
         if builds:
             # The build takes up to a minute, and the server does not wait for it: a recorder of
@@ -639,14 +689,17 @@ class _Finish:
             # The recorder first: nothing is recorded until it runs.
             for role in reversed(autostart.ROLES):
                 gaps[role] = self.start(role, withheld if role == "server" else None)
-        self.say_roles(gaps)
+        refused = not self.questions and self.is_refused()
+        self.say_roles(gaps, refused or bool(self.questions))
         self.refresh_agents()
         # A build has the recorder started again, so it is in no list of what is up to date.
-        refused = not self.questions and self.is_refused()
         if refused:
             self.same = [what for what in self.same if what != f"the {_NOUN['client']}"]
         if self.same:
             print(f"Up to date already: {_joined(self.same)}.")
+        # Of a role that was ended and has not come up, `start` has said what is to be done.
+        for line in _idle(self.dirs, [role for role in ended if gaps[role] is None]):
+            print(line)
         status = self.close()
         # Last of all: whatever ends the command while it waits for the person finds both roles
         # running and every other step taken.
@@ -848,15 +901,21 @@ class _Finish:
             del self.journal["ends"][role]
         return gap
 
-    def say_roles(self, gaps: dict[str, float | None]) -> None:
+    def say_roles(self, gaps: dict[str, float | None], kept: bool) -> None:
         """Say which roles were started again, and of each that a person started and that is not
-        known to run from the installed JobOS how it is started again."""
+        known to run from the installed JobOS how it is started again. `kept` is whether macOS keeps
+        the recorder from the screen."""
         started = [role for role in autostart.ROLES if gaps[role] is not None]
         if started:
             who = autostart._capital(_joined([f"the {_NOUN[role]}" for role in started]))
+            # How long the program was away is not how long the recording has a gap: the first
+            # picture comes seconds after the start, and where the person paused it, none does.
+            then = ("" if pairing.whose_pause(self.dirs) is not None else
+                    ", and nothing is recorded until macOS has been answered" if kept else
+                    ", and the recording begins some seconds after its start")
             gap = ("" if "client" not in started else
                    f" ({'the recorder' if len(started) == 2 else 'it'} had stopped for "
-                   f"{server_cli._ago(gaps['client'])})")
+                   f"{server_cli._ago(gaps['client'])}{then})")
             print(f"{who} {'were' if len(started) == 2 else 'was'} started again from the "
                   f"installed JobOS{gap}.")
         for role, state in self.found.roles.items():
@@ -935,14 +994,17 @@ def _not_done(dirs: paths.Dirs, journal: dict, why: str) -> int:
     """Say why an update came to nothing, and how JobOS is brought up to date without it. Returns
     the status of the command."""
     # Of a role that an earlier update ended, the journal alone tells that it is to be started.
-    ended = any(at is not None for at in journal["ends"].values())
+    ended = [role for role, at in journal["ends"].items() if at is not None]
     if not ended:
         files.remove(journal_file(dirs))
-    print(f"jobos: {why} The update has ended nothing. The install line brings JobOS up to date as "
-          f"well, and installs it anew where uv cannot upgrade it:\n    {_install_line()}\n"
-          f"{_by_other_means(journal['copy_records'])}"
-          + (" `jobos update --finish` starts again what an earlier update had ended." if ended
-             else ""), file=sys.stderr)
+    said = (f"jobos: {why} The update has ended nothing. The install line brings JobOS up to date "
+            f"as well, and installs it anew where uv cannot upgrade it:\n    {_install_line()}\n"
+            f"{_by_other_means(journal['copy_records'])}")
+    if ended:
+        which = _joined([f"the {_NOUN[role]}" for role in ended])
+        said += (f" `jobos update --finish` starts {which} again, which an earlier update had "
+                 "ended.")
+    print("\n".join([said, *_idle(dirs, ended)]), file=sys.stderr)
     return 1
 
 
@@ -1000,7 +1062,7 @@ if ($left) {{
     foreach ($process in $left) {{
         Write-Host ('    ' + $process.Path + ' (process ' + $process.Id + ')')
     }}
-    Write-Host 'So uv was not asked. Run `jobos update` again once that has ended.'
+    Write-Host 'So uv was not asked. Run {_again_with(copy)} again once that has ended.'
 }} else {{
     Write-Host 'Asking uv for the newest ...'
     & {' '.join(map(_quoted, uv))} {' '.join(UPGRADE)}
@@ -1074,7 +1136,7 @@ def _update(dirs: paths.Dirs, copy: bool) -> int:
     found = look(dirs)
     hindrance = _hindrance(found, copy)
     if hindrance:
-        print(f"jobos: {hindrance}", file=sys.stderr)
+        print("\n".join([f"jobos: {hindrance}", *_idle(dirs)]), file=sys.stderr)
         return 1
     print(_plan(found), flush=True)
     journal = _begin(paths.prepare(dirs), found, found.by_entry, copy=copy)
@@ -1132,9 +1194,11 @@ def _run(args: argparse.Namespace) -> int:
         return _update(dirs, args.copy_records)
     except KeyboardInterrupt:
         ends = (read_journal(dirs) or {"ends": {}})["ends"]
-        ended = _joined([f"the {_NOUN[role]}" for role in autostart.ROLES
-                         if ends.get(role) is not None and not autostart.runs(role)])
-        print("\njobos: the update was broken off"
-              + (f", and {ended} did not start again" if ended else "")
-              + ". `jobos update --finish` goes on from there.", file=sys.stderr)
+        ended = [role for role in autostart.ROLES
+                 if ends.get(role) is not None and not autostart.runs(role)]
+        which = _joined([f"the {_NOUN[role]}" for role in ended])
+        said = ("\njobos: the update was broken off"
+                + (f", and {which} did not start again" if ended else "")
+                + ". `jobos update --finish` goes on from there.")
+        print("\n".join([said, *_idle(dirs, ended)]), file=sys.stderr)
         return 1

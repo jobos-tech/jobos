@@ -115,7 +115,7 @@ class Update(Computer):
         self.assertEqual((code, err, self.journal()), (0, "", None))
         self.assertEqual(self.events[2:], ["start client", "start server"])
         self.assertIn("The server and the recorder were started again from the installed JobOS "
-                      "(the recorder had stopped for 45 s).\n", out)
+                      "(the recorder had stopped for 45 s, ", out)
 
     def test_after_a_window_that_was_closed_too_early_the_finish_goes_on(self):
         """The older JobOS is the installed one still, and the roles run from it again."""

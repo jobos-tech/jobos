@@ -216,7 +216,8 @@ class Stops(Computer):
             "Windows cannot replace a program that runs, and from the directory of JobOS runs: "
             f"{self.python} (process 71). Nothing was changed. Close every AI agent that was given "
             "`jobos mcp`: it keeps a program of JobOS running for as long as it is open. End every "
-            "other `jobos` command too. Then run `jobos update` again." + OTHER_MEANS)
+            "other `jobos` command too. Then run `jobos update` again. Once its window asks for "
+            "Enter, the agents can be opened again.\n")
 
     def test_on_windows_a_role_that_a_person_started(self):
         self.system = "win32"
@@ -225,7 +226,8 @@ class Stops(Computer):
         self.refused(
             "Windows cannot replace a program that runs, and from the directory of JobOS runs: "
             "the recorder, which was started by hand. Nothing was changed. `jobos client stop` "
-            "ends the recorder. Then run `jobos update` again." + OTHER_MEANS)
+            "ends the recorder. Then run `jobos update` again. Once its window asks for Enter, "
+            "`jobos client run` starts the recorder again.\n")
 
     def test_on_windows_everything_that_is_in_the_way_is_named_at_once(self):
         self.system = "win32"
@@ -234,7 +236,10 @@ class Stops(Computer):
         _, _, err = self.run_command()
         for part in ("the server, which was started by hand; the recorder, which was started by "
                      f"hand; {self.python} (process 71). ", "`jobos server stop` ends the server. "
-                     "`jobos client stop` ends the recorder. Close every AI agent"):
+                     "`jobos client stop` ends the recorder. Close every AI agent",
+                     "Once its window asks for Enter, `jobos server run` starts the server again, "
+                     "`jobos client run` starts the recorder again and the agents can be opened "
+                     "again.\n"):
             self.assertIn(part, err)
 
     def test_elsewhere_neither_is_in_the_way(self):

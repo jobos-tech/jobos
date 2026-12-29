@@ -81,14 +81,16 @@ class EndsAndStarts(Finishing):
                 self.assertEqual(out, (
                     f"Installed: JobOS {NEW}.\n"
                     "The server and the recorder were started again from the installed JobOS (the "
-                    "recorder had stopped for 5 s).\n"
+                    "recorder had stopped for 5 s, and the recording begins some seconds after its "
+                    "start).\n"
                     f"Up to date already: {self.how('server')} and {self.how('client')}.\n"))
                 self.forget()
 
     def test_one_role_alone(self):
         for role, said in (("server", "The server was started again from the installed JobOS.\n"),
                            ("client", "The recorder was started again from the installed JobOS (it "
-                                      "had stopped for 5 s).\n")):
+                                      "had stopped for 5 s, and the recording begins some seconds "
+                                      "after its start).\n")):
             with self.subTest(role):
                 self.entry(role)
                 self.starts(role)
@@ -205,7 +207,7 @@ class EndsAndStarts(Finishing):
         """And how long it had stopped counts neither the server's end nor its start."""
         self.updated()
         with mock.patch.object(update._Finish, "open_records", self.takes_a_minute):
-            self.assertIn("(the recorder had stopped for 1 min)", self.finish())
+            self.assertIn("(the recorder had stopped for 1 min, ", self.finish())
         self.assertEqual(self.events, BOTH)
 
     def takes_a_minute(self):
