@@ -380,6 +380,19 @@ class BehindTheirNames(Case):
                    "Forgot your password?", "The password is kept in the file .env.2",
                    "primary key: customer_id_2", "key = 'north-shelves-2026'", "PASSWORD_FILE=/x")
 
+    def test_a_program_that_reads_the_value_from_somewhere_has_none_without_blanks_either(self):
+        self.stays("PASSWORD=os.environ['SHOP_PASSWORD']", 'PASSWORD=os.environ["SHOP_PASSWORD"]',
+                   "API_KEY=os.getenv('API_KEY')", "SECRET_KEY=env('SECRET_KEY')",
+                   "PASSWORD=ENV[`SHOP_PASSWORD`]", "PASSWORD=vault.read('shop/db')['password']",
+                   "PASSWORD=$config->get('password')", "PASSWORD=random.choice(words)",
+                   "PASSWORD=getpass.getpass()", "SECRET_KEY=get_random_secret_key()")
+        # A parenthesis can stand in a password as well.
+        for value in ("north(26)shelves", "north[shelves]26", "north.shelves[26]x", "(north)26'x",
+                      "26north('shelves')x", "north-shelves()x", "north26("):
+            with self.subTest(value=value):
+                self.assertEqual(one(f"DB_PASSWORD={value}"), f"DB_PASSWORD={PASSWORD}")
+        self.assertEqual(one("PASSWORD=\"north('26')x\""), f'PASSWORD="{PASSWORD}"')
+
     def test_what_stands_around_it_on_the_screen_stays(self):
         value = made.password(self.r)
         self.assertEqual(one(f"{{password: {value}, user: x}}"),

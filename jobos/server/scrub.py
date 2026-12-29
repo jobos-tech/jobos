@@ -34,8 +34,8 @@ import re
 from typing import Callable, Collection, Iterable, Iterator, NamedTuple
 
 FORMS = 2
-"""The number of the forms. Whoever changes what is left out raises it by one, and the server then
-goes over the lines that it keeps already (`screen_text.Texts.renew`)."""
+"""The number of the forms. Whoever has more left out raises it by one, and the server then goes
+over the lines that it keeps already (`screen_text.Texts.renew`)."""
 
 KEY, TOKEN, PASSWORD, CARD, ACCOUNT, VARIABLE = KINDS = (
     "key", "token", "password", "card number", "account number", "variable")
@@ -307,6 +307,10 @@ _DIGIT = re.compile(r"\d")
 _PATH = re.compile(r"(?:~|\.{0,2})/[\w./ -]*|[A-Za-z]:\\.*")
 _MEMBER = re.compile(r"\$?[A-Za-z_]\w*(?:(?:\??\.|->|::)[A-Za-z_]\w*)+!?")
 _CALL = re.compile(r"\$?[A-Za-z_](?:\w*(?:(?:\??\.|->|::)[A-Za-z_]\w*)+|\w{2,})[(\[)]")
+# `getenv("NAME")`, `read_password()`, `settings.get(name)`: more than a parenthesis tells these
+# from a password that has one in it.
+_READS = re.compile(r"\$?[A-Za-z_]\w*+(?:(?:(?:\??\.|->|::)[A-Za-z_]\w*+)++\("
+                    r"|(?:(?:\??\.|->|::)[A-Za-z_]\w*+)*+(?:[(\[][\"'`]|\(\)))")
 _JOINS_WORDS = re.compile(r"[_.'\u2019@:&/-]+")
 _HUMP = re.compile(r"[a-z](?=[A-Z])|[A-Z](?=[a-z])")
 
@@ -368,9 +372,11 @@ def _named(line: str) -> Iterator[Span]:
         if named["scheme"] or named["header"]:
             certain = _CREDENTIALS.fullmatch(value) is not None and not value[1:].islower()
         else:
-            # Behind a name in capitals and its `=` nothing but a value can follow. A person makes a
-            # password of a word, and no program makes a token of one.
-            certain = kind != TOKEN and (quoted or sign == "=" and named[kind].isupper())
+            # Behind a name in capitals and its `=` nothing but a value can follow, or what reads it
+            # from somewhere. A person makes a password of a word, and no program makes a token of
+            # one.
+            certain = kind != TOKEN and (quoted or sign == "=" and named[kind].isupper()
+                                         and _READS.match(line, begin) is None)
         if begin == len(line) and sign:
             yield begin, begin, Form(f"name of a {kind}", kind)
         elif _GONE not in value and _is_value(value, kind, certain):
