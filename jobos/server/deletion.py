@@ -777,8 +777,12 @@ class Deletions:
                        [(one["number"],) for one in plan.downloads])
         work.take_out(db, job, plan.worked)
         forgetting.take_out(self.store, db, plan.replied, now)
-        # Around the stretch a title stays with the picture that shows it: the rows of the pictures
-        # that go are gone. A recording that goes takes all that was in front in its time.
+        # Around the stretch a window stays only with a recording of the picture that stays, because
+        # that shows the same title. One of the sound does not keep it: the sound comes to the
+        # server before the picture, and a computer that deletes a stretch removes by itself a
+        # picture that it has not sent yet. So the sound can be all that is here of a time whose
+        # picture was deleted. The rows of the recordings that go are gone by now, and each of these
+        # takes everything that was in front in its time.
         begins, ends = around(first, last)
         stay = self.store.segments(job, begins - front.REACH, ends, ring.VIDEO)
         for client in covered:
