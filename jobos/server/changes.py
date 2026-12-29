@@ -54,9 +54,15 @@ WHAT = {
     "variable_added": "added the variable {}",
     "variable_changed": "changed the variable {}",
     "variable_removed": "removed the variable {}",
+    "statement_accepted": "accepted the statement {}",
+    "statements_accepted": "accepted {} statements",
+    "statement_corrected": "corrected the statement {}",
+    "statement_withdrawn": "withdrew the statement {}",
+    "statement_restored": "brought back the statement {}",
 }
 """The words for what was changed, each with the sentence in which it is printed. `{}` stands for
-the name of the thing. A word that a later JobOS wrote is not here."""
+the name of the thing, and for the number of the statements that were accepted at once. A word that
+a later JobOS wrote is not here."""
 
 _ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/changes")
 

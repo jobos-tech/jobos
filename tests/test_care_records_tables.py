@@ -39,7 +39,7 @@ class Tables(Case):
             db.execute(f"INSERT INTO {table} VALUES ({', '.join('?' * len(row))})", row)
 
     def stated(self, meeting: dict) -> None:
-        """Have somebody read the meeting for statements and write one, which was another before."""
+        """Have somebody read the meeting for statements and write one, which is corrected."""
         turn = {"start": 5.0, "end": 9.0, "side": "me", "text": "So we start on Monday."}
         for file in self.store.segments("acme", meeting["start"], meeting["end"]):
             self.store.heard.write(file, {"turns": [turn], "seconds": 300.0, "engine": "command",
@@ -48,12 +48,11 @@ class Tables(Case):
             "writer": "chat", "meeting": meeting["id"], "whole": True,
             "wording": transcribe.wording(self.store, self.data,
                                           self.store.meeting("acme", meeting["id"])),
-            "statements": [{"kind": "decision", "text": "It starts on Monday.",
+            "statements": [{"kind": "decision", "text": "It starts.",
                             "quote": "we start on Monday"}]}, self.data,
             clock.by_zone("acme", "UTC"))["answers"]
-        with self.store.transaction() as db:
-            db.execute("INSERT INTO statement_changes VALUES ('acme', ?, 1.0, 'corrected', 'fact', "
-                       "'', 'It starts.')", (answer["written"]["id"],))
+        self.store.statements.correct("acme", answer["written"]["id"],
+                                      {"text": "It starts on Monday."}, "command")
 
     def test_the_first_lose_what_the_stretch_holds_and_the_others_nothing(self):
         self.client = self.paired()

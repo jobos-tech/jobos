@@ -704,6 +704,12 @@ UNREACHABLE = ("The JobOS server does not answer. Start it with jobos server run
                "page again.")
 
 
+WITHOUT_A_SENTENCE = ("statement_accepted", "statements_accepted", "statement_corrected",
+                      "statement_withdrawn", "statement_restored")
+"""What a person does with statements, which the page does not show yet. It has no sentence for
+these words, so they stand in its list themselves, as one that a later JobOS wrote does."""
+
+
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class SettingsShown(InSettings):
     """The settings of a job that has all of them, one of them with markup in it, and those of a job
@@ -804,10 +810,13 @@ class SettingsShown(InSettings):
         view, record = self.seen["view"], self.seen["record"]
         self.assertEqual(view["heads"], ["What JobOS does by itself", "What was changed"])
         self.assertEqual((len(record), self.seen["apart"]), (20, 20))
-        self.assertEqual(view["changed"], [
-            f"{one['when']}, {one['way']}: {tasks_cli._line(changes_cli._said(one))}"
-            for one in record])
         self.assertLessEqual({*changes.WHAT, "moved_on"}, {one["what"] for one in record})
+        with mock.patch.dict(changes.WHAT):
+            for what in WITHOUT_A_SENTENCE:
+                del changes.WHAT[what]
+            self.assertEqual(view["changed"], [
+                f"{one['when']}, {one['way']}: {tasks_cli._line(changes_cli._said(one))}"
+                for one in record])
         self.assertEqual(self.seen["all"], ["All of them: jobos server changes acme"])
         self.assertEqual(self.seen["none"]["changed"], ["Nothing was changed for globex yet."])
 

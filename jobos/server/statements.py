@@ -53,6 +53,7 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator, NamedTuple
 
 from jobos import ring
+from jobos.server import changes
 from jobos.server.clock import Clock
 from jobos.server.notes import NotesError, compared, is_day
 from jobos.server.refused import Refused
@@ -105,6 +106,10 @@ recording is deleted, and two moments of a meeting that are no further apart are
 
 SHOWN = 200
 """How many characters of a source a refusal repeats at the most."""
+
+SETTLE_SECONDS = 2
+"""How long a removal waits for a program that reads the records and so keeps what went in their
+log. The server answers nobody else meanwhile."""
 
 _SPACELESS = ((0x0E00, 0x0EFF), (0x1000, 0x109F), (0x1780, 0x17FF), (0x3040, 0x30FF),
               (0x3400, 0x9FFF), (0xF900, 0xFAFF), (0x20000, 0x3FFFF))
@@ -824,8 +829,7 @@ class Statements:
             db.execute(f"INSERT INTO statements ({', '.join(_COLUMNS)}) "
                        f"VALUES ({', '.join('?' * len(_COLUMNS))})",
                        [row[column] for column in _COLUMNS])
-        [shown] = self._shown(row["job"], [self._row(row["job"], (there or row)["id"])])
-        return {"there" if there else "written": shown}
+        return {"there" if there else "written": self._now(row["job"], (there or row)["id"])}
 
     @staticmethod
     def _free(db: sqlite3.Connection, job: str) -> str:
@@ -850,6 +854,86 @@ class Statements:
                    "at, refused) VALUES (?, ?, ?, ?, ?, ?, ?)",
                    (job, meeting["client"], meeting["start"], meeting["end"], wording, now, days))
 
+    # What the person does with one. Each change leaves a line in the record of changes
+    # (`jobos.server.changes`), with the identifier of the statement and none of its words, and
+    # `way` is the word for who asks. A statement that is already as it is to be is not changed and
+    # leaves none, so a request can be sent again.
+
+    def accept(self, job: str, identifiers: list[str], way: str) -> list[str]:
+        """Accept these statements. Returns the identifiers of those that were unread. One that is
+        accepted already, that is withdrawn or that is not there is passed over."""
+        now = self._store.clock()
+        with self._store.transaction() as db:
+            accepted = [identifier for identifier in dict.fromkeys(identifiers) if db.execute(
+                "UPDATE statements SET accepted = ?, changed = ? WHERE job = ? AND id = ? "
+                "AND accepted IS NULL AND withdrawn IS NULL", (now, now, job, identifier)).rowcount]
+            if len(accepted) == 1:
+                changes.made(db, now, way, "statement_accepted", job, accepted[0])
+            elif accepted:
+                changes.made(db, now, way, "statements_accepted", job, str(len(accepted)))
+        return accepted
+
+    def correct(self, job: str, identifier: str, body: dict, way: str) -> dict:
+        """Give a statement another `kind`, `text` or `whose`, those of them that `body` has, and
+        accept it. Its quote, its source and its times stay. Returns it as it is now. Where it has
+        all of this already, it is accepted and nothing else. One that is withdrawn stays so."""
+        said = _said(_taken(body, "a correction", ("kind", "text", "whose")))
+        if not said:
+            raise _bad("there is nothing to correct: give a text, a kind or whose it is")
+        now = self._store.clock()
+        with self._store.transaction() as db:
+            row = self._row(job, identifier)
+            accepted = now if row["accepted"] is None else row["accepted"]
+            if any(row[key] != value for key, value in said.items()):
+                self._change(db, row, now, way, "corrected", accepted=accepted, **said)
+            elif row["accepted"] is None:
+                self._change(db, row, now, way, "accepted", accepted=accepted)
+            return self._now(job, identifier)
+
+    def withdraw(self, job: str, identifier: str, way: str) -> dict:
+        """Take a statement out of every list, and keep it. Returns it as it is now."""
+        now = self._store.clock()
+        with self._store.transaction() as db:
+            row = self._row(job, identifier)
+            if row["withdrawn"] is None:
+                self._change(db, row, now, way, "withdrawn", withdrawn=now)
+            return self._now(job, identifier)
+
+    def restore(self, job: str, identifier: str, way: str) -> dict:
+        """Bring back a statement that was withdrawn, accepted or unread as it is. Returns it as it
+        is now."""
+        now = self._store.clock()
+        with self._store.transaction() as db:
+            row = self._row(job, identifier)
+            if row["withdrawn"] is not None:
+                self._change(db, row, now, way, "restored", withdrawn=None)
+            return self._now(job, identifier)
+
+    @staticmethod
+    def _change(db: sqlite3.Connection, row: sqlite3.Row, now: float, way: str, what: str,
+                **to: Any) -> None:
+        """Write the columns `to` of a statement, and that it was `accepted`, `corrected`,
+        `withdrawn` or `restored`. What it was before is kept with that. An accepting is not noted
+        there, because `accepted` says when it was."""
+        columns = ", ".join(f"{column} = ?" for column in to)
+        db.execute(f"UPDATE statements SET {columns}, changed = ? WHERE job = ? AND id = ?",
+                   (*to.values(), now, row["job"], row["id"]))
+        if what != "accepted":
+            db.execute("INSERT INTO statement_changes (job, statement, at, what, kind, whose, "
+                       "text) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                       (row["job"], row["id"], now, what, row["kind"], row["whose"], row["text"]))
+        changes.made(db, now, way, f"statement_{what}", row["job"], row["id"])
+
+    def remove(self, job: str, identifier: str) -> dict:
+        """Remove a statement for good, with what it was before. Returns it as it was. Only a
+        command can do it, so it leaves no line. Nothing of the statement can be read in the files
+        of the records then, once their log is emptied (`Store.settle`)."""
+        with self._store.transaction() as db:
+            shown = self._now(job, identifier)
+            _remove(db, job, [identifier])
+        self._store.settle(SETTLE_SECONDS)
+        return shown
+
     # Reading
 
     def _row(self, job: str, identifier: str) -> sqlite3.Row:
@@ -859,11 +943,14 @@ class Statements:
             raise Refused(404, "no_statement", f"the job {job} has no statement {identifier}")
         return row
 
+    def _now(self, job: str, identifier: str) -> dict:
+        """A statement as it is given."""
+        return self._shown(job, [self._row(job, identifier)])[0]
+
     def one(self, job: str, identifier: str) -> dict:
         """A statement of the job. `changes` has what was done with it, the oldest first: `at` and
         `what`, and the `kind`, `whose` and `text` that it had before."""
-        [shown] = self._shown(job, [self._row(job, identifier)])
-        return {**shown, "changes": [dict(row) for row in self._store._all(
+        return {**self._now(job, identifier), "changes": [dict(row) for row in self._store._all(
             "SELECT at, what, kind, whose, text FROM statement_changes WHERE job = ? "
             "AND statement = ? ORDER BY rowid", (job, identifier))]}
 

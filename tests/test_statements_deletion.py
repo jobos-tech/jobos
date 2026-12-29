@@ -34,22 +34,21 @@ class DeletionCase(Case):
         moment = int(meeting["start"] + second)
         return self.delete(moment, moment + 1, **more)
 
-    def changed(self, identifier: str, text: str, what: str = "corrected") -> None:
-        """Note that a statement had another text before."""
-        with self.store.transaction() as db:
-            db.execute("INSERT INTO statement_changes VALUES ('acme', ?, ?, ?, 'fact', '', ?)",
-                       (identifier, self.now, what, text))
+    def corrected(self, meeting: dict, *given: dict, was: tuple[str, ...]) -> list[dict]:
+        """Statements of a meeting that had these texts before the person corrected them."""
+        first = self.stated(meeting, *({**one, "text": text}
+                                       for one, text in zip(given, was, strict=True)))
+        return [self.store.statements.correct("acme", one["id"], {"text": to["text"]}, "command")
+                for one, to in zip(first, given, strict=True)]
 
 
 class WhichGo(DeletionCase):
     def test_a_statement_goes_with_the_recording_that_its_words_were_heard_in(self):
         """A withdrawn one too, and what each was before a change."""
         meeting = self.met()
-        pilot, crew, signs = self.stated(meeting, PILOT, CREW, SIGNS)
-        self.changed(pilot["id"], "The pilot starts.")
-        self.changed(crew["id"], "Send the list.")
-        with self.store.transaction() as db:
-            db.execute("UPDATE statements SET withdrawn = 1.0 WHERE id = ?", (signs["id"],))
+        self.corrected(meeting, PILOT, CREW, was=("The pilot starts.", "Send the list."))
+        [signs] = self.stated(meeting, SIGNS)
+        self.store.statements.withdraw("acme", signs["id"], "command")
         self.assertEqual(self.one_gone(meeting, 701)["recordings"], 1)
         self.assertEqual(self.texts(), [CREW["text"]])
         self.assertEqual([row["text"] for row in self.rows("statement_changes")],
@@ -260,9 +259,8 @@ class WhatIsLeftInTheFiles(DeletionCase):
     def test_the_words_of_a_statement_that_went_are_in_no_file_of_the_records(self):
         """Neither its text nor its quote, and nothing of what it was before."""
         meeting = self.met()
-        pilot, crew = self.stated(meeting, PILOT, CREW)
-        self.changed(pilot["id"], "The pilot is to start.")
-        self.changed(crew["id"], "Send the list.")
+        pilot, crew = self.corrected(meeting, PILOT, CREW,
+                                     was=("The pilot is to start.", "Send the list."))
         goes = (PILOT["text"], pilot["quote"], "The pilot is to start.")
         stays = (CREW["text"], crew["quote"], "Send the list.")
         self.assertEqual(self.holding(*goes, *stays), [*goes, *stays])
