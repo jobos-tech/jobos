@@ -138,7 +138,8 @@ class InUsage(Settled):
         alone: sees(holder, ".use button[aria-pressed=true] .called"), table: table(),
         press: sees(holder, ".part > .hint").join(),
         scale: sees(holder, ".scale").join(), bars: bars(), under: sees(holder, ".under").join(),
-        none: sees(holder, ".none > p:not(.command), .none code, .none .hint"),
+        none: sees(holder, ".none p:not(.command), .none code").filter(Boolean),
+        waits: sees(holder, ".waits").join(),
         counting: sees(holder, ".counting .hint")
       };
     }
@@ -280,7 +281,7 @@ class Week(InUsage):
     seen.week = usage();
     seen.asked = edges();
     seen.titles = byId("view-usage").getAttribute("aria-labelledby");
-    seen.reads = document.querySelector("#view-usage .sums").getAttribute("role");
+    seen.reads = [document.querySelector("#view-usage .sums").getAttribute("role")];
     seen.inks = ["7 days", "Today"].map(function (name) {
       const style = getComputedStyle(button(name));
       return [style.backgroundColor, style.color];
@@ -289,6 +290,9 @@ class Week(InUsage):
       seen[name] = await press(name);
     }
     seen["asked then"] = edges();
+    /* While the next answer is under way, and while there is nothing to say. */
+    byId("view-usage").querySelector(".sums").textContent = "";
+    seen.reads.push(visible(byId("view-usage").querySelector(".sums")));
     seen.usual = await press("7 days");
     seen.unknown = await led("job=acme&view=usage&days=12");
     seen.named = await led("job=acme&view=usage&days=30");
@@ -325,7 +329,7 @@ class Week(InUsage):
         chosen, other = self.seen["inks"]
         self.assertNotEqual(chosen[0], other[0])
         self.assertEqual(chosen[0], other[1])
-        self.assertEqual(self.seen["reads"], "status")
+        self.assertEqual(self.seen["reads"], ["status", True], "it is there also without words")
 
     def test_the_line_of_sums_says_what_was_taken_in_which_period(self):
         """A sum that lacks a count has a + behind it."""
@@ -942,6 +946,210 @@ class Alone(InUsage):
                          ([], self.seen["all"]["bars"]))
         self.assertNotIn("what", self.seen["other"]["words"])
         self.assertEqual(self.seen["come"], self.seen["all"])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Waiting(InUsage):
+    """Requests whose lines the server has not taken in yet, and answers that come late. A question
+    takes in `usage.LOOK` lines before it is answered, which are none here until a step says so."""
+
+    HAS = WEEK
+    BUDGET = 400_000
+    MOMENTS = (at("2026-03-13 22:00"), at("2026-03-13 23:00"))
+
+    # The lines that are left beside the page, each when a step asks for them.
+    LEFT = {
+        "three wait": (took("2026-03-12 11:00", 5), took("2026-03-12 11:01", 6),
+                       took("2026-03-14 11:00", 7, what="scheduled")),
+        "a large one waits": (took("2026-03-13 23:00", 60_000, what="daily_pass"),),
+        "one waits": (took("2026-03-14 12:00", 9),)}
+
+    STEPS = """
+    const holder = byId("view-usage");
+    function columns() {
+      return Array.from(holder.querySelectorAll(".columns button"));
+    }
+    function line(name) {
+      return Array.from(holder.querySelectorAll(".use button")).filter(function (one) {
+        return one.querySelector(".called").textContent === name;
+      })[0];
+    }
+    /* How many questions the view asked in each of these pauses. */
+    async function questions(pauses) {
+      const found = [];
+      for (const pause of pauses) {
+        await sleep(pause);
+        found.push(edges().length);
+      }
+      return found;
+    }
+
+    /* Nobody takes them in. */
+    await beside("three wait");
+    edges();
+    button("7 days").click();
+    seen.asks = await questions([500, 1000, 1000]);
+    seen.waits = usage();
+    seen.asks.push(...await questions([60000, 60000]));
+    seen.waited = usage();
+
+    /* They are taken in while the pointer is on one bar and the keyboard's place on another. */
+    button("7 days").click();
+    await sleep(500);
+    const bar = columns()[6];
+    bar.focus();
+    columns()[4].dispatchEvent(new PointerEvent("pointerenter"));
+    edges();
+    await beside("take them in");
+    seen.after = await questions([2500, 60000]);
+    seen.taken = usage();
+    seen.bar = [document.activeElement === bar, columns().indexOf(bar)];
+
+    /* One part is alone, and its line has the keyboard's place. The next look has no answer. */
+    await beside("a large one waits");
+    button("7 days").click();
+    await sleep(500);
+    const chats = line("Your chats");
+    chats.focus();
+    chats.click();
+    seen.before = usage();
+    gone = true;
+    await sleep(2500);
+    seen.lost = usage();
+    gone = false;
+    await beside("take them in");
+    await sleep(2500);
+    seen.large = usage();
+    seen.line = [document.activeElement === chats, line("Your chats") === chats];
+    chats.click();
+
+    /* The view is left while one waits. */
+    await beside("one waits");
+    button("7 days").click();
+    await sleep(500);
+    seen.one = usage();
+    edges();
+    await chosen("Tasks");
+    seen.gone = await questions([30000]);
+    await led("job=globex&view=usage");
+    seen.never = usage();
+    await led("job=acme&view=usage");
+
+    /* The next answer comes so many milliseconds late, or then no answer, also where the view has
+       ended the question. */
+    let delay = 0;
+    let fails = false;
+    const signals = [];
+    const straight = window.fetch;
+    window.fetch = function (address, more) {
+      if (!delay || String(address).indexOf("/usage") < 0) {
+        return straight(address, more);
+      }
+      const pause = delay;
+      delay = 0;
+      signals.push(more.signal);
+      return straight(address, Object.assign({}, more, { signal: undefined })).then(
+        async function (found) {
+          await sleep(pause);
+          if (fails) {
+            throw new TypeError("no answer");
+          }
+          return found;
+        });
+    };
+    seen.late = [];
+    for (const none of [false, true]) {
+      fails = none;
+      delay = 3000;
+      button("30 days").click();
+      await sleep(500);
+      seen.late.push(signals[signals.length - 1].aborted);
+      button("90 days").click();
+      await sleep(4000);
+      seen.late.push(signals[signals.length - 1].aborted, usage());
+      button("7 days").click();
+      await sleep(500);
+    }
+    /* So does the answer to a question that is asked again. */
+    fails = false;
+    delay = 3000;
+    await sleep(2000);
+    button("90 days").click();
+    await sleep(4000);
+    seen.late.push(signals.length, usage());
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.instead(usage, "LOOK", 0)
+
+    @classmethod
+    def beside(cls, what):
+        usage.LOOK = 0 if what in cls.LEFT else 200
+        cls.leaves(*cls.LEFT.get(what, ()))
+
+    def test_lines_that_wait_are_named_and_asked_for_again(self):
+        """Two seconds after each answer, and five times at most."""
+        self.assertEqual(self.seen["asks"], [1, 0, 1, 4, 0])
+        self.assertEqual([self.seen[name]["waits"] for name in ("waits", "waited", "taken")],
+                         ["3 more requests are not in here yet."] * 2 + [""])
+        self.assertEqual(self.seen["one"]["waits"], "1 more request is not in here yet.")
+        self.assertEqual(self.seen["after"], [1, 0], "nothing waits any more")
+        self.assertEqual([one["requests"] for one in map(self.sums, ("waited", "taken"))],
+                         [10, 13])
+
+    def sums(self, name):
+        """The tokens and the requests of a step's line of sums, and those of its bars."""
+        found = re.match(r"([\d,]+)\+? tokens of new input and output in (\d+) requests",
+                         self.seen[name]["sums"][0])
+        return {"tokens": int(found[1].replace(",", "")), "requests": int(found[2])}
+
+    def test_an_answer_to_the_same_question_takes_the_place_from_nobody(self):
+        """The bar with the keyboard's place stays the same button, and so does the line of a part
+        that has moved. The line under the chart says what the bar under the pointer says by
+        then."""
+        self.assertEqual(self.seen["bar"], [True, 6])
+        taken = self.seen["taken"]
+        self.assertEqual(taken["under"], taken["bars"][4]["says"])
+        self.assertIn("at least 18,918 tokens in 6 requests", taken["under"])
+        self.assertEqual([one[:2] for one in taken["used"]], [
+            ["Your chats", "72,383+ tokens in 10 requests"],
+            ["The daily pass", "45,418 tokens in 2 requests"],
+            ["Other scheduled jobs", "7 tokens in 1 request"]])
+        self.assertEqual([one[0] for one in self.seen["waited"]["idle"]],
+                         ["heartbeat", "Other scheduled jobs"])
+        self.assertEqual([one[0] for one in taken["idle"]], ["heartbeat"])
+        large = self.seen["large"]
+        self.assertEqual([one[0] for one in large["used"]],
+                         ["The daily pass", "Your chats", "Other scheduled jobs"])
+        # What stands under a name is written anew with its sums.
+        self.assertEqual([taken["used"][1][2][1], large["used"][0][2][1]],
+                         [f"Last used on {self.timed(moment)}." for moment in self.MOMENTS])
+        self.assertEqual(self.seen["line"], [True, True])
+        self.assertEqual((large["alone"], large["scale"]), (["Your chats"], "33,204 tokens"))
+
+    def test_where_no_answer_comes_to_the_same_question_what_is_shown_stays(self):
+        self.assertEqual(self.seen["lost"], self.seen["before"])
+
+    def test_no_question_is_asked_again_once_the_view_is_left(self):
+        self.assertEqual(self.seen["gone"], [0])
+
+    def test_lines_that_wait_are_named_where_nothing_is_counted(self):
+        never = self.seen["never"]
+        self.assertEqual((len(never["none"]), never["waits"]),
+                         (2, "1 more request is not in here yet."))
+
+    def test_an_answer_that_comes_too_late_shows_nothing(self):
+        """The question is ended as soon as another period is chosen, so the server need not go on
+        with it."""
+        before, after, late, before_none, after_none, lost, number, again = self.seen["late"]
+        self.assertEqual((before, after, before_none, after_none), (False, True, False, True))
+        self.assertEqual(number, 3, "a question that was asked again was late too")
+        for step in (late, lost, again):
+            self.assertEqual((step["pressed"], len(step["bars"]), step["said"]),
+                             (["90 days"], 90, ""))
+            self.assertIn("December 15, 2025 to March 14, 2026", step["sums"][0])
 
 
 LABELS = """

@@ -42,7 +42,7 @@ SIZES = {
     "computers.js": 8_000,
     "computers.css": 1_000,
     "usage.css": 5_000,
-    "usage.js": 26_000,
+    "usage.js": 29_000,
     "variables.css": 4_000,
     "variables.js": 34_000,
 }

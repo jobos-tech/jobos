@@ -19,11 +19,8 @@
   text-wrap: pretty;
 }
 
-.sums:empty {
-  display: none;
-}
-
-.none {
+.still,
+.begin {
   margin-top: 1rem;
 }
 

@@ -1,11 +1,12 @@
 /* The view of what the models of the job's agent took: how many requests the agent made in a period
-   and how many tokens these took, day by day or on one day hour by hour, what they were for, by
-   which models they were answered, and why one of them got no answer.
+   and how many tokens these took, day by day or on one day hour by hour, what they were for, which
+   models they went to, and why one of them got no answer.
 
    The server has a row for each request and sums the rows between the moments that it is asked for
    (`jobos.server.usage`). Which moments these are the page's clock says, because a day is one of
-   the job's clock and can have 23 or 25 hours. The view asks when it is opened and when a period
-   or a day is chosen, and not once a minute.
+   the job's clock and can have 23 or 25 hours. The view asks when it is opened, when a period or a
+   day is chosen, and a few times more while the server has not taken in every request yet. It does
+   not ask once a minute.
 
    `jobos server usage` prints the same sums. What a part of the agent is called and what it is for,
    and why a request got no answer, the server says in its answer. The other sentences that the view
@@ -15,7 +16,7 @@
    These are tokens and no money. No provider tells JobOS what a request takes from a plan, so
    nothing here says it. */
 
-import { byId, copier, drawn, empty, joined, lines, make, put, quoted,
+import { byId, copier, drawn, empty, joined, lines, make, ordered, put, quoted,
          sentence } from "./common.js";
 import { barDay, dayOf, hour, hours, longDay, minute, moved, nearDay, span,
          startOf } from "./clock.js";
@@ -43,6 +44,11 @@ const OPENS = " Press a day to see its hours.";
 /* The keys that lead from a bar to the one behind it or before it, as they do on the timeline. */
 const WAYS = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 };
 
+/* How often the view asks again while requests wait, and how many milliseconds it lets pass before
+   each time. */
+const TIMES = 5;
+const PAUSE = 2000;
+
 const ALONE = "Press one to have it alone in the chart and in the table, and once more for all.";
 
 /* The columns of the table of the models: what each is called and which sum it holds. */
@@ -69,10 +75,13 @@ let what = null;
 /* The answer that is shown, with what it was asked for (`daysOf`). */
 let last = null;
 
+/* The question that was asked last, with those that repeat it. The next one ends it. */
+let question = new AbortController();
+
 /* The elements of the view, which are filled with each answer. Null while the view is empty. */
 let parts = null;
 
-/* What the bar under the pointer says, and the one that has the keyboard's place. */
+/* The bar under the pointer, and the one that has the keyboard's place. */
 let pointed = null;
 let focused = null;
 
@@ -97,6 +106,7 @@ export function show(words) {
 
 /* Nothing stays, whether the job and the sign-in go on or not. */
 export function leave(over) {
+  question.abort();
   parts = last = null;
   empty(byId("view-usage"));
 }
@@ -162,8 +172,16 @@ function period() {
   return parts.periods[PERIODS.findIndex(function (one) { return one.days === days; })];
 }
 
+/* The answer to what `shown` has. `signal` ends the question. */
+async function answer(shown, signal) {
+  const edges = shown.bars.map(function (bar) { return bar.start; }).concat(shown.end);
+  return (await page.ask("usage", { job: page.job().slug }, { edges: edges.join(",") },
+    signal)).json();
+}
+
 /* Ask for a period of so many days and show it, or for one day by its hours in its place. Where no
-   answer comes, the view shows neither: what stood there was of another time.
+   answer comes, the view shows neither: what stood there was of another time. An answer that comes
+   once something else was asked for shows nothing.
 
    No period is pressed while one day is shown, and a button leads back to the one that the day was
    opened from. The keyboard's place goes to it with the day. When the period comes back, the place
@@ -184,24 +202,52 @@ async function load(chosen, day) {
   }
   noted();
   const shown = on || days === 1 ? hoursOf(on || dayOf()) : daysOf();
-  const edges = shown.bars.map(function (bar) { return bar.start; }).concat(shown.end);
+  question.abort();
+  question = new AbortController();
+  const signal = question.signal;
   let found;
   try {
-    found = await (await page.ask("usage", { job: page.job().slug },
-      { edges: edges.join(",") })).json();
+    found = await answer(shown, signal);
   } catch (trouble) {
-    parts.shown.hidden = true;
-    put(parts.sums, "");
-    page.say(sentence(trouble));
-    returned(-1);
+    if (!signal.aborted) {
+      parts.shown.hidden = true;
+      put(parts.sums, "");
+      page.say(sentence(trouble));
+      returned(-1);
+    }
+    return;
+  }
+  if (signal.aborted) {
     return;
   }
   page.say("");
-  last = { found: found, shown: shown };
   told(found, shown);
   returned(parts.chart.hidden ? -1 : shown.bars.findIndex(function (bar) {
     return bar.day === before;
   }));
+  again(shown, signal, TIMES);
+}
+
+/* Ask the same again after a pause, so many times at most, while the server has lines of requests
+   that it has not taken in. Where no answer comes to that, what is shown stays, because it is of
+   the same time. */
+function again(shown, signal, times) {
+  if (!last.found.waiting || !times) {
+    return;
+  }
+  setTimeout(async function () {
+    if (signal.aborted) {
+      return;
+    }
+    const found = await answer(shown, signal).catch(function () { return null; });
+    if (signal.aborted) {
+      return;
+    }
+    if (found) {
+      told(found, shown);
+    }
+    again(shown, signal, times - 1);
+  }, PAUSE);
 }
 
 /* The button that leads back goes once a period is shown. Where it has the keyboard's place, that
@@ -319,6 +365,12 @@ function ofAllJobs(found) {
   return said;
 }
 
+/* What the server has not taken in yet. */
+function waits(number) {
+  return number ? counted(number, "more request") + (number === 1 ? " is" : " are") +
+    " not in here yet." : "";
+}
+
 /* How this is counted. */
 function counting(found) {
   const some = found.all.incomplete;
@@ -336,19 +388,19 @@ function busy(found) {
   return found.what.filter(function (entry) { return entry.requests; });
 }
 
+/* Whatever stands there already is left alone, and what is written anew stays the same element, so
+   that an answer to the same question takes the keyboard's place from nobody. */
 function told(found, shown) {
   const nothing = found.since === null;
   const used = busy(found);
   const idle = nothing ? [] : found.what.filter(function (entry) { return !entry.requests; });
+  last = { found: found, shown: shown };
   put(parts.sums, used.length ? summed(found.all, shown.when) : "");
-  empty(parts.none);
-  if (nothing) {
-    uncounted(found);
-  } else if (!used.length) {
-    const newest = Math.max(...idle.map(function (entry) { return entry.last; }));
-    parts.none.appendChild(make("p", "", "No request in this period. The last was on " +
-      dated(newest) + "."));
-  }
+  parts.begin.hidden = !nothing;
+  lines(parts.untold, "p", "hint", nothing ? ofAllJobs(found) : []);
+  put(parts.still, nothing || used.length ? "" : "No request in this period. The last was on " +
+    dated(Math.max(...idle.map(function (entry) { return entry.last; }))) + ".");
+  put(parts.waits, waits(found.waiting));
   parts.chart.hidden = parts.models.hidden = parts.alone.hidden = !used.length;
   parts.what.hidden = parts.how.hidden = nothing;
   filled(parts.used, used, about);
@@ -368,7 +420,7 @@ function narrowed() {
   const used = busy(found);
   const alone = used.filter(function (entry) { return entry.what === what; });
   const seen = alone.length ? alone : used;
-  Array.from(parts.used.children).forEach(function (item, index) {
+  Array.from(parts.used.list.children).forEach(function (item, index) {
     item.firstChild.setAttribute("aria-pressed", String(used[index] === alone[0]));
   });
   drawBars(last.shown.bars, found.bars.map(function (bar) {
@@ -441,21 +493,17 @@ function fill(word, y, height) {
    high as the chart, and its number stands over it. The drawing says nothing to a screen reader,
    which reads what the bar says. */
 function drawBars(bars, held) {
+  if (parts.drawn !== bars) {
+    madeBars(bars);
+  }
   const sums = held.map(together);
   const fullest = sums.reduce(function (most, one) {
     return one.tokens > most.tokens ? one : most;
   });
   put(parts.scale, number(fullest.tokens, fullest.low) + (fullest.tokens === 1 && !fullest.low
     ? " token" : " tokens"));
-  empty(parts.bars);
-  parts.bars.classList.toggle("many", bars.length > 7);
-  pointed = focused = null;
-  /* The hours begin with their bars, and the days of a long period end with theirs. */
-  parts.bars.classList.toggle("begins", !bars[0].day);
-  how = bars[0].day ? HOW + OPENS : HOW;
-  bars.forEach(function (bar, index) {
-    const says = spoken(bar.called, held[index]);
-    const button = make("button");
+  Array.from(parts.bars.children).forEach(function (item, index) {
+    const button = item.firstChild;
     const picture = drawing("held");
     let top = 100;
     held[index].forEach(function (part) {
@@ -463,12 +511,28 @@ function drawBars(bars, held) {
       top -= height;
       picture.appendChild(fill(part.word, top, height));
     });
-    button.type = "button";
-    button.setAttribute("aria-label", says);
+    button.setAttribute("aria-label", spoken(bars[index].called, held[index]));
+    empty(button);
     button.appendChild(picture);
-    button.addEventListener("pointerenter", function () { pointed = says; under(); });
+  });
+  under();
+}
+
+/* Make the buttons of the chart. They stay while the same bars are drawn with other sums. */
+function madeBars(bars) {
+  parts.drawn = bars;
+  empty(parts.bars);
+  parts.bars.classList.toggle("many", bars.length > 7);
+  pointed = focused = null;
+  /* The hours begin with their bars, and the days of a long period end with theirs. */
+  parts.bars.classList.toggle("begins", !bars[0].day);
+  how = bars[0].day ? HOW + OPENS : HOW;
+  bars.forEach(function (bar, index) {
+    const button = make("button");
+    button.type = "button";
+    button.addEventListener("pointerenter", function () { pointed = button; under(); });
     button.addEventListener("pointerleave", function () { pointed = null; under(); });
-    button.addEventListener("focus", function () { focused = says; reached(button); under(); });
+    button.addEventListener("focus", function () { focused = button; reached(button); under(); });
     button.addEventListener("blur", function () { focused = null; under(); });
     button.addEventListener("keydown", function (event) { stepped(event, index); });
     /* A press on an hour has the line below say what it took, also where a touch leaves no pointer
@@ -486,13 +550,13 @@ function drawBars(bars, held) {
     item.append(button, make("span", bar.gives ? "date gives" : "date", bar.under));
   });
   reached(parts.bars.firstChild.firstChild);
-  under();
 }
 
 /* The line under the chart says what the bar says that has the pointer, or else the keyboard's
    place. */
 function under() {
-  put(parts.under, pointed || focused || how);
+  const one = pointed || focused;
+  put(parts.under, one ? one.getAttribute("aria-label") : how);
 }
 
 /* The Tab key leads to one bar, the first of the chart or the one that the keyboard was on last. A
@@ -522,7 +586,8 @@ function stepped(event, index) {
 }
 
 /* What stands there before the first request of the job was counted. */
-function uncounted(found) {
+function uncounted() {
+  const holder = make("div", "begin");
   const job = page.job().slug;
   const command = make("code", "", "jobos hermes install " + job);
   const button = make("button", "button", "Copy the command");
@@ -530,50 +595,64 @@ function uncounted(found) {
   button.type = "button";
   denied.setAttribute("role", "alert");
   copier(button, command, denied, page.aloud);
-  parts.none.append(make("p", "", "Nothing has been counted for " + job + " yet. JobOS counts " +
+  holder.append(make("p", "", "Nothing has been counted for " + job + " yet. JobOS counts " +
     "what the job's agent asks of a model in Hermes, from the next start of Hermes after:"),
-    joined(make("p", "command"), [command, button]), denied,
-    lined(ofAllJobs(found)));
-}
-
-function lined(all) {
-  const holder = make("div");
-  lines(holder, "p", "hint", all);
+    joined(make("p", "command"), [command, button]), denied);
   return holder;
 }
 
-/* Fill a list with a line for each of these parts of the agent, and under it what `says` gives. One
-   that is in the chart has its fill before its name, and its line is a button that narrows the
-   chart and the table to it. The list stays as it is then, so the button keeps the keyboard's
-   place. */
-function filled(list, entries, says) {
-  empty(list);
-  entries.forEach(function (entry) {
-    const took = entry.requests
-      ? [make("span", "took", tokens(entry) + " in " + counted(entry.requests, "request"))] : [];
-    const item = list.appendChild(make("li", "use"));
-    const name = quoted("called", entry.name);
-    const line = make(entry.requests ? "button" : "p", "sum");
-    if (entry.requests) {
-      const swatch = drawing("swatch");
-      swatch.appendChild(fill(entry.what, 0, 100));
-      name.prepend(swatch);
-      line.type = "button";
-      line.addEventListener("click", function () {
-        what = what === entry.what ? null : entry.what;
-        noted();
-        narrowed();
-      });
+/* A list of parts of the agent, with the item that each word has in it. */
+function madeUses(className) {
+  return { list: make("ul", className), items: new Map() };
+}
+
+/* Fill a list with a line for each of these parts of the agent, and under it what `says` gives. */
+function filled(uses, entries, says) {
+  ordered(uses.list, entries.map(function (entry) {
+    if (!uses.items.has(entry.what)) {
+      uses.items.set(entry.what, entry.requests ? madeUsed(entry) : madeIdle(entry));
     }
-    item.append(joined(line, [name].concat(took)), lined(says(entry)));
+    const one = uses.items.get(entry.what);
+    if (one.took) {
+      put(one.took, tokens(entry) + " in " + counted(entry.requests, "request"));
+    }
+    lines(one.about, "p", "hint", says(entry));
+    return one.item;
+  }));
+}
+
+/* The item of a part that is not in the chart, and of one that is. That one has its fill before its
+   name, and its line is a button that narrows the chart and the table to it. */
+function madeIdle(entry) {
+  const one = { item: make("li", "use"), about: make("div") };
+  one.item.append(joined(make("p", "sum"), [quoted("called", entry.name)]), one.about);
+  return one;
+}
+
+function madeUsed(entry) {
+  const one = { item: make("li", "use"), took: make("span", "took"), about: make("div") };
+  const button = make("button", "sum");
+  const name = quoted("called", entry.name);
+  const swatch = drawing("swatch");
+  swatch.appendChild(fill(entry.what, 0, 100));
+  name.prepend(swatch);
+  button.type = "button";
+  button.addEventListener("click", function () {
+    what = what === entry.what ? null : entry.what;
+    noted();
+    narrowed();
   });
+  one.item.append(joined(button, [name, one.took]), one.about);
+  return one;
 }
 
 /* Making the view */
 
 function made() {
   const section = byId("view-usage");
-  parts = { sums: make("p", "sums"), shown: make("div"), none: make("div", "none") };
+  parts = { sums: make("p", "sums"), shown: make("div"), none: make("div", "none"),
+            still: make("p", "still"), begin: uncounted(), untold: make("div"),
+            waits: make("p", "hint waits"), used: madeUses("uses used"), idle: madeUses("uses") };
   parts.periods = PERIODS.map(function (one) {
     const button = make("button", "", one.says);
     button.type = "button";
@@ -588,22 +667,25 @@ function made() {
   parts.back.addEventListener("click", function () {
     load(days, null);
   });
-  /* A screen reader reads the sums out when another period is chosen. */
+  /* A screen reader reads the sums out when another period is chosen. The line stays in the page
+     while it is empty, because what appears together with its words can go unread. */
   parts.sums.setAttribute("role", "status");
   section.append(joined(make("p", "days"), parts.periods.concat(parts.back)), parts.sums,
     parts.shown);
   parts.shown.hidden = true;
+  parts.none.append(parts.still, parts.begin, parts.untold);
   parts.shown.appendChild(parts.none);
   parts.chart = parts.shown.appendChild(make("div", "chart"));
   parts.scale = parts.chart.appendChild(make("p", "scale"));
   parts.bars = parts.chart.appendChild(make("ol", "columns"));
   parts.under = parts.chart.appendChild(make("p", "hint under"));
+  parts.shown.appendChild(parts.waits);
   parts.what = part("What it was for");
   parts.alone = parts.what.appendChild(make("p", "hint", ALONE));
-  parts.used = parts.what.appendChild(make("ul", "uses used"));
+  parts.what.appendChild(parts.used.list);
   parts.unused = parts.what.appendChild(make("div", "unused"));
   parts.unused.appendChild(make("h3", "", "Not used in this period"));
-  parts.idle = parts.unused.appendChild(make("ul", "uses"));
+  parts.unused.appendChild(parts.idle.list);
   madeTable();
   parts.how = part("How this is counted");
   parts.counting = parts.how.appendChild(make("div", "counting"));
