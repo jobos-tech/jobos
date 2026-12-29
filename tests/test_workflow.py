@@ -4,13 +4,17 @@ depends on.
 
 The file is read as text: JobOS has no reader for YAML, and what is held here are four kinds of
 line, the Pythons and the parts of a job's matrix, the system that the macOS jobs run on and the
-commands that a job runs.
+commands that a job runs. The step that installs packages on Linux is run, with stand-ins for the
+programs that it starts.
 """
 
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
+import textwrap
 import tomllib
 import unittest
 from pathlib import Path
@@ -163,6 +167,56 @@ class Packages(unittest.TestCase):
                 tests = [at for at, command in enumerate(run) if "-m unittest" in command]
                 self.assertEqual(len(tests), 1, run)
                 self.assertIn(install, run[:tests[0]])
+
+
+@unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "needs the shell of the runner")
+class SystemPackages(unittest.TestCase):
+    """The step that installs packages on Linux. Its package server can be too slow to wait for."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.notes = self.tmp / "notes"
+        [self.step] = [textwrap.dedent(block) for block in re.findall(
+            r"^      - run: \|\n((?: {10}.*\n)+)", WORKFLOW.read_text(encoding="utf-8"), re.M)
+            if "apt-get" in block]
+        self.stand_in("sudo", 'exec "$@"')
+
+    def stand_in(self, name, lines):
+        path = self.tmp / name
+        path.write_text(f"#!/bin/sh\n{lines}\n", encoding="utf-8")
+        path.chmod(0o755)
+
+    def run_step(self, step):
+        """Run the step as the runner does. Returns its status and what the stand-ins noted."""
+        self.notes.unlink(missing_ok=True)
+        done = subprocess.run(["bash", "-e", "-c", step], stdin=subprocess.DEVNULL, timeout=60,
+                              capture_output=True, env={"NOTES": str(self.notes),
+                                                        "PATH": f"{self.tmp}:{os.environ['PATH']}"})
+        return done.returncode, self.notes.read_text(encoding="utf-8").splitlines()
+
+    def test_it_has_two_tries_of_four_minutes_each(self):
+        self.stand_in("timeout", 'echo "limit $1 $2 $3" >> "$NOTES"\nshift 3\nexec "$@"')
+        limit, update = "limit -k 10 240", "apt-get update -q"
+        for fails, status, tries in ((0, 0, [True]), (1, 0, [False, True]), (9, 1, [False, False])):
+            with self.subTest(fails=fails):
+                self.stand_in("apt-get", 'echo "apt-get $*" >> "$NOTES"\n'
+                                         f'[ "$(grep -c ^apt-get "$NOTES")" -gt {fails} ]')
+                code, noted = self.run_step(self.step)
+                installs = [line for line in noted if line.startswith("apt-get install -y -q ")]
+                self.assertEqual((code, [line for line in noted if line not in installs]),
+                                 (status, [limit, update] * len(tries)))
+                self.assertEqual(len(installs), sum(tries))
+                for line in installs:
+                    self.assertIn(" --no-install-recommends ffmpeg gstreamer1.0-tools ", line)
+
+    @unittest.skipUnless(shutil.which("timeout"), "needs the program that ends another in time")
+    def test_a_try_that_hangs_is_ended_and_the_next_one_goes_on(self):
+        self.stand_in("apt-get", 'echo "apt-get $1" >> "$NOTES"\n'
+                                 '[ "$(grep -c ^apt-get "$NOTES")" -gt 1 ] || exec sleep 50')
+        self.assertEqual(self.run_step(self.step.replace(" 240 ", " 0.2 ")),
+                         (0, ["apt-get update", "apt-get update", "apt-get install"]))
 
 
 if __name__ == "__main__":
