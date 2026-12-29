@@ -180,8 +180,14 @@ class WithoutAServer(Halves, Command):
                 for entry in answer["what"]:
                     of_word = [line for line in lines if line["what"] == entry["what"]]
                     self.assertEqual({key: entry[key] for key in sums([])}, sums(of_word))
-                    self.assertEqual(sum(entry["tasks"].values()),
-                                     sum(line["task"] != "" for line in of_word))
+                    by_task = {task: sums([line for line in of_word if line["task"] == task])
+                               for task in {"", *(line["task"] for line in of_word)}}
+                    itself = by_task.pop("")
+                    self.assertEqual(entry["tasks"], {
+                        task: {key: found[key] for key in ("requests", "failed")}
+                        for task, found in by_task.items()})
+                    self.assertEqual((entry["failure"] or {"number": 0})["number"],
+                                     itself["failed"])
                 self.assertEqual(
                     {model["model"]: {key: model[key] for key in sums([])}
                      for model in answer["all"]["models"]},

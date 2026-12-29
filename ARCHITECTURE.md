@@ -1661,11 +1661,14 @@ bars together, by what a request was for and by model, each with how many of the
 answer, and for each bar by what a request was for. New input is what the provider did not read
 from its cache, the counts `new` and `written` together. A count that a request came back without
 is null in its row and never 0: a sum holds what was given, and beside it stands how many answered
-requests lack that count. The answer also names the last request of the period that got no answer,
-with how it ended, and says when the oldest request was that the records have of the job, how many
-lines still wait, and the two numbers of the plugin's files, which are of all jobs together. A word
-for what a request was for that this JobOS does not know is kept and shown as it is. A question
-makes one look before it is answered. The address is one of the owner's.
+requests lack that count. The side requests are told apart from those of the chats and of the runs
+themselves: for each name that Hermes gives them the answer has how many there were and how many of
+them got no answer. Of the other requests it has how many got no answer, and names the last of them
+with how it ended, so a side request that failed is not told as a question without an answer. The
+answer also says when the oldest request was that the records have of the job, how many lines still
+wait, and the two numbers of the plugin's files, which are of all jobs together. A word for what a
+request was for that this JobOS does not know is kept and shown as it is. A question makes one look
+before it is answered. The address is one of the owner's.
 
 `jobos server usage` asks the same function (`jobos/server/usage_cli.py`). It looks until no line
 waits, and takes the edges from the job's clock ([A job's settings and its

@@ -61,9 +61,10 @@ SHOWN = (
     "2026-03-13  Fri    48,474\n"
     "2026-03-14  Sat       360\n"
     "\n"
-    "3 of the requests of your chats were side requests of Hermes: vision 2, approval 1.\n"
-    "1 request got no answer. It was in your chats on 2026-03-12 at 09:14: the provider's limit "
-    "was reached.\n"
+    "3 of the requests of your chats were side requests of Hermes: vision 2 (1 got no answer), "
+    "approval 1.\n"
+    "Of the other requests, 1 got no answer. It was in your chats on 2026-03-12 at 09:14: the "
+    "provider's limit was reached.\n"
     "1 request came back without all of its counts. What it gave is in the sums, and a + marks "
     "each sum that is too low by the rest.\n"
     f"Counted since 2026-02-27. {COUNTED}{UTC}")
@@ -170,16 +171,16 @@ class WhatItPrints(Command):
     def test_it_prints_the_requests_and_the_tokens_of_the_last_seven_days(self):
         """By what they were for, by model and by day, the command itself having taken the lines
         in. The job `globex` and the days before the seven are not in the sums."""
-        chats = {"what": "chats", "new": 100, "written": 0, "cached": 1500, "output": 20}
+        beside = {"new": 150, "written": 0, "cached": 2250, "output": 30}
         self.left(
             line(at=TODAY - 5 * DAY + 9 * HOUR, new=31_000, written=204, cached=1_000_000,
                  output=1500),
             line(at=TODAY - 2 * DAY + 9 * HOUR + 14 * 60 + 30.5, ended="limit", **NOTHING),
             line(at=TODAY - 2 * DAY + 10 * HOUR, new=18_000, written=0, cached=200_000,
                  output=None),
-            line(at=TODAY + 8 * HOUR, task="vision", **chats),
-            line(at=TODAY + 8 * HOUR + 60, task="approval", **chats),
-            line(at=TODAY + 8 * HOUR + 120, task="vision", **chats),
+            line(at=TODAY + 8 * HOUR, task="vision", ended="time", **NOTHING),
+            line(at=TODAY + 8 * HOUR + 60, task="approval", **beside),
+            line(at=TODAY + 8 * HOUR + 120, task="vision", **beside),
             line(at=TODAY - DAY + 18.5 * HOUR, what="daily_pass", model="example-small-1",
                  new=41_870, written=0, cached=286_940, output=6604),
             line(at=TODAY - 15 * DAY + 12 * HOUR),
@@ -302,6 +303,41 @@ class WhatItPrints(Command):
             "3 of the requests of the daily pass were side requests of Hermes: title 2, web 1.",
             "2 of the requests of other scheduled jobs were side requests of Hermes: x 1, y 1.",
             "1 of the requests of your chats was a side request of Hermes: vision 1."])
+
+    def test_a_side_request_without_an_answer_is_told_behind_its_name_and_nowhere_else(self):
+        """Every question of the chat was answered, and the command says of none that it was
+        not."""
+        self.took(small(at=TODAY + 60), small(at=TODAY + 3 * HOUR),
+                  *(small(at=TODAY + number * HOUR, task="prompt_suggestion", ended="rejected",
+                          **NOTHING) for number in range(6)),
+                  small(at=TODAY + 90, task="title_generation"),
+                  small(what="scheduled", task="vision", ended="limit", **NOTHING))
+        self.assertEqual(self.sentences("acme"), [
+            "7 of the requests of your chats were side requests of Hermes: prompt_suggestion 6 "
+            "(6 got no answer), title_generation 1.",
+            "1 of the requests of other scheduled jobs was a side request of Hermes: vision 1 "
+            "(1 got no answer).",
+            f"Counted since 2026-03-14. {COUNTED}".strip(), UTC.strip()])
+
+    def test_beside_such_a_side_request_the_others_without_an_answer_are_told_apart(self):
+        """The sentence begins with the words that say so, for one of them and for more."""
+        self.took(small(at=TODAY + 30, task="vision", ended="model", **NOTHING),
+                  small(at=TODAY + 60, ended="sign_in", **NOTHING))
+        self.assertEqual(self.sentences("acme")[:2], [
+            "1 of the requests of your chats was a side request of Hermes: vision 1 (1 got no "
+            "answer).",
+            "Of the other requests, 1 got no answer. It was in your chats on 2026-03-14 at 00:01: "
+            "the provider refused the sign-in."])
+        with self.records() as store, store.transaction() as db:
+            db.executemany("INSERT INTO usage VALUES (?, 'acme', ?, 'daily_pass', ?, '', '', '', "
+                           "'limit', NULL, NULL, NULL, NULL)",
+                           [(f"{number:x}".zfill(32), TODAY - 2 * DAY + number,
+                             "title" if number % 2 else "") for number in range(4096, 6096)])
+        self.assertEqual(self.sentences("acme")[1:3], [
+            "1,000 of the requests of the daily pass were side requests of Hermes: title 1,000 "
+            "(1,000 got no answer).",
+            "Of the other requests, 1,001 got no answer. The last was in your chats on 2026-03-14 "
+            "at 00:01: the provider refused the sign-in."])
 
     def test_of_several_requests_without_an_answer_the_last_is_told(self):
         self.took(small(at=TODAY + 60, ended="sign_in", **NOTHING),

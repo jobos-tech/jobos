@@ -168,28 +168,37 @@ def _within(name: str) -> str:
     return tasks_cli._line(name[:1].lower() + name[1:])
 
 
+def _beside(task: str, requests: int, failed: int) -> str:
+    """The side requests of one name, and how many of them got no answer, where some did."""
+    return (f"{tasks_cli._line(task)} {requests:,}"
+            + (f" ({failed:,} got no answer)" if failed else ""))
+
+
 def _sentences(answer: dict, by: clock.Clock) -> list[str]:
     """What stands under the sums: a sentence for the side requests of each word that had some,
-    for the requests that got no answer, for those that came back without all of their counts,
-    for those that could be told to no job and for those that were not counted, each only where
-    there were such, and since when the job is counted. The days and the times are by `by`."""
+    for the other requests that got no answer, for those that came back without all of their
+    counts, for those that could be told to no job and for those that were not counted, each only
+    where there were such, and since when the job is counted. The days and the times are by
+    `by`."""
     names = {entry["what"]: _within(entry["name"]) for entry in answer["what"]}
     said = []
     for entry in answer["what"]:
-        count = sum(entry["tasks"].values())
+        count = sum(beside["requests"] for beside in entry["tasks"].values())
         if count:
-            each = ", ".join(f"{tasks_cli._line(task)} {number:,}"
-                             for task, number in entry["tasks"].items())
+            each = ", ".join(_beside(task, **beside) for task, beside in entry["tasks"].items())
             were = "was a side request" if count == 1 else "were side requests"
             said.append(f"{count:,} of the requests of {names[entry['what']]} {were} of Hermes: "
                         f"{each}.")
     total = answer["all"]
-    if total["failed"]:
-        last = total["failure"]
+    last = total["failure"]
+    if last:
+        number = last["number"]
         where = (f"in {names[last['what']]} on {by.written(last['at'], '%Y-%m-%d at %H:%M')}: "
                  f"{last['said']}.")
-        said.append(f"1 request got no answer. It was {where}" if total["failed"] == 1 else
-                    f"{total['failed']:,} requests got no answer. The last was {where}")
+        # `failed` counts the side requests as well, whose number stands in a sentence above.
+        lost = (f"Of the other requests, {number:,}" if total["failed"] > number else
+                "1 request" if number == 1 else f"{number:,} requests")
+        said.append(f"{lost} got no answer. {'It' if number == 1 else 'The last'} was {where}")
     if total["incomplete"]:
         gave = ("1 request came back without all of its counts. What it gave"
                 if total["incomplete"] == 1 else

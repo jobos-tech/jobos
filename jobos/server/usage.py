@@ -342,12 +342,14 @@ def _listed(models: dict) -> list[dict]:
                 models.items(), key=lambda found: (-_amount(found[1]), found[0]))]
 
 
-def _failure(found: tuple | None) -> dict | None:
-    """The last request that got no answer, as the answer names it."""
-    if found is None:
+def _failure(found: list[tuple]) -> dict | None:
+    """The last of the requests `found`, which got no answer, as the answer names it, and how many
+    they are. Each is its moment, its identifier and the word for how it ended."""
+    if not found:
         return None
-    at, _, ended = found
-    return {"at": at, "ended": ended, "said": ENDED.get(ended) or ENDED["error"]}
+    at, _, ended = max(found)
+    return {"at": at, "ended": ended, "said": ENDED.get(ended) or ENDED["error"],
+            "number": len(found)}
 
 
 def edges_of(text: str) -> list[int]:
@@ -482,12 +484,16 @@ class Usage:
         `output` in tokens, and `missing`. `new` is the input that the provider had not in its
         cache together with what it put there. A sum holds what the requests gave, and
         `missing` says for each of the three how many answered requests lack a count of it.
-        `incomplete` is how many answered requests lack any count. `failure` is the last request
-        of the period that got no answer, also where later ones got theirs: `at`, `ended`,
-        `said` in words and, for all together, `what`; None where every request was answered.
-        `models` are the sums by `provider` and `model`, in the order of `what`. `tasks` is how
-        many requests Hermes made beside a chat's own, by the names that it gives them, the
-        most first. `last` is when the word had its last request at all, None where it had none.
+        `incomplete` is how many answered requests lack any count. `models` are the sums by
+        `provider` and `model`, in the order of `what`. `last` is when the word had its last
+        request at all, None where it had none.
+
+        `tasks` are the side requests, which Hermes makes beside those of a chat or of a run: for
+        each name that it gives them, the most first, `requests` and how many of these `failed`.
+        `failure` is about the other requests of the period, the ones of the chats and of the runs
+        themselves: `number`, how many of them got no answer, and of the last such one, also where
+        later ones got theirs, `at`, `ended`, `said` in words and, for all together, `what`. It is
+        None where each of them was answered, whatever became of the side requests.
         """
         edges = list(edges)
         with self._lock:
@@ -520,11 +526,12 @@ class Usage:
                 incomplete += None in counts
             else:
                 cell["failed"] += 1
-                found = failures.get(what)
-                if found is None or (at, identifier) > found[:2]:
-                    failures[what] = (at, identifier, ended)
+                if not task:
+                    failures.setdefault(what, []).append((at, identifier, ended))
             if task:
-                tasks[what, task] = tasks.get((what, task), 0) + 1
+                named = tasks.setdefault((what, task), {"requests": 0, "failed": 0})
+                named["requests"] += 1
+                named["failed"] += ended != "answered"
         total, models = _sums(), {}
         words = {word: (_sums(), {}) for word in (*WHAT, *lasts)}
         bars = [{"from": first, "to": last, "what": {}} for first, last in pairwise(edges)]
@@ -542,20 +549,21 @@ class Usage:
                 words.items(), key=lambda found: (-_amount(found[1][0]), found[0])):
             name, does = WHAT.get(word, (word, ""))
             beside = sorted(((task, count) for (of, task), count in tasks.items() if of == word),
-                            key=lambda found: (-found[1], found[0]))
+                            key=lambda found: (-found[1]["requests"], found[0]))
             entries.append({"what": word, "name": name, "does": does, **sums,
                             "tasks": dict(beside), "last": lasts.get(word),
-                            "failure": _failure(failures.get(word)),
+                            "failure": _failure(failures.get(word, [])),
                             "models": _listed(its_models)})
-        last = max(failures.items(), key=lambda found: found[1][:2], default=None)
+        failure = _failure(sum(failures.values(), []))
+        if failure:
+            failure = {"what": max(failures, key=lambda word: max(failures[word])), **failure}
         directory = None if state is None else Path(state) / DIRECTORY
         return {
             "since": since,
             "waiting": self._waiting(directory),
             "unattributed": _counted(directory, "unattributed"),
             "dropped": _counted(directory, "dropped"),
-            "all": {**total, "incomplete": incomplete,
-                    "failure": last and {"what": last[0], **_failure(last[1])},
+            "all": {**total, "incomplete": incomplete, "failure": failure,
                     "models": _listed(models)},
             "what": entries,
             "bars": bars,

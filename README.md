@@ -2074,9 +2074,10 @@ By day, new input and output together
 2026-03-13  Fri    48,474
 2026-03-14  Sat       360
 
-3 of the requests of your chats were side requests of Hermes: vision 2, approval 1.
-1 request got no answer. It was in your chats on 2026-03-12 at 09:14: the provider's limit was
-reached.
+3 of the requests of your chats were side requests of Hermes: vision 2 (1 got no answer),
+approval 1.
+Of the other requests, 1 got no answer. It was in your chats on 2026-03-12 at 09:14: the provider's
+limit was reached.
 1 request came back without all of its counts. What it gave is in the sums, and a + marks each
 sum that is too low by the rest.
 Counted since 2026-02-27. JobOS counts what this job's agent asks of a model in Hermes. An
@@ -2100,12 +2101,15 @@ The sentences under the sums are there only where there is something to say:
 - **Side requests** are requests that Hermes makes beside those of a chat or of a run: to name a
   chat, to shorten a long one, or to look at a picture where a model for pictures is set. They are
   in the sums of that chat's or that run's line, and the sentence says how many of the line's
-  requests they were, by the names that Hermes gives them.
+  requests they were, by the names that Hermes gives them. How many of them got no answer stands
+  behind the name, where some did. Such a request can fail beside a question that is answered.
 - **A request that got no answer** is counted as a request and has no tokens. Where Hermes asks
-  again, each attempt is a request. The sentence gives the last such request of these days: what it
-  was for, when it was, and how it ended. That is one of six sentences: the provider refused the
-  sign-in, its limit was reached, it does not have this model, it did not answer in time, it
-  refused the request, or the request failed.
+  again, each attempt is a request. The sentence is about the requests of the chats and of the runs
+  themselves, and begins with `Of the other requests` where side requests got no answer in these
+  days either. It says how many there were, and of the last one what it was for, when it was, and
+  how it ended. That is one of six sentences: the provider refused the sign-in, its limit was
+  reached, it does not have this model, it did not answer in time, it refused the request, or the
+  request failed.
 - **A request that came back without all of its counts** is in the sums with the counts that it has.
   A count that is missing is not taken for nothing, so a + stands behind each sum that is too low
   by it.

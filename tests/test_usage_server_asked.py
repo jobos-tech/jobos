@@ -43,6 +43,11 @@ def sums(requests=0, failed=0, new=0, cached=0, output=0, lack=(0, 0, 0)):
     return {**part(requests, new, cached, output, lack), "failed": failed}
 
 
+def side(requests, failed=0):
+    """How many side requests of one name there were, and how many of them got no answer."""
+    return {"requests": requests, "failed": failed}
+
+
 class Backward:
     """A connection that gives the rows of every question in the reverse order. The records
     promise no order where a question asks for none."""
@@ -91,7 +96,7 @@ class Answering(Records):
             line(at=D1 + 200, job="globex", new=9999, cached=9999, written=9999, output=9999),
             line(at=D0 - 1, what="scheduled"),      # before the period
             line(at=D2))                            # at its end, which is no part of it
-        failure = {"at": D1 + 180, **LIMIT}
+        failure = {"at": D1 + 180, **LIMIT, "number": 1}
         self.assertEqual(self.asked(), {
             "since": D0 - 1, "waiting": 0,
             "unattributed": {"number": 0, "last": None}, "dropped": {"number": 0, "last": None},
@@ -103,7 +108,7 @@ class Answering(Records):
                 {"what": "chats", "name": "Your chats",
                  "does": "What you asked in the agent's chats, with what its helpers asked for "
                          "it.",
-                 **sums(3, 1, 320, 1000, 40), "tasks": {"vision": 1}, "last": D2,
+                 **sums(3, 1, 320, 1000, 40), "tasks": {"vision": side(1)}, "last": D2,
                  "failure": failure, "models": [{**large, **sums(3, 1, 320, 1000, 40)}]},
                 {"what": "daily_pass", "name": "The daily pass",
                  "does": "Once a day the agent makes the records of the job's meetings and of "
@@ -170,12 +175,40 @@ class Answering(Records):
                   line(at=D1 + 70, job="globex", ended="rejected", **NOTHING))
         answer = self.asked()
         late = {"at": D1 + 50, "ended": "time", "said": "the provider did not answer in time"}
-        self.assertEqual(answer["all"]["failure"], {"what": "daily_pass", **late})
+        self.assertEqual(answer["all"]["failure"], {"what": "daily_pass", **late, "number": 4})
         self.assertEqual((self.of("chats")["failure"], self.of("daily_pass")["failure"],
                           self.of("scheduled")["failure"]),
-                         ({"at": D1 + 30, **LIMIT}, late, None))
+                         ({"at": D1 + 30, **LIMIT, "number": 3}, {**late, "number": 1}, None))
         self.assertEqual((answer["all"]["failed"], self.of("chats")["failed"]), (4, 3))
         self.assertEqual(self.asked(D0, D1)["all"]["failure"], None)
+
+    def test_a_side_request_that_got_no_answer_is_told_by_its_name_and_is_no_failure(self):
+        """`failure` is about the requests of the chats and of the runs themselves, and `failed`
+        counts both kinds."""
+        def lost(at, task="", what="chats"):
+            return line(at=at, task=task, what=what, ended="rejected", **NOTHING)
+
+        self.took(line(at=D0 + 5), lost(D0 + 6, "prompt_suggestion"),
+                  line(at=D1 + 10), lost(D1 + 20), lost(D1 + 30), line(at=D1 + 40),
+                  *(lost(D1 + 50 + number, "prompt_suggestion") for number in range(4)),
+                  *(line(at=D1 + 60 + number, task="vision") for number in range(3)),
+                  line(at=D1 + 65, task="title_generation"), lost(D1 + 66, "title_generation"),
+                  line(at=D1 + 70, what="daily_pass"), lost(D1 + 71, "vision", "daily_pass"))
+        answer = self.asked(D1, D2)
+        chats, daily = self.of("chats", D1, D2), self.of("daily_pass", D1, D2)
+        self.assertEqual(list(chats["tasks"].items()),
+                         [("prompt_suggestion", side(4, 4)), ("vision", side(3)),
+                          ("title_generation", side(2, 1))])
+        self.assertEqual(daily["tasks"], {"vision": side(1, 1)})
+        last = {"at": D1 + 30, "ended": "rejected", "said": "the provider refused the request",
+                "number": 2}
+        self.assertEqual((answer["all"]["failure"], chats["failure"], daily["failure"]),
+                         ({"what": "chats", **last}, last, None))
+        self.assertEqual((answer["all"]["failed"], chats["failed"], daily["failed"]), (8, 7, 1))
+        before = self.asked(D0, D1)["all"]
+        self.assertEqual((before["failure"], before["failed"]), (None, 1),
+                         "each request that is no side request was answered on that day")
+        self.assertEqual(self.of("chats", D0, D1)["failure"], None)
 
     def test_the_answer_is_the_same_in_whatever_order_the_records_give_the_rows(self):
         """Two requests of one moment that got no answer are told apart by their identifiers."""
@@ -185,11 +218,12 @@ class Answering(Records):
                   line(at=D1 + 10, ended="error", **NOTHING), line(at=D1 + 40, task="vision"),
                   line(at=D1 + 20, what="daily_pass", ended="rejected", **NOTHING),
                   line(at=D1 + 35, what="daily_pass", model="example-small-1", task="title"),
+                  line(at=D1 + 50, task="vision", ended="error", **NOTHING),
                   line(at=D0 + 5, what="upkeep", provider="another-api"))
         answer = self.asked()
         self.assertEqual(answer["all"]["failure"],
                          {"what": "chats", "at": D1 + 30, "ended": "time",
-                          "said": "the provider did not answer in time"})
+                          "said": "the provider did not answer in time", "number": 5})
         backward = usage.Usage(Backward(self.store._connection), self.store._lock, self.clock)
         self.assertEqual(backward.asked("acme", [D0, D1, D2], self.state), answer)
 
@@ -199,7 +233,7 @@ class Answering(Records):
                        "'filtered', NULL, NULL, NULL, NULL)", ("e" * 32, D1 + 5))
         self.assertEqual(self.asked()["all"]["failure"],
                          {"what": "chats", "at": D1 + 5, "ended": "filtered",
-                          "said": "the request failed"})
+                          "said": "the request failed", "number": 1})
         self.assertEqual(self.asked()["all"]["failed"], 1)
 
     def test_every_word_for_an_ending_has_its_sentence(self):
@@ -213,7 +247,7 @@ class Answering(Records):
             self.took(line(at=D1 + number, ended=word, **NOTHING))
             self.assertEqual(self.asked()["all"]["failure"],
                              {"what": "chats", "at": D1 + number, "ended": word,
-                              "said": said[word]})
+                              "said": said[word], "number": number + 1})
 
     def test_a_word_without_a_request_in_the_period_is_in_the_answer_with_its_last_one(self):
         self.took(line(at=D0 - 50, what="daily_pass"), line(at=D0 - 40, what="daily_pass"),
@@ -262,10 +296,11 @@ class Answering(Records):
             line(at=D1 + 50, what="daily_pass", task="vision"),
             line(at=D0 + 5, task="compression"))
         self.assertEqual(list(self.of("chats", D1, D2)["tasks"].items()),
-                         [("vision", 3), ("approval", 2), ("title", 1), ("web", 1)],
+                         [("vision", side(3)), ("approval", side(2)), ("title", side(1)),
+                          ("web", side(1))],
                          "the most first, and then by their names")
-        self.assertEqual(self.of("daily_pass", D1, D2)["tasks"], {"vision": 1})
-        self.assertEqual(self.of("chats", D0, D1)["tasks"], {"compression": 1})
+        self.assertEqual(self.of("daily_pass", D1, D2)["tasks"], {"vision": side(1)})
+        self.assertEqual(self.of("chats", D0, D1)["tasks"], {"compression": side(1)})
 
     def test_a_request_on_an_edge_belongs_to_the_bar_that_begins_there(self):
         edges = (D1, D1 + 3600, D1 + 7200, D1 + 7201)
