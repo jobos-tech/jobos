@@ -12,11 +12,14 @@ import json
 import queue
 import re
 import struct
+import tempfile
 import unittest
 import zlib
+from pathlib import Path
 from unittest import mock
 
 from jobos.client import icon_windows as W
+from tests.test_autostart import Registry
 
 WINDOW = 0x5150
 TASKBAR = 0xBA5
@@ -94,6 +97,8 @@ class Desktop:
         self.messages, self.handled = queue.Queue(), None
         self.front, self.menus, self.seen, self.opened = OTHER, {}, None, []
         self.person = lambda: None
+        self.identifier, self.ticks, self.last_key = None, 5_000_000, 5_000_000
+        self.shows = 5      # QUNS_ACCEPTS_NOTIFICATIONS
 
     def __call__(self, library, name, result, *kinds):
         method = getattr(self, name)
@@ -108,6 +113,24 @@ class Desktop:
 
     def called(self, name):
         return [given for called, given in self.calls if called == name]
+
+    def SetCurrentProcessExplicitAppUserModelID(self, name):
+        assert self.window is None, "Windows asks for it before the program has a window"
+        assert " " not in name and len(name) <= 128, name
+        self.identifier = name
+        return 0
+
+    # The last key. Both numbers are of 32 bits, and begin anew after 49 days.
+
+    def GetLastInputInfo(self, info):
+        assert info[0] == ctypes.sizeof(info) == 8
+        if self.last_key is None:
+            return 0
+        info[1] = self.last_key % (1 << 32)
+        return 1
+
+    def GetTickCount(self):
+        return self.ticks % (1 << 32)
 
     # The window and its messages.
 
@@ -274,8 +297,8 @@ class Desktop:
         if icon.flags & 4:
             assert icon.flags & 0x80, "without NIF_SHOWTIP the icon has no tip in version 4"
             there.tip = icon.tip
-        if icon.flags & 0x10:
-            self.said.append((text(icon.title), text(icon.info), there.picture))
+        if icon.flags & 0x10 and self.shows == 5:       # it loses the others
+            self.said.append((text(icon.title), text(icon.info)))
 
     def remove(self, icon, _):
         del self.tray[icon.number]
@@ -298,6 +321,10 @@ class Desktop:
         """What the taskbar tells of the icon in the form of version 4."""
         ((number, icon),) = self.tray.items()
         self.tell(icon.message, (y & 0xFFFF) << 16 | x & 0xFFFF, number << 16 | event)
+
+    def SHQueryUserNotificationState(self, state):
+        state._obj.value = self.shows
+        return 0 if self.shows else -1
 
     def heard(self):
         """What Windows gives a screen reader as the name of the icon: the tip that it came with,
@@ -340,9 +367,14 @@ class WithDesktop(unittest.TestCase):
     """A face on a `Desktop`, whose steps the test takes one after the other."""
 
     def setUp(self):
-        self.desktop = Desktop()
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.state = Path(directory.name) / "state"
+        self.desktop, self.registry = Desktop(), Registry()
         for change in (mock.patch.object(W, "function", lambda *words: self.desktop(*words)),
                        mock.patch.object(W, "WINDOWS", True),
+                       mock.patch.object(W.autostart, "_winreg", lambda: self.registry),
+                       mock.patch.object(W.paths, "dirs", lambda: mock.Mock(state=self.state)),
                        mock.patch.dict("os.environ")):
             change.start()
             self.addCleanup(change.stop)

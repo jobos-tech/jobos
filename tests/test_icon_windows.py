@@ -410,6 +410,166 @@ class TheMenu(WithDesktop):
                 self.assertTrue(self.ended)
 
 
+def say(title, words, **more):
+    """The line that has the face give a word of the system."""
+    return {"say": {"title": title, "text": words, **more}}
+
+
+class TheWordOfTheSystem(WithDesktop):
+    STOPPED = "JobOS is not recording", "Nothing has been recorded since 14:12."
+    AGAIN = "JobOS records again", "The pause of 30 minutes is over."
+    DELETED = "JobOS has deleted it", "Deleted: what was recorded from 14:10 to 14:21."
+
+    def test_it_is_said_with_its_title_and_its_text(self):
+        self.face()
+        self.lines(show("paused", *MENU), say(*self.STOPPED))
+        self.assertEqual(self.desktop.said, [self.STOPPED])
+        self.lines(say(*self.AGAIN), say(*self.DELETED, keep=True))
+        self.assertEqual(self.desktop.said, [self.STOPPED, self.AGAIN, self.DELETED])
+        self.assertEqual(self.desktop.icon, (pixels(W.picture("paused", 16)), RECORDS),
+                         "the icon shows what it has shown before")
+        self.assertEqual(self.pipe.of("said"), [])
+
+    def test_one_that_is_too_long_ends_at_the_end_of_a_word(self):
+        """A text of 255 letters is whole, and so is a title of 63."""
+        title, words = "word " * 11 + "endings1", "word " * 49 + "0123456789"
+        self.face()
+        self.lines(show(), say(title, words), say(title + "x", words + "x"))
+        self.assertEqual((len(title), len(words)), (63, 255))
+        self.assertEqual(self.desktop.said, [
+            (title, words), (("word " * 11).strip() + "\u2026", ("word " * 49).strip() + "\u2026")])
+
+    def test_one_is_refused_while_windows_shows_none(self):
+        """It shows none and keeps none while a program fills the screen, while that is locked, and
+        in the first hour of a new account. Who has given the word knows whether it is true later.
+        One that is, as what came of a click, waits."""
+        self.face()
+        self.lines(show())
+        for at, state in enumerate((1, 2, 3, 4, 6), 1):
+            self.desktop.said.clear()
+            self.desktop.shows = state
+            self.lines(say(*self.STOPPED), say(*self.DELETED, keep=True))
+            self.assertEqual(self.pipe.of("said"), [False] * at)
+            self.desktop.tell(W.TIMER, 1)
+            self.work()
+            self.desktop.shows = 5
+            self.assertEqual(self.desktop.said, [])
+            for _ in range(2):
+                self.desktop.tell(W.TIMER, 1)
+                self.work()
+            self.assertEqual(self.desktop.said, [self.DELETED], state)
+
+    def test_the_same_holds_without_a_taskbar(self):
+        """Windows says a word beside the icon alone."""
+        self.desktop.taskbar = False
+        self.face()
+        self.lines(show(), say(*self.STOPPED), say(*self.DELETED, keep=True))
+        self.assertEqual((self.desktop.said, self.pipe.of("said")), ([], [False]))
+        self.desktop.explorer_starts()
+        self.work()
+        self.lines(show("paused"))
+        self.assertEqual(self.desktop.said, [self.DELETED])
+
+    def test_of_those_that_wait_under_the_same_title_the_newest_is_said(self):
+        self.face()
+        self.desktop.shows = 2
+        later = self.DELETED[0], "Deleted: what was recorded from 14:21 to 14:26."
+        failed = "JobOS has not deleted everything", "The server does not answer."
+        self.lines(show(), *(say(*one, keep=True) for one in (self.DELETED, failed, later)))
+        self.desktop.shows = 5
+        self.desktop.tell(W.TIMER, 1)
+        self.work()
+        self.assertEqual(self.desktop.said, [failed, later])
+
+    def test_one_is_given_where_windows_does_not_tell_whether_it_shows_any(self):
+        self.face()
+        self.desktop.shows = 0
+        with mock.patch.object(self.desktop, "change", wraps=self.desktop.change) as change:
+            self.lines(show(), say(*self.STOPPED))
+        self.assertEqual(text(change.call_args.args[0].title), self.STOPPED[0])
+        self.assertEqual(self.pipe.of("said"), [])
+
+    def test_one_that_comes_before_any_state_is_said_as_well(self):
+        """Somebody has to hear that nothing is recorded, also where the state cannot be told."""
+        self.face()
+        self.lines(say(*self.STOPPED))
+        self.assertEqual(self.desktop.said, [self.STOPPED])
+        self.assertEqual(self.desktop.icon,
+                         (pixels(W.picture("cannot", 16)), "JobOS is not recording"))
+        self.lines(show("recording", *MENU), say(*self.AGAIN))
+        self.assertEqual(self.desktop.icon, (pixels(W.picture("recording", 16)), RECORDS))
+        self.assertEqual(self.desktop.said, [self.STOPPED, self.AGAIN])
+
+
+class TheName(WithDesktop):
+    """Windows signs a word of the system with the name of the program that gives it, which is
+    Python. It takes another name from the registry."""
+
+    KEY = r"Software\Classes\AppUserModelId\tech.jobos.icon"
+
+    def runs(self):
+        with mock.patch.multiple(W.sys, stdin=mock.Mock(buffer=io.BytesIO()),
+                                 stdout=mock.Mock(buffer=self.pipe)):
+            self.assertEqual(W.main([]), 0)
+
+    def test_windows_is_told_jobos_name_and_its_picture(self):
+        self.runs()
+        picture = self.state / "front" / "icon.png"
+        self.assertEqual(self.registry.keys, {
+            self.KEY: {"DisplayName": "JobOS", "IconUri": str(picture)}})
+        self.assertEqual(self.desktop.identifier, "tech.jobos.icon")
+        self.assertEqual(len(pixels(picture.read_bytes())), W.MARK)
+
+    def test_each_copy_takes_a_name_of_its_own_and_gives_back_no_other(self):
+        self.runs()
+        home = os.environ["JOBOS_HOME"] = os.path.abspath("a second copy")
+        self.desktop = Desktop()
+        self.runs()
+        suffix = hashlib.sha256(home.encode()).hexdigest()[:8]
+        self.assertEqual(sorted(self.registry.keys), [self.KEY, f"{self.KEY}.{suffix}"])
+        self.assertEqual(self.desktop.identifier, f"tech.jobos.icon.{suffix}")
+        W.forget_name()
+        self.assertEqual(list(self.registry.keys), [self.KEY])
+        W.forget_name()
+
+    def test_where_it_cannot_be_had_the_icon_is_there_all_the_same(self):
+        """The titles have JobOS's name in them. An identifier alone would be shown as it is."""
+        def disk():
+            self.state.write_bytes(b"no directory")
+
+        def registry():
+            self.registry.refuses = True
+        self.state.parent.mkdir(exist_ok=True)
+        for refuses in (disk, registry):
+            refuses()
+            self.desktop = Desktop()
+            self.runs()
+            self.assertIsNone(self.desktop.identifier, refuses.__name__)
+            self.state.unlink(missing_ok=True) if refuses is disk else None
+
+
+class TheLastKey(WithDesktop):
+    def test_its_age_is_told_every_fifteen_seconds(self):
+        self.face()
+        self.assertEqual(self.desktop.timer, 15_000)
+        for ticks, key, age in ((5_003_200, 5_000_000, 3.2), (5_000_000, 5_000_000, 0.0),
+                                ((1 << 32) + 500, (1 << 32) - 1000, 1.5)):
+            self.desktop.ticks, self.desktop.last_key = ticks, key
+            self.desktop.tell(W.TIMER, 1)
+            self.work()
+            self.assertEqual(self.pipe.said[-1], {"idle": age})
+        self.assertEqual(len(self.pipe.said), 3)
+
+    def test_nobody_is_taken_for_away_where_windows_does_not_tell_it(self):
+        """An age from before would go on to count, and one above ten minutes says that nobody is
+        there."""
+        self.desktop.last_key = None
+        self.face()
+        self.desktop.tell(W.TIMER, 1)
+        self.work()
+        self.assertEqual(self.pipe.said, [{"idle": None}])
+
+
 class TheEnd(WithDesktop):
     """The face ends with the process that started it, and takes its icon out of the tray: one that
     stays behind goes only when the mouse passes over it."""
@@ -557,6 +717,7 @@ class OnWindows(unittest.TestCase):
         change = mock.patch.dict(os.environ, {"JOBOS_HOME": str(Path(directory.name) / "home")})
         change.start()
         self.addCleanup(change.stop)
+        self.addCleanup(W.forget_name)      # which is in the registry of the account
         self.env = recorder.helper_environment(dict(os.environ))
 
     def start(self, *before, **options):

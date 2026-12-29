@@ -116,7 +116,7 @@ class OnAMac(Computer):
 
     def test_its_files_go_and_a_persons_beside_them_stays(self):
         front = self.dirs.state / "front"
-        own = [self.put(front / name) for name in ("icon.json", "icon.lock")]
+        own = [self.put(front / name) for name in ("icon.json", "icon.lock", "icon.png")]
         own += [self.put(self.dirs.state / name) for name in ("icon.log", "icon.log.1")]
         mine = self.neighbor(own[0])
         self.assertIn(f"mine.txt in {front}", uninstall.look(self.dirs).others)

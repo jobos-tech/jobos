@@ -1124,6 +1124,10 @@ class Registry:
         del self.keys[key[0]][name]
         self.changes.append(("delete", name))
 
+    def DeleteKey(self, root, path):
+        with self.OpenKey(root, path):
+            del self.keys[path]
+
 
 RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
 START_DETACHED = autostart._detached

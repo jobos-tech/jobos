@@ -5,15 +5,20 @@ and has it show what it is given. The words, the order of the items and what a c
 `icon.py`'s. This program knows none of them. Each line on a pipe is one JSON object:
 
     {"show": {"state": "paused", "menu": [["text", "key", [...]], ...]}}    to this program
+    {"say": {"title": "...", "text": "...", "keep": true}}                  a word of the system
 
 An item of the menu is its text, its key and the items of the menu below it. One without a key says
 something or has a menu below it, and one without a text is the line between two groups. The first
-sentence is also the tip of the icon, which a screen reader reads out.
+sentence is also the tip of the icon, which a screen reader reads out. A word with `keep` is true
+later as well.
 
     {"place": true}             from this program: whether the icon is in the tray, once and again
                                 when that changes
     {"chosen": "pause 1800"}    the key of what was chosen in the menu. Before the menu is seen it
                                 is "open", which a `show` answers
+    {"idle": 3.2}               every fifteen seconds, those since the last key or movement of the
+                                mouse, null where Windows does not tell them
+    {"said": false}             that a word without `keep` was not shown
 
 It ends when its standard input does, which Windows closes with the process that has the other
 end, however that ends. It also ends when somebody closes its window (`request_stop`). At its end
@@ -22,6 +27,13 @@ over it.
 
 The tray belongs to Explorer, which forgets every icon when it ends and tells each window when it
 is there again. It tells only windows at the top, so this program has one, which nobody sees.
+
+Windows signs a word of the system with the name of the program that gives it, and that is Python.
+It takes JobOS's name and picture from a key of the registry, which this program writes when it
+starts (`take_name`) and `forget_name` takes away. Windows 11 keeps none of these words in its
+notification center, and loses those that come while it shows none, as while a program fills the
+screen. So this program gives none then (`shows_words`): it keeps one that is true later as well,
+and says of another one that it was not shown.
 
 The system's libraries are reached through `ctypes` alone, by the recorder's way of calling them,
 and only inside the functions that use them, so the module imports on every system.
@@ -45,7 +57,8 @@ from ctypes import byref, c_int, c_short, c_uint32, c_ushort, c_void_p, c_wchar_
 from pathlib import Path
 from typing import BinaryIO
 
-from jobos import autostart
+from jobos import autostart, files, paths
+from jobos.client import mark
 from jobos.client.recorder.windows import WindowClass, function, last_error
 
 WINDOWS = sys.platform == "win32"
@@ -68,6 +81,9 @@ AS_SHOWN = 0x01 | 0x02 | 0x04 | 0x80
 """The fields that say what is shown: NIF_MESSAGE, NIF_ICON, NIF_TIP and NIF_SHOWTIP, without which
 version 4 shows no tip."""
 
+WITH_WORD = 0x10 | 0x80
+"""The fields of a word of the system: NIF_INFO, and NIF_SHOWTIP for the tip, which stays."""
+
 NUMBER = 0x4A4F
 """The number of the icon. Windows remembers where a person has dragged an icon by the file of its
 program and this number, and the program is Python, which can show icons of others too."""
@@ -82,6 +98,14 @@ milliseconds. Without it the menu shows what is known."""
 WIDE = 60
 """How many letters a line of the menu has at most where it only says something. The menu is as wide
 as its widest line."""
+
+NAMES = r"Software\Classes\AppUserModelId"
+"""The key in the person's part of the registry in which Windows looks for the name and the picture
+of a program, by the program's identifier."""
+
+MARK = 128
+"""The size of the picture that stands beside the name, in places along each side. Windows makes it
+smaller."""
 
 PROCEDURE = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)(
     ctypes.c_ssize_t, c_void_p, c_uint32, ctypes.c_size_t, ctypes.c_ssize_t)
@@ -133,6 +157,67 @@ def request_stop() -> bool:
 def _post(window: int, message: int) -> None:
     function("user32", "PostMessageW", c_int, c_void_p, c_uint32, ctypes.c_size_t,
              ctypes.c_ssize_t)(window, message, 0, 0)
+
+
+# -- its name ------------------------------------------------------------------------------------
+
+def identifier() -> str:
+    """What Windows knows this program by where it shows its notifications. Each copy of JobOS has
+    one of its own, so that none takes the name of another away."""
+    suffix = autostart._suffix()
+    return f"tech.jobos.icon{'.' + suffix if suffix else ''}"
+
+
+def name_key() -> str:
+    """The key of the registry for this copy's name, below the part of the person."""
+    return rf"{NAMES}\{identifier()}"
+
+
+def take_name() -> None:
+    """Have Windows sign the notifications of this program with JobOS's name and picture. Where the
+    disk or the registry refuses that, they stay signed as those of Python, and their titles have
+    JobOS's name in them. It has to be called before the program has a window."""
+    winreg, picture = autostart._winreg(), paths.dirs().state / "front" / "icon.png"
+    try:
+        files.write_atomic(picture, mark.png(MARK))
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, name_key()) as key:
+            winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, "JobOS")
+            winreg.SetValueEx(key, "IconUri", 0, winreg.REG_SZ, str(picture))
+    except OSError:
+        return
+    function("shell32", "SetCurrentProcessExplicitAppUserModelID", ctypes.c_long, c_wchar_p)(
+        identifier())
+
+
+def forget_name() -> None:
+    """Take what `take_name` has written out of the registry."""
+    winreg = autostart._winreg()
+    try:
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, name_key())
+    except FileNotFoundError:
+        pass
+
+
+def shows_words() -> bool:
+    """Whether Windows shows notifications at this moment. It does not while a program fills the
+    screen and while that is locked, and it keeps none of this program's for later. Of "Do not
+    disturb" it tells nothing here. Where it does not answer, a word is given all the same."""
+    state = c_int()
+    refused = function("shell32", "SHQueryUserNotificationState", ctypes.c_long, c_void_p)(
+        byref(state))
+    # QUNS_ACCEPTS_NOTIFICATIONS, and QUNS_APP, which is an application of the Store.
+    return bool(refused) or state.value in (5, 7)
+
+
+def idle() -> float | None:
+    """The seconds since the last key or movement of the mouse. None where Windows does not tell
+    them."""
+    last = (c_uint32 * 2)(8)        # LASTINPUTINFO: its size, and the moment
+    if not function("user32", "GetLastInputInfo", c_int, c_void_p)(last):
+        return None
+    now = function("kernel32", "GetTickCount", c_uint32)()
+    # Both are milliseconds since the start of Windows, which begin anew after 49 days.
+    return (now - last[1]) % (1 << 32) / 1000
 
 
 # -- the pictures --------------------------------------------------------------------------------
@@ -229,6 +314,8 @@ class Face:
         """Whether the icon is in the tray. None before it was tried."""
         self.drawn = 0
         """The size of the last picture, in places along each side."""
+        self.words: list[dict] = []
+        """The words of the system that wait to be said, of each title the newest."""
         self.menu: int | None = None
         """The menu that is open."""
         self.ending = False
@@ -294,6 +381,8 @@ class Face:
                 self.put()
             elif message in (TIMER, SCREEN):
                 self.look()
+                if message == TIMER:
+                    self.say(idle=idle())
             elif message == CLOSE:
                 self.end()
             else:
@@ -317,6 +406,18 @@ class Face:
         if "show" in said:
             self.shown = said["show"]
             self.put()
+        if "say" in said:
+            word = said["say"]
+            if self.shown is None:
+                # Windows says a word beside an icon alone, and nobody has told the state yet.
+                self.shown = {"state": "cannot", "menu": [[word["title"], "", []],
+                                                          [word["text"], "", []]]}
+                self.put()
+            if word.get("keep"):
+                self.words = [one for one in self.words if one["title"] != word["title"]] + [word]
+                self.speak()
+            elif not self.give(word):
+                self.say(said=False)
 
     def end(self) -> None:
         """Have `run` return. An open menu goes first, because it takes the messages meanwhile."""
@@ -337,9 +438,11 @@ class Face:
 
     def look(self) -> None:
         """Offer an icon again that has no place, and draw one anew that has the wrong size. Windows
-        says when the display changes, but the taskbar can take its new scale after that."""
+        says when the display changes, but the taskbar can take its new scale after that. And give
+        the words that wait."""
         if not self.place or self.drawn != self.side():
             self.put()
+        self.speak()
 
     def put(self) -> None:
         """Have the tray show the state and the sentence of the last line, whether the icon is in
@@ -360,6 +463,18 @@ class Face:
         if there != self.place:
             self.place = there
             self.say(place=there)
+        self.speak()
+
+    def give(self, word: dict) -> bool:
+        """Have Windows say a word. Whether it does: it takes none while the icon has no place, and
+        would lose one that comes while it shows none."""
+        return shows_words() and self.notify(CHANGE, WITH_WORD, title=word["title"],
+                                             info=word["text"])
+
+    def speak(self) -> None:
+        """Give the words that wait."""
+        while self.words and self.give(self.words[0]):
+            del self.words[0]
 
     def notify(self, what: int, flags: int = 0, icon: int | None = None, **texts: str) -> bool:
         """Tell the taskbar something of the icon. Whether it took it."""
@@ -457,6 +572,7 @@ def main(argv: list[str] | None = None) -> int:
     if argv or not WINDOWS or sys.stdin is None or sys.stdout is None:
         print(USAGE, file=sys.stderr)
         return 2
+    take_name()
     face = Face(sys.stdout.buffer)
     face.open()
     threading.Thread(target=face.read, args=(sys.stdin.buffer,), daemon=True).start()
