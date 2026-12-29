@@ -4,6 +4,7 @@ with their tasks, what was set aside and why, the ways out and back, and how the
 import json
 import re
 import unittest
+from datetime import datetime, timezone
 from unittest import mock
 
 from jobos.server import addressing, clock, tasks_cli
@@ -125,6 +126,53 @@ class Headed(Shown):
                          f"Yours\n   {task}  yours  Ben Sample  Ada Example  "
                          "the\\x1b[2J report 9 new x  to do\n")
         self.assertIn("\nTo do: Send\\x07 it. Now.\n", self.printed("task", "acme", str(task)))
+
+
+class ADay(Shown):
+    """The prints of one day whole, as a person sees them."""
+
+    ASIDE = [("own_words", 3), ("no_reply", 4), ("short", 5), ("not_named", 64)]
+
+    def lay(self):
+        """Eighty messages, of which the 12th, 14th, 16th and 18th are for the person."""
+        whys = [why for why, many in self.ASIDE for _ in range(many)]
+        for number in range(1, 81):
+            if number == 16:
+                self.filed(number, "Please send the report.", "19:ben@thread.v2", "Budget round")
+            elif number == 14:
+                self.filed(number, "Which release is it?", OTHER_CHAT, "Ben Sample")
+            else:
+                self.filed(number, "and the second one?", author="Ada Example")
+            if number not in (12, 14, 16, 18):
+                self.put(number, "aside", why=whys.pop())
+        self.kept.draft("acme", 12, "No, the returns are counted apart since Monday.")
+        self.put(12, "ready", what="whether the count includes the returns")
+        self.put(14, "yours", what="which release is on the test server", missing="Which one?")
+        self.put(16, "yours", what="the report on the returns", to_do="Send it.",
+                 deadline="2026-03-13")
+        self.clock.now = datetime(2026, 3, 10, 12, tzinfo=timezone.utc).timestamp()
+
+    def test_each_print_is_that_of_the_design(self):
+        self.lay()
+        self.assertEqual(self.printed("tasks", "acme"), """\
+Yours
+  12  ready  Ada Example  Ada Example   whether the count includes the returns  a reply is ready
+        No, the returns are counted apart since Monday.
+  14  yours  Ben Sample   Ben Sample    which release is on the test server     something is missing
+  16  yours  Ben Sample   Budget round  the report on the returns               to do by 2026-03-13
+New
+  18  new    Ada Example  Ada Example   and the second one?
+
+Set aside in the last two days: 3 you answered in your own words, 4 need no reply, 5 are only a \
+word or two, 64 do not name you. `jobos server tasks acme --state aside` lists them.
+""")
+        for words, says in (
+                (("--mine",), "Task 12 is yours."),
+                (("--chat", "named"),
+                 "In the chat Ada Example only messages that name you are yours.")):
+            self.assertEqual(self.printed("task", "acme", "12", *words), f"{says}\n")
+        self.assertEqual(self.printed("task", "acme", "16").splitlines()[-1],
+                         "To do by 2026-03-13: Send it.")
 
 
 class SetAside(Shown):
