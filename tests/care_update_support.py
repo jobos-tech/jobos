@@ -172,6 +172,9 @@ class Computer(unittest.TestCase):
             if form < 4:
                 for table in ("deletion_work", "deleted", "deletions"):
                     raw.execute(f"DROP TABLE {table}")
+            if form < 7:
+                raw.execute("DROP TABLE heard")
+                raw.execute("ALTER TABLE meetings DROP COLUMN anew_at")
             if form < 6:
                 for column in ("open", "over_at"):
                     raw.execute(f"ALTER TABLE meetings DROP COLUMN {column}")

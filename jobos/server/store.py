@@ -20,12 +20,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Collection
 
-from jobos.server import changes, matching, notes, screen_text, tasks
+from jobos.server import changes, hearing, matching, notes, screen_text, tasks
 from jobos.server import job_settings
 from jobos.server import variables
 from jobos.server import usage
 
-SCHEMA = 6
+SCHEMA = 7
 
 PAIRING_SECONDS = 15 * 60
 """How long a pairing code can be used."""
@@ -114,6 +114,7 @@ CREATE TABLE IF NOT EXISTS meetings (
     changed_at REAL NOT NULL,
     open       INTEGER NOT NULL DEFAULT 0,
     over_at    REAL,
+    anew_at    REAL,
     PRIMARY KEY (job, id)
 );
 CREATE INDEX IF NOT EXISTS meetings_by_client_start ON meetings (client, start);
@@ -194,6 +195,12 @@ _STEPS = {
         "ALTER TABLE meetings ADD COLUMN open INTEGER NOT NULL DEFAULT 0",
         # When the server found that it no longer does.
         "ALTER TABLE meetings ADD COLUMN over_at REAL",
+    ],
+    # The words of the sound files, whose table is new. A JobOS that does not know them would
+    # keep those of a delivery that another one has replaced.
+    7: [
+        # When somebody last asked for the transcript to be made anew.
+        "ALTER TABLE meetings ADD COLUMN anew_at REAL",
     ],
 }
 """What brings a file from the schema before to each later one, in the order it is applied.
@@ -337,6 +344,7 @@ class Store:
         self.notes = notes.Notes(self._connection, self._lock, clock)
         self.tasks = tasks.Tasks(self._connection, self._lock, clock, matching.answered)
         self.screen_text = screen_text.Texts(self._connection, self._lock, clock)
+        self.heard = hearing.Heard(self)
         self.changes = changes.Changes(self._connection, self._lock)
         self.job_settings = job_settings.JobSettings(self._connection, self._lock,
                                                      self.transaction, clock)
@@ -381,6 +389,7 @@ class Store:
             notes.install(db)
             tasks.install(db)
             screen_text.install(db)
+            hearing.install(db)
             changes.install(db)
             job_settings.install(db)
             variables.install(db)
@@ -641,10 +650,11 @@ class Store:
             with self._write() as db:
                 if deletion.turned_away(self, job, client, name, start, ended):
                     return False
-                # The words on its pictures were read from bytes that are gone now. Where the
-                # same bytes come again they stay.
-                db.execute("DELETE FROM screen_text WHERE client = ? AND name = ? "
-                           "AND (sha256 <> ? OR ?)", (client, name, sha256, resumed))
+                # The words on its pictures and in its sound are those of bytes that are gone now.
+                # Where the same bytes come again they stay.
+                for table in ("screen_text", "heard"):
+                    db.execute(f"DELETE FROM {table} WHERE client = ? AND name = ? "
+                               "AND (sha256 <> ? OR ?)", (client, name, sha256, resumed))
                 if resumed and db.execute(
                         "UPDATE sound SET sha256 = '' WHERE client = ? AND name = ? "
                         "AND sha256 = ?", (client, name, sha256)).rowcount:

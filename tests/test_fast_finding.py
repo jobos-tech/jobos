@@ -551,8 +551,9 @@ class TheRecordsForm(unittest.TestCase):
         new, had = self.tmp / "new.db", []
         Store(new).close()
         columns, _, indexes = wanted = self.layout(new)
-        self.assertEqual([column[1:5] for column in columns[-2:]],
-                         [("open", "INTEGER", 1, "0"), ("over_at", "REAL", 0, None)])
+        self.assertEqual([column[1:5] for column in columns[-3:]],
+                         [("open", "INTEGER", 1, "0"), ("over_at", "REAL", 0, None),
+                          ("anew_at", "REAL", 0, None)])
         self.assertIn("meetings_by_client_start", [name for name, *_ in indexes])
         for number in range(1, store_module.SCHEMA):
             with self.subTest(form=number):
@@ -567,8 +568,8 @@ class TheRecordsForm(unittest.TestCase):
         store = Store(path)
         self.addCleanup(store.close)
         [meeting] = store.meetings("acme")
-        self.assertEqual(tuple(meeting.values()), (*self.ROW, 0, None))
-        self.assertEqual(list(meeting)[-2:], ["open", "over_at"])
+        self.assertEqual(tuple(meeting.values()), (*self.ROW, 0, None, None))
+        self.assertEqual(list(meeting)[-3:], ["open", "over_at", "anew_at"])
         self.assertGreaterEqual(int(self.raw(path).execute(
             "SELECT value FROM meta WHERE key = 'schema'").fetchone()[0]), 6)
 

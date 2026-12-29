@@ -47,6 +47,7 @@ class Tables(Case):
         first, last = T0, T0 + 12 * P
         self.written("day", "Saturday", day=f"{datetime.fromtimestamp(T0):%Y-%m-%d}")
         self.store.screen_text.write(self.store.segments("acme")[0], "example 1.0")
+        self.store.heard.failed(self.store.segments("acme")[0], "It could not be read.")
         for table in deletion.KEPT:
             if table not in OF_A_DELETION and not self.rows(table):
                 self.filled(table)

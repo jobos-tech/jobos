@@ -93,6 +93,7 @@ REMOVED = {
     "sound": "what was measured of a removed recording of the sound goes with it",
     "screen_text": "the words that were read from a removed recording go with its row, by the "
                    "records themselves",
+    "heard": "the words that were heard in a removed recording go with its row, as `screen_text`",
     "meetings": "those that were heard in a removed recording are looked for again in the sound "
                 "that is left",
     "notes": "the records of those meetings go unless the owner keeps them, and the record of a "

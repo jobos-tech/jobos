@@ -878,7 +878,9 @@ class TheRecordsFile(unittest.TestCase):
     def test_records_of_the_form_before_open_and_get_the_table(self):
         screen_text_rows.make(self.path)
         self.raw("DROP TABLE screen_text", "DELETE FROM meta WHERE key = 'screen_text'",
-                 *(f"ALTER TABLE meetings DROP COLUMN {column}" for column in ("open", "over_at")),
+                 "DROP TABLE heard",
+                 *(f"ALTER TABLE meetings DROP COLUMN {column}"
+                   for column in ("open", "over_at", "anew_at")),
                  "UPDATE meta SET value = '4' WHERE key = 'schema'")
         store = Store(self.path)
         self.addCleanup(store.close)
