@@ -278,12 +278,27 @@ class NothingIsRecorded(Desk):
         """Such files grow by some bytes a second, and each period has new ones."""
         self.assertEqual(self.passes(2 * HOUR), [])
 
-    def test_the_moment_of_an_earlier_day_has_its_date(self):
+    def test_a_gap_of_some_days_has_the_day_on_which_it_began(self):
         self.passes(60)
         self.ended()
         self.now += 3 * 24 * HOUR
         [found] = self.nothing(300)
-        self.assertIn(time.strftime("since %Y-%m-%d %H:%M.", time.localtime(T0 + 60)), found.text)
+        self.assertIn(time.strftime("since %Y-%m-%d,", time.localtime(T0 + 60)), found.text)
+
+    def test_a_moment_is_said_in_one_word(self):
+        """A date with a time behind it does not fit into the first line on a Mac, and the end of
+        the text then goes. The time alone says it for half a day, also after midnight."""
+        def at(month, day, hour, minute=0):
+            return time.mktime((2026, month, day, hour, minute, 0, 0, 0, -1))
+
+        for then, now, said in ((at(3, 14, 8), at(3, 14, 21), "08:00"),
+                                (at(3, 13, 23, 50), at(3, 14, 0, 30), "23:50"),
+                                (at(3, 13, 21), at(3, 14, 8, 59), "21:00"),
+                                (at(3, 13, 21), at(3, 14, 9), "yesterday"),
+                                (at(2, 28, 1), at(3, 1, 23), "yesterday"),
+                                (at(3, 12, 23), at(3, 14, 12), "2026-03-12")):
+            with self.subTest(said, now=time.ctime(now)):
+                self.assertEqual(watch._moment(then, now), said)
 
     def test_a_computer_on_which_nothing_was_ever_recorded(self):
         self.ended()
@@ -291,9 +306,13 @@ class NothingIsRecorded(Desk):
         self.look(picture=False, sound=False)
         [found] = self.nothing(300)
         self.assertEqual(found, ("JobOS is not recording", (
-            "Nothing is recorded, and you are at the computer. The recorder has not run yet. "
-            "Choose Start recording in the menu of the icon, or run `jobos client autostart "
-            "on`.")))
+            "Nothing is recorded. The recorder has not run yet. Choose Start recording in the menu "
+            "of the icon, or run `jobos client autostart on`.")))
+        self.watch = watch.Watch(self.dirs, "win32")
+        self.look(picture=False, sound=False)
+        [found] = self.nothing(300)
+        self.assertTrue(found.text.startswith("Nothing is recorded, and you are at the computer. "
+                                              "The recorder has not run yet. "), found.text)
 
 
 class WhatCountsAsARecording(Desk):
@@ -425,9 +444,14 @@ class TheReason(Desk):
         """Its file grows, and what is said of the windows has an error in it."""
         front = {"error": "macOS answers nothing"}
         self.assertEqual(self.said_after(picture=True, sound=True, front=front), (
-            "JobOS is not recording the picture", on_a_mac(T0 + 60, "No picture") + (
+            "JobOS is not recording the picture",
+            since(T0 + 60, "No picture") + "`jobos client status` says why."))
+        self.watch = watch.Watch(self.dirs, "win32")
+        self.assertEqual(self.said_after(picture=True, sound=True, front=front).text, (
+            since(T0 + 60 + 300 + 60, "No picture") + (
                 "JobOS cannot tell which windows are open (macOS answers nothing), so no picture "
-                "is recorded. `jobos client status` says more.")))
+                "is recorded. The sound goes on. `jobos client leave-out` says what is left "
+                "out.")))
 
     def test_what_is_said_of_the_windows_is_where_the_recorders_settings_have_it(self):
         """In the directory that they name as `state_dir`. Without settings that can be read no
@@ -668,7 +692,7 @@ class Pauses(Desk):
         self.assertEqual([found.title for found in self.nothing(12 * HOUR)], [self.STILL])
         self.now += 24 * HOUR
         [found] = self.nothing(12 * HOUR)
-        self.assertIn(time.strftime("since %Y-%m-%d %H:%M.", time.localtime(T0 + 60)), found.text)
+        self.assertIn(time.strftime("since %Y-%m-%d.", time.localtime(T0 + 60)), found.text)
 
     def test_the_night_after_such_a_word_brings_no_other_one_within_the_hour(self):
         """The person works past midnight and was told half an hour before it."""
@@ -809,14 +833,17 @@ class ItsSize(Desk):
     word is tried at its longest: with the moment of another day, and with names that have no
     end."""
 
-    ROOM = {"win32": 255, "linux": 255, "darwin": 167}
+    ROOM = {"win32": 255, "linux": 255, "darwin": 160}
     NAME = "\N{GRINNING FACE} An application with a long name" * 5
     AWAY = RING_AWAY.replace("/a/volume", "/" + "a directory with a long name/" * 9)
 
     def setUp(self):
         super().setUp()
+        self.moment = "2026-03-14"
+        change = mock.patch.object(watch, "_moment", lambda at, now: self.moment)
+        change.start()
+        self.addCleanup(change.stop)
         self.passes(60)
-        self.now += 24 * HOUR
 
     def fits(self, found, system="win32"):
         size = [len(text.encode("utf-16-le")) // 2 for text in found]
@@ -854,14 +881,28 @@ class ItsSize(Desk):
                 if end:
                     end()
                 self.passes(30)
-                self.now += 24 * HOUR
+                self.moment = "yesterday"
                 [found] = self.passes(300, picture=front is not None, sound=front is not None,
                                       front=front)
                 self.assertIn(says, self.fits(found, system))
-                self.assertIn(time.strftime("%Y-%m-%d", time.localtime(self.now - 24 * HOUR)),
-                              found.text)
+                self.assertIn("since yesterday", found.text)
                 if end:
                     self.starts()
+
+    def test_what_a_person_on_a_mac_is_to_do_after_some_days(self):
+        """The two longest reasons have no room beside a date. `jobos client status` has both."""
+        more = "`jobos client status` says more."
+        for gate, end, says in (("consent_needed", None, f"record the screen. {more}"),
+                                ("recording", None, "starts it again."),
+                                ("recording", self.ended, f"has ended by itself. {more}")):
+            with self.subTest(says):
+                self.status(capture={"gate": gate})
+                self.watch = watch.Watch(self.dirs, "darwin")
+                self.passes(30)
+                if end:
+                    end()
+                [found] = self.nothing(300)
+                self.assertTrue(self.fits(found, "darwin").endswith(says), found.text)
 
     def test_what_gives_way_where_not_everything_fits(self):
         """First that the person was at the computer, then all of the reason but its first
@@ -870,18 +911,14 @@ class ItsSize(Desk):
             self.status(capture={"gate": "x"}, sentences={"x": sentence})
             self.watch = watch.Watch(self.dirs, system)
             self.look(), self.look()
-            self.now += 24 * HOUR
-            text = self.fits(self.nothing(300)[0], system)
-            return text.replace(time.strftime("%Y-%m-%d %H:%M", time.localtime(
-                self.now - 24 * HOUR - 300)), "MOMENT")
+            return self.fits(self.nothing(300)[0], system)
 
-        whole = "Nothing has been recorded since MOMENT, while you were at the computer. "
-        less = "Nothing has been recorded since MOMENT. "
+        whole = "Nothing has been recorded since 2026-03-14, while you were at the computer. "
+        less = "Nothing has been recorded since 2026-03-14. "
         more, why = " `jobos client status` says more.", "`jobos client status` says why."
         for system in ("win32", "darwin"):
             with self.subTest(system):
-                room = self.ROOM[system] - len(whole) - len("2026-03-14 10:15") + len("MOMENT")
-                gained = len(whole) - len(less)
+                room, gained = self.ROOM[system] - len(whole), len(whole) - len(less)
                 for sentence, text in (
                         ("n" * room, whole + "n" * room),
                         ("n" * (room - 2) + "\N{GRINNING FACE}",

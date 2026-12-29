@@ -19,6 +19,7 @@ import os
 import re
 import sys
 import time
+from datetime import date
 from pathlib import Path
 from typing import NamedTuple
 
@@ -53,9 +54,10 @@ TEXT_MOST = 255
 """How many characters the text of a notification has room for on Windows. A longer one would lose
 its end, which says what to do."""
 
-TEXT_MOST_ON_A_MAC = 167
-"""The same on a Mac, which gives it four lines. So long a text stood there whole on macOS 27.2, and
-one of 188 characters lost the command at its end."""
+TEXT_MOST_ON_A_MAC = 160
+"""The same on a Mac, which gives it four lines. How much that is depends on where they break: macOS
+27.2 has cut texts after 152 to 173 characters. It is the length of the longest text of the watch
+whose lines all end well."""
 
 RECORDS = "The recorder is recording the screen and the sound."
 """What `describe.lines` says of a recorder by whose own account nothing is missing."""
@@ -425,10 +427,12 @@ def _short(name: str, most: int) -> str:
 
 
 def _moment(at: float, now: float) -> str:
-    """A moment to the minute, with its date unless that is the one of `now`."""
-    there = time.localtime(at)
-    form = "%H:%M" if there[:3] == time.localtime(now)[:3] else "%Y-%m-%d %H:%M"
-    return time.strftime(form, there)
+    """When something was, in one word, because a notification on a Mac has no room for more: the
+    time of today or of the last half day, `yesterday`, or the day."""
+    days = (date.fromtimestamp(now) - date.fromtimestamp(at)).days
+    if days == 1 and now - at >= 12 * HOUR:
+        return "yesterday"
+    return time.strftime("%H:%M" if days <= 1 else "%Y-%m-%d", time.localtime(at))
 
 
 def _length(seconds: int) -> str:
