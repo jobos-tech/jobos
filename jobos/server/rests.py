@@ -28,6 +28,12 @@ reply. The person is told of them.
 
 `given` is what an agent is given before it writes: the messages, the talk around them, and what is
 known already. What it is not given it has to look up or cannot say.
+
+What is secret in a chat stays in the records as it was read, and is not to go to an agent. So the
+words of a chat leave here with a mark such as `[password left out]` in the place of each password
+and key that `jobos.server.scrub` knows, and of each value that the person keeps in a secret
+variable of the job. A quote with such a mark is found. The forms are those of the words on a
+screen: `password: ...` is one, and `the password is ...` is none and goes out.
 """
 
 from __future__ import annotations
@@ -38,10 +44,11 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date
+from functools import cached_property
 from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any, Collection, Iterable, Iterator
 
-from jobos.server import (addressing, digest, screen_text, statements, text_search,
+from jobos.server import (addressing, digest, screen_text, scrub, statements, text_search,
                           transcribe)
 from jobos.server.clock import Clock
 from jobos.server.notes import NotesError
@@ -144,17 +151,23 @@ class _Records:
     task: dict
     by: Clock
 
+    @cached_property
+    def _said(self) -> list[tuple[dict, dict]]:
+        """The messages of the conversation, the newest first, each as it was read and as an agent
+        is given it."""
+        read = _messages(self.store, self.job, self.task)
+        return list(zip(read, _clean(read, secrets(self.store, self.job))))[::-1]
+
     def chat(self, thing: _Thing) -> dict:
-        said = list(_messages(self.store, self.job, self.task))
-        for part in ("text", "quote", "files"):
-            for message in said:
-                there = statements.found(message[part], thing.quote)
+        for part in _PARTS:
+            for read, clean in self._said:
+                there = _there(read[part], clean[part], thing.quote)
                 if there is not None:
-                    return {"message": message["id"], "at": message["at"], "quote": there[1]}
-        raise thing.not_there("chat", ([(number, message[part])] for part in ("text", "quote")
-                                       for number, message in enumerate(said)),
-                              {number: self.by.written(message["at"], "%Y-%m-%d %H:%M")
-                               for number, message in enumerate(said)})
+                    return {"message": read["id"], "at": read["at"], "quote": there}
+        raise thing.not_there("chat", ([(number, clean[part])] for part in ("text", "quote")
+                                       for number, (_, clean) in enumerate(self._said)),
+                              {number: self.by.written(read["at"], "%Y-%m-%d %H:%M")
+                               for number, (read, _) in enumerate(self._said)})
 
     def meeting(self, thing: _Thing) -> dict:
         try:
@@ -279,7 +292,8 @@ def look_up(store: Store, root: Path, job: str, task: dict, given: list[dict],
     Returns a row for each thing in its order: its `number` from 1, `job` and `kind`, and what is
     kept of its kind, with None for what it has not:
 
-    - `quote`: the passage in the words of the place itself, and of a statement its own quote;
+    - `quote`: the passage in the words of the place itself, and of a statement its own quote. What
+      is secret in a chat is left out of it;
     - `at` and `until`: the first moment of the words and the last, both the one of the picture for
       a screen, when a message was sent, and when the meeting or the day of a record began;
     - `client`, for a meeting and a screen: the pairing whose recording has the words;
@@ -380,9 +394,26 @@ def _has_digit(text: str) -> bool:
     return any(map(str.isdecimal, text))
 
 
-def given(store: Store, root: Path, job: str, tasks: list[int], by: Clock) -> dict:
+def holds_a_secret(text: str, known: Collection[str] = ()) -> bool:
+    """Whether a reply has something in it that is left out of the words of a chat before an agent
+    is given them. `known` are the values of `secrets`."""
+    lines = _lines(text)
+    return scrub.cleaned(lines, known) != lines
+
+
+def secrets(store: Store, job: str) -> list[str]:
+    """The values of the secret variables of a job, in every environment of it, with the blanks of
+    `_lines`. A job whose chats were read has a pairing, also after that has ended, and all of them
+    give the same."""
+    values = next((store.variables.secret(client.id) for client in store.clients()
+                   if client.job == job), [])
+    return [_BLANKS.sub(" ", value) for value in values]
+
+
+def given(store: Store, root: Path, job: str, tasks: list[int], by: Clock,
+          room: int = MOST) -> dict:
     """What an agent is given of these tasks before it writes a reply: what a person would have
-    before him, in `MOST` characters. The numbers are of tasks of the job, one or more. The first
+    before him, in `room` characters. The numbers are of tasks of the job, one or more. The first
     says which conversation it is, and a task of another one is left out: nobody in this one may
     know of it, and no quote of it stands here. `by` is the clock of the job. `root` is taken as
     `look_up` takes it, and nothing is read there.
@@ -410,34 +441,41 @@ def given(store: Store, root: Path, job: str, tasks: list[int], by: Clock) -> di
 
     Where not all of it has room, the oldest of the talk goes first, then the last of what is under
     `changed`, `known` and `open`, and the newest talk (`LATEST`) after these. Each task is there
-    with its number, however many they are, and `MOST` holds for up to a hundred of them."""
+    with its number, however many they are and however small the `room` is. `MOST` holds for up to a
+    hundred of them."""
     whole = [store.tasks.task(job, number) for number in tasks]
     place = [whole[0][key] for key in ("source", "conversation")]
     newest = store._one("SELECT MAX(id) AS id FROM messages WHERE job = ? AND source = ? "
                         "AND conversation = ? AND waiting = 0", (job, *place))["id"]
-    asked = sorted(({"number": one["id"], **_message(one["asked"])} for one in whole
-                    if [one["source"], one["conversation"]] == place), key=lambda one: one["id"])
+    asked = [{"number": one["id"], **_message(one["asked"])} for one in whole
+             if [one["source"], one["conversation"]] == place]
+    others = [one for one in _messages(store, job, whole[0])
+              if one["id"] not in {its["id"] for its in asked}]
+    known = secrets(store, job)
+    said = _clean(sorted(asked + others, key=lambda one: one["id"]), known)
+    asked = [one for one in said if "number" in one]
+    [title] = _cleaned([whole[0]["title"]], known)
     settings, now = store.job_settings.all(job), by.written(store.clock(), _TIME)
     answer = {
         "tasks": [], "said": [], "open": [], "known": [],
         "style": _cut(settings.get("style") or "", STYLE), "changed": [],
         "person": ", also ".join(filter(None, [settings["person"],
                                                ", ".join(settings["others"])])),
-        "job": job, "chat": {"title": _cut(whole[0]["title"], NAME), "kind": whole[0]["kind"]},
+        "job": job, "chat": {"title": _cut(title, NAME), "kind": whole[0]["kind"]},
         "clock": f"{by.said() or 'Times are the clock of the JobOS server.'} It is {now} now.",
         "seen": newest}
-    talk = list(_talk(store, job, whole[0], [one["id"] for one in asked], by))
+    talk = list(_talk(said, by))
     latest = sum(size <= LATEST for size in itertools.accumulate(map(_size, talk)))
-    room = MOST - _size(answer)
+    room -= _size(answer)
     for key, ones in (
             ("tasks", _asked(asked, room, by)),
             ("said", talk[:latest]),
-            ("open", _open(store, job, tasks, {one["author"] for one in asked})),
-            ("known", _known(store, job, " ".join(one["text"] for one in asked))),
-            ("changed", _changed(store, job, place)),
+            ("open", _open(store, job, tasks, {one["author"] for one in asked}, known)),
+            ("known", _known(store, job, " ".join(scrub.unmarked(one["text"]) for one in asked))),
+            ("changed", _changed(store, job, place, known)),
             ("said", talk[latest:])):
         for one in ones:
-            if _size(one) > room:
+            if _size(one) > room and key != "tasks":
                 break
             answer[key].append(one)
             room -= _size(one)
@@ -472,13 +510,15 @@ def _asked(messages: list[dict], room: int, by: Clock) -> list[dict]:
         most //= 2
 
 
-def _talk(store: Store, job: str, task: dict, asked: list[str], by: Clock) -> Iterator[dict]:
-    """The messages around those that are `asked`, the newest first."""
+def _talk(said: list[dict], by: Clock) -> Iterator[dict]:
+    """The messages of a conversation around those that have the `number` of a task, the newest
+    first."""
+    first = min(message["id"] for message in said if "number" in message)
     left, before = WORDS, 0
-    for message in _messages(store, job, task):
-        if message["id"] not in asked:
+    for message in reversed(said):
+        if "number" not in message:
             left -= min(EACH, _length(message))
-            before += message["id"] < min(asked)
+            before += message["id"] < first
             if left < 0 or before > BEFORE:
                 return
             yield {"own": message["own"], **_told(message, EACH, by)}
@@ -500,14 +540,24 @@ def _told(message: dict, room: int, by: Clock) -> dict:
     return told
 
 
-def _open(store: Store, job: str, tasks: list[int], people: Iterable[str]) -> list[dict]:
+def _open(store: Store, job: str, tasks: list[int], people: Iterable[str],
+          known: Collection[str]) -> list[dict]:
     """What is open with these people beside the `tasks`, the newest first."""
     found = [task for task in store.tasks.tasks(job, "open") if task["id"] not in tasks
              and any(addressing.alike(person, name) for person in people
                      for name in (task["author"], task["whom"]))]
     return [{"number": task["id"], "by": task["by"],
-             "what": _cut(task["what"] or task["to_do"] or " ".join(task["text"].split()), LINE)}
+             "what": _cut(" ".join(_what(store, job, task, known).split()), LINE)}
             for task in found[:OPEN]]
+
+
+def _what(store: Store, job: str, task: dict, known: Collection[str]) -> str:
+    """What is asked in a task, as an agent said it and else as the message has it, which is looked
+    at with those before it."""
+    if told := task["what"] or task["to_do"]:
+        return _cleaned([told], known)[0]
+    whole = store.tasks.task(job, task["id"])
+    return _clean([_message(one) for one in (*whole["earlier"], whole["asked"])], known)[-1]["text"]
 
 
 def _telling(text: str) -> Iterator[list[str]]:
@@ -552,7 +602,7 @@ def _known(store: Store, job: str, text: str) -> list[dict]:
     return []
 
 
-def _changed(store: Store, job: str, place: list[str]) -> list[dict]:
+def _changed(store: Store, job: str, place: list[str], known: Collection[str]) -> list[dict]:
     """The replies of which the person changed more than the blanks before they sent them, those of
     the conversation at `place` first and then the newest first. One whose words went, by its age or
     because the person had it forgotten, is none of them."""
@@ -562,7 +612,7 @@ def _changed(store: Store, job: str, place: list[str]) -> list[dict]:
         "WHERE d.job = ? AND d.state = 'sent' AND d.text != '' AND m.gone_at IS NULL "
         "ORDER BY (m.source, m.conversation) = (?, ?) DESC, m.id DESC", (job, *place))
     pairs = (dict(row) for row in rows if row["reply"].split() != row["sent"].split())
-    return [{side: _cut(text, SIDE) for side, text in pair.items()}
+    return [{side: _cut(text, SIDE) for side, text in zip(pair, _cleaned(pair.values(), known))}
             for pair in itertools.islice(pairs, CHANGED)]
 
 
@@ -583,20 +633,62 @@ def _cut(text: str, most: int) -> str:
     return text if len(text) <= most else (text[:max(0, most - 3)] + "...")[:most]
 
 
-def _messages(store: Store, job: str, task: dict) -> Iterator[dict]:
+def _messages(store: Store, job: str, task: dict) -> list[dict]:
     """The messages of the conversation of a task that are whole and that their authors did not
-    delete, the newest first, each as `_message` has it."""
-    for row in store._all("SELECT * FROM messages WHERE job = ? AND source = ? "
-                          "AND conversation = ? AND waiting = 0 AND gone_at IS NULL "
-                          "ORDER BY id DESC", (job, task["source"], task["conversation"])):
-        yield _message({**dict(row), "files": json.loads(row["files"])})
+    delete, the oldest first, each as `_message` has it."""
+    rows = store._all("SELECT * FROM messages WHERE job = ? AND source = ? "
+                      "AND conversation = ? AND waiting = 0 AND gone_at IS NULL "
+                      "ORDER BY id", (job, task["source"], task["conversation"]))
+    return [_message({**dict(row), "files": json.loads(row["files"])}) for row in rows]
 
 
 def _message(said: dict) -> dict:
     """A message with the moment `at` which it was sent, and with the names of its files as one
-    text, each on its line."""
-    return {**{key: said[key] for key in ("id", "author", "text", "quote", "images")},
-            "own": bool(said["own"]), "at": said["sent"] / 1000, "files": "\n".join(said["files"])}
+    text, each on its line. Its texts have the blanks and the line breaks of `_lines`."""
+    texts = {**said, "files": "\n".join(said["files"])}
+    return {**{key: said[key] for key in ("id", "author", "images")}, "own": bool(said["own"]),
+            "at": said["sent"] / 1000, **{part: "\n".join(_lines(texts[part])) for part in _PARTS}}
+
+
+def _lines(text: str) -> list[str]:
+    """The lines of a text, with one blank between two words. A page of the web has other blanks as
+    well, and more than one, and behind those `scrub` finds no password."""
+    return [_BLANKS.sub(" ", line) for line in text.splitlines()]
+
+
+_BLANKS = re.compile(r"(?<=\S)\s+")
+"""The blanks behind a word. Those at the beginning of a line are left as they are."""
+
+
+def _clean(messages: list[dict], known: Collection[str]) -> list[dict]:
+    """The messages of a conversation, the oldest first, as an agent is given them: without what is
+    secret in them. A password can stand in the message behind the one that names it, so they are
+    looked at as one text."""
+    texts = iter(_cleaned([message[part] for message in messages for part in _PARTS], known))
+    return [{**message, **{part: next(texts) for part in _PARTS}} for message in messages]
+
+
+def _cleaned(texts: Iterable[str], known: Collection[str]) -> list[str]:
+    """Texts that follow each other, with a mark in the place of what is secret in them. `known` are
+    the values of `secrets`."""
+    lines = list(map(_lines, texts))
+    clean = iter(scrub.cleaned(itertools.chain(*lines), known))
+    return ["\n".join(itertools.islice(clean, len(its))) for its in lines]
+
+
+def _there(read: str, clean: str, quote: str) -> str | None:
+    """The words of `clean` in which a quote stands, None where it does not. `clean` is the text
+    `read` without what is secret in it, and has as many lines. A quote that has the password itself
+    stands in `read` alone, and then its lines are kept as `clean` has them."""
+    there = statements.found(clean, quote)
+    if there is not None:
+        return there[1]
+    there = statements.found(read, quote) if read != clean else None
+    if there is None:
+        return None
+    first = read.count("\n", 0, there[0])
+    lines = clean.split("\n")[first:first + there[1].count("\n") + 1]
+    return _cut("\n".join(lines), statements.PASSAGE_LIMIT)
 
 
 def _readings(picture: dict) -> tuple[str, str]:

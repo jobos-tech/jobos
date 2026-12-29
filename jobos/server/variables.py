@@ -16,8 +16,8 @@ follows the change (`jobos.server.store.Store.settle`).
 
 The values lie in the file of the records as they were written. Before one is written there, the
 directory and the files of the records are closed to the other accounts of the computer. A value
-leaves here where that one value or an environment is asked for, and those that are secret for the
-one function that leaves them out of the words on the screens of the job (`Variables.secret`). No
+leaves here where that one value or an environment is asked for, and those that are secret for what
+leaves them out of the words on the screens and in the chats of the job (`Variables.secret`). No
 list, no sentence and no line of the record holds any of one. They name the variable and the rule.
 
 The variables of an environment can come from a file of lines `NAME=value` and be written as one.
@@ -297,10 +297,10 @@ class Variables:
                 for row in self._given(job, environment)]
 
     def secret(self, client: str) -> list[str]:
-        """The values that are left out of the words on the screens of a pairing (`scrub.cleaned`),
-        and are for that alone: those of its job, in every environment, that have `scrub.SHORT`
-        characters or more and a name that ends in `password`, `token`, `secret` or `key`, with a
-        `_` or nothing in front of it."""
+        """The values that are left out of the words on the screens of a pairing and in the chats of
+        its job (`scrub.cleaned`), and are for that alone: those of its job, in every environment,
+        that have `scrub.SHORT` characters or more and a name that ends in `password`, `token`,
+        `secret` or `key`, with a `_` or nothing in front of it."""
         return [row["value"] for row in self._store._all(
             "SELECT v.name, v.value FROM clients c JOIN variables v ON v.job = c.job "
             "WHERE c.id = ? AND length(v.value) >= ?", (client, scrub.SHORT))
