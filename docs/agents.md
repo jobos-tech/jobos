@@ -133,15 +133,21 @@ remembers](#what-the-agent-knows-and-remembers)), and it wrote a fact into the j
 began with the job's name and brief. The daily pass ran by Hermes's own clock and by hand: it wrote
 the records of meetings and of days, which were true to the transcripts, sent nothing on a day with
 nothing recorded, and said so where no JobOS server ran. `jobos hermes remove` took the plugin, its
-settings and the daily job out again. `jobos_activity`, `jobos_search` and `jobos_said` came after
-that trial, and so did `jobos_add_statements` and the statements in what `jobos_recall` gives. Since
-then the daily pass also reads what stood on the screens or is kept from them, and reads meetings
-for statements where you have set that. The tools name the day in their answers and go by the clock
-of the job, and every chat is told which skill the daily pass is and, where you have set them, what
-the job is in one line and what you are called there. No model has been tried with any of that yet.
-Not tried: `jobos hermes install` beside a running gateway in its present form, which switches the
-plugin off and on; a message through a messaging platform, Hermes's Desktop and Web applications, an
-agent with all of its tools, another model, macOS and Windows.
+settings and the daily job out again.
+
+`jobos_activity`, `jobos_search` and `jobos_said` came after that trial, and so did
+`jobos_add_statements` and the statements in what `jobos_recall` gives. A second trial with the same
+Hermes and model looked at these. The daily pass read a meeting for statements, and chats answered
+from them ([What the job's agent writes and
+finds](memory.md#what-the-jobs-agent-writes-and-finds)) and found with `jobos_said` when something
+was said. `jobos_activity` and `jobos_search` had nothing to give there, because no text recognizer
+was installed. Also since the first trial the daily pass reads what stood on the screens or is kept
+from them, the tools name the day in their answers and go by the clock of the job, and every chat is
+told which skill the daily pass is and, where you have set them, what the job is in one line and
+what you are called there. Neither trial looked at that. Not tried: `jobos hermes install` beside a
+running gateway in its present form, which switches the plugin off and on; a message through a
+messaging platform, Hermes's Desktop and Web applications, an agent with all of its tools, another
+model, macOS and Windows.
 
 ### Signing the agent in to your plan
 

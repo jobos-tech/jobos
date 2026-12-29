@@ -162,7 +162,8 @@ that a script sent as an agent would. None of this has been tried on macOS or Wi
 An agent that was given the tools of the job ([Giving an agent the recordings](agents.md)) can
 answer from the statements: "What did we decide about the pilot?", or "What do I owe Ada?". It is
 given those that you have accepted by themselves, and the unread ones under a sentence that says
-that nobody has checked them.
+that nobody has checked them. It is told to say so in its answer, which is an instruction to the
+model and no more.
 
 It can also write some down: from a meeting or a document that it has read in the same chat, each
 with its quote, and what you ask it in a chat to keep. All of these are unread until you accept
@@ -188,5 +189,13 @@ meeting, and one that had begun before you turned this on, is read when you ask 
 
 The server holds each quote against the transcript. Whether the sentence says what was meant,
 whether something that was taken back later is still there as a decision, and what is missing, only
-you can tell. No model has written a statement for JobOS yet: a script went the steps of the pass,
-with statements that were made for the test.
+you can tell.
+
+This was tried with Hermes Agent 1.1.1 and OpenAI's `gpt-6.2-sol` on Debian 13, on one meeting of 25
+minutes that a machine spoke from a script with ten things worth keeping in it. The pass read it in
+four runs from the same records, and wrote eleven or twelve statements each time, with nine or ten
+of the ten things. A decision that was taken back later did not stand there as one that holds, and a
+plan that was only named did not stand there at all. The recognizer had made "add the metal tags" of
+"not the metal tags": one run left that decision out, and three wrote that the transcript is unclear
+about the tags. A run with the reading cost about eight cents of that model, and one without it
+about five. It has not been tried on a real meeting or a document, nor with another model.
