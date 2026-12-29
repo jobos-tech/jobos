@@ -41,12 +41,14 @@ ends the other within some seconds, and nothing is recorded until `jobos client 
 click does no harm.
 
 Every five minutes the recorder begins new files. Both streams go on meanwhile, so nothing is
-missing between two files, and Stop Sharing works at that moment as at any other. JobOS still ends
-a stream by itself where it stops recording, as for a locked or a dark screen, a pause or a
-deletion, and where it has to begin a new one: both after the Mac has slept, that of the picture
-when the screen gets another size, and that of the sound when the Mac gets another microphone. The
-open menu can close then, and a click in that moment can be lost. `jobos client status` says whether
-the computer records, and `jobos client pause` stops the recording whatever the menu shows.
+missing between two files, and Stop Sharing works at that moment as at any other. When a call has
+fallen silent, the recorder begins a new file of the sound before that. Stop Sharing works then too,
+but about a tenth of a second of what you say at that moment is missing. JobOS still ends a stream
+by itself where it stops recording, as for a locked or a dark screen, a pause or a deletion, and
+where it has to begin a new one: both after the Mac has slept, that of the picture when the screen
+gets another size, and that of the sound when the Mac gets another microphone. The open menu can
+close then, and a click in that moment can be lost. `jobos client status` says whether the computer
+records, and `jobos client pause` stops the recording whatever the menu shows.
 
 macOS can go on showing its sign, or a dot beside the clock, for a recording that is over. It does
 so where a program that records crashes, or is ended by force, in the first moments of its
@@ -323,9 +325,9 @@ the clock of the job ([What you set for a job](job.md#what-you-set-for-a-job)), 
 offset from UTC behind every time. With a day, which is one by the same clock, the whole of it goes,
 and with today's date what was recorded on it so far. Where the server's computer does not know the
 time zone of the job, the command takes no day, and a moment only with its offset. Whole recordings
-are deleted, the picture and the sound, and a recording is a file of five minutes. So a deletion
-usually begins earlier and ends later than what was asked for, and the command names the time that
-it really covers.
+are deleted, the picture and the sound, and a recording is a file of up to five minutes. So a
+deletion usually begins earlier and ends later than what was asked for, and the command names the
+time that it really covers.
 
 With the recordings go the words that were read on their screens, the transcripts of the meetings
 that were heard in them and the records that an agent wrote of those meetings; `--keep-notes` keeps
@@ -440,8 +442,8 @@ every deletion that waits for the server or is not finished there, and every str
 something is still on this computer. With `--json` it tells a program the same, under `deletions`.
 It also counts the recordings whose time was deleted on the server and which this computer could not
 delete. The computer hears of such a deletion when it delivers. So a recording of that time that is
-still being written stays here until its five minutes are over, and the status says nothing of it
-until then.
+still being written stays here until its file is closed, after five minutes at the latest, and the
+status says nothing of it until then.
 
 The deletions that are not finished are listed in `deletions.json` in the `state` directory. While
 that file is damaged, nothing is sent and no deletion goes on, because nobody can tell what must not

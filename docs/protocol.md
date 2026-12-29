@@ -470,8 +470,10 @@ Recordings are cut into periods of 300 seconds on the clock. A period begins whe
 seconds since 1970 are a multiple of 300, which is at every full five minutes. One file holds
 what was recorded from the moment in its name to the end of that period at most. A recorder
 that starts at 10:17:42 writes a file named for 10:17:42 until 10:20:00, then one named for
-10:20:00, and so on. The pictures and the sound of a period are two files, whose names differ
-in the track and may differ by a few seconds.
+10:20:00, and so on. The pictures and the sound of a period are files of their own, whose names
+differ in the track and may differ by a few seconds. A period can have more than one of the sound:
+JobOS's recorder closes that file early where the others in a call have fallen silent, and goes on
+with another one.
 
 The server relies on this in three places:
 

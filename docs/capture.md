@@ -100,9 +100,11 @@ method after the other. One pass asks in this order:
 4. `report`, and then `write_status` with what it answered.
 
 A writer has to be started when recording begins, for a new file after each full five minutes of
-the clock where it is not in `lasting`, and after it has ended by itself or stalled. When the
-recorder ends, it ends its writers, calls `close`, and asks for `report` and `write_status` once
-more, for the status that says that it has stopped.
+the clock where it is not in `lasting`, and after it has ended by itself or stalled. It is started
+as well where the module asks for that with `renew`, and that of the sound for a file that is
+[closed early](#a-file-that-is-closed-early). When the recorder ends, it ends its writers, calls
+`close`, and asks for `report` and `write_status` once more, for the status that says that it has
+stopped.
 
 A pass waits for every answer, so no method may take long. An exception from any of them ends the
 recorder.
@@ -153,7 +155,7 @@ module that has an `__init__` of its own calls it first.
 | `ffmpeg` | the path of the ffmpeg that the recorder found |
 | `python` | the Python that runs JobOS, for a feeder that is a Python program |
 | `state_dir` | a directory for small files, which outlives the recorder |
-| `self.video`, `self.audio` | the two writers. `stop()` ends the programs of one, `alive()` says whether they run, `started_at` is when they were started, and `next_start_at` is the moment before which they are not started again, both in seconds since 1970 |
+| `self.video`, `self.audio` | the two writers. `stop()` ends the programs of one, `alive()` says whether they run, `started_at` is when they were started, and `next_start_at` is the moment before which they are not started again, both in seconds since 1970. Where the module sets `renew` to `True`, the writer gets new programs and a new file in its next turn, which is in the same pass where `signal` sets it. The new programs are started first, so less is missing between the two files than after `stop()` |
 | `self.error` | a sentence about something that is wrong and does not keep the source from being recorded, which `jobos client status` says as well; an empty text where nothing is |
 
 `die_with_parent` is for [programs of the module's own](#programs-of-the-modules-own).
@@ -253,27 +255,32 @@ if __name__ == "__main__":
 
 A file is named by the second in which it was begun, and that is what every later question about
 a moment is answered from. In the first pass after each full five minutes of the clock the
-recorder starts a new writer, with a feeder of its own, and then ends the one before it. So two
-programs read the source for a moment. The new file begins with the first picture that the new
-feeder writes. That picture has to be a key frame, and what passes before it comes is in no
-file: a feeder that needs a second for it costs that second at every change of files.
+recorder starts a new writer, with a feeder of its own, and ends the one before it once the new one
+has begun its file, or after three seconds. So two programs read the source for a moment. The new
+file begins with the first picture that the new feeder writes. That picture has to be a key frame,
+and what passes before it comes is in the old file alone: a feeder that needs four seconds for it
+costs one of them at every change of files.
 
 A source that only one program can read, or that takes longer to open than can be missed, names
 its writer in `lasting`: `("video",)`, `("audio",)` or both. JobOS's module for macOS names both,
-because macOS takes longer to begin a stream than to end the one before it. Such a writer is
-started once, with its feeder if it has one, and ffmpeg cuts the files itself. It can cut the
-picture only at a key frame: a file begins with the first one after the full five minutes. So a
-key frame comes every `gop_seconds` here too, whoever encodes. Two of them are at least one second
-apart, because two files that begin in one second would have one name. The sound is cut right
-after the full five minutes, between two packets: each packet is in one of the two files, and none
-is missing.
+because macOS takes longer to begin a stream than to end the one before it. The one for Linux names
+the sound, for which an ffmpeg has to connect to two devices of the sound server first, and on
+Wayland the picture as well. The one for Windows names the sound.
 
-The encoder of the sound goes on as well then, with its state. Opus spends 3 bytes on a packet of
-digital silence, and 42 or 45 once the encoder has had speech, noise or most chimes. The server
-finds meetings by the bytes of the far side, so the recorder replaces an encoder whose silence costs
-that much, after 45 seconds of it. For a module that is one more start of the sound's writer, with a
-new file. A feeder stays, and the next ffmpeg reads on in its pipe, except on Windows, where an
-ffmpeg is ended by the end of its feeder.
+Such a writer is started once, with its feeder if it has one, and ffmpeg cuts the files itself. It
+can cut the picture only at a key frame: a file begins with the first one after the full five
+minutes. So a key frame comes every `gop_seconds` here too, whoever encodes. Two of them are at
+least one second apart, because two files that begin in one second would have one name. The sound is
+cut right after the full five minutes, between two packets: each packet is in one of the two files,
+and none is missing.
+
+Where such a writer has no feeder, `lasting` means that one ffmpeg reads the source itself from the
+first file to the last. What the module named in `video_arguments` or `audio_inputs` then holds
+until the writer is started again, and no change of files asks for it anew. A module whose source
+can become another one, such as the default device of a sound server, looks for that in `signal` and
+sets `renew` of the writer. Where the input of one side of the sound has ended and the other goes
+on, ffmpeg writes on without it. The recorder sees that when the next file begins, by ten seconds in
+which one side got nothing, and gives the writer new programs then.
 
 ffmpeg names a file by the second in which it opens it, and it opens the first file of a writer
 only when it has studied the input. ffmpeg 7.1 reads four seconds of raw samples for that, and the
@@ -295,6 +302,36 @@ One case is left for the sound. Where ffmpeg opens the first file in the twentie
 after a full five minutes, it has not made its cut there yet. The file that it then begins has the
 same second in its name and replaces the first one, and what that held, less than a tenth of a
 second of the sound, is in no file. About one start in six thousand falls into that moment.
+
+### A file that is closed early
+
+The recorder closes the file of the sound before its five minutes are over in two cases. It hears
+both in the file, by the packets of the stream `far` that ffmpeg has written there. So they hold for
+every module, and none has to do anything for them. The file of the picture goes on.
+
+- The others in a call have fallen silent: at most three of the last 45 seconds were loud, and at
+  least 15 of the 300 before them. So their last words are sent soon. The file is closed once more a
+  minute later where it has stayed quiet.
+- Silence takes too many bytes. Opus spends 3 bytes on a packet of digital silence, but 42 or 45
+  once the encoder has had speech, noise or most chimes, and the encoder of a writer that lasts
+  keeps that state. The server finds meetings by the bytes of the far side. So the sound gets a new
+  encoder after 45 seconds of such a silence. Where that does not help, as with a device whose
+  silence is constant and not quite zero, the next one is tried after an hour.
+
+For the module each is one more start of the sound's writer, at a moment that it does not know:
+
+- A writer that is not in `lasting` gets its next file as it does after each full five minutes.
+- One that is in `lasting` and has a feeder keeps it. The recorder ends the ffmpeg and starts
+  another one, which reads on in the same pipe. What the feeder writes meanwhile waits in the pipe.
+  In twenty such closes on Debian 13 the next file was there after half a second and nothing was
+  missing. In twelve on macOS 27.2, 0.09 to 0.13 seconds of the sound were in neither file. A write
+  of the feeder can have to wait, as on a busy computer, and that is no reason for a feeder to end.
+- On Windows an ffmpeg is ended by the end of its feeder. There both are started anew, and where
+  ffmpeg reads the source itself, that one is. The new programs are started before the old ones end,
+  so the source has to bear two readers for a moment.
+
+A module whose far side is never silent, or has been digital silence from its beginning on, keeps
+its files until the five minutes are over.
 
 ### The size
 
@@ -459,4 +496,5 @@ in `jobos.client.recorder`, the feeders of the built-in modules among it, is Job
 changes without notice.
 
 What a module cannot change is what is recorded into: two writers, one for the picture and one
-for the sound, H.264 and Opus, and files that end with each full five minutes of the clock.
+for the sound, H.264 and Opus, and files that end at each full five minutes of the clock, those of
+the sound also where the far side [has fallen silent](#a-file-that-is-closed-early).
