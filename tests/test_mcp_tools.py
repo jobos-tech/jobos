@@ -106,15 +106,41 @@ class TheList(Case):
 
 
 class Calls(Served):
-    def test_each_tool_answers_what_the_plugin_answers(self):
-        self.index(self.laptop, "v", self.t0, ended=self.t0 + 170)
+    def met(self, text):
+        """A meeting in whose transcript somebody says this. Its identifier."""
         [meeting] = self.store.set_meetings("acme", self.laptop.id, self.t0, [
             {"start": self.t0, "end": self.t0 + ring.PERIOD, "sound": "0" * 64}])["added"]
         files.write_json(transcribe.kept(self.dirs.data, "acme", meeting)[0], {
             "engine": "command", "model": None, "language": None, "made_at": self.t0,
             "input": "0" * 64, "turns": [{"start": self.t0 + 5, "end": self.t0 + 7,
-                                          "side": "them", "text": "Caf\u00e9 \U0001f600."}]})
+                                          "side": "them", "text": text}]})
         self.store.mark_meeting("acme", meeting, "ready")
+        return meeting
+
+    def test_statements_are_taken_from_a_meeting_that_the_agent_read_and_from_nothing_else(self):
+        """The server is told that an agent over MCP writes. So this tool does not answer what the
+        plugin answers in Hermes."""
+        meeting, program = self.met("So we start the pilot on Monday."), self.program()
+
+        def add(**args):
+            text, failed = self.call(program, "jobos_add_statements", args)
+            self.assertIs(failed, False, text)
+            return json.loads(text)
+
+        given = {"meeting": meeting, "statements": [{
+            "kind": "decision", "text": "The pilot starts on Monday.",
+            "quote": "we start the pilot on Monday"}]}
+        self.assertIn("Read the meeting first with jobos_transcript", add(**given)["error"])
+        self.call(program, "jobos_transcript", {"meeting": meeting})
+        [identifier] = add(**given)["answers"]
+        self.assertEqual(self.store.statements.one("acme", identifier)["writer"], "mcp")
+        self.assertIn("over MCP a statement is taken from a meeting and from nothing else", add(
+            day="today", statements=[{"kind": "fact", "text": "It rains."}])["error"])
+        self.assertEqual(program.end(), (0, b"", ""))
+
+    def test_each_tool_answers_what_the_plugin_answers(self):
+        self.index(self.laptop, "v", self.t0, ended=self.t0 + 170)
+        meeting = self.met("Caf\u00e9 \U0001f600.")
         self.assertTrue(self.store.screen_text.write(
             {"client": self.laptop.id, "name": ring.segment_name("v", self.t0), "sha256": "0" * 64},
             "example 1.0", size=[320, 240], chosen=[[0, 0, 170_000, 1]],
@@ -131,7 +157,8 @@ class Calls(Served):
                  "jobos_transcript": ({"meeting": meeting}, "text"),
                  "jobos_recall": ({"words": "recorded"}, "notes"),
                  "jobos_remember": (record, "replaced")}
-        self.assertEqual({*asked, "jobos_screen"}, {*registered({})}, "a tool is not asked")
+        self.assertEqual({*asked, "jobos_screen", "jobos_add_statements"}, {*registered({})},
+                         "a tool is not asked")
         program = self.program()
         # The first record of a day is a new note, and each one after it replaces that.
         self.by_the_plugin(program, "jobos_remember", record)

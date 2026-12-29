@@ -152,7 +152,13 @@ def each_tool(case, now):
             {("POST", JOB + "/notes"): (201, {"note": day, "replaced": False})},
             {"written": {"kind": "day", "title": "A fact", "text": "It holds.", "day": today}},
             {"id": "n", "kind": "day", "title": "A fact", "changed": at(NOW), "characters": 9,
-             "replaced": False, "day": today})}
+             "replaced": False, "day": today}),
+        "jobos_add_statements": (
+            {"day": "today", "statements": [{"kind": "fact", "text": "It holds."}]},
+            {("POST", JOB + "/statements"): (200, {"answers": [{"written": {"id": "s_1"}}]})},
+            {"written": {"writer": "unattended", "day": today,
+                         "statements": [{"kind": "fact", "text": "It holds."}]}},
+            {"job": "acme", "day": today, "added": 1, "answers": ["s_1"], "note": mock.ANY})}
 
 
 class Clocks(Noting, Beside):
@@ -304,6 +310,8 @@ class TheHourThatComesTwice(Clocks):
             more = {"jobos_activity": {"from": at, "to": JOBS.written(moment + 60, ISO)},
                     "jobos_screen": {"at": at}}
             for name, args in EVERY_TOOL:
+                if name == "jobos_add_statements":
+                    continue        # it answers with a day and with no time
                 with self.subTest(tool=name, at=at):
                     given = self.by_the_plugin(name, more.get(name, args))
                     [[one], *_] = [given[key] for key in ("computers", "stretches", "places",

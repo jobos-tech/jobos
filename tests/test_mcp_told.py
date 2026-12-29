@@ -88,13 +88,14 @@ class Hints(Case):
         return {tool["name"]: tool["annotations"]
                 for tool in self.program(**how).ask("tools/list")["result"]["tools"]}
 
-    def test_one_tool_writes_and_the_others_only_read(self):
+    def test_two_tools_write_and_the_others_only_read(self):
         self.assertEqual(self.hints(), {
             "jobos_computers": {"readOnlyHint": True}, "jobos_timeline": {"readOnlyHint": True},
             "jobos_activity": {"readOnlyHint": True}, "jobos_search": {"readOnlyHint": True},
             "jobos_screen": {"readOnlyHint": True}, "jobos_meetings": {"readOnlyHint": True},
             "jobos_said": {"readOnlyHint": True}, "jobos_transcript": {"readOnlyHint": True},
-            "jobos_recall": {"readOnlyHint": True}, "jobos_remember": {"readOnlyHint": False}})
+            "jobos_recall": {"readOnlyHint": True}, "jobos_remember": {"readOnlyHint": False},
+            "jobos_add_statements": {"readOnlyHint": False}})
 
     def test_a_tool_that_the_plugin_gets_is_not_said_to_only_read(self):
         """Whether it does is not known here, and an agent can run a tool that only reads

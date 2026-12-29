@@ -264,7 +264,8 @@ class AsBefore(Case):
         tools = json.dumps([{
             "name": schema["name"], "description": schema["description"],
             "inputSchema": schema["parameters"],
-            "annotations": {"readOnlyHint": schema["name"] != "jobos_remember"}}
+            "annotations": {"readOnlyHint": schema["name"] not in (
+                "jobos_remember", "jobos_add_statements")}}
             for schema, _ in hermes_plugin.TOOLS])
         version, told = json.dumps(about.version()), json.dumps(UNANSWERED)
         [recall] = [handler for schema, handler in hermes_plugin.TOOLS

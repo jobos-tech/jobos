@@ -1,7 +1,7 @@
 """The JobOS plugin for Hermes Agent: tools that look into one job's recordings and keep
-its notes, the section of the system prompt that tells the agent which job it works for,
-the daily pass in which the agent makes the records of the job's meetings and days, and the
-count of what the agent asks of a model.
+its notes and its statements, the section of the system prompt that tells the agent which job
+it works for, the daily pass in which the agent makes the records of the job's meetings and
+days, and the count of what the agent asks of a model.
 
 Hermes loads this directory as a plugin once it has been copied into an agent's `plugins`
 directory, which `jobos hermes install` does. It is written to stand alone there: it imports
@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import logging
 
-from . import evening, memory, schemas, section, tools, usage, words
+from . import evening, memory, schemas, section, statements, tools, usage, words
 
 log = logging.getLogger(__name__)
 
@@ -29,7 +29,8 @@ TOOLS = ((schemas.COMPUTERS, tools.computers), (schemas.TIMELINE, tools.timeline
          (schemas.ACTIVITY, words.activity), (schemas.SEARCH, words.search),
          (schemas.SCREEN, tools.screen), (schemas.MEETINGS, tools.meetings),
          (schemas.SAID, words.spoken), (schemas.TRANSCRIPT, tools.transcript),
-         (schemas.RECALL, memory.recall), (schemas.REMEMBER, memory.remember))
+         (schemas.RECALL, memory.recall), (schemas.REMEMBER, memory.remember),
+         (schemas.ADD_STATEMENTS, statements.add))
 """The tools, each with what the model reads of it and the handler that answers. A handler is
 given the settings, with `scheduled`, `writer` and `chat` beside them, and the arguments, and
 returns JSON text. `register` gives them to Hermes, and in JobOS `jobos mcp` offers the same ones to

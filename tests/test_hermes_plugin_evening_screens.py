@@ -354,7 +354,8 @@ class TheList(unittest.TestCase):
                 "jobos_meetings": {"meetings", "clients"}, "jobos_said": {"said", "clients"},
                 "jobos_transcript": {"meetings", "clients"},
                 "jobos_recall": {"notes", "statements"},
-                "jobos_remember": {"meetings", "notes"}}.items():
+                "jobos_remember": {"meetings", "notes"},
+                "jobos_add_statements": {"statements"}}.items():
             with self.subTest(tool=name):
                 self.assertEqual(asks[name], expected | {"clock"})
 

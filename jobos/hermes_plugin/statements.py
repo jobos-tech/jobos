@@ -4,16 +4,21 @@ A statement is one sentence, which the server keeps with the words of a meeting 
 it rests on. The person accepts it. Until then one that an agent wrote is unread, and nobody has
 checked it. So wherever a tool gives statements, the accepted ones stand by themselves, and the
 unread ones under a sentence that says what they are. `jobos_recall` gives them beside the notes.
+
+An agent writes them with `jobos_add_statements`. The server holds each quote against the words of
+its source and refuses one that is not there. The tool names the words that this chat was given to
+read (`tools.was_read`), so that a quote is not held against others that are there since.
 """
 
 from __future__ import annotations
 
 import json
+from typing import Any
 from urllib.parse import quote
 
 from . import tools
 from .clock import Clock
-from .tools import No, Server, clock_of, server_of
+from .tools import Failed, No, Server, answering, clock_of, server_of
 
 KINDS = ("decision", "constraint", "commitment", "question", "action", "fact")
 """The kinds of statement that the server keeps. A `fact` is a kind of note as well."""
@@ -47,6 +52,13 @@ SIDES = {"me": "from the microphone", "them": "from what the computer played"}
 OLDER = ("This JobOS server is older than its plugin and has no memory of statements. The person "
          "brings it up to date with `jobos update`.")
 """What a tool says that can do nothing without statements."""
+
+READ_FIRST = {
+    "meeting": "Read the meeting first with jobos_transcript: a quote is held against what was "
+               "read in this chat.",
+    "document": "Read the document first with jobos_recall: a quote is held against what was read "
+                "in this chat."}
+"""What is said where this chat was not given the source that a call names."""
 
 MINUTE = "%Y-%m-%d %H:%M"
 """How the moments of a statement are told. A second says nothing of when something holds."""
@@ -155,3 +167,95 @@ def _source(one: dict, clock: Clock) -> str:
     if one["source"] == "day":
         return "what the person said or wrote, without a quote"
     return one["source"]
+
+
+@answering
+def add(settings: dict, args: dict) -> dict:
+    """`jobos_add_statements`. What is wrong with one statement refuses that one, and what is wrong
+    with the call refuses all of them."""
+    named = {source: str(args.get(source) or "").strip()
+             for source in ("meeting", "document", "day")}
+    if sum(map(bool, named.values())) != 1:
+        raise No("One call has one source: give `meeting`, `document` or `day`, and one of them "
+                 "alone.")
+    [(source, name)] = [(source, name) for source, name in named.items() if name]
+    given = args.get("statements")
+    if not isinstance(given, list):
+        raise No("`statements` is a list of 0 to 20 objects, each with `kind` and `text`.")
+    body: dict[str, Any] = {"writer": settings.get("writer", "unattended")}
+    read = None
+    if source != "day":
+        read = tools.was_read(settings, tools.job_of(settings), source, name)
+        if read is None:
+            raise No(READ_FIRST[source])
+        body |= {source: name, "wording": read.wording}
+    drafts, refused = [], {}
+    for number, one in enumerate(given, 1):
+        try:
+            drafts.append(_draft(one, read if source == "meeting" else None))
+        except ValueError as error:
+            refused[number] = str(error)
+    server = server_of(settings)
+    told: dict[str, Any] = {"job": server.job}
+    if source == "day":
+        clock = clock_of(server)
+        day = tools._days({"day": None if name.lower() == "today" else name}, clock)[1]
+        body["day"] = day.isoformat()
+        told |= {"day": body["day"], "clock": clock.said}
+    if args.get("whole"):
+        body["whole"] = args["whole"]
+    # Where every one is refused already nothing is sent: an empty list says of a meeting that was
+    # read whole that nothing in it is worth keeping.
+    answers = iter(_written(server, body | {"statements": drafts}) if drafts or not refused else ())
+    added, there, listed = 0, 0, []
+    for number in range(1, len(given) + 1):
+        answer = {} if number in refused else next(answers)
+        if "refused" in answer:
+            refused[number] = answer["refused"]["message"]
+        if number in refused:
+            listed.append({"number": number, "refused": refused[number]})
+            continue
+        added, there = added + ("written" in answer), there + ("there" in answer)
+        listed.append((answer.get("written") or answer["there"])["id"])
+    said = []
+    if added:
+        said.append("What was added is unread until the person accepts it.")
+    if there:
+        said.append(f"{there} {'was' if there == 1 else 'were'} there already.")
+    if refused:
+        said.append("Give a refused one again with the words as they stand there, or leave it out.")
+        if added or there:
+            said.append("The others are written, and need no second look.")
+    if not given:
+        said.append("The meeting counts as read, and nothing was written.")
+    return told | {"added": added, "answers": listed, "note": " ".join(said)}
+
+
+def _draft(given: Any, read: tools.Reading | None) -> Any:
+    """A statement as the server takes it. What was left empty is left out. `at` is given as a line
+    of the transcript begins, and is read by the clock by which that was `read`. Raises
+    `ValueError` for one that is no time within the meeting."""
+    if not isinstance(given, dict):
+        return given            # which the server refuses in its own words
+    draft = {key: value for key, value in given.items() if value not in (None, "")}
+    if read is not None and "at" in draft:
+        words = str(draft["at"]).strip().removesuffix(":").split()
+        if words and words[-1] in SIDES:
+            draft["side"] = words.pop()
+        # A transcript has a blank before the offset of a time that comes twice, and ISO 8601 none.
+        draft["at"] = read.clock.within("".join(words), read.first, read.last)
+    return draft
+
+
+def _written(server: Server, body: dict) -> list[dict]:
+    """What the server answers to each statement of a request."""
+    try:
+        return json.loads(server.to_job("statements", body))["answers"]
+    except Failed as failed:
+        if failed.more.get("code") == "not_found":
+            raise No(OLDER) from None
+        if failed.more.get("code") == "unattended":
+            # The server has done its work: it takes nothing from such a run. An agent counts a
+            # failure against all of the tools together.
+            raise No(str(failed), **failed.more) from None
+        raise

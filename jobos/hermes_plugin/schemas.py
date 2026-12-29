@@ -367,3 +367,94 @@ REMEMBER = {
         "required": ["kind", "title", "text"],
     },
 }
+
+ADD_STATEMENTS = {
+    "name": "jobos_add_statements",
+    "description": (
+        "Write down what was decided, promised or left open, each with its source. Write "
+        "statements into the memory of this job: what was decided, what has to hold, what somebody "
+        "promised, what is open, what is to be done next, and facts worth knowing in a later chat. "
+        "Each is one sentence that can be read by itself. One call has one source. For a meeting "
+        "or a document give each statement a `quote`: an unbroken passage of it, word for word as "
+        "jobos_transcript or jobos_recall gave it in this chat. The server looks the quote up, and "
+        "refuses a statement whose quote is not there. For what the person tells you in this chat "
+        "give `day` and no quote, and only when they ask you to keep it. What you write is "
+        "`unread` until the person accepts it. This tool only adds: the person accepts, corrects "
+        "and withdraws statements on the JobOS page or with `jobos server statement`."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "meeting": {
+                "type": "string",
+                "description": (
+                    "The meeting's `id`, as jobos_meetings lists it. Read it first with "
+                    "jobos_transcript."),
+            },
+            "document": {
+                "type": "string",
+                "description": (
+                    "The `id` of a note of the kind `document`. Read it first with jobos_recall."),
+            },
+            "day": {
+                "type": "string",
+                "description": (
+                    "For what the person tells you: the day from which it holds, as YYYY-MM-DD, or "
+                    "`today`."),
+            },
+            "whole": {
+                "type": "boolean",
+                "description": (
+                    "True where you read the whole meeting for statements and these are all of "
+                    "them. The list may then be empty."),
+            },
+            "statements": {
+                "type": "array",
+                "description": "0 to 20 statements.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "kind": {
+                            "type": "string",
+                            "enum": ["decision", "constraint", "commitment", "question",
+                                     "action", "fact"],
+                            "description": (
+                                "`decision`: what was settled. `constraint`: a rule or a limit "
+                                "that has to hold. `commitment`: what somebody promised. "
+                                "`question`: what was left open. `action`: what somebody is to do "
+                                "next. `fact`: what else holds for the job."),
+                        },
+                        "text": {
+                            "type": "string",
+                            "description": (
+                                "The statement in your own words, at most 500 characters, with "
+                                "names and dates written out."),
+                        },
+                        "whose": {
+                            "type": "string",
+                            "description": (
+                                "Who decided, promised or asked it, or is to do it: `me` for the "
+                                "person at the recorded computer, else the name that the source "
+                                "gives. Leave it out where none is given."),
+                        },
+                        "quote": {
+                            "type": "string",
+                            "description": (
+                                "For a meeting or a document: the words that it rests on, at least "
+                                "three, as they stand there in one piece."),
+                        },
+                        "at": {
+                            "type": "string",
+                            "description": (
+                                "Only where the same words were said more than once: the time of "
+                                "the turn that is meant and who spoke, as its line in the "
+                                "transcript begins, such as `10:26:41 them`."),
+                        },
+                    },
+                    "required": ["kind", "text"],
+                },
+            },
+        },
+        "required": ["statements"],
+    },
+}
