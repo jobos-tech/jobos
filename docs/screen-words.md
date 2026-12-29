@@ -137,8 +137,13 @@ Do not rely on it. These stay among the words:
 
 - A password without its name, as in a chat or in a table, and one behind a name in another
   language than these. JobOS takes it for a word like any other, unless you keep it for the job.
-- A password that is an ordinary word, where the line does not make it clear that it is the value:
-  `password: sunshine` can be a sentence too.
+- A password in a sentence, such as "the password is ...", and one behind a short name, such as
+  `PW:` or `Pass:`.
+- A password in the line below its name, as many pages show it, where no colon stands behind the
+  name or the password has a sign such as `!` in it.
+- A password in a command, such as `mysql -p...` or `curl -u name:...`.
+- A password that is an ordinary word or several, where the line does not make it clear that they
+  are the value: `password: sunshine` can be a sentence too.
 - A key of another maker without its name.
 - What the recognizer misread too badly. For a trial 36 pictures of an editor, a terminal and a web
   page were made, with about 1,900 keys, passwords and numbers that could be read. With `rapidocr` 7

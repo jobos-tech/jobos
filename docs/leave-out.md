@@ -136,6 +136,10 @@ These are recorded as well:
 - **The end of a window that fades out slowly.** JobOS waits for half a second. The slowest fading
   of the desktops that were tried took 0.4 seconds. If you have set a slower one, the last of it can
   be in the picture.
+- **What shines through another window.** A window that is wholly behind others makes nothing gray.
+  If you have your desktop draw windows see-through, as Xfce does with `Opacity of inactive windows`
+  in the settings of its compositor, it can be read through them, and JobOS does not know of that
+  setting.
 
 If the picture stays gray, `jobos client status` says which application can be seen, or why JobOS
 cannot tell.
