@@ -49,7 +49,8 @@ jobs:
       - run: python -B -m unittest -v $(python -B tests/parts.py ${{ matrix.part }} 3)
 
   macos:
-    runs-on: macos-latest
+    # The oldest macOS that the README allows, and the newest.
+    runs-on: ${{ matrix.python == '3.13' && 'macos-15' || 'macos-latest' }}
     timeout-minutes: 25
     strategy:
       fail-fast: false

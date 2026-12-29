@@ -2,8 +2,9 @@
 what the package and the install scripts say about Pythons, and against what the package
 depends on.
 
-The file is read as text: JobOS has no reader for YAML, and what is held here are three kinds
-of line, the Pythons and the parts of a job's matrix and the commands that a job runs.
+The file is read as text: JobOS has no reader for YAML, and what is held here are four kinds of
+line, the Pythons and the parts of a job's matrix, the system that the macOS jobs run on and the
+commands that a job runs.
 """
 
 import os
@@ -94,6 +95,18 @@ class Pythons(unittest.TestCase):
         for job, pythons in matrices().items():
             with self.subTest(job=job):
                 self.assertEqual(pythons, sorted(set(pythons), key=number))
+
+
+class Systems(unittest.TestCase):
+    def test_macos_runs_the_oldest_version_that_the_readme_allows_and_the_newest(self):
+        allowed = re.search(r"^\| macOS (\d+) or later \|",
+                            (ROOT / "README.md").read_text(encoding="utf-8"), re.MULTILINE)
+        self.assertIsNotNone(allowed, "the README's table of systems")
+        chosen = re.search(r"^    runs-on: (.*macos.*)$", WORKFLOW.read_text(encoding="utf-8"),
+                           re.MULTILINE)
+        older, newer = matrices()["macos"]
+        self.assertEqual(chosen[1], f"${{{{ matrix.python == '{older}' && 'macos-{allowed[1]}' || "
+                                    "'macos-latest' }}")
 
 
 class Parts(unittest.TestCase):
