@@ -194,6 +194,8 @@ elif words[:2] == ["tool", "install"]:
         tool.mkdir(parents=True, exist_ok=True)
         installed.write_text(holds, encoding="utf-8")
     print("Installed 1 executable: jobos")
+elif name == "cmd":
+    print("a line that is the answer to no question")
 elif name == "uname":
     print(os.environ["STAND_IN_SYSTEM"])
 elif name == "xcode-select":
@@ -1101,10 +1103,27 @@ class InstallPs1(SecondRun, Stage):
                 self.assertEqual("jobos: " in err, fails is not None, err)
                 self.assertEqual((after, self.calls()), ("437", self.installed[:calls]))
 
+    def test_the_first_answer_in_a_new_window_of_the_ise_is_read_rightly(self):
+        """The ISE has a console only once a program of the console has run in it. Before that
+        Windows refuses to change the encoding with "The handle is invalid". So a program is run
+        that does nothing, and the change is made again. Away from Windows nothing refuses it, so
+        what the script makes the encoding with does so here, until a program has run."""
+        self.stand_in("uv", self.bin)
+        self.stand_in("cmd", self.bin)
+        self.live_in(NAMES[0])
+        self.install_before(holds=COMMIT)
+        _, said, err = self.run_on_a_console_of_437(
+            first=f"function New-Object {{ if (-not (Test-Path -LiteralPath '{self.noted}')) "
+                  "{ throw 'The handle is invalid.' }; "
+                  "Microsoft.PowerShell.Utility\\New-Object @args }; ",
+            JOBOS_SOURCE=None, STAND_IN_SOURCE_HOLDS=COMMIT)
+        self.assertNotIn("jobos: ", err)
+        self.assertEqual(self.calls(), ["cmd /c rem", *HAD, UPGRADE, "jobos --version"])
+        self.assertTrue(said.replace("\r\n", "\n").endswith(SAME), said)
+
     def test_a_powershell_that_cannot_change_the_encoding_installs_all_the_same(self):
-        """One without a console has none to change, as the ISE before it has run its first
-        program: Windows refuses it there with "The handle is invalid". Away from Windows
-        nothing refuses it, so what the script makes the encoding with does so here."""
+        """Where Windows refuses the change for good, the script goes on without it. As above,
+        what the script makes the encoding with refuses here."""
         self.stand_in("uv", self.bin)
         _, said, err = self.run_on_a_console_of_437(
             first="function New-Object { throw 'The handle is invalid.' }; ")
@@ -1475,12 +1494,11 @@ class WhatTheScriptsAre(unittest.TestCase):
         terminal and is not read. Where there is no console, Windows refuses the change and the
         way back alike, and neither stops the script."""
         code = self.code("install.ps1")
-        self.assertEqual(re.findall(r"& \$(\w+) (\S+ \S+)", code), [
+        self.assertEqual(re.findall(r"& \$(\w+) ([-@\w]\S* \S+)", code), [
             ("program", "@args |"), ("shell", "-NoProfile -ExecutionPolicy"),
             ("uv", "tool upgrade"), ("uv", "tool install")])
         self.assertEqual(code.count("[Console]::OutputEncoding = "), 2)
-        self.assertEqual(len(re.findall(r"try \{ \[Console\]::OutputEncoding = .* \} catch \{ \}",
-                                        code)), 2)
+        self.assertIn("try { [Console]::OutputEncoding = $was } catch { }", code)
 
     def test_the_powershell_script_never_ends_the_powershell_it_is_pasted_into(self):
         """`exit` in text that `iex` evaluates closes the person's window. The script may

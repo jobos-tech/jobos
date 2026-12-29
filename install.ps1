@@ -46,20 +46,19 @@
         foreach ($process in Get-Process) {
             $path = $null
             try { $path = $process.Path } catch { }
-            if ($path -and $path.StartsWith($under, [StringComparison]::OrdinalIgnoreCase)) {
-                $path
-            }
+            if ($path -and $path.StartsWith($under, "OrdinalIgnoreCase")) { $path }
         }
     }
 
     # The last line that $program answers to the words after it; nothing where it fails. uv and
     # jobos write UTF-8. PowerShell takes that for the encoding of its console, on most computers
     # an older one, and a home with an accent in its name comes out as a path that is not there.
-    # A PowerShell without a console has no encoding to change.
+    # The ISE has no console, and so no encoding to change, before a program has run in it.
     function Read-Answer($program) {
         $was = [Console]::OutputEncoding
+        $set = { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false }
         try {
-            try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch { }
+            try { & $set } catch { try { $null = cmd /c rem; & $set } catch { } }
             $said = & $program @args | Select-Object -Last 1
             if ($LASTEXITCODE -eq 0) { $said }
         } finally {
