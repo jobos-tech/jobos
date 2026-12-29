@@ -55,6 +55,44 @@ class Accepting(ChangesCase):
             accepted["id"]: ("accepted", written + 60),
             corrected["id"]: ("accepted", written + 120), other["id"]: ("unread", None)})
 
+    def by_the_person(self, *given: dict) -> list[dict]:
+        """The person writes statements of the meeting with their command. The answers."""
+        return self.write(person=True, meeting=self.meeting["id"], statements=list(given),
+                          wording=self.its_wording(self.meeting))
+
+    def test_the_person_accepts_what_an_agent_has_written_by_writing_the_same(self):
+        """It stays the one that the agent wrote, and leaves the line of an accepting."""
+        [day] = self.write(writer="chat", day="2026-03-14", statements=[{**SIGNS, "quote": None}])
+        one, other = self.stated(self.meeting, PILOT, CREW)
+        self.now += 60
+        self.assertEqual((self.quoted(self.meeting, PILOT), self.lines()), ([{"there": one}], []),
+                         "an agent accepts nothing by writing it twice")
+        new = {**PILOT, "text": "The pilot has two yards."}
+        answers = self.by_the_person(PILOT, new)
+        now = {**one, "standing": "accepted", "accepted": self.now, "changed": self.now}
+        self.assertEqual((answers[0], list(answers[1])), ({"there": now}, ["written"]))
+        self.assertEqual(self.one(other["id"])["standing"], "unread")
+        self.assertEqual(self.lines(), [("command", "statement_accepted", one["id"])])
+        [answer] = self.write(person=True, day="2026-03-14",
+                              statements=[{**SIGNS, "quote": None}])
+        self.assertEqual((answer["there"]["id"], answer["there"]["standing"]),
+                         (day["written"]["id"], "accepted"))
+        lines, self.now = self.lines(), self.now + 60
+        self.assertEqual(self.by_the_person(PILOT), [{"there": now}], "it was accepted before")
+        self.assertEqual(self.lines(), lines)
+
+    def test_what_the_person_withdrew_stays_withdrawn_when_they_write_it_again(self):
+        """The answer says so, whether it was unread or accepted before."""
+        unread, accepted = self.stated(self.meeting, PILOT, CREW)
+        self.statements.accept("acme", [accepted["id"]], "command")
+        for one, given in ((unread, PILOT), (accepted, CREW)):
+            with self.subTest(text=given["text"]):
+                gone = self.statements.withdraw("acme", one["id"], "command")
+                lines, self.now = self.lines(), self.now + 60
+                self.assertEqual(self.by_the_person(given), [{"there": gone}])
+                self.assertIsNotNone(gone["withdrawn"])
+                self.assertEqual(self.lines(), lines)
+
     def test_accepting_changes_nothing_but_the_standing(self):
         [one] = self.stated(self.meeting, PILOT)
         self.now += 60

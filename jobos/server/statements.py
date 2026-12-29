@@ -776,7 +776,7 @@ _COLUMNS = ("job", "id", "kind", "whose", "source", "meeting", "client", "note",
             "withdrawn", "quote", "text")
 
 _SAME = """
-SELECT id FROM statements AS held
+SELECT * FROM statements AS held
 WHERE job = :job AND at >= :at - :off AND COALESCE(earliest, at - :off) <= :at
 AND source = :source AND client IS :client AND note IS :note AND day IS :day
 AND side IS :side AND quote IS :quote
@@ -823,13 +823,15 @@ class Statements:
         for statements and these are all of them. Each has its `kind`, `text` and `quote`, and
         `whose` where it names somebody. `at` and `side` say which place of a meeting is meant where
         the same words were said more than once, and `day` from which day on a statement of a
-        document holds. With `person` it is the person who writes: the body names no writer then,
-        and what is written is accepted. `root` is the server's data directory, and `when` the clock
-        of the job.
+        document holds. With `person` it is the person who writes, which only a command can say: the
+        body names no writer then, and what is written is accepted. `root` is the server's data
+        directory, and `when` the clock of the job.
 
         Returns `answers`, one for each statement in their order: `written` or `there` with the
         statement, or `refused` with `error` and `message`. `there` is one that was written before,
-        and is given as it is now. One that is refused costs the others nothing.
+        and is given as it is now. Where the person writes what an agent has written, that one is
+        `there` and is accepted by it. One that was withdrawn stays withdrawn, whoever writes it
+        again. One that is refused costs the others nothing.
 
         The whole request is refused, and nothing of it is written, with `bad_statement`,
         `unattended`, `no_meeting`, `no_transcript`, `no_note` or `other_kind`; with `other_words`
@@ -866,7 +868,8 @@ class Statements:
         return {"answers": answers}
 
     def _put(self, db: sqlite3.Connection, row: dict) -> dict:
-        """Write a statement where it is not there already, and answer with the one that is."""
+        """Write a statement where it is not there already, and answer with the one that is. The
+        person accepts an unread one by writing it."""
         off = OFF_SECONDS if row["source"] == "meeting" else 0
         there = db.execute(_SAME, {**row, "off": off}).fetchone()
         if there is None:
@@ -874,6 +877,9 @@ class Statements:
             db.execute(f"INSERT INTO statements ({', '.join(_COLUMNS)}) "
                        f"VALUES ({', '.join('?' * len(_COLUMNS))})",
                        [row[column] for column in _COLUMNS])
+        elif row["accepted"] and there["accepted"] is None and there["withdrawn"] is None:
+            self._change(db, there, row["recorded"], "command", "accepted",
+                         accepted=row["accepted"])
         return {"there" if there else "written": self._now(row["job"], (there or row)["id"])}
 
     @staticmethod
