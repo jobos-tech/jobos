@@ -1550,11 +1550,9 @@ class Faults(Broken):
 
     def test_files_of_the_persons_that_are_taken_for_logs(self):
         walk = own_files.walk
-        self.shows(2, 2, "own_files", SimpleNamespace(
-            is_link=own_files.is_link, walk=lambda *of: [
-                replace(one, what=Class.WORKING)
-                if one.kind is Kind.FILE and one.what is Class.UNKNOWN else one
-                for one in walk(*of)]))
+        self.shows(2, 2, "own_files", SimpleNamespace(**{**vars(own_files), "walk": lambda *of: [
+            replace(one, what=Class.WORKING)
+            if one.kind is Kind.FILE and one.what is Class.UNKNOWN else one for one in walk(*of)]}))
 
     def test_files_that_are_said_to_be_removed_and_are_not(self):
         self.shows(3, 2, "_take", lambda one: "")

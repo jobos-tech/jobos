@@ -514,6 +514,43 @@ class WhoseAgent(Stock):
         self.assertEqual(self.known(), [])
         self.assertFalse((self.root / "calls.json").exists())
 
+    @unittest.skipUnless(os.name == "posix" and os.getuid() != 0, "needs a directory that is shut")
+    def test_an_agent_that_this_account_cannot_look_into_is_not_said_to_be_gone(self):
+        """Some versions of Python take what cannot be looked for as not there."""
+        self.enterContext(mock.patch.object(Path, "is_dir", lambda path: os.path.isdir(path)))
+        home = self.install("--profile", "acme-agent")
+        home.parent.chmod(0)
+        self.addCleanup(home.parent.chmod, 0o700)
+        nothing = (f"jobos: Nothing was removed from the Hermes agent at {home}, because the "
+                   "plugin cannot be looked for there: Permission denied.\n"
+                   "jobos: Run `jobos hermes remove --profile acme-agent` again when that is put "
+                   "right. It goes on from there.\n")
+        self.assertEqual(self.remove("--profile", "acme-agent"), (1, "", nothing))
+        self.assertEqual(self.known(), [str(home)])
+        # Off the list, with a Hermes that names a home for it all the same.
+        hermes.agents_file(self.dirs).unlink()
+        stand_in = self.tmp / "fake_hermes.py"
+        knows, names = stand_in.read_bytes(), their.FAKE
+        stand_in.write_text(names, encoding="utf-8")
+        self.assertEqual(self.remove("--profile", "acme-agent"), (1, (
+            f"The Hermes agent at {home} was not on JobOS's list of agents. One that was "
+            "installed before there was a list is not on it.\n"), nothing))
+        stand_in.write_bytes(knows)
+        home.parent.chmod(0o700)
+        self.assertEqual(self.remove("--profile", "acme-agent")[0], 0)
+        self.assertEqual(self.state(home), self.GONE)
+
+    @unittest.skipUnless(os.name == "posix" and os.getuid() != 0, "needs a directory that is shut")
+    def test_nor_is_it_by_an_update_which_gives_each_agent_the_new_files(self):
+        self.enterContext(mock.patch.object(Path, "is_dir", lambda path: os.path.isdir(path)))
+        home = self.install("--profile", "acme-agent")
+        [agent] = hermes.known_agents(self.dirs)
+        home.parent.chmod(0)
+        self.addCleanup(home.parent.chmod, 0o700)
+        with self.assertRaises(PermissionError):
+            hermes.refresh(self.dirs, agent)
+        self.assertEqual(self.known(), [str(home)])
+
     def test_an_agent_that_neither_the_list_nor_hermes_knows_is_an_error(self):
         code, out, err = self.remove("--profile", "nobody")
         self.assertEqual((code, out), (1, ""))
@@ -540,6 +577,100 @@ class WhoseAgent(Stock):
                     "jobos: the `hermes` command was not found, and JobOS's list of agents does "
                     f"not say where {who} is. Put `hermes` on the PATH, then run this again.\n"))
         self.assertTrue(self.state(home)[3], "the plugin's files went")
+
+
+class Pictures(Stock):
+    """The pictures of the recorded screen that an agent looked at. They lie below its home and go
+    or stay with the plugin: once the agent is off JobOS's list, nothing else finds them."""
+
+    def looked_at(self, home):
+        """Two of a job and one of an earlier plugin, with a file of the person's beside them.
+        Returns the directory that holds them, and them."""
+        self.top = home / "cache" / "scratch" / "jobos-screens"
+        self.mine = self.top / "acme" / "holiday.jpg"
+        seen = [self.top / name for name in ("acme/c_0123456789ab-1773483300.jpg",
+                                             "acme/screen-1773483300.4711.tmp",
+                                             "screen-1773483300.jpg")]
+        for path in (*seen, self.mine):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x")
+        return seen
+
+    def there(self, seen):
+        return [path for path in seen if path.exists()]
+
+    def test_they_go_with_the_plugin(self):
+        home = self.install()
+        seen = self.looked_at(home)
+        code, out, err = self.remove()
+        self.assertEqual((code, err), (0, ""))
+        self.assertTrue(out.endswith(
+            f"The plugin's files are removed from {home / 'plugins' / 'jobos'}.\nThe pictures "
+            f"that an agent looked at are removed from {self.top / 'acme'} and {self.top}.\n"), out)
+        self.assertEqual((self.there(seen), self.mine.exists()), ([], True))
+
+    def test_a_directory_that_is_empty_then_goes_and_that_of_hermes_stays(self):
+        home = self.install()
+        self.looked_at(home)
+        self.mine.unlink()
+        self.assertEqual(self.remove()[0], 0)
+        self.assertEqual([*self.top.parent.iterdir()], [])
+
+    def test_they_stay_where_the_plugin_does(self):
+        home = self.install()
+        seen = self.looked_at(home)
+        for name in ("plugins disable", "config path"):
+            with self.subTest(name), mock.patch.dict(os.environ, {"FAKE_HERMES_FAILS": name}):
+                self.assertEqual(self.remove()[0], 1)
+            self.assertEqual(self.there(seen), seen)
+
+    def test_they_stay_where_the_files_of_the_plugin_do(self):
+        """The agent stays on the list then, and the next time takes both out."""
+        home = self.install()
+        seen = self.looked_at(home)
+        with mock.patch.object(hermes, "_remove_files",
+                               side_effect=PermissionError(13, "is in use")):
+            code, _, err = self.remove()
+        self.assertEqual((code, self.there(seen), self.known()), (1, seen, [str(home)]))
+        self.assertIn("jobos: Files of the plugin are still in ", err)
+        self.assertEqual((self.remove()[0], self.there(seen), self.known()), (0, [], []))
+
+    def test_they_stay_where_the_plugin_is_of_another_jobos(self):
+        home = self.install()
+        seen = self.looked_at(home)
+        self.change(home, "token_file", str(self.tmp / "another" / "owner-token"))
+        code, out, err = self.remove()
+        self.assertEqual((code, err, self.there(seen), self.known()), (0, "", seen, []))
+        self.assertTrue((home / "plugins" / "jobos" / "plugin.yaml").is_file(), out)
+
+    @unittest.skipUnless(os.name == "posix", "makes a link")
+    def test_nothing_goes_behind_a_link_and_that_is_said(self):
+        home = self.install()
+        seen, disk = self.looked_at(home), self.tmp / "disk"
+        (home / "cache").rename(disk)
+        os.symlink(disk, home / "cache")
+        code, out, err = self.remove()
+        self.assertEqual((code, err, self.there(seen)), (0, "", seen))
+        self.assertIn(f"\n{home / 'cache'} is a link. Pictures of the recorded screen that the "
+                      f"Hermes agent at {home} looked at can be behind it, and stay there.\n", out)
+
+    def test_one_that_the_system_does_not_let_go_keeps_the_agent_on_the_list(self):
+        home = self.install()
+        seen, removes = self.looked_at(home), hermes.files.remove
+
+        def refuses(path):
+            if path == seen[0]:
+                raise PermissionError(13, "is in use", str(path))
+            return removes(path)
+
+        with mock.patch.object(hermes.files, "remove", refuses):
+            code, out, err = self.remove()
+        self.assertEqual((code, self.known(), self.there(seen)), (1, [str(home)], seen[:1]))
+        self.assertIn(f"jobos: A picture that an agent looked at is still there: {seen[0]}", err)
+        code, out, err = self.remove()
+        self.assertEqual((code, err, self.known(), self.there(seen)), (0, "", [], []))
+        self.assertIn(f"The pictures that an agent looked at are removed from {self.top / 'acme'}.",
+                      out)
 
 
 class LeftToDo(Stock):

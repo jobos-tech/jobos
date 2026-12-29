@@ -35,6 +35,8 @@ the list.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import errno
 import json
 import os
 import shutil
@@ -44,6 +46,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from jobos import files, hermes_plugin, paths
+from jobos.own_files import SCREENS, is_link, picture_dirs, pictures
 from jobos.server import run, running
 from jobos.server.store import Store, StoreError
 
@@ -356,9 +359,12 @@ def refresh(dirs: paths.Dirs, agent: dict) -> str:
     sentence to print about it. No setting is written and `hermes` is not asked.
 
     An agent whose home is gone is taken off the list, and the sentence names it. Raises
-    `OSError` where the files cannot be written, and the agent then stays on the list.
+    `OSError` where the files cannot be written, or this account cannot look into the agent, and it
+    then stays on the list.
     """
     home = Path(agent["home"])
+    if why := shut(agent):
+        raise PermissionError(errno.EACCES, why, str(home))
     if not home.is_dir():
         _take_off(dirs, home)
         return _gone(home)
@@ -380,12 +386,17 @@ def remove(dirs: paths.Dirs, agent: dict) -> Removed:
     nothing left of it is taken off the list. Prints nothing, and what fails is told in `left`.
 
     First it looks whose agent this is. One whose settings name the files of another JobOS keeps
-    everything and is taken off this JobOS's list. Where that cannot be told, nothing is removed.
+    everything and is taken off this JobOS's list. Where that cannot be told, or this account
+    cannot look into the agent, nothing is removed.
 
     Hermes switches off only a plugin that it finds, so the files stay while the plugin is on.
-    Without the `hermes` command they go, and what only Hermes can take out is left.
+    Without the `hermes` command they go, and what only Hermes can take out is left. The pictures
+    that the agent looked at go or stay with the files.
     """
     home = Path(agent["home"])
+    if why := shut(agent):
+        return Removed([], [f"Nothing was removed from the Hermes agent at {home}, because the "
+                            f"plugin cannot be looked for there: {why}."])
     if not home.is_dir():
         return _ended(dirs, home, [_gone(home)], [])
     target = home / "plugins" / PLUGIN
@@ -424,7 +435,72 @@ def remove(dirs: paths.Dirs, agent: dict) -> Removed:
             if stays:
                 done.append("What JobOS did not put there stays: "
                             f"{', '.join(str(path) for path in stays)}.")
+            gone, still = _remove_pictures(agent)
+            done, left = [*done, *gone], [*left, *still]
     return _ended(dirs, home, done, left)
+
+
+def plugin_in(agent: dict) -> Path:
+    """The file by which the plugin is known in an agent."""
+    return Path(agent["home"]) / "plugins" / PLUGIN / "plugin.yaml"
+
+
+def shut(agent: dict) -> str:
+    """Why this account cannot look for the plugin in an agent. Empty where it can. Some versions
+    of Python take what cannot be looked for as not there (`Path.is_dir`)."""
+    try:
+        os.stat(plugin_in(agent))
+    except (FileNotFoundError, NotADirectoryError):
+        return ""
+    except OSError as error:
+        return (error.strerror or str(error)).rstrip(".")
+    return ""
+
+
+def temporary_of(agent: dict) -> Path:
+    """The temporary directory of an agent's tools, in which the plugin writes its pictures. Hermes
+    gives them this one below the agent's home, unless the system or whoever started the agent had
+    set one."""
+    return Path(agent["home"]) / "cache" / "scratch"
+
+
+def link_to_pictures(agent: dict) -> str:
+    """The link between an agent's home and the directory of its pictures behind which that one is,
+    or can be. Empty where there is none, and where nothing is there. Nothing is changed behind a
+    link. Where the home itself is, is how the person has laid out the disk."""
+    top = temporary_of(agent) / SCREENS
+    link = next((str(one) for one in (top.parent.parent, top.parent, top) if is_link(one)), "")
+    return link if os.path.isdir(top) else ""
+
+
+def pictures_behind_a_link(agent: dict) -> list[str]:
+    """What there is to say of an agent's pictures behind such a link."""
+    link = link_to_pictures(agent)
+    return [f"{link} is a link. Pictures of the recorded screen that the Hermes agent at "
+            f"{agent['home']} looked at can be behind it, and stay there."] if link else []
+
+
+def _remove_pictures(agent: dict) -> tuple[list[str], list[str]]:
+    """Remove the pictures of the recorded screen that an agent looked at, and what is empty then
+    of the directories that the plugin has made for them. Once the agent is off JobOS's list nothing
+    else finds them. Returns what was done and what is left, as sentences."""
+    behind = pictures_behind_a_link(agent)
+    if behind:
+        return behind, []
+    temporary, left, places = temporary_of(agent), [], {}
+    directories = picture_dirs(temporary)
+    for path in pictures(temporary):
+        try:
+            if files.remove(path):
+                places[str(path.parent)] = None
+        except OSError as error:
+            left.append(f"A picture that an agent looked at is still there: {path}: "
+                        f"{error.strerror or error}")
+    for directory in directories:
+        with contextlib.suppress(OSError):      # which the system raises where something is in it
+            os.rmdir(directory)
+    return ([f"The pictures that an agent looked at are removed from {_in_words([*places])}."]
+            if places else []), left
 
 
 def _out_of_hermes(hermes: Hermes, agent: dict) -> tuple[list[str], list[str], bool]:
@@ -591,7 +667,7 @@ def _remove(args: argparse.Namespace) -> int:
             return 1
         agent = next((each for each in known if _same(each["home"], home)), None)
     if agent is None:
-        if not home.is_dir():
+        if not shut({"home": home}) and not home.is_dir():
             print(f"jobos: {_no_home(home, profile)}", file=sys.stderr)
             return 1
         print(f"The Hermes agent at {home} was not on JobOS's list of agents. One that was "

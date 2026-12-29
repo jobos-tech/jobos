@@ -376,3 +376,68 @@ def _row(rows: tuple[Row, ...], name: str, directory: bool | None = None) -> Row
 
 def _words(error: OSError) -> str:
     return error.strerror or str(error)
+
+
+# -- what an agent looked at ---------------------------------------------------------------------
+
+SCREENS = "jobos-screens"
+"""The directory of the pictures that agents looked at, in the temporary directory of whoever wrote
+them."""
+
+_PICTURE = re.compile(r"[A-Za-z0-9_-]{1,64}-[0-9]+\.(?:jpg|[0-9]+\.tmp)")
+"""A picture of the screen that an agent looked at, or one that was not written to its end. The
+plugin (`jobos.hermes_plugin.tools`) writes them in a directory `jobos-screens` of the temporary
+directory, below it in one with the short name of the job. An earlier one wrote no such name."""
+
+_PICTURES_OF = re.compile(_JOB)
+"""The name of such a directory of a job."""
+
+
+def picture_dirs(temporary: Path) -> list[Path]:
+    """The directories of the pictures that agents looked at in this temporary directory. The one
+    that holds them all is the last. One whose name the plugin would not write is a person's, and
+    what is in it stays.
+
+    Other accounts can write to the temporary directory, and a directory or a link of that name
+    which one of them made could lead to any place."""
+    top = temporary / SCREENS
+    if not of_this_account(top, stat.S_ISDIR):
+        return []
+    return [*(path for path in readable(top, _PICTURES_OF)
+              if of_this_account(path, stat.S_ISDIR)), top]
+
+
+def pictures(temporary: Path) -> list[Path]:
+    """The pictures of recorded screens that agents looked at, in the directories of
+    `picture_dirs`."""
+    return [path for directory in picture_dirs(temporary) for path in readable(directory, _PICTURE)
+            if of_this_account(path, stat.S_ISREG)]
+
+
+def matching(directory: Path, form: re.Pattern) -> list[Path]:
+    """What is in `directory` under a name that is wholly of this form. Nothing where there is no
+    such directory. Raises `OSError` where it does not let itself be read."""
+    try:
+        return [directory / name for name in sorted(os.listdir(directory))
+                if form.fullmatch(name)]
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+
+
+def readable(directory: Path, form: re.Pattern) -> list[Path]:
+    """`matching`, for what is left where it is when the system does not show it."""
+    try:
+        return matching(directory, form)
+    except OSError:
+        return []
+
+
+def of_this_account(path: Path, kind) -> bool:
+    """Whether what is at `path` itself, and not what a link there leads to, is of this `kind`, a
+    question of the module `stat`, and belongs to this account."""
+    try:
+        found = os.lstat(path)
+    except OSError:
+        return False
+    return (kind(found.st_mode) and not is_link(path)
+            and (os.name != "posix" or found.st_uid == os.getuid()))

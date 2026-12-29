@@ -18,7 +18,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from jobos import files, hermes, paths, ring, uninstall
+from jobos import files, hermes, own_files, paths, ring, uninstall
 from jobos.client import api, deletions, pairing, uploader
 from jobos.client import run as client_run
 from jobos.client.reader import run as reader_run
@@ -680,7 +680,7 @@ class Whole(Files):
                                    st_reparse_tag=0xA0000003)
 
         with mock.patch.object(os, "lstat", as_windows_does):
-            self.assertFalse(uninstall._of_this_account(self.dirs.data / "jobs", stat.S_ISDIR))
+            self.assertFalse(own_files.of_this_account(self.dirs.data / "jobs", stat.S_ISDIR))
             self.uninstall("--yes", "--delete-data")
         self.assertEqual(listing(disk), before)
         self.assertEqual(sorted(os.listdir(self.dirs.data)), ["jobs", "passes"])
