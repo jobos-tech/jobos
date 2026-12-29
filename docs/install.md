@@ -241,5 +241,8 @@ which could not be removed.
 Tried on macOS 27.2 as well, typed in Terminal: with a no to either question and with the option
 that answers the second one beforehand, beside a second copy of JobOS, and where `uv` was not found.
 What the plan named went, the recordings that were to stay were unchanged, and System Settings
-listed JobOS no longer. No Hermes agent was on that Mac. On Windows its tests ran, with stand-ins
-for the system's own tools, and nobody has removed JobOS with it there yet.
+listed JobOS no longer. No Hermes agent was on that Mac.
+
+On Windows 11 a second copy of JobOS was removed together with its recordings, while its recorder,
+its server and its icon ran. The ordinary copy beside it stayed, so the last step, the line that
+removes the tool, was not seen there.
