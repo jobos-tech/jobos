@@ -169,8 +169,8 @@ class BesideARecorder(Deletes):
         self.a_recorder_runs()
         look, looks = deletions.held, []
 
-        def held(dirs, first, last=None, closed=False):
-            found = look(dirs, first, last, closed)
+        def held(dirs, first, last=None, closed=False, looked=None):
+            found = look(dirs, first, last, closed, looked)
             looks.append(found)
             if len(looks) == 2:         # the first is for the question
                 self.recording("v", NOW)
@@ -382,7 +382,7 @@ class WithoutARecorder(Deletes):
                       "asked. ", self.question)
         self.assertEqual((status, err), (0, ""))
         self.assertEqual(out, "\n" + self.here(6, T0 + 300, NOW - 1) + LOGS)
-        self.assertEqual((self.server.requests, deletions.entries(self.dirs)), ([], []))
+        self.assertEqual((self.server.requests, self.entry().here), ([], False))
 
     def test_there_is_nothing_to_delete_without_a_pairing_and_a_recording(self):
         pairing.clear(self.dirs)

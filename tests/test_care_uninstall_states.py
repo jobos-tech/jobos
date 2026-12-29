@@ -56,8 +56,8 @@ from jobos.server.store import Store
 from tests.care_uninstall_support import RECEIPT, T0, TOKEN, Computer, begins
 
 (FURTHER, UNTOLD, ENTRIES, MACS, TOOLS, PLACED, LINKED, SHUT, OWN, SEEN, ANSWERS, AGAIN, BEGUN,
- WAITS, KEPT, BACK) = (
-     240, 360, 420, 480, 540, 600, 660, 720, 800, 860, 920, 980, 1020, 1040, 1060, 1100)
+ WAITS, KEPT, BACK, LONG_AGO) = (
+     240, 360, 420, 480, 540, 600, 660, 720, 800, 860, 920, 980, 1020, 1040, 1060, 1100, 1140)
 """The states with a higher number have more in them (`State.further`, `State.of_the_roles`,
 `State.at_login`, `State.of_a_mac`, `State.of_the_tool`), or are at a place that not every system
 gives: with one directory around the three, which JobOS has made and nobody has named, as a Mac and
@@ -72,7 +72,8 @@ while the plugin leaves the agents. In those above `BEGUN` the pairing has begun
 recordings, in those above `WAITS` the recorder is at work in another ring than its settings name
 (`State.elsewhere`), and in those above `KEPT` JobOS is installed again afterward and the computer
 paired (`Promises.joined`). In those above `BACK` the server has still to do its part of a deletion
-that was finished on this computer (`State.brought_back`)."""
+that was finished on this computer (`State.brought_back`), and in those above `LONG_AGO` one is on
+the list that nobody speaks of any more (`State.refused_long_ago`)."""
 
 SHOWED = {781: (500250, PLACED + 1), 782: (700213, SHUT + 1), 783: (700658, SHUT + 1),
           784: (700536, LINKED + 1), 785: (293000092, WAITS + 1), 786: (294000168, KEPT + 1),
@@ -81,7 +82,7 @@ SHOWED = {781: (500250, PLACED + 1), 782: (700213, SHUT + 1), 783: (700658, SHUT
 """States that a longer run has found and that showed a fault, by the number that each has here: the
 number that makes it, and one of its kind."""
 
-SEEDS = (*range(1, min(SHOWED)), *SHOWED, *range(OWN + 1, BACK + 41))
+SEEDS = (*range(1, min(SHOWED)), *SHOWED, *range(OWN + 1, LONG_AGO + 41))
 """The states. A number that once showed a fault stays here."""
 
 POSIX = os.name == "posix"
@@ -224,6 +225,7 @@ class State:
         self.heard = False      # and whether it was told, while it ran, that the computer leaves
         self.back = set()       # the roles that somebody has started again and that still run
         self.server_has = set()     # the names of the recordings that are noted as delivered
+        self.silent = None      # a deletion that the person is told nothing of any more
         self.began = T0 - 86400 # when the pairing began
         self.moved = {}         # where the recordings of an earlier one were moved, by their names
         self.waits_at = None    # the ring in which the recorder is, where the settings name another
@@ -363,6 +365,25 @@ class State:
                     self.ring.is_relative_to(one) for one in (dirs.config, dirs.data, dirs.state)):
                 self.detached.append(self.ring)
                 self.told.append("the disk with the ring is not attached")
+
+    def refused_long_ago(self, dirs):
+        """The list has a deletion of which nothing is here. Its server refused it more than a week
+        ago, or the computer was not paired. The disk with the recordings can be away."""
+        path = dirs.state / "deletions.json"
+        if (self.what.get(str(path), LIST) != LIST or not dirs.state.is_dir()
+                or not self.can_have(dirs.state / "deletions")):
+            return
+        made = deletions.add(dirs, EARLIER - 7200, EARLIER - 6900, None)
+        self.silent = deletions.note(dirs, made, here=False, shut=True, **self.random.choice(({}, {
+            "request": deletions.CLOSED, "reason": "too_old", "words": "It is too old.",
+            "closed": int(time.time()) - deletions.SAID_SECONDS})))
+        self.noted(path)
+        self.told.append("a deletion of which nobody speaks any more")
+        if (self.ring_is_there() and not self.runs and self.ring not in self.detached
+                and self.chance(0.5) and not any(self.ring.is_relative_to(one) for one in (
+                    dirs.config, dirs.data, dirs.state))):
+            self.detached.append(self.ring)
+            self.told.append("the disk with the ring is not attached")
 
     def of_hermes(self, dirs):
         """A Hermes agent has the plugin, and `hermes` tells whose it is: its settings name the
@@ -513,6 +534,8 @@ class State:
             self.shut_off(dirs)
         if self.seed > LINKED:
             self.brought_back(dirs)
+        if self.seed > LONG_AGO:
+            self.refused_long_ago(dirs)
         if self.seed > ANSWERS:
             self.of_the_server(dirs)
         with contextlib.suppress(OSError):      # a link to something else in the place of its file
@@ -1072,6 +1095,8 @@ class Promises(Computer):
                     continue
                 after, last = seen(state.at), (out, err)
                 broken += [f"{one} ({given})" for one in self.leads_on(state, out)]
+                if state.silent and uninstall._stretch(state.silent, time.time()) in out:
+                    broken.append(f"3: a deletion that was refused long ago is told of ({given})")
                 stops = self.refuses(state, status, out, err)
                 if stops or not self.asked or "Nothing of JobOS can be removed" in out:
                     broken += [f"2: {path} is changed ({given})" for path in before | after

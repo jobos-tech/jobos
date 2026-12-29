@@ -1,11 +1,12 @@
 """Deleting what this computer recorded in a stretch of time, here and on its server.
 
 A deletion is an entry of `deletions.json` in the state directory. It is written before anything
-is removed and kept until nothing is left to do of it, or to say (`SAID_SECONDS`). So neither a
-command that is broken off nor a server that is away leaves a deletion half done, and as long as it
-is kept no pass of the uploader delivers a recording that holds a moment of the stretch
-(`covered`). A recording can turn up when everything was done, as on a volume that was away: it is
-removed then.
+is removed and kept until nothing is left to do of it and a server has carried it out
+(`Deletion.over`). So neither a command that is broken off nor a server that is away leaves a
+deletion half done, and as long as it is kept no pass of the uploader delivers a recording that
+holds a moment of the stretch (`covered`). A recording can turn up when everything was done, as on a
+volume that was away: it is removed then. A server that has deleted the stretch turns it away. Of a
+deletion that no server has carried out only this list knows, so that one stays on it for good.
 
 Two things are to do, and neither waits for the other. What is still on this computer is removed
 (`delete`), and the server of the pairing that the deletion was made for is asked to delete the
@@ -59,7 +60,7 @@ UNPAIRED = "unpaired"
 token to ask with went with it, whether or not the server knows that it has ended."""
 
 SAID_SECONDS = 7 * 86400
-"""How long a deletion that the server refused for good is kept, to be said to the person."""
+"""For how long the person is told that the server has refused a deletion for good."""
 
 AT_WORK_SECONDS = 60
 """How long the upload loop leaves a deletion to the command that asked for it. That one waits for
@@ -131,10 +132,22 @@ class Deletion:
         can turn up after that."""
         return self.here or self.request == WAITING
 
-    def over(self, now: float) -> bool:
-        """Whether nothing is left to do and nothing to say of it."""
-        return not self.unfinished() and (self.request != CLOSED
-                                          or now - (self.closed or 0) >= SAID_SECONDS)
+    def over(self) -> bool:
+        """Whether it leaves the list: nothing is left to do of it, and its server has deleted the
+        stretch and turns away whatever of it still turns up. No server does that for one that was
+        refused, or that a computer without a pairing has made, and nobody but the list would know
+        then what the person has had deleted."""
+        return not self.unfinished() and (self.request == DONE or self.names is not None)
+
+    def is_said(self, now: float) -> bool:
+        """Whether the person is told that the server has refused it for good: for some days, and as
+        long as something is still here."""
+        return self.request == CLOSED and (self.here or now - (self.closed or 0) < SAID_SECONDS)
+
+    def is_silent(self, now: float) -> bool:
+        """Whether the person is told nothing of it any more, unless something of it is found here.
+        It is on the list only so that what turns up is removed."""
+        return not (self.unfinished() or self.is_said(now))
 
     def refusal(self) -> str:
         """Why the server has refused it for good, as the end of a sentence that says that it
@@ -211,8 +224,9 @@ def as_they_stand(dirs: paths.Dirs) -> list[Deletion]:
     unknown = pairing.ring_unknown(dirs)
     kept = [entry if entry.last is not None or _at_work(entry) else
             replace(entry, last=entry.asked) for entry in entries(dirs)]
+    looked = places(dirs) if kept else []
     return [replace(entry, here=entry.here and unknown is not None or bool(
-                held_for(dirs, entry, entry.shut)
+                held_for(dirs, entry, entry.shut, looked)
                 or out_of_reach(dirs, entry.first, entry.last, entry.shut)))
             for entry in kept]
 
@@ -249,7 +263,7 @@ def note(dirs: paths.Dirs, entry: Deletion, **changed) -> Deletion:
     """Change these fields of `entry`, and return it as it is now. What another program has
     changed of it since it was read stays, and so does the end of its stretch once there is one:
     the server may have been asked for it. An entry that is kept no longer is not brought back, and
-    one of which nothing is left to do or to say is dropped."""
+    one that is `over` is dropped."""
     with _alone(dirs):
         known = entries(dirs)
         stands = next((one for one in known if one.id == entry.id), entry)
@@ -263,8 +277,7 @@ def note(dirs: paths.Dirs, entry: Deletion, **changed) -> Deletion:
 
 
 def _write(dirs: paths.Dirs, kept: list[Deletion]) -> None:
-    now = time.time()
-    files.write_json(deletions_file(dirs), [asdict(one) for one in kept if not one.over(now)])
+    files.write_json(deletions_file(dirs), [asdict(one) for one in kept if not one.over()])
 
 
 @contextlib.contextmanager
@@ -343,22 +356,33 @@ class Cleared:
     ended otherwise. The person can have ended it before, or made it their own."""
 
 
-def held(dirs: paths.Dirs, first: int, last: int | None = None,
-         closed: bool = False) -> list[Held]:
+def places(dirs: paths.Dirs) -> list[tuple[Path, list[ring.Segment], str | None]]:
+    """The ring, and behind it each directory of recordings that were set aside when this computer
+    was paired anew: with what is in it, oldest first, and the job that it was made for. A look at a
+    large ring takes its time, and refused deletions stay on the list for good. Whoever holds
+    several of them against the recordings hands this to `held_for` and looks once."""
+    # The name of one that was set aside is the moment at which it was made and the job, with a
+    # hyphen between them.
+    found = [(pairing.ring_dir(dirs), None),
+             *((directory, directory.name.partition("-")[2]) for directory in _aside(dirs))]
+    return [(directory, ring.list_segments(directory), job) for directory, job in found]
+
+
+def held(dirs: paths.Dirs, first: int, last: int | None = None, closed: bool = False,
+         looked: list | None = None) -> list[Held]:
     """The recordings that hold a moment from `first` up to `last`, or from `first` on where
     `last` is None, in the order in which they begin: those of the ring and those that were set
-    aside.
+    aside. `looked` is what `places` has found, for a caller that has asked it.
 
     A recording ends where the server would be told that it does. One that may still be open has
     no known end (`ring.may_hold`): the newest of each track in the ring, unless `closed` says that
     no writer has a file open. Nor has one whose file does not tell it, and that one is treated as
     one that may be open.
     """
-    found = _in_a_ring(pairing.ring_dir(dirs), first, last, closed)
-    for directory in _aside(dirs):
-        # The name is the moment at which it was made and the job, with a hyphen between them.
-        job = directory.name.partition("-")[2]
-        found += _of(directory, ring.list_segments(directory), set(), first, last, job)
+    (root, segments, _), *aside = places(dirs) if looked is None else looked
+    found = _in_a_ring(root, segments, first, last, closed)
+    for directory, segments, job in aside:
+        found += _of(directory, segments, set(), first, last, job)
     return sorted(found, key=lambda one: (one.start, one.path.name))
 
 
@@ -368,17 +392,18 @@ def out_of_reach(dirs: paths.Dirs, first: int, last: int | None = None,
     that no deletion removes: those in the directory that the recorder records into while its
     settings name another one (`pairing.earlier_ring`)."""
     at = pairing.earlier_ring(dirs)
-    return [] if at is None else _in_a_ring(at, first, last, closed)
+    return [] if at is None else _in_a_ring(at, ring.list_segments(at), first, last, closed)
 
 
-def held_for(dirs: paths.Dirs, entry: Deletion, closed: bool = False) -> list[Held]:
+def held_for(dirs: paths.Dirs, entry: Deletion, closed: bool = False,
+             looked: list | None = None) -> list[Held]:
     """The recordings on this computer that `entry` is to remove: those that hold a moment of its
-    stretch (`held`), or those that it names, in the ring or set aside."""
+    stretch (`held`), or those that it names, in the ring or set aside. `looked` is as in `held`."""
     if entry.names is None:
-        return held(dirs, entry.first, entry.last, closed)
+        return held(dirs, entry.first, entry.last, closed, looked)
     return [Held(directory / segment.name, segment.start, None, segment.mtime, segment.size)
-            for directory in (pairing.ring_dir(dirs), *_aside(dirs))
-            for segment in ring.list_segments(directory) if segment.name in entry.names]
+            for directory, segments, _job in (places(dirs) if looked is None else looked)
+            for segment in segments if segment.name in entry.names]
 
 
 def covered(dirs: paths.Dirs) -> set[str]:
@@ -387,11 +412,12 @@ def covered(dirs: paths.Dirs) -> set[str]:
     the recording turned up. One that is finished has found that no writer has a recording of its
     stretch open. So the newest of a track that ended before the stretch is none of them then, and
     does not wait until the deletion leaves the list."""
-    return {name for entry in entries(dirs)
+    kept, root = entries(dirs), pairing.ring_dir(dirs)
+    segments = ring.list_segments(root) if kept else []
+    return {name for entry in kept
             for name in (entry.names if entry.names is not None else
                          [one.path.name for one in _in_a_ring(
-                             pairing.ring_dir(dirs), entry.first, entry.last,
-                             not entry.unfinished())])}
+                             root, segments, entry.first, entry.last, not entry.unfinished())])}
 
 
 def holds(dirs: paths.Dirs, name: str, ended: int | None) -> bool:
@@ -418,11 +444,11 @@ def _aside(dirs: paths.Dirs) -> list[Path]:
         return []
 
 
-def _in_a_ring(root: Path, first: int, last: int | None, closed: bool = False) -> list[Held]:
-    segments = ring.list_segments(root)
+def _in_a_ring(root: Path, segments: list[ring.Segment], first: int, last: int | None,
+               closed: bool = False) -> list[Held]:
     # They come oldest first, so the last of each track stands.
-    newest = {segment.track: segment.name for segment in segments}
-    return _of(root, segments, set() if closed else set(newest.values()), first, last)
+    newest = {} if closed else {segment.track: segment.name for segment in segments}
+    return _of(root, segments, set(newest.values()), first, last)
 
 
 def _of(directory: Path, segments: list[ring.Segment], maybe_open: set[str], first: int,
@@ -430,6 +456,8 @@ def _of(directory: Path, segments: list[ring.Segment], maybe_open: set[str], fir
     """Those of `segments`, which lie in `directory`, that hold a moment of the stretch."""
     found = []
     for segment in segments:
+        if last is not None and segment.start >= last:
+            break       # they come oldest first, and most stretches are older than the whole ring
         path = directory / segment.name
         ended = None if segment.name in maybe_open else recording_end(
             path, segment.start, segment.mtime, run._ffprobe)
@@ -709,11 +737,12 @@ def go_on(dirs: paths.Dirs, current: pairing.Pairing | None, api: Api | None,
     it has something left to remove, raises nothing and is not logged, because the next pass repeats
     it. That one waits is for `jobos client status` to say.
     """
-    away = False
-    for entry in entries(dirs):
+    away, kept = False, entries(dirs)
+    looked = places(dirs) if kept else []
+    for entry in kept:
         if _at_work(entry):
             continue
-        if entry.here or held_for(dirs, entry, closed or entry.shut):
+        if entry.here or held_for(dirs, entry, closed or entry.shut, looked):
             entry = clear(dirs, _with_its_end(dirs, entry), closed).entry
         if entry.request != WAITING:
             continue
@@ -731,9 +760,6 @@ def go_on(dirs: paths.Dirs, current: pairing.Pairing | None, api: Api | None,
                              if entry.request == DONE else
                              f"the server refuses a deletion for good ({entry.reason})")
     _end_a_pause_left_behind(dirs, closed)
-    if any(entry.over(time.time()) for entry in entries(dirs)):
-        with _alone(dirs):
-            _write(dirs, entries(dirs))
 
 
 def _with_its_end(dirs: paths.Dirs, entry: Deletion) -> Deletion:

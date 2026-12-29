@@ -278,7 +278,8 @@ class ADeletionWithoutTheRing(Settings):
                 shows()
                 self.clock.now += deletions.AT_WORK_SECONDS
                 self.step()
-                self.assertEqual(deletions.entries(self.dirs), [])
+                self.assertFalse(self.entry().here)
+                deletions.deletions_file(self.dirs).unlink()        # it would stay for good
 
     def test_what_was_set_aside_is_found_all_the_same(self):
         where = self.aside()
@@ -446,8 +447,9 @@ class ARingThatComesBack(Settings):
         self.assertNotIn("A deletion is not finished: ", self.command("status")[1])
 
     def test_a_pass_that_finds_nothing_of_one_writes_nothing(self):
-        """There is a pass every few seconds for seven days. The newest recording began before the
-        stretch, and no writer of a finished one has a file open, also while the recorder runs."""
+        """There is a pass every few seconds, and a refused one stays for good. The newest recording
+        began before the stretch, and no writer of a finished one has a file open, also while the
+        recorder runs."""
         self.refused()
         self.comes_back()
         for name in (*self.within, self.beside[1]):

@@ -188,14 +188,15 @@ class WhatCameBack(Leaves):
         self.assertEqual([*client_run.set_aside_dir(self.dirs).glob("*/*.mkv")], [])
 
     def test_one_that_the_server_has_refused_long_ago_is_carried_out_too(self):
-        """Its week is over, so whoever writes the list next takes it off."""
+        """The person is not told of the refusal any more. The deletion stays on the list."""
         files.write_json(deletions.deletions_file(self.dirs), [
             dataclasses.asdict(dataclasses.replace(
                 self.waits, id="0" * 32, request=deletions.CLOSED, reason="too_old",
                 closed=NOW - deletions.SAID_SECONDS - 1)),
             dataclasses.asdict(dataclasses.replace(self.waits, first=T0, last=FIRST))])
         left = leaving.leave(self.dirs)
-        self.assertEqual((self.names(left), deletions.entries(self.dirs)), (sorted(self.back), []))
+        self.assertEqual((self.names(left), [one.id for one in deletions.entries(self.dirs)]),
+                         (sorted(self.back), ["0" * 32]))
 
     def no_note(self):
         """Nothing can be written to the list, as on a disk that locks no file."""

@@ -572,18 +572,22 @@ def _unfinished(dirs: paths.Dirs, noted: Iterable[deletions.Deletion], closed: b
     (`deletions.as_they_stand`). One that was finished is asked too, for as long as it is on the
     list: a disk that was away can bring a recording back. `closed` is whether no recorder has a
     recording open."""
-    unknown = pairing.ring_unknown(dirs) is not None
-    found = ((one, deletions.held_for(dirs, one, closed or one.shut)) for one in noted)
+    unknown, noted = pairing.ring_unknown(dirs) is not None, list(noted)
+    looked = deletions.places(dirs) if noted else []
+    found = ((one, deletions.held_for(dirs, one, closed or one.shut, looked)) for one in noted)
     return [(one, held) for one, held in found if held or unknown]
 
 
-def _of_what_is_here(dirs: paths.Dirs, noted: list[deletions.Deletion],
-                     ring_: Ring) -> list[deletions.Deletion]:
+def _of_what_is_here(dirs: paths.Dirs, noted: list[deletions.Deletion], ring_: Ring,
+                     said: bool = False) -> list[deletions.Deletion]:
     """Those of these deletions of which something is on this computer, or can be. Where the place
-    of the recordings is not known nobody can tell, whatever the list itself says of one."""
-    if not (ring_.place or ring_.behind):
-        return noted
-    return [one for one, _ in _unfinished(dirs, noted)]
+    of the recordings is not known nobody can tell, whatever the list itself says of one. With
+    `said` those that the person is told of: one that a server refused long ago is on the list for
+    good, and is a matter for the person only where something of it is here."""
+    now = time.time()
+    found = (_unfinished(dirs, noted) if ring_.place or ring_.behind
+             else [(one, []) for one in noted])
+    return [one for one, held in found if held or not (said and one.is_silent(now))]
 
 
 def _unsent(dirs: paths.Dirs, ring_: Ring, known: pairing.Pairing | None
@@ -596,10 +600,10 @@ def _unsent(dirs: paths.Dirs, ring_: Ring, known: pairing.Pairing | None
     noted, unused = _deletions(dirs)
     if unused or not ring_.place:
         return [], []
-    there = pairing.ring_dir(dirs)
+    there, looked = pairing.ring_dir(dirs), deletions.places(dirs) if noted else []
     have = client_run.delivered(there, client_run.uploaded_file(dirs)) | {
         held.path.name for one in noted     # as `deletions.covered` has it
-        for held in deletions.held_for(dirs, one, closed=not one.unfinished())
+        for held in deletions.held_for(dirs, one, closed=not one.unfinished(), looked=looked)
         if held.path.parent == there}
     found = [one for one in ring.list_segments(there)
              if one.name not in have and not ring.holds_nothing(there / one.name)]
@@ -2712,16 +2716,17 @@ def _at(path: Path, error: OSError) -> str:
 def _note_the_ends(plan: Plan) -> str:
     """Write down of each deletion that reached to the present that it ends when it was asked for
     (`_deletions`), before anything is delivered and before a server is asked for it. Of a finished
-    one it is written down where something of it is here again, as from a disk that was away, or can
-    be (`_unfinished`). The list drops one of which nothing is here once the server has done its
-    part, and the recordings go only after that. Returns what keeps the list from being written,
-    which a look does not always tell. The lock on it is tried for the other deletions too: a
-    recording that goes is noted there."""
+    one it is written down where something of it is here again, as from a disk that was away, and
+    where something can be while its server has still to do its part (`_unfinished`). The list drops
+    one of which nothing is here once the server has done that, and the recordings go only after
+    that. Returns what keeps the list from being written, which a look does not always tell. The
+    lock on it is tried for the other deletions too: a recording that goes is noted there."""
     if plan.stuck or plan.blocked or plan.unused:
         return plan.blocked
     try:
         noted = deletions.entries(plan.dirs)
-        again = [one.id for one, _ in _unfinished(plan.dirs, noted) if not one.here]
+        again = [one.id for one, held in _unfinished(plan.dirs, noted)
+                 if not one.here and (held or one.request == deletions.WAITING)]
         for one in noted:
             deletions.note(plan.dirs, one, **({"last": one.asked} if one.last is None else {}),
                            **({"here": True} if one.id in again else {}))
@@ -3582,7 +3587,7 @@ def _finish_deletions(plan: Plan, report: Report) -> None:
             + (f"the recordings {_whose(one, 'had had')}," if one.names is None
                else f"{_recordings(len(one.names))} {_whose(one, 'had had')}")
             + f" stays, because {why}."
-            for one in _of_what_is_here(dirs, noted, plan.ring)]
+            for one in _of_what_is_here(dirs, noted, plan.ring, said=True)]
         return
     for one, held in _unfinished(dirs, noted):
         try:

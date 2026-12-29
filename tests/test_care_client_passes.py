@@ -355,16 +355,14 @@ class TheLoopGoesOn(support.Computer):
         self.assertEqual((self.in_the_ring(), self.server.kept), ([], {}))
         self.assertEqual(deletions.entries(self.dirs), [])
 
-    def test_one_that_was_refused_is_dropped_after_seven_days(self):
+    def test_one_that_was_refused_stays_and_no_pass_writes_the_list_for_it(self):
         self.deletion(WITHIN, AFTER, here=False, request=deletions.CLOSED, reason="too_old",
                       closed=NOW)
-        loop = self.loop()
-        self.clock.now = NOW + 7 * DAY - 1
-        self.step(loop)
-        self.assertEqual(self.entry().reason, "too_old")
-        self.clock.now += 1
-        self.step(loop)
-        self.assertEqual(json.loads(deletions.deletions_file(self.dirs).read_text()), [])
+        loop, kept = self.loop(), self.entry()
+        self.clock.now = NOW + 1000 * DAY
+        with mock.patch.object(deletions, "_write", side_effect=AssertionError("written")):
+            self.step(loop)
+        self.assertEqual(self.entry(), kept)
 
     def test_a_deletion_that_cannot_go_on_does_not_keep_the_pass_from_delivering(self):
         newest = self.recording("v", AFTER)

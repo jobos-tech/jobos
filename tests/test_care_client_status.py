@@ -67,7 +67,7 @@ class OfADeletion(support.Computer):
                     "that time stays there until its owner deletes it."])
 
     def test_a_refusal_is_said_for_seven_days(self):
-        """Also on a computer on which no recorder runs that would drop it."""
+        """Also on a computer on which no recorder runs. The deletion stays on the list."""
         self.refused("not_allowed", "it does not")
         self.clock.now = NOW + 7 * DAY - 1
         [said] = self.says()
@@ -75,6 +75,14 @@ class OfADeletion(support.Computer):
         self.assertEqual(len(self.at(FIRST)), len("2026-03-14 10:20:00"), "with its date by then")
         self.clock.now += 1
         self.assertEqual(self.says(), [])
+
+    def test_and_for_as_long_as_something_is_here(self):
+        self.refused("not_allowed", "it does not")
+        self.clock.now = NOW + 1000 * DAY
+        self.recording("v", FIRST)
+        [refusal, here] = self.says()
+        self.assertIn(" has not deleted what this computer recorded from ", refusal)
+        self.assertEqual(here, support.STILL_HERE.format(self.at(FIRST), self.at(LAST)))
 
     def test_one_of_which_something_is_still_on_this_computer(self):
         said = support.STILL_HERE.format(self.at(FIRST), self.at(LAST))

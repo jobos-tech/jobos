@@ -217,7 +217,7 @@ class WhatIsAskedForEachPiece(UnderWay):
         self.assertFalse(deletions.holds(self.dirs, self.long, T0 + 100))
 
     def test_any_deletion_of_the_list_holds_it(self):
-        """One that a server has refused is kept for a week. One that names its files has no
+        """One that a server has refused is kept for good. One that names its files has no
         stretch."""
         self.assertFalse(deletions.holds(self.dirs, self.long, T0 + 299), "there is no list")
         self.deletes(T0 - 600, T0 - 500)

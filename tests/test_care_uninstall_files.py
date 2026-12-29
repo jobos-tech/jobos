@@ -2,6 +2,7 @@
 
 import contextlib
 import errno
+import io
 import itertools
 import json
 import os
@@ -18,8 +19,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from jobos import files, hermes, own_files, paths, ring, uninstall
-from jobos.client import api, deletions, pairing, uploader
+from jobos import cli, files, hermes, own_files, paths, ring, uninstall
+from jobos.client import api, deletions, describe, pairing, uploader
+from jobos.client import cli as client_cli
 from jobos.client import run as client_run
 from jobos.client.reader import run as reader_run
 from jobos.client.recorder import supervisor
@@ -844,12 +846,16 @@ class Unplanned(Files):
 
     @unittest.skipUnless(os.name == "posix" and os.getuid() != 0, "needs a directory that is shut")
     def test_a_deletion_does_not_go_on_where_the_state_directory_takes_no_file(self):
-        """Nobody could note there what has gone, or that one up to the present ends."""
-        for last in (T0 + 300, None):
-            with self.subTest(last), self.copy(self.tmp / f"up to {last}"):
+        """Nobody could note there what has gone, or that one up to the present ends. One that a
+        server refused long ago is told of as well where its recording is here again."""
+        long_ago = {"here": False, "request": deletions.CLOSED, "reason": "too_old",
+                    "closed": int(time.time()) - deletions.SAID_SECONDS}
+        for number, (last, noted) in enumerate(((T0 + 300, {}), (None, {}),
+                                                (T0 + 300, long_ago))):
+            with self.subTest(last, **noted), self.copy(self.tmp / f"copy {number}"):
                 paths.prepare(self.dirs)
                 recorded, state = self.recording(), self.dirs.state
-                deletions.add(self.dirs, T0, last, None)
+                deletions.note(self.dirs, deletions.add(self.dirs, T0, last, None), **noted)
                 before = deletions.deletions_file(self.dirs).read_bytes()
                 state.chmod(0o500)
                 self.addCleanup(state.chmod, 0o700)
@@ -2024,7 +2030,7 @@ class Covered(Files):
 
     def finished(self):
         """A deletion of the first of two recordings, after which nothing was here. The server has
-        refused it for good, and it is kept for a week, to be said to the person."""
+        refused it for good a moment ago."""
         entry = deletions.add(self.dirs, T0, T0 + 300, self.paired())
         deletions.note(self.dirs, entry, here=False, shut=True, request=deletions.CLOSED,
                        reason="too_old", words="It is too old.", closed=int(time.time()))
@@ -2051,6 +2057,81 @@ class Covered(Files):
                                  "had deleted, stays, because where the recorder keeps its "
                                  "recordings is not known.\n" in out, stays)
                 self.assertEqual(deletions.deletions_file(self.dirs).exists(), stays)
+
+    def test_a_look_goes_through_the_ring_once_for_all_deletions_and_not_for_each(self):
+        """The list keeps them for good."""
+        self.paired()
+        self.recording()
+        counts = []
+        for many in (1, 12):
+            files.write_json(deletions.deletions_file(self.dirs), [asdict(deletions.Deletion(
+                f"{number:032x}", T0 - 900 * number, T0 - 900 * number + 60, T0, here=False,
+                request=deletions.CLOSED, closed=T0)) for number in range(1, many + 1)])
+            with mock.patch.object(ring, "list_segments", side_effect=ring.list_segments) as listed:
+                uninstall.look(self.dirs)
+            counts.append(listed.call_count)
+        self.assertEqual(*counts)
+
+    def commands(self):
+        """Each command that reads the list, with what it prints and asks. `jobos server` has
+        none."""
+        def of_the_client(*words):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                cli.main(["client", *words])
+            return out.getvalue()
+
+        def joins():
+            pairing.clear(self.dirs)
+            return of_the_client("join", "http://192.0.2.20:8760", "ABCD-EFGH")
+
+        def uninstalls(*answers):
+            _, *said = self.uninstall(answers=answers)
+            return "\n".join((*said, *self.asked))
+
+        return {"status": lambda: of_the_client("status"),
+                "status --json": lambda: of_the_client("status", "--json"),
+                "delete": lambda: of_the_client("delete", "--last", "10m", "--yes"),
+                "leave": lambda: of_the_client("leave"), "join": joins,
+                "uninstall, n": lambda: uninstalls("n"),
+                "uninstall, y, n": lambda: uninstalls("y", "n"),
+                "uninstall, y, y": lambda: uninstalls("y", "y")}
+
+    def test_no_command_speaks_of_a_refused_one_after_seven_days_unless_something_is_here(self):
+        """It is on the list for good, as one is that was made while the computer was not paired.
+        With the disk of the recordings there, with it away, and where the settings do not say where
+        they are."""
+        self.enterContext(mock.patch.object(client_cli, "_starts_at_login", lambda: False))
+        self.enterContext(mock.patch.multiple(
+            api.Api, health=lambda _: {}, status=lambda *_: {"time": time.time()},
+            leave=lambda *_: api.TOLD, upload_stands=lambda *_: {"complete": True},
+            delete=lambda *_: {"number": 1, "recordings": 0, "bytes": 0, "meetings": 0, "notes": 0,
+                               "unfinished": 0, "removed": None},
+            pair=lambda *_: {"client": "c_ba9876543210", "token": "x" * 40,
+                             "job": {"slug": "globex", "name": "Globex"}}))
+        refused = {"request": deletions.CLOSED, "reason": "too_old", "words": "It is too old."}
+        kinds = {"refused": refused, "of no pairing": {"request": None}}
+        places = {"there": None, "away": "away", "not named": "recordings"}
+        for number, (name, kind, place, back) in enumerate(itertools.product(
+                self.commands(), kinds, places, (False, True))):
+            if back and place != "there":
+                continue
+            with self.subTest(name, kind=kind, place=place, back=back), \
+                    self.copy(self.tmp / f"copy {number}"):
+                entry = deletions.add(self.dirs, T0, T0 + 300, self.paired())
+                deletions.note(self.dirs, entry, here=False, shut=True, **kinds[kind],
+                               closed=int(time.time()) - deletions.SAID_SECONDS)
+                self.recording(start=T0 if back else T0 + 600)
+                if places[place]:
+                    root = self.tmp / "away" if place == "away" else places[place]
+                    files.write_json(self.dirs.config / "recorder.json", {"root": str(root)})
+                said = self.commands()[name]()
+                self.assertGreater(len(said), 40)
+                told = [word for word in (str(T0), describe.moment(T0, time.time()))
+                        if word in said]
+                self.assertEqual(bool(told), back and name in (
+                    "status", "status --json", "uninstall, n", "uninstall, y, n",
+                    "uninstall, y, y"), said)
 
     def test_what_is_still_here_of_a_deletion_that_ends_in_an_error_is_named(self):
         paths.prepare(self.dirs)

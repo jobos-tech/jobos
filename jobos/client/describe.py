@@ -15,7 +15,7 @@ import sys
 import time
 from calendar import timegm
 
-from jobos.client.deletions import CLOSED, WAITING, Deletion, Unreadable
+from jobos.client.deletions import WAITING, Deletion, Unreadable
 
 STALE_SECONDS = 60
 """A recorder writes its status every few seconds. One whose status is older than this has
@@ -113,7 +113,7 @@ def moment(at: float, now: float) -> str:
 def undeleted(kept: list[Deletion], now: float, unknown: str | None = None) -> list[str]:
     """A sentence for each thing that is not done of the deletions in `kept`: the server has not
     taken the request yet or has something left to remove, it has refused it for good, for as long
-    as that is kept, or something of the stretch is still on this computer. One sentence counts the
+    as that is said, or something of the stretch is still on this computer. One sentence counts the
     recordings that a deletion on the server has left here (`deletions.remove_named`). `unknown` is
     why it cannot be told what is here, where the ring is not found (`pairing.ring_unknown`)."""
     said = []
@@ -132,7 +132,7 @@ def undeleted(kept: list[Deletion], now: float, unknown: str | None = None) -> l
             said.append(f"A deletion waits for the server at {one.server}: {what} is still to be "
                         "deleted there. While the recorder runs, it asks the server again by "
                         "itself.")
-        elif one.request == CLOSED and not one.over(now):
+        elif one.is_said(now):
             said.append(f"The server at {one.server} has not deleted {what}{one.refusal()}")
         if one.here and unknown is not None:
             said.append(f"A deletion is not finished: {what} can still be on it, because its ring "

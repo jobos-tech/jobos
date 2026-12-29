@@ -113,19 +113,22 @@ class HowLongItIsKept(support.Computer):
         return bool(deletions.entries(self.dirs))
 
     def test_until_nothing_is_left_to_do(self):
-        for request in (deletions.DONE, None):
-            with self.subTest(request=request):
-                self.assertTrue(self.kept(here=True, request=request))
-                self.assertFalse(self.kept(here=False, request=request))
+        """The server has carried it out by then, and turns away what still turns up. It has also
+        deleted the time of the recordings that an entry names."""
+        for more in ({"request": deletions.DONE}, {"request": None, "names": ["v-1.mkv"]}):
+            with self.subTest(more):
+                self.assertTrue(self.kept(here=True, **more))
+                self.assertFalse(self.kept(here=False, **more))
         self.assertTrue(self.kept(here=False, request=deletions.WAITING))
 
-    def test_seven_days_after_the_server_refused_it_for_good(self):
-        week = 7 * DAY
-        refused = {"request": deletions.CLOSED, "reason": "too_old"}
-        self.assertTrue(self.kept(here=False, closed=NOW - week + 1, **refused))
-        self.assertFalse(self.kept(here=False, closed=NOW - week, **refused))
-        self.assertTrue(self.kept(here=True, closed=NOW - 2 * week, **refused),
-                        "and longer where something is still to be removed here")
+    def test_for_good_where_no_server_has_carried_it_out(self):
+        """The list alone knows of it then: of one that was refused, for whatever reason, and of one
+        that was made while the computer was not paired."""
+        for reason in (*deletions.FOR_GOOD, deletions.NOT_SERVED, deletions.UNPAIRED):
+            with self.subTest(reason):
+                self.assertTrue(self.kept(here=False, request=deletions.CLOSED, reason=reason,
+                                          closed=NOW - 1000 * DAY))
+        self.assertTrue(self.kept(here=False, request=None))
 
 
 class WhatAStretchHolds(support.Computer):
