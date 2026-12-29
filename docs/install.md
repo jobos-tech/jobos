@@ -40,6 +40,10 @@ marked `unknown` says that they could not be checked, and counts as nothing miss
 recorder itself does not use the program: install it to have them checked. The Python that the check
 names there is the one with which the recorder asks the desktop for the screen.
 
+On Linux [JobOS's icon](icon.md#on-a-linux-desktop) needs the GLib bindings for the system's Python
+too, on Debian and Ubuntu the package `python3-gi`. For X11 the check does not list them, because
+the recorder works without them there. The setup names them where they are missing.
+
 ## Installing
 
 On Linux and macOS:
@@ -144,12 +148,12 @@ After your answers the recorder ends and closes what it was recording. What is n
 offered to the server that this computer is paired with, for thirty seconds at most, and the
 computer leaves that server, as with `jobos client leave`. What did not arrive stays on this
 computer, unless you have the recordings deleted, and no later pairing sends it. A server of this
-computer ends after that, and what starts the two at login is removed. On a Mac [JobOS's
-icon](icon.md) ends then, and what starts it at login goes too. macOS remembers whether JobOS may
-give notifications, and does not ask again when you install JobOS anew. The plugin leaves each
-Hermes agent that JobOS was installed for, with the pictures of your screen that the agent looked
-at. The logs and the working files go, and at last uv removes the tool. On Windows that is left to
-you, with the line to run, because Windows removes no program that is running.
+computer ends after that, and what starts the two at login is removed. On a Mac and on Linux
+[JobOS's icon](icon.md) ends then, and what starts it at login goes too. macOS remembers whether
+JobOS may give notifications, and does not ask again when you install JobOS anew. The plugin leaves
+each Hermes agent that JobOS was installed for, with the pictures of your screen that the agent
+looked at. The logs and the working files go, and at last uv removes the tool. On Windows that is
+left to you, with the line to run, because Windows removes no program that is running.
 
 The command ends with what was removed, what was kept and where, and what it could not remove, with
 the line that removes it by hand where there is one. Where something could not be removed, put that

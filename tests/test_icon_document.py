@@ -4,7 +4,8 @@ import re
 import unittest
 from pathlib import Path
 
-from jobos.client import icon_menu, leave_out, pairing
+from jobos import autostart
+from jobos.client import icon_linux, icon_menu, leave_out, pairing
 from tests import icon_case as case
 from tests.icon_case import FIREFOX, NOW
 
@@ -60,6 +61,21 @@ class TheMenu(case.Computer):
         self.assertEqual(named - texts, set())
         self.assertEqual({one for one in re.findall(r"^- \*\*(.+?)\*\*", MENU, re.MULTILINE)}
                          - texts, set())
+
+
+class OnLinux(unittest.TestCase):
+    def test_the_page_has_what_the_sentences_of_a_computer_name_that_lacks_something(self):
+        """Whoever reads such a sentence looks here for the way on."""
+        there = TEXT.partition("\n### On a Linux desktop\n")[2].partition("\n## ")[0]
+        for sentence, name, way in (
+                (icon_linux.NO_PLACE, "appindicator", "gnome-shell-extension-appindicator"),
+                (icon_linux.NO_BINDINGS, "python3-gi", "`python3-gi`")):
+            with self.subTest(name):
+                self.assertIn(name, sentence.lower())
+                self.assertIn(way, there)
+
+    def test_the_journal_is_that_of_the_icons_unit(self):
+        self.assertIn(f"`journalctl --user -u {autostart._Systemd('icon').unit}`", TEXT)
 
 
 if __name__ == "__main__":

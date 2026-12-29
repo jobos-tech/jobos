@@ -2,16 +2,18 @@
 
 [All pages of the guide](README.md)
 
-On a recorded Mac an icon in the menu bar says whether JobOS records. Its menu pauses the recording,
-leaves an application out of it, deletes the last minutes and opens the page of today. JobOS also
-tells you with a notification when nothing is recorded although you are at the computer. Windows and
-Linux have neither yet.
+On a recorded computer an icon says whether JobOS records, in the menu bar of a Mac and in the panel
+of a Linux desktop. Its menu pauses the recording, leaves an application out of it, deletes the last
+minutes and opens the page of today. JobOS also tells you with a notification when nothing is
+recorded although you are at the computer. Windows has neither yet.
 
 - [What it shows](#what-it-shows)
+- [On a Linux desktop](#on-a-linux-desktop)
 - [The menu](#the-menu)
 - [What came of a click](#what-came-of-a-click)
 - [Without a mouse](#without-a-mouse)
 - [When nothing is recorded](#when-nothing-is-recorded)
+- [How a Linux desktop shows it](#how-a-linux-desktop-shows-it)
 - [macOS asks first](#macos-asks-first)
 - [Starting at login](#starting-at-login)
 
@@ -19,18 +21,37 @@ Linux have neither yet.
 
 | The picture | What it says |
 |---|---|
-| a filled disc in a ring | JobOS records the screen and the sound. |
-| a crossed-out eye | An application that is left out can be seen now. The first line of the menu says what becomes of the picture meanwhile. |
-| two bars in a ring | Recording is paused, by you or for the seconds that a deletion takes. |
+| a filled disc, on a Mac in a ring | JobOS records the screen and the sound. |
+| a ring with a bar across it, on a Mac a crossed-out eye | An application that is left out can be seen now. The first line of the menu says what becomes of the picture meanwhile. |
+| two bars, on a Mac in a ring | Recording is paused, by you or for the seconds that a deletion takes. |
 | an exclamation mark in a triangle | The recorder runs, and something keeps it from recording, such as a permission of macOS that is missing. |
 | an empty ring | No recorder runs, or this computer is not paired with a server. |
 
-The pictures have the color of the menu bar, so only their shape tells them apart. They follow what
-happens within about two seconds. The first line of the menu says the same in a sentence, and so
-does the text that appears where the mouse rests on the icon.
+Their shape tells the pictures apart. On a Mac they all have the color of the menu bar, and on Linux
+the disc is red and the triangle amber. They follow what happens within about two seconds. The first
+line of the menu says the same in a sentence, and so does the text that appears where the mouse
+rests on the icon. GNOME shows no such text, and Xfce none before the picture has changed once.
 
-When JobOS has to tell you that nothing is recorded, and you have not allowed its notifications,
-"not recording" stands beside the picture until it records again.
+When JobOS on a Mac has to tell you that nothing is recorded, and you have not allowed its
+notifications, "not recording" stands beside the picture until it records again.
+
+### On a Linux desktop
+
+The icon needs a place in the panel for the icons of other programs. Xfce has one as it is
+installed. GNOME has none on Debian until an extension gives it one. Install the package
+`gnome-shell-extension-appindicator`, log out and in again, and switch the extension on with
+`gnome-extensions enable $(gnome-extensions list | grep appindicator)`. The icon comes at once.
+
+Where there is no place, JobOS still tells you with a notification when nothing is recorded, and
+`jobos client status` says that the icon has none. Commands do then what the menu does, such as
+`jobos client pause`, `jobos client delete --last 15m` and `jobos server page`.
+
+The icon and the notifications need the GLib bindings for the Python of the system. On Debian and
+Ubuntu they are the package `python3-gi`, which GNOME brings. Where they are missing,
+`jobos client icon on` says so and installs nothing, and everything is recorded all the same.
+
+This was tried on Debian 13, with Xfce and with GNOME 48. KDE Plasma has a place of its own for such
+icons, and Ubuntu's GNOME comes with the extension, but JobOS was tried on neither.
 
 ## The menu
 
@@ -42,6 +63,7 @@ During a pause:
 
 ![The menu, from top to bottom: JobOS is paused until 14:45. Nothing is recorded. Resume now. Pause. What is left out. Delete the last minutes. Open the page of today.](icon-paused.png)
 
+These pictures are of a Mac. On Linux the menu has the same items, and either mouse button opens it.
 It is made anew whenever you open it, so it is right at that moment.
 
 - **Pause** stops the recording for 5, 15 or 30 minutes or for an hour, and it goes on by itself
@@ -55,7 +77,8 @@ It is made anew whenever you open it, so it is right at that moment.
   `jobos client leave-out remove 1Password`, and says what that means and how to undo it.
 - **What is left out** has an item for each application that you have added, which takes it off the
   list. Below it stand those that JobOS brings, and what leaving out an application promises and
-  what it does not ([What is left out of the recording](leave-out.md)).
+  what it does not ([What is left out of the recording](leave-out.md)). Where JobOS cannot leave
+  anything out, this item says so and the menu names no application.
 - **Delete the last minutes** deletes the last 5 or 15 minutes or the last hour, on this computer
   and on the server, as `jobos client delete --last 15m` does. No question comes after the click.
   The first line of that menu says what goes: a recording holds five minutes and goes as a whole, so
@@ -69,8 +92,8 @@ Behind `What is left out`:
 ![The menu behind What is left out, from top to bottom: Record Signal again. 1Password, Bitwarden and 10 more, which JobOS brings. Below them stand three sentences that say what leaving out an application means.](icon-left-out.png)
 
 When no recorder runs, `Start recording` stands above `Pause`. It starts the recorder now and at
-every login, as `jobos client autostart on` does. Where macOS does not let JobOS record the screen,
-`Allow it now` has macOS ask you, as `jobos client allow` does.
+every login, as `jobos client autostart on` does. Where macOS or a desktop on Wayland does not let
+JobOS record the screen, `Allow it now` has it ask you, as `jobos client allow` does.
 
 If the server does not answer, a second line says since when. JobOS goes on recording then, and
 sends what waits on this computer once the server is back.
@@ -82,16 +105,21 @@ deletion takes some seconds, and then JobOS says what it has deleted, such as "D
 recorded from 14:10 to 14:21, here and on the server." If something is left, it says what that is
 and who goes on with it. It also says why a click did not do what its item says.
 
-The icon says these words itself: they stand in a bubble under it for some seconds, and the menu
-begins with them when you open it the next time. macOS gets them as a notification too, but shows
-none while the screen is recorded, unless you have allowed that in System Settings.
+On a Mac the icon says these words itself: they stand in a bubble under it for some seconds, and the
+menu begins with them when you open it the next time. macOS gets them as a notification too, but
+shows none while the screen is recorded, unless you have allowed that in System Settings. On Linux
+they are a notification.
 
 ## Without a mouse
 
-Control-F8 opens the first of the icons at the right of the menu bar, together with the fn key where
-the upper row of the keyboard has other uses. The arrow keys move from icon to icon and through the
-menu that is open, Return chooses, and Escape closes it. VoiceOver reads the first line of the menu
-as the name of the icon, and the words in a bubble by itself.
+On a Mac, Control-F8 opens the first of the icons at the right of the menu bar, together with the fn
+key where the upper row of the keyboard has other uses. The arrow keys move from icon to icon and
+through the menu that is open, Return chooses, and Escape closes it. VoiceOver reads the first line
+of the menu as the name of the icon, and the words in a bubble by itself.
+
+On GNOME, Control-Alt-Tab goes to the left end of the top bar. The arrow keys move from there to the
+icon, and Return opens its menu. In the menu they move from item to item, Return chooses, and Escape
+closes it. Where no key of a desktop leads to the icon, commands do what its menu does.
 
 ## When nothing is recorded
 
@@ -109,7 +137,9 @@ notices as well when the recorder runs and writes nothing.
 
 You count as being at the computer while the screen is not locked and you have pressed a key or
 moved the mouse in the last ten minutes. Other time is not counted, so a night or a lunch break
-brings no notification.
+brings no notification. GNOME tells JobOS when the last key was pressed, and so does every desktop
+on X11. Where another desktop on Wayland does not, you count as being there for as long as the
+screen is not locked.
 
 | What JobOS says | When |
 |---|---|
@@ -128,6 +158,15 @@ what it records waits on this computer.
 While JobOS records the screen, macOS does not show notifications there, unless you have allowed
 that in System Settings. One that comes then, such as that JobOS records again, is said by the icon
 in a bubble under it. It also stands in the Notification Center, which a click on the clock opens.
+
+### How a Linux desktop shows it
+
+GNOME shows the beginning of a notification, and the whole of it once the mouse is on it. It keeps
+each one in the list that a click on the clock opens. Xfce shows the whole text for some seconds.
+
+JobOS does not break through "Do not disturb". While that is on, GNOME puts a notification into its
+list alone, and Xfce shows none and keeps none, of which JobOS does not learn. The icon shows how
+things stand all the same. Where GNOME has no place for the icon, look into the list.
 
 ### macOS asks first
 
@@ -158,12 +197,14 @@ jobos client icon status
 recording goes on without it, but nobody tells you then when it stops. `status` says whether the
 icon runs and whether it starts at login.
 
-Do not switch the icon off in System Settings. Login Items has two rows there that are both called
-JobOS, one for the icon and one for the recorder, and does not say which is which.
+Do not switch the icon off in the settings of the system. On a Mac, Login Items has two rows there
+that are both called JobOS, one for the icon and one for the recorder, and does not say which is
+which.
 
 `jobos update` starts the icon again together with the recorder. Where there is none, as after a
 JobOS from before the icon, it installs none, and tells you at its end which command does.
 
-The icon is shown by the helper application through which JobOS records. If yours was built by an
-older JobOS, `jobos client icon on` says so and names the command that builds it anew. What goes
-wrong in the icon itself is written to icon.log, in the state directory that `jobos paths` prints.
+On a Mac the icon is shown by the helper application through which JobOS records. If yours was built
+by an older JobOS, `jobos client icon on` says so and names the command that builds it anew. What
+goes wrong in the icon itself is written to icon.log, in the state directory that `jobos paths`
+prints. On Linux `journalctl --user -u jobos-icon.service` shows it.
