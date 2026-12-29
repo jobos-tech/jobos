@@ -75,6 +75,11 @@ GRACE = 600
 """A run whose last period ended less than this many seconds ago may still be going, and is
 left until it is certain to have ended."""
 
+DELIVERY = 120
+"""A period whose sound does not reach its end is over this many seconds after that end, by the
+server's clock. A recorder that runs has delivered the file of a period within seconds of its end,
+so what has not come by then is of one that was stopped or cannot reach the server."""
+
 LONG = 90 * 60
 """A meeting longer than this is marked as long: it may be two that followed each other.
 Sizes cannot tell where the first ended, so it is kept whole. Where one meeting and where
@@ -207,11 +212,36 @@ def floor(rows: list[dict]) -> float:
     return sum(buckets[commonest]) / len(buckets[commonest])
 
 
-def sounding(rows: list[dict]) -> list[int]:
+def _reaches(rows: list[dict]) -> dict[int, float]:
+    """How far the sound of each period reaches: to the end of the segment that goes furthest,
+    which is as long after the second in its name as it was measured to be. A period of which no
+    segment could be measured is left out, because nothing says it there."""
+    found: dict[int, float] = {}
+    for row in _measured(rows):
+        period = row["start"] // PERIOD
+        found[period] = max(found.get(period, 0.0), row["start"] + row["seconds"])
+    return found
+
+
+def _is_over(period: int, reaches: dict[int, float], now: float) -> bool:
+    """Whether no more sound of a period is awaited at the moment `now`: its sound reaches its
+    end, but for the seconds that the next file may take to open, or its end is `DELIVERY`
+    seconds past."""
+    end = (period + 1) * PERIOD
+    return reaches.get(period, 0.0) >= end - ring.LATE_SECONDS or now - end >= DELIVERY
+
+
+def sounding(rows: list[dict], now: float) -> list[int]:
     """The periods that have sound, as their numbers (the start divided by the period), in
-    order. The segments of one period are judged together, against what silence of their
-    length holds."""
-    level = floor(rows)
+    order, judged at the moment `now`. The segments of one period are judged together.
+
+    A period that is over is held against what silence of the length of its segments holds, and of
+    one whole period at the most: segments that follow each other overlap, and their lengths can
+    come to more. A period of which more is awaited is held against a whole one. Some talk in a
+    file that was closed early is no sound of the period then, which the quiet rest of it would
+    take away again. And a period that has sound while it goes on keeps it for as long as silence
+    is found to hold the same: its bytes grow, and what they are held against does not."""
+    level, reaches = floor(rows), _reaches(rows)
     heard: dict[int, list[float]] = {}
     for row in _measured(rows):
         # Never rounded: a segment that was opened three seconds late belongs to the period
@@ -219,8 +249,12 @@ def sounding(rows: list[dict]) -> list[int]:
         total = heard.setdefault(row["start"] // PERIOD, [0, 0.0])
         total[0] += row["far"]
         total[1] += row["seconds"]
+
+    def length(period: int, seconds: float) -> float:
+        return min(seconds, PERIOD) if _is_over(period, reaches, now) else PERIOD
+
     return sorted(period for period, (far, seconds) in heard.items()
-                  if level > 0 and far * PERIOD > level * FACTOR * seconds)
+                  if level > 0 and far * PERIOD > level * FACTOR * length(period, seconds))
 
 
 def heard(store: Store, job: str, start: int, end: int) -> dict[str, list[list]]:
@@ -230,7 +264,9 @@ def heard(store: Store, job: str, start: int, end: int) -> dict[str, list[list]]
     out.
 
     Each pairing is judged by its own measurements, those of the range and of `WINDOW` to both sides
-    of it. A span goes from the start of a file to the end of its recording, or of its period where
+    of it, and at this moment by the clock of the records. So a file has the word that the pass has
+    for its period then, and the word can change while more of the period is awaited (`sounding`). A
+    span goes from the start of a file to the end of its recording, or of its period where
     nobody said when the recording ended, but not past the start of the next file and not out of the
     stretch in which it was recorded. Neighbors with one word are one span.
     """
@@ -243,7 +279,7 @@ def heard(store: Store, job: str, start: int, end: int) -> dict[str, list[list]]
     spans = {}
     for client, own in files.items():
         rows = store.sound(client, start - WINDOW, end + WINDOW)
-        known, loud = floor(rows) > 0, set(sounding(rows))
+        known, loud = floor(rows) > 0, set(sounding(rows, store.clock()))
         # What was measured of other bytes, before the computer sent the file again, is not its own.
         measured = {(row["name"], row["sha256"]) for row in _measured(rows)}
         found: list[list] = []
@@ -285,8 +321,10 @@ def runs(periods: list[int]) -> list[tuple[int, int]]:
 
 
 def found(rows: list[dict], now: float) -> tuple[list[dict], int | None]:
-    """The meetings in one client's measurements, oldest first, and where the first run
-    begins that may still be going (None if none is).
+    """The meetings in one client's measurements at the moment `now`, oldest first, and from
+    where on they are to be looked for again: where the first period begins of which more is
+    awaited, or the first run that may still be going, whichever is earlier. None where there is
+    neither.
 
     A meeting is `start`, `end` and `sound`: one SHA-256 over the names of the segments in
     between and the SHA-256 of each. It says what a transcript of the meeting is made from.
@@ -294,18 +332,20 @@ def found(rows: list[dict], now: float) -> tuple[list[dict], int | None]:
     transcript is made again. A run that may still be going is left out with all that
     follows it, so that half a meeting is never taken for a whole one.
     """
-    pad = PAD_PERIODS * PERIOD
+    pad, reaches = PAD_PERIODS * PERIOD, _reaches(rows)
+    awaited = [period * PERIOD for period in {row["start"] // PERIOD for row in rows}
+               if not _is_over(period, reaches, now)]
     meetings = []
-    for first, last in runs(sounding(rows)):
+    for first, last in runs(sounding(rows, now)):
         start, end = first * PERIOD - pad, (last + 1) * PERIOD + pad
         if end - pad >= now - GRACE:
-            return meetings, start
+            return meetings, min([start, *awaited])
         digest = hashlib.sha256()
         for row in rows:
             if start <= row["start"] < end:
                 digest.update(_line(row))
         meetings.append({"start": start, "end": end, "sound": digest.hexdigest()})
-    return meetings, None
+    return meetings, min(awaited, default=None)
 
 
 def _line(row: dict) -> bytes:

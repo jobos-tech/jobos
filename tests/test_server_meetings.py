@@ -44,8 +44,8 @@ def quiet_hours(loud=(), periods=24, **more):
 
 
 def heard(rows):
-    """The periods with sound, counted from T0."""
-    return [period - T0 // P for period in meetings.sounding(rows)]
+    """The periods with sound, counted from T0, on the day after, when every period is over."""
+    return [period - T0 // P for period in meetings.sounding(rows, T0 + 86400)]
 
 
 def sound_file(path, far, near, seconds=20, titles=("far", "near")):
