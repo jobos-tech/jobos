@@ -391,7 +391,7 @@ class WriterPasses(Case):
             self.assertEqual(state["state"], "running")
         self.assertIsNone(state["idle_since"])
         self.assertEqual(state, {"state": "running", "alive": True, "restarts": 1,
-                                 "started_at": 1000.0, "idle_since": None,
+                                 "started_at": 1000.0, "idle_since": None, "silent_since": None,
                                  "last_growth_at": 1010.0,
                                  "newest_bytes": 200})
 
@@ -420,6 +420,24 @@ class WriterPasses(Case):
         text = self.log_text()
         self.assertIn("video: no output for 10 s; restarting the writer", text)
         self.assertIn("video: output again after 48 s without any", text)
+
+    def test_since_when_nothing_is_written_outlasts_a_new_start(self):
+        """The icon goes by it. A start that yields nothing is no sign that the recording goes."""
+        def silent(seconds, signal=True):
+            self.clock[0] += seconds
+            return self.writer.tick(signal)["silent_since"]
+
+        self.assertEqual([silent(0), silent(5)], [1000.0, 1000.0], "since its first start")
+        self.grow(100)
+        self.assertEqual([silent(1), silent(5), silent(6)], [None, 1011.0, 1011.0])
+        self.assertEqual([silent(5), silent(30)], [1011.0, 1011.0])
+        self.assertEqual(len(self.processes), 2, "it was started again")
+        self.processes[-1].code = 1                 # and ends by itself, again and again
+        self.assertEqual([silent(5), silent(40)], [1011.0, 1011.0])
+        self.assertIsNone(silent(5, signal=False), "nothing is to be written")
+        self.assertEqual(silent(600), 1702.0, "since the signal is back")
+        self.grow(200)
+        self.assertIsNone(silent(5))
 
     def test_without_a_signal_the_writer_is_stopped_and_nothing_is_started(self):
         self.writer.tick(True)

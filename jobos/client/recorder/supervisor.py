@@ -781,6 +781,9 @@ class Writer:
         self.restarts = 0
         # When the present stretch without output began, or None while there is output.
         self.idle_since: float | None = None
+        # Since when nothing was written although recording is allowed. Another start of the
+        # writer does not change it, as it changes `last_growth_at`.
+        self.silent_since: float | None = None
         self.next_start_at = 0.0
         self.segment_started_at = 0.0
         # Whether the next pass is to give this writer new programs and with them a new file,
@@ -1171,7 +1174,8 @@ class Writer:
     def _state(self, state: str, alive: bool | None = None) -> dict:
         return {"state": state, "alive": self.alive() if alive is None else alive,
                 "restarts": self.restarts, "started_at": self.started_at,
-                "idle_since": self.idle_since, "last_growth_at": self.last_growth_at,
+                "idle_since": self.idle_since, "silent_since": self.silent_since,
+                "last_growth_at": self.last_growth_at,
                 "newest_bytes": self.last_seen_bytes}
 
     def _next_file(self, listing: Listing | None) -> None:
@@ -1232,11 +1236,13 @@ class Writer:
                 self.stop()
             if self.idle_since is None:
                 self.idle_since = t
+            self.silent_since = None
             return self._state("no_signal", alive=False)
         if self.stopped():
             return self._state("waiting")
         if self.roll_due(listing):
             self._next_file(listing)
+        self.silent_since = self.silent_since or t      # until its file is seen to grow
         if not self.alive():
             if self.proc is not None:
                 self.over()
@@ -1268,6 +1274,7 @@ class Writer:
             if size_now != self.last_seen_bytes:
                 self.last_seen_bytes = size_now
                 self.last_growth_at = t
+                self.silent_since = None
                 if self.idle_since is not None:
                     log(self.logfh, f"{self.name}: output again after "
                                     f"{int(t - self.idle_since)} s without any")

@@ -2,6 +2,7 @@ import time
 import unittest
 
 from jobos.client import describe
+from jobos.client.recorder import front
 
 NOW = 1773483330.0  # 2026-03-14 10:15:30 UTC
 
@@ -169,6 +170,115 @@ class Lines(unittest.TestCase):
         self.assertIn("is recording", self.said(found))
         found["signal"] = ""
         self.assertIn("Nobody is logged in", self.said(found))
+
+
+class TheWord(unittest.TestCase):
+    """The state that the icon shows. A case gives the recorder's status, what was found at the last
+    look at the windows and the text of the pause. Each row of the table is held against the rows
+    below it as well."""
+
+    STOPPED = ("stopped", "JobOS has stopped. Nothing is recorded.")
+    RECORDS = ("recording", "JobOS records the screen and the sound.")
+    KEEPASS = {"left_out": ["KeePassXC"], "how": "plain", "error": ""}
+    AWAY = "/disk/ring is not there."
+
+    def word(self, found=None, front=None, paused=None, held=True, system="linux"):
+        return describe.word(status() if found is None else found, front or {}, NOW, held, paused,
+                             system)
+
+    def silent(self, *writers, seconds=61, **more):
+        found = status(**more)
+        for name in writers:
+            found[name].update(state="idle", silent_since=NOW - seconds)
+        return found
+
+    def test_the_screen_and_the_sound_are_recorded(self):
+        for seen in ({}, {"left_out": [], "how": "cut", "error": ""}):
+            self.assertEqual(self.word(front=seen), self.RECORDS)
+
+    def test_without_a_recorder_or_a_pairing_it_has_stopped(self):
+        for found in (None, {}, status(video="stopped", audio="stopped"), status("unbound"),
+                      self.silent("video", gate="unbound")):
+            self.assertEqual(self.word(found or {}, self.KEEPASS, paused=""), self.STOPPED)
+        self.assertEqual(self.word(held=False), self.STOPPED)
+        self.assertEqual(self.word(status(written=NOW - 61), held=None), self.STOPPED)
+        self.assertEqual(self.word(status(written=NOW - 60), held=None), self.RECORDS)
+
+    def test_a_pause_is_said_with_its_end(self):
+        def clock(at, form="%H:%M"):
+            return time.strftime(form, time.localtime(at))
+
+        half_an_hour, days = int(NOW) + 1800, int(NOW) + 3 * 86400
+        for paused, how_long in (
+                ("", "until you resume it"), ("notes of the person", "until you resume it"),
+                ("0123456789abcdef" * 2, "for a deletion"),
+                (f"until {half_an_hour} since {int(NOW)}", f"until {clock(half_an_hour)}"),
+                (f"until {days} since {int(NOW)}", f"until {clock(days, '%Y-%m-%d %H:%M')}")):
+            for found in (status(), status("paused"), status("locked"), status("consent_needed"),
+                          dict(status("ring_away"), ring_away=self.AWAY), self.silent("video")):
+                with self.subTest(paused=paused, gate=found["capture"]["gate"]):
+                    self.assertEqual(self.word(found, self.KEEPASS, paused), (
+                        "paused", f"JobOS is paused {how_long}. Nothing is recorded."))
+
+    def test_a_reason_that_is_no_fault_is_a_pause_as_well(self):
+        for gate, said in (
+                ("locked", "The recorder runs. The screen is locked, so nothing is recorded."),
+                ("dark", "The recorder runs. The screen is off, so nothing is recorded."),
+                ("opening", "The recorder runs and is opening the share of the screen that the "
+                            "desktop remembers."),
+                ("paused", "The recorder runs and has not taken up the end of the pause yet. That "
+                           "takes it a few seconds."),
+                ("no_meeting", "The recorder runs and waits for a meeting."),
+                ("eclipse", "The recorder runs and records nothing (eclipse).")):
+            found = dict(self.silent("video", "audio", gate=gate), sentences={
+                "no_meeting": "The recorder runs and waits for a meeting."})
+            with self.subTest(gate):
+                self.assertEqual(self.word(found, self.KEEPASS), ("paused", said))
+
+    def test_a_screen_that_is_not_allowed(self):
+        found = self.silent("video", gate="consent_needed")
+        for system, missing in (
+                ("darwin", "macOS does not let JobOS record the screen"),
+                ("linux", "The desktop has not been allowed to share the screen")):
+            self.assertEqual(self.word(found, self.KEEPASS, system=system),
+                             ("cannot", f"{missing}. Nothing is recorded."))
+
+    def test_a_ring_that_is_not_found(self):
+        found = dict(self.silent("video", gate="ring_away"), ring_away=self.AWAY)
+        self.assertEqual(self.word(found, self.KEEPASS), (
+            "cannot", "The recorder runs and records nothing, because its ring is not found. "
+                      + self.AWAY))
+
+    def test_what_has_not_been_written_for_a_minute(self):
+        for writers, what in ((["video"], "picture is"), (["audio"], "sound is"),
+                              (["video", "audio"], "picture and the sound are")):
+            with self.subTest(writers):
+                self.assertEqual(self.word(self.silent(*writers), self.KEEPASS), (
+                    "cannot", f"The recorder runs, but the {what} not being written at the "
+                              "moment."))
+                self.assertEqual(self.word(self.silent(*writers, seconds=60)), self.RECORDS,
+                                 "it begins again after a pause, or its first picture takes long")
+
+    def test_windows_that_nobody_can_tell(self):
+        seen = dict(self.KEEPASS, error="access denied")
+        self.assertEqual(self.word(front=seen), ("cannot", front.cannot_tell("access denied")))
+        for part, said in (({"error": "The list cannot be read."}, "The list cannot be read."),
+                           ({"error": ""}, front.cannot_tell("access denied"))):
+            self.assertEqual(self.word(status(front=part), seen), ("cannot", said))
+        self.assertEqual(self.word(status(front={"error": "It was so."}), self.KEEPASS)[0],
+                         "left_out", "the last look is newer than the status")
+
+    def test_an_application_that_is_left_out(self):
+        both = ["1Password", "KeePassXC"]
+        for names, how, said in (
+                (["1Password"], "cut", "1Password is left out. The rest is recorded."),
+                (both, "cut", "1Password and KeePassXC are left out. The rest is recorded."),
+                (["KeePassXC"], "plain", "A window of KeePassXC can be seen, so no picture is "
+                                         "recorded. The sound goes on."),
+                (both, "plain", "Windows of 1Password and KeePassXC can be seen, so no picture is "
+                                "recorded. The sound goes on.")):
+            self.assertEqual(self.word(front={"left_out": names, "how": how, "error": ""}),
+                             ("left_out", said))
 
 
 if __name__ == "__main__":

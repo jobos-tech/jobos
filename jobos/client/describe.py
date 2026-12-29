@@ -16,8 +16,9 @@ import time
 from calendar import timegm
 from typing import Iterable
 
-from jobos.client.deletions import WAITING, Deletion, Unreadable
-from jobos.client.recorder.front import named
+from jobos.client import pairing
+from jobos.client.deletions import WAITING, Deletion, Unreadable, pauses
+from jobos.client.recorder.front import cannot_tell, named
 
 STALE_SECONDS = 60
 """A recorder writes its status every few seconds. One whose status is older than this has
@@ -28,6 +29,10 @@ STARTING_SECONDS = 10
 """For how long after its start a writer is said to be starting. After a pause, a lock or the
 opening of a share a writer counts as idle until its file is seen to grow. The recorder looks
 every five seconds, and the pass that starts the writers writes a status too."""
+
+SILENT_SECONDS = 60
+"""How long a writer that is to write can have written nothing before that counts as a fault
+(`word`). A still screen and silence are written as well, every few seconds."""
 
 BY_HAND, AT_LOGIN = "jobos client run", "jobos client autostart on"
 """The commands that start a recorder: by hand in a terminal or, where an entry starts it at
@@ -294,6 +299,91 @@ def by_other_settings(at: object, named: object) -> str:
             f"{named}, which they name now, at its next start. `jobos client stop` ends it.")
 
 
+def _capture(status: dict) -> tuple[dict, str]:
+    """What the capture module reports, and its word for the gate."""
+    capture = status.get("capture")
+    if isinstance(capture, dict):
+        return capture, capture.get("gate") or "recording"
+    # Without a capture module the signal is the display, and empty while none answers.
+    return {}, "recording" if status.get("signal") else "no_session"
+
+
+def _writers(status: dict) -> dict[str, dict]:
+    """What the status says of the writer of the picture and of that of the sound."""
+    return {"picture": status.get("video") or {}, "sound": status.get("audio") or {}}
+
+
+def _not_written(names: list[str]) -> str:
+    return (f"The recorder runs, but the {' and the '.join(names)} "
+            f"{'are' if len(names) > 1 else 'is'} not being written at the moment.")
+
+
+def _not_taken_up(change: str) -> str:
+    """What is said until the recorder has looked at the pause again."""
+    return (f"The recorder runs and has not taken up the {change} yet. That takes it a few "
+            "seconds.")
+
+
+RING_AWAY = "The recorder runs and records nothing, because its ring is not found."
+
+
+def word(status: object, front: dict, now: float, held: bool | None, paused: str | None,
+         system: str = sys.platform) -> tuple[str, str]:
+    """The state of the recording as the icon shows it, and a sentence for it. The first that
+    applies counts:
+
+    stopped      no recorder runs, or this computer is not paired
+    paused       recording is paused, or nothing is recorded for a reason that is no fault, as while
+                 the screen is locked
+    cannot       the screen is not allowed, the ring is not found, a writer has written nothing for
+                 `SILENT_SECONDS`, or nobody can tell which windows are open
+    left_out     a window of an application that is left out can be seen
+    recording    everything else
+
+    `front` is what was found at the last look at the windows (`leave_out.seen_now`), and `paused`
+    the text of the pause that is in force (`pairing.whose_pause`), None where there is none. `held`
+    is as `runs` takes it. Nothing is asked here."""
+    capture, gate = _capture(status) if runs(status, now, held) else ({}, "unbound")
+    if gate == "unbound":
+        return "stopped", "JobOS has stopped. Nothing is recorded."
+    if paused is not None:
+        return "paused", f"JobOS is paused {_how_long(paused, now)}. Nothing is recorded."
+    if status.get("ring_away"):
+        return "cannot", f"{RING_AWAY} {status['ring_away']}"
+    if gate == "consent_needed":
+        missing = ("macOS does not let JobOS record the screen" if system == "darwin"
+                   else "The desktop has not been allowed to share the screen")
+        return "cannot", f"{missing}. Nothing is recorded."
+    if gate == "paused":
+        return "paused", _not_taken_up("end of the pause")
+    if gate != "recording":
+        return "paused", _NOT_RECORDING.get(gate) or _records_nothing(status, gate)
+    silent = [name for name, writer in _writers(status).items()
+              if now - (writer.get("silent_since") or now) > SILENT_SECONDS]
+    if silent:
+        return "cannot", _not_written(silent)
+    if front.get("error"):
+        # The recorder has the whole sentence, also where the reason is a list that is damaged.
+        return "cannot", (capture.get("front") or {}).get("error") or cannot_tell(front["error"])
+    names = front.get("left_out")
+    if names:
+        who, one = named(names), len(names) == 1
+        return "left_out", (
+            f"{who} {'is' if one else 'are'} left out. The rest is recorded."
+            if front.get("how") == "cut" else
+            f"{'A window' if one else 'Windows'} of {who} can be seen, so no picture is recorded. "
+            "The sound goes on.")
+    return "recording", "JobOS records the screen and the sound."
+
+
+def _how_long(paused: str, now: float) -> str:
+    """For how long a pause with this text lasts, for the middle of a sentence."""
+    until = pairing.ends_at(paused)
+    if until is not None:
+        return f"until {moment(until, now)[:-3]}"       # without the seconds
+    return "for a deletion" if pauses(paused) else "until you resume it"
+
+
 def lines(status: object, now: float, system: str = sys.platform, entry: bool = False,
           held: bool | None = None, installed: str | None = None,
           paused: bool | None = None, left_out: Iterable[str] = ()) -> list[str]:
@@ -323,29 +413,20 @@ def lines(status: object, now: float, system: str = sys.platform, entry: bool = 
         return [f"The recorder is not running: {last}, and it did not say that it stopped. "
                 f"{start}"]
 
-    capture = status.get("capture")
-    if isinstance(capture, dict):
-        gate = capture.get("gate") or "recording"
-    else:
-        # Without a capture module the signal is the display, and empty while none answers.
-        capture, gate = {}, "recording" if status.get("signal") else "no_session"
+    capture, gate = _capture(status)
     away = status.get("ring_away")
     if isinstance(away, str) and away:
-        said = ["The recorder runs and records nothing, because its ring is not found. "
-                f"{away} It looks for the ring every few seconds, and takes a corrected setting "
-                "at its next start."]
+        said = [f"{RING_AWAY} {away} It looks for the ring every few seconds, and takes a "
+                "corrected setting at its next start."]
     elif paused and gate in _TAKES_A_PAUSE or paused is False and gate == "paused":
-        change = "pause" if paused else "end of the pause"
-        said = [f"The recorder runs and has not taken up the {change} yet. That takes it a few "
-                "seconds."]
+        said = [_not_taken_up("pause" if paused else "end of the pause")]
     elif gate == "recording":
-        writers = {"picture": status.get("video") or {}, "sound": status.get("audio") or {}}
+        writers = _writers(status)
         idle = [name for name, writer in writers.items() if writer.get("state") != "running"]
         if idle and all(_starting(writers[name], now) for name in idle):
             said = [f"The recorder runs and is starting to record the {' and the '.join(idle)}."]
         elif idle:
-            said = [f"The recorder runs, but the {' and the '.join(idle)} "
-                    f"{'are' if len(idle) > 1 else 'is'} not being written at the moment."]
+            said = [_not_written(idle)]
         elif no_picture_yet(status):
             said = ["The recorder has started, and no picture of the screen has been written "
                     "yet."]
