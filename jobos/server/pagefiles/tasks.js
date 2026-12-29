@@ -617,14 +617,10 @@ function followed(number) {
 }
 
 /* What counts in the chat of a task, by the rule of the server (`addressing.meant`): the person's
-   word, and without one every message of a chat with one other person, and in any other chat the
-   messages that name the person. A chat that goes by the name of who wrote is one with that person,
-   and one of which neither the kind nor the title is known counts as such a chat. */
+   word, and without one every message of a chat with one other person, or of one whose kind the
+   reader could not tell, and in any other chat the messages that name the person. */
 function holds(task) {
-  const title = line(task.title).toLowerCase();
-  const two = task.kind ? task.kind === "two"
-    : !title || title === line(task.author).toLowerCase();
-  return task.follow || (two ? "all" : "named");
+  return task.follow || (task.kind === "two" || !task.kind ? "all" : "named");
 }
 
 /* Where the page says what went wrong with something that was pressed there. */
