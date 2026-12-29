@@ -71,6 +71,17 @@ class Writing(Asked):
                 "wording": self.its_wording(meeting)}), {"answers": []})
         self.assertEqual(len(self.rows("statement_readings")), 1)
 
+    def test_a_transcript_that_an_earlier_jobos_made_as_a_whole_is_quoted_from_its_file(self):
+        """The records have no word of such a meeting. So the list of the meetings, the request and
+        the answer all need the file."""
+        self.made_whole(self.met())
+        [meeting] = self.get(address=f"{JOB}/meetings")["meetings"]
+        [answer] = self.post("", {
+            "writer": "chat", "meeting": meeting["id"], "wording": meeting["wording"],
+            "statements": [PILOT]})["answers"]
+        self.assertEqual((answer["written"]["meeting"], answer["written"]["source_now"]),
+                         (meeting["id"], "same"))
+
     def test_a_document_is_quoted_by_the_wording_that_it_was_given_with(self):
         note = self.written("document", "Rules of the yard", text=RULES)
         given = self.get(f"/{note['id']}", f"{JOB}/notes")["note"]

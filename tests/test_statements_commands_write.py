@@ -118,6 +118,14 @@ class Adding(Case):
             "add", "acme", "--kind", "decision", "--meeting", meeting["id"], "--quote",
             PILOT["quote"], "Another text."))
 
+    def test_one_can_be_from_a_transcript_that_an_earlier_jobos_made_as_a_whole(self):
+        """The records have no word of such a meeting, so the command reads the file."""
+        meeting = self.met(SOUND)
+        self.made_whole(meeting)
+        one = self.add("--kind", "decision", "--meeting", meeting["id"], "--quote", PILOT["quote"],
+                       PILOT["text"])
+        self.assertEqual((one["meeting"], one["source_now"]), (meeting["id"], "same"))
+
     def test_a_meeting_without_a_transcript_is_told_apart_from_one_without_the_words(self):
         meeting = self.met(SOUND)
         words = ("add", "acme", "--kind", "decision", "--meeting", meeting["id"], "--quote",
