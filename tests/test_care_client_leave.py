@@ -1,6 +1,7 @@
 """Ending the pairing of a computer with a deletion that is not finished."""
 
 import dataclasses
+import errno
 import unittest
 from unittest import mock
 
@@ -143,6 +144,100 @@ class WhatIsStillHere(Leaves):
             self.loop().step()
         self.assertNotIn(self.kept, self.server.kept)
         self.assertIn(self.kept, self.in_the_ring())
+
+
+class WhatCameBack(Leaves):
+    """A deletion was finished on this computer, and a disk or a copy has brought recordings of it
+    back since. The server has not done its part yet. Once it has, the deletion leaves the list, and
+    nobody would know any more that the person has had them deleted."""
+
+    def setUp(self):
+        super().setUp()
+        self.back = [self.recording("v", FIRST), self.recording("a", FIRST)]
+        self.later = self.recording("v", T0 + 900)
+        self.waits = self.deletion(FIRST, LAST, here=False, shut=True)
+
+    def names(self, left):
+        return sorted(one.path.name for one in left.came_back)
+
+    def test_it_goes_before_the_server_is_asked_and_is_not_sent(self):
+        there = []
+        self.server.sees = lambda path: (
+            there.append(self.in_the_ring()) if path == "/v1/delete" else None)
+        left = leaving.leave(self.dirs)
+        self.assertEqual((there, self.names(left)), ([[self.later]], sorted(self.back)))
+        self.assertEqual((left.recordings, deletions.entries(self.dirs)), ([], []))
+        self.assertEqual([*self.server.kept], [self.later], "which was not deleted")
+
+    def test_it_goes_as_well_where_the_server_is_away(self):
+        self.server.away = True
+        left = leaving.leave(self.dirs)
+        self.assertEqual((self.names(left), self.in_the_ring()), (sorted(self.back), [self.later]))
+        self.assertEqual([one.name for one in left.recordings], [self.later])
+        self.assertEqual(self.entry().reason, deletions.UNPAIRED)
+
+    def test_one_that_is_in_use_keeps_the_deletion_on_the_list(self):
+        with self.in_use(self.back[0]):
+            left = leaving.leave(self.dirs)
+            self.assertEqual((self.names(left), self.in_the_ring()),
+                             ([self.back[1]], [self.back[0]]))
+        self.assertEqual((left.deletions, left.recordings), ([], []))
+        self.assertEqual((self.entry().here, self.entry().request), (True, deletions.DONE))
+        self.assertEqual(self.pairs_anew(), [self.back[0]])
+        self.loop().step()
+        self.assertEqual([*client_run.set_aside_dir(self.dirs).glob("*/*.mkv")], [])
+
+    def test_one_that_the_server_has_refused_long_ago_is_carried_out_too(self):
+        """Its week is over, so whoever writes the list next takes it off."""
+        files.write_json(deletions.deletions_file(self.dirs), [
+            dataclasses.asdict(dataclasses.replace(
+                self.waits, id="0" * 32, request=deletions.CLOSED, reason="too_old",
+                closed=NOW - deletions.SAID_SECONDS - 1)),
+            dataclasses.asdict(dataclasses.replace(self.waits, first=T0, last=FIRST))])
+        left = leaving.leave(self.dirs)
+        self.assertEqual((self.names(left), deletions.entries(self.dirs)), (sorted(self.back), []))
+
+    def no_note(self):
+        """Nothing can be written to the list, as on a disk that locks no file."""
+        return mock.patch.object(deletions, "_alone", side_effect=OSError(
+            errno.ENOLCK, "No locks available"))
+
+    def test_where_that_cannot_be_noted_they_are_gone_all_the_same(self):
+        """The list says already that nothing of the deletion is here."""
+        deletions.note(self.dirs, self.waits, request=deletions.CLOSED, reason="too_old",
+                       closed=NOW)
+        with self.no_note():
+            left = leaving.leave(self.dirs)
+        self.assertEqual((self.names(left), self.in_the_ring()), (sorted(self.back), []))
+        self.assertFalse(pairing.load(self.dirs) or self.entry().here)
+
+    def test_one_that_is_in_use_then_keeps_the_computer_paired(self):
+        """Nothing would say that it is still here, and the deletion could leave the list."""
+        deletions.note(self.dirs, self.waits, request=deletions.CLOSED, reason="too_old",
+                       closed=NOW)
+        with self.no_note(), self.in_use(self.back[0]), self.assertRaises(OSError):
+            leaving.leave(self.dirs)
+        self.assertTrue(pairing.load(self.dirs))
+        self.assertIn(self.back[0], self.in_the_ring())
+
+    def test_a_ring_that_is_left_as_it_is_keeps_them(self):
+        """Whoever asks for that carries the deletion out itself."""
+        left = leaving.leave(self.dirs, keep_ring=True)
+        self.assertEqual((left.came_back, sorted(self.in_the_ring())),
+                         ((), sorted([*self.back, self.later])))
+
+    def test_the_command_says_how_many_went(self):
+        self.assertEqual(self.command("leave"), (0, (
+            "Delivering the last recordings first, for at most 30 seconds.\n"
+            "This computer no longer records for Acme Ltd.\n"
+            "2 recordings (4.0 KB) that you have had deleted were here again, and are deleted "
+            "now.\n"), ""))
+        self.assertEqual(self.in_the_ring(), [])
+
+    def test_and_where_it_is_one(self):
+        files.remove(pairing.ring_dir(self.dirs) / self.back[0])
+        self.assertIn("\n1 recording (2.0 KB) that you have had deleted was here again, and is "
+                      "deleted now.\n", self.command("leave", "--delete-recordings")[1])
 
 
 class TheCommand(Leaves):

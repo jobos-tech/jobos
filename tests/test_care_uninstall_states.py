@@ -56,7 +56,8 @@ from jobos.server.store import Store
 from tests.care_uninstall_support import RECEIPT, T0, TOKEN, Computer, begins
 
 (FURTHER, UNTOLD, ENTRIES, MACS, TOOLS, PLACED, LINKED, SHUT, OWN, SEEN, ANSWERS, AGAIN, BEGUN,
- WAITS, KEPT) = (240, 360, 420, 480, 540, 600, 660, 720, 800, 860, 920, 980, 1020, 1040, 1060)
+ WAITS, KEPT, BACK) = (
+     240, 360, 420, 480, 540, 600, 660, 720, 800, 860, 920, 980, 1020, 1040, 1060, 1100)
 """The states with a higher number have more in them (`State.further`, `State.of_the_roles`,
 `State.at_login`, `State.of_a_mac`, `State.of_the_tool`), or are at a place that not every system
 gives: with one directory around the three, which JobOS has made and nobody has named, as a Mac and
@@ -70,16 +71,17 @@ everything (`State.of_the_server`). In those above `AGAIN` somebody starts each 
 while the plugin leaves the agents. In those above `BEGUN` the pairing has begun after some of the
 recordings, in those above `WAITS` the recorder is at work in another ring than its settings name
 (`State.elsewhere`), and in those above `KEPT` JobOS is installed again afterward and the computer
-paired (`Promises.joined`)."""
+paired (`Promises.joined`). In those above `BACK` the server has still to do its part of a deletion
+that was finished on this computer (`State.brought_back`)."""
 
 SHOWED = {781: (500250, PLACED + 1), 782: (700213, SHUT + 1), 783: (700658, SHUT + 1),
           784: (700536, LINKED + 1), 785: (293000092, WAITS + 1), 786: (294000168, KEPT + 1),
           787: (294000236, KEPT + 1), 788: (294000269, KEPT + 1), 789: (294000292, KEPT + 1),
-          790: (295000181, KEPT + 1)}
+          790: (295000181, KEPT + 1), 791: (301000090, BACK + 1)}
 """States that a longer run has found and that showed a fault, by the number that each has here: the
 number that makes it, and one of its kind."""
 
-SEEDS = (*range(1, min(SHOWED)), *SHOWED, *range(OWN + 1, KEPT + 41))
+SEEDS = (*range(1, min(SHOWED)), *SHOWED, *range(OWN + 1, BACK + 41))
 """The states. A number that once showed a fault stays here."""
 
 POSIX = os.name == "posix"
@@ -337,19 +339,30 @@ class State:
             self.looked_at(agent, another)
 
     def brought_back(self, dirs):
-        """A deletion was finished, and is on the list because the server had refused it for good. A
-        disk that was away has brought a recording of its stretch back since."""
-        path = dirs.state / "deletions.json"
-        if (self.chance(0.3) or self.what.get(str(path), LIST) != LIST or not dirs.state.is_dir()
+        """A deletion was finished, and is on the list because the server had refused it for good.
+        Above `BACK` it is there because the server does its part only now. A disk that was away has
+        brought a recording of its stretch back since, and can be away again."""
+        path, known = dirs.state / "deletions.json", None
+        if (self.chance(0.1 if self.seed > BACK else 0.3)
+                or self.what.get(str(path), LIST) != LIST or not dirs.state.is_dir()
                 or not (self.ring_is_there() and self.can_have(dirs.state / "deletions"))):
             return
+        with contextlib.suppress(OSError):      # as at the end of `fill`
+            known = pairing.load(dirs) if self.seed > BACK else None
         first = EARLIER - 3600
-        made = deletions.add(dirs, first, first + 300, None)
-        deletions.note(dirs, made, here=False, shut=True, request=deletions.CLOSED,
-                       reason="too_old", words="It is too old.", closed=int(time.time()))
+        made = deletions.add(dirs, first, first + 300, known)
+        deletions.note(dirs, made, here=False, shut=True, **({} if known else {
+            "request": deletions.CLOSED, "reason": "too_old", "words": "It is too old.",
+            "closed": int(time.time())}))
         self.noted(path)
         self.recording(self.ring, first, what=DELETED)
         self.told.append("a recording of a finished deletion that is there again")
+        if known:
+            self.told.append("the server has not heard of that deletion yet")
+            if not self.runs and self.chance(0.8) and self.ring not in self.detached and not any(
+                    self.ring.is_relative_to(one) for one in (dirs.config, dirs.data, dirs.state)):
+                self.detached.append(self.ring)
+                self.told.append("the disk with the ring is not attached")
 
     def of_hermes(self, dirs):
         """A Hermes agent has the plugin, and `hermes` tells whose it is: its settings name the
@@ -966,6 +979,8 @@ class State:
             # Nothing tells any more that the recorder had kept something there, and no deletion
             # is for what is there.
             before, self.ring = self.ring, self.dirs.data / "ring"
+            if before != self.ring:
+                self.server_has = set()     # it has files of these names, and none of this ring
             self.what = {one: OUTSIDE if Path(one).parent == self.films else
                          RECORDING if what == DELETED and Path(one).parent == before != self.ring
                          else what for one, what in self.what.items()}
@@ -1545,9 +1560,11 @@ class Promises(Computer):
         """The first, of a JobOS that is installed again: the computer is paired, for the same
         server and job or for others, and a pass is made. Nothing that the person has kept in the
         ring goes to that server, nothing of it is gone, and how many a server has is said. Where
-        the second question was not asked nothing is kept yet: JobOS is still on this computer."""
+        the second question was not asked, or where a recorder can still run, nothing is kept yet:
+        JobOS is still on this computer, and the command goes on with that when it is run again."""
         dirs, out, err = state.dirs, io.StringIO(), io.StringIO()
-        if len(self.asked) < 2 or pairing.load(dirs) is not None:
+        if (len(self.asked) < 2 or state.goes_on or state.untold == "client"
+                or pairing.load(dirs) is not None):
             return
         in_the_ring = {one.name for one in ring.list_segments(pairing.ring_dir(dirs))}
         before, knows = seen(state.at), pairing.is_kept(dirs)

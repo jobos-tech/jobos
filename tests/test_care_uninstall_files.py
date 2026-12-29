@@ -1885,6 +1885,66 @@ class Covered(Files):
                     str(self.dirs.state / name) for name in ("recorded-for.json", "uploaded.json")
                 ] if paired else [], "the server has the one that stays")
 
+    def server_ends_it(self):
+        """The server does its part of a deletion in this run, and takes each recording."""
+        return mock.patch.multiple(
+            api.Api, leave=mock.Mock(return_value=api.TOLD),
+            status=mock.Mock(return_value={"time": 0}),
+            upload_stands=mock.Mock(return_value={"complete": True}),
+            delete=mock.Mock(return_value={"number": 1, "recordings": 0, "bytes": 0, "notes": 0,
+                                           "meetings": 0, "unfinished": 0, "removed": None}))
+
+    def finished_here(self):
+        """Two recordings, and a deletion of the first that was finished on this computer before.
+        The server has not done its part of it yet. Returns the deletion and both."""
+        paths.prepare(self.dirs)
+        both = [self.recording(start=T0 + 600 * number, where=pairing.ring_dir(self.dirs))
+                for number in range(2)]
+        made = deletions.add(self.dirs, T0, T0 + 300, self.paired())
+        return deletions.note(self.dirs, made, here=False, shut=True), *both
+
+    def test_what_is_here_again_of_a_finished_one_goes_also_where_the_server_ends_it_now(self):
+        """As from a disk that was away. The list drops a deletion of which nothing is here once the
+        server has done its part, and that is before the files go."""
+        for words in ((), ("--delete-data",)):
+            with self.subTest(words=words), self.copy(self.tmp / f"copy {len(words)}"):
+                made, back, other = self.finished_here()
+                stretch = uninstall._stretch(made, time.time())
+                self.assertIn(f"1 recording {stretch}, which you have had deleted and which is "
+                              "still here, 2.0 KB",
+                              map(str, uninstall.look(self.dirs).removed))
+                with self.server_ends_it():
+                    out = self.removed(*words)
+                    self.assertEqual(api.Api.delete.call_args.args, (made.id, T0, T0 + 300))
+                    self.assertEqual([call.args[0] for call in api.Api.upload_stands.mock_calls],
+                                     [other.name])
+                self.assertEqual((back.exists(), other.exists()), (False, not words), out)
+                self.assertIn(f"  The recordings are removed from {self.dirs.data}, 4.0 KB in 2 "
+                              "files.\n" if words else
+                              f"  1 recording {stretch}, which you had had deleted, went now.\n",
+                              out)
+                self.assertNotIn("that no server has", out)
+                self.assertFalse(deletions.deletions_file(self.dirs).exists())
+
+    def test_the_list_stays_with_a_finished_one_where_the_disk_is_away(self):
+        """Nobody can tell what is on it, so the plan keeps the list, and the server's part does not
+        take the deletion off it."""
+        for words in ((), ("--delete-data",)):
+            with self.subTest(words=words), self.copy(self.tmp / f"copy {len(words)}"):
+                films = self.tmp / f"films {len(words)}"
+                (films / "ring").mkdir(parents=True)
+                paths.prepare(self.dirs)
+                files.write_json(self.dirs.config / "recorder.json", {"root": str(films)})
+                made, *_ = self.finished_here()
+                films.rename(self.tmp / f"away {len(words)}")
+                self.assertIn(self.sentence(), map(str, uninstall.look(self.dirs).kept))
+                with self.server_ends_it():
+                    out = self.removed(*words)
+                [entry] = deletions.entries(self.dirs)
+                self.assertEqual((entry.id, entry.request, entry.here),
+                                 (made.id, deletions.DONE, True))
+                self.assertIn(self.sentence()[1:], " ".join(self.group(out, "Kept:")))
+
     LISTS = {
         "no JSON": "{", "no list": {"deletions": []}, "no entry": ["x"],
         "no identifier": [{"first": T0, "last": T0 + 300, "asked": T0 + 900}],

@@ -42,6 +42,9 @@ class Left:
     unknown: str | None = None
     """Why nobody can tell what is in the ring, where that is not found (`pairing.ring_unknown`).
     What is there was neither delivered nor deleted, and `recordings` does not have it."""
+    came_back: tuple[deletions.Held, ...] = ()
+    """What was removed here because the person had had it deleted before, and it had turned up
+    again (`deletions.remove_what_came_back`)."""
 
 
 def leave(dirs: paths.Dirs, delete_recordings: bool = False,
@@ -53,7 +56,8 @@ def leave(dirs: paths.Dirs, delete_recordings: bool = False,
     instead. What the server has by then leaves the ring, and what it does not have is the
     person's to keep or to delete. A computer that is not paired has nothing to end, and its ring
     is treated in the same way. A recording that a deletion has still to remove is neither
-    delivered nor counted as left (`deletions.covered`), under this pairing or a later one.
+    delivered nor counted as left (`deletions.covered`), under this pairing or a later one. One that
+    has turned up again after its deletion was finished here is removed.
 
     `deliver` makes that delivery in the place of `deliver_the_last` and returns what that does.
     It is for a caller that has something to say first, and is called only where something waits
@@ -75,6 +79,7 @@ def leave(dirs: paths.Dirs, delete_recordings: bool = False,
     paused = (known is not None and not (delete_recordings or keep_ring)
               and bool(run.unsent(dirs)) and deliver(dirs))
     try:
+        back = () if keep_ring else tuple(deletions.remove_what_came_back(dirs))
         # The server is asked and told while this computer still has the token to do it with.
         # The pairing is forgotten here whatever the answers are.
         undeleted = [] if keep_list else deletions.ask_before_leaving(dirs, known)
@@ -99,7 +104,7 @@ def leave(dirs: paths.Dirs, delete_recordings: bool = False,
                 files.remove(root / segment.name)
             except OSError:
                 pass   # still being written; it is counted below as left
-    return Left(known, server, undeleted, run.unsent(dirs), still, paused, unknown)
+    return Left(known, server, undeleted, run.unsent(dirs), still, paused, unknown, back)
 
 
 def deliver_the_last(dirs: paths.Dirs, clock=time) -> bool:

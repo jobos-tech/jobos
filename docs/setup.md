@@ -331,18 +331,20 @@ not know the computer has no pairing left to end, and the command says that inst
 
 Before it ends the pairing, `jobos client leave` has the recordings delivered that were not sent
 yet, and says so. A recorder that runs closes what it is recording, as after `jobos client pause`,
-and delivers it. Where no recorder runs, the command sends the recordings itself. That takes
-thirty seconds at most. If the terminal is closed in that time while a recorder runs, recording
-stays paused: `jobos client status` says so, and `jobos client resume` allows it again. Recordings
-that did not reach the server in that time stay on the computer. The command says how many, and why
-where that is known: that the server has not answered, or what it refused them with. `jobos client
-leave --delete-recordings` deletes them, and has none delivered first. Where the directory of the
-recordings is not there, as on a volume that is not attached, nothing in it is delivered or deleted,
-and the command says so, unless an empty directory lies in its place. With `--delete-recordings` it
-ends the pairing all the same and reports an error: give it once more when the volume is attached.
-With or without that option, the command looks only into the directory that the recorder's settings
-name now. What an earlier one still holds is neither delivered nor deleted, and the command does not
-mention it. A recorder that ran goes on running and waits for the next pairing.
+and delivers it. Where no recorder runs, the command sends the recordings itself. That takes thirty
+seconds at most. If the terminal is closed in that time while a recorder runs, recording stays
+paused: `jobos client status` says so, and `jobos client resume` allows it again. Recordings that
+did not reach the server in that time stay on the computer. The command says how many, and why where
+that is known: that the server has not answered, or what it refused them with. `jobos client leave
+--delete-recordings` deletes them, and has none delivered first. Recordings that you have had
+deleted and that are here again, as from a volume that was away, are deleted and not sent, and the
+command says how many. Where the directory of the recordings is not there, as on a volume that is
+not attached, nothing in it is delivered or deleted, and the command says so, unless an empty
+directory lies in its place. With `--delete-recordings` it ends the pairing all the same and reports
+an error: give it once more when the volume is attached. With or without that option, the command
+looks only into the directory that the recorder's settings name now. What an earlier one still holds
+is neither delivered nor deleted, and the command does not mention it. A recorder that ran goes on
+running and waits for the next pairing.
 
 A deletion that still waits for the server ([Deleting a stretch](privacy.md#deleting-a-stretch)) is asked for
 once more before the pairing ends. Where the server does not take it, the command names the

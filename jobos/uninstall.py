@@ -1913,9 +1913,9 @@ def _keeps_notes(dirs: paths.Dirs, ring_: Ring) -> bool:
 
 
 def _keep_the_ring(dirs: paths.Dirs) -> None:
-    """Have no later pairing send or remove what is in the ring, where the files stay for a role that
-    may run. The person has kept it, or has had it deleted and this command could not do that yet.
-    Where that cannot be noted the notes of the ring go, as they do with the files."""
+    """Have no later pairing send or remove what is in the ring, where the files stay for a role
+    that may run. The person has kept it, or has had it deleted and this command could not do that
+    yet. Where that cannot be noted the notes of the ring go, as they do with the files."""
     notes = [path for path in (client_run.uploaded_file(dirs), pairing.recorded_for_file(dirs))
              if os.path.lexists(path)]
     if notes and not _noted_as_kept(dirs):
@@ -2711,14 +2711,20 @@ def _at(path: Path, error: OSError) -> str:
 
 def _note_the_ends(plan: Plan) -> str:
     """Write down of each deletion that reached to the present that it ends when it was asked for
-    (`_deletions`), before anything is delivered and before a server is asked for it. Returns what
-    keeps the list from being written, which a look does not always tell. The lock on it is tried
-    for the other deletions too: a recording that goes is noted there."""
+    (`_deletions`), before anything is delivered and before a server is asked for it. Of a finished
+    one it is written down where something of it is here again, as from a disk that was away, or can
+    be (`_unfinished`). The list drops one of which nothing is here once the server has done its
+    part, and the recordings go only after that. Returns what keeps the list from being written,
+    which a look does not always tell. The lock on it is tried for the other deletions too: a
+    recording that goes is noted there."""
     if plan.stuck or plan.blocked or plan.unused:
         return plan.blocked
     try:
-        for one in deletions.entries(plan.dirs):
-            deletions.note(plan.dirs, one, **({"last": one.asked} if one.last is None else {}))
+        noted = deletions.entries(plan.dirs)
+        again = [one.id for one, _ in _unfinished(plan.dirs, noted) if not one.here]
+        for one in noted:
+            deletions.note(plan.dirs, one, **({"last": one.asked} if one.last is None else {}),
+                           **({"here": True} if one.id in again else {}))
     except OSError as error:
         return _at(deletions.deletions_file(plan.dirs), error)
     return ""

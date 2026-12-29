@@ -235,6 +235,9 @@ def _leave(args: argparse.Namespace) -> int:
         print(f"This computer no longer records for {_job(left.known)}.")
         if said := _the_server(left.server, left.known.client):
             print(said)
+    if back := left.came_back:
+        print(f"{_recordings(back)} that you have had deleted {_was(back)} here again, and "
+              f"{'is' if len(back) == 1 else 'are'} deleted now.")
     # What the server did not take, and then what is still on this computer now that it has left.
     there = [replace(one, here=False) for one in left.deletions]
     here = [replace(one, request=None) for one in deletions.as_they_stand(dirs)]

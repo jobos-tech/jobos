@@ -641,6 +641,28 @@ def _is_over_there(dirs: paths.Dirs, api: Api, last: int) -> bool:
         return False
 
 
+def remove_what_came_back(dirs: paths.Dirs) -> list[Held]:
+    """Remove what has turned up again of each deletion that was finished on this computer, as from
+    a disk that was away, and return what went. For whoever ends the pairing: such a deletion leaves
+    the list once the server has done its part, and nobody would know its recordings any more. One
+    that the system does not remove now keeps its deletion on the list.
+
+    Raises the `OSError` of a list that cannot be written only where that would lose something. Of
+    a deletion of which all is gone the list has the truth already."""
+    gone = []
+    for entry in entries(dirs):
+        there = [] if entry.here else held_for(dirs, entry, entry.shut)
+        if not there:
+            continue
+        try:
+            clear(dirs, entry, closed=False)
+        except OSError:
+            if held_for(dirs, entry, entry.shut):
+                raise
+        gone += [one for one in there if not one.path.exists()]
+    return gone
+
+
 def ask_before_leaving(dirs: paths.Dirs, current: pairing.Pairing | None) -> list[Deletion]:
     """Send every request that waits once more, while this computer still has the token of
     `current`, the pairing that is about to end. Returns those that are not done by then, and those
