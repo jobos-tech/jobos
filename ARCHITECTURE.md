@@ -499,9 +499,13 @@ bar has paused the recording.
 
 The helper application learns of a click on Stop Sharing only after a moment: on macOS 27.2, in a
 virtual machine, about 0.06 seconds after it for the sound, and after 0.01 seconds for the picture.
-At a change of files both streams end and new ones begin. A click in the last moments of an old
-stream, or before the new one is in the menu, reaches no program that could still tell the recorder
-of it, and the recording goes on.
+A change of files ends no stream, so a click is heard there as at any other time: twenty that came
+within 0.3 seconds before or after one each paused the recording. JobOS itself ends a stream where
+it stops recording, as for a locked or a dark screen, a pause or a deletion, and where it begins a
+new one: both after the computer has slept, that of the picture when the screen gets another size,
+and that of the sound when another microphone becomes the default. A click in the last moments of a
+stream that ends so, or before the next one is in the menu, reaches no program that could still tell
+the recorder of it.
 
 Told to end, the helper application writes nothing more, lets macOS finish the start of its stream,
 stops the stream by macOS's own call and ends when that has returned, after ten seconds at the

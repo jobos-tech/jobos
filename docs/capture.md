@@ -243,17 +243,17 @@ a moment is answered from. In the first pass after each full five minutes of the
 recorder starts a new writer, with a feeder of its own, and then ends the one before it. So two
 programs read the source for a moment. The new file begins with the first picture that the new
 feeder writes. That picture has to be a key frame, and what passes before it comes is in no
-file: a feeder that needs a second for it costs that second at every change of files. JobOS's
-own module for macOS loses about a third of a second of the sound there, and a little less of
-the picture.
+file: a feeder that needs a second for it costs that second at every change of files.
 
 A source that only one program can read, or that takes longer to open than can be missed, names
-its writer in `lasting`: `("video",)`, `("audio",)` or both. Such a writer is started once, with
-its feeder if it has one, and ffmpeg cuts the files itself. It can cut the picture only at a key
-frame: a file begins with the first one after the full five minutes. So a key frame comes every
-`gop_seconds` here too, whoever encodes. Two of them are at least one second apart, because two
-files that begin in one second would have one name. The sound is cut right after the full five
-minutes, between two packets: each packet is in one of the two files, and none is missing.
+its writer in `lasting`: `("video",)`, `("audio",)` or both. JobOS's module for macOS names both,
+because macOS takes longer to begin a stream than to end the one before it. Such a writer is
+started once, with its feeder if it has one, and ffmpeg cuts the files itself. It can cut the
+picture only at a key frame: a file begins with the first one after the full five minutes. So a
+key frame comes every `gop_seconds` here too, whoever encodes. Two of them are at least one second
+apart, because two files that begin in one second would have one name. The sound is cut right
+after the full five minutes, between two packets: each packet is in one of the two files, and none
+is missing.
 
 ffmpeg names a file by the second in which it opens it, and it opens the first file of a writer
 only when it has studied the input. ffmpeg 7.1 reads four seconds of raw samples for that, and the
@@ -265,6 +265,11 @@ JobOS's module for Wayland, whose feeder writes encoded H.264, gives `-fpsprobes
 -analyzeduration 100000` instead. ffmpeg then opens the first file when the first content has come.
 On macOS that was about a quarter of a second after the start of the feeder, and by so much the
 content of a first file can begin before the second in its name.
+
+A later file of the picture can begin a second before the one in its name. On macOS ffmpeg opened
+such a file when the picture after its first one had come, and while the screen stands still a
+feeder writes one picture a second. Nothing is missing by that: the file before ends with a
+picture of the same still screen.
 
 One case is left for the sound. Where ffmpeg opens the first file in the twentieth of a second
 after a full five minutes, it has not made its cut there yet. The file that it then begins has the

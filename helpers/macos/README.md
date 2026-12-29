@@ -149,9 +149,7 @@ that your voice is missing. Without the screen it records nothing.
 While the recorder runs:
 
 - The menu bar shows that the screen is shared. Stop Sharing there pauses the recording, and the
-  recorder stays paused until you resume it. Every five minutes, in the moment in which the
-  recorder begins new files, a click there can be lost. If the sign is still there ten seconds
-  later, click once more.
+  recorder stays paused until you resume it.
 - About once a month macOS asks whether the application may go on recording the screen and the
   sound. The recording continues while that question is open.
 
