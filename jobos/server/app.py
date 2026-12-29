@@ -7,6 +7,7 @@ For a client, with the token it got when it was paired:
     POST /v1/leave                 end the pairing; the token is refused from then on
     PUT  /v1/segments/<name>       deliver a segment, whole or in pieces
     POST /v1/delete                delete what this pairing delivered of a stretch
+    POST /v1/front                 deliver what this client noted of which window was in front
     GET  /v1/reader/plan           what the server knows of the person's chats, for a
                                    reader that is about to read those of `source`
     POST /v1/reader/pass           deliver what one pass of a reader read
@@ -266,6 +267,7 @@ from jobos.server import looks_api
 from jobos.server import downloads
 from jobos.server import work_api
 from jobos.server import reads_api
+from jobos.server import front_api
 from jobos.server.archive import Archive, ArchiveError
 from jobos.server.refused import Refused
 from jobos.server.store import PAIRING_SECONDS, Client, Store, StoreError, out_of_reach
@@ -833,6 +835,8 @@ class Handler(BaseHTTPRequestHandler):
         if (method, path) == ("POST", "/v1/delete"):
             client = service.client(authorization)
             return 200, service.deletions.by_client(client, self._json())
+        if (method, path) == ("POST", "/v1/front"):
+            return front_api.delivery(self, service.client(authorization))
         if method == "PUT" and path.startswith("/v1/segments/"):
             client = service.client(authorization)
             status, body = service.upload(

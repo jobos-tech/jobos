@@ -78,6 +78,12 @@ class Taking(front_case.Case):
                            (300.004, SHEET)))
         self.assertEqual(self.kept(), [(0, 40, S), (40, 300, M)])
 
+    def test_where_the_clock_was_set_back_the_window_that_was_noted_later_tells(self):
+        self.take(self.log((0, SHEET), (60, MAIL), (58, NOTES), (120, OUT)))
+        self.assertEqual(self.kept(), [(0, 58, S), (58, 120, N), (120, 300, None)])
+        self.take(self.log((10, SHEET), (60, MAIL), (10, NOTES)))
+        self.assertEqual(self.kept(), [(10, 300, N)])
+
     def test_a_stretch_reaches_no_further_than_a_recording_of_its_period_can(self):
         """A computer that slept over the end of its file writes in it once more when it wakes.
         Nobody had the window in front for these hours."""
@@ -115,8 +121,8 @@ class Taking(front_case.Case):
             for _ in range(40):
                 first = rng.randrange(1200)
                 last = min(first + rng.randrange(1, 300), (first // P + 1) * P)
-                moments = sorted(rng.randrange(first, last) for _ in range(rng.randrange(5)))
-                rows = [(at, rng.choice(windows)) for at in moments]
+                rows = [(rng.randrange(first, last), rng.choice(windows))
+                        for _ in range(rng.randrange(5))]
                 seconds[first:last] = [None] * (last - first)
                 if rng.random() < 0.3:
                     with self.store.transaction() as db:

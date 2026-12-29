@@ -17,6 +17,7 @@ client.
 | [`POST /v1/pair`](#post-v1pair) | using a pairing code, which gives the client its token |
 | [`POST /v1/status`](#post-v1status) | reporting what the client is doing |
 | [`PUT /v1/segments/<name>`](#put-v1segmentsname) | delivering a recording, whole or in pieces, and asking where its delivery stands |
+| [`POST /v1/front`](#post-v1front) | delivering what the client noted of which window was in front |
 | [`POST /v1/delete`](#post-v1delete) | having the server delete what this client delivered of a stretch of time |
 | [`POST /v1/reader/pass`](#post-v1readerpass) | delivering what was read of the person's chats |
 | [`POST /v1/leave`](#post-v1leave) | ending the pairing |
@@ -36,8 +37,9 @@ adds the addresses below to it. A server that was not told otherwise listens on
 
 - **Bodies.** A request that has a body says how long it is in `Content-Length`. A body that
   is sent in chunks is refused. The body of `pair`, `status`, `delete` and `leave` is one JSON
-  object in UTF-8 of at most 64 KiB, that of `reader/pass` one of at most 4 MiB, and
-  `Content-Type` is not read. The body of a piece of a recording is the bytes themselves.
+  object in UTF-8 of at most 64 KiB, that of `front` is one of at most 256 KiB, and that of
+  `reader/pass` one of at most 4 MiB. `Content-Type` is not read. The body of a piece of a recording
+  is the bytes themselves.
 - **The token.** Every request but `health` and `pair` carries `Authorization: Bearer <token>`
   with the token that `pair` gave.
 - **Answers.** An answer is one JSON object, sent with `Content-Type: application/json` and a
@@ -338,6 +340,63 @@ first question that finds room finishes the delivery.
 | 409 | `incomplete` | two requests for the same delivery crossed, and this one found it changed under it. A question says where it stands now. |
 | 507 | `storage` | the server could not write: its disk is full, or its archive cannot be written. The client keeps the file and tries again later. |
 | 507 | `reserve` | the server [keeps some of its disk free](#when-the-server-has-no-room), and this piece would leave less than that. What arrived of the delivery before it stays. The client keeps the file and tries again later. |
+
+## `POST /v1/front`
+
+Delivers what the client noted of which window was in front of its computer. The client that JobOS
+ships does not do this yet.
+
+A client keeps such a log in files, one for each [period](#periods) as for its recordings, and sends
+what a file says once it has finished the file. That is a stretch, and one request brings up to 200
+stretches, the oldest first:
+
+```json
+{"stretches": [{"from": 1773483300, "to": 1773483600.2,
+                "rows": [[1773483300.4, "firefox", "Firefox", "Mail - user@example.com"],
+                         [1773483391.0, null, null, null],
+                         [1773483412.6, "calc", "LibreOffice Calc", "north-shelves-count.ods"]]}]}
+```
+
+| Field | Value |
+|---|---|
+| `from` | when the stretch begins, in seconds since 1970, with a fraction or without one as every moment here |
+| `to` | when it ends: the moment at which the client last wrote in the file |
+| `rows` | the windows in the order in which they came to the front |
+
+A row is a list of four: the moment at which the window came, the application as the computer's
+system calls it, the application's name for a person, and the title of the window. The title is
+`null` where the client keeps no titles. A row with `null` in all three places says that something
+was open which is not recorded, and a client sends nothing of what that was. A window was in front
+until the moment of the next row, and the last one until `to`.
+
+The server puts what a stretch says in the place of all that it had of this client and that time, so
+a request that is sent twice changes nothing. Of the seconds that two stretches share, the one that
+began later tells. A stretch that says more than 10 seconds beyond the end of its period is cut
+there, as no recording goes on for longer. Of each text the first 300 characters are kept.
+
+| Status | Body | When |
+|---|---|---|
+| 200 | `{"taken": <n>}` | The server has taken the stretches, and the client has nothing more to send of them. |
+| 200 | `{"taken": <n>, "damaged": [<place>, ...]}` | It could not read those at these places of the list, which are counted from 0, and has taken the others. It could not read them another time either, so the client lets go of them as well. |
+
+```json
+{"taken": 2, "damaged": [1]}
+```
+
+A stretch cannot be read where one of the three fields is missing or is of another kind, where it
+ends before it begins, where a moment lies after the year 2999, and where a row is no list of four or
+has a name or a title beside no application.
+
+| Status | `error` | When |
+|---|---|---|
+| 401 | `unauthorized` | there is no token, or the server knows no client by it |
+| 410 | `revoked` | the owner has ended this client's pairing |
+| 410 | `left` | the client has ended its pairing itself |
+| 400 | `bad_json` | the body is not JSON, or is JSON and not an object |
+| 400 | `bad_request` | `stretches` is missing or is no list |
+| 413 | `too_large` | the body is longer than 256 KiB, or brings more than 200 stretches |
+
+The server of an older JobOS does not know this request and answers it with `not_found`.
 
 ## `POST /v1/delete`
 

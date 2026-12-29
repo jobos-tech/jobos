@@ -43,8 +43,8 @@ _PUT = "INSERT INTO front (client, start, until, app, name, title) VALUES (?, ?,
 
 class Stretch(NamedTuple):
     """What one file of the log says: from when to when it was written, in seconds since 1970, and
-    its windows in the order in which they came, each as the moment, the application, its name and
-    the title. The last three are None for a window that was left out."""
+    its windows in the order in which they were noted, each as the moment at which it came, the
+    application, its name and the title. The last three are None for one that was left out."""
 
     first: float
     last: float
@@ -69,7 +69,9 @@ class Front:
         time. To take the same ones a second time changes nothing.
 
         Two files of a computer can share the seconds in which the later one was begun. They are
-        taken in the order in which they begin, so what the later one says of these counts.
+        taken in the order in which they begin, so what the later one says of these counts. So it
+        is within a file whose computer had its clock set back: from the moment on that a window
+        names, what was noted before it does not count.
 
         A stretch ends `LATE_SECONDS` after its period at the latest, as a recording does. A
         computer that slept writes in the file that it had open once more when it wakes, and the
@@ -79,11 +81,12 @@ class Front:
             for first, last, rows in sorted(stretches, key=lambda stretch: stretch.first):
                 last = min(last, ring.period_end(first) + ring.LATE_SECONDS)
                 self.take_out(db, client, first, last)
-                ends = [*(at for at, *_ in rows[1:]), last]
-                for (at, *window), until in zip(rows, ends):
-                    begins, until = max(at, first), min(until, last)
+                until = last
+                for at, *window in reversed(rows):
+                    begins = max(at, first)
                     if begins < until:
                         db.execute(_PUT, (client, begins, until, *window))
+                        until = begins
 
     def take_out(self, db: sqlite3.Connection, client: str, first: float, last: float) -> None:
         """Take what was kept of a pairing from `first` up to `last` out of the records, in the

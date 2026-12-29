@@ -26,7 +26,7 @@ from unittest import mock
 from jobos import paths, ring
 from jobos.client import api, uploader
 from jobos.client import run as client_run
-from jobos.server import app, archive, deletion, run, store, tasks, tasks_api, timeline
+from jobos.server import (app, archive, deletion, front_api, run, store, tasks, tasks_api, timeline)
 from tests import test_server_app as listener
 
 DOCUMENT = Path(__file__).resolve().parent.parent / "docs" / "protocol.md"
@@ -51,7 +51,7 @@ NEVER = {
 ON_THE_WAY = (app.Service.client, app.Service.pair, app.Service.status, app.Service.leave,
               app.Service.upload, app.Handler._handle, app.Handler._route, app.Handler._json,
               store.Store.pair, archive, deletion.Deletions.by_client,
-              deletion.Deletions._stretch, deletion._bad)
+              deletion.Deletions._stretch, deletion._bad, front_api)
 
 # What the document says in numbers, each with the place in the code that it is said of.
 NUMBERS = [
@@ -173,7 +173,8 @@ def written(function):
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
             name = getattr(node.func, "id", None)
-            at = {"Refusal": 1, "StoreError": 0, "ArchiveError": 0, "DeletionError": 0}.get(name)
+            at = {"Refusal": 1, "Refused": 1, "StoreError": 0, "ArchiveError": 0,
+                  "DeletionError": 0}.get(name)
             if at is not None and isinstance(node.args[at], ast.Constant):
                 found.add(node.args[at].value)
         elif isinstance(node, ast.Dict):
