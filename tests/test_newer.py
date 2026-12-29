@@ -7,7 +7,10 @@ clock is one that a test moves.
 
 import contextlib
 import http.client
+import io
 import json
+import logging
+import os
 import socket
 import ssl
 import tempfile
@@ -17,8 +20,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import files, newer, paths
-from jobos.server import engines
+from jobos import cli, files, newer, paths
+from jobos.client.recorder import supervisor
+from jobos.server import engines, run
 from tests.test_about import installed, not_installed
 
 OLD, NEW, NEWEST = "4b066ec" + "0" * 33, "a27b6a9" + "1" * 33, "c0ffee1" + "2" * 33
@@ -413,6 +417,99 @@ class WhateverComes(Looking):
                     self.assertEqual(self.look(), 0)
                 self.assertEqual(newer.last(self.dirs),
                                  newer.Look(self.now, OLD, None, None, False))
+
+
+class TheWatch(Looking):
+    """What a server and a recorder do beside their work."""
+
+    def passes(self, count, look):
+        """Let the watch make so many passes, with `look` for its look. Returns its waits."""
+        waits = []
+
+        class Stop:
+            def wait(self, seconds):
+                waits.append(seconds)
+                return len(waits) > count
+
+        with mock.patch.object(newer, "look", look):
+            newer.watch(Stop(), self.dirs)
+        return waits
+
+    def test_every_wait_is_drawn_anew_and_a_look_follows_it(self):
+        looked = mock.Mock()
+        waits = self.passes(200, looked)
+        self.assertEqual(looked.mock_calls, [mock.call(self.dirs)] * 200)
+        self.assertGreaterEqual(min(waits), 60)
+        self.assertLessEqual(max(waits), 3600)
+        self.assertGreater(len({*waits}), 190)
+        self.assertGreater(max(waits) - min(waits), 1800)
+
+    def test_none_is_as_long_as_the_time_between_two_looks(self):
+        """Or a computer that sleeps every night would look once in several days."""
+        self.assertLessEqual(newer.BETWEEN[1], DAY / 24)
+
+    def test_a_disk_that_takes_nothing_does_not_end_it(self):
+        looked = mock.Mock(side_effect=OSError(28, "No space left"))
+        self.passes(3, looked)
+        self.assertEqual(looked.call_count, 3)
+
+    def runs(self, program):
+        """Run `program`, which takes what ends it, until its watch has made some passes."""
+        passed, real, before = threading.Semaphore(0), newer.look, {*threading.enumerate()}
+
+        def look(dirs):
+            real(dirs)
+            passed.release()
+
+        newer.want(self.dirs, True)
+        stop = threading.Event()
+        with mock.patch.object(newer, "BETWEEN", (0, 0.01)), \
+                mock.patch.object(newer, "look", look):
+            thread = threading.Thread(target=program, args=(stop,))
+            thread.start()
+            self.addCleanup(thread.join, 60)
+            self.addCleanup(stop.set)
+            for _ in range(5):
+                self.assertTrue(passed.acquire(timeout=60), "nothing looks")
+            stop.set()
+            thread.join(60)
+            for left in {*threading.enumerate()} - before:
+                if left.name == "jobos-newer":
+                    left.join(60)
+                    self.assertFalse(left.is_alive(), "the watch goes on after its program")
+        self.assertFalse(thread.is_alive())
+
+    def test_a_server_makes_the_look_of_the_day_and_no_other(self):
+        self.runs(lambda stop: run.serve(self.dirs, "127.0.0.1:0", stop))
+        self.assertEqual(self.github.requests, [REQUEST])
+
+    def recorder(self, stop):
+        """`jobos client run` with a recorder that records nothing."""
+        class Recorder:
+            stop_flag = False
+
+            def __init__(self, cfg):
+                pass
+
+            def run(self):
+                stop.wait(60)
+                return 0
+
+        with mock.patch.dict(os.environ, {"JOBOS_HOME": str(self.tmp)}), \
+                mock.patch.object(supervisor, "Ring", Recorder), \
+                mock.patch.object(supervisor, "cannot_start", lambda cfg: None), \
+                mock.patch.object(logging, "basicConfig"), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(["client", "run"]), 0)
+
+    def test_and_so_does_a_recorder(self):
+        self.runs(self.recorder)
+        self.assertEqual(self.github.requests, [REQUEST])
+
+    def test_the_second_program_of_a_computer_finds_the_look_made(self):
+        self.runs(lambda stop: run.serve(self.dirs, "127.0.0.1:0", stop))
+        self.runs(self.recorder)
+        self.assertEqual(self.github.requests, [REQUEST])
 
 
 if __name__ == "__main__":

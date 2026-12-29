@@ -17,7 +17,7 @@ from typing import Callable
 from urllib.parse import urlsplit
 
 import jobos
-from jobos import about, files, paths
+from jobos import about, files, newer, paths
 from jobos.server import (deletion, engines, meetings, page, passes, play, retention, text_pass,
                           transcribe, usage)
 from jobos.server.app import Service, make_server
@@ -453,6 +453,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     reading = text_pass.start(reader, stop)
     unfinished = deletion.start(service.deletions, stop)
     counting = usage.start(store.usage, dirs.state, stop)
+    newer.start(stop, dirs)
     # What installed packages add and the settings name, each in a thread of its own.
     added = passes.start(configured, store, service.archive, service.ffmpeg,
                          f"http://{reach(bound_host)}:{bound_port}", service.owner_token, stop)

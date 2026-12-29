@@ -2,7 +2,8 @@
 
 JobOS changes often, and an installed one does not bring itself up to date. So a person can have it
 look once a day whether there is a newer one. One look is one request to GitHub for the newest
-commit of the main branch, and what it sends is the same for every JobOS (`_newest`).
+commit of the main branch, and what it sends is the same for every JobOS (`_newest`). A server and
+a recorder make it while they run (`start`), and no command does or waits for it.
 
 A look means something only where `jobos update` would bring that commit, which is so for a JobOS
 that was installed from the packed archive of the main branch, as the install line does it. One that
@@ -15,9 +16,12 @@ writes it. In one file a look that ends as the person switches it off would swit
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
+import random
 import re
+import threading
 import time
 from calendar import timegm
 from pathlib import Path
@@ -42,6 +46,12 @@ MOST_BYTES = 100_000
 long."""
 
 DAY = 86400
+
+BETWEEN = (60, 3600)
+"""The shortest and the longest time in seconds after which a server or a recorder asks again
+whether a look is due. Each wait is drawn anew, so that the computers of an office, which start at
+the same hour and have one address together, do not ask GitHub at the same moment. The time that a
+computer sleeps is in no wait, so none is as long as a day."""
 
 
 class Look(NamedTuple):
@@ -131,6 +141,25 @@ def look(dirs: paths.Dirs) -> None:
     found = _newest()
     if found is not None:
         _keep(dirs, Look(now, commit, *found, answered=True))
+
+
+def watch(stop: threading.Event, dirs: paths.Dirs) -> None:
+    """Make the look of each day once it is due, until `stop` is set."""
+    while not stop.wait(random.uniform(*BETWEEN)):
+        # A disk that is full or away for now is no reason to end. The next pass tries again.
+        with contextlib.suppress(OSError):
+            look(dirs)
+
+
+def start(stop: threading.Event, dirs: paths.Dirs) -> threading.Thread:
+    """Run `watch` in a thread of its own. A program that ends need not wait for it.
+
+    The server and the recorder of a computer each do this. What is kept of a look is one file for
+    both, so the first of them whose turn comes makes the look of the day, and the other one finds
+    it made."""
+    thread = threading.Thread(target=watch, args=(stop, dirs), name="jobos-newer", daemon=True)
+    thread.start()
+    return thread
 
 
 def _connection() -> http.client.HTTPSConnection:
