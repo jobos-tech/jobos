@@ -209,7 +209,6 @@ class Handed:
         if found == self.written and 0 <= now - self.at < KEEP_SECONDS:
             return
         try:
-            self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             shared.save(self.path, {"at": now, "listening": found[0], "playing": found[1]})
         except OSError:
             return      # as on Windows while the recorder reads it. The next look writes it
