@@ -428,18 +428,25 @@ class Records(Case):
         self.assertEqual(self.kept(), [self.of_day["id"]])
 
     def test_a_meeting_over_midnight_stands_in_the_record_of_the_day_on_which_it_began(self):
-        midnight = int(datetime(2026, 3, 14).timestamp())
-        before = self.written("day", "Friday", day="2026-03-13")
+        # A midnight of this computer's own calendar with the records of its two days. It is
+        # days before the recordings of the case: by some clocks the day of those begins among
+        # them, and by others it is not 2026-03-14.
+        midnight = int(datetime(2026, 3, 10).timestamp())
+        before = self.written("day", "Monday", day="2026-03-09")
+        after = self.written("day", "Tuesday", day="2026-03-10")
         self.day(self.client, midnight - 8 * P, "qqqqLLLLLLLLqqqq")
         self.watch.once()
-        for first, days in ((midnight + 2 * P, [before["id"], self.of_day["id"]]),
-                            (midnight + 6 * P, [self.of_day["id"]])):
+        for first, days in ((midnight + 2 * P, [before["id"], after["id"]]),
+                            (midnight + 6 * P, [after["id"]])):
             with self.subTest(periods=(first - midnight) // P):
                 plan = self.plan(first, first + 10)["plan"]
                 self.assertEqual([note["id"] for note in plan["day_notes"]], days)
 
     def test_a_stretch_that_ends_at_midnight_is_not_of_the_next_day(self):
-        midnight = int(datetime(2026, 3, 14).timestamp())
+        # The first second of the day of which the case has a record: the day of `T0` in this
+        # computer's own calendar, whichever date that is.
+        day = datetime.fromtimestamp(T0)
+        midnight = int(datetime(day.year, day.month, day.day).timestamp())
         self.assertEqual(self.date(midnight), self.of_day["day"])
         self.assertEqual(self.plan(midnight - 3600, midnight)["plan"]["day_notes"], [])
         self.assertEqual(len(self.plan(midnight - 3600, midnight + 1)["plan"]["day_notes"]), 1)
