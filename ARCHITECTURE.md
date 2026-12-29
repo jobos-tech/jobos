@@ -3672,12 +3672,11 @@ as text, and the section is empty.
 Of the table's rows, three exist: the tools, one piece of recurring work, and the message with which
 that work ends. The tools are `jobos_computers`, `jobos_timeline`, `jobos_activity`, `jobos_search`,
 `jobos_screen`, `jobos_meetings`, `jobos_said`, `jobos_transcript`, `jobos_recall`,
-`jobos_remember` and `jobos_add_statements`. The first nine read what the server has and change
-nothing there. The other two write through the owner API: `jobos_remember` notes of the job, and
-`jobos_add_statements` new statements, and neither anything else. What a tool returns becomes part
-of the agent's
-conversation, and so it goes to the model provider that the profile uses, as everything does that an
-agent reads.
+`jobos_remember`, `jobos_add_statements` and `jobos_work`. Those that write are `jobos_remember` and
+`jobos_add_statements`: through the owner API the first writes notes of the job and the second new
+statements, and neither anything else. The others read what the server has and change nothing there.
+What a tool returns becomes part of the agent's conversation, and so it goes to the model provider
+that the profile uses, as everything does that an agent reads.
 
 `jobos_screen` answers with the path of a picture, which the agent opens with its own image tool.
 The file is written into `jobos-screens/<job>/` in the temporary directory, and Hermes sets that to
@@ -3882,9 +3881,10 @@ the last answer of a run. The skill's last step says what that is: a message in 
 `[SILENT]` alone where a scheduled run found nothing to record, which Hermes does not send.
 
 With the setting `evening_screens` a person keeps the screens from the pass. `jobos_activity`,
-`jobos_search` and `jobos_screen` then refuse in a run of the job `jobos-evening`, before the server
-is asked for anything. This is a check in the code: the job's prompt also says that the pass does
-not ask what stood on the screens, but a model can be talked out of a request by what it reads.
+`jobos_search`, `jobos_screen` and `jobos_work` then refuse in a run of the job `jobos-evening`,
+before the server is asked for anything. This is a check in the code: the job's prompt also says
+that the pass does not ask what stood on the screens, but a model can be talked out of a request by
+what it reads.
 `jobos_said` still answers: what it finds is in the transcripts, which the pass reads in any case.
 Which job is running is Hermes's own word, `current_cron_execution`, asked at every call and on the
 thread on which Hermes calls the tool. Hermes binds it to the context of a run before it makes the

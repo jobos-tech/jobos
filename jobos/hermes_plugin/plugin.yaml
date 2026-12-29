@@ -18,6 +18,7 @@ provides_tools:
   - jobos_recall
   - jobos_remember
   - jobos_add_statements
+  - jobos_work
 config_schema:
   job:
     type: str

@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 import logging
 
-from . import evening, following, memory, schemas, section, statements, tools, usage, words
+from . import evening, following, memory, schemas, section, statements, tools, usage, words, work
 
 log = logging.getLogger(__name__)
 
@@ -31,7 +31,8 @@ TOOLS = ((schemas.COMPUTERS, tools.computers), (schemas.TIMELINE, tools.timeline
          (schemas.SCREEN, tools.screen), (schemas.MEETINGS, tools.meetings),
          (schemas.SAID, words.spoken), (schemas.TRANSCRIPT, tools.transcript),
          (schemas.RECALL, memory.recall), (schemas.REMEMBER, memory.remember),
-         (schemas.ADD_STATEMENTS, statements.add))
+         (schemas.ADD_STATEMENTS, statements.add),
+         (schemas.WORK, work.tell))
 """The tools, each with what the model reads of it and the handler that answers. A handler is
 given the settings, with `scheduled`, `writer`, `follows`, `chat` and `agent` beside them, and the
 arguments, and returns JSON text. `register` gives them to Hermes, and in JobOS `jobos mcp` offers

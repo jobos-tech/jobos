@@ -28,8 +28,8 @@ from tests.test_hermes_plugin_words_search import found, place
 SOURCE = Path(hermes_plugin.__file__).parent
 
 SCREENS = {"jobos_activity": {}, "jobos_search": {"words": "QF-20817"},
-           "jobos_screen": {"at": "2026-03-14T14:58:15"}}
-"""The three tools, each with arguments that it takes."""
+           "jobos_screen": {"at": "2026-03-14T14:58:15"}, "jobos_work": {}}
+"""These tools, each with arguments that it takes."""
 
 OFF = "without"
 """What the setting holds where the pass is to work without the screens."""
@@ -47,6 +47,20 @@ NOT_TOLD = (
     "of the day from the times of the recordings, which jobos_timeline gives, and from the "
     "meetings. In a chat, tell the person this. `jobos hermes install JOB --evening-screens on` "
     "gives the pass the screens back, and this tool then answers everywhere.")
+
+
+def worked(day="2026-03-14", begins=T - 600, ends=T):
+    """The server's answer about a day with one stretch, which has no name yet."""
+    minutes = (ends - begins) // 60
+    return 200, {
+        "day": day, "from": begins, "to": ends, "until": ends, "pieces": [], "out": [],
+        "sums": {"work": 0, "no_work": 0, "unnamed": minutes, "out": 0}, "small": [], "aside": [],
+        "unnamed": [{"from": begins, "to": ends, "minutes": minutes, "clients": ["c_1"],
+                     "gaps": [], "times": [["c_1", begins, ends]], "meeting": None,
+                     "words": "read", "left": False, "head": "ledger.csv - Table",
+                     "rows": [f"  {minutes} min  ledger.csv - Table"]}],
+        "known": [], "open": [], "naming": True,
+        "reading": {"engine": "example 1.0", "sentence": None, "computers": []}}
 
 
 @dataclass(frozen=True)
@@ -79,7 +93,8 @@ class InHermes(Beside):
                 {"client": "c_1", "start": T - 60, "end": T}]}),
             JOB + "/meetings": (200, {"meetings": [MEETING]}),
             JOB + "/meetings/m": (200, {"meeting": MEETING, "turns": []}),
-            JOB + "/notes": (200, {"notes": [], "more": False})}
+            JOB + "/notes": (200, {"notes": [], "more": False}), JOB + "/work": worked(),
+            JOB + "/settings": (200, {"switches": [{"name": "name_work", "on": True}]})}
         self.now = T + 0.75
         patch = mock.patch.object(tempfile, "tempdir", str(self.where))
         patch.start()
@@ -105,18 +120,27 @@ class InHermes(Beside):
 
     def as_today(self, name, args):
         """What a tool answers in a chat of an agent whose settings do not name the screens."""
-        return self.call(self.loaded(), name, args)
+        return self.call(self.loaded(says=None), name, args)
+
+    def has_the_screens(self, context, name, args):
+        """Hold a tool to answer in this context as it does in a chat. `jobos_work` gives a run that
+        can name nothing less than a chat (`tests/test_work_plugin.py`), and is held to answer."""
+        answer, today = self.call(context, name, args), self.as_today(name, args)
+        if name == "jobos_work":
+            answer, today = ({key: one[key] for one in [said[0]] for key in ("day", "note")}
+                             for said in (answer, today))
+        self.assertEqual(answer, today)
 
 
 class TheBarrier(InHermes):
-    def test_in_the_chat_each_of_the_three_gives_something_of_a_screen(self):
+    def test_in_the_chat_each_of_them_gives_something_of_a_screen(self):
         """What the other tests hold their answers to."""
         for name, args in SCREENS.items():
             with self.subTest(tool=name):
                 answer, asked = self.as_today(name, args)
                 self.assertNotIn("error", answer)
                 self.assertIn(JOB + {"jobos_activity": "/activity", "jobos_search": "/search",
-                                     "jobos_screen": "/frame"}[name], asked)
+                                     "jobos_screen": "/frame", "jobos_work": "/work"}[name], asked)
         self.assertEqual(self.as_today("jobos_activity", {})[0]["text"], TEXT)
 
     def test_in_a_run_of_the_pass_each_refuses_and_the_server_is_asked_for_nothing(self):
@@ -135,7 +159,7 @@ class TheBarrier(InHermes):
             context = self.loaded(says, evening_screens=OFF)
             for name, args in SCREENS.items():
                 with self.subTest(says=says, tool=name):
-                    self.assertEqual(self.call(context, name, args), self.as_today(name, args))
+                    self.has_the_screens(context, name, args)
 
     def test_with_the_setting_on_a_run_of_the_pass_has_the_screens(self):
         """An agent that was set up by an earlier version has no line for the setting."""
@@ -143,7 +167,7 @@ class TheBarrier(InHermes):
             context = self.loaded(THE_PASS, **settings)
             for name, args in SCREENS.items():
                 with self.subTest(settings=settings, tool=name):
-                    self.assertEqual(self.call(context, name, args), self.as_today(name, args))
+                    self.has_the_screens(context, name, args)
 
     def test_a_value_that_is_not_the_empty_text_keeps_the_screens_out(self):
         """Hermes's own command keeps `off` and `no` as false and `none` as nothing, and a person
@@ -212,7 +236,7 @@ class NotTold(InHermes):
         (Execution(""), "it named the job ''"),
         (Execution(["jobos-evening"]), "it named the job ['jobos-evening']"))
 
-    def test_the_three_refuse_and_say_so_and_the_server_is_asked_for_nothing(self):
+    def test_they_refuse_and_say_so_and_the_server_is_asked_for_nothing(self):
         for says, why in self.CASES:
             context = self.loaded(says, evening_screens=OFF)
             for name, args in SCREENS.items():
@@ -236,7 +260,7 @@ class NotTold(InHermes):
             context = self.loaded(says, evening_screens="")
             for name, args in SCREENS.items():
                 with self.subTest(says=says, tool=name):
-                    self.assertEqual(self.call(context, name, args), self.as_today(name, args))
+                    self.has_the_screens(context, name, args)
 
 
 class Written:
@@ -339,7 +363,7 @@ class TheList(unittest.TestCase):
                     bool(re.search("screen|picture", first.lower()) or asks - NO_SCREEN),
                     f"it says {first!r} and asks the server for {sorted(asks)}")
 
-    def test_the_list_has_the_three_and_names_no_tool_that_is_not_there(self):
+    def test_the_list_has_these_and_names_no_tool_that_is_not_there(self):
         self.assertEqual(sorted(evening.SCREENS), sorted(SCREENS))
         self.assertLessEqual(set(SCREENS), {schema["name"] for schema in self.tools})
 
@@ -355,7 +379,8 @@ class TheList(unittest.TestCase):
                 "jobos_transcript": {"meetings", "clients"},
                 "jobos_recall": {"notes", "statements"},
                 "jobos_remember": {"meetings", "notes"},
-                "jobos_add_statements": {"statements"}}.items():
+                "jobos_add_statements": {"statements"},
+                "jobos_work": {"work", "clients", "settings", "text"}}.items():
             with self.subTest(tool=name):
                 self.assertEqual(asks[name], expected | {"clock"})
 

@@ -155,17 +155,19 @@ class Tools(unittest.TestCase):
 
     def test_the_documents_count_the_tools_that_there_are(self):
         """How many tools the plugin has and `jobos mcp` offers, and how many of them only read."""
-        counts = "no one two three four five six seven eight nine ten eleven twelve".split()
+        counts = ("no one two three four five six seven eight nine ten eleven twelve thirteen "
+                  "fourteen fifteen sixteen").split()
         all_of_them, reads = counts[len(TOOLS)], counts[len(mcp.READS)]
         for told in (f"A session started afterward has {all_of_them} tools:",
                      f"{reads.capitalize()} of the tools read what the server has",
                      f"can have the same {all_of_them} tools"):
             with self.subTest(told):
                 self.assertIn(told, flat("docs/agents.md"))
-        listed = re.search(r"The tools are (`jobos_[^.]*)\. The first (\w+) read",
+        listed = re.search(r"The tools are (`jobos_[^.]*)\. Those that write are (`jobos_[^:]*):",
                            flat("ARCHITECTURE.md"))
-        self.assertEqual(re.findall(r"`(\w+)`", listed[1]), [schema["name"] for schema, _ in TOOLS])
-        self.assertEqual(listed[2], reads)
+        for told, those in ((listed[1], TOOLS),
+                            (listed[2], [one for one in TOOLS if one[0] not in mcp.READS])):
+            self.assertEqual(re.findall(r"`(\w+)`", told), [schema["name"] for schema, _ in those])
 
     def test_the_tools_that_a_pass_is_kept_from_are_those_of_the_plugins_list(self):
         *others, last = (f"`{name}`" for name in evening.SCREENS)

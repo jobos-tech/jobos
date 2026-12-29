@@ -21,6 +21,7 @@ from tests.test_hermes_plugin import EVERY_TOOL, NO_ZONE, OLDER
 from tests.test_hermes_plugin_answers import (CLIENTS, DELETED, JOB, LAPTOP, MEETING, NO_JOB,
                                               NOT_THERE, NOTE, NOTHING, TOWER, Beside, BothWays,
                                               refusal)
+from tests.test_hermes_plugin_evening_screens import worked
 from tests.test_hermes_plugin_words import BesideTheServer, Noting
 from tests.test_hermes_plugin_words_activity import TEXT, told
 from tests.test_hermes_plugin_words_note import computer
@@ -158,7 +159,13 @@ def each_tool(case, now):
             {("POST", JOB + "/statements"): (200, {"answers": [{"written": {"id": "s_1"}}]})},
             {"written": {"writer": "unattended", "day": today,
                          "statements": [{"kind": "fact", "text": "It holds."}]}},
-            {"job": "acme", "day": today, "added": 1, "answers": ["s_1"], "note": mock.ANY})}
+            {"job": "acme", "day": today, "added": 1, "answers": ["s_1"], "note": mock.ANY}),
+        "jobos_work": (
+            {}, clients | {JOB + "/work": worked(today, AT, AT + HOUR)}, {"work": {"day": [today]}},
+            {"today": today, "job": "acme", "day": today, "note": None,
+             "list": f"{date.fromisoformat(today):%A %Y-%m-%d}, acme: 1 h without a name.\n\n"
+                     f"  {shown(case, AT, '%H:%M')} to {shown(case, AT + HOUR, '%H:%M')}  "
+                     "ledger.csv - Table\n\nNobody has named this day yet."})}
 
 
 class Clocks(Noting, Beside):
@@ -312,8 +319,10 @@ class TheHourThatComesTwice(Clocks):
             more = {"jobos_activity": {"from": at, "to": JOBS.written(moment + 60, ISO)},
                     "jobos_screen": {"at": at}}
             for name, args in EVERY_TOOL:
-                if name == "jobos_add_statements":
-                    continue        # it answers with a day and with no time
+                if name in ("jobos_add_statements", "jobos_work"):
+                    # The one answers with a day and with no time. The other writes its times into a
+                    # text, which `tests/test_work_plugin.py` holds.
+                    continue
                 with self.subTest(tool=name, at=at):
                     given = self.by_the_plugin(name, more.get(name, args))
                     [[one], *_] = [given[key] for key in ("computers", "stretches", "places",
@@ -424,6 +433,8 @@ class Refused(Clocks):
 class ByMcp(BothWays):
     def test_jobos_mcp_goes_by_the_same_clock(self):
         for name, (args, answers, _, expected) in each_tool(JOBS, NOW).items():
+            if name == "jobos_work":
+                continue    # over MCP the day can be named (`tests/test_work_plugin.py`, `ByMcp`)
             with self.subTest(tool=name):
                 if name == "jobos_screen":      # `jobos mcp` gives a picture itself
                     answers = {JOB + "/frame": NOTHING}

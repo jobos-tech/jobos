@@ -38,7 +38,7 @@ Hermes gateway that is running loads a plugin when it is switched on. Where the 
 already, the command switches it off and on again for that, and the gateway has what was set. One
 gateway serves all agents. If it still answers without the tools, start it again with `hermes -p
 default gateway restart`, or with `hermes -p NAME gateway restart` where that agent has a gateway of
-its own. A session started afterward has eleven tools:
+its own. A session started afterward has twelve tools:
 
 | Tool | What the agent learns |
 |---|---|
@@ -53,6 +53,7 @@ its own. A session started afterward has eleven tools:
 | `jobos_recall` | the job's notes and statements, found by words, kind or age, the newest first; one of them whole, a long note in parts |
 | `jobos_remember` | writes a note of the job: the record of a meeting, the record of a day, or a fact |
 | `jobos_add_statements` | writes down what was decided, promised or left open: from a meeting or a document, each with its quote, or what you ask it in a chat to keep |
+| `jobos_work` | what a day or several days went to: the pieces of work with their hours, and for one day their times and what has no name yet, with what stood on the screens; or one piece of work, and where you left it |
 
 `jobos_activity` and `jobos_search` answer from the words that the server has read on the recorded
 screens, so they need a recognizer on the server's computer ([The words on the
@@ -95,7 +96,7 @@ writes a short name such as `007` or `off` into the agent's settings in double q
 plugin reads it without them. Where the setting holds a number or a switch all the same, a tool
 says so and names that command, which writes the name so that it stays text.
 
-Nine of the tools read what the server has and change nothing there. `jobos_remember` writes notes
+Ten of the tools read what the server has and change nothing there. `jobos_remember` writes notes
 of the job and nothing else, and `jobos_add_statements` adds statements
 ([What was decided and promised](memory.md)) and changes none that is there. All of the tools ask
 the server on this computer and no other: the
@@ -418,8 +419,9 @@ statements wait to be accepted.
 jobos hermes install acme --evening 18:30 --evening-screens off
 ```
 
-keeps the pass from the screens. In a run of the pass `jobos_activity`, `jobos_search` and
-`jobos_screen` then give the agent nothing, whatever it asks for, and the server is not asked.
+keeps the pass from the screens. In a run of the pass `jobos_activity`, `jobos_search`,
+`jobos_screen` and `jobos_work` then give the agent nothing, whatever it asks for, and the server is
+not asked.
 `jobos_said` still answers, because it looks into the transcripts alone. The
 records of the meetings are written as before, and the record of the day from the times of the
 recordings and from the meetings. `--evening-screens on` gives the pass the screens back, and an
@@ -431,8 +433,7 @@ install without the option leaves this as it was. The option does not cover ever
   chat, and a transcript in which somebody read aloud from a screen.
 - What is kept from the screens is the cron job as the plugin made it. One that you rename in
   Hermes, or give a toolset that hands work to other agents, is no longer kept from them.
-- Where Hermes cannot say which job is running, the three tools refuse in a chat as well, and say
-  so.
+- Where Hermes cannot say which job is running, these tools refuse in a chat as well, and say so.
 
 The pass is a cron job of the agent, `jobos-evening`. The plugin makes it when Hermes's gateway
 loads the plugin: when the plugin is switched on, which the command does last, and when the gateway
@@ -693,7 +694,7 @@ and anything on macOS or Windows.
 
 ## Giving another agent the recordings
 
-An agent other than Hermes can have the same eleven tools, if it takes tools by the Model Context
+An agent other than Hermes can have the same twelve tools, if it takes tools by the Model Context
 Protocol from a program that it starts. For Claude Code, the Claude application, Codex, Cursor, VS
 Code and Gemini CLI one command sets that up. On the computer that runs the server, and as the
 account that runs it:
@@ -858,11 +859,12 @@ and 2024-11-05. [ARCHITECTURE.md](../ARCHITECTURE.md#other-agents) says how it i
 It was tried on Debian 13 with Xfce, and not on macOS or Windows. Hermes Agent 1.1.1 used the seven
 tools that there were then through the program. Claude Code 2.1.358, Codex 0.180.0 and Gemini CLI
 0.74.1 were installed as their makers say and not signed in: `jobos connect` entered a job into
-each, each started the program from its entry and had the eleven tools, and `jobos disconnect` took
-the entries out. No model of theirs was asked, so what these agents do with the tools in a chat is
-not known. No model at all has used `jobos_activity`, `jobos_search`, `jobos_said` or
-`jobos_add_statements` through the program. The entries for the Claude application, Cursor and VS
-Code are made as their makers' documentation says, and have not been tried.
+each, each started the program from its entry and had the eleven tools of that day, and `jobos
+disconnect` took the entries out. No model of theirs was asked, so what these agents do with the
+tools in a chat is not known. No model at all has used `jobos_activity`, `jobos_search`,
+`jobos_said`, `jobos_add_statements` or `jobos_work` through the program. The entries for the Claude
+application, Cursor and VS Code are made as their makers' documentation says, and have not been
+tried.
 
 ## What your agents have read
 
