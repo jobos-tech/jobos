@@ -347,7 +347,10 @@ _STEPS = {
     ],
     # What the replies rest on, whose table is new. A JobOS that does not know it would delete a
     # stretch and leave the replies that repeat its words.
-    14: [],
+    14: [
+        # Since when an agent has a task. One that has it already is not known to have forgotten it.
+        "ALTER TABLE tasks ADD COLUMN working_at REAL",
+    ],
 }
 """What brings a file from the schema before to each later one, in the order it is applied.
 

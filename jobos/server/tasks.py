@@ -27,7 +27,8 @@ that it needs none), `done` (the person, or an agent on their word, said that it
 deleted the message), `own_words` (the person wrote there after it, and nothing shows that this was
 the answer), `not_named` (the message is for others) or `short` (it asks nothing). The last two are
 found when a message is filed, by the rules of `jobos.server.addressing`. What is set aside is
-closed after `addressing.ASIDE_DAYS` days, with the word that it has.
+closed after `addressing.ASIDE_DAYS` days, with the word that it has. What an agent has and says
+nothing of for `WORKING_DAYS` days is the person's again. Both are looked at with each delivery.
 
 An edit of a message whose task nobody has looked at changes that task's words, and whom it is
 meant for is asked anew. An edit of one that was taken is a new version, and so a new task,
@@ -152,6 +153,8 @@ _PLACE = ("why", "own_message", "was")
 """The columns that say of a task that is off the list how it came there."""
 _SAID = ("what", "missing", "to_do", "deadline", "whom", "part_of", "kept", "lost_at")
 """The columns that hold what an agent or the person said of a task."""
+WORKING_DAYS = 1
+"""After how many days a task that an agent has is the person's, where nothing was said of it."""
 CARD_STATES = ("queued", "working", "blocked", "ended")
 """What can be reported of the card on which an agent works on a task."""
 CLOSINGS = ("dismissed", "no_reply", "done")
@@ -184,7 +187,8 @@ _COUNT = 2 ** 31          # a count below this fits every column and every reade
 # message mentions the person, 0 where it mentions others alone, and NULL where it mentions
 # nobody. `tasks.own_message` is the message of the person's own that set the task aside, `was`
 # where the task stood before something that was read took it off the list, and `kept` whether
-# the person brought it back. The drafts that one call wrote are one round.
+# the person brought it back. `working_at` is since when an agent has it, and NULL while none has.
+# The drafts that one call wrote are one round.
 TABLES = """
 CREATE TABLE IF NOT EXISTS conversations (
     job      TEXT NOT NULL,
@@ -251,6 +255,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     aside_at     REAL,
     lost_at      REAL,
     was          TEXT,
+    working_at   REAL,
     UNIQUE (job, source, conversation, message, version)
 );
 CREATE INDEX IF NOT EXISTS tasks_by_job_state ON tasks (job, state);
@@ -526,11 +531,15 @@ class Tasks:
 
     def _age(self, db, job: str, at: float) -> None:
         """Close what was set aside `addressing.ASIDE_DAYS` days ago or longer, with the word
-        that it has."""
-        rows = db.execute("SELECT id FROM tasks WHERE job = ? AND state = 'aside' "
-                          "AND aside_at <= ?", (job, at - addressing.ASIDE_DAYS * 24 * 3600))
-        for row in rows.fetchall():
-            self.put(db, row["id"], "closed", at)
+        that it has, and give the person what an agent took `WORKING_DAYS` days ago or longer and
+        said nothing more of. Whoever took it in a chat may have forgotten it, and the person owes
+        it all the same."""
+        for state, since, days, then in (("aside", "aside_at", addressing.ASIDE_DAYS, "closed"),
+                                         ("working", "working_at", WORKING_DAYS, "yours")):
+            rows = db.execute(f"SELECT id FROM tasks WHERE job = ? AND state = '{state}' "
+                              f"AND {since} <= ?", (job, at - days * 24 * 3600))
+            for row in rows.fetchall():
+                self.put(db, row["id"], then, at)
 
     def _health(self, db, reader: tuple, delivery: dict, at: float) -> None:
         """Keep what a delivery says of the reader itself, and an event where that is news:
@@ -959,7 +968,8 @@ class Tasks:
 
         `queued` says that the card exists and nobody has taken it: the task still waits, and
         an edit of its message still replaces its words. `working` takes a task that waits.
-        `blocked` changes no state. `ended` closes a task that waits or that the agent has as
+        `blocked` changes no state. With each of the three the `WORKING_DAYS` of a task that the
+        agent has begin anew. `ended` closes a task that waits or that the agent has as
         `no_reply`. Any other stays what it is, because the card is done and the person's part
         is not: a draft of it awaits the person, it is the person's or waits for somebody else,
         or it was set aside. A note that is not empty replaces the task's note. A task has
@@ -985,7 +995,8 @@ class Tasks:
                 db.execute("UPDATE tasks SET note = ? WHERE id = ?", (note, task["id"]))
             if task["state"] != "closed":
                 db.execute("UPDATE tasks SET card = ? WHERE id = ?", (card, task["id"]))
-                if state == "working" and task["state"] == "new":
+                if state == "working" and task["state"] == "new" \
+                        or state != "ended" and task["state"] == "working":
                     self.put(db, task["id"], "working", self.clock())
                 elif state == "ended" and task["state"] in ("new", "working"):
                     self.put(db, task["id"], "closed", self.clock(), why="no_reply")
@@ -1129,7 +1140,8 @@ class Tasks:
             raise ValueError(f"no state or no column of a task: {state}, {', '.join(columns)}")
         if state != "ready":
             self._retire(db, identifier, at)
-        place = {"state": state, "was": None, "closed_at": at if state == "closed" else None}
+        place = {"state": state, "was": None, "closed_at": at if state == "closed" else None,
+                 "working_at": at if state == "working" else None}
         if state == "aside":
             place["aside_at"] = at
         elif state != "closed":

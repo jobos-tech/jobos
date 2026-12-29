@@ -1,5 +1,6 @@
 """What takes a task off the list by itself: what the person writes, an edit and a deletion by the
-author of the message, and two days aside. And what does not."""
+author of the message, and two days aside. And what does not. And who has it again after a day in
+which an agent said nothing of it."""
 
 import threading
 import unittest
@@ -448,6 +449,68 @@ class TwoDays(WritingCase):
         self.clock.now += 30 * DAY
         self.deliver(list=[listed()])
         self.assertEqual(self.stands(5), [("new", None)])
+
+
+class ADay(WritingCase):
+    """A chat that takes a task and forgets it would leave the person with one that they owe and
+    that does not stand among their own."""
+
+    def working(self, *numbers, job="acme"):
+        """Tasks that an agent took just now."""
+        for number in numbers:
+            self.deliver(read(said(number, COUNT)), job=job)
+            with self.tasks._write() as db:
+                self.tasks.put(db, self.whole(job=job)["id"], "working", self.clock.now,
+                               to_do="the list")
+        return [task["id"] for task in reversed(self.tasks.tasks(job))]
+
+    def test_what_an_agent_took_and_said_nothing_more_of_is_the_persons_after_a_day(self):
+        [task], began = self.working(5), self.clock.now
+        self.clock.now = began + DAY - 1
+        self.deliver(list=[listed()])
+        self.assertEqual(self.stands(5), [("working", None)])
+        self.clock.now = began + DAY
+        self.assertEqual(self.deliver(list=[listed()]), {"ok": True, "filed": 0, "closed": 0})
+        shown = self.tasks.task("acme", task)
+        self.assertEqual((shown["state"], shown["who"], shown["to_do"], shown["closed"]),
+                         ("yours", "you", "the list", None))
+        self.assertEqual(self.row(task)["kept"], 0, "it is not the person who said so")
+        self.assertEqual(self.connection.execute("SELECT * FROM changes").fetchall(), [])
+
+    def test_a_pass_that_failed_does_it_too_and_never_that_of_another_job(self):
+        for job in ("acme", "globex"):
+            self.working(5, job=job)
+        self.clock.now += DAY
+        self.deliver(ok=False, error="no_browser")
+        self.assertEqual([self.whole(job=job)["state"] for job in ("acme", "globex")],
+                         ["yours", "working"])
+
+    def test_whatever_is_said_of_it_begins_the_day_anew(self):
+        """Also a report that its card is blocked. One that nobody has taken stays that."""
+        self.deliver(read(said(5, COUNT)))
+        task = self.whole()["id"]
+        for state in ("working", "blocked", "queued", "working"):
+            self.tasks.card("acme", task, "card-1", state)
+            self.clock.now += DAY - 1
+            self.deliver(list=[listed()])
+            self.assertEqual(self.stands(5), [("working", None)], state)
+        self.clock.now += 1
+        self.deliver(list=[listed()])
+        self.assertEqual(self.stands(5), [("yours", None)])
+
+    def test_what_the_agent_took_before_this_was_kept_stays_with_it(self):
+        self.working(5)
+        self.connection.execute("UPDATE tasks SET working_at = NULL")
+        self.clock.now += 30 * DAY
+        self.deliver(list=[listed()])
+        self.assertEqual(self.stands(5), [("working", None)])
+
+    def test_what_awaits_the_person_awaits_them_however_long_it_does(self):
+        [task] = self.working(5)
+        self.tasks.draft("acme", task, "No, it did not.")
+        self.clock.now += 30 * DAY
+        self.deliver(list=[listed()])
+        self.assertEqual(self.stands(5), [("ready", None)])
 
 
 class Listening:

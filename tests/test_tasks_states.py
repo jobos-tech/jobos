@@ -84,6 +84,16 @@ class Putting(StatesCase):
         self.assertEqual((held["why"], held["aside_at"], held["closed_at"]),
                          ("short", 1000.0, None))
 
+    def test_a_task_that_an_agent_has_says_since_when(self):
+        first, second = self.filed(1), self.filed(2)
+        self.put(second, "new", part_of=first)
+        for state in tasks_module.STATES:
+            with self.subTest(state=state):
+                self.put(first, "working", at=1000.0)
+                self.put(first, state, at=2000.0)
+                self.assertEqual([self.row(task)["working_at"] for task in (first, second)],
+                                 [2000.0 if state == "working" else None] * 2)
+
     def test_a_task_that_closes_after_it_was_aside_keeps_both(self):
         task = self.filed()
         self.put(task, "aside", at=1000.0, why="short")
