@@ -67,13 +67,16 @@ wget -qO- https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | s
 Or say this to a coding agent that runs commands on that computer:
 
 ```
-Install JobOS on this computer. Read https://raw.githubusercontent.com/jobos-tech/jobos/main/docs/agent-install.md and follow it.
+Install JobOS on this computer. Read https://raw.githubusercontent.com/jobos-tech/jobos/main/docs/agent-install.md and follow it. Ask me before you install anything.
 ```
 
 [The file](agent-install.md) is short and written for the agent. It has the agent tell you what
 is recorded and where that stays, and wait for your yes before anything records. It leaves passwords
 and the system's questions to you, and has the agent open no recording: the first picture of your
-screen is for you to look at. No agent has followed it on a real computer yet.
+screen is for you to look at. A Hermes agent has followed it in trials on a virtual machine with
+Debian 13, with two models. The smaller one sometimes ran the install line before it had asked,
+which is why the sentence above ends as it does. No agent has followed the file on a real computer
+yet.
 
 Either script installs JobOS for the account that runs it, with [uv](https://docs.astral.sh/uv/).
 If there is no `uv` command, and no uv in the directory that uv's own installer puts it into, it
@@ -160,7 +163,8 @@ The command ends with what was removed, what was kept and where, and what it cou
 the line that removes it by hand where there is one. Where something could not be removed, put that
 right as it says and type the line given: it goes on from there. What you keep lies in the three
 directories that `jobos paths` names, but for recordings that your settings place elsewhere. Run
-`jobos paths` before, because it goes with the tool.
+`jobos paths` before, because it goes with the tool. If your JobOS does not know `jobos uninstall`
+yet, `jobos update` brings one that does.
 
 | Option | |
 |---|---|

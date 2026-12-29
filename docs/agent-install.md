@@ -11,8 +11,8 @@ setting or a program that this file does not name.
 
 ## What stays the person's
 
-- **The yes to being recorded.** Ask for it in plain words, and wait for it, before you run the
-  command that starts the recording.
+- **The yes to being recorded.** Ask for it in plain words, and wait for it, before you install
+  anything and before you run the command that starts the recording.
 - **Passwords.** Never type one and never ask for one. A command that needs one is for the person
   to run, in a terminal of their own.
 - **The system's questions about the screen and the microphone.** The person answers them.
@@ -26,8 +26,8 @@ no transcript. Of what JobOS keeps, read only what the commands below print.
 1. Find out the system and its version, and on Linux whether the session is X11 or Wayland and
    which desktop it is.
 2. JobOS was tried on these, each time in a virtual machine with one screen and without a real
-   microphone. If this computer is not among them, tell the person that JobOS has not been tried on
-   such a one and may not record there, and ask whether to go on.
+   microphone. Tell the person so. If this computer is not among them, say that JobOS has not been
+   tried on such a one and may not record there, and ask whether to go on.
    - Linux with X11: Debian 13 with Xfce
    - Linux with Wayland: Debian 13 with GNOME 48, and no other Wayland desktop
    - Windows: Windows 11, without a graphics chip
@@ -35,8 +35,9 @@ no transcript. Of what JobOS keeps, read only what the commands below print.
 3. Find out how much room is free on the disk of the person's home directory, and tell them. Eight
    hours of a Linux desktop can come to three gigabytes of video, and JobOS takes no recording that
    would leave less than 5 gigabytes free.
-4. Find out whether there is a `jobos` command already. If `jobos --version` answers, stop and ask
-   the person what they want: the guide says how to [bring JobOS up to date](update.md).
+4. Find out whether there is a `jobos` command already. If `jobos --version` answers, run `jobos
+   client status` and tell the person first whether this computer is being recorded now. Then stop
+   and ask what they want: the guide says how to [bring JobOS up to date](update.md).
 
 ## 2. Say what is recorded, and ask
 
@@ -63,6 +64,10 @@ Then ask, and wait for the answers:
 
 ## 3. Install JobOS
 
+This file has a part "What stays the person's" and seven numbered sections. If one of them is
+missing in what you have read, your reader has cut the file. Fetch it whole, with curl or wget, and
+begin anew.
+
 - Linux and macOS:
   `curl -LsSf https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh`
 - Linux that has `wget` and no `curl`:
@@ -71,9 +76,12 @@ Then ask, and wait for the answers:
   `irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex`
 
 This records nothing. A comment at the top of each script says what it does, and that it installs
-uv first where the computer lacks it. The script ends with the command that sets the computer up: do
-not run it yet. If it names `jobos` by its full path, your shell does not find the name. Use that
-path in the commands below.
+uv first where the computer lacks it. Your program may ask the person before it runs such a line,
+and may call it dangerous, because it runs a script from the web. Tell them before you run it what
+the script does and that this question can come. The answer is theirs.
+
+The script ends with the command that sets the computer up: do not run it yet. If it names `jobos`
+by its full path, your shell does not find the name. Use that path in the commands below.
 
 ## 4. Install what the recorder needs
 
@@ -120,8 +128,8 @@ It asks for a line with a code that is not for you to read
 1. `jobos client status` says `The recorder is recording the screen and the sound.` If it says
    anything else, tell the person what, and go on once it records.
 2. A recording is closed every five minutes on the clock and delivered shortly after. Two minutes
-   after the next such time, run this on the computer that has the server, with the job's short
-   name, which the setup printed:
+   after the next such time, run this on the computer that has the server, in the person's home
+   directory, where they find the picture, with the job's short name, which the setup printed:
 
    ```
    jobos server frame acme -o screen.jpg
@@ -134,7 +142,7 @@ It asks for a line with a code that is not for you to read
 
 ## 7. Say how to stop it and how to remove it
 
-Tell the person this, and you are done:
+Tell the person this, and that they type it in a terminal and how they open one. Then you are done:
 
 - `jobos client pause` stops the recording until `jobos client resume`, or for a time: `--for 30m`.
 - `jobos client delete --last 15m` deletes what was recorded in the last fifteen minutes.

@@ -31,12 +31,13 @@ wget -qO- https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | s
 Or say this to a coding agent that runs commands on that computer:
 
 ```
-Install JobOS on this computer. Read https://raw.githubusercontent.com/jobos-tech/jobos/main/docs/agent-install.md and follow it.
+Install JobOS on this computer. Read https://raw.githubusercontent.com/jobos-tech/jobos/main/docs/agent-install.md and follow it. Ask me before you install anything.
 ```
 
 A script installs JobOS for your account with [uv](https://docs.astral.sh/uv/), and uv first where
 it is missing. It starts nothing, so nothing is recorded yet. The file for a coding agent tells it
-to ask you before anything is recorded. No agent has followed it on a real computer yet.
+to ask you before anything is recorded. A Hermes agent has followed it in trials on a virtual
+machine with Debian, and no agent on a real computer yet.
 
 JobOS records through `ffmpeg` and, on some systems, a few programs more. The setup says which of
 them your computer lacks, and [Installing JobOS](docs/install.md) has the lines that bring them on

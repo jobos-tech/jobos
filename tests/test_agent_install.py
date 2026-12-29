@@ -16,7 +16,7 @@ from tests.documents import ROOT, fenced, flat, guide, headings, read
 
 FILE = ROOT / "docs" / "agent-install.md"
 INSTALL = read("docs/install.md")
-MOST_LINES = 150
+MOST_LINES = 160
 WIDEST_LINE = 100
 MOST_QUOTED = 6         # lines in which the person is told where the recordings go
 
@@ -131,6 +131,16 @@ class AgentInstall(unittest.TestCase):
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, told)
         self.assertLess(self.text.index(quoted[-1]), self.text.index(self.records))
+
+    def test_an_agent_that_was_given_a_part_of_it_can_tell(self):
+        """A reader of web pages can cut a file without a word. Above the install lines the file
+        says what its whole has."""
+        said = " ".join(section(self.text, "## 3. Install JobOS").split("\n- ")[0].split())
+        self.assertIn('a part "What stays the person\'s" and seven numbered sections', said)
+        found = re.findall(r"^## (.+)$", self.text, re.MULTILINE)
+        self.assertEqual(found[0], "What stays the person's")
+        self.assertEqual([heading.split(".")[0] for heading in found[1:]],
+                         [str(number) for number in range(1, 8)])
 
     def test_it_names_no_command_that_prints_what_was_recorded(self):
         for command in self.commands:
