@@ -884,6 +884,8 @@ class TheRecordsFile(unittest.TestCase):
                  "DROP TRIGGER deletions_name_statements",
                  "ALTER TABLE deletions DROP COLUMN statements",
                  "ALTER TABLE notes DROP COLUMN wording", "DROP TABLE handouts",
+                 "ALTER TABLE deletions DROP COLUMN downloads",
+                 "DROP TABLE download_recordings", "DROP TABLE downloads",
                  "UPDATE meta SET value = '4' WHERE key = 'schema'")
         store = Store(self.path)
         self.addCleanup(store.close)

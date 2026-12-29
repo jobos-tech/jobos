@@ -169,6 +169,10 @@ class Computer(unittest.TestCase):
         kept.close()
         with contextlib.closing(sqlite3.connect(path)) as raw, raw:
             raw.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (str(form),))
+            if form < 10:
+                for table in ("download_recordings", "downloads"):
+                    raw.execute(f"DROP TABLE {table}")
+                raw.execute("ALTER TABLE deletions DROP COLUMN downloads")
             if form < 4:
                 for table in ("deletion_work", "deleted", "deletions"):
                     raw.execute(f"DROP TABLE {table}")

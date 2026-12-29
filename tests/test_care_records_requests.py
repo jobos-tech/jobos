@@ -275,7 +275,8 @@ class TheRecords(Case):
         raw = sqlite3.connect(self.store.path)
         self.addCleanup(raw.close)
         with raw:
-            for table in ("deletion_work", "deleted", "deletions", "heard", "handouts"):
+            for table in ("deletion_work", "deleted", "deletions", "heard", "handouts",
+                          "download_recordings", "downloads"):
                 raw.execute(f"DROP TABLE {table}")
             for column in ("open", "over_at", "anew_at"):
                 raw.execute(f"ALTER TABLE meetings DROP COLUMN {column}")
