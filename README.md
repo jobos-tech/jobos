@@ -1454,9 +1454,10 @@ Know what protects a value before you put one there
 - **A backup of `data` holds your passwords and keys.** Keep it where nobody else can read it.
 
 The commands were tried on Debian 13 by scripts, beside a real server and without one, and at a
-terminal at which a script typed. On macOS 27.2 their tests pass. On Windows nothing of them has
-run yet, so `run` has started no program there. No person has typed one of the commands on macOS or
-on Windows, and no agent has used them.
+terminal at which a script typed. On macOS 27.2 their tests pass. On Windows 11, in a virtual
+machine, they pass too, and `run` starts programs in them; the tests at a terminal do not run there,
+so no value has been typed at a console on Windows, and no `run` has been ended there with Ctrl-C.
+No person has typed one of the commands on macOS or on Windows, and no agent has used them.
 
 ## More computers
 
