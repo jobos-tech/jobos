@@ -361,6 +361,28 @@ class ExactlyOne(Case):
                  draft(3, LONGER, conversation=TEAM)]
         self.assertIsNone(self.answer(message(REPLY, conversation=ADA), three))
 
+    def test_of_two_of_one_task_carried_equally_well_it_is_the_first(self):
+        """They are replies to choose from, so the task is settled whichever it was."""
+        for said, second in ((REPLY, REPLY), (LONGER, LONGER), (f"{BRIEF} {REPLY}", BRIEF)):
+            with self.subTest(said=said):
+                both = [draft(1, REPLY), draft(2, second, task=1)]
+                self.assertEqual(self.answer(message(said), both),
+                                 taken(1, "same" if said == REPLY else "words"))
+        both = [draft(1, REPLY, conversation=TEAM), draft(2, REPLY, conversation=TEAM, task=1)]
+        self.assertEqual(self.answer(message(REPLY, conversation=ADA), both), taken(1, "same"),
+                         "also in the chat with whoever asked")
+        self.assertEqual(self.answer(message(REPLY, conversation=ADA),
+                                     [*both, draft(3, REPLY, conversation=ADA)]), taken(3, "same"),
+                         "the one that was written for this conversation goes before them")
+        self.assertEqual(self.answer(message(REPLY),
+                                     [*both, draft(3, REPLY, conversation=ADA)]), taken(1, "same"))
+        self.assertIsNone(self.answer(message(REPLY), [*both, draft(3, REPLY)]),
+                          "nobody can tell which of two tasks it was")
+
+    def test_of_two_of_one_task_the_one_that_is_carried_better_is_the_draft(self):
+        both = [draft(1, REPLY), draft(2, CHANGED, task=1)]
+        self.assertEqual(self.answer(message(CHANGED), both), taken(2, "same"))
+
     def test_a_draft_from_elsewhere_that_is_carried_better_is_the_draft(self):
         """Being written for this conversation decides between equals only."""
         for others, why in (

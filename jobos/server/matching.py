@@ -17,6 +17,7 @@ Everything here is a function of its arguments: no database and no clock.
 from __future__ import annotations
 
 import re
+from operator import itemgetter
 
 MATCH = 0.7
 """The share of a draft's distinct words that a message must carry to be that draft, sent
@@ -113,7 +114,9 @@ def answered(message, drafts, others=()) -> dict | None:
       conversation is the person's chat with whoever asked: its title is the name of the
       author of the message the task was filed for, with spaces and case set aside.
     - The message is the one draft it carries best. Of several carried equally well it is
-      the one written for its conversation, if that is one draft, and otherwise none.
+      the one written for its conversation, if that is one draft, and otherwise none. Several
+      drafts of one task are replies to choose from, and count as one here: the task is
+      settled whichever of them it was. Of these it is the one with the lowest id.
     - A message that carries no draft is one only as an answer in the person's own words:
       exactly one draft that counts was written for the message's conversation, and the
       message quotes the message that draft's task was filed for. A quote shows a message
@@ -142,13 +145,14 @@ def answered(message, drafts, others=()) -> dict | None:
         return _quoted(message, stood, others)
     best = max(part for part, _ in carried)
     top = [draft for part, draft in carried if part == best]
-    if len(top) > 1:
+    if not _of_one_task(top):
         top = [draft for draft in top if draft["conversation"] == here]
-    if len(top) != 1:
+    if not top or not _of_one_task(top):
         return None
-    if _other_work(top[0], text):
+    draft = min(top, key=itemgetter("id"))
+    if _other_work(draft, text):
         return None
-    return {"draft": top[0]["id"], "share": round(best, 3), "how": _how(top[0]["text"], text)}
+    return {"draft": draft["id"], "share": round(best, 3), "how": _how(draft["text"], text)}
 
 
 def quoted(message, asked, others=()) -> str | None:
@@ -163,6 +167,11 @@ def quoted(message, asked, others=()) -> str | None:
     shown = {one["id"] for one in asked if _quotes(message, {"asked": one}, others)
              and not _other_work({"text": "", "asked": one}, message["text"])}
     return shown.pop() if len(shown) == 1 else None
+
+
+def _of_one_task(drafts) -> bool:
+    """Whether all of these drafts answer the message of one task."""
+    return all(draft["asked"] == drafts[0]["asked"] for draft in drafts)
 
 
 def _stood(draft, sent) -> bool:

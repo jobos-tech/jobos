@@ -401,7 +401,7 @@ _GIVEN = ", ".join(f"{name} = CASE WHEN excluded.{name} != '' THEN excluded.{nam
 # that an edit closed for this one. A task has at most one draft that awaits the person.
 _TASK = (
     "SELECT t.*, c.title, c.kind, c.link, c.follow, (SELECT d.text FROM drafts d "
-    "WHERE d.task = t.id AND d.state = 'ready') AS draft, "
+    "WHERE d.task = t.id AND d.state = 'ready' ORDER BY d.id LIMIT 1) AS draft, "
     "m.sent AS own_sent, m.text AS own_text, (SELECT r.id FROM tasks r WHERE r.job = t.job "
     "AND r.source = t.source AND r.conversation = t.conversation AND r.message = t.message "
     "AND r.version = t.version - 1 AND r.why = 'replaced') AS replaces FROM tasks t "
@@ -685,6 +685,7 @@ class Tasks:
                 if was == "new":
                     closed += self._offer(db, key, chat, message, at)
             elif was == "new":
+                self._heard(db, job, message, at)
                 filed += self._version(db, key, chat, message, 1, at) is not None
             elif was == "edited":
                 counts = self._edited(db, key, chat, message, at)
@@ -777,7 +778,8 @@ class Tasks:
         whatever waits for a reply in a chat of two people, and in a group what somebody asked
         whom it quotes, or who wrote directly before it where it quotes nobody. Those are set
         aside, and name the message. None of it touches a task in which the person waits for
-        somebody else, or one that they brought back.
+        somebody else, or one that they brought back. A task that is part of another one goes
+        with that one, unless the message quotes it.
         """
         tasks = db.execute("SELECT * FROM tasks WHERE job = ? AND source = ? "
                            "AND conversation = ? AND message < ? "
@@ -797,7 +799,8 @@ class Tasks:
                 to = addressing.stands(task["author"], message["quote"])
             else:
                 to = before is not None and before["author"] == task["author"]
-            if task["state"] == "aside" or not (to or addressing.two(chat, task["author"])):
+            if task["state"] == "aside" or task["part_of"] is not None \
+                    or not (to or addressing.two(chat, task["author"])):
                 continue
             if task["to_do"]:
                 self.put(db, task["id"], "yours", at)
@@ -805,6 +808,27 @@ class Tasks:
                 self.put(db, task["id"], "aside", at, why="own_words",
                          own_message=message["id"], was=task["state"])
         return 0
+
+    def _heard(self, db, job: str, message: dict, at: float) -> None:
+        """Give the person back what waits for the author of a message that is new, in whatever
+        conversation it was written. One from before the message of the task, or from before the
+        reply with which the person asked something back, is no answer to it: a conversation can
+        be read a while after somebody wrote there."""
+        for task in db.execute(
+                "SELECT id, whom FROM tasks WHERE job = ?1 AND state = 'waiting' AND ?2 > "
+                "COALESCE((SELECT MAX(sent_message) FROM drafts WHERE task = tasks.id), message)",
+                (job, message["id"])).fetchall():
+            if addressing.alike(message["author"], task["whom"]):
+                self.put(db, task["id"], "yours", at)
+
+    def _alone(self, db, task: sqlite3.Row, at: float) -> None:
+        """Make what was part of a task a task of its own, because the message of that one is no
+        longer what it was. One that had the reply to both has none any more, and waits."""
+        waits = db.execute("SELECT id FROM tasks WHERE part_of = ? AND state = 'ready'",
+                           (task["id"],)).fetchall()
+        db.execute("UPDATE tasks SET part_of = NULL WHERE part_of = ?", (task["id"],))
+        for part in waits:
+            self.put(db, part["id"], "new", at)
 
     def _gone(self, db, key: tuple, message: str, at: float) -> int:
         """Take it to the tasks that the author of a message deleted it. -> how many tasks that
@@ -818,7 +842,7 @@ class Tasks:
         tasks = db.execute(where + "AND message = ? AND state != 'closed'",
                            (*key, message)).fetchall()
         for task in tasks:
-            db.execute("UPDATE tasks SET part_of = NULL WHERE part_of = ?", (task["id"],))
+            self._alone(db, task, at)
             self.put(db, task["id"], "closed", at, why="gone",
                      was=" ".join(filter(None, (task["state"], task["why"]))))
         for task in db.execute(where + "AND own_message = ? AND state = 'aside'",
@@ -935,8 +959,9 @@ class Tasks:
         by now it stays where it is. Whoever took a task was given its words: the new ones are
         then the next version, a task of its own, which is the person's where they had made the
         earlier one theirs. The earlier version keeps its words, and is closed as `replaced`
-        unless it was closed before, so that one message has one task that is open. An edit
-        that reads as context files no version, and a message that never was a task stays none.
+        unless it was closed before, so that one message has one task that is open. What was
+        part of it is another message, and waits by itself (`_alone`). An edit that reads as
+        context files no version, and a message that never was a task stays none.
         """
         latest = db.execute(
             "SELECT id, version, state, why, kept FROM tasks WHERE job = ? AND source = ? "
@@ -957,6 +982,7 @@ class Tasks:
             return int(newer is not None), 0
         if latest["state"] == "yours" or latest["kept"]:
             self.put(db, newer, "yours", at, kept=latest["kept"])
+        self._alone(db, latest, at)
         self.put(db, latest["id"], "closed", at, why="replaced")
         return 1, 1
 
@@ -1067,6 +1093,7 @@ class Tasks:
         is open again, and one that somebody has or that has a draft is done by the person
         without it. -> the task.
 
+        One that was part of another task is a task of its own then, with its own line on the list.
         One that was off the list is `kept` from then on: the person brought it back, so no later
         message of their own takes it off again. One that they took from the list is not. What
         they write in its chat can be the answer to it, as to any other. It leaves a line in the
@@ -1080,8 +1107,8 @@ class Tasks:
     def take(self, db, task: sqlite3.Row, at: float, way: str, keep: bool = True) -> None:
         """`mine` within the transaction of the caller. Without `keep` it is not the person who
         brings a task back, and what they write in its chat can take it off the list again."""
-        if task["state"] != "yours":
-            self.put(db, task["id"], "yours", at, **(brought_back(task) if keep else {}))
+        if task["state"] != "yours" or task["part_of"] is not None:
+            self.put(db, task["id"], "yours", at, **brought_back(task, keep))
             changes.made(db, at, way, "task_taken", task["job"], str(task["id"]))
 
     def wait(self, db, task: sqlite3.Row, whom: str, at: float, way: str) -> None:
@@ -1089,7 +1116,7 @@ class Tasks:
         transaction of the caller. One that was off the list is `kept`, and it leaves a line in the
         record of what was changed, both as in `mine`. A task that waits for the same one already
         stays as it is and leaves none."""
-        if (task["state"], task["whom"]) != ("waiting", whom):
+        if (task["state"], task["whom"]) != ("waiting", whom) or task["part_of"] is not None:
             self.put(db, task["id"], "waiting", at, whom=whom, **brought_back(task))
             changes.made(db, at, way, "task_waiting", task["job"], str(task["id"]))
 
@@ -1251,14 +1278,16 @@ class Tasks:
         that are neither `aside` nor `closed`, or with `answered` the guesses of the last
         `LOOKED_AT` seconds. Those are the tasks that were set aside because the person wrote
         something after the message, or because it is short. Whoever can read both sees whether
-        the guess was right.
+        the guess was right. A task that is part of another one is not among them: `task` has it
+        with that one.
 
         Each is `{"id", "state", "why", "note", "card", "filed", "closed", "source",
         "conversation", "title", "message", "version", "author", "text", "draft"}`: `message`
         is the id of the message the task was filed for, `author` who wrote it and `text` the
         first characters of its words, both as the task's own version holds them, `title` the
         title of its conversation, and `draft` the words of its draft that awaits the person,
-        None where none does. Times are seconds since 1970 by the server's clock.
+        of several to choose from those of the first, None where none does. Times are seconds
+        since 1970 by the server's clock.
 
         With these it has:
 
@@ -1274,7 +1303,7 @@ class Tasks:
         - `lost`, when a deletion took its reply, `replaces`, the number of the task that an edit
           of the message closed for this one, and `standing`, each None where there is none.
         """
-        query, values = _TASK, [job]
+        query, values = _TASK + " AND t.part_of IS NULL", [job]
         if state == "open":
             query += " AND t.state NOT IN ('aside', 'closed')"
         elif state == "answered":
@@ -1292,9 +1321,11 @@ class Tasks:
         return [_task(row) for row in self._all(query + order, values)]
 
     def aside(self, job: str) -> dict[str, int]:
-        """How many tasks of the job are set aside, by the word that says why."""
+        """How many tasks of the job are set aside, by the word that says why. A part of another
+        one is not counted, as it is not listed."""
         rows = self._all("SELECT why, COUNT(*) AS many FROM tasks WHERE job = ? "
-                         "AND state = 'aside' GROUP BY why ORDER BY why", (job,))
+                         "AND state = 'aside' AND part_of IS NULL GROUP BY why ORDER BY why",
+                         (job,))
         return {row["why"]: row["many"] for row in rows}
 
     def counted(self, job: str, since: float) -> dict:
@@ -1385,10 +1416,12 @@ class Tasks:
         return rows[0]
 
 
-def brought_back(task: sqlite3.Row) -> dict:
+def brought_back(task: sqlite3.Row, keep: bool = True) -> dict:
     """What `Tasks.put` writes of a task beside its state where the person puts it on the list
-    again: `kept`, if it was off it."""
-    return {"kept": 1} if task["state"] in ("aside", "closed") else {}
+    by itself. It is part of no other task then, and `kept` if it was off the list. Without
+    `keep` it is not the person who does so."""
+    back = {"kept": 1} if keep and task["state"] in ("aside", "closed") else {}
+    return {"part_of": None, **back}
 
 
 def _task(row: sqlite3.Row) -> dict:
