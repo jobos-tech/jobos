@@ -371,7 +371,7 @@ class Walked(Conversations):
         self.assertEqual(seen["named"]["numbers"], [str(number) for number in (
             self.report, self.lost, self.lone, self.chart)])
         self.assertEqual(seen["named"]["view"], {
-            "stands": "draft ready to send", "open": "true", "draft": True,
+            "stands": "a reply is ready", "open": "true", "draft": True,
             "said": self.said(), "dismiss": f"jobos server dismiss acme {self.report}"})
 
     def test_the_button_under_a_task_copies_the_command_that_dismisses_it(self):
@@ -383,7 +383,7 @@ class Walked(Conversations):
 
     def test_a_click_on_the_line_of_the_open_task_closes_it(self):
         closed = self.driven()["closed"]
-        self.assertEqual(closed["view"], {"stands": "draft ready to send", "open": "false",
+        self.assertEqual(closed["view"], {"stands": "a reply is ready", "open": "false",
                                           "draft": True, "said": None, "dismiss": None})
         self.assertEqual(closed["wholes"], 0)
         self.assertNotIn("task", self.hash(closed["address"]), "taken out of the address")
@@ -393,7 +393,7 @@ class Walked(Conversations):
         lone = self.driven()["lone"]
         self.assertEqual(self.hash(lone["address"])["task"], str(self.lone))
         self.assertEqual(lone["view"], {
-            "stands": "waiting for an agent", "open": "true", "draft": False,
+            "stands": "", "open": "true", "draft": False,
             "said": ["h3: The message", f"p.by: {self.at('lone')}, from Dee Sample",
                      "p.pictures: pictures: 1",
                      "p.none: Nothing is stored of what was said before it.",

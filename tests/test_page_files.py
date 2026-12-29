@@ -22,7 +22,7 @@ import zipfile
 from html.parser import HTMLParser
 from pathlib import Path
 
-from jobos.server import page
+from jobos.server import page, tasks
 
 ROOT = Path(__file__).resolve().parent.parent
 FILES = ROOT / "jobos" / "server" / "pagefiles"
@@ -36,10 +36,10 @@ SIZES = {
     "downloads.css": 2_000,
     "downloads.js": 19_000,
     "index.html": 10_000,
-    "page.css": 25_000,
+    "page.css": 27_000,
     "page.js": 39_000,
     "settings.js": 14_000,
-    "tasks.js": 21_000,
+    "tasks.js": 24_000,
     "timeline.js": 58_000,
     "memory.css": 5_000,
     "memory.js": 36_000,
@@ -423,15 +423,13 @@ class Files(unittest.TestCase):
         self.assertEqual(by_itself.split(), 'if (state.key && state.job && '
                          'document.visibilityState === "visible") { look(); }'.split())
 
-    def test_a_state_is_said_in_words_of_the_page_and_never_in_the_servers_word(self):
-        (block,) = re.findall(r"const AWAITS = \{(.*?)\};", self.script, re.DOTALL)
-        words = dict(re.findall(r'(\w+): "([^"]*)"', block))
-        self.assertEqual(sorted(words), ["new", "ready", "working"])
-        for state, said in words.items():
-            with self.subTest(state=state):
-                self.assertNotIn(said, words, "a word of the server")
-                self.assertGreater(len(said.split()), 2)
-        self.assertIn('const ORDER = ["ready", "working", "new"];', self.script)
+    def test_each_state_of_a_task_stands_under_one_heading_and_none_is_a_word_of_the_server(self):
+        headings = re.findall(r'\{ says: "([^"]+)", states: \[([^]]+)\]', read("tasks.js"))
+        states = [state for _, named in headings for state in re.findall(r'"(\w+)"', named)]
+        self.assertEqual(sorted(states), sorted(tasks.STATES))
+        for says, _ in headings:
+            with self.subTest(heading=says):
+                self.assertNotIn(says, tasks.STATES)
 
     def test_a_day_is_found_by_its_date_and_never_by_adding_24_hours(self):
         self.assertIn("date.getUTCDate() + by", read("clock.js"))

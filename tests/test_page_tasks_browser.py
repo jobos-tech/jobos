@@ -298,24 +298,24 @@ class Shown(Tasked):
                 for task in self.found(self.page, klass="task")]
 
     def test_the_open_tasks_stand_in_the_order_of_the_command_with_their_words(self):
-        """Those whose draft is ready first, then the one an agent has, then those that
-        wait for one, and the newest first among each. The closed one is not listed."""
+        """Those whose draft is ready first, the oldest before all, then the one an agent has,
+        then the new ones, of which the newest is first. The closed one is not listed."""
         self.assertNotIn("hidden", self.one(self.page, id="view-tasks").attrs)
         self.assertEqual([number.text() for number in self.lines("number")],
-                         [str(number) for number in (self.tag, self.report, self.invoice,
+                         [str(number) for number in (self.report, self.tag, self.invoice,
                                                      self.picture, self.long, self.build)])
         self.assertEqual([stands.text() for stands in self.lines("stands")],
-                         ["draft ready to send"] * 2 + ["an agent is working on it"]
-                         + ["waiting for an agent"] * 3)
+                         ["a reply is ready"] * 2 + [""] * 4)
         self.assertEqual([who.text() for who in self.lines("who")],
-                         [MARKUP, "Ben Sample", TURNED, "Ben Sample", "Ada Example",
+                         ["Ben Sample", MARKUP, TURNED, "Ben Sample", "Ada Example",
                           "Ada Example"])
         self.assertEqual([where.text() for where in self.lines("where")],
-                         [TITLE, "Budget round", "Budget round", "Budget round", "", ""],
+                         ["Budget round", TITLE, "Budget round", "Budget round", "", ""],
                          "a conversation with one person has her name, which the line has")
         self.assertEqual([words.text() for words in self.lines("words")],
-                         [ASKED, "Please send the report by Friday.", "Where is the invoice?",
-                          "(no words)", " ".join(LONG.split())[:80] + "...", EIGHTY])
+                         ['"Please send the report by Friday."', f'"{ASKED}"',
+                          '"Where is the invoice?"', "(no words)",
+                          f'"{" ".join(LONG.split())[:80]}..."', f'"{EIGHTY}"'])
         self.assertEqual(len(EIGHTY), 80, "a message of 80 characters is shown whole")
         self.assertEqual(self.one(self.page, id="awaited").text(), "")
         self.assertNotIn("Thank you.", self.one(self.page, id="view-tasks").text())
@@ -324,7 +324,7 @@ class Shown(Tasked):
         tasks = self.found(self.page, klass="task")
         drafts = [self.found(task, klass="draft") for task in tasks]
         self.assertEqual([len(found) for found in drafts], [1, 1, 0, 0, 0, 0])
-        for (draft,), text in zip(drafts, (WRITTEN, DRAFT)):
+        for (draft,), text in zip(drafts, (DRAFT, WRITTEN)):
             words = self.one(draft, klass="words")
             self.assertEqual(raw(words), text)
             self.assertEqual(words.attrs.get("dir"), "auto")
@@ -474,11 +474,11 @@ class Pressed(Tasked):
 
     @classmethod
     def records(cls):
-        # One conversation in which every text is a word wider than the screen.
-        cls.wide = cls.ask(4, UNBROKEN, UNBROKEN, "19:wide@thread.v2", UNBROKEN[::-1])
+        cls.tag = cls.ask(4, ASKED, MARKUP, PLANS, TITLE)
         cls.report = cls.ask(5, "Please send the report by Friday.")
         cls.long = cls.ask(6, LONG, "Ada Example", ADA, "Ada Example")
-        cls.tag = cls.ask(7, ASKED, MARKUP, PLANS, TITLE)
+        # One conversation in which every text is a word wider than the screen.
+        cls.wide = cls.ask(7, UNBROKEN, UNBROKEN, "19:wide@thread.v2", UNBROKEN[::-1])
         cls.tasks.draft("acme", cls.wide, UNBROKEN)
         cls.tasks.draft("acme", cls.report, DRAFT)
         cls.tasks.draft("acme", cls.tag, WRITTEN)
@@ -542,7 +542,8 @@ class AskedAgain(Tasked):
     1. after the first answer a new message comes in and a task is dismissed;
     2. after the second the task that an agent had gets its draft, which puts it before
        the tasks whose drafts were ready;
-    3. after the third the new task gets a draft, which puts it before all;
+    3. after the third the new task gets a draft, which puts it behind them, and the heading
+       above it goes;
     4. after the fourth that task is dismissed and a draft is replaced.
 
     An item of the list that is taken out of the page and put in again loses the keyboard's
@@ -641,9 +642,9 @@ class AskedAgain(Tasked):
 
     @classmethod
     def records(cls):
-        cls.memo = cls.ask(4, "Where do I find the memo?")
-        cls.report = cls.ask(5, "Please send the report by Friday.")
         cls.invoice = cls.ask(6, "Where is the invoice?", "Ada Example", ADA, "Ada Example")
+        cls.report = cls.ask(4, "Please send the report by Friday.")
+        cls.memo = cls.ask(5, "Where do I find the memo?")
         cls.build = cls.ask(7, "Can you look at the build?")
         cls.tasks.draft("acme", cls.memo, "It is in the shared folder.")
         cls.tasks.draft("acme", cls.report, DRAFT)
@@ -720,17 +721,17 @@ class AskedAgain(Tasked):
         place. It is the one that is moved."""
         self.assertEqual(self.driven()["third"], {
             "numbers": self.numbered("invoice", "report", "memo", "chart"), "place": True,
-            "link": "Tasks · 3 ready", "stands": "draft ready to send",
+            "link": "Tasks · 3 ready", "stands": "a reply is ready",
             "draft": "It was paid on Monday.", "kept": True})
 
     def test_look_again_asks_at_once_and_what_is_selected_stays_selected(self):
         """The keyboard's place is nowhere in the list now, and a part of a draft is
-        selected. The new task gets a draft and belongs before all others: they stay where
-        they are, and it is moved."""
+        selected. The new task gets a draft and belongs under the same heading: the others stay
+        where they are."""
         seen = self.driven()
         self.assertEqual(seen["heldThen"], [True, "is attached"])
         self.assertEqual(seen["fourth"], {
-            "numbers": self.numbered("chart", "invoice", "report", "memo"),
+            "numbers": self.numbered("invoice", "report", "memo", "chart"),
             "selected": "is attached", "link": "Tasks · 4 ready", "kept": True})
 
     def test_nothing_is_asked_for_while_the_tab_is_hidden(self):

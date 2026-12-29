@@ -1,11 +1,11 @@
-/* The view of the tasks: the messages of the job's chats that await the person's reply, each with
-   its draft, and what the job's readers reported.
+/* The view of the tasks: the messages of the job's chats under the headings that say whose each of
+   them is, and what the job's readers reported.
 
    Its one word in the address is the task that is open. */
 
 import { SAYS, byId, copier, empty, joined, line, lines, make, ordered, put, quoted, sentence,
          worded } from "./common.js";
-import { when, whose } from "./clock.js";
+import { dayOf, minute, nearDay, shortDay, when, whose } from "./clock.js";
 
 /* How many events of the job's readers are listed, the newest. */
 const EVENTS = 10;
@@ -19,14 +19,18 @@ const FIRST = 80;
 const ASKS = 3000;
 const PAUSE = 500;
 
-/* Where a task stands, in the words the page has for it wherever it says so, and the
-   order in which the tasks are listed: what awaits the person comes first. */
-const AWAITS = {
-  ready: "draft ready to send",
-  working: "an agent is working on it",
-  new: "waiting for an agent"
-};
-const ORDER = ["ready", "working", "new"];
+/* The headings of the list in their order, each with the states of the tasks that stand under it.
+   What is the person's comes first. What is set aside or closed stands there only while it is open
+   on the page. */
+const NEW = { says: "New", states: ["new"] };
+const HEADINGS = [
+  { says: "Yours", states: ["ready", "yours"] },
+  { says: "With your agent", states: ["working"] },
+  { says: "You wait for", states: ["waiting"] },
+  NEW,
+  { says: "Set aside", states: ["aside"], alone: true },
+  { says: "Closed", states: ["closed"], alone: true }
+];
 
 /* What a reader reported, in the words of `jobos server reader`. */
 const REPORTED = {
@@ -73,6 +77,9 @@ let opened = null;
    so that a list which is asked for again takes neither the keyboard's place nor what
    is selected. */
 let listed = {};
+
+/* The items of the headings, by what they say. They are kept as those of the tasks are. */
+const heads = {};
 
 /* The open tasks as the server listed them last, in the order of the page, and what it
    said last of the task that is open: nothing while no task is open, and until the
@@ -189,11 +196,7 @@ async function heard(found) {
   if (mine !== turn) {
     return;
   }
-  /* The server gives the newest first, and the sort keeps that order within each
-     state. */
-  shown = found.tasks.slice().sort(function (one, other) {
-    return ORDER.indexOf(one.state) - ORDER.indexOf(other.state);
-  });
+  shown = found.tasks;
   /* The person may have closed the task while the answer for it was under way. */
   if (asked !== null && asked === opened) {
     if (none) {
@@ -225,13 +228,55 @@ async function heard(found) {
 
 /* The list */
 
-/* The first words of a message as `jobos server tasks` shows them. */
-function firstWords(text) {
-  const signs = Array.from(line(text));
-  if (!signs.length) {
-    return "(no words)";
+/* The headings in their order. Where no task is with an agent and none has a reply, no agent works
+   on this list. The new ones are the person's as well then, and stand first. */
+function headings() {
+  return shown.some(function (task) {
+    return task.state === "working" || task.state === "ready";
+  }) ? HEADINGS : [NEW].concat(HEADINGS.filter(function (heading) { return heading !== NEW; }));
+}
+
+/* Which of two tasks of the person comes first: the one that is due sooner, before any that has no
+   day, and else the one that has waited longer. */
+function sooner(one, other) {
+  if (one.by !== other.by) {
+    return !other.by || one.by && one.by < other.by ? -1 : 1;
   }
-  return signs.length > FIRST ? signs.slice(0, FIRST).join("") + "..." : signs.join("");
+  return one.filed - other.filed || one.id - other.id;
+}
+
+/* The tasks that stand under a heading, in their order: the server gives the newest first. */
+function under(heading, tasks) {
+  const found = tasks.filter(function (task) {
+    return heading.states.indexOf(task.state) >= 0;
+  });
+  return heading === HEADINGS[0] ? found.sort(sooner) : found;
+}
+
+/* The item of a heading, which says how many tasks stand under it. */
+function headOf(heading, many) {
+  if (!heads[heading.says]) {
+    heads[heading.says] = make("li", "heading");
+    heads[heading.says].appendChild(make("h3"));
+  }
+  put(heads[heading.says].firstChild, heading.says + (heading.alone ? "" : " ·\u00a0" + many));
+  return heads[heading.says];
+}
+
+/* What is asked: in the words of an agent that has looked at the task, and before that the first
+   words of the message between quotation marks, as many as `jobos server tasks` shows. */
+function asks(task) {
+  const signs = Array.from(line(task.text));
+  if (task.what || !signs.length) {
+    return line(task.what) || "(no words)";
+  }
+  return "\"" + signs.slice(0, FIRST).join("") + (signs.length > FIRST ? "...\"" : "\"");
+}
+
+/* When a message came: its time where that was today, and its day where it was not. */
+function came(moment) {
+  const day = dayOf(moment);
+  return day === dayOf() ? minute(moment) : shortDay(day);
 }
 
 /* A new item of the list, for the task of that number. Its line is a button that opens
@@ -244,8 +289,9 @@ function itemOf(number) {
     number: make("span", "number"),
     who: quoted("who"),
     where: quoted("where"),
-    stands: make("span", "stands"),
     words: quoted("words"),
+    stands: make("span", "stands"),
+    came: make("span", "came"),
     draft: null,
     whole: null
   };
@@ -254,22 +300,23 @@ function itemOf(number) {
     open(opened === number ? null : number);
   });
   joined(row.line, [row.number, joined(make("span", "about"), [
-    joined(make("span", "from"), [row.who, row.where]), row.stands, row.words])]);
+    joined(make("span", "from"), [row.who, row.where]), row.words, row.stands, row.came])]);
   row.item.appendChild(row.line);
   return row;
 }
 
-/* Write what the server says of a task into its item: who asked, the conversation where
-   it has a title of its own, where the task stands, the first words of the message,
-   and under the line the draft, while the task has one that awaits the person. */
+/* Write what the server says of a task into its item: who asked, or for whom the person waits, the
+   conversation where it has a title of its own, what is asked, what there is to do, and when the
+   message came. Under the line stands the draft, while the task has one that awaits the person. */
 function filled(row, task) {
   row.item.classList.toggle("ready", task.state === "ready");
   put(row.number, String(task.id));
-  put(row.who, line(task.author));
+  put(row.who, line(task.who === "other" && task.whom || task.author));
   /* A conversation with one person goes by that person's name, which the line has. */
   put(row.where, line(task.title) === line(task.author) ? "" : line(task.title));
+  put(row.words, asks(task));
   put(row.stands, standing(task));
-  put(row.words, firstWords(task.text));
+  put(row.came, came(task.filed));
   if (task.draft === null) {
     if (row.draft) {
       taken(row, row.draft.block);
@@ -301,11 +348,21 @@ function drafted() {
   return { block: block, words: words };
 }
 
-/* Where a task stands, in words. Only a task that is open on the page can be closed:
-   the list holds none that is. */
+/* What there is to do with a task, in words, where its heading does not say it. Only a task that is
+   open on the page can be closed: the list holds none that is. */
 function standing(task) {
-  return task.state === "closed"
-    ? "closed: " + (CLOSED[task.why] || task.why) : AWAITS[task.state];
+  if (task.state === "closed") {
+    return "closed: " + (CLOSED[task.why] || task.why);
+  }
+  if (task.state === "ready") {
+    return "a reply is ready";
+  }
+  return task.missing ? "something is missing" : task.to_do ? "to do" + due(task) : "";
+}
+
+/* By when there is something to do, where a day was named. */
+function due(task) {
+  return task.by ? " by " + nearDay(task.by) : "";
 }
 
 /* Take a part of a task out of its item. Where the keyboard's place is in that part, it
@@ -373,6 +430,17 @@ function messageOf(said) {
     block.appendChild(make("p", "pictures", "pictures: " + said.images));
   }
   return block;
+}
+
+/* The address that opens the chat of a task, as the reader on another computer gave it. Null for
+   what is no address of the web: a link can hold a script as well. */
+function chatOf(task) {
+  try {
+    const found = new URL(task.link);
+    return found.protocol === "https:" ? found.href : null;
+  } catch (error) {
+    return null;
+  }
 }
 
 /* The view of an open task: what the server says of it, which `told` writes, and under
@@ -472,6 +540,12 @@ function told(row, task) {
   }
   view.stands = now;
   empty(view.said);
+  [["Something is missing: ", task.missing], ["To do" + due(task) + ": ", task.to_do]].forEach(
+    function (part) {
+      if (part[1]) {
+        view.said.appendChild(worded("p", "needs", [part[0], { quoted: line(part[1]) }]));
+      }
+    });
   view.said.appendChild(make("h3", "", "The message"));
   view.said.appendChild(task.asked
     ? messageOf(task.asked) : make("p", "none", "It is no longer in the records."));
@@ -494,6 +568,14 @@ function told(row, task) {
     block.appendChild(passage("words", draft.text));
     view.said.appendChild(block);
   });
+  const chat = chatOf(task);
+  if (chat) {
+    const link = make("a", "button", "Open the chat");
+    link.href = chat;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    view.said.appendChild(make("p", "chat")).appendChild(link);
+  }
 }
 
 /* Show a task as open or as closed. Its line says which, and while it is open its view
@@ -514,9 +596,9 @@ function unfolded(row, number) {
   }
 }
 
-/* Bring the list to what the server said last, task by task. A task that is listed
+/* Bring the list to what the server said last, heading by heading. A task that is listed
    keeps its item, and only what has changed of it is written anew. The task that is open
-   stays in the list when it is no longer among the open ones, as the last: the person
+   stays in the list when it is no longer among the open ones, under the last heading: the person
    has it open. Where the keyboard's place is in a task that is gone, it goes to the line of
    the next one, or of the one before, and to the heading of the page where none is left. */
 function lay() {
@@ -531,19 +613,26 @@ function lay() {
   })) {
     tasks.push(whole);
   }
-  const items = tasks.map(function (task) {
-    const number = String(task.id);
-    const row = listed[number] || itemOf(number);
-    filled(row, task);
-    unfolded(row, number);
-    kept[number] = row;
-    return row.item;
+  const items = [];
+  headings().forEach(function (heading) {
+    const own = under(heading, tasks);
+    if (own.length) {
+      items.push(headOf(heading, own.length));
+    }
+    own.forEach(function (task) {
+      const number = String(task.id);
+      const row = listed[number] || itemOf(number);
+      filled(row, task);
+      unfolded(row, number);
+      kept[number] = row;
+      items.push(row.item);
+    });
   });
   ordered(byId("open"), items);
   listed = kept;
   if (place >= 0 && items.indexOf(before[place]) < 0) {
     const near = before.slice(place).concat(before.slice(0, place).reverse()).filter(
-      function (item) { return items.indexOf(item) >= 0; })[0];
+      function (item) { return items.indexOf(item) >= 0 && item.matches(".task"); })[0];
     page.focus(near ? near.firstChild : byId("title"));
   }
 }

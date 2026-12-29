@@ -131,7 +131,7 @@ class Dismissed(Dismissing):
     and all of them are dismissed: one from the middle, the last, one while the keyboard's place is
     elsewhere, and the only one."""
 
-    FILED = (("report", True), ("invoice", True), ("chart", False))
+    FILED = (("invoice", True), ("report", True), ("chart", False))
 
     STEPS = """
     window.stamp = "the first document";
