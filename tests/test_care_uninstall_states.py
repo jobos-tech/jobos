@@ -1,0 +1,1570 @@
+"""`jobos uninstall` on computers in many states, most of which nobody would set up.
+
+Each number in `SEEDS` makes one state (`State`): where the three directories are, what JobOS has
+in them, what a person has put beside that, which links there are, what the recorder's settings say
+and whether a recorder runs. The command runs in it three times, each time in a fresh copy: with a
+no, with a yes and a no, and with two yeses. What it promises is held each time:
+
+1. Nothing but the second yes removes a recording, a record or a setting. A recording that the
+   person has had deleted is offered to no server, and where one stays, the list stays that keeps it
+   from delivery.
+2. What is not JobOS's is never removed and never changed: a file of the person's, a link and what
+   it leads to, what a pass keeps, and whatever is outside the three directories but for the
+   recordings of a ring there.
+3. What the summary calls removed is gone, what it calls kept or left is there, and whatever is
+   gone or still there is said.
+4. A line that the summary gives for the shell removes what its sentence names, and nothing else.
+5. The plan has named what is not JobOS's before anything is asked, and the second question names
+   every kind of thing that its yes deletes.
+
+A state that breaks one of them prints its seed, the promise and what the state is. One alone:
+
+    python3 -m unittest tests.test_care_uninstall_states.States.test_state_017
+
+Everything is in a temporary directory, and a line for the shell runs only where every path in it is
+below that. A state takes about a sixth of a second.
+"""
+
+import contextlib
+import errno
+import hashlib
+import json
+import os
+import plistlib
+import random
+import re
+import shlex
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+import time
+import unittest
+from dataclasses import asdict, replace
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from jobos import autostart, files, hermes, own_files, paths, ring, uninstall
+from jobos.client import api, deletions, pairing, uploader
+from jobos.client import run as client_run
+from jobos.client.recorder import macos, supervisor
+from jobos.own_files import Class, Kind
+from jobos.server.store import Store
+from tests.care_uninstall_support import RECEIPT, T0, TOKEN, Computer, begins
+
+FURTHER, UNTOLD, ENTRIES, MACS, TOOLS, PLACED, LINKED, SHUT, OWN, SEEN = (
+    240, 360, 420, 480, 540, 600, 660, 720, 800, 860)
+"""The states with a higher number have more in them (`State.further`, `State.of_the_roles`,
+`State.at_login`, `State.of_a_mac`, `State.of_the_tool`), or are at a place that not every system
+gives: with one directory around the three, which JobOS has made and nobody has named, as a Mac and
+Windows have it (`PLACED`), and with a link on the way to everything of the account, as there is on
+the way to a Mac's temporary directory (`LINKED`). In those above `SHUT` a recorder runs, and the
+state directory cannot be used as it could when that one started (`State.shut_off`). In those above
+`OWN` the computer is paired with its own server, and something can keep it paired
+(`State.own_server`), and in those above `SEEN` agents have looked at pictures of the recorded
+screen (`State.looked_at`)."""
+
+SHOWED = {781: (500250, PLACED + 1), 782: (700213, SHUT + 1), 783: (700658, SHUT + 1),
+          784: (700536, LINKED + 1)}
+"""States that a longer run has found and that showed a fault, by the number that each has here: the
+number that makes it, and one of its kind."""
+
+SEEDS = (*range(1, min(SHOWED)), *SHOWED, *range(OWN + 1, SEEN + 61))
+"""The states. A number that once showed a fault stays here."""
+
+POSIX = os.name == "posix"
+ONE_BY_ONE = (paths.dirs({"XDG_DATA_HOME": os.path.abspath("/x")}, home="/h").data.parent
+              == Path(os.path.abspath("/x")))
+"""Whether variables place each of the three directories by itself, as they do on Linux."""
+
+CLIENT = "c_0123456789ab"
+EARLIER = T0 - 36000
+"""The beginning of a period of which the person has had the recordings deleted."""
+
+WORKING, PAIRING, RECORDING, RECORD, SETTING, PASS, MINE, LINK, OUTSIDE, DELETED, LIST, DAMAGED = (
+    "working file", "pairing", "recording", "record", "setting", "file of a pass",
+    "file of the person's", "link", "file outside", "recording that was to be deleted",
+    "list of what was to be deleted", "damaged list of what was to be deleted")
+ENTRY, STARTS, OTHERS = ("entry at login", "entry at login that can start a role of this home",
+                         "entry at login of another home")
+APP, BUILD, PICTURE = "file of the application", "file of a build", "picture of the screen"
+TOOL, PLUGIN, ANOTHERS = ("file of the tool", "file of the plugin",
+                          "file of a plugin that can be another JobOS's")
+
+GOES = {"no": (), "yes, no": (WORKING, PAIRING, DELETED, LIST, ENTRY, APP, BUILD, PLUGIN, PICTURE),
+        "yes, yes": (WORKING, PAIRING, DELETED, LIST, ENTRY, APP, BUILD, PLUGIN, PICTURE,
+                     DAMAGED, RECORDING, RECORD, SETTING)}
+"""What may be gone after each pair of answers. All else is as it was. The list goes no earlier than
+what is on it, and one that is damaged no earlier than every recording."""
+
+STATE = ("server.log", "server.log.1", "recorder.log", "client.log.pid", "transcribe.log",
+         "transcribe/acme-20260314T1015-0123/far.wav",
+         "transcribe/acme-20260314T1015-0123/own/cache.bin", "screen-text/001.jpg",
+         "acme-20260314T101500.jpg", "reader-status.json", "reader/jobos-acme/recorder.lock",
+         "reader/jobos-acme/frame-ab12cd34/frame.jpg", "capture.json", "portal-token",
+         "portal-token.ab_9xy01.tmp", "update.json", "helper.json", "unanswered.json",
+         "server.json")
+
+DATA = {"ring/status.json": WORKING, "ring/tracks.json": WORKING, "ring/recorder.lock": WORKING,
+        "server.db": RECORD, "server.db.before-0.0.1": RECORD,
+        "jobs/acme/meetings/20260314T1015-0123.json": RECORDING,
+        f"incoming/{CLIENT}/v-20260314T102000.mkv.0123456789abcdef.part": RECORDING,
+        "passes/minutes/notes.db": PASS, "passes/minutes/server.log": PASS}
+
+CONFIG = {"server.json": SETTING, "owner-token": SETTING, "agents.json": SETTING,
+          "reader.json": PAIRING}
+
+BESIDE = {
+    "config": ("mine.txt", "notes/plan.txt", "client.json.bak"),
+    "data": ("mine.txt", "notes/plan.txt", "films/summer.mkv", "server.db.old", "ring/mine.txt",
+             "jobs/mine.txt", "jobs/acme/mine.txt",
+             f"jobs/acme/recordings/{CLIENT}/20260314/mine.txt", f"incoming/{CLIENT}/mine.txt",
+             "set-aside/mine.txt", "set-aside/20260313T080000-globex/mine.txt"),
+    "state": ("mine.txt", "notes/plan.txt", "server.log.old", "reader/mine.txt",
+              "transcribe/mine.txt", "deletions/mine.txt"),
+}
+"""Files of the person's: at the top, in a directory of their own, and among JobOS's."""
+
+ASKED = {"id": "0" * 32, "first": EARLIER, "last": EARLIER + 300, "asked": EARLIER + 900}
+"""An entry of the list of deletions that JobOS could have written."""
+
+LEAVING = ("paired", "unanswered.json", "uploaded.json", "reader-status.json", "deletions.json")
+"""What leaving a server changes in the state directory, also under a role that runs. The first is
+the pairing's own. The others are changed by the last pass of a recorder that is asked to end, or
+where a deletion that reached to the present is noted to have ended."""
+
+NOT_WRITTEN = ("{", "7", {"deletions": [ASKED]}, [ASKED, "x"], [{**ASKED, "id": "x"}],
+               [{"id": ASKED["id"], "first": EARLIER, "asked": EARLIER + 900}],
+               [{**ASKED, "first": str(EARLIER)}], [{**ASKED, "last": 2 ** 40}],
+               [{**ASKED, "first": 0, "last": EARLIER + 1200, "asked": 2 ** 40}],
+               [{**ASKED, "first": 0, "last": -1}], [{**ASKED, "names": ["x"], "last": 2 ** 40}],
+               [{**ASKED, "first": -5}], [{**ASKED, "request": "later"}])
+"""Lists of deletions that no JobOS writes. Some would have every recording removed."""
+
+LINKS = {
+    "config": ("mine", "client.json", "reader.json", "agents.json", "server.json"),
+    "data": ("mine", "ring/status.json", "ring/tracks.json", "ring/a-20260314T102500.mkv",
+             "server.db", "jobs/acme/mine", "set-aside/mine"),
+    "state": ("mine", "server.log", "paused", "uploaded.json", "deletions.json", "reader/mine",
+              "transcribe/acme-20260314T1015-0123/x", "reader/jobos-acme/x"),
+}
+"""Where a link can be, some in the place of a file of JobOS's. One stands there only where the
+state has nothing else under the name."""
+
+DEEP = "deep"
+"""A directory in which the settings of the recorder can have it keep the ring."""
+
+MOVED = {"config": (), "data": ("ring", "jobs", "jobs/acme", "set-aside", "passes"),
+         "state": ("reader", "transcribe", "reader/jobos-acme", DEEP)}
+"""Directories that can be on another disk, with a link in their place."""
+
+JOBOS = "tech.jobos.recorder"
+"""By which macOS knows the helper application."""
+
+WHOLE = ("transcribe/acme-20260314T1015-0123", "screen-text", "reader/jobos-acme")
+"""The directories that other programs fill, and that go as a whole."""
+
+BETWEEN = ("", "mine", "jobs", "ring", "reader", "transcribe", "set-aside", "passes/minutes",
+           "transcribe/acme-20260314T1015-0123", "jobs/acme/meetings")
+"""Where in one of the three directories another one can lie."""
+
+
+def seen(root):
+    """Everything below `root`: of each entry what it is, and what is in it."""
+    found = {}
+    for at, below, names in os.walk(root):
+        for name in (*below, *names):
+            path = os.path.join(at, name)
+            if os.path.islink(path):
+                found[path] = ("link", os.readlink(path))
+            elif os.path.isdir(path):
+                found[path] = ("directory", "")
+            else:
+                found[path] = ("file", hashlib.sha256(Path(path).read_bytes()).hexdigest())
+    return found
+
+
+class State:
+    """One state of a computer below the directory `at`. The same seed makes the same one there."""
+
+    def __init__(self, test, seed, at):
+        made, self.seed = SHOWED.get(seed, (seed, seed))
+        self.test, self.random, self.at = test, random.Random(made), at
+        self.in_use = set()     # the files that the system does not remove
+        self.detached = []      # the directories whose disk is away while the command runs
+        self.takes_none = None  # a directory that takes no file and lets none go
+        self.locks_none = None  # and one on a disk that locks no file
+        self.held_up = False    # whether a look tells that the recorder cannot be ended
+        self.is_frozen = False  # whether the recorder does not end when it is asked to
+        self.is_paired = False  # as far as the command can see
+        self.is_own = False     # whether that is with the server of this home
+        self.serves = False     # whether the server runs
+        self.heard = False      # and whether it was told, while it ran, that the computer leaves
+        self.offered = []       # the names of the recordings that a server was offered
+        self.by_itself = 0      # how many of them the recorder offered at its own end
+        self.told_to_hermes = {}        # what `hermes` prints for whoever asks, by its words
+        self.list_of_agents = None      # JobOS's, onto which it is put and from which it is taken
+        self.untold = ""        # the role of which nobody can tell whether it runs
+        self.system = "linux"
+        self.tool = None        # the environment of the tool, where uv is there to remove it
+        self.may_go = False     # and whether it may
+        self.what = {}          # what each file is, by its path
+        self.own = set()        # the directories that JobOS has made
+        self.told = []          # the state, for whoever reads of a failure
+        self.home, self.work = at / "account", at / "work"
+        for directory in (self.home, self.work):
+            directory.mkdir(parents=True)
+        self.environment = {"HOME": str(self.home), "USERPROFILE": str(self.home),
+                            "LOCALAPPDATA": str(self.home / "AppData" / "Local"),
+                            "XDG_CONFIG_HOME": str(self.home / ".config")}  # systemd's entries
+        self.placing = contextlib.nullcontext
+        self.temporary = test.temp      # the directory for temporary files of the terminal
+        self.unseen = {}        # where pictures are behind a link, by that link
+        self.place()
+
+    def chance(self, share):
+        return self.random.random() < share
+
+    # Where the three directories are
+
+    def place(self):
+        if TOOLS < self.seed <= PLACED or self.seed > LINKED and self.chance(0.3):
+            self.beside_the_tool()
+            return
+        if PLACED < self.seed <= LINKED or self.seed > LINKED and self.chance(0.4):
+            self.placing = lambda: mock.patch.object(paths, "sys", SimpleNamespace(
+                platform="darwin"))
+            self.told.append("the three are in one directory that JobOS has made")
+            return
+        named = self.chance(0.7 if self.seed > ENTRIES else 0.3 if ONE_BY_ONE else 0.6)
+        if named:
+            self.environment["JOBOS_HOME"] = str(self.at / "named home")
+            self.told.append("a named home")
+        elif ONE_BY_ONE:
+            where = {"config": self.home / ".config", "data": self.home / ".local" / "share",
+                     "state": self.home / ".local" / "state"}
+            if self.chance(0.6):
+                one, other = self.random.sample(sorted(where), 2)
+                if self.chance(0.4):
+                    where[one] = where[other]
+                    self.told.append(f"{one} and {other} are one directory")
+                else:
+                    between = self.random.choice(BETWEEN)
+                    where[one] = where[other] / "jobos" / between
+                    self.told.append(f"{one} is in {other}/{between}")
+            self.environment.update({f"XDG_{name.upper()}_HOME": str(path)
+                                     for name, path in where.items()})
+
+    def beside_the_tool(self):
+        """Where uv keeps the tool: apart, as one of the three directories, in one of them, or
+        around all of them."""
+        where = self.random.choice(("apart", "apart", "one of them", "in one", "around")
+                                   if ONE_BY_ONE else ("apart", "around"))
+        tools = {"config": self.home / ".config", "data": self.home / ".local" / "share",
+                 "state": self.home / ".local" / "state"}
+        name = self.random.choice(sorted(tools))
+        self.tools = {"one of them": tools[name], "in one": tools[name] / "jobos" / "tools"}.get(
+            where, self.at / "tools of uv")
+        self.tool, self.may_go = self.tools / "jobos", where == "apart"
+        if where == "around":
+            self.environment["JOBOS_HOME"] = str(self.tool / "home")
+        else:
+            self.environment.update({f"XDG_{key.upper()}_HOME": str(path)
+                                     for key, path in tools.items()})
+        self.told.append(f"the tool is {where.replace('one', name)}")
+
+    def of_the_tool(self, dirs):
+        """The files of the tool, or those of a JobOS that runs from another directory with the
+        tool's Python; and a Hermes agent with the plugin, where the `hermes` command is not found:
+        with another JobOS on the account nobody can tell whose the plugin is."""
+        real, at = os.path.realpath(self.at), str(self.at)
+        self.file(self.at / "uv", MINE)     # a uv that is not there removes nothing
+        for name in ("uv-receipt.toml", "bin/jobos", "lib/jobos/cli.py"):
+            place = os.path.realpath(self.tool / name)      # one of the three can be a link
+            self.file(at + place[len(real):], TOOL,
+                      RECEIPT % "" if name == "uv-receipt.toml" else None)
+        self.package = self.tool / "lib" / "jobos"
+        if self.chance(0.2):
+            self.package = self.file(self.at / "a checkout" / "jobos" / "cli.py", MINE).parent
+            self.may_go = False
+            self.told.append("JobOS runs from another directory")
+        another = self.chance(0.4)
+        if another:
+            self.entry(OTHERS, self.at / "other home")
+            self.may_go = False
+        agent, listed = self.at / "agent", dirs.config / "agents.json"
+        if (self.chance(0.6) and dirs.config.is_dir() and self.can_have(dirs.config)
+                and not listed.is_symlink()
+                and self.what.get(str(listed), SETTING) == SETTING):
+            for name in ("plugin.yaml", "__init__.py"):
+                self.file(agent / "plugins" / "jobos" / name, ANOTHERS if another else PLUGIN)
+            listed.write_text(json.dumps(
+                [{"home": str(agent), "profile": None, "job": "acme"}]), encoding="utf-8")
+            self.what[str(listed)] = SETTING
+            self.told.append("an agent has the plugin")
+            self.looked_at(agent, another)
+
+    def brought_back(self, dirs):
+        """A deletion was finished, and is on the list because the server had refused it for good. A
+        disk that was away has brought a recording of its stretch back since."""
+        path = dirs.state / "deletions.json"
+        if (self.chance(0.3) or self.what.get(str(path), LIST) != LIST or not dirs.state.is_dir()
+                or not (self.ring_is_there() and self.can_have(dirs.state / "deletions"))):
+            return
+        first = EARLIER - 3600
+        made = deletions.add(dirs, first, first + 300, None)
+        deletions.note(dirs, made, here=False, shut=True, request=deletions.CLOSED,
+                       reason="too_old", words="It is too old.", closed=int(time.time()))
+        self.noted(path)
+        self.recording(self.ring, first, what=DELETED)
+        self.told.append("a recording of a finished deletion that is there again")
+
+    def of_hermes(self, dirs):
+        """A Hermes agent has the plugin, and `hermes` tells whose it is: its settings name the
+        files of this JobOS by their real places, or those of another one. JobOS's list can have
+        it."""
+        if self.chance(0.3):
+            return
+        another, agent, listed = self.chance(0.3), self.at / "agent", dirs.config / "agents.json"
+        for name in ("plugin.yaml", "__init__.py"):
+            self.file(agent / "plugins" / "jobos" / name, OUTSIDE if another else PLUGIN)
+        there = Path(os.path.realpath(self.at / "other home"))
+        own = {key: str(there / Path(path).name) if another else os.path.realpath(path)
+               for key, path in hermes.own_files(dirs).items()}
+        self.told_to_hermes = {"config path": str(agent / "config.yaml"),
+                               f"config get {hermes.ENTRY}.settings --json": json.dumps(own),
+                               "config get plugins.enabled --json": '["jobos"]'}
+        self.list_of_agents = str(listed)
+        self.told.append(f"an agent has the plugin{' of another JobOS' * another}")
+        listing_it = (self.chance(0.5) and dirs.config.is_dir() and self.can_have(dirs.config)
+                      and self.what.get(str(listed), SETTING) == SETTING
+                      and not listed.is_symlink())
+        if listing_it:
+            listed.write_text(json.dumps([{"home": str(agent), "profile": None, "job": "acme"}]),
+                              encoding="utf-8")
+            self.what[str(listed)] = SETTING
+            self.told.append("which is on the list")
+        self.looked_at(agent, another, known=listing_it or not another)
+
+    def looked_at(self, agent, another, known=True):
+        """An agent has looked at pictures in the temporary directory that Hermes gives its tools,
+        and one of another kind in that of the terminal, which can be the same. Files of the
+        person's are beside them, and a link can be on the way. The first go with the plugin, so
+        they stay where it is another JobOS's and where the agent is not `known`, unless they are in
+        the terminal's directory."""
+        if self.seed <= SEEN:
+            return
+        given, top = agent / "cache" / "scratch", agent / "cache" / "scratch" / "jobos-screens"
+        self.temporary = given if self.chance(0.15) else self.at / "temporary"
+        stay = another if known else self.temporary != given
+        for directory, those in ((top, OUTSIDE if stay else PICTURE), (
+                self.temporary / "jobos-screens",
+                OUTSIDE if stay and self.temporary == given else PICTURE)):
+            for name in ("acme/screen-1773483300.jpg", "acme/c_0123456789ab-1773483600.jpg",
+                         "globex/screen-1773483300.4711.tmp", "screen-1773483300.jpg"):
+                if self.chance(0.6):
+                    self.file(directory / name, those)
+            for name in ("acme/holiday.jpg", "mine.txt", "My Photos/screen-1773483300.jpg"):
+                if self.chance(0.3):
+                    self.file(directory / name, OUTSIDE)
+        self.temporary.mkdir(parents=True, exist_ok=True)
+        self.own -= {str(one) for one in (given.parent, given, self.temporary, top / "My Photos")}
+        self.told.append("which has looked at pictures")
+        link = self.random.choice((given.parent, given, top))
+        if POSIX and self.temporary != given and link.is_dir() and self.chance(0.25):
+            there = self.at / "disk of the pictures"
+            link.rename(there)
+            self.link(link, there)
+            for name in [one for one in self.what if Path(one).is_relative_to(link)
+                         and one != str(link)]:
+                del self.what[name]
+                self.what[str(there / Path(name).relative_to(link))] = OUTSIDE
+            if known and top.is_dir():
+                self.unseen[str(link)] = top
+
+    @contextlib.contextmanager
+    def entered(self):
+        """Have this process be on that account, in the directory `work`."""
+        with mock.patch.dict(os.environ, self.environment), self.placing():
+            if "JOBOS_HOME" not in self.environment:
+                os.environ.pop("JOBOS_HOME", None)
+            self.dirs = paths.dirs()
+            self.test.here = self.work
+            yield self
+
+    # What is in them
+
+    def file(self, path, what, text=None):
+        """Write a file, and note what it is. Where two directories are one, a name of both is the
+        one that is asked about."""
+        path = Path(path)
+        if self.what.get(str(path)) in (SETTING, RECORD) or os.path.lexists(path) and what != MINE:
+            return path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"{what} {path.name}\n" if text is None else text, encoding="utf-8")
+        self.note(path, what)
+        return path
+
+    def note(self, path, what):
+        self.what[str(path)] = what
+        if what not in (MINE, TOOL):
+            self.own.update(str(above) for above in Path(path).parents)
+
+    def recording(self, where, start=T0, track="v", what=RECORDING):
+        path = self.test.recording(track, start, where, size=self.random.randrange(900, 1100))
+        self.note(path, what)
+        return path
+
+    def fill(self):
+        dirs = paths.prepare(self.dirs)
+        self.own.update(map(str, (dirs.config, dirs.data, dirs.state)))
+        if self.chance(0.4):
+            shutil.copyfile(self.test.records, dirs.data / "server.db")
+            self.note(dirs.data / "server.db", RECORD)
+        self.settings(dirs)
+        for name, what in CONFIG.items():
+            if self.chance(0.6):
+                self.file(dirs.config / name, what, "[]" if name == "agents.json" else "{}")
+        for name, what in DATA.items():
+            if self.chance(0.6):
+                self.file(dirs.data / name, what, "{}" if name.endswith(".json") else None)
+        for name in STATE:
+            if self.chance(0.6):
+                self.file(dirs.state / name, WORKING, "{}" if name.endswith(".json") else None)
+        self.recordings(dirs)
+        self.pair(dirs)
+        for name, beside in BESIDE.items():
+            for path in beside:
+                if self.chance(0.2):
+                    self.file(getattr(dirs, name) / path, MINE)
+        if POSIX:
+            self.links(dirs)
+        for name in ("config", "data", "state"):
+            if self.chance(0.06):
+                self.absent(name)
+        self.runs = self.ring is not None and self.chance(0.9 if SHUT < self.seed <= SEEN else 0.5)
+        if self.runs:
+            self.told.append("a recorder runs")
+        if self.seed > FURTHER:
+            self.further(dirs)
+        if self.seed > UNTOLD:
+            self.of_the_roles()
+        if ENTRIES < self.seed <= MACS:
+            self.at_login()
+        if MACS < self.seed <= TOOLS:
+            self.of_a_mac(dirs)
+        if self.tool:
+            self.of_the_tool(dirs)
+        elif self.seed > PLACED:
+            self.random.choice((self.at_login, lambda: self.of_a_mac(dirs)))()
+        if (LINKED < self.seed <= SHUT or self.seed > SEEN) and POSIX and not self.tool:
+            self.of_hermes(dirs)
+        if OWN < self.seed <= SEEN:
+            self.own_server(dirs)
+        if SHUT < self.seed <= OWN or self.seed > OWN and self.chance(0.3):
+            self.shut_off(dirs)
+        if self.seed > LINKED:
+            self.brought_back(dirs)
+        with contextlib.suppress(OSError):      # a link to something else in the place of its file
+            self.is_paired = pairing.load(dirs) is not None and not self.is_away(dirs.config)
+        if (self.seed > UNTOLD and self.runs
+                and self.chance(0.5 if OWN < self.seed <= SEEN else 0.2)):
+            self.is_frozen = True
+            self.told.append("which does not end")
+
+    def further(self, dirs):
+        """What the later states have beside what the first ones can have."""
+        if self.can_have(dirs.state):
+            if self.chance(0.4):
+                self.file(dirs.state / "play" / "jobos-play-acme-1773483300-ab_9xy01.mp4", WORKING)
+            if self.chance(0.1):
+                self.file(dirs.state / "play" / "mine.mp4", MINE)
+            path = dirs.state / "deletions.json"
+            if not os.path.lexists(path) and self.can_have(dirs.state / "deletions"):
+                self.random.choice((self.deleted_on_the_server, self.deleted_up_to_now,
+                                    self.damaged_list, self.damaged_list, lambda *_: None))(
+                                        dirs, path)
+        there = [path for path, what in self.what.items() if what in (RECORDING, DELETED)]
+        if there and self.chance(0.2):
+            self.in_use = set(self.random.sample(sorted(there), 1))
+            self.told.append(f"{Path(*self.in_use).relative_to(self.at)} is in use")
+        if (self.ring_is_there() and not self.runs and self.chance(0.5) and not any(
+                self.ring.is_relative_to(one) for one in (dirs.config, dirs.data, dirs.state))):
+            self.detached.append(self.ring)
+            self.told.append("the disk with the ring is not attached")
+
+    def of_the_roles(self):
+        """A role runs, does not run, or cannot be told."""
+        if self.chance(0.5):
+            self.untold = self.random.choice(uninstall.ROLES)
+            self.runs = self.runs and self.untold != "client"
+            self.told.append(f"nobody can tell whether the {self.untold} runs")
+
+    def at_login(self):
+        """What starts a role at login: for this home, as it is written now or by another path to
+        it; for another home; and something of the person's under a name that JobOS gives."""
+        home = self.environment.get("JOBOS_HOME")
+        if home and POSIX and self.chance(0.5):
+            os.symlink(home, self.at / "another way")
+            self.what[str(self.at / "another way")] = LINK
+            self.entry(STARTS, self.at / "another way")
+        if self.chance(0.3):
+            self.entry(STARTS, home, "/x/start the server of mine")
+        if self.chance(0.6):
+            self.entry(ENTRY, home)
+        if self.chance(0.3):
+            self.entry(OTHERS, self.at / "other home")
+
+    def entry(self, what, home, command=None, role=None):
+        role = role or self.random.choice(uninstall.ROLES)
+        with mock.patch.dict(os.environ, {"JOBOS_HOME": str(home)} if home else {}):
+            way = autostart._way(role)
+            if way.path.exists():
+                return
+            text = way.text()
+        if command:
+            text = re.sub("^ExecStart=.*$", f"ExecStart={command}", text, flags=re.M)
+        self.file(way.path, what, text)
+        self.told.append(f"{way.unit} starts the {role}: {what}")
+
+    def of_a_mac(self, dirs):
+        """The helper application, others of its name, and what builds left that were ended."""
+        self.system, mine = "darwin", self.home / "Applications"
+        if self.chance(0.7):
+            ours = self.chance(0.7)
+            self.application(mine / "JobOS.app", APP if ours else MINE, JOBOS if ours else "com.x")
+        if self.chance(0.4):
+            self.application(self.at / "of the Mac" / "JobOS.app", MINE,
+                             self.random.choice((JOBOS, "com.x")))
+        for name in ("ab_9xy01", "mine0000")[:self.random.randrange(3)]:
+            build = mine / f".jobos-build-{name}"
+            more = self.random.choice(("", "", "replaced", "mine.txt", "out/x", "a link", "empty"))
+            what = MINE if more else BUILD
+            for source in ("JobOS.swift", "build.sh"):
+                self.file(build / source, what)
+            if self.chance(0.5):
+                self.file(build / "out/JobOS.app/Contents/MacOS/JobOS", what)
+            if more == "replaced":
+                self.application(build / "replaced", MINE, "com.x")
+            elif more == "a link" and POSIX:
+                self.link(build / "Info.plist", self.at / "elsewhere")
+            elif more == "empty":
+                (build / "mine").mkdir()
+            elif more:
+                self.file(build / more, MINE)
+            self.told.append(f"a build with {more or 'nothing else in it'}")
+        settings = dirs.config / "recorder.json"
+        if self.what.get(str(settings)) == SETTING and self.chance(0.5):
+            held = json.loads(settings.read_text(encoding="utf-8") or "0") if (
+                "damaged settings" not in self.told) else None
+            place = dirs.state / self.random.choice(WHOLE) / "JobOS.app"
+            if held is not None and self.can_have(place.parent) and not place.exists():
+                self.application(place, MINE, "com.x")
+                settings.write_text(json.dumps(
+                    {**held, "app": str(place / "Contents" / "MacOS" / "JobOS")}), encoding="utf-8")
+                self.told.append(f"the settings name {place.relative_to(self.at)}")
+
+    def application(self, place, what, identifier):
+        for name, held in (("MacOS/JobOS", None), ("Info.plist", plistlib.dumps(
+                {"CFBundleIdentifier": identifier}).decode())):
+            self.file(place / "Contents" / name, what, held)
+        self.told.append(f"an application {place.relative_to(self.at)} of {identifier}")
+
+    @property
+    def stays(self):
+        """Whether everything stays that a role can use, but for what a leaving takes."""
+        return self.untold or STARTS in self.what.values()
+
+    def shut_off(self, dirs):
+        """The state directory cannot be used any more, with what a recorder needs of it: its disk
+        was taken away, it takes no file, or its disk locks none."""
+        how = self.random.choice(("away", "takes none", "locks none"))
+        with contextlib.suppress(OSError):      # as at the end of `fill`
+            self.held_up = pairing.load(dirs) is not None and (self.runs or self.untold == "client")
+        if how == "away" and POSIX:
+            path = dirs.state.parent if self.chance(0.4) else dirs.state
+            self.move(path, self.at / "disk of the state", around=dirs.state)
+            if not path.is_symlink():
+                self.move(dirs.state, self.at / "disk of the state")
+            disk = self.at / "disk of the state"
+            if disk.is_dir():
+                self.detached.append(disk)
+                self.told.append("which is on a disk that is not attached")
+                # Nobody sees a pairing that is on it, or what only a link on it leads to.
+                self.held_up = self.held_up and not self.is_away(dirs.config)
+                ways = [os.path.realpath(one) for one in disk.rglob("*") if one.is_symlink()]
+                self.what.update({name: OUTSIDE for name, what in self.what.items()
+                                  if what == LINK and any(map(Path(name).is_relative_to, ways))})
+                return
+        if how == "takes none" and POSIX and os.getuid():
+            self.takes_none = next(one for one in (dirs.state, *dirs.state.parents)
+                                   if one.is_dir())
+            self.told.append(f"{self.takes_none.relative_to(self.at)} takes no file")
+            return
+        self.held_up = False        # nobody can see that before
+        self.takes_none = None
+        self.locks_none = dirs.state
+        self.told.append("the state directory is on a disk that locks no file")
+
+    def own_server(self, dirs):
+        """The server of this home, with which the computer is paired, has a recording of it. It
+        runs or does not, and can be started at login. The pairing can be one that nobody can
+        remove, because the settings directory takes no change."""
+        archive = dirs.data / "jobs" / "acme" / "recordings" / CLIENT / "20260314"
+        records = dirs.data / "server.db"
+        with contextlib.suppress(OSError):      # as at the end of `fill`
+            self.is_own = (pairing.load(dirs) is not None and self.can_have(archive)
+                           and self.what.get(str(records), RECORD) == RECORD)
+        if not self.is_own:
+            return
+        self.recording(archive, T0 + 3300)
+        shutil.copyfile(self.test.records, records)
+        self.note(records, RECORD)
+        self.serves = self.untold != "server" and self.chance(0.7)
+        self.told.append(f"its own server, which {'runs' if self.serves else 'does not run'}")
+        if self.system == "linux" and self.chance(0.5):
+            self.entry(ENTRY, self.environment.get("JOBOS_HOME"), role="server")
+        if POSIX and os.getuid() and self.chance(0.3) and dirs.config.is_dir():
+            self.takes_none = dirs.config
+            self.told.append("the settings directory takes no change")
+
+    def is_away(self, path):
+        return any(Path(os.path.realpath(path)).is_relative_to(os.path.realpath(one))
+                   for one in self.detached)
+
+    @contextlib.contextmanager
+    def disk(self):
+        """What the command meets of the disks: one that is not attached, a directory that takes no
+        file and lets none go, and a disk that locks no file. They are as they were afterward."""
+        lock = supervisor._lock
+
+        def locks(runtime, held):
+            if self.locks_none and Path(held.name).is_relative_to(self.locks_none):
+                raise OSError(errno.ENOLCK, os.strerror(errno.ENOLCK))
+            lock(runtime, held)
+
+        for one in self.detached:
+            one.rename(f"{one}, away")
+        if self.takes_none:
+            self.takes_none.chmod(0o500)
+        try:
+            with mock.patch.object(supervisor, "_lock", locks):
+                yield
+        finally:
+            if self.takes_none:
+                with contextlib.suppress(FileNotFoundError):
+                    self.takes_none.chmod(0o700)
+            for one in self.detached:
+                Path(f"{one}, away").rename(one)
+
+    def can_have(self, directory):
+        """Whether JobOS would write into a directory of the state: no link is on the way to it."""
+        there = next(one for one in (directory, *directory.parents) if os.path.lexists(one))
+        return self.is_real(there) and there.is_dir()
+
+    def ring_is_there(self):
+        return (self.ring is not None and self.ring.is_dir() and self.is_real(self.ring)
+                and self.what.get(str(self.dirs.config / "recorder.json")) != LINK)
+
+    def noted(self, path, what=LIST):
+        self.note(path, what)
+        if (path.parent / "deletions").is_dir():
+            self.note(path.parent / "deletions" / "recorder.lock", WORKING)
+
+    def deleted_on_the_server(self, dirs, path):
+        """The recorder has learned that from the server and could not remove the recording."""
+        if self.ring_is_there():
+            gone = self.recording(self.ring, EARLIER + 600, what=DELETED)
+            self.test.deleted_on_the_server(gone)
+            self.noted(path)
+            self.told.append("a recording that was deleted on the server")
+
+    def deleted_up_to_now(self, dirs, path):
+        """The command was ended half a minute ago, before it had seen where its stretch ends, and
+        the person has paused the recording. What came since then was not to be deleted."""
+        if self.ring_is_there() and self.can_have(dirs.state / "paused"):
+            now = int(time.time())
+            self.recording(self.ring, now - 1800, what=DELETED)
+            self.recording(self.ring, now - 20)
+            made = deletions.add(dirs, now - 3600, None, None)
+            files.write_json(path, [{**asdict(made), "asked": now - 30}])
+            self.noted(path)
+            if not os.path.lexists(dirs.state / "paused"):
+                pairing.pause(dirs.state / "paused")
+                self.note(dirs.state / "paused", WORKING)
+            self.told.append("a deletion up to now that was broken off")
+
+    def damaged_list(self, dirs, path):
+        held = self.random.choice(NOT_WRITTEN)
+        self.file(path, DAMAGED, held if isinstance(held, str) else json.dumps(held))
+        self.told.append(f"a list of deletions that holds {json.dumps(held)}")
+
+    def settings(self, dirs):
+        """The recorder's settings. They can name places for its files that are JobOS's, somebody
+        else's or no whole path, and they can be damaged."""
+        self.ring = dirs.data / "ring"
+        self.films = self.at / "films"
+        self.outside = self.at / "disk" / "logs"
+        for name in ("status.json", "what.log", "capture.json", "mine.txt"):
+            self.file(self.outside / name, OUTSIDE)
+        for directory in (self.work, self.home):
+            # Where a path that is not whole would lead from there.
+            self.recording(directory / "recordings", what=OUTSIDE)
+            self.recording(directory / "recordings", EARLIER, what=OUTSIDE)
+        if self.chance(0.35):
+            return
+        path = dirs.config / "recorder.json"
+        if self.chance(0.15):
+            self.file(path, SETTING, self.random.choice(("{", "[]", "7")))
+            self.told.append("damaged settings")
+            return
+        settings = {}
+        if self.chance(0.7):
+            root = self.random.choice((self.films, self.films, "recordings", 7,
+                                       dirs.state / "old ring", dirs.config / "ring", self.ring,
+                                       dirs.state / DEEP / "ring"))
+            settings["root"] = root if root == 7 else str(root)
+            if isinstance(root, Path):
+                self.ring = root
+            else:
+                self.ring = None
+        for key, places in (
+                ("status_path", (self.outside / "status.json", dirs.data / "server.db",
+                                 dirs.state / "mine.json", "status.json")),
+                ("log_path", (self.outside / "what.log", dirs.config / "owner-token",
+                              dirs.state / "mine.log", "what.log")),
+                ("state_dir", (self.outside, dirs.data, "beside"))):
+            if self.chance(0.4):
+                settings[key] = str(self.random.choice(places))
+                if settings[key] in (str(dirs.state / "mine.json"), str(dirs.state / "mine.log")):
+                    self.file(settings[key], MINE)
+        self.file(path, SETTING, json.dumps(settings))
+        self.told.append(f"settings {json.dumps(settings)}")
+
+    def recordings(self, dirs):
+        """Recordings in the ring, in the archive, set aside, and where a ring once was."""
+        if self.films == self.ring:
+            self.file(self.films / "summer.mkv", OUTSIDE)
+            self.file(self.films / "status.json", OUTSIDE)
+        for place in filter(None, dict.fromkeys((dirs.data / "ring", self.ring))):
+            for number in range(self.random.randrange(4)):
+                self.recording(place, T0 + 300 * number)
+        aside = dirs.data / "set-aside" / "20260313T080000-globex"
+        for place, share in ((aside, 0.5), (dirs.state / "old ring", 0.25), (dirs.state, 0.15),
+                             (dirs.config / "old", 0.1),
+                             (dirs.data / "jobs" / "acme" / "recordings" / CLIENT / "20260314",
+                              0.6)):
+            if self.chance(share):
+                self.recording(place, T0 + 3000)
+        if self.chance(0.3):
+            deletions.add(dirs, EARLIER, EARLIER + 300, None)
+            self.note(dirs.state / "deletions.json", LIST)
+            self.note(dirs.state / "deletions" / "recorder.lock", WORKING)
+            self.told.append("a deletion that was not finished")
+            self.recording(aside, EARLIER, what=DELETED)
+            if self.ring:
+                self.recording(self.ring, EARLIER, what=DELETED)
+
+    def pair(self, dirs):
+        """A pairing, some of the ring delivered under it. Or what is left of one."""
+        if self.chance(0.9 if self.seed > SHUT else 0.5):
+            pairing.save(dirs, pairing.Pairing("http://192.0.2.10:8760", CLIENT, TOKEN,
+                                               {"slug": "acme", "name": "Acme Ltd"}))
+            begins(dirs, T0 - 86400)
+            self.note(dirs.config / "client.json", PAIRING)
+            for name in ("paired", "recorded-for.json"):
+                self.note(dirs.state / name, WORKING)
+            there = ring.list_segments(self.ring) if self.ring else []
+            files.write_json(client_run.uploaded_file(dirs), {
+                one.name: uploader._mark(one) for one in there if self.chance(0.5)})
+            self.note(client_run.uploaded_file(dirs), WORKING)
+            self.told.append("paired")
+        elif self.chance(0.3):
+            self.file(dirs.config / "client.json", PAIRING, "damaged")
+
+    # Links
+
+    def links(self, dirs):
+        elsewhere = self.at / "elsewhere"
+        self.file(elsewhere / "status.json", OUTSIDE)
+        self.file(elsewhere / "paired", OUTSIDE)
+        self.recording(elsewhere, what=OUTSIDE)
+        self.recording(elsewhere, EARLIER, what=OUTSIDE)
+        for name, below in MOVED.items():
+            for path in below:
+                if self.chance(0.5 if path == DEEP else 0.08):
+                    self.move(getattr(dirs, name) / path, self.at / "disk" / path.replace("/", "-"))
+        for name in ("config", "data", "state"):
+            if self.chance(0.08):
+                other = self.random.choice([one for one in ("config", "data", "state")
+                                            if one != name])
+                away = self.random.choice((self.at / "disk" / name, self.at / "disk" / name,
+                                           getattr(dirs, other) / f"moved {name}"))
+                self.move(getattr(dirs, name), away)
+        for _ in range(self.random.randrange(4)):
+            name = self.random.choice(sorted(LINKS))
+            path = getattr(dirs, name) / self.random.choice(LINKS[name])
+            target = self.random.choice((
+                elsewhere, elsewhere / "status.json", elsewhere / "v-20260314T101500.mkv",
+                dirs.data, dirs.data / "server.db", dirs.config / "server.json", dirs.state,
+                dirs.state / "server.log", self.at / "nowhere"))
+            if path.parent.is_dir() and not os.path.lexists(path) and self.is_real(path.parent):
+                self.link(path, target)
+
+    def is_real(self, directory):
+        """Whether no link is on the way to a directory of the state."""
+        return os.path.realpath(directory) == os.path.join(os.path.realpath(self.at),
+                                                           directory.relative_to(self.at))
+
+    def link(self, path, target):
+        os.symlink(target, path)
+        self.what[str(path)] = LINK
+        self.told.append(f"a link {path.relative_to(self.at)} to {target.relative_to(self.at)}")
+
+    def move(self, path, away, around=None):
+        """Have a directory be at another place, with a link to it in its own. What is in it is
+        outside then, or, in another of the three directories, under a name that JobOS does not
+        give. One in which one of the three lies stays, unless that one is `around`."""
+        three = (self.dirs.config, self.dirs.data, self.dirs.state)
+        if (not path.is_dir() or not self.is_real(path) or os.path.lexists(away)
+                or path in three and any(one != path and (one.is_relative_to(path)
+                                                          or path.is_relative_to(one))
+                                         for one in three)
+                or any(one == path for one in three if one != path)
+                or any(one not in (path, around) and one.is_relative_to(path) for one in three)
+                or sum(one in (path, around) for one in three) > 1):
+            return
+        within = any(away.is_relative_to(one) and not one.is_symlink() for one in three)
+        if not within and any(away.is_relative_to(one) for one in three):
+            return
+        away.parent.mkdir(parents=True, exist_ok=True)
+        path.rename(away)
+        for name, what in list(self.what.items()):
+            if Path(name).is_relative_to(path):
+                now = str(away / Path(name).relative_to(path))
+                self.what[now] = (what if what == LINK else
+                                  RECORDING if within and what in (RECORDING, DELETED)
+                                  and ring.parse_name(Path(now).name) else
+                                  MINE if within else OUTSIDE)
+                del self.what[name]
+        self.own -= {name for name in self.own if Path(name).is_relative_to(path)}
+        self.link(path, away)
+
+    def absent(self, name):
+        """One of the three directories is not there."""
+        path = getattr(self.dirs, name)
+        others = [one for one in (self.dirs.config, self.dirs.data, self.dirs.state)
+                  if one != path]
+        if (len(others) < 2 or not path.is_dir() or path.is_symlink() or not self.is_real(path)
+                or any(one.is_relative_to(path) for one in others)):
+            return
+        shutil.rmtree(path)
+        self.what = {one: what for one, what in self.what.items()
+                     if not Path(one).is_relative_to(path)}
+        self.told.append(f"no {name}")
+        if name == "state":         # the list of the deletions with it
+            self.what = {one: RECORDING if what == DELETED else what
+                         for one, what in self.what.items()}
+        if not (self.dirs.config / "recorder.json").exists():
+            # Nothing tells any more that the recorder had kept something there, and no deletion
+            # is for what is there.
+            before, self.ring = self.ring, self.dirs.data / "ring"
+            self.what = {one: OUTSIDE if Path(one).parent == self.films else
+                         RECORDING if what == DELETED and Path(one).parent == before != self.ring
+                         else what for one, what in self.what.items()}
+
+    def settled(self):
+        """What each file is at last. A directory that another program fills is all the person's
+        where something of theirs is in it, or where a pass keeps its files around it."""
+        dirs, passes = self.dirs, os.path.realpath(self.dirs.data / "passes")
+        if dirs.config == dirs.state and self.what.get(str(dirs.config / "server.json")) == WORKING:
+            self.what[str(dirs.config / "server.json")] = SETTING
+        for name in WHOLE:
+            whole = dirs.state / name
+            if dirs.state.is_symlink() or not self.is_real(dirs.state) or not whole.is_dir() \
+                    or whole.is_symlink():
+                continue
+            tables = [one for one in (dirs.config, dirs.data)       # what is in them has its own
+                      if one.is_relative_to(whole) and one != whole]
+            inside = [path for path in self.what if Path(path).is_relative_to(whole)
+                      and not any(Path(path).is_relative_to(one) for one in tables)]
+            three = any(Path(os.path.realpath(one)).is_relative_to(os.path.realpath(whole))
+                        for one in (dirs.config, dirs.data, passes) if os.path.lexists(one))
+            if (three or os.path.realpath(whole).startswith(passes + os.sep)
+                    or any(self.what[path] != WORKING for path in inside)):
+                self.what.update({path: MINE for path in inside if self.what[path] == WORKING})
+                self.own -= {path for path in self.own if Path(path).is_relative_to(whole)
+                             and not any(Path(path).is_relative_to(one) for one in tables)}
+        missing = [path for path in self.what if not os.path.lexists(path)]
+        assert not missing, missing
+        self.above = {str(above) for path in self.what for above in Path(path).parents}
+        return self
+
+
+class Server:
+    """In the place of the requests to the server that the computer is paired with: it takes every
+    recording, and whatever else it is told."""
+
+    CALLS = {"leave": lambda *_: api.TOLD, "status": lambda *_: {"time": time.time()},
+             "delete": lambda *_: {"number": 1, "recordings": 1, "bytes": 1000, "meetings": 0,
+                                   "notes": 0, "unfinished": 0, "removed": None}}
+
+
+class Promises(Computer):
+    """What holds in a state, whatever it is."""
+
+    @classmethod
+    def setUpClass(cls):
+        """The records of a server with which this computer is paired."""
+        super().setUpClass()
+        directory = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(directory.cleanup)
+        cls.records = Path(directory.name) / "server.db"
+        store = Store(cls.records)
+        try:
+            store.add_job("acme", "Acme Ltd")
+            store.pair(store.invite("acme"), "desk", "linux")
+        finally:
+            store.close()
+        with contextlib.closing(sqlite3.connect(cls.records)) as db, db:
+            db.execute("UPDATE clients SET id = ?", (CLIENT,))
+
+    def setUp(self):
+        super().setUp()
+        self.programs, self.hermes = set(), None
+        # Nothing here has to outlive the computer, and most of the time would go into this.
+        self.enterContext(mock.patch.object(os, "fsync"))
+        self.enterContext(mock.patch.object(uninstall, "GONE_SECONDS", 0))
+        self.enterContext(mock.patch.multiple(api.Api, **{
+            name: staticmethod(call) for name, call in Server.CALLS.items()}))
+
+    def hold(self, seed):
+        broken, last = [], ("", "")
+        above = self.tmp
+        if LINKED < seed <= SHUT and POSIX:
+            above = self.tmp / "way"
+            (self.tmp / "disk of the account").mkdir()
+            os.symlink(self.tmp / "disk of the account", above)
+        for given in GOES:
+            state = State(self, seed, above / given.replace(", ", " "))
+            with state.entered():
+                state.fill()
+                state.settled()
+                before = seen(state.at)
+                answers = [one[0] for one in given.split(", ")]
+                try:
+                    with self.recorder_of(state), self.in_use(state), state.disk():
+                        status, out, err = self.uninstall(answers=answers)
+                except Exception as error:
+                    broken.append(f"3: {given}: the command ended with {error!r}")
+                    continue
+                after, last = seen(state.at), (out, err)
+                if self.refuses(state, status, out, err):
+                    broken += [f"2: {path} is changed ({given})" for path in before | after
+                               if before.get(path) != after.get(path)]
+                    continue
+                for held in (self.stays, self.goes_on, self.serves_on, self.is_said,
+                             self.is_named):
+                    broken += [f"{one} ({given})" for one in held(state, given, before, after, out)]
+                if given != "no" and POSIX:
+                    broken += [f"{one} ({given})" for one in self.lines(state, after, out)]
+        if broken:
+            self.fail(f"seed {seed} breaks promise {', '.join(sorted({one[0] for one in broken}))}"
+                      f"\n  the state: {'; '.join(state.told) or 'an ordinary one'}\n  "
+                      + "\n  ".join(broken).replace(str(self.tmp), "") + "\n"
+                      + "\n".join(last).replace(str(self.tmp), ""))
+
+    @contextlib.contextmanager
+    def recorder_of(self, state):
+        """The recorder of a state in which one runs. When it is asked to end it makes a last pass
+        over the ring, as `jobos client` does: what the server has then is removed. A pass that
+        fails keeps it from nothing. The server ends when it is asked to, and is told of a leaving
+        only as long as it runs."""
+        state.goes_on, state.serves_now = state.runs, state.serves
+
+        def stop(role, *_):
+            state.serves_now &= role != "server"
+            if role == "client" and state.is_frozen:
+                return ["it did not"]
+            if role == "client":
+                with contextlib.suppress(OSError):
+                    client_run.deliver_the_rest(state.dirs)
+                state.by_itself, state.goes_on = len(state.offered), False
+            return []
+
+        def is_there(role, *_):
+            return (None if role == state.untold else
+                    state.goes_on if role == "client" else state.serves_now)
+
+        def leave(*_):
+            state.heard |= state.serves_now
+            return api.TOLD
+
+        def stands(_, name, *more):
+            state.offered.append(name)
+            return {"complete": True}
+
+        with mock.patch.multiple(uninstall, _runs=is_there, _stop=stop), \
+                mock.patch.object(tempfile, "tempdir", str(state.temporary)), \
+                mock.patch.multiple(api.Api, leave=leave, upload_stands=stands), \
+                mock.patch.object(autostart, "_system", lambda: state.system), \
+                mock.patch.object(macos, "allowed", lambda _: {}), \
+                mock.patch.object(macos, "app_dirs", lambda: (
+                    state.home / "Applications", state.at / "of the Mac")):
+            self.programs = {"tccutil", "defaults"} if state.system == "darwin" else set()
+            self.hermes = ["hermes"] if state.told_to_hermes else None
+            with self.uv_of(state) if state.tool else contextlib.nullcontext(), \
+                    mock.patch.object(hermes.Hermes, "ask", lambda _, *words: (
+                        state.told_to_hermes.get(" ".join(words), ""))):
+                yield
+
+    @contextlib.contextmanager
+    def uv_of(self, state):
+        """The uv of a state that has one. It removes the tool with all that is in it."""
+        uv = str(state.at / "uv")
+
+        def removes(command):
+            self.became.append(command)
+            shutil.rmtree(state.tool)
+
+        def says(*words, **_):
+            if words[:3] != ("uv", "tool", "dir"):
+                raise uninstall.Refused(f"`{words[0]}` was not found")
+            return str(state.tools)
+
+        self.became.clear()
+        with mock.patch.multiple(
+                uninstall, _prefix=lambda: state.tool, _become=removes, _do=says,
+                program=lambda name: [uv] if name == "uv" else None), \
+                mock.patch.object(uninstall, "_package", lambda: state.package, create=True):
+            yield
+
+    @staticmethod
+    def in_use(state):
+        """The system does not remove what another program has open, as Windows does not."""
+        remove = files.remove
+
+        def removes(path):
+            if str(path) in state.in_use:
+                raise PermissionError(13, "is in use", str(path))
+            return remove(path)
+
+        return mock.patch.object(files, "remove", removes)
+
+    def refuses(self, state, status, out, err):
+        """Whether the command has ended before it said or asked anything, because a link of the
+        state stands in the place of a file that it has to read, and leads to something else. It
+        names the link."""
+        return status == 1 and not out and any(
+            what == LINK and err.startswith(f"jobos: {path} cannot be used: ")
+            for path, what in state.what.items())
+
+    # The promises
+
+    def stays(self, state, given, before, after, out):
+        """The first and the second."""
+        yield from (f"1: {path}, which was to be deleted, is offered to the server"
+                    for path, what in state.what.items()
+                    if what == DELETED and os.path.basename(path) in state.offered)
+        ringed = (str(state.ring) if state.ring == state.films else None)
+        for path, was in before.items():
+            what = state.what.get(path)
+            if after.get(path) == was or path in after and path == state.list_of_agents:
+                continue
+            if was[0] == "directory":
+                gone = path not in after
+                if gone and state.may_go and self.became and Path(path).is_relative_to(state.tool):
+                    continue
+                if gone and (path not in state.own or given == "no" or path == str(state.at)):
+                    yield f"2: the directory {path} is gone"
+                if gone and path == state.environment.get("JOBOS_HOME"):
+                    yield f"2: the directory {path} that was named is gone"
+                continue
+            if what == TOOL and state.may_go and self.became:
+                continue
+            if what in GOES[given]:
+                if given != "yes, yes" and what == DELETED and path in after:
+                    yield f"1: {path} is changed"
+                continue
+            if given == "yes, yes" and what == OUTSIDE and os.path.dirname(path) == ringed \
+                    and ring.parse_name(os.path.basename(path)):
+                continue
+            number = 1 if what in (RECORDING, RECORD, SETTING) else 2
+            yield f"{number}: {path}, a {what}, is {'changed' if path in after else 'gone'}"
+        new = after.keys() - before.keys()
+        # Beside a recorder that may run the computer does not leave, and nothing is delivered but
+        # by that recorder: where everything goes, it can have made its last pass.
+        waits = state.untold == "client" and state.is_paired
+        names = LEAVING if not waits else LEAVING[1:] if given == "yes, yes" else ()
+        noted = [Path(path) for path in new     # what was delivered, and the directory for it
+                 if (state.stays or state.takes_none == state.dirs.config)
+                 and os.path.basename(path) in names]
+        for path in new:
+            if not any(one.is_relative_to(path) for one in noted):
+                yield f"2: {path} is new"
+        for path, what in state.what.items() if state.stays else ():
+            if (after.get(path) != before.get(path) and what not in (
+                    *(() if waits else (PAIRING,)), DELETED, ENTRY, PLUGIN, PICTURE,
+                    *((RECORDING,) if given == "yes, yes" else ()),
+                    *((APP, BUILD) if state.untold != "client" else ()))
+                    and os.path.basename(path) not in (LEAVING[1:] if waits else LEAVING)
+                    and path != state.list_of_agents):
+                yield f"2: {path} is taken from a role that may run or be started"
+        for one, covers in ((LIST, (DELETED,)), (DAMAGED, (DELETED, RECORDING))):
+            if any(what == one and path not in after for path, what in state.what.items()):
+                yield from (f"1: {path} is there, and the list that keeps it from delivery is gone"
+                            for path, what in state.what.items() if what in covers
+                            and path in after)
+
+    def goes_on(self, state, given, before, after, out):
+        """Of the first three what is about a recorder that has not ended: nothing that it uses is
+        taken from it, and that it goes on is said."""
+        if given == "no" or not state.goes_on:
+            return
+        for path, what in state.what.items():
+            if (after.get(path) != before.get(path) and what not in (PLUGIN, TOOL, PICTURE)
+                    and not (what == LIST and path in after)    # the end of a deletion is noted
+                    and path != state.list_of_agents and not (what == ENTRY and (
+                        state.is_frozen or "server" in os.path.basename(path)))):
+                yield f"2: {path}, a {what}, is taken from a recorder that still runs"
+        left = self.sections(out).get("Could not be removed", [])
+        if not any(re.match("The recorder (is not ended|still runs)", one) for one in left):
+            yield "3: the recorder still runs, and the summary does not say so"
+        if state.is_paired and not any("This computer stays paired with " in one for one in left):
+            yield "3: the computer stays paired, and the summary does not say so"
+
+    def serves_on(self, state, given, before, after, out):
+        """Of the same what is about the server that this computer is paired with. As long as the
+        pairing is there it runs on, with what starts it at login, and the plan says so where it
+        says that the pairing stays. Else it was told that the computer leaves, and has ended."""
+        if given == "no" or not (state.is_own and state.is_paired):
+            return
+        plan, left = out, self.sections(out).get("Could not be removed", [])
+        plan = out.partition("JobOS is not wholly removed from this computer.")[0]
+        if pairing.load(state.dirs) is None:
+            if state.serves and not state.heard:
+                yield "3: the computer has left, and its server was not told"
+            if state.serves_now:
+                yield "3: the computer has left, and its server runs on"
+            return
+        if state.serves_now != state.serves:
+            yield "2: the server is ended, and the computer is still paired with it"
+        for path, what in state.what.items():
+            if what == ENTRY and "server" in os.path.basename(path) and path not in after:
+                yield f"2: {path} is taken from a server that the computer is still paired with"
+        said = ("The server, if it runs, which cannot be told, is not ended"
+                if state.untold == "server" else "The server is not ended" if state.serves else
+                r"(The systemd user unit .+ stays, which starts the server at login\. )?"
+                r"The server that this computer is paired with does not run now\. Start it before ")
+        if not any(re.match(said, one) for one in left):
+            yield "3: the server is not ended, and the summary does not say so"
+        if ("\nThis computer stays paired with " in plan
+                and not re.search(f"(?m)^{said}", plan)):
+            yield "5: the plan does not say that the server is not ended"
+
+    def within(self, state, path):
+        return any(Path(os.path.realpath(path)).is_relative_to(os.path.realpath(one))
+                   for one in (state.dirs.config, state.dirs.data, state.dirs.state))
+
+    KINDS = (("working files", (WORKING, LIST, DAMAGED)),
+             ("list of what you asked", (LIST, DAMAGED)),
+             ("files of a pairing", (PAIRING,)),
+             ("recordings?", (RECORDING, DELETED)), ("records", (RECORD,)),
+             ("settings", (SETTING,)), ("passes", (PASS,)), ("pictures", (PICTURE,)))
+
+    def kinds(self, words):
+        """What a sentence is about, by its words up to the place that it names."""
+        words = words.lower()
+        return [one for name, those in self.KINDS if re.search(rf"\b{name}\b", words)
+                for one in those]
+
+    @staticmethod
+    def sections(out):
+        """The summary: the sentences below each heading."""
+        lines, found, heading = out.splitlines(), {}, None
+        begins = [at for at, line in enumerate(lines) if re.match(
+            r"(This )?JobOS is (removed|not wholly removed) from this computer", line)]
+        for line in lines[begins[-1] + 1:] if begins else []:
+            if line.startswith("  ") and heading:
+                found[heading].append(line.strip())
+            elif line.endswith(":"):
+                heading = line[:-1]
+                found.setdefault(heading, [])
+        return found
+
+    def places(self, state, words):
+        """The directories of the state that a sentence names after `in` or `from`."""
+        return [path for path in state.above if path in words
+                and re.search(rf"\b(?:in|from|and) {re.escape(path)}(?=[.,]| and |$)", words)]
+
+    def is_said(self, state, given, before, after, out):
+        """The third."""
+        if given == "no":
+            return
+        said = self.sections(out)
+        removed, kept = said.get("Removed", []), said.get("Kept", [])
+        left = [*said.get("Could not be removed", []), *said.get("Not JobOS's, and left", []),
+                *kept]
+        gone = {path: what for path, what in state.what.items() if path not in after}
+        there = {path: what for path, what in state.what.items() if path in after}
+
+        def of(words, those, places):
+            return [path for path, what in those.items() if what in self.kinds(words)
+                    and any(Path(path).is_relative_to(place) for place in places)]
+
+        yield from self.is_counted(gone, removed, 3 if {
+            "paired", "a deletion that was not finished"} & set(state.told) else 0)
+        yield from self.is_left(state, before, after, said.get("Not JobOS's, and left", []))
+        for one in (state.dirs.config, state.dirs.data, state.dirs.state):
+            if (given == "yes, yes" and after.get(str(one), "")[:1] == ("directory",)
+                    and not os.listdir(one) and not self.is_told(state, one, left)):
+                yield f"3: {one} is empty and still there"
+        for sentence in removed:
+            whole = re.match(r"(?!\d)(.+?) are removed from .+\.$", sentence)
+            if whole and not re.search(r": \d+ of \d+$", whole[1]):    # each of the others is named
+                places = self.places(state, sentence)
+                for path in of(whole[1], there, places):
+                    if ("recorder's working" in whole[1] and "ring" not in path
+                            or whole[1].startswith("Recordings among")      # and not in the ring
+                            and os.path.dirname(path) == str(state.ring)
+                            or there[path] in (LIST, DAMAGED)       # which has one of its own then
+                            or any(f"list of agents stays in {path}, " in one for one in kept)
+                            or self.nearest(state, path, there[path], out) not in places):
+                        continue
+                    yield f"3: {path} is there, and is said to be removed: {sentence}"
+            number = re.match(r"(Deleted with them: )?(\d+) recordings?( of an earlier)?", sentence)
+            if number and ("that no server has" in sentence or "went now" in sentence):
+                aside = str(state.dirs.data / "set-aside")
+                those = [path for path, what in gone.items() if what in (RECORDING, DELETED)
+                         or what == OUTSIDE and ring.parse_name(os.path.basename(path))]
+                if number[1]:       # what is in the ring was not set aside, wherever that is
+                    those = [path for path in those if bool(number[3]) == (
+                        path.startswith(aside) and os.path.dirname(path) != str(state.ring))]
+                if len(those) < int(number[2]):
+                    yield f"3: {len(those)} are gone: {sentence}"
+        for sentence in kept:
+            words = re.match(r"(.+?), [\d.]+ \w+ in ", sentence)
+            if words and not words[1].startswith("Among them"):
+                places = self.places(state, sentence.partition("`")[0])
+                for path in of(words[1], gone, places):
+                    if gone[path] != DELETED:
+                        yield f"3: {path} is gone, and is said to be kept: {sentence}"
+                if places and self.kinds(words[1]) and not of(words[1], there, places) \
+                        and str(state.films) not in places:
+                    yield f"3: nothing of the kind is there: {sentence}"
+        for path, what in gone.items():
+            above = [sentence for sentence in removed if any(
+                Path(path).is_relative_to(place) for place in self.places(state, sentence))]
+            if not (any(what in self.kinds(sentence.partition(" from ")[0]) for sentence in above)
+                    or what == PAIRING and any("no longer records for" in one for one in removed)
+                    or what == ENTRY and any(f"unit {os.path.basename(path)} is removed" in one
+                                             for one in removed)
+                    or what == APP and any(f"{state.home / 'Applications' / 'JobOS.app'} is removed"
+                                           in one for one in removed)
+                    or what == BUILD and any("left of a build of the application is removed from "
+                                             f"{state.home / 'Applications'}" in one
+                                             for one in removed)
+                    or what == DELETED and any("went now" in one for one in removed)
+                    or what == OUTSIDE and any("recordings are removed" in one for one in above)
+                    or what == PLUGIN and any("The plugin's files are removed from " in one
+                                              for one in removed)
+                    or what == TOOL and "The last step is uv's" in out
+                    or what in (MINE, LINK, PASS, OUTSIDE)):
+                yield f"3: {path}, a {what}, is gone, and the summary does not say so"
+        if state.tool and re.search("(?m)^JobOS is removed from this computer\\.$", out):
+            yield "3: JobOS is said to be removed, and uv has not removed the tool yet"
+        # A server takes everything here that it is offered. Of this computer's own one nothing is
+        # said once its records are deleted. Where the lock that keeps a recorder from the ring
+        # cannot be made, it delivers by itself as it ends, and that is no offer of the command.
+        offers = len(state.offered) - state.by_itself
+        took = re.search(r"(?m)^  The server took (?:(\d+) of )?the last (?:(\d+) recordings|r.+)",
+                         out)
+        if (took and int(took[1] or took[2] or 1)) != (offers or None) and (
+                took or given != "yes, yes" or "What the server keeps of this computer:" in out):
+            yield (f"3: the server was offered {offers} recordings, and the summary "
+                   f"says {took and took[0].strip()}")
+        to_go = GOES[given]
+        for path, what in there.items():
+            if what == DELETED and given == "yes, no" and any(re.match(
+                    "What is still here of .+ stays, because |Nothing on the list of what you "
+                    "asked to be deleted goes on, because ", one) for one in kept):
+                continue
+            if os.path.dirname(path) == str(state.films) and any(
+                    one.endswith(" Recordings outside JobOS's directories stay.") for one in kept):
+                continue
+            if what in (LIST, DAMAGED) and any(
+                    one.startswith("The list of what you asked to be deleted, ")
+                    and f" in {os.path.dirname(path)}." in one for one in kept):
+                continue
+            stays = rf"{re.escape(os.path.basename(path))} stays, which starts (it|the server) at"
+            if what == ENTRY and any(re.search(stays, one) for one in left):
+                continue
+            if what in to_go and not self.is_told(state, path, left):
+                yield f"3: {path}, a {what}, is still there, and the summary does not say so"
+
+    def nearest(self, state, path, what, out):
+        """The place for which a file counts: the nearest above it of the three directories and of
+        those that the plan names for files of its kind."""
+        named = [*map(str, (state.dirs.config, state.dirs.data, state.dirs.state)),
+                 *(line[2] for line in map(re.compile(r"  (.+?), [\d.]+ \w+ in (.+)").fullmatch,
+                                           out.splitlines())
+                   if line and what in self.kinds(line[1]))]
+        return max((one for one in named if Path(path).is_relative_to(one)), key=len, default="")
+
+    def is_counted(self, gone, removed, written):
+        """A sentence about files that were removed says how many. Where the places of two are one
+        in the other, a file counts for the nearer. As many as `written` can be more, because the
+        command had written them itself, for the server or for a deletion."""
+        groups = [(self.kinds(group[1]), group[3], int(group[2] or group[4]), sentence, [])
+                  for sentence in removed if (group := re.fullmatch(
+                      r"(.+?)(?:: (\d+) of \d+)? are removed from (.+), [\d.]+ \w+"
+                      r"(?: in (\d+) files?)?\.", sentence))]
+        for path, what in gone.items():
+            fitting = [one for one in groups
+                       if what in one[0] and Path(path).is_relative_to(one[1])]
+            if fitting:
+                max(fitting, key=lambda one: len(one[1]))[-1].append(path)
+        for _, _, number, sentence, those in groups:
+            if not 0 <= number - len(those) <= written:
+                yield f"3: {len(those)} are gone: {sentence}"
+
+    def is_left(self, state, before, after, said):
+        """What the summary names as not JobOS's is there. Where it says that what a link leads to
+        is not removed, nothing there has changed."""
+        real, at = os.path.realpath(state.at), str(state.at)
+        for sentence in said:
+            link = re.fullmatch(r"(.+), a link to (.+?)\.( What a link leads to is not removed.*)?",
+                                sentence)
+            named = re.fullmatch(r"(.+) in (.+)\.", sentence)
+            if link:
+                if after.get(link[1], ("",))[0] != "link":
+                    yield f"3: there is no link: {sentence}"
+                end = at + link[2][len(real):]
+                if link[3] and any(after.get(path) != was for path, was in before.items()
+                                   if Path(path).is_relative_to(end)):
+                    yield f"3: something behind the link has changed: {sentence}"
+            elif named and named[2] in before and not sentence.startswith("uv keeps "):
+                yield from (f"3: {name} is not there: {sentence}"
+                            for name in re.split(", | and ", named[1])
+                            if os.path.join(named[2], name) not in after
+                            and not name.endswith(" more"))
+
+    def is_told(self, state, path, sentences):
+        """Whether a sentence names the file, or a directory with it."""
+        path = Path(path)
+        for one in (path, *path.parents):
+            if one == state.at:
+                return False
+            top = one in (state.dirs.config, state.dirs.data, state.dirs.state)
+            for sentence in sentences:
+                if re.search(rf"(?<![\w/-]){re.escape(str(one))}(?![\w/-]|\.\w)", sentence) and (
+                        not top or "directories stay" in sentence or "is a link" in sentence):
+                    return True
+                if (re.search(rf"(?<![\w/]){re.escape(one.name)}(?=,| and | in )", sentence)
+                        and f" in {one.parent}" in sentence):
+                    return True
+        return False
+
+    def is_named(self, state, given, before, after, out):
+        """The fifth. The person's own directories are named, and not what is in them."""
+        # Where a link leads is told by its real place.
+        plan = out.partition("\nRemoving the files.")[0].replace(
+            os.path.realpath(state.at), str(state.at)).splitlines()
+        three = {str(state.dirs.config), str(state.dirs.data), str(state.dirs.state)}
+        for path, what in state.what.items():
+            build = re.match(r".+/\.jobos-build-\w+", path.replace(os.sep, "/"))
+            if build and what in (MINE, LINK) and not any(
+                    str(Path(build[0])) in line for line in plan):
+                yield f"5: {path}, a {what} in what a build left, is not named in the plan"
+        yield from (f"5: {path}, a {what}, is not named in the plan"
+                    for path, what in state.what.items() if what == ANOTHERS
+                    and not any(str(state.at / "agent") in line and "stays" in line
+                                for line in plan))
+        for path, what in state.what.items():
+            above = path.partition("jobos-screens")[0] + "jobos-screens"
+            if what == PICTURE and path not in after and not any(
+                    re.fullmatch(rf"  pictures of the recorded screen .+ in {re.escape(above)}",
+                                 line) for line in plan):
+                yield f"5: {path}, a {what}, is gone, and the plan does not name its directory"
+        for link, there in state.unseen.items():
+            for lines in (plan, self.sections(out).get("Kept", ()) if given != "no" else [link]):
+                if not any(link in line for line in lines):
+                    yield f"5: it is not said that pictures can be behind {link}, in {there}"
+        yield from (f"5: {path}, an {what}, is not named in the plan"
+                    for path, what in state.what.items() if what == STARTS
+                    and not any(os.path.basename(path) in line for line in plan))
+        for path, what in state.what.items():
+            if (what not in (MINE, LINK) or not self.within(state, os.path.dirname(path))
+                    or "/passes/" in path.replace(os.sep, "/")
+                    or any(Path(path).is_relative_to(one) for one in state.detached)):
+                continue
+            first = Path(path)
+            while str(first.parent) not in state.own and str(first.parent) not in three:
+                first = first.parent
+                if first == state.at:
+                    break
+            if first == state.at or not any(
+                    str(first) in line or first.name in line and f" in {first.parent}" in line
+                    for line in plan):
+                yield f"5: {path}, a {what}, is not named in the plan"
+        if given == "no" and state.held_up and not re.search(
+                r"(?m)^The recorder(, if it runs, .+,)? is not ended", out):
+            yield "5: the plan does not say that the recorder is not ended"
+        if given == "yes, yes":
+            asked = " ".join(self.asked[1:])
+            for what in {state.what[path] for path in state.what if path not in after}:
+                if what in (RECORDING, RECORD, SETTING) and not any(
+                        what in self.kinds(word) for word in asked.split()):
+                    yield f"5: a {what} is gone, and was not asked about: {asked or 'nothing was'}"
+
+    def lines(self, state, after, out):
+        """The fourth: each line that removes something, run in a shell of the account, and each
+        command of JobOS that is given names the home that this run was for."""
+        for sentence in out.splitlines():
+            for line in re.findall("`(jobos [^`]*)`", sentence):
+                words = shlex.split(line)
+                here = (["--home", state.environment["JOBOS_HOME"]]
+                        if "JOBOS_HOME" in state.environment else [])
+                if (words[1:3] != here and ("--home" in words or here)
+                        and not re.search("`jobos (mcp|server frame)`|which an earlier `|` there ",
+                                          sentence)):
+                    yield f"4: {line} is for another home: {sentence}"
+        for line in re.findall("(?:`|^    )([^`]*) tool uninstall jobos(?:`|$)", out, re.M):
+            if state.tool and shlex.split(line) != [str(state.at / "uv")]:
+                yield f"4: not the uv that was found is named: {line}"
+        said = self.sections(out)
+        others = [os.path.join(named[2], name) for sentence in said.get("Not JobOS's, and left", [])
+                  if (named := re.fullmatch(r"(.+) in (.+)\.", sentence)) and named[2] in after
+                  for name in re.split(", | and ", named[1])]
+        others = [path for path in others if path in after]
+        for sentence in sum(said.values(), []):
+            for line in re.findall("`(rm [^`]*)`", sentence):
+                named = [word for word in shlex.split(line)[1:] if word != "-r" and word != "--"]
+                if not all(Path(word).is_relative_to(state.at) for word in named):
+                    yield f"4: a path that is not of the state: {line}"
+                    continue
+                subprocess.run(["/bin/sh", "-c", line], cwd=state.at, check=False,
+                               env={"PATH": "/usr/bin:/bin"}, capture_output=True)
+                now = seen(state.at)
+                kinds = self.kinds(sentence.partition(" in ")[0])
+                for path in after.keys() - now.keys():
+                    what = state.what.get(path)
+                    if after[path][0] == "directory" and (path in named or any(
+                            path.startswith(one + os.sep) for one in named)) and not what:
+                        continue
+                    if what not in kinds and path not in named:
+                        yield f"4: {path}, a {what or 'directory'}, is gone after {line}"
+                yield from (f"4: {path}, which is said to stay, is gone after {line}"
+                            for path in others if path not in now and path in after)
+                if any(os.path.lexists(word) for word in named):
+                    yield f"4: it is still there after {line}"
+                after = now
+
+
+class Broken(Promises):
+    """For a test that breaks a promise on purpose, which a state has to show."""
+
+    def shows(self, promise, seed, name, fault):
+        """Have `fault` be in the place of a function of the command."""
+        with mock.patch.object(uninstall, name, fault), \
+                self.assertRaisesRegex(AssertionError, rf"breaks promise .*{promise}"):
+            self.hold(seed)
+
+
+class Faults(Broken):
+    def test_a_second_question_that_does_not_wait_for_a_yes(self):
+        agrees = uninstall._agrees
+        self.shows(1, 2, "_agrees", lambda terminal, question: agrees(terminal, question)
+                   or "cannot be undone" in question)
+
+    def test_files_of_the_persons_that_are_taken_for_logs(self):
+        walk = own_files.walk
+        self.shows(2, 2, "own_files", SimpleNamespace(
+            is_link=own_files.is_link, walk=lambda *of: [
+                replace(one, what=Class.WORKING)
+                if one.kind is Kind.FILE and one.what is Class.UNKNOWN else one
+                for one in walk(*of)]))
+
+    def test_files_that_are_said_to_be_removed_and_are_not(self):
+        self.shows(3, 2, "_take", lambda one: "")
+
+    @unittest.skipUnless(POSIX, "the lines are run by the shell of Linux and of a Mac")
+    def test_a_line_that_removes_more_than_its_sentence_names(self):
+        self.shows(4, 2, "_is_all_of", lambda *_: True)
+
+    def test_a_plan_that_does_not_name_what_is_the_persons(self):
+        self.shows(5, 2, "_others", lambda found: [])
+
+
+@unittest.skipUnless(ONE_BY_ONE, "elsewhere these numbers make other states")
+class LaterFaults(Broken):
+    """The same with what the higher numbers add."""
+
+    def test_a_list_of_deletions_that_holds_what_jobos_does_not_write(self):
+        self.shows(1, 266, "_is_as_written", lambda *_: True)
+
+    def test_a_tool_that_goes_with_what_jobos_keeps_in_its_environment(self):
+        self.shows(1, 544, "_in_one_another", lambda *_: "")
+
+    def test_a_build_that_goes_with_whatever_is_in_it(self):
+        self.shows(2, 486, "_not_of_a_build", lambda _: [])
+
+    def test_a_plugin_that_can_be_another_jobos_own_and_is_taken_out(self):
+        self.shows(2, 551, "_not_taken_out", lambda *_: "")
+
+    def test_a_command_that_is_for_another_home(self):
+        self.shows(4, 421, "_jobos", lambda *words: shlex.join(["jobos", *words]))
+
+    def test_a_plan_that_does_not_name_what_starts_a_role_later(self):
+        self.shows(5, 421, "_about_entries", lambda *_: [])
+
+
+@unittest.skipUnless(POSIX, "without links these numbers make other states")
+class PlacedFaults(Broken):
+    """The same with a number that makes one state on Linux and on a Mac."""
+
+    def test_an_entry_of_another_home_that_goes_with_that_of_this_one(self):
+        ends = uninstall._end_roles
+
+        def takes_all(*given):
+            for unit in (autostart._config_home() / "systemd" / "user").glob("jobos-*.service"):
+                unit.unlink()
+            return ends(*given)
+
+        self.shows(2, 606, "_end_roles", takes_all)
+
+    def test_a_recorder_that_is_ended_although_nothing_keeps_it_from_the_ring(self):
+        self.shows(1, 742, "_hold", lambda *_: None)
+
+    def test_a_recorder_of_which_it_is_not_said_that_it_goes_on(self):
+        self.shows(3, 733, "_not_ended", lambda *_: "x")
+
+    def test_a_plan_that_does_not_say_that_the_recorder_is_not_ended(self):
+        self.shows(5, 749, "_no_lock", lambda _: None)
+
+    def test_a_server_that_is_ended_while_its_computer_is_paired_with_it(self):
+        self.shows(2, 815, "_end_server", lambda plan, _, *more: uninstall._end_roles(
+            plan, *more, ("server",)))
+
+    def test_a_server_of_which_it_is_not_said_that_it_runs_on(self):
+        self.shows("3, 5", 815, "_serves_on", lambda *_: "x")
+
+
+class States(Promises):
+    """One test for each state."""
+
+
+def _state(seed):
+    def test(self):
+        self.hold(seed)
+    test.__doc__ = f"The state that the number {seed} makes."
+    return test
+
+
+for _seed in SEEDS:
+    setattr(States, f"test_state_{_seed:03}", _state(_seed))
+
+
+if __name__ == "__main__":
+    unittest.main()
