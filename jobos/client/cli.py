@@ -1103,6 +1103,17 @@ MACOS_ANSWER = (f"jobos: somebody at the Mac has to answer: {MACOS_STEPS}. The r
                 "itself a few seconds after the last answer. `jobos client status` says then "
                 "whether the recorder records.")
 
+# The way out where macOS lets JobOS record the screen and not the microphone. Its question stands
+# until somebody answers it, and macOS does not ask again once it was refused. One that stood while
+# the Mac was restarted counts as refused, although nobody pressed anything. A program that runs
+# already does not learn of the switch, so the recorder asks macOS anew every few seconds and then
+# gives the sound a new program.
+MICROPHONE_ASKED = "macOS's question about it still stands on the screen: choose Allow there."
+MICROPHONE_REFUSED = (
+    "macOS does not ask about it again: turn JobOS on in System Settings, under Privacy & "
+    "Security, Microphone. That switch is all it takes: Quit & Reopen and Later are both right "
+    "after it, and within half a minute your voice is recorded as well.")
+
 
 def _allow_macos(cfg: dict, waits: bool = True) -> int:
     """Have macOS ask about the helper application for the settings `cfg`, where it has something to
@@ -1150,9 +1161,11 @@ def _macos_lets(app: str) -> bool:
     allowed = macos.allowed(app)
     if not allowed.get("screen"):
         return False
-    if allowed.get("microphone") != "granted":
+    microphone = allowed.get("microphone")
+    if microphone != "granted":
         print("macOS lets JobOS record the screen and the sound the Mac plays. The microphone "
-              "is not allowed, so your own voice is not recorded.")
+              "is not allowed, so your own voice is not recorded. "
+              + (MICROPHONE_ASKED if microphone == "unknown" else MICROPHONE_REFUSED))
     else:
         print("macOS lets JobOS record the screen, the sound the Mac plays and the microphone.")
     return True

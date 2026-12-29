@@ -57,6 +57,14 @@ PROGRAMS = ("open", "tccutil", "defaults", "codesign", "xcode-select", "swiftc",
             "security", "openssl")
 """The programs of macOS that the stand-in takes the place of."""
 
+MICROPHONE_REFUSED = (
+    "macOS lets JobOS record the screen and the sound the Mac plays. The microphone is not "
+    "allowed, so your own voice is not recorded. macOS does not ask about it again: turn JobOS on "
+    "in System Settings, under Privacy & Security, Microphone. That switch is all it takes: Quit & "
+    "Reopen and Later are both right after it, and within half a minute your voice is recorded as "
+    "well.")
+"""The last words of a command where macOS allows the screen and has the microphone on no."""
+
 on_a_stand_in_mac = unittest.skipUnless(
     os.name == "posix" and all(shutil.which(name) for name in LINKED),
     "shell scripts stand in for the programs of macOS")
@@ -593,9 +601,26 @@ class Allow(OnAMac):
         self.mac.change(allows=["screen"])
         code, out, err = self.client("allow")
         self.assertEqual((code, err), (0, ""))
-        self.assertEqual(out.splitlines()[-1],
-                         "macOS lets JobOS record the screen and the sound the Mac plays. The "
-                         "microphone is not allowed, so your own voice is not recorded.")
+        self.assertEqual(out.splitlines()[-1], MICROPHONE_REFUSED)
+
+    def test_a_question_about_the_microphone_that_nobody_has_answered_is_named(self):
+        """It is no refusal, and stands on the screen after the command has ended too."""
+        self.client("allow")
+        self.mac.change(microphone={})
+        run = subprocess.run
+
+        def stands(words, **more):
+            if words[0] != "open" or "state" in words:
+                return run(words, **more)
+            raise subprocess.TimeoutExpired(words, more["timeout"])
+
+        with mock.patch.object(macos.subprocess, "run", stands):
+            code, out, err = self.client("allow")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.splitlines()[-1], (
+            "macOS lets JobOS record the screen and the sound the Mac plays. The microphone is not "
+            "allowed, so your own voice is not recorded. macOS's question about it still stands on "
+            "the screen: choose Allow there."))
 
     def test_where_the_screen_is_refused_the_switch_is_named_and_the_way_past_an_older_entry(
             self):
@@ -680,9 +705,7 @@ class Allow(OnAMac):
         """An agent would tell its person of questions that never come."""
         for allows, said in ((["microphone", "screen"], (
                 "macOS lets JobOS record the screen, the sound the Mac plays and the "
-                "microphone.\n")), (["screen"], (
-                "macOS lets JobOS record the screen and the sound the Mac plays. The microphone is "
-                "not allowed, so your own voice is not recorded.\n"))):
+                "microphone.\n")), (["screen"], f"{MICROPHONE_REFUSED}\n")):
             self.terminal = True
             self.mac.change(allows=allows, screen={}, microphone={}, noted=False)
             self.client("allow")
