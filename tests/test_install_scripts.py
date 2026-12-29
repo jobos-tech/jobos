@@ -1555,6 +1555,10 @@ class WhatTheScriptsAre(unittest.TestCase):
                 mock.patch.object(engines, "_source", lambda: REPOSITORY):
             self.assertIn(f"\n```\n{engines.install_line()}\n```\n", read("docs/meetings.md"))
 
+    def test_the_guide_names_the_accounts_of_windows_for_which_it_was_tried(self):
+        self.assertIn("On Windows the install line was tried for accounts whose names have "
+                      "accents, Cyrillic letters or an apostrophe.", flat("docs/install.md"))
+
     def test_the_guide_names_the_upgrade_as_the_scripts_ask_for_it(self):
         self.assertIn(f"`{UPGRADE}`", flat("docs/update.md"))
         self.assertEqual(sum(flat(name).count("uv tool upgrade") for name in guide()), 1,

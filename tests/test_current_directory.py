@@ -1,8 +1,9 @@
 """No Python that JobOS starts loads a module out of the current directory.
 
 Python looks there first, for the module that `-m` names and for every one that this imports. The
-current directory of a role is the home of the account, or the one in which a person started it,
-and a file of theirs can have the name of a module of Python's own. It would be run in its place.
+current directory of a role is the one in which the system starts its entry, on Linux the home of
+the account, or the one in which a person started it, and a file of theirs can have the name of a
+module of Python's own. It would be run in its place.
 
 Every program that JobOS starts in a Python is started here with the words and the environment that
 JobOS gives it, in a directory that holds such files, and takes its first step. Each of the files
@@ -29,6 +30,7 @@ from jobos.server import text_pass, transcribe
 from jobos.server.archive import Archive
 from jobos.server.store import Store
 from tests import care_update_support
+from tests.documents import flat
 
 NAMES = ("calendar", "dbus", "json", "wave")
 """The modules that have a namesake in the directory. `dbus` is the one that is no module of
@@ -180,6 +182,21 @@ class Starts(AmongNamesakes):
         with contextlib.chdir(self.there):
             linux.has_bindings(sys.executable)
         self.assertEqual(self.loaded(), [])
+
+
+class WhereAnEntryStarts(AmongNamesakes):
+    def test_it_is_left_to_the_system_and_the_document_says_where_that_is(self):
+        """An entry that named a directory of its own would make the sentence wrong."""
+        with mock.patch.object(autostart, "_uid", lambda: 4242):
+            agent = plistlib.loads(autostart._Launchd("server").definition())
+        self.assertNotIn("WorkingDirectory", agent)
+        for role in autostart.ROLES:
+            self.assertNotIn("WorkingDirectory", autostart._Systemd(role).text())
+        self.assertIn(
+            "`-P` keeps Python from looking for modules in the current directory: a `calendar.py` "
+            "there would be run in the place of Python's own. At login that directory is the home "
+            "of the account on Linux, `/` on macOS and `C:\\Windows\\System32` on Windows.",
+            flat("ARCHITECTURE.md"))
 
 
 class WhatAFeederIsGiven(AmongNamesakes):

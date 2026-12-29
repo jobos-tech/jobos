@@ -286,5 +286,11 @@ uninstall` removes one that holds nothing but what the build made, and leaves an
 If there is a `replaced` in it, that is the application that was there before the build. Move it
 back before you delete the directory.
 
-`jobos uninstall` has not been tried on a Mac yet. Its tests ran there, with stand-ins for `tccutil`
-and `defaults`.
+`jobos uninstall` was tried on macOS 27.2. The application was gone afterward, and so was the
+certificate with its keychain. The account's list of keychains was as before. System Settings no
+longer listed JobOS, neither for the screen and the microphone nor under Login Items. Once it was
+installed again, macOS asked for both anew. Only its question at the start of the recording did not
+come again, because macOS keeps that answer itself. An application with another identifier stayed,
+also one at `~/Applications/JobOS.app`. Where a second one had JobOS's identifier, that one stayed,
+with what macOS allows it. While the server of another copy of JobOS ran, JobOS's application stayed
+too.

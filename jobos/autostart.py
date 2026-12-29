@@ -700,9 +700,10 @@ def _suffix() -> str:
 def command(role: str) -> list[str]:
     """What an entry runs: the role, through this installation's Python and for its home.
 
-    Without `-P` Python looks for each module in the current directory first, which for an entry
-    is the home of the account. A file there with the name of a module of Python's own, such as
-    `calendar.py`, would be run in the place of that one, and the role would not start."""
+    Without `-P` Python looks for each module in the current directory first. At login that is the
+    home of the account on Linux, `/` on macOS and `System32` on Windows. A file there with the
+    name of a module of Python's own, such as `calendar.py`, would be run in the place of that one,
+    and the role would not start."""
     home = _home()
     return [_python(), "-P", "-m", "jobos", *(["--home", home] if home else []),
             *_WORDS[role].split(), "run"]

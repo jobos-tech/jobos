@@ -54,6 +54,20 @@ class Document(unittest.TestCase):
         self.assertEqual([tuple(shlex.split(line)) for line in lines],
                          [*uninstall.FORGET, uninstall.FORGET_NOTES])
 
+    def test_what_was_seen_of_the_application_and_the_certificate_on_a_mac(self):
+        text = flat(self.of_the_helper)
+        self.assertNotIn("has not been tried", text)
+        self.assertIn(
+            "`jobos uninstall` was tried on macOS 27.2. The application was gone afterward, and so "
+            "was the certificate with its keychain. The account's list of keychains was as "
+            "before. System Settings no longer listed JobOS, neither for the screen and the "
+            "microphone nor under Login Items. Once it was installed again, macOS asked for both "
+            "anew. Only its question at the start of the recording did not come again, because "
+            "macOS keeps that answer itself. An application with another identifier stayed, also "
+            "one at `~/Applications/JobOS.app`. Where a second one had JobOS's identifier, that "
+            "one stayed, with what macOS allows it. While the server of another copy of JobOS "
+            "ran, JobOS's application stayed too.", text)
+
     def test_the_lock_is_where_the_architecture_has_it(self):
         lock = Path(client_run.kept_dir(states.paths.dirs()).name) / supervisor.LOCK
         self.assertIn(f"`{lock.as_posix()}` in the state directory", flat(self.architecture))

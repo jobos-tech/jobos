@@ -67,13 +67,14 @@ class Document(Computer):
             self.assertIn(words, flat(self.guide))
 
     def test_it_names_the_notice_of_macos_that_wants_no_answer(self):
-        """It comes while macOS also asks what does want one, and the command says nothing of it."""
+        """It can come while macOS also asks what does want one, and the command says nothing of it.
+        In three updates that wrote the entries anew it came once."""
         self.assertIn(
             "An entry that is not as the newer JobOS writes it is written anew, also where you "
-            "have changed it yourself, and macOS then shows a notice that JobOS or its Python can "
-            "run in the background, which wants no answer. One that you have switched off stays "
-            "off, and where its server or recorder was started again, the command says that the "
-            "next login does not start it.",
+            "have changed it yourself, and macOS can then show a notice that JobOS or its Python "
+            "can run in the background, which wants no answer. One that you have switched off "
+            "stays off, and where its server or recorder was started again, the command says that "
+            "the next login does not start it.",
             flat(self.guide))
 
     def test_what_the_trials_found_as_before_and_what_not(self):
@@ -89,8 +90,8 @@ class Document(Computer):
             "with X11, which was updated once, the longest on GNOME, which did not ask for the "
             "screen again. On Windows the sound was missing for six to eight seconds and the "
             "picture for 11 to 16. An update from a JobOS that did not yet fetch before it "
-            "ended both cost about half a minute there, and up to 52 seconds on a laptop that ran "
-            "on its battery. On the Mac it was one to five seconds where macOS asked nothing. "
+            "ended both cost 23 to 31 seconds there, and 43 to 52 on a laptop that ran on its "
+            "battery. On the Mac it was one to five seconds where macOS asked nothing. "
             "Where it asked, which it does for the last time in the update that brings the "
             "certificate, it was 20 to 39 seconds with every question answered at once, and 91 "
             "where the person read each one first.", flat(self.guide))

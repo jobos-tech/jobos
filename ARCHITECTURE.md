@@ -197,17 +197,18 @@ In a systemd unit `/usr/bin/env` stands before the Python and becomes it: system
 whose path holds an apostrophe, a double quote or a backslash, and takes them in a word behind the
 program. A Python with an equals sign in its path, which `env` would take for a variable, is the
 program itself.
-`-P` keeps Python from looking for modules in the current directory, which for an entry is the home
-of the account: a `calendar.py` there would be run in the place of Python's own. The programs that
-make a transcript and read the text of the screen are started so as well. The recorder's helpers get
-the variable `PYTHONSAFEPATH` instead, because an interpreter older than Python 3.11, which the
-distribution's can be, ends with an error at that option. On Linux and macOS the system starts the
-role again after a failure and not after it ended well, so the commands that stop a role still end
-it, and it gives the role a minute to end: the recorder ends its encoders itself, which close their
-files, and then delivers its last recordings. On macOS the recorder's entry starts the helper
-application, which runs the recorder as its child, because macOS gives the permission to record to
-the program that launchd started. Windows runs the value at each login, through `pythonw.exe` so
-that no window opens, and keeps no account of what became of it.
+`-P` keeps Python from looking for modules in the current directory: a `calendar.py` there would be
+run in the place of Python's own. At login that directory is the home of the account on Linux, `/`
+on macOS and `C:\Windows\System32` on Windows. The programs that make a transcript and read the text
+of the screen are started so as well. The recorder's helpers get the variable `PYTHONSAFEPATH`
+instead, because an interpreter older than Python 3.11, which the distribution's can be, ends with
+an error at that option. On Linux and macOS the system starts the role again after a failure and not
+after it ended well, so the commands that stop a role still end it, and it gives the role a minute
+to end: the recorder ends its encoders itself, which close their files, and then delivers its last
+recordings. On macOS the recorder's entry starts the helper application, which runs the recorder as
+its child, because macOS gives the permission to record to the program that launchd started. Windows
+runs the value at each login, through `pythonw.exe` so that no window opens, and keeps no account of
+what became of it.
 
 systemd starts a recorder that failed again after ten seconds, every time but one. A recorder that
 refuses its settings ends with status 78, which its unit names (`RestartPreventExitStatus=78`), and
