@@ -22,8 +22,8 @@ MOST_QUOTED = 6         # lines in which the person is told where the recordings
 
 # The commands of `jobos server` that print what was recorded or what was made from it. What an
 # agent reads goes to the provider of its model, so the file names none of them.
-TELLING = ("activity", "brief", "front", "meetings", "note", "search", "task", "tasks", "text",
-           "transcript")
+TELLING = ("activity", "brief", "front", "meetings", "note", "search", "statement", "task", "tasks",
+           "text", "transcript")
 
 # The commands of the three systems' shells that delete a file or a directory.
 DELETING = re.compile(r"(?i)\b(?:rm|rmdir|rd|ri|del|erase|unlink|shred|Remove-Item)\b|-delete\b")
