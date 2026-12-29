@@ -28,7 +28,7 @@ from jobos.client.reader import run as reader_run
 from jobos.client.recorder import supervisor
 from jobos.server.store import Store
 from tests.care_uninstall_support import (
-    POWERSHELLS, T0, Computer, in_powershell, listing, placed_one_by_one)
+    POWERSHELLS, T0, Computer, begins, in_powershell, listing, placed_one_by_one)
 
 STATE = {
     "what the running server wrote about itself": "server.json",
@@ -1601,7 +1601,8 @@ class Notes(Files):
         moved, _ = client_run.set_aside(self.dirs, self.for_acme_again())
         self.assertEqual([one.name for one in moved], there)
 
-    def test_where_the_files_stay_and_the_no_cannot_be_noted_the_notes_go_too(self):
+    def without_room(self):
+        """No room on the disk for the note that the ring is kept."""
         write = files.write_json
 
         def writes(path, value, *more, **how):
@@ -1609,12 +1610,35 @@ class Notes(Files):
                 raise OSError(errno.ENOSPC, "No space left on device", str(path))
             write(path, value, *more, **how)
 
-        with mock.patch.object(files, "write_json", writes), mock.patch.object(
+        return mock.patch.object(files, "write_json", writes)
+
+    def test_where_the_files_stay_and_the_no_cannot_be_noted_the_notes_go_too(self):
+        with self.without_room(), mock.patch.object(
                 uninstall, "_runs", lambda role, *_: None if role == "server" else False):
             self.assertIn(", with everything else that is in them: ", self.kept())
         self.assertFalse(any(path.exists() for path in self.of_the_client))
         moved, _ = client_run.set_aside(self.dirs, self.for_acme_again())
         self.assertEqual([one.name for one in moved], [path.name for path in self.made])
+
+    def test_what_a_server_has_is_counted_all_the_same_where_they_go_first(self):
+        """It has the first of the three by the note, also where that is from an earlier pairing. It
+        takes the second now."""
+        def noted():
+            files.write_json(self.of_the_client[0], {
+                self.made[0].name: uploader._mark(ring.list_segments(self.made[0].parent)[0])})
+            begins(self.dirs, since)
+
+        for since, (answer, said) in itertools.product((T0 - 86400, T0 + 150), (
+                ("n", "  Among them 1 recording that no server has, "),
+                ("y", "  Deleted with them: 1 recording that no server has, "))):
+            with self.subTest(answer, since=since), self.without_room(), \
+                    self.copy(self.tmp / f"copy {answer} {since}"):
+                self.of_the_client = (client_run.uploaded_file(self.dirs),
+                                      pairing.recorded_for_file(self.dirs))
+                out = self.kept(1, answers=("y", answer), before=noted)
+                self.assertFalse(any(path.exists() for path in self.of_the_client))
+                self.assertIn(said, out)
+                self.assertEqual(out.count("that no server has"), 1)
 
     def test_a_recorder_that_has_not_ended_keeps_its_note_as_it_is(self):
         """It is on a computer that is paired no more. Nothing that it uses is changed, and the
@@ -2918,10 +2942,13 @@ class Shut(Files):
 
     def goes_on(self, out):
         """Type what is given of JobOS where something could not be removed. Returns the status."""
+        return self.types_it(out)[0]
+
+    def types_it(self, out):
         lines = {*re.findall("`(jobos [^`]*)`", " ".join(self.group(out, self.LEFT)))}
         self.assertEqual(len(lines), 1, lines)
         words = shlex.split(*lines)
-        return self.uninstall("--yes", *words[words.index("uninstall") + 1:])[0]
+        return self.uninstall("--yes", *words[words.index("uninstall") + 1:])
 
     LEFT = "Could not be removed:"
     SHUTS = unittest.skipUnless(os.name == "posix" and os.getuid() != 0,
@@ -2943,6 +2970,7 @@ class Shut(Files):
                     "removed from that directory: Permission denied. Once that is put right, "
                     f"{uninstall._go_on(typed)} goes on with them."))
                 self.assertNotIn("`rm ", left[0])
+                self.assertNotIn("came after the plan was shown", out)
                 there.chmod(0o700)
                 self.assertEqual(self.goes_on(out), 0)
                 self.assertEqual([path.exists() for path in files_], [not typed] * 2 + [False] * 2)
@@ -3012,6 +3040,50 @@ class Shut(Files):
                 self.assertRegex(out, "  The settings: 2 of 3 are removed from ")
                 self.assertEqual(self.goes_on(out), 0)
                 self.assertFalse(any(path.exists() for path in (*made, self.dirs.config)))
+
+    def sent(self):
+        """Two recordings that a server has, in a directory that takes no change, after a yes to
+        everything. Returns them, the notes about them, and what was said."""
+        self.paired("http://127.0.0.1:1")
+        made = [self.recording(start=T0 + 300 * number) for number in range(2)]
+        notes = [pairing.recorded_for_file(self.dirs), client_run.uploaded_file(self.dirs)]
+        files.write_json(notes[1], {one.name: uploader._mark(one)
+                                    for one in ring.list_segments(made[0].parent)})
+        self.shut(made[0].parent)
+        return made, notes, self.removed("--delete-data")
+
+    @SHUTS
+    def test_the_notes_of_what_a_server_has_stay_with_a_recording(self):
+        """A server has both. The line counts none that no server has, also where it is typed too
+        early. With the recordings go the notes."""
+        made, notes, out = self.sent()
+        there = made[0].parent
+        for early in (True, False):
+            self.assertEqual([path.exists() for path in (*made, *notes)], [True] * 4)
+            size = describe.size(sum(path.stat().st_size for path in notes))
+            self.assertIn(f"The notes of which recordings a server has, {size} in "
+                          f"{self.dirs.state}. `jobos uninstall --delete-data` counts by them, and "
+                          "removes them with the recordings.", self.group(out, "Kept:"))
+            self.assertNotIn("no server has", out)
+            if not early:
+                there.chmod(0o700)
+            status, out, _ = self.types_it(out)
+            self.assertEqual(status, int(early), out)
+        self.assertNotIn("no server has", out)
+        self.assertFalse(self.dirs.data.exists() or self.dirs.state.exists())
+
+    @SHUTS
+    def test_a_later_pairing_tells_by_them_what_a_server_has(self):
+        made, _, _ = self.sent()
+        made[0].parent.chmod(0o700)
+        answers = {"client": "c_ab12cd34ef56", "token": "tok",
+                   "job": {"slug": "acme", "name": "Acme Ltd"}}
+        out = io.StringIO()
+        with mock.patch.multiple(api.Api, health=lambda _: {}, pair=lambda *_: answers), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["client", "join", "http://192.0.2.10:8760", "ABCD-EFGH"]), 0)
+        self.assertRegex(out.getvalue(), "\n2 recordings .+ moved to .+ A server has them\\. "
+                                         "Nothing there is sent to this server\\.\n")
 
     @SHUTS
     def test_a_yes_to_the_second_question_is_in_the_line(self):

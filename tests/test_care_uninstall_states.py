@@ -110,8 +110,8 @@ FOUND = (
     310, 331, 350, 354, 362, 371, 384, 392, 397, 399, 405, 419, 427, 429, 430, 433, 449, 450,
     455, 456, 459, 464, 467, 468, 471, 473, 475, 478, 480, 501, 503, 527, 552, 588, 590, 606,
     610, 613, 615, 616, 629, 639, 646, 650, 661, 664, 670, 676, 680, 689, 690, 695, 699, 701,
-    713, 724, 743, 754, 762, 765, 771, 778, 820, 1080, 1095, 1111, 1141, 1144, 1180,
-    1262, 1280, 1288, 1298)
+    713, 724, 743, 754, 762, 765, 771, 778, 820, 986, 1080, 1095, 1111, 1141, 1144, 1180,
+    1262, 1271, 1273, 1274, 1276, 1279, 1280, 1282, 1286, 1288, 1293, 1298)
 """The numbers of the other states that once showed a fault, by which each run takes them. The next
 one is added here."""
 
@@ -1146,6 +1146,11 @@ class State:
                 self.what.update({path: MINE for path in inside if self.what[path] == WORKING})
                 self.own -= {path for path in self.own if Path(path).is_relative_to(whole)
                              and not any(Path(path).is_relative_to(one) for one in tables)}
+        # Something else can lie in the place of that note by now, and then nothing says so.
+        noted = None
+        with contextlib.suppress(OSError):
+            noted = files.read_json(client_run.uploaded_file(dirs))
+        self.server_has &= {*noted} if isinstance(noted, dict) else set()
         missing = [path for path in self.what if not os.path.lexists(path)]
         assert not missing, missing
         self.above = {str(above) for path in self.what for above in Path(path).parents}
@@ -1436,9 +1441,9 @@ class Promises(Computer):
         """The fourth, of a directory that took no change. It does again, the person types the line
         that the summary gives, and answers as before. What stayed because of the directory goes.
         The first three hold for that run as well, and so does what holds for a later pairing."""
-        before, left = seen(state.at), [
-            one for one in self.sections(out).get("Could not be removed", [])
-            if str(state.takes_none) in one]
+        left = self.sections(out).get("Could not be removed", [])
+        yield from (f"3: nothing has come: {one}" for one in left if "came after the plan" in one)
+        before, left = seen(state.at), [one for one in left if str(state.takes_none) in one]
         lines = {line for one in left for line in re.findall("`(jobos [^`]*)`", one)
                  if "uninstall" in shlex.split(line)}
         if len(lines) != bool(left):
@@ -1452,6 +1457,7 @@ class Promises(Computer):
         state.what = {path: what for path, what in state.what.items() if path in before}
         state.wrote(before)
         state.takes_none, state.by_itself = None, 0
+        state.server_has |= {name for name in state.offered if state.answer(name) == TAKES}
         state.offered.clear()
         with self.recorder_of(state):
             _, out, _ = self.uninstall(
@@ -1637,6 +1643,7 @@ class Promises(Computer):
         now = {aside.get(path, path): what for path, what in state.what.items()}
         gone = {path: what for path, what in now.items() if path not in after}
         there = {path: what for path, what in now.items() if path in after}
+        taken = {name for name in state.offered if state.answer(name) == TAKES}
 
         def of(words, those, places):
             return [path for path, what in those.items() if what in self.kinds(words)
@@ -1662,18 +1669,9 @@ class Promises(Computer):
                             or self.nearest(state, path, there[path], out) not in places):
                         continue
                     yield f"3: {path} is there, and is said to be removed: {sentence}"
-            number = re.match(r"(Deleted with them: )?(\d+) recordings?( of an earlier)?", sentence)
-            if number and ("that no server has" in sentence or "went now" in sentence):
-                top, older = str(state.dirs.data / "set-aside"), state.earlier()
-                those = [path for path, what in gone.items() if what in (RECORDING, DELETED)
-                         or what == OUTSIDE and ring.parse_name(os.path.basename(path))]
-                if number[1]:       # what is in the ring was not set aside, wherever that is
-                    those = [path for path in those if bool(number[3]) == (
-                        os.path.basename(path) in older if os.path.dirname(path) == str(state.ring)
-                        else path.startswith(top))]
-                if len(those) < int(number[2]):
-                    yield f"3: {len(those)} are gone: {sentence}"
+            yield from self.is_in_number(state, sentence, gone, "gone")
         for sentence in kept:
+            yield from self.is_in_number(state, sentence, there, "there")
             words = re.match(r"(.+?), [\d.]+ \w+ in ", sentence)
             if words and not words[1].startswith("Among them"):
                 places = self.places(state, sentence.partition("`")[0])
@@ -1705,7 +1703,6 @@ class Promises(Computer):
         if state.tool and re.search("(?m)^JobOS is removed from this computer\\.$", out):
             yield "3: JobOS is said to be removed, and uv has not removed the tool yet"
         yield from self.is_taken(state, given, out)
-        taken = {name for name in state.offered if state.answer(name) == TAKES}
         if given == "yes, no" and not state.notes_none and any(
                 os.path.basename(path) in state.server_has | taken for path in there
                 if os.path.dirname(path) == str(state.ring)):
@@ -1731,6 +1728,27 @@ class Promises(Computer):
                 continue
             if what in to_go and not self.is_told(state, path, left):
                 yield f"3: {path}, a {what}, is still there, and the summary does not say so"
+
+    def is_in_number(self, state, sentence, those, how):
+        """The third, of a sentence with a number of recordings that no server has, or that went
+        now: there are as many among `those`, which are gone or still there as `how` says."""
+        number = re.match(r"(Deleted with them: |Among them )?(\d+) recordings?( of an earlier)?",
+                          sentence)
+        if not number or not ("that no server has" in sentence or "went now" in sentence):
+            return
+        found = [path for path, what in those.items() if what in (RECORDING, DELETED)
+                 or what == OUTSIDE and ring.parse_name(os.path.basename(path))]
+        if number[1]:       # what is in the ring was not set aside, wherever that is
+            top, older = str(state.dirs.data / "set-aside"), state.earlier()
+            sent = state.server_has | {
+                name for name in state.offered if state.answer(name) == TAKES}
+            found = [path for path in found if (
+                os.path.basename(path) not in sent and bool(number[3]) == (
+                    os.path.basename(path) in older)
+                if os.path.dirname(path) == str(state.ring)
+                else number[3] and path.startswith(top))]
+        if len(found) < int(number[2]):
+            yield f"3: {len(found)} are {how}: {sentence}"
 
     def is_taken(self, state, given, out):
         """What the summary says of the last recordings, held against what the server was asked and

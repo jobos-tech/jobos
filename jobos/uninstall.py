@@ -2586,8 +2586,8 @@ class Report:
     """Why it could not be noted that no later pairing sends what is in the ring, as the end of a
     sentence (`_keep_the_ring`)."""
     taken: set[str] = field(default_factory=set)
-    """The names of the recordings that the server took from this command. The note that says so on
-    this computer cannot always be written."""
+    """The names of the recordings in the ring that a server has, by the note on this computer and
+    by what it took from this command. That note cannot always be written, or be kept."""
 
 
 def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> int:
@@ -2887,6 +2887,10 @@ def _leave(plan: Plan, delete: bool, report: Report, terminal: Terminal) -> bool
             else:
                 report.server += said
 
+    if plan.ring.place:
+        # On a full disk the note that says so goes with the pairing (`_keep_the_ring`).
+        report.taken |= client_run.delivered(pairing.ring_dir(plan.dirs),
+                                             client_run.uploaded_file(plan.dirs))
     if plan.known is None and _running("client", plan)[0] is False:
         try:
             _keep_the_ring(plan.dirs)
@@ -3452,15 +3456,16 @@ def _remove_files(plan: Plan, delete: bool, report: Report) -> bool:
     (`Report.needed`) stays too. Returns whether something stays that came after the plan was shown.
 
     Where the recorder keeps its recordings is read from its settings, so they go last. On the list
-    of the deletions is what no later JobOS may deliver, so it goes after every recording.
+    of the deletions is what no later JobOS may deliver, so it goes after every recording. The notes
+    of which recordings a server has go after those of the ring, and stay where one of them does.
     """
     dirs, goes = plan.dirs, (Class.WORKING, Class.PAIRING, *(DATA if delete else ()))
     again = _go_on(plan.typed)
     unfinished = {} if delete else _finish_deletions(plan, report)
     # As the state directory tells, and the server itself of the last ones.
-    unsent, earlier = _unsent(dirs, plan.ring, plan.since)
-    undelivered = _undelivered(
-        dirs, plan.ring, [one for one in unsent if one.name not in report.taken], earlier)
+    undelivered = _undelivered(dirs, plan.ring, *(
+        [one for one in some if one.name not in report.taken]
+        for some in _unsent(dirs, plan.ring, plan.since)))
     listed = hermes.agents_file(dirs)
     if delete and listed in report.needed and os.path.lexists(listed):
         why = _why_no_list(dirs, hermes.known_agents(dirs))
@@ -3475,11 +3480,13 @@ def _remove_files(plan: Plan, delete: bool, report: Report) -> bool:
     theirs = _other_applications(plan.settings)
     keeps = not delete and _keeps_notes(dirs, plan.ring)
     found = own_files.walk(dirs, theirs)
-    notes = _notes_that_stay(dirs, found, plan.ring) if keeps else None
+    notes = _notes_that_stay(dirs, found, plan.ring) if keeps or delete else None
     lasting = _list_that_stays(dirs, found, plan.ring)
     covered = _covered(dirs, found, plan.ring) if lasting and delete else None
     going, gone = _that_go(plan, found, goes)
-    going = [one for one in _without(going, notes) if not is_needed(one.path)]
+    going = [one for one in _without(going, None if delete else notes) if not is_needed(one.path)]
+    last = {one.path for one in going if _is_the_list(dirs, one)
+            or delete and notes and one in notes.files}
     refused, settings = {}, dirs.config / "recorder.json"
     for one in going:
         if one.path == str(settings) and (
@@ -3487,13 +3494,14 @@ def _remove_files(plan: Plan, delete: bool, report: Report) -> bool:
             report.needed.append(settings)
             report.kept.append(f"The recorder's settings stay in {settings}, because {again} finds "
                                f"{there.place} by them.")
-        elif not _is_the_list(dirs, one) and (why := _take(one)):
+        elif one.path not in last and (why := _take(one)):
             refused[one.path] = why
     if covered is not None and not any(map(os.path.lexists, covered)):
         lasting = None
-    going = _without(going, lasting)
-    refused.update((one.path, why) for one in going if _is_the_list(dirs, one)
-                   and (why := _take(one)))
+    if delete and not (plan.ring.place and ring.list_segments(plan.ring.place)):
+        notes = None
+    going = _without(going, lasting, notes)
+    refused.update((one.path, why) for one in going if one.path in last and (why := _take(one)))
     directories = [one for one in (*plan.found, *found) if one.kind is Kind.DIRECTORY]
     report.removed += [said for group in _groups(dirs, [*directories, *gone, *going], plan.ring)
                        if (said := _went(group, {*refused, *map(str, report.needed)}))]
@@ -3517,9 +3525,12 @@ def _remove_files(plan: Plan, delete: bool, report: Report) -> bool:
             if one.path not in refused and not is_needed(one.path)]
     report.left += _came_since(came, _go_on(_as_typed(plan).typed))
     for thing, group in _kept(dirs, now, there, undelivered, notes, lasting):
-        # With `delete` what is left was refused or came since, but for what a pass keeps and the
-        # list of the deletions.
-        if not delete or thing.path == _passes(dirs) or lasting and group is lasting:
+        # With `delete` what is left was refused or came since, but for what a pass keeps, the list
+        # of the deletions and the notes.
+        if delete and group and group is notes:
+            report.kept.append(f"{_capital(str(thing))}. {again} counts by them, and removes them "
+                               "with the recordings.")
+        elif not delete or thing.path == _passes(dirs) or lasting and group is lasting:
             report.kept.append(f"{_capital(str(thing))}.{_how_to_find(dirs, now, group)}")
     if plan.unused and (lasting or _out_of_reach(deletions.deletions_file(dirs))):
         report.kept.append(_not_used(dirs, plan.unused))
