@@ -425,7 +425,8 @@ def end(code):
 
 
 def main(argv):
-    # Asked to stop, end at once. The application's process watches this one and ends with it.
+    # Asked to stop, end at once. The application's process watches this one, and stops its stream
+    # and ends once this one is gone. Nobody waits for that.
     # An interrupt from the terminal reaches this process together with the recorder that
     # started it, which is stopping it in that same moment. Where the person had stopped the sound
     # by then, this process is the only one that knows it, and tells the recorder by its end.

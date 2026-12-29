@@ -392,7 +392,7 @@ class Feeders(unittest.TestCase):
                          ([7, 7, 7, 8], [9, 9]))
 
     def test_a_sound_feeder_that_is_told_to_stop_tells_that_the_person_had_stopped_it(self):
-        """It looks at the application every two seconds, and the stream can have ended since."""
+        """It looks at the application in each of its turns, and the stream can have ended since."""
         self.assertFalse(macos.Sound("one that it has not started yet").stopped())
         for ends, code in (("exit 5", macos.STOPPED), ("exit 1", 0), ("exec sleep 30", 0)):
             program = self.program(f'#!/bin/sh\necho $$ > "$0.pid"\n{ends}\n', b"")
@@ -411,6 +411,49 @@ class Feeders(unittest.TestCase):
                     with contextlib.suppress(ProcessLookupError):
                         os.killpg(feeder.pid, signal.SIGKILL)
                     feeder.wait()
+
+    def test_nobody_waits_for_an_application_that_still_ends_its_stream(self):
+        """macOS gets time for that. The recorder closes its file meanwhile, nothing that the
+        application still writes reaches it, and the next file begins beside it."""
+        of_the_screen = ("import sys\nfrom jobos.client.recorder import macos\n"
+                         "macos.main_screen = lambda: (1, 64, 48, 1.0)\n"
+                         "sys.exit(macos.main(sys.argv[1:]))")
+        for kind, data in (("sound", self.sound()[:20]), ("screen", bytes(self.SIZE))):
+            with self.subTest(kind):
+                program = self.program('#!/bin/sh\ntrap "" PIPE\nuntil [ -e "$0.over" ]; do\n'
+                                       'cat "$0.data"; echo >> "$0.turns.$$"; sleep 0.02\n'
+                                       'done 2>&-\nrm "$0.turns.$$"\n', data)
+                command = recorder.helper("macos", "sound", program)
+                if kind == "screen":
+                    command = [sys.executable, "-c", of_the_screen, kind, program, "64", "48", "9"]
+                there = Path(program).parent
+                self.addCleanup(self.wait_for, lambda at=there: not list(at.glob("*.turns.*")))
+                self.addCleanup(Path(f"{program}.over").touch)
+                file, encoder, feeder = self.pair(command, there / "one")
+                self.wait_for(lambda: file.stat().st_size and list(there.glob("*.turns.*")))
+                [turns] = there.glob("*.turns.*")
+                before = time.monotonic()
+                supervisor.Writer._stop_pair(encoder, feeder)
+                self.assertLess(time.monotonic() - before, supervisor.STOP_SECONDS)
+                self.assertEqual((encoder.returncode, feeder.returncode), (0, 0))
+                size, count = file.stat().st_size, turns.stat().st_size
+                after, *_ = self.pair(command, there / "two")
+                self.wait_for(lambda: after.stat().st_size and turns.stat().st_size > count + 2)
+                self.assertEqual(file.stat().st_size, size)
+
+    def pair(self, command, file):
+        """This feeder and a stand-in for the encoder, which closes its file as ffmpeg does: not
+        at the interrupt itself, but when it has written what came."""
+        with file.open("wb") as out:
+            feeder = subprocess.Popen(command, env=recorder.helper_environment(dict(os.environ)),
+                                      stdout=subprocess.PIPE)
+            encoder = subprocess.Popen(["sh", "-c", 'trap "" INT; exec cat'],
+                                       stdin=feeder.stdout, stdout=out)
+        feeder.stdout.close()
+        for process in (encoder, feeder):
+            self.addCleanup(process.wait)
+            self.addCleanup(process.kill)
+        return file, encoder, feeder
 
     def number(self, program):
         """What the script has written of its process so far."""

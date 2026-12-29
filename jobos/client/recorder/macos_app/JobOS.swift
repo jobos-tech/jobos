@@ -29,7 +29,8 @@
 // with 6 when macOS does not allow it, and with 1 when the stream fails for another reason.
 // They end with 0 when the main screen or the default microphone is another one than at the
 // start, and the capture module then starts them again. They also end when the program that
-// started them is gone or no longer reads.
+// started them is gone or no longer reads. Both kinds of end stop the stream first
+// (`Capture.leave`).
 
 import AVFoundation
 import AppKit
@@ -40,11 +41,19 @@ import ServiceManagement
 let stoppedByPerson: Int32 = 5
 let notAllowed: Int32 = 6
 
+/// How many seconds a program that is to end gives macOS to finish the start of its stream and to
+/// stop it, which takes about a tenth of a second. After that time it ends all the same.
+let stopSeconds = 10.0
+
 /// Objects that have to live as long as the program does.
 var kept: [Any] = []
 
+/// What this program records, once it does.
+var capture: Capture?
+
 func say(_ text: String) {
-    FileHandle.standardError.write(Data((text + "\n").utf8))
+    // Not by `write(_:)`, which ends the program with an exception when the reader is gone.
+    try? FileHandle.standardError.write(contentsOf: Data((text + "\n").utf8))
 }
 
 func fail(_ text: String, _ code: Int32 = 1) -> Never {
@@ -52,7 +61,13 @@ func fail(_ text: String, _ code: Int32 = 1) -> Never {
     exit(code)
 }
 
-/// Write all of it to standard output. When the reader is gone, SIGPIPE ends this program.
+/// End because nobody needs this program any more. Runs on the main queue.
+func leave() {
+    guard let capture else { exit(0) }
+    capture.leave()
+}
+
+/// Write all of it to standard output, or leave when the reader is gone.
 func emit(_ start: UnsafeRawPointer, _ count: Int) {
     var at = start
     var left = count
@@ -60,23 +75,27 @@ func emit(_ start: UnsafeRawPointer, _ count: Int) {
         let n = write(1, at, left)
         if n < 0 {
             if errno == EINTR { continue }
-            exit(0)
+            return DispatchQueue.main.async(execute: leave)
         }
         at += n
         left -= n
     }
 }
 
-/// End when the process with this number ends, also when it was killed.
+/// Leave when the process with this number ends, also when it was killed.
 func endWith(_ process: pid_t) {
     let watch = DispatchSource.makeProcessSource(identifier: process, eventMask: .exit, queue: .main)
-    watch.setEventHandler { exit(0) }
+    watch.setEventHandler(handler: leave)
     watch.resume()
     kept.append(watch)
 }
 
-/// End when the program that started this one ends, also when that one was killed.
+/// Leave when the program that started this one ends, also when that one was killed.
 func endWithParent() {
+    // A session of its own, so that this program ends by that word alone. An interrupt from the
+    // terminal and launchd's end of a job reach the whole process group of the recorder, and would
+    // end this program at once.
+    setsid()
     let parent = getppid()
     endWith(parent)
     // It may have ended before the watch began.
@@ -88,10 +107,37 @@ func endWithParent() {
 final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     let queue = DispatchQueue(label: "tech.jobos.capture", qos: .userInitiated)
     let sides = [Side(0), Side(1)]
+    // Read and changed on the main queue.
     var stream: SCStream?
+    var started = false
+    var leaving = false
+    // Read and changed on `queue`.
+    var quiet = false
+
+    /// Write nothing more, stop the stream by macOS's own call, and end the program when that has
+    /// returned. A start that is under way is finished first.
+    ///
+    /// Where the program of a stream ends while macOS still starts it, macOS goes on with that
+    /// stream for nobody until the person logs out (seen on macOS 27.2): the menu bar shows that
+    /// the screen or the sound is recorded, and Stop Sharing does nothing there. The recorder can
+    /// end a stream that soon after its start, because the person can stop the recording at any
+    /// moment, also in the one in which the programs for the next files start.
+    func leave() {
+        if leaving { return }
+        leaving = true
+        queue.async { self.quiet = true }
+        if stream == nil { exit(0) }        // macOS was not asked for one yet
+        DispatchQueue.global().asyncAfter(deadline: .now() + stopSeconds) { exit(0) }
+        if started { stop() }
+    }
+
+    func stop() {
+        stream?.stopCapture { _ in exit(0) }
+    }
 
     /// Start a stream of the main screen that delivers `outputs`.
     func start(_ configuration: SCStreamConfiguration, _ outputs: [SCStreamOutputType]) {
+        signal(SIGPIPE, SIG_IGN)        // `emit` finds out that the reader is gone
         SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { content, error in
             guard let content else { self.refused(error) }
             let main = CGMainDisplayID()
@@ -100,14 +146,21 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
             }
             let filter = SCContentFilter(display: display, excludingWindows: [])
             let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
-            self.stream = stream
             do {
                 for output in outputs {
                     try stream.addStreamOutput(self, type: output, sampleHandlerQueue: self.queue)
                 }
             } catch { self.refused(error) }
-            stream.startCapture { error in
-                if let error { self.refused(error) }
+            DispatchQueue.main.async {
+                if self.leaving { exit(0) }
+                self.stream = stream
+                stream.startCapture { error in
+                    if let error { self.refused(error) }
+                    DispatchQueue.main.async {
+                        self.started = true
+                        if self.leaving { self.stop() }
+                    }
+                }
             }
         }
     }
@@ -126,6 +179,7 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     func stream(_ stream: SCStream, didStopWithError error: Error) { refused(error) }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
+        if quiet { return }
         switch type {
         case .screen: picture(sample)
         case .audio: sides[0].take(sample)
@@ -208,9 +262,9 @@ func screen(_ width: Int, _ height: Int, _ fps: Int) -> Never {
     c.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
     c.showsCursor = true
     c.scalesToFit = true
-    let capture = Capture()
-    kept.append(capture)
-    capture.start(c, [.screen])
+    let made = Capture()
+    capture = made
+    made.start(c, [.screen])
     // Another main screen, or another size of it, needs another stream: end, and the capture
     // module starts this program again with the new size.
     func shape() -> [Int] {
@@ -219,7 +273,7 @@ func screen(_ width: Int, _ height: Int, _ fps: Int) -> Never {
                 CGDisplayCopyDisplayMode(main)?.pixelWidth ?? 0]
     }
     let first = shape()
-    everySecond { if shape() != first { exit(0) } }
+    everySecond { if shape() != first { leave() } }
 }
 
 /// Run a check every second, for ever. macOS tells a program about changes of its screens and
@@ -242,14 +296,14 @@ func sound() -> Never {
     let allowed = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
     let microphone = AVCaptureDevice.default(for: .audio)?.uniqueID
     c.captureMicrophone = allowed && microphone != nil
-    let capture = Capture()
-    kept.append(capture)
-    capture.start(c, c.captureMicrophone ? [.audio, .microphone] : [.audio])
+    let made = Capture()
+    capture = made
+    made.start(c, c.captureMicrophone ? [.audio, .microphone] : [.audio])
     // Another default microphone, or a changed permission for it, needs another stream: end,
     // and the capture module starts this program again.
     everySecond {
         if AVCaptureDevice.default(for: .audio)?.uniqueID != microphone
-            || (AVCaptureDevice.authorizationStatus(for: .audio) == .authorized) != allowed { exit(0) }
+            || (AVCaptureDevice.authorizationStatus(for: .audio) == .authorized) != allowed { leave() }
     }
 }
 
