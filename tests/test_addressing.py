@@ -36,6 +36,8 @@ class ForThePerson(unittest.TestCase):
     def test_a_mention_of_him_is_for_him_and_one_of_somebody_else_is_not(self):
         self.assertEqual(meant(mentions=["Ada Other", "Ben Sample"]), "")
         self.assertEqual(meant(mentions=["Ben"]), "", "a mention can be the first name alone")
+        self.assertEqual(meant(mentions=["@Ben", "Sample"]), "",
+                         "or come in parts, each with its mark")
         self.assertEqual(meant(mentions=["Ada Other"]), "not_named")
         self.assertEqual(meant(mentions=["Everyone"]), "not_named")
 
@@ -115,6 +117,15 @@ class TooShort(unittest.TestCase):
                      "\u0647\u0644 \u0627\u0646\u062a\u0647\u064a\u062a\u061f"):
             with self.subTest(text=text):
                 self.assertEqual(meant(text, kind="two"), "")
+
+    def test_a_message_that_is_nothing_but_his_name_calls_him(self):
+        for text in ("@Ben Sample", "Ben!", "benny", "Sample, Ben"):
+            with self.subTest(text=text):
+                self.assertEqual(meant(text, kind="two"), "")
+        self.assertEqual(meant("@Ben Sample", mentions=["Ben Sample"]), "", "in a group as well")
+        for text in ("Thanks Ben", "Ada", "Ben Other", "-"):
+            with self.subTest(text=text):
+                self.assertEqual(meant(text, kind="two"), "short")
 
     def test_three_words_are_not_short(self):
         self.assertEqual(meant("Send it over", kind="two"), "")

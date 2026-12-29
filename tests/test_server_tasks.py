@@ -1158,7 +1158,13 @@ class Edits(TasksCase):
                 self.assertEqual((older["id"], newer["message"]), (task, older["message"]))
                 self.assertEqual(self.tasks.task("acme", newer["id"])["drafts"], [])
                 now = self.tasks.task("acme", task)
-                self.assertEqual(now, {**old, "asked": {**old["asked"], "edited": True}},
+                replaced = {} if before == "closed" else {
+                    "state": "closed", "who": "nobody", "why": "replaced",
+                    "closed": self.clock.now, "draft": None,
+                    "drafts": [{**draft, "state": "superseded", "replaced": self.clock.now}
+                               for draft in old["drafts"]]}
+                self.assertEqual(now, {**old, "asked": {**old["asked"], "edited": True},
+                                       **replaced},
                                  "but for the mark that its message was edited since")
                 self.assertEqual((old["text"], newer["text"]),
                                  ("Please send the report.", "Please send the report today."))
@@ -1167,10 +1173,10 @@ class Edits(TasksCase):
         self.brought("working")
         self.assertEqual(self.edit(), 1)
         self.assertEqual(self.edit(text="Please send the report by noon."), 0)
-        self.assertEqual(self.versions(), [(2, "new"), (1, "working")])
+        self.assertEqual(self.versions(), [(2, "new"), (1, "closed")])
         self.tasks.card("acme", self.whole()["id"], "card-2", "working")
         self.assertEqual(self.edit(text="Please send the report by ten."), 1)
-        self.assertEqual(self.versions(), [(3, "new"), (2, "working"), (1, "working")])
+        self.assertEqual(self.versions(), [(3, "new"), (2, "closed"), (1, "closed")])
         self.assertEqual([task["text"] for task in self.tasks.tasks("acme")],
                          ["Please send the report by ten.", "Please send the report by noon.",
                           "Please send the report."])
@@ -1234,8 +1240,9 @@ class Words(TasksCase):
         before = self.tasks.task("acme", task)
         self.assertEqual(self.deliver(read({**said(5), **self.SECOND}))["filed"], 1)
         with self.subTest("the task of the first version"):
-            self.assertEqual(self.tasks.task("acme", task),
-                             {**before, "asked": {**before["asked"], "edited": True}})
+            after = self.tasks.task("acme", task)
+            self.assertEqual((after["state"], after["why"]), ("closed", "replaced"))
+            self.assertEqual(after["asked"], {**before["asked"], "edited": True})
             self.assertEqual(self.words(before["asked"]), self.FIRST)
         newer, older = self.tasks.tasks("acme")
         with self.subTest("the list"):
@@ -2064,12 +2071,13 @@ class Jobs(TasksCase):
         self.deliver(read(said(5, text="Please send the report today.")), job="acme")
         self.tasks.card("acme", self.whole(job="acme")["id"], "card-2", "working")
         waiting = self.filed(job="globex")
-        self.assertEqual(self.deliver(read(said(5, text="This was changed.")), job="globex")["filed"], 0)
+        self.assertEqual(self.deliver(read(said(5, text="This was changed.")),
+                                      job="globex")["filed"], 0)
         self.assertEqual([(task["id"], task["version"]) for task in self.tasks.tasks("globex")],
                          [(waiting, 1)])
         self.tasks.card("globex", waiting, "card-9", "working")
-        self.assertEqual(self.deliver(read(said(5, text="This was changed again.")), job="globex")["filed"],
-                         1)
+        self.assertEqual(self.deliver(read(said(5, text="This was changed again.")),
+                                      job="globex")["filed"], 1)
         self.assertEqual([task["version"] for task in self.tasks.tasks("globex")], [2, 1])
         self.assertEqual([task["version"] for task in self.tasks.tasks("acme")], [2, 1])
 

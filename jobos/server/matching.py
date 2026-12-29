@@ -8,7 +8,8 @@ person is not asked again.
 
 Both mistakes cost. A task closed for a message that was not its answer is lost to the
 person, and one left open costs them a click. So every rule here answers "none" where it
-cannot tell.
+cannot tell. That does not say that the task still waits: whoever asks (`jobos.server.tasks`)
+sets aside what the message may have answered, where the person can bring it back.
 
 Everything here is a function of its arguments: no database and no clock.
 """
@@ -148,6 +149,20 @@ def answered(message, drafts, others=()) -> dict | None:
     if _other_work(top[0], text):
         return None
     return {"draft": top[0]["id"], "share": round(best, 3), "how": _how(top[0]["text"], text)}
+
+
+def quoted(message, asked, others=()) -> str | None:
+    """The id of the message that the person's own `message` answers by quoting it, or None.
+
+    `message` and `others` are those of `answered`. `asked` are the messages of the same
+    conversation that may have been answered, each `{"id", "text"}`, whether a draft was written
+    for them or not. The rules are those for a quote there: it shows one message by its
+    beginning and no other of the conversation, the person says something of their own besides,
+    and what they say names no other work than the message that they quote.
+    """
+    shown = {one["id"] for one in asked if _quotes(message, {"asked": one}, others)
+             and not _other_work({"text": "", "asked": one}, message["text"])}
+    return shown.pop() if len(shown) == 1 else None
 
 
 def _stood(draft, sent) -> bool:

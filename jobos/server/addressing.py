@@ -49,16 +49,18 @@ def meant(message: dict, chat: dict, names: Collection[str], his: Iterable[str])
     - it quotes one of the person's own messages (`matching.shows`).
 
     One that is for the person is `short` where it has fewer than `SHORT` words, or none, as a
-    picture alone, and no question mark.
+    picture alone, and no question mark. One that is nothing but a name of the person is not: it
+    calls them.
     """
     quote = message["quote"]
     everything = chat["follow"] == "all" or chat["follow"] != "named" and (
         two(chat, message["author"]) or not (chat["kind"] or _words(chat["title"])))
     if not (everything or mentions(message["mentions"], names)
-            or any(_stands(name, text) for name in names for text in (message["text"], quote))
+            or any(stands(name, text) for name in names for text in (message["text"], quote))
             or quote and any(matching.shows(quote, text) for text in his)):
         return "not_named"
-    return "short" if _count(message["text"]) < SHORT and not _ASKS.search(message["text"]) else ""
+    text = message["text"]
+    return "" if _count(text) >= SHORT or _ASKS.search(text) or _calls(text, names) else "short"
 
 
 def two(chat: dict, author: str) -> bool:
@@ -82,8 +84,9 @@ def alike(one: str, other: str) -> bool:
     return bool(shorter) and shorter <= longer
 
 
-def _stands(name: str, text: str) -> bool:
-    """Whether a name stands in a text, whole and without regard to case.
+def stands(name: str, text: str) -> bool:
+    """Whether a name stands in a text, whole and without regard to case. In a quote the name of
+    whoever is quoted does.
 
     A name in letters that have no capitals is found within a word as well. Scripts with such
     letters put no spaces between words, or write what belongs to a name together with it.
@@ -94,6 +97,12 @@ def _stands(name: str, text: str) -> bool:
     if _uncased(name):
         return "".join(wanted) in "".join(words)
     return any(words[at:at + len(wanted)] == wanted for at in range(len(words)))
+
+
+def _calls(text: str, names: Collection[str]) -> bool:
+    """Whether a text is nothing but a name of the person, or a part of one."""
+    words = set(_words(text))
+    return bool(words) and any(words <= set(_words(name)) for name in names)
 
 
 def _count(text: str) -> int:

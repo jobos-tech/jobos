@@ -23,14 +23,18 @@ five are open. `Tasks.put` is the one place that writes a state.
 A task that is not open says why: `sent` (the person sent a draft), `answered` (the person
 answered without a draft), `no_reply` (there was nothing to send), `dismissed` (the person said
 that it needs none), `done` (the person, or an agent on their word, said that it is done),
-`not_named` (the message is for others) or `short` (it asks nothing). The last two are found when
-a message is filed, by the rules of `jobos.server.addressing`.
+`replaced` (the message was edited, and its new version is a task of its own), `gone` (its author
+deleted the message), `own_words` (the person wrote there after it, and nothing shows that this was
+the answer), `not_named` (the message is for others) or `short` (it asks nothing). The last two are
+found when a message is filed, by the rules of `jobos.server.addressing`. What is set aside is
+closed after `addressing.ASIDE_DAYS` days, with the word that it has.
 
 An edit of a message whose task nobody has looked at changes that task's words, and whom it is
 meant for is asked anew. An edit of one that was taken is a new version, and so a new task,
-because whoever took the first was given the old words. A task holds the words of its own version: what is shown of a task, and what a draft of
-it is held against, is what its message said when the task was taken, and what the message says
-now while the task still waits.
+because whoever took the first was given the old words. The earlier one is closed then, as
+`replaced`. A task holds the words of its own version: what is shown of a task, and what a draft
+of it is held against, is what its message said when the task was taken, and what the message
+says now while the task still waits.
 
 A draft is the reply the person is to send in the task's conversation. It is `ready` while it
 awaits the person and `superseded` from the moment it no longer does: a newer draft took its
@@ -40,8 +44,14 @@ place, or its task was closed. A task has at most one draft that is ready, and a
 Nobody tells the records that the person has sent a reply. They learn it when a message of
 the person's own is read: each new one is put to a function, given to `Tasks`, that says
 which draft it is, if any. That draft becomes `sent` and its task is closed. Which draft a
-message is, is that function's judgment alone, and without the function no message closes a
-task.
+message is, is that function's judgment alone, and without the function nothing is concluded from
+what the person writes.
+
+A message that is no draft closes the task whose message it quotes, whether that ever had a draft
+or not. Any other can still be an answer, and the tasks that it can answer are set aside as
+`own_words`. That is a guess, and is said as one: the task names the message, and the person brings
+it back with one word. A task with something left to do, one in which the person waits for somebody
+else and one that they brought back stay whatever they write.
 
 A reader keeps nothing itself but its switch. Before each pass it asks for a plan: from which
 moment on a message is work, what the server knows of each conversation, and in which
@@ -67,7 +77,7 @@ import threading
 import time
 from typing import Any, Callable, Collection
 
-from jobos.server import addressing, changes
+from jobos.server import addressing, changes, matching
 
 SOURCES = ("teams",)
 """The applications a reader delivers from."""
@@ -485,8 +495,9 @@ class Tasks:
         """File what one pass of the reader on the computer `client` delivers.
 
         A delivery is filed whole, in one transaction and with one filing time, or refused
-        whole with `bad_request`. The answer says how many tasks it filed and how many it
-        closed.
+        whole with `bad_request`. The answer says how many tasks it filed, also those that were
+        set aside at once, and how many it closed. What is closed with it because it was set
+        aside long enough ago is not counted: nothing in the delivery closed that.
         """
         delivery = _delivery(body)
         reader = (job, client, delivery["source"])
@@ -505,7 +516,16 @@ class Tasks:
             else:
                 for read in delivery["reads"]:
                     self._lost(db, reader, read, at)
+            self._age(db, job, at)
         return {"ok": True, "filed": filed, "closed": closed}
+
+    def _age(self, db, job: str, at: float) -> None:
+        """Close what was set aside `addressing.ASIDE_DAYS` days ago or longer, with the word
+        that it has."""
+        rows = db.execute("SELECT id FROM tasks WHERE job = ? AND state = 'aside' "
+                          "AND aside_at <= ?", (job, at - addressing.ASIDE_DAYS * 24 * 3600))
+        for row in rows.fetchall():
+            self.put(db, row["id"], "closed", at)
 
     def _health(self, db, reader: tuple, delivery: dict, at: float) -> None:
         """Keep what a delivery says of the reader itself, and an event where that is news:
@@ -642,17 +662,19 @@ class Tasks:
         messages = [{**message, "context": message["context"] or message["sent"] <= since,
                      "named": addressing.mentions(message["mentions"], chat["names"])
                      if message["mentions"] else None} for message in read["messages"]]
-        told = [(message, self._store(db, key, message)) for message in messages]
+        told = [(message, self._store(db, key, message, at)) for message in messages]
         filed = closed = 0
         for message, was in sorted(told, key=lambda pair: pair[0]["id"]):
-            if message["own"]:
+            if was == "gone":
+                closed += self._gone(db, key, message["id"], at)
+            elif message["own"]:
                 if was == "new":
-                    closed += self._offer(db, key, message, at)
-                continue
-            if was == "new":
-                filed += self._version(db, key, chat, message, 1, at)
+                    closed += self._offer(db, key, chat, message, at)
+            elif was == "new":
+                filed += self._version(db, key, chat, message, 1, at) is not None
             elif was == "edited":
-                filed += self._edited(db, key, chat, message, at)
+                counts = self._edited(db, key, chat, message, at)
+                filed, closed = filed + counts[0], closed + counts[1]
         # The reader is told both with its next plan: how long ago a conversation had its
         # turn decides whose turn it is, and its newest stored message is how far the server
         # knows it. A conversation had its turn when the pass that read it began, which is
@@ -671,12 +693,13 @@ class Tasks:
         if not read["skipped"] and read["mark"] == "lost":
             self._event(db, reader, at, "mark_lost", read["id"])
 
-    def _offer(self, db, key: tuple, message: dict, at: float) -> int:
-        """Ask which draft, if any, a new message of the person's own is, and close the task
-        of that draft. -> how many tasks that closed.
+    def _offer(self, db, key: tuple, chat: dict, message: dict, at: float) -> int:
+        """Ask which draft, if any, a new message of the person's own is, and settle the task
+        of that draft, or the tasks that the message answers otherwise. -> how many tasks that
+        closed.
 
         The draft becomes `sent` and keeps the message, the share of it that the message
-        carries and how it was sent. Its task is closed as `sent`, or as `answered` where the
+        carries and how it was sent. Its task is settled as `sent`, or as `answered` where the
         answer says `quoted`: the person then answered without the draft, quoting the message
         the task was filed for. A task that was closed meanwhile stays as it is.
         """
@@ -696,13 +719,13 @@ class Tasks:
                             "AND waiting = 0 "
                             "AND conversation = ? AND id != ? ORDER BY id DESC LIMIT ?",
                             (*key, message["id"], OTHERS)).fetchall()
+        others = [{"id": other["id"], "text": other["text"]} for other in reversed(others)]
         answer = self._answered(
             {"conversation": conversation, "title": title["title"], "id": message["id"],
              "sent": message["sent"], "text": message["text"], "quote": message["quote"]},
-            [_offered(draft) for draft in drafts],
-            [{"id": other["id"], "text": other["text"]} for other in reversed(others)])
+            [_offered(draft) for draft in drafts], others)
         if answer is None:
-            return 0
+            return self._own_words(db, key, chat, message, others, at)
         named = [draft for draft in drafts if draft["id"] == answer["draft"]]
         if not named:
             # Closing the task of a draft that was not offered could close another job's.
@@ -712,11 +735,101 @@ class Tasks:
                    (conversation, message["id"], answer["share"], answer["how"], named[0]["id"]))
         if named[0]["task_state"] == "closed":
             return 0
-        self.put(db, named[0]["task"], "closed", at,
-                 why="answered" if answer["how"] == "quoted" else "sent")
-        return 1
+        task = db.execute("SELECT * FROM tasks WHERE id = ?", (named[0]["task"],)).fetchone()
+        return self._settle(db, task, "answered" if answer["how"] == "quoted" else "sent", at)
 
-    def _store(self, db, key: tuple, message: dict) -> str:
+    def _settle(self, db, task: sqlite3.Row, why: str, at: float) -> int:
+        """End what the person had to answer in a task. -> 1 if that closed it, else 0.
+
+        What is to be done beside the reply stays with the person. Where the reply that they
+        sent asks something back, they wait for whoever is to answer it.
+        """
+        if task["to_do"]:
+            self.put(db, task["id"], "yours", at)
+        elif why == "sent" and task["whom"]:
+            self.put(db, task["id"], "waiting", at)
+        else:
+            self.put(db, task["id"], "closed", at, why=why)
+            return 1
+        return 0
+
+    def _own_words(self, db, key: tuple, chat: dict, message: dict, others: list,
+                   at: float) -> int:
+        """Take a message of the person's own that is no draft to the tasks that it can be the
+        answer to: those of messages before it in its conversation. -> how many tasks that
+        closed.
+
+        A task whose message it quotes was answered, and is settled. Otherwise it may answer
+        whatever waits for a reply in a chat of two people, and in a group what somebody asked
+        whom it quotes, or who wrote directly before it where it quotes nobody. Those are set
+        aside, and name the message. None of it touches a task in which the person waits for
+        somebody else, or one that they brought back.
+        """
+        tasks = db.execute("SELECT * FROM tasks WHERE job = ? AND source = ? "
+                           "AND conversation = ? AND message < ? "
+                           "AND state NOT IN ('waiting', 'closed') AND kept = 0 ORDER BY id",
+                           (*key, message["id"])).fetchall()
+        asked = [{"id": task["message"], "text": task["text"]} for task in tasks]
+        quoted = matching.quoted(message, asked, others)
+        if quoted is not None:
+            return sum(self._settle(db, task, "answered", at) for task in tasks
+                       if task["message"] == quoted)
+        # Also a row that is not whole yet: whose it is may not be known, and then nobody's.
+        before = db.execute("SELECT author FROM messages WHERE job = ? AND source = ? "
+                            "AND conversation = ? AND id < ? ORDER BY id DESC LIMIT 1",
+                            (*key, message["id"])).fetchone()
+        for task in tasks:
+            if message["quote"]:
+                to = addressing.stands(task["author"], message["quote"])
+            else:
+                to = before is not None and before["author"] == task["author"]
+            if task["state"] == "aside" or not (to or addressing.two(chat, task["author"])):
+                continue
+            if task["to_do"]:
+                self.put(db, task["id"], "yours", at)
+            else:
+                self.put(db, task["id"], "aside", at, why="own_words",
+                         own_message=message["id"], was=task["state"])
+        return 0
+
+    def _gone(self, db, key: tuple, message: str, at: float) -> int:
+        """Take it to the tasks that the author of a message deleted it. -> how many tasks that
+        closed.
+
+        An open task of the message is closed as `gone`, and so is one that was set aside. What
+        was part of it is not: that is another message, or a promise. Where the message was the
+        person's own, what it had set aside is what it was before: nothing answers it any more.
+        """
+        where = "SELECT * FROM tasks WHERE job = ? AND source = ? AND conversation = ? "
+        tasks = db.execute(where + "AND message = ? AND state != 'closed'",
+                           (*key, message)).fetchall()
+        for task in tasks:
+            db.execute("UPDATE tasks SET part_of = NULL WHERE part_of = ?", (task["id"],))
+            self.put(db, task["id"], "closed", at, why="gone",
+                     was=" ".join(filter(None, (task["state"], task["why"]))))
+        for task in db.execute(where + "AND own_message = ? AND state = 'aside'",
+                               (*key, message)).fetchall():
+            self._restore(db, task, at)
+        return len(tasks)
+
+    def _back(self, db, key: tuple, message: str, at: float) -> None:
+        """Take it to the tasks that a message which was taken for deleted has its words."""
+        for task in db.execute("SELECT * FROM tasks WHERE job = ? AND source = ? "
+                               "AND conversation = ? AND message = ? AND state = 'closed' "
+                               "AND why = 'gone'", (*key, message)).fetchall():
+            self._restore(db, task, at)
+
+    def _restore(self, db, task: sqlite3.Row, at: float) -> None:
+        """Bring a task back to where it stood before something that was read took it off the
+        list (`was`), with the drafts that awaited the person until then."""
+        state, _, why = (task["was"] or "new").partition(" ")
+        since = task["closed_at"] if task["state"] == "closed" else task["aside_at"]
+        self.put(db, task["id"], state, at, why=why or None)
+        if state == "ready":
+            db.execute("UPDATE drafts SET state = 'ready', replaced_at = NULL WHERE task = ? "
+                       "AND state = 'superseded' AND replaced_at = ?", (task["id"], since))
+
+    def _store(self, db, key: tuple, message: dict, at: float) -> str:
         """Keep one message of the conversation `key`, once, and say what this read of it was.
 
         `waiting` for a message that is read for the first time and is not whole: it is
@@ -724,12 +837,14 @@ class Tasks:
         message whole, or `context` where that message is no work: a stored row that waited
         takes everything from that read. `edited` where the words, the quote or the file
         names of a whole message differ from the stored ones: the message takes the new
-        ones. Otherwise `same`: a read that is not whole changes nothing of a stored message,
-        whole or not.
+        ones. `gone` where the reader says for the first time that a message was deleted of
+        which the words are stored: they are kept, with the moment. Otherwise `same`: a read
+        that is not whole changes nothing else of a stored message, whole or not.
         """
         where = " WHERE job = ? AND source = ? AND conversation = ? AND id = ?"
         values = (*key, message["id"])
-        stored = db.execute("SELECT digest, waiting FROM messages" + where, values).fetchone()
+        stored = db.execute("SELECT digest, waiting, gone_at FROM messages" + where,
+                            values).fetchone()
         files = json.dumps(message["files"], ensure_ascii=False)
         whole = _whole(message)
         if stored is None or (stored["waiting"] and whole):
@@ -743,7 +858,16 @@ class Tasks:
             if not whole:
                 return "waiting"
             return "context" if message["context"] else "new"
-        if not whole or stored["digest"] == message["digest"]:
+        if not whole:
+            if not message["gone"] or stored["waiting"] or stored["gone_at"] is not None:
+                return "same"
+            db.execute("UPDATE messages SET gone_at = ?" + where, (at, *values))
+            return "gone"
+        if stored["gone_at"] is not None:
+            # A page that was slow showed nothing of it, or its author took the deletion back.
+            db.execute("UPDATE messages SET gone_at = NULL" + where, values)
+            self._back(db, key, message["id"], at)
+        if stored["digest"] == message["digest"]:
             return "same"
         db.execute("UPDATE messages SET text = ?, quote = ?, files = ?, images = ?, digest = ?, "
                    "named = ?, edited = 1" + where,
@@ -752,20 +876,21 @@ class Tasks:
         return "edited"
 
     def _version(self, db, key: tuple, chat: dict, message: dict, version: int,
-                 at: float) -> int:
+                 at: float) -> int | None:
         """File one version of a message as a task, with the words of that version. It waits,
         or is set aside at once (`_judge`). A version exists once, and filing it again changes
-        nothing. In a conversation of which the person wants nothing no task is filed. -> 1 if
-        it was filed, else 0."""
+        nothing. In a conversation of which the person wants nothing no task is filed. -> the
+        number of the task, or None where none was filed."""
         if chat["follow"] == "none":
-            return 0
+            return None
         made = db.execute("INSERT OR IGNORE INTO tasks (job, source, conversation, message, "
                           "version, author, text, quote, files, images, state, filed_at) "
                           "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?)",
                           (*key, message["id"], version, *_words(message), at))
-        if made.rowcount:
-            self._judge(db, key, chat, message, made.lastrowid, at)
-        return made.rowcount
+        if not made.rowcount:
+            return None
+        self._judge(db, key, chat, message, made.lastrowid, at)
+        return made.lastrowid
 
     def _judge(self, db, key: tuple, chat: dict, message: dict, identifier: int,
                at: float) -> None:
@@ -777,33 +902,40 @@ class Tasks:
         why = addressing.meant(message, chat, chat["names"], his)
         self.put(db, identifier, "aside" if why else "new", at, why=why or None)
 
-    def _edited(self, db, key: tuple, chat: dict, message: dict, at: float) -> int:
+    def _edited(self, db, key: tuple, chat: dict, message: dict, at: float) -> tuple[int, int]:
         """Take an edit of somebody else's message to the tasks of that message. -> how many
-        tasks that filed.
+        tasks that filed and how many it closed.
 
         Nobody was given the words of a task that still waits, or that was set aside when it
         was filed (`_UNSEEN`), so that task takes the new ones, and is judged by them: an edit
         can add the name of the person. In a conversation of which the person wants nothing
         by now it stays where it is. Whoever took a task was given its words: the new ones are
-        then the next version, a task of its own, and every earlier version stays as it was. An
-        edit that reads as context files no version, and a message that never was a task stays
-        none.
+        then the next version, a task of its own, which is the person's where they had made the
+        earlier one theirs. The earlier version keeps its words, and is closed as `replaced`
+        unless it was closed before, so that one message has one task that is open. An edit
+        that reads as context files no version, and a message that never was a task stays none.
         """
         latest = db.execute(
-            "SELECT id, version, state, why FROM tasks WHERE job = ? AND source = ? "
+            "SELECT id, version, state, why, kept FROM tasks WHERE job = ? AND source = ? "
             "AND conversation = ? AND message = ? ORDER BY version DESC LIMIT 1",
             (*key, message["id"])).fetchone()
         if latest is None:
-            return 0
+            return 0, 0
         if latest["state"] == "new" or latest["state"] == "aside" and latest["why"] in _UNSEEN:
             db.execute("UPDATE tasks SET author = ?, text = ?, quote = ?, files = ?, images = ? "
                        "WHERE id = ?", (*_words(message), latest["id"]))
             if chat["follow"] != "none":
                 self._judge(db, key, chat, message, latest["id"], at)
-            return 0
+            return 0, 0
         if message["context"]:
-            return 0
-        return self._version(db, key, chat, message, latest["version"] + 1, at)
+            return 0, 0
+        newer = self._version(db, key, chat, message, latest["version"] + 1, at)
+        if newer is None or latest["state"] == "closed":
+            return int(newer is not None), 0
+        if latest["kept"]:
+            self.put(db, newer, "yours", at, kept=1)
+        self.put(db, latest["id"], "closed", at, why="replaced")
+        return 1, 1
 
     # The life of a task
 
@@ -995,9 +1127,10 @@ class Tasks:
         its turn in a pass that read it or failed to read it. The age is counted by the
         server's clock at the moment of this answer and is never below zero.
 
-        `force` names the conversations with a task that is `working` or `ready`, where an
-        answer of the person is awaited: the one whose turn was longest ago first, and one
-        that never had a turn before all. `limits` is `LIMITS`.
+        `force` names the conversations with a task that is `working`, `ready` or `yours`,
+        where an answer of the person is awaited: the one whose turn was longest ago first, and
+        one that never had a turn before all. Those in which nobody but the person is at work
+        come behind the others. `limits` is `LIMITS`.
         """
         if not isinstance(source, str) or source not in SOURCES:
             raise TasksError("bad_request", "source must be one of: " + ", ".join(SOURCES))
@@ -1007,10 +1140,10 @@ class Tasks:
             rows = self._all("SELECT * FROM conversations WHERE job = ? AND source = ?",
                              (job, source))
             force = self._all(
-                "SELECT c.id FROM conversations c WHERE c.job = ? AND c.source = ? AND EXISTS ("
-                "SELECT 1 FROM tasks t WHERE t.job = c.job AND t.source = c.source "
-                "AND t.conversation = c.id AND t.state IN ('working', 'ready')) "
-                "ORDER BY c.read_at, c.id", (job, source))
+                "SELECT c.id FROM conversations c JOIN tasks t ON t.job = c.job "
+                "AND t.source = c.source AND t.conversation = c.id "
+                "AND t.state IN ('working', 'ready', 'yours') WHERE c.job = ? AND c.source = ? "
+                "GROUP BY c.id ORDER BY MIN(t.state = 'yours'), c.read_at, c.id", (job, source))
             now = self.clock()
         known = {row["id"]: {"index": row["position"], "section": row["section"],
                              "unread": bool(row["unread"]), "age": _age(row["read_at"], now),
@@ -1422,5 +1555,6 @@ def _message(row: dict, name: str, own: set[str], source: str) -> dict | None:
         # is no work, and is kept for whoever works on a later message.
         "context": context,
         "mentions": mentions,
+        "gone": _flag(row.get("gone", False), f"{name}.gone"),
         "digest": hashlib.sha256(json.dumps([text, quote, files]).encode()).hexdigest(),
     }
