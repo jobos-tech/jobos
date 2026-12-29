@@ -1992,7 +1992,7 @@ the stretches of the day, with the minutes of each that count, and what does not
 reason. `jobos server work` lists them. Like the text of a stretch it is a function of what `asked`
 gathers, and nothing of it is stored: the words of a day are still being read while somebody looks
 at it, so a cut that was kept would be out of date before the evening. What has a name is kept as
-whole minutes (`jobos/server/work.py`).
+whole minutes ([The names of a day's work](#the-names-of-a-days-work)).
 
 Everything goes by whole minutes, so that lengths add up.
 
@@ -2396,8 +2396,8 @@ control characters as escapes, and nothing in a statement drives the terminal.
 What the time of a day went to is kept as pieces of work (`jobos/server/work.py`). A piece has a
 number, by which a person and an agent call it, a title, its time, and a sentence for each day on
 which it was worked on. It goes on over as many days as it takes. Time that has no name is cut into
-stretches when somebody asks for it and is kept nowhere, because its words are still being read
-while the day goes on.
+stretches when somebody asks for it ([How a day is cut](#how-a-day-is-cut)) and is kept nowhere,
+because its words are still being read while the day goes on.
 
 The time of a piece stands in rows of whole minutes, each with the pairing that recorded them. A row
 is time that counts and nothing else, so a stretch with a gap inside is two rows. That makes the
