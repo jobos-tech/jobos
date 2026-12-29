@@ -23,6 +23,7 @@ MORE = "These are its words up to {}, and more of its sound waits to be made int
 MADE = "this stretch is being made into words"
 NOT_YET = ("The transcript of this meeting is not made yet. The JobOS server makes it; ask again "
            "in a few minutes.")
+NO_RECORD = "This meeting may still be going on, so no record of it was written."
 AGAIN = ("You have read this meeting while more of its words were to come. Read its transcript "
          "again from part 1, and write the record from that.")
 
@@ -247,11 +248,12 @@ class InTheRecord(SoFar):
     def test_a_meeting_that_may_go_on_gets_no_record(self):
         """Whether it was read or not, and also where every word of it is there."""
         self.heard_up_to(6)
-        self.refused(NOT_YET, transcript="waiting")
+        self.refused(NO_RECORD)
         self.call()
-        self.refused(NOT_YET, transcript="waiting")
+        self.refused(NO_RECORD)
 
     def test_nor_does_one_whose_words_are_not_all_there(self):
+        """It is over, and what it waits for are its words."""
         self.heard_up_to(5)
         self.goes(open=False)
         self.call()

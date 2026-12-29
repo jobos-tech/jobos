@@ -184,9 +184,10 @@ UNREAD = ("The transcript of this meeting was not read in this chat, so no recor
           "written. jobos_transcript gives it.")
 SO_FAR = ("You have read this meeting while more of its words were to come. Read its transcript "
           "again from part 1, and write the record from that.")
+GOES_ON = "This meeting may still be going on, so no record of it was written."
 CHANGED = "The words of this meeting have changed since they were read. Nothing was written."
 """Why a meeting gets no record. The skill of a run that writes the record of one meeting names the
-last of the three, so its words stay."""
+last of these, so its words stay."""
 
 
 @answering
@@ -220,8 +221,16 @@ def remember(settings: dict, args: dict) -> dict:
         # words so far is written by the run alone that was started for it.
         read = tools.was_read(settings, server.job, "meeting", identifier)
         if read is None or read.so_far and settings.get("follows") != identifier:
-            # Says why, where it can have none now.
-            tools.transcribed(server, identifier, handed_on=False)
+            try:
+                # Says why, where it can have none now.
+                tools.transcribed(server, identifier, handed_on=False)
+            except No as no:
+                # The server says so of a meeting that goes on and of one that is over and waits for
+                # its words. It tells them apart for one who asks for the words so far.
+                if no.more.get("transcript") == "waiting" and tools.transcribed(
+                        server, identifier, so_far=True, handed_on=False)["meeting"].get("so_far"):
+                    raise No(GOES_ON) from None
+                raise
             raise No(UNREAD if read is None else SO_FAR)
         note |= {"meeting": identifier, "input": read.input}
         if read.wording:        # which a server that knows no such key does not say

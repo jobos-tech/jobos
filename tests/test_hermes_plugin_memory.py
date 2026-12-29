@@ -832,7 +832,9 @@ class Remember(Memory):
                                     title="A meeting", text="It was held.")
                 self.assertIn(said, refused["error"])
                 self.assertEqual(refused["transcript"], state)
-                self.assertEqual(self.asked(), [("GET", "meetings/m1", {})])
+                # Of one that waits it is asked as well whether it goes on.
+                self.assertEqual(self.asked(), [("GET", "meetings/m1", {})]
+                                 + [("GET", "meetings/m1", {"open": "1"})] * (state == "waiting"))
                 # It is told in the words that jobos_transcript uses.
                 self.assertEqual(refused, self.call("jobos_transcript", meeting="m1"))
         self.assertEqual(self.kept.notes["acme"], [])

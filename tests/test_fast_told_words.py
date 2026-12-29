@@ -10,7 +10,7 @@ from unittest import mock
 from jobos.hermes_plugin import following, schemas, tools
 from tests.test_fast_words_transcript import turn
 from tests.test_hermes_plugin_evening import SKILLS, Context, load
-from tests.test_so_far_agent import AGAIN, DAY, NOT_YET, SoFar
+from tests.test_so_far_agent import AGAIN, DAY, NO_RECORD, SoFar
 
 CHANGED = "The words of this meeting have changed since they were read. Nothing was written."
 UNREAD = ("The transcript of this meeting was not read in this chat, so no record of it was "
@@ -128,11 +128,11 @@ class SoFarInItsRun(Told):
                     "20260314T1200-ef56" if what == "the job of another meeting" else "")
                 call = self.session(what, run)
                 self.assertTrue(self.read(call)["so_far"])
-                self.assertEqual(self.writes(call), {"error": NOT_YET, "transcript": "waiting"})
+                self.assertEqual(self.writes(call), {"error": NO_RECORD})
         (self.home / "cron" / "jobs.json").unlink()
         call = self.session("without the file", ours["id"])
         self.read(call)
-        self.assertEqual(self.writes(call), {"error": NOT_YET, "transcript": "waiting"})
+        self.assertEqual(self.writes(call), {"error": NO_RECORD})
         self.assertEqual(self.notes(), [])
 
     def test_a_hermes_that_does_not_say_whose_run_it_is_has_the_rule_of_a_chat(self):
@@ -145,7 +145,7 @@ class SoFarInItsRun(Told):
             context.tools["jobos_transcript"][2](meeting)
             answer = context.tools["jobos_remember"][2](
                 {**meeting, "kind": "meeting", "title": "The call", "text": "It was short."})
-        self.assertEqual(json.loads(answer), {"error": NOT_YET, "transcript": "waiting"})
+        self.assertEqual(json.loads(answer), {"error": NO_RECORD})
 
     def test_a_meeting_that_ended_while_it_was_read_gets_the_record_of_what_was_read(self):
         """Its run has read words of the meeting, and the record says up to when they go."""
