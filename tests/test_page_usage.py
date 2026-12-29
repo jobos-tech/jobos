@@ -1093,8 +1093,9 @@ class Waiting(InUsage):
         """Two seconds after each answer, and five times at most."""
         self.assertEqual(self.seen["asks"], [1, 0, 1, 4, 0])
         self.assertEqual([self.seen[name]["waits"] for name in ("waits", "waited", "taken")],
-                         ["3 more requests are not in here yet."] * 2 + [""])
-        self.assertEqual(self.seen["one"]["waits"], "1 more request is not in here yet.")
+                         ["3 more requests, of all jobs, are not in here yet."] * 2 + [""])
+        self.assertEqual(self.seen["one"]["waits"],
+                         "1 more request, of all jobs, is not in here yet.")
         self.assertEqual(self.seen["after"], [1, 0], "nothing waits any more")
         self.assertEqual([one["requests"] for one in map(self.sums, ("waited", "taken"))],
                          [10, 13])
@@ -1138,7 +1139,7 @@ class Waiting(InUsage):
     def test_lines_that_wait_are_named_where_nothing_is_counted(self):
         never = self.seen["never"]
         self.assertEqual((len(never["none"]), never["waits"]),
-                         (2, "1 more request is not in here yet."))
+                         (2, "1 more request, of all jobs, is not in here yet."))
 
     def test_an_answer_that_comes_too_late_shows_nothing(self):
         """The question is ended as soon as another period is chosen, so the server need not go on

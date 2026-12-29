@@ -602,7 +602,7 @@ The server listens on `127.0.0.1:8760` unless told otherwise. Three kinds of cal
 |---|---|---|
 | A client | its own token, issued when it is paired | report its status, upload segments, ask what the server already holds of its own uploads, have what it delivered of a stretch deleted, end its own pairing, ask for the plan of a reader of the person's chats and deliver what one read |
 | The owner | the owner token, a file in the server's configuration directory that only the owner's account can read | everything; accepted only on the server's own computer |
-| A browser on the server's computer | a page key: 32 random bytes that the page's script gets for a ticket from `jobos server page`, held by the server in memory for twelve hours | read the jobs, the paired computers, and a job's timeline, pictures, recordings, meetings, tasks, the state of its readers, when words stood on its screens, how far these are read, what was changed, its settings, and its variables without their values; and from the server's own page, unless the browser was signed in to look only, dismiss a task, set the job's settings, set and remove a variable and be given its value; nothing else |
+| A browser on the server's computer | a page key: 32 random bytes that the page's script gets for a ticket from `jobos server page`, held by the server in memory for twelve hours | read the jobs, the paired computers, and a job's timeline, pictures, recordings, meetings, tasks, the state of its readers, when words stood on its screens, how far these are read, what was changed, its settings, what the models of its agent took, and its variables without their values; and from the server's own page, unless the browser was signed in to look only, dismiss a task, set the job's settings, set and remove a variable and be given its value; nothing else |
 
 ```
 GET  /v1/health                           whether a JobOS server answers here (no token)
@@ -1668,7 +1668,8 @@ with how it ended, so a side request that failed is not told as a question witho
 answer also says when the oldest request was that the records have of the job, how many lines still
 wait, and the two numbers of the plugin's files, which are of all jobs together. A word for what a
 request was for that this JobOS does not know is kept and shown as it is. A question makes one look
-before it is answered. The address is one of the owner's.
+before it is answered. The address is one of the owner's, and a page key reads it too ([The
+page](#the-page)).
 
 `jobos server usage` asks the same function (`jobos/server/usage_cli.py`). It looks until no line
 waits, and takes the edges from the job's clock ([A job's settings and its
@@ -1704,8 +1705,10 @@ the job, the view says so. The view of the settings has a field for each setting
 under them the newest 20 lines of the record of changes. The view of the variables has a card for
 each environment of the job, with a line for each variable, and under the cards the fields of a new
 one. The view of the computers says of each one whose pairing is in force what it does now, and has
-the commands that can be typed for it. While the server takes no recordings for want of room, a
-sentence above every view says so.
+the commands that can be typed for it. The view of the usage has a bar for each day or each hour of
+what the models of the job's agent took, and under the bars what the requests were for, which
+models they went to, and why one got no answer. While the server takes no recordings for want of
+room, a sentence above every view says so.
 
 The page is an HTML file, style sheets and a script in several modules, which are shipped with the
 package and need no build step. It loads nothing else, and what it shows it asks the server for. A
@@ -1715,7 +1718,8 @@ not give.
 
 `page.js` is the entry module: it signs in, asks the server, writes the address and has the player.
 No other file has the key or sends a request. `timeline.js`, `tasks.js`, `settings.js`,
-`computers.js` and `variables.js` are the views. Each exports `init`, `show` and `leave`, and gets
+`computers.js`, `variables.js` and `usage.js` are the views. Each exports `init`, `show` and
+`leave`, and gets
 from `page.js` one object with all that it may call. `common.js` has what several files use, and
 `clock.js` alone reads a clock and writes times. A further view is a file with those three
 functions, an entry in `VIEWS`, its addresses in `ADDRESSES`, a line in `page.FILES` and an empty
@@ -1805,12 +1809,38 @@ before a variable is removed. None of the buttons that show, copy or change some
 in the half second after another one, so the second half of a double click does nothing. When the
 view is left, all that was shown or typed in it is forgotten.
 
+The view of the usage asks for the sums between the moments that `clock.js` gives: the first moment
+of each day and the end of the last one, or those of the hours of one day. So a bar is a day or an
+hour by the clock of the job. A day has 23, 24 or 25 hours then, and a day that this clock passes
+over has no bar. The height of a bar is the new input and the output together, drawn as a share of
+the fullest bar. What a request was for has a fill of its own in `usage.css`, and a word that the
+script does not know has an outline alone.
+
+Every bar is a button with a label in words, and its drawing is hidden from a screen reader. The
+line under the chart repeats the label of the bar that has the pointer or the keyboard's place. The
+Tab key leads to one of the bars, and the arrow keys, Home and End lead on from there. When a part
+of the agent is chosen, the view draws the chart and the table of the models for that part from the
+answer that it has, and asks for nothing.
+
+The answer has the names of the parts, what each of them is, and why a request got no answer. The
+other sentences that the view shares with `jobos server usage` stand in `usage.js` and in
+`usage_cli.py` with the same words, and a test holds the view to what the command prints of the
+same records.
+
+This view does not go by the question of the minute. It asks when it is opened and when a period or
+a day is chosen. The server takes in 200 lines at the most before it answers. Where the answer says
+that more wait, the view says how many and asks the same again after two seconds, five times at the
+most. The number is of all jobs, because the server knows the job of a line only once it has read
+it. Such an answer is written into the elements that are there, so it takes the keyboard's place
+from nobody. The next question ends the one before, and an answer that comes all the same is
+dropped.
+
 What stands after the `#` of the address names the job, the view and the words of all views, such as
 the day, the moment and the open task. A moment without a day is shown in the last hours where it
 lies in them, and on its own day otherwise. A view writes its own words and leaves the others as
-they are, so each finds its words again. When another job is chosen, a day stays, because it names
-nothing of a job, and the other words go. When a view is left, what it asked to read is given up,
-and no answer reaches it any more.
+they are, so each finds its words again. When another job is chosen, a day and a number of days
+stay, because they name nothing of a job, and the other words go. When a view is left, what it asked
+to read is given up, and no answer reaches it any more.
 
 A computer that has left and is paired anew under its name is one computer across its pairings. A
 pairing that is made while another one of its name is in force is another computer that shares the

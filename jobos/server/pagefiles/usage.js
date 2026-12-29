@@ -365,10 +365,11 @@ function ofAllJobs(found) {
   return said;
 }
 
-/* What the server has not taken in yet. */
+/* What the server has not taken in yet. It knows whose request a line is only once it has read the
+   line, so this number is of all jobs. */
 function waits(number) {
-  return number ? counted(number, "more request") + (number === 1 ? " is" : " are") +
-    " not in here yet." : "";
+  return number ? counted(number, "more request") + ", of all jobs, " +
+    (number === 1 ? "is" : "are") + " not in here yet." : "";
 }
 
 /* How this is counted. */

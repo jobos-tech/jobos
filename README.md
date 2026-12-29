@@ -588,7 +588,9 @@ meetings there were, the screen at any moment, the recording played from there w
 the transcript of a meeting beside the player ([Meetings and
 transcripts](#meetings-and-transcripts)). Tasks shows what awaits your answer. Environment
 variables lists the variables of the job, shows a value when you ask for it, and lets you change
-them ([The variables of a job](#the-variables-of-a-job)). Computers says what each computer does
+them ([The variables of a job](#the-variables-of-a-job)). AI usage shows what the models of the
+job's agent took, for each day or hour ([What the agent's models
+took](#what-the-agents-models-took)). Computers says what each computer does
 now. Settings shows what you have set for the job and lets you change it ([What you set for a
 job](#what-you-set-for-a-job)).
 
@@ -718,10 +720,11 @@ the player. In Chrome on macOS all of this but the meeting was tried. In that Fi
 computer that was paired several times, the keys of a bar, an older link to a moment, and a
 recording that plays on into the next one were tried as well, before the repair that leaves a key
 with Alt, Ctrl or the command key to the browser. What the page has gained since has run without a
-window only, in Chrome and in Firefox on Debian 13 and against recordings, tasks and variables that
-were made for the test: a recording that plays on over a new pairing, the views and their
-addresses, the clock of a job, the views Settings and Environment variables, the button Dismiss,
-the sign-in that only reads, the last twelve hours, the high blocks, the keys `j` and `k`, and the
+window only, in Chrome and in Firefox on Debian 13 and against recordings, tasks, variables and
+requests that were made for the test: a recording that plays on over a new pairing, the views and
+their addresses, the clock of a job, the views Settings, Environment variables and AI usage, the
+button Dismiss, the sign-in that only reads, the last twelve hours, the high blocks, the keys `j`
+and `k`, and the
 view Computers, beside which a real recorder of a test picture was paused, resumed and stopped. In
 Safari on macOS 27.2 the page signed in, and the button as it was before its last change dismissed
 a task when a script pressed it. Nobody has clicked it in a window yet, and none of this was tried
@@ -2132,12 +2135,30 @@ job](#what-you-set-for-a-job)), and for a job with a time zone the last line say
 is. A day on which that clock is put forward or back has an hour less or an hour more, and an hour
 that comes twice is named both times with how far the clock is from UTC in it.
 
+The view AI usage of the server's page ([Looking at a day](#looking-at-a-day)) shows the same sums
+for today, 7, 30 or 90 days. Its chart has a bar for each day, whose height is the day's new input
+and output together and whose parts are what the requests were for. The line under the chart says
+what the bar under the pointer took. A press on a bar shows that day by its hours, and a button
+leads back to the days. Today is shown by its hours at once. With the keyboard, the Tab key leads to
+the bars, the arrow keys, Home and End lead from bar to bar, and Enter opens a day.
+
+Under the chart, each part of the agent that asked for something has a line with what it took, and
+with the sentences above that are about this part. A press on the line leaves the part alone in the
+chart and in the table of the models, and a second press brings the others back. That table is
+closed until you press its heading, Models and tokens. The sentences that are about all parts stand
+at the end, under How this is counted. The address in the browser names the period, the day and the
+part.
+
+The view asks the server when you open it and when you choose a period or a day, and not again by
+itself. Only where the server has not taken in every file yet, the view says how many requests of
+all jobs still wait, and asks again five times at the most.
+
 Counting begins when Hermes has loaded the plugin, and what the agent asked before that is not
 counted afterward. Where a gateway was running when you installed the plugin, start it again to be
 sure that it counts ([above](#giving-a-hermes-agent-the-recordings) has the command). The plugin
 leaves a small file for each request in the directory `usage` of the `state` directory that `jobos
-paths` prints. The server takes these in when it starts, once an hour after that, and each time a
-program asks it for the numbers. The command needs no running server: it takes in what waits there
+paths` prints. The server takes these in when it starts, once an hour after that, and each time it
+is asked for the numbers. The command needs no running server: it takes in what waits there
 before it prints, so a request whose file is there is in its sums. A chat goes on while the server
 is stopped.
 
