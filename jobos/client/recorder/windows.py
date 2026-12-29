@@ -324,6 +324,12 @@ class Capture(shared.Capture):
             self.stop()
         threading.Thread(target=watch, daemon=True).start()
 
+    @classmethod
+    def leaves_out(cls, cfg):
+        """"plain": every picture passes the judge of the screen feeder (`main`), and the one that
+        stands in the place of those that it holds back is a plain gray one."""
+        return "plain"
+
     @staticmethod
     def stop():
         """End the recorder the way the supervisor ends on a signal: it stops its writers,

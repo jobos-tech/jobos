@@ -15,8 +15,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import files
-from jobos.client.recorder import front, front_windows, shared
+from jobos import files, paths
+from jobos.client import leave_out
+from jobos.client.recorder import front, front_windows, shared, supervisor
 from jobos.client.recorder import windows as W
 from tests import test_recorder_supervisor as recorders
 from tests import test_recorder_windows as theirs
@@ -100,6 +101,23 @@ class Judged(Case):
             self.assertEqual(given.kwargs["plain"], front.plain(1080, 1920))
             self.assertEqual(len(given.kwargs["plain"]), given.args[1])
             self.assertEqual([thread.is_alive() for thread in judge.threads], [False, False])
+
+
+class Told(Case):
+    def test_a_person_is_promised_what_the_judge_does(self):
+        """The word of the module, by which every sentence goes, is the one that the judge writes
+        beside the names of what it leaves out."""
+        with mock.patch.object(W, "feed_screen", return_value=0) as feeds:
+            self.main()
+        self.assertEqual(W.Capture.leaves_out({}), "plain")
+        self.assertEqual(feeds.call_args.kwargs["judge"].told()["how"], "plain")
+
+    def test_the_commands_the_setup_and_the_icon_say_it_on_windows(self):
+        dirs = paths.Dirs(*(self.root / name for name in ("config", "data", "state")))
+        with mock.patch.object(leave_out, "SYSTEM", "windows"), \
+                mock.patch.object(supervisor, "capture_module", return_value=W):
+            self.assertEqual(leave_out.asked(dirs), ("plain", [
+                front.PROMISE["picture"], front.PROMISE["sound"], front.PROMISE["window"]]))
 
 
 class Encoder:
