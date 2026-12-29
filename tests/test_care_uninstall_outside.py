@@ -616,6 +616,7 @@ class Agents(Shared):
                 said = (f"The Hermes agent at {home} works for another JobOS: its settings name "
                         f"{names}. Nothing was removed from it.")
                 self.assertEqual((said in out, str(home) in out), (listed, listed))
+                self.assertNotIn("Taking the plugin out", out)
 
     def test_the_plugin_leaves_each_agent_and_nothing_else_does(self):
         homes = [self.agent(), self.agent(self.agents / "profiles" / "acme-agent", "acme-agent")]
@@ -762,7 +763,8 @@ class Pictures(Shared):
         self.assertEqual((status, hermes.known_agents(self.dirs)), (1, []))
         self.assertEqual((any(one.exists() for one in seen), here.exists()), (False, True))
         self.assertIn(self.goes(top), out)
-        self.assertIn(f"\n  What JobOS has left in {self.temp} stays as well.\n", out)
+        self.assertIn("\n  Pictures of the recorded screen that an agent looked at stay in "
+                      f"{self.temp / 'jobos-screens'}.\n", out)
 
     def test_they_stay_where_the_plugin_does(self):
         """It can be another JobOS's, or it is, or Hermes does not switch it off."""
@@ -781,12 +783,17 @@ class Pictures(Shared):
                     *command[:1], str(self.speaks_for(home))]
                 with mock.patch.dict(os.environ, {"FAKE_HERMES_FAILS": "plugins disable"}
                                      if why == "stays on" else {}):
-                    _, out, _ = self.uninstall("--yes")
+                    status, out, _ = self.uninstall("--yes")
                 self.hermes = command
                 self.assertTrue(all(one.exists() for one in seen))
                 self.assertTrue((home / "plugins" / "jobos" / "plugin.yaml").exists())
-                plan, _, summary = out.rpartition("\nJobOS is ")
-                self.assertIn(f"\n  {self.stay(home)}\n", summary)
+                # Where it cannot be told nothing goes now, and nothing is tried.
+                self.assertEqual((status, out.startswith("Nothing of JobOS can be removed from"),
+                                  out.endswith(f"`{uninstall._jobos('uninstall')}` goes on.\n")),
+                                 {"cannot be told": (1, True, True), "another's": (0, False, False),
+                                  "stays on": (1, False, False)}[why])
+                plan, _, summary = out.partition("\nJobOS is ")
+                self.assertEqual(f"\n  {self.stay(home)}\n" in summary, why != "cannot be told")
                 self.assertEqual(f"\n{self.stay(home)}\n" in plan, why != "stays on")
                 self.assertEqual("  pictures of the recorded screen" in plan, why == "stays on")
                 self.assertNotIn("The pictures that an agent looked at are removed", out)
@@ -813,8 +820,9 @@ class Pictures(Shared):
                 before = listing(disk)
                 _, out, _ = self.uninstall("--yes")
                 self.assertEqual((listing(disk), link.is_symlink()), (before, True))
-                said = (f"{link} is a link. Pictures of the recorded screen that the Hermes agent "
-                        f"at {home} looked at can be behind it, and stay there.\n")
+                said = (f"{link} is a link to {os.path.realpath(disk)}. Pictures of the recorded "
+                        f"screen that the Hermes agent at {home} looked at can be there, and "
+                        "stay.\n")
                 self.assertEqual(out.count(said), 0 if name.endswith("acme") else 2)
                 self.assertNotIn("pictures of the recorded screen that an agent", out)
 

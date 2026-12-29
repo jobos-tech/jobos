@@ -651,8 +651,9 @@ class Pictures(Stock):
         os.symlink(disk, home / "cache")
         code, out, err = self.remove()
         self.assertEqual((code, err, self.there(seen)), (0, "", seen))
-        self.assertIn(f"\n{home / 'cache'} is a link. Pictures of the recorded screen that the "
-                      f"Hermes agent at {home} looked at can be behind it, and stay there.\n", out)
+        self.assertIn(f"\n{home / 'cache'} is a link to {os.path.realpath(disk)}. Pictures of the "
+                      f"recorded screen that the Hermes agent at {home} looked at can be there, "
+                      "and stay.\n", out)
 
     def test_one_that_the_system_does_not_let_go_keeps_the_agent_on_the_list(self):
         home = self.install()

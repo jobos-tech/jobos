@@ -3,6 +3,7 @@
 import contextlib
 import hashlib
 import io
+import itertools
 import json
 import os
 import plistlib
@@ -73,14 +74,14 @@ class Look(Plan):
         self.assertEqual([(role.name, role.runs, role.entry) for role in plan.roles], [
             ("client", True, "the systemd user unit jobos-client.service"),
             ("server", False, "the systemd user unit jobos-server.service")])
-        state, notes = self.dirs.state, pairing.recorded_for_file(self.dirs).stat().st_size
-        logs = sum(path.stat().st_size for path in state.rglob("*") if path.is_file()) - notes
+        state = self.dirs.state
+        logs = sum(path.stat().st_size for path in state.rglob("*") if path.is_file())
         status = (self.dirs.data / "ring" / "status.json").stat().st_size
         self.assertEqual([str(thing) for thing in plan.removed], [
             "the recorder, which runs now, and what starts it at login",
             "what starts the server at login",
-            "the pairing with Acme Ltd (the server is told; 2 recordings are offered to it first, "
-            "for at most 30 seconds)",
+            "the pairing with Acme Ltd (its server does not run now, so it is not told and takes "
+            "none of the last 2 recordings)",
             f"the plugin of the Hermes agent at {self.agents}, with its settings and its daily job",
             f"logs and working files, {logs} bytes in {state}",
             f"the recorder's working files, {status} bytes in {self.dirs.data / 'ring'}"])
@@ -89,13 +90,17 @@ class Look(Plan):
                        for name in ("server.json", "owner-token", "agents.json"))
         self.assertEqual([(thing.what, thing.path, thing.size) for thing in plan.kept], [
             ("the recordings and the records", self.dirs.data, records + 5000 + 4000),
-            ("the notes of which of them a server has", state, notes),
             ("the settings", self.dirs.config, settings)])
         self.assertEqual(plan.data, ("the recordings", "the records", "the settings"))
         self.assertEqual(plan.foreign, ("uv", "ffmpeg", "Hermes"))
         self.assertEqual(plan.notes, (
+            "The server that this computer is paired with does not run now, so it takes none of "
+            f"the last 2 recordings, which stay in {self.dirs.data / 'ring'} unless you have the "
+            "recordings deleted. To have it do its part first, answer no, start it with `jobos "
+            "server run` in a terminal of its own, and run `jobos uninstall` again.",
             "A computer is still paired with this server: laptop (acme). It goes on recording and "
-            "can no longer deliver. `jobos client leave` there ends that.", ELSEWHERE))
+            "can no longer deliver. `jobos client leave` ends that, typed on that computer and "
+            "not on this one.", ELSEWHERE))
         self.assertEqual((plan.sharing, plan.tool), ("", uninstall.Tool(
             self.prefix, tuple(self.a_program("uv")))))
 
@@ -117,14 +122,15 @@ class Look(Plan):
         self.assertEqual(plan.data, ("the recordings", "the records", "the settings"))
         self.assertEqual(plan.notes, (
             "2 computers are still paired with this server: desk (acme) and laptop (acme). They go "
-            "on recording and can no longer deliver. `jobos client leave` there ends that.",
-            ELSEWHERE))
+            "on recording and can no longer deliver. `jobos client leave` ends that, typed on each "
+            "of them and not on this one.", ELSEWHERE))
         self.hermes = None
         self.assertNotIn(ELSEWHERE, self.look().notes, "this computer has no agents")
 
     NOT_TOLD = ("Whether other computers are paired with this server is not told here: %s. `jobos "
-                "server clients` lists each one that is. It goes on recording and can no longer "
-                "deliver, and `jobos client leave` there ends that.")
+                "server clients` lists each one that is. Another computer on that list goes on "
+                "recording after this and can no longer deliver. `jobos client leave` ends that, "
+                "typed on that computer and not on this one.")
     """Of this computer it would not be true: if it is one of them, the command has it leave."""
 
     def test_the_records_of_a_server_that_may_run_are_not_opened(self):
@@ -255,6 +261,19 @@ class Look(Plan):
         self.assertTrue(named.startswith("a deletion that the server at http://192.0.2.10:8760 has "
                                          "not finished yet, of what this computer recorded from "),
                         named)
+
+    def test_a_server_that_this_computer_has_left_is_not_asked(self):
+        """The request can be made only under the pairing that the deletion was asked under."""
+        known = self.paired()
+        for more in ({"server": "http://192.0.2.77:8760"}, {"client": "c_earlier"}):
+            deletions.note(self.dirs, deletions.add(self.dirs, T0, T0 + 600, known), **more)
+        for paired in (True, False):
+            with self.subTest(paired=paired):
+                self.assertEqual([str(thing).rpartition(" (")[2] for thing in self.look().removed
+                                  if thing.what.startswith("a deletion that waits ")],
+                                 ["this computer is no longer paired with it, so it is not "
+                                  "asked)"] * 2)
+            pairing.clear(self.dirs)
 
     def test_recordings_that_no_server_has_are_named_where_they_are(self):
         paths.prepare(self.dirs)
@@ -1580,6 +1599,71 @@ class Questions(Plan):
         self.assertEqual(first(), "Nothing of JobOS runs on this computer or starts at login.")
         with mock.patch.object(uninstall, "_at_login", lambda *_: ("", ("Mine starts it.",))):
             self.assertEqual(first(), "Nothing of JobOS can be removed from this computer now.")
+
+    def test_where_nothing_can_go_now_nothing_is_asked(self):
+        """A yes would change nothing. The plan says what is to be done first."""
+        kept = self.recording()
+        for words, there in itertools.product(((), ("--yes",), ("--yes", "--delete-data")),
+                                              (True, False)):
+            with self.subTest(words, there=there), mock.patch.object(
+                    uninstall, "_at_login", lambda *_: ("", ("Mine starts it.",))):
+                before = listing(self.home)
+                status, out, err = self.uninstall(*words, answers=["y", "y"] if there else None)
+                self.assertEqual((status, err, self.asked, listing(self.home)),
+                                 (1, "", [], before))
+                lines = out.splitlines()
+                self.assertEqual(lines[0],
+                                 "Nothing of JobOS can be removed from this computer now.")
+                self.assertIn("Mine starts it.", out)
+                self.assertEqual(lines[-1], "Nothing was removed. Once what stands above is put "
+                                            "right, `jobos uninstall` goes on.")
+        self.uninstall("--yes", "--delete-data")
+        self.assertFalse(kept.exists())
+
+    def test_an_agent_of_another_jobos_on_the_list_is_no_reason_to_ask(self):
+        """JobOS is gone but for what the person has kept, and another home has the tool. A yes took
+        the agent off the list, which nothing had named."""
+        self.server_is_here()
+        (self.dirs.state / "server.log").unlink()
+        with self.copy(self.tmp / "another"):
+            home = self.agent()
+        files.write_json(hermes.agents_file(self.dirs),
+                         [{"home": str(home), "profile": None, "job": "acme"}])
+        self.listed = [uninstall.Process(11, 1, "server", paths.dirs(
+            {"JOBOS_HOME": str(self.tmp / "another")}))]
+        before = listing(self.home, self.agents)
+        for words, there in (((), True), (("--yes",), False), ((), False)):
+            with self.subTest(words, there=there):
+                status, out, err = self.uninstall(*words, answers=["y", "y"] if there else None)
+                self.assertEqual((status, err, self.asked), (0, "", []))
+                self.assertTrue(out.startswith("Nothing of JobOS runs on this computer or starts "
+                                               "at login.\nKept, unless you say otherwise:\n"))
+                self.assertIn(f"\nThe plugin in the Hermes agent at {home} stays: ", out)
+                self.assertTrue(out.endswith(
+                    "\nNothing was removed. `jobos uninstall --delete-data` deletes the "
+                    "recordings, the records and the settings.\n"), out)
+                after = listing(self.home, self.agents)
+                for found in (before, after):
+                    found.pop(str(self.agents / "calls.json"), None)
+                self.assertEqual(after, before)
+        status, out, _ = self.uninstall("--delete-data", answers=["y"])
+        self.assertEqual((status, self.asked), (0, [
+            "Remove JobOS: the recordings, the records and the settings? [y/N] "]))
+        self.assertFalse(self.dirs.data.exists())
+
+    def test_what_is_said_of_a_list_that_cannot_be_used_is_broken_between_words(self):
+        """A terminal does not break a path behind a colon at the end of a sentence, because a
+        person copies it. The file is named once."""
+        file = deletions.deletions_file(self.dirs)
+        for unused in (f"{file} is a link to {self.tmp / 'away'}, and nothing is found there",
+                       "it does not hold a list of deletions"):
+            said = uninstall._not_used(self.dirs, unused)
+            self.assertEqual(said.count(str(file)), 1, said)
+            with mock.patch.object(sys, "stdout", mock.Mock(isatty=lambda: True)), \
+                    mock.patch.object(shutil, "get_terminal_size",
+                                      lambda: os.terminal_size((80, 24))):
+                rows = Terminal()._rows(said)
+            self.assertEqual([row for row in rows if len(row) > 79 and " " in row], [])
 
     def test_the_plan_in_three_groups_and_the_first_question(self):
         self.both()

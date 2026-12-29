@@ -2,6 +2,7 @@
 carried out, and what is still on this computer."""
 
 import json
+import os
 import unittest
 from unittest import mock
 
@@ -120,6 +121,37 @@ class OfADeletion(support.Computer):
         self.assertEqual(status, 1)
         self.assertTrue(err.startswith(f"jobos: {deletions.deletions_file(self.dirs)} cannot be "
                                        "read: Input/output error. "), err)
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_a_list_behind_a_link_that_leads_nowhere_is_to_be_brought_back(self):
+        """There is no file that could be moved away. The link is of the list or of a directory
+        above it."""
+        self.deletion(FIRST, LAST)
+        place, tmp = deletions.deletions_file(self.dirs), self.home.parent
+        disk = tmp / "disk"
+        disk.mkdir()
+        for number, link in enumerate((place, self.dirs.state)):
+            behind = disk / f"of {number}"
+            link.rename(behind)
+            os.symlink(behind, link)
+            self.assertEqual((self.command("status")[0], self.command("status")[2]), (0, ""))
+            disk.rename(tmp / "away")
+            with self.subTest(link=link):
+                status, _out, err = self.command("status")
+                self.assertEqual((status, err), (1, (
+                    f"jobos: {place} cannot be read: {link} is a link to "
+                    f"{os.path.realpath(tmp)}/disk/of {number}, and nothing is found there. "
+                    "It is the list of the deletions that are not finished. Until it can be read, "
+                    "nothing of this computer is sent or removed. Bring back what the link leads "
+                    "to, for example by connecting its disk, and all of that goes on. If it is "
+                    "gone for good, removing the link lets recording and delivery go on and "
+                    "forgets those deletions. So ask for them again before anything is sent: end "
+                    "the recorder with `jobos client stop`, remove the link, run `jobos client "
+                    "delete` for each of them, and start the recorder again.\n")))
+            (tmp / "away").rename(disk)
+            self.assertEqual(self.command("status")[0], 0)
+            link.unlink()
+            behind.rename(link)
 
     def test_it_is_said_of_a_computer_that_is_no_longer_paired(self):
         self.refused("left")

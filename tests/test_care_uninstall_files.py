@@ -299,8 +299,11 @@ class Named(Files):
             self.entry("server")
         out = self.removed("--delete-data")
         self.assertTrue(played.exists() and seen.exists())
-        self.assertIn(f"  What JobOS has left in {self.temp} stays for the JobOS in "
-                      f"{self.tmp / 'another'} (the systemd user unit ", out)
+        for said in (f"Copies of recordings that were made to be played stay in {self.temp}",
+                     "Pictures of the recorded screen that an agent looked at stay in "
+                     f"{self.temp / 'jobos-screens'}"):
+            self.assertIn(f"  {said} for the JobOS in {self.tmp / 'another'} (the systemd user "
+                          "unit ", out)
         self.assertFalse(self.dirs.state.exists() or self.dirs.data.exists())
 
 
@@ -1837,7 +1840,8 @@ class Covered(Files):
                 self.assertEqual(os.listdir(self.dirs.state), [path.name])
                 self.assertIn(plan.unused, ("it does not hold a list of deletions",
                                             "it holds a deletion that JobOS has not written"))
-                said = f"because {path} cannot be used: {plan.unused}."
+                said = (f"The list of what you asked to be deleted, {path}, cannot be used now: "
+                        f"{plan.unused}. ")
                 shown, _, summary = out.partition("Removing the files.")
                 self.assertIn(said, shown)
                 self.assertIn(said, summary)
@@ -2007,9 +2011,9 @@ class Covered(Files):
                     out = self.removed(*words)
                 self.assertEqual((asked.mock_calls, pairing.load(self.dirs)), ([], None))
                 self.assertEqual([one.exists() for one in recorded], [not words] * 2)
-                said = ("Nothing on the list of what you asked to be deleted goes on, because "
-                        f"{deletions.deletions_file(self.dirs)} cannot be used: {above} is a link "
-                        f"to {os.path.realpath(self.tmp / 'away')}, and nothing is found there. ")
+                said = ("The list of what you asked to be deleted cannot be used now, because "
+                        f"{above} is a link to {os.path.realpath(self.tmp / 'away')}, and nothing "
+                        "is found there. ")
                 for part in out.split("Removing the files."):
                     self.assertIn(said, part)
                     self.assertNotIn("offered to it first", part)

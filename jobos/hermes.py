@@ -476,8 +476,9 @@ def link_to_pictures(agent: dict) -> str:
 def pictures_behind_a_link(agent: dict) -> list[str]:
     """What there is to say of an agent's pictures behind such a link."""
     link = link_to_pictures(agent)
-    return [f"{link} is a link. Pictures of the recorded screen that the Hermes agent at "
-            f"{agent['home']} looked at can be behind it, and stay there."] if link else []
+    return [f"{link} is a link to {os.path.realpath(link)}. Pictures of the recorded screen that "
+            f"the Hermes agent at {agent['home']} looked at can be there, and stay."
+            ] if link else []
 
 
 def _remove_pictures(agent: dict) -> tuple[list[str], list[str]]:

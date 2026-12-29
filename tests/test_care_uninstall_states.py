@@ -40,6 +40,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from collections import Counter
 from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -53,8 +54,8 @@ from jobos.own_files import Class, Kind
 from jobos.server.store import Store
 from tests.care_uninstall_support import RECEIPT, T0, TOKEN, Computer, begins
 
-FURTHER, UNTOLD, ENTRIES, MACS, TOOLS, PLACED, LINKED, SHUT, OWN, SEEN, ANSWERS = (
-    240, 360, 420, 480, 540, 600, 660, 720, 800, 860, 920)
+FURTHER, UNTOLD, ENTRIES, MACS, TOOLS, PLACED, LINKED, SHUT, OWN, SEEN, ANSWERS, AGAIN = (
+    240, 360, 420, 480, 540, 600, 660, 720, 800, 860, 920, 980)
 """The states with a higher number have more in them (`State.further`, `State.of_the_roles`,
 `State.at_login`, `State.of_a_mac`, `State.of_the_tool`), or are at a place that not every system
 gives: with one directory around the three, which JobOS has made and nobody has named, as a Mac and
@@ -64,14 +65,15 @@ state directory cannot be used as it could when that one started (`State.shut_of
 `OWN` the computer is paired with its own server, and something can keep it paired
 (`State.own_server`), and in those above `SEEN` agents have looked at pictures of the recorded
 screen (`State.looked_at`). In those above `ANSWERS` more waits for the server, and it does not take
-everything (`State.of_the_server`)."""
+everything (`State.of_the_server`). In those above `AGAIN` somebody starts each role again that ran,
+while the plugin leaves the agents."""
 
 SHOWED = {781: (500250, PLACED + 1), 782: (700213, SHUT + 1), 783: (700658, SHUT + 1),
           784: (700536, LINKED + 1)}
 """States that a longer run has found and that showed a fault, by the number that each has here: the
 number that makes it, and one of its kind."""
 
-SEEDS = (*range(1, min(SHOWED)), *SHOWED, *range(OWN + 1, ANSWERS + 61))
+SEEDS = (*range(1, min(SHOWED)), *SHOWED, *range(OWN + 1, AGAIN + 41))
 """The states. A number that once showed a fault stays here."""
 
 POSIX = os.name == "posix"
@@ -207,6 +209,7 @@ class State:
         self.is_own = False     # whether that is with the server of this home
         self.serves = False     # whether the server runs
         self.heard = False      # and whether it was told, while it ran, that the computer leaves
+        self.back = set()       # the roles that somebody has started again and that still run
         self.server_has = set()     # the names of the recordings that are noted as delivered
         self.offered = []       # the names of the recordings that a server was offered
         self.by_itself = 0      # how many of them the recorder offered at its own end
@@ -659,6 +662,15 @@ class State:
             self.notes_none = True
             self.told.append("there is no room for a note")
 
+    @property
+    def is_off(self):
+        """Whether the server that the computer is paired with is its own and does not run."""
+        return self.is_own and not self.serves and self.untold != "server"
+
+    def answer(self, name):
+        """What the server does with this recording."""
+        return AWAY if self.is_off else self.answers.get(name, TAKES)
+
     def is_away(self, path):
         return any(Path(os.path.realpath(path)).is_relative_to(os.path.realpath(one))
                    for one in self.detached)
@@ -998,9 +1010,13 @@ class Promises(Computer):
                     broken.append(f"3: {given}: the command ended with {error!r}")
                     continue
                 after, last = seen(state.at), (out, err)
-                if self.refuses(state, status, out, err):
+                broken += [f"{one} ({given})" for one in self.leads_on(state, out)]
+                stops = self.refuses(state, status, out, err)
+                if stops or not self.asked or "Nothing of JobOS can be removed" in out:
                     broken += [f"2: {path} is changed ({given})" for path in before | after
                                if before.get(path) != after.get(path)]
+                    if not stops:
+                        broken += [f"{one} ({given})" for one in self.asks_nothing(status, out)]
                     continue
                 for held in (self.stays, self.goes_on, self.serves_on, self.is_said,
                              self.is_named):
@@ -1025,10 +1041,14 @@ class Promises(Computer):
             state.serves_now &= role != "server"
             if role == "client" and state.is_frozen:
                 return ["it did not"]
+            state.back.discard(role)
             if role == "client":
+                offered = len(state.offered)
                 with contextlib.suppress(OSError):
                     client_run.deliver_the_rest(state.dirs)
-                state.by_itself, state.goes_on = len(state.offered), False
+                if len(state.offered) > offered:
+                    state.by_itself = len(state.offered)
+                state.goes_on = False
             return []
 
         def is_there(role, *_):
@@ -1037,17 +1057,34 @@ class Promises(Computer):
 
         def leave(*_):
             state.heard |= state.serves_now
-            return api.TOLD
+            return api.NOT_TOLD if state.is_off else api.TOLD
 
         def stands(_, name, *more):
             state.offered.append(name)
-            if state.answers.get(name) == AWAY:
+            answer = state.answer(name)
+            if answer == AWAY:
                 raise api.Unreachable("the server does not answer")
-            return {"complete": True, **({"deleted": True} if name in state.answers else {})}
+            return {"complete": True, **({"deleted": True} if answer == GONE else {})}
 
-        with mock.patch.multiple(uninstall, _runs=is_there, _stop=stop), \
+        def delete(*words):
+            if state.is_off:
+                raise api.Unreachable("the server does not answer")
+            return Server.CALLS["delete"](*words)
+
+        leave_agents = uninstall._leave_agents
+
+        def leave_the_agents(*words):
+            leave_agents(*words)
+            if state.seed > AGAIN:
+                state.back = {role for role, ran, runs in (
+                    ("client", state.runs, state.goes_on),
+                    ("server", state.serves, state.serves_now)) if ran and not runs}
+                state.goes_on, state.serves_now = state.runs, state.serves
+
+        with mock.patch.multiple(uninstall, _runs=is_there, _stop=stop,
+                                 _leave_agents=leave_the_agents), \
                 mock.patch.object(tempfile, "tempdir", str(state.temporary)), \
-                mock.patch.multiple(api.Api, leave=leave, upload_stands=stands), \
+                mock.patch.multiple(api.Api, leave=leave, upload_stands=stands, delete=delete), \
                 mock.patch.object(autostart, "_system", lambda: state.system), \
                 mock.patch.object(macos, "allowed", lambda _: {}), \
                 mock.patch.object(macos, "app_dirs", lambda: (
@@ -1099,6 +1136,44 @@ class Promises(Computer):
         return status == 1 and not out and any(
             what == LINK and err.startswith(f"jobos: {path} cannot be used: ")
             for path, what in state.what.items())
+
+    def asks_nothing(self, status, out):
+        """Where nothing goes with a yes nobody is asked for one, and nothing changes. The end says
+        how to go on: either something is to be put right first, or only what a person has kept is
+        there."""
+        if self.asked:
+            yield f"5: nothing can go now, and it is asked: {self.asked}"
+        waits = out.startswith("Nothing of JobOS can be removed from this computer now.\n")
+        if status != waits or not (out.startswith("JobOS is not set up on ") or re.search(
+                r"\nNothing was removed\. Once what stands above is put right, "
+                r"`jobos (--home .+ )?uninstall` goes on\.\n$" if waits else
+                r"\nNothing was removed\.( `jobos (--home .+ )?uninstall --delete-data` deletes "
+                r"the .+\.)?\n$", out)):
+            yield f"3: nothing can go, and the end does not say how to go on: {out[-300:]}"
+
+    def leads_on(self, state, out):
+        """The plan and the summary, typed from the top: a server that has to be started before the
+        pairing ends comes before what ends the pairing. No sentence is there twice, and no command
+        of a tool that is gone. Of a server that does not run nothing is promised."""
+        for part in out.split("JobOS is not wholly removed from this computer."):
+            start, leave = part.find("Start it before the pairing ends"), part.find("client leave`")
+            if 0 <= leave < start:
+                yield "4: the pairing is to be ended before its server is to be started"
+        said = self.sections(out)
+        for heading, sentences in said.items():
+            yield from (f"3: it is said twice, below {heading}: {one}"
+                        for one, number in Counter(sentences).items() if number > 1)
+        for noun in ("recorder", "server"):
+            ends = [one for one in said.get("Removed", ())
+                    if one.startswith(f"The {noun} has ended")]
+            if len(ends) > 1:
+                yield f"3: it is said twice: {'; '.join(ends)}"
+        if self.became:
+            yield from (f"4: nobody can type it any more: {one}" for one in sum(said.values(), [])
+                        if re.search("`jobos (?!mcp`|server frame`)", one))
+        row = re.search(r"(?m)^  the pairing with .+$", out)
+        if row and state.is_own and ("the server is told" in row[0]) == state.is_off:
+            yield f"5: the server {'does not run' if state.is_off else 'runs'}: {row[0].strip()}"
 
     # The promises
 
@@ -1160,7 +1235,12 @@ class Promises(Computer):
     def goes_on(self, state, given, before, after, out):
         """Of the first three what is about a recorder that has not ended: nothing that it uses is
         taken from it, and that it goes on is said."""
-        if given == "no" or not state.goes_on:
+        left = self.sections(out).get("Could not be removed", [])
+        yield from (f"3: the {noun} was started again, and the summary does not say that it runs"
+                    for role, noun in (("client", "recorder"), ("server", "server"))
+                    if role in state.back and not any(one.startswith(
+                        f"The {noun} runs: it was started after ") for one in left))
+        if given == "no" or not state.goes_on or "client" in state.back:
             return
         for path, what in state.what.items():
             if (after.get(path) != before.get(path) and what not in (PLUGIN, TOOL, PICTURE)
@@ -1168,7 +1248,6 @@ class Promises(Computer):
                     and path != state.list_of_agents and not (what == ENTRY and (
                         state.is_frozen or "server" in os.path.basename(path)))):
                 yield f"2: {path}, a {what}, is taken from a recorder that still runs"
-        left = self.sections(out).get("Could not be removed", [])
         if not any(re.match("The recorder (is not ended|still runs)", one) for one in left):
             yield "3: the recorder still runs, and the summary does not say so"
         if state.is_paired and not any("This computer stays paired with " in one for one in left):
@@ -1185,7 +1264,7 @@ class Promises(Computer):
         if pairing.load(state.dirs) is None:
             if state.serves and not state.heard:
                 yield "3: the computer has left, and its server was not told"
-            if state.serves_now:
+            if state.serves_now and "server" not in state.back:
                 yield "3: the computer has left, and its server runs on"
             return
         if state.serves_now != state.serves:
@@ -1315,7 +1394,7 @@ class Promises(Computer):
         if state.tool and re.search("(?m)^JobOS is removed from this computer\\.$", out):
             yield "3: JobOS is said to be removed, and uv has not removed the tool yet"
         yield from self.is_taken(state, given, out)
-        taken = {name for name in state.offered if state.answers.get(name, TAKES) == TAKES}
+        taken = {name for name in state.offered if state.answer(name) == TAKES}
         if given == "yes, no" and not state.notes_none and any(
                 os.path.basename(path) in state.server_has | taken for path in there
                 if os.path.dirname(path) == str(state.ring)):
@@ -1324,8 +1403,8 @@ class Promises(Computer):
         to_go = GOES[given]
         for path, what in there.items():
             if what == DELETED and given == "yes, no" and any(re.match(
-                    "What is still here of .+ stays, because |Nothing on the list of what you "
-                    "asked to be deleted goes on, because ", one) for one in kept):
+                    "What is still here of .+ stays, because |The list of what you asked to be "
+                    "deleted(, .+,)? cannot be used now", one) for one in kept):
                 continue
             if os.path.dirname(path) == str(state.films) and any(
                     one.endswith(" Recordings outside JobOS's directories stay.") for one in kept):
@@ -1348,7 +1427,7 @@ class Promises(Computer):
         them no more were asked for than there were. Of this computer's own server nothing is said
         once its records are deleted. Where the lock that keeps a recorder from the ring cannot be
         made, it delivers by itself as it ends, and that is no offer of the command."""
-        asked = [state.answers.get(name, TAKES) for name in state.offered[state.by_itself:]]
+        asked = [state.answer(name) for name in state.offered[state.by_itself:]]
         said = re.search(r"(?m)^  The server (took|took none of|took \d+ of|did not take) the "
                          r"last (?:(\d+) recordings|recording), .+$", out)
         if said is None:
@@ -1497,7 +1576,8 @@ class Promises(Computer):
                 here = (["--home", state.environment["JOBOS_HOME"]]
                         if "JOBOS_HOME" in state.environment else [])
                 if (words[1:3] != here and ("--home" in words or here)
-                        and not re.search("`jobos (mcp|server frame)`|which an earlier `|` there ",
+                        and not re.search("`jobos (mcp|server frame)`|which an earlier `|"
+                                          "typed on (that computer|each of them) and not on this",
                                           sentence)):
                     yield f"4: {line} is for another home: {sentence}"
         for line in re.findall("(?:`|^    )([^`]*) tool uninstall jobos(?:`|$)", out, re.M):

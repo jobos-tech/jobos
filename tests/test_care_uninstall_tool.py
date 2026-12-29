@@ -47,6 +47,10 @@ class Ends(Computer):
         return lines[next(at for at, line in enumerate(lines) if line in (
             BUT_THE_TOOL, BY_HAND, THE_TOOL_STAYS, SHARED, NOT_WHOLLY)):]
 
+    def leaves_a_log(self):
+        """Something goes with a yes then, also where an earlier run has removed all else."""
+        self.put(self.dirs.state / "server.log", 700)
+
     def group(self, lines, heading):
         """The sentences below one heading of the summary."""
         found = lines[lines.index(heading) + 1:] if heading in lines else []
@@ -117,6 +121,7 @@ class Last(Ends):
                                             "uv's. It is left as it is.")
         self.receipt()
         self.programs = set()
+        self.leaves_a_log()
         self.stays(title=THE_TOOL_STAYS, said="uv keeps JobOS as a tool, and `uv` was not found. "
                                               "It is left as it is. Once uv is there again, "
                                               "`uv tool uninstall jobos` removes it.")
@@ -164,7 +169,8 @@ class Last(Ends):
         damaged = self.dirs.config / "agents.json"
         for words, status, prepares, said in (
                 (["--keep-tool"], 0, lambda: None, "The tool stays, as `--keep-tool` says."),
-                ([], 1, lambda: files.write_atomic(autostart._way("server").path, "[Service]\n"),
+                ([], 1, lambda: (files.write_atomic(autostart._way("server").path, "[Service]\n"),
+                                 self.entry("client")),
                  "The tool stays, so that `jobos uninstall` can go on once what is named here is "
                  "put right."),
                 ([], 0, lambda: (files.remove(autostart._way("server").path),
@@ -174,6 +180,7 @@ class Last(Ends):
             with self.subTest(said):
                 paths.prepare(self.dirs)
                 prepares()
+                self.leaves_a_log()
                 lines = self.ends(*words, status=status)
                 self.assertIn(f"  {said}", lines)
                 self.assertNotIn(self.uvs_line, "\n".join(lines))
@@ -210,9 +217,11 @@ class Last(Ends):
 
     def test_directories_of_which_nothing_went_stay_as_they_are(self):
         self.server_is_here()
+        self.entry("client")
         files.write_atomic(autostart._way("server").path, "[Service]\n")
         lines = self.ends(status=1)
-        self.assertEqual(self.group(lines, "Removed:"), [])
+        [entry] = self.group(lines, "Removed:")
+        self.assertTrue(entry.startswith("Nothing starts the recorder at login any more: "), entry)
         self.assertIn(f"JobOS's directories stay as they are: "
                       f"{uninstall._and(map(str, uninstall._three(self.dirs)))}.",
                       self.group(lines, "Kept:"))
@@ -444,10 +453,12 @@ class Words(Ends):
             "uv, ffmpeg, Hermes.",
             f"uv keeps its tools in {self.tmp / 'tools'}, the Pythons that it has fetched in "
             f"{self.tmp / 'pythons'} and its downloads in {self.tmp / 'cache'}."])
+        self.leaves_a_log()
         with mock.patch.dict(os.environ, {"FAKE_REFUSES": "uv cache"}):
             self.assertEqual(self.group(self.ends(), "Not JobOS's, and left:")[1],
                              f"uv keeps its tools in {self.tmp / 'tools'} and the Pythons that it "
                              f"has fetched in {self.tmp / 'pythons'}.")
+        self.leaves_a_log()
         self.programs, self.hermes = set(), None
         self.assertEqual(self.group(self.ends(), "Not JobOS's, and left:"), [])
 
@@ -461,12 +472,14 @@ class Words(Ends):
         files.write_json(self.dirs.config / "recorder.json", {"state_dir": str(moved)})
         for directory in (self.dirs.state, moved):
             token = self.put(directory / "portal-token")
+            self.leaves_a_log()
             with self.subTest(directory=directory):
                 self.assertEqual(self.group(self.ends("--keep-tool"), "What the system keeps:")[-1],
                                  "The desktop has noted that JobOS may record the screen. Where "
                                  "its settings list such permissions, it is taken back there.")
                 self.assertEqual(token.exists(), directory == moved, "a setting names that place")
         token.unlink()
+        self.leaves_a_log()
         self.assertNotIn("What the system keeps:", self.ends("--keep-tool"), "there is no more")
 
     KEEPS = "What the server keeps of this computer:"
@@ -512,7 +525,8 @@ class Words(Ends):
         self.server_is_here()
         self.assertIn(said, self.group(self.ends("--delete-data"), "Kept:"))
 
-    def test_a_second_run_finds_less_and_fails_for_nothing(self):
+    def test_a_second_run_finds_nothing_that_goes_and_fails_for_nothing(self):
+        """What the person has kept is there, and the way to delete it is said. Nothing is asked."""
         self.server_is_here()
         self.paired()
         self.recording()
@@ -523,10 +537,15 @@ class Words(Ends):
             first = self.ends("--keep-tool")
         self.assertEqual(len(self.group(first, "Removed:")), 8)
         before, changes = listing(self.home), self.changes()
-        second = self.ends("--keep-tool")
-        self.assertEqual(self.group(second, "Removed:"), [])
-        self.assertEqual(self.group(second, "Kept:"), self.group(first, "Kept:"))
-        self.assertEqual((listing(self.home), self.changes()), (before, changes))
+        for words, there in ((["--yes"], None), ([], ["y", "y"]), ([], None)):
+            status, out, err = self.uninstall("--keep-tool", *words, answers=there)
+            self.assertEqual((status, err, self.asked), (0, "", []))
+            self.assertEqual((listing(self.home), self.changes()), (before, changes))
+            self.assertTrue(out.startswith("Nothing of JobOS runs on this computer or starts at "
+                                           "login.\nKept, unless you say otherwise:\n"), out)
+            self.assertEqual(out.splitlines()[-1], (
+                "Nothing was removed. `jobos uninstall --delete-data` deletes the recordings, the "
+                "records and the settings."))
         third = self.ends("--delete-data")
         self.assertEqual(third[0], BUT_THE_TOOL)
         self.assertEqual([path for path in self.home.rglob("*") if path.is_file()], [])
@@ -944,14 +963,14 @@ class Windows(Ends):
     def test_a_value_under_this_homes_name_that_runs_something_else_is_left(self):
         self.server_is_here()
         self.registry.keys[RUN] = {"JobOS server": '"C:\\my things\\serve.exe" --all'}
-        lines = self.ends("--delete-data", status=1)
-        self.assertEqual(self.registry.keys[RUN],
-                         {"JobOS server": '"C:\\my things\\serve.exe" --all'})
-        self.assertEqual(self.group(lines, "Could not be removed:")[0], (
+        status, out, _ = self.uninstall("--yes", "--delete-data")
+        self.assertEqual((status, self.registry.keys[RUN]),
+                         (1, {"JobOS server": '"C:\\my things\\serve.exe" --all'}))
+        self.assertIn(
             f"The value \"JobOS server\" of the registry key HKCU\\{RUN} does not run the server "
             "as JobOS has it run, so it can be yours and is left as it is. Remove it, or give it a "
             "name of its own. Until then everything that the server uses stays. `jobos uninstall` "
-            "then goes on with it."))
+            "then goes on with it.", out.splitlines())
         self.assertTrue((self.dirs.data / "server.db").exists())
 
     def test_a_value_by_another_path_to_this_home_is_named_with_the_line_that_removes_it(self):
@@ -961,12 +980,13 @@ class Windows(Ends):
         with self.copy(home):
             way = self.entry("client")
         with mock.patch.object(uninstall, "_is_one_home", lambda one, other: True):
-            lines = self.ends("--delete-data", status=1)
-        self.assertEqual(self.group(lines, "Could not be removed:")[0], (
+            status, out, _ = self.uninstall("--yes", "--delete-data")
+        self.assertEqual(status, 1)
+        self.assertIn(
             f"The value \"{way.name}\" of the registry key HKCU\\{RUN} starts the recorder of this "
             f"home too, which it names as {home}. In PowerShell, `Remove-ItemProperty -Path "
             f"'HKCU:\\{RUN}' -Name '{way.name}'` removes it. Until then everything that the "
-            "recorder uses stays. `jobos uninstall` then goes on with it."))
+            "recorder uses stays. `jobos uninstall` then goes on with it.", out.splitlines())
         self.assertIn(way.name, self.registry.keys[RUN])
 
     def test_a_value_that_cannot_be_taken_apart_counts_by_its_name(self):

@@ -10,6 +10,7 @@ What a person is told of the deletions that are not finished is here as well (`u
 
 from __future__ import annotations
 
+import errno
 import sys
 import time
 from calendar import timegm
@@ -191,13 +192,20 @@ def things(count: int) -> str:
 def unreadable(error: Unreadable) -> str:
     """What is said of a list of deletions that cannot be read: which file it is, what does not go
     on without it, and what becomes of its deletions where the person moves it away. While the file
-    is there no command can write a deletion down, so they are asked for again after that."""
+    is there no command can write a deletion down, so they are asked for again after that.
+
+    Where a link leads to nothing there is no file to move away. The list is where the link leads,
+    so that has to be there again first of all."""
+    away = error.errno == errno.ENOENT
+    does, then = (("If it is gone for good, removing the link lets", "remove the link") if away
+                  else ("Moving the file away lets", "move the file away"))
     return (f"{error.filename} cannot be read: {error.strerror}. It is the list of the deletions "
             "that are not finished. Until it can be read, nothing of this computer is sent or "
-            "removed. Moving the file away lets recording and delivery go on and forgets those "
-            "deletions. So ask for them again before anything is sent: end the recorder with "
-            "`jobos client stop`, move the file away, run `jobos client delete` for each of them, "
-            "and start the recorder again.")
+            "removed. " + ("Bring back what the link leads to, for example by connecting its disk, "
+                           "and all of that goes on. " if away else "")
+            + f"{does} recording and delivery go on and forgets those deletions. So ask for them "
+              f"again before anything is sent: end the recorder with `jobos client stop`, {then}, "
+              "run `jobos client delete` for each of them, and start the recorder again.")
 
 
 def written(status: object) -> float | None:
