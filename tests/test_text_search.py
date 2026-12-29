@@ -354,8 +354,23 @@ class WhatIsSaidOfAPlace(Case):
         self.shown(T0, (0, notes), (5.2, notes, 9.204), (60, "nothing"), ended=T0 + 120)
         self.assertEqual(self.search("north"), {"next": None, "places": [
             {"client": self.studio.id, "at": T0 + 9.204, "moment": "1773496809.204",
+             "size": [1920, 1080],
              "from": float(T0), "to": T0 + 60.0, "title": "north.md - Notes", "more_lines": 0,
              "lines": [{"text": "The count of the north shelves", "box": [320, 120, 270, 20]}]}]})
+
+    def test_it_has_the_size_of_the_picture_in_which_its_lines_stand(self):
+        """A box says where a line stands only together with it. A computer whose screen was
+        changed records in another size from then on, and a place that goes over both recordings
+        has the size of its last picture, whose lines it has."""
+        for start, size, left in ((T0, [1280, 720], 200), (T0 + 60, [2560, 1440], 400)):
+            begun = self.recorded(start, start + 60)
+            self.texts.write(begun, "example 1.0", size=size, chosen=[[0, 0, 60_000, 1]],
+                             read=[[0, [line("Notes"), line("one", 300, left)]]])
+        [place] = self.places("one")
+        self.assertEqual((place["from"], place["to"], place["size"]), (T0, T0 + 120, [2560, 1440]))
+        self.assertEqual([one["box"][0] for one in place["lines"]], [400])
+        [place] = self.places("one", end=T0 + 60)
+        self.assertEqual((place["size"], place["lines"][0]["box"][0]), ([1280, 720], 200))
 
     def test_its_moment_is_also_a_text_that_has_three_decimals(self):
         """`frame` takes a moment without a fraction for a whole second, which another file can hold

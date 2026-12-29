@@ -94,6 +94,8 @@ def search(store: Store, job: str, question: str, start: float | None = None,
     - `at`, the exact moment of its last picture, and `moment`, the same as text with its three
       decimals. The request `frame` takes that text as `at` and shows this picture. Where the next
       recording has a picture of the very same moment, it shows that one;
+    - `size`, the width and the height of this picture as it was recorded. A `box` is in these
+      measures, and `frame` can give the picture in others;
     - `title`, that of the window in this picture (`digest.heading`);
     - `lines`, those of this picture that hold one of the words, without the ones that stand in the
       row of the title: the first `LINES` from the top, each with `text` and `box`, its left, top,
@@ -352,7 +354,7 @@ def _shown(texts: Texts, job: str, place: dict, words: list[str], pairings: list
                     if number not in heading["own"]
                     and any(word in notes.compared(line["text"]) for word in words)),
                    key=lambda line: (line["top"], line["left"]))
-    return {"client": place["client"], "at": at, "moment": f"{at:.3f}",
+    return {"client": place["client"], "at": at, "moment": f"{at:.3f}", "size": place["size"],
             "from": place["from"], "to": place["to"], "title": heading["title"],
             "lines": [{"text": line["text"],
                        "box": [line[side] for side in ("left", "top", "width", "height")]}
@@ -365,7 +367,7 @@ def _shown(texts: Texts, job: str, place: dict, words: list[str], pairings: list
 def _places(texts: Texts, client: str, words: list[str], first: float, until: float,
             gone: list[tuple[int, int]]) -> Iterator[dict]:
     """The places of a pairing between `first` and `until`, the newest first. Each has `picture`,
-    its last one, beside `client`, `from` and `to`."""
+    its last one, and the `size` of that, beside `client`, `from` and `to`."""
     place = None
     rows = _rows(texts, client, words, first, until)
     for recording, picture in _backward(_opened(texts, client, rows, gone), until):
@@ -382,7 +384,7 @@ def _places(texts: Texts, client: str, words: list[str], first: float, until: fl
         if there:
             if place is None:
                 place = {"client": client, "to": picture["to"], "picture": picture,
-                         "run": recording["run"]}
+                         "size": recording["size"], "run": recording["run"]}
             place["from"] = max(first, picture["from"])
     if place is not None:
         yield place

@@ -1458,6 +1458,8 @@ time that was deleted, and where no recording began within ten seconds after one
 picture that still waits for its reading ends nothing. A place has its pairing and its times. Of its
 last picture it has the exact moment, the title of the window, by the rules of the text of a
 stretch, and the first three lines beside the title that have one of the words, each with its box.
+The boxes are in the measures of the recorded picture, so a place also has the width and the height
+of that (`size`): `frame` gives the picture in another width where it is asked for one.
 
 A recorder begins a file before it ends the one before, so two recordings of a pairing can both hold
 some seconds. For everything that is said of the words, those seconds count for the later recording

@@ -203,7 +203,9 @@ The three commands read the records themselves, beside a server that runs and wi
 `/v1/owner/jobs/acme/search?words=found%20stock`, `/v1/owner/jobs/acme/activity?start=...&end=...`
 and `/v1/owner/jobs/acme/text` ([Asking for the words](../ARCHITECTURE.md#asking-for-the-words)). A
 place has `client` and `moment` there, and `/v1/owner/jobs/acme/frame?client=...&at=...` gives its
-picture when it is given the two as they stand. With `--said` beside `--json` the search prints the
+picture when it is given the two as they stand. Each of its lines has a `box`: its left, its top,
+its width and its height in a picture of the place's `size`. With `--said` beside `--json` the
+search prints the
 answer of `/v1/owner/jobs/acme/said?words=found%20stock`. The server's page has no search yet. An
 agent has three tools for the words, `jobos_activity`, `jobos_search` and `jobos_said`, in the
 Hermes plugin and through `jobos mcp` ([Giving a Hermes agent the

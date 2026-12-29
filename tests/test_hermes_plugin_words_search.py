@@ -28,8 +28,8 @@ NOT_READ = ("The words on this job's recorded screens are not read. Tell the per
 
 def place(**more):
     """A place as the server gives it."""
-    return {"client": "c_1", "at": T + 0.204, "moment": f"{T}.204", "from": T - 60.5,
-            "to": T + 4.75, "title": "ledger.csv - Table", "more_lines": 2,
+    return {"client": "c_1", "at": T + 0.204, "moment": f"{T}.204", "size": [1920, 1080],
+            "from": T - 60.5, "to": T + 4.75, "title": "ledger.csv - Table", "more_lines": 2,
             "lines": [{"text": "QF-20817 B9", "box": [320, 120, 90, 18]},
                       {"text": "QF-20817 again", "box": [320, 160, 120, 18]}]} | more
 
