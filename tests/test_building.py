@@ -892,6 +892,21 @@ class Steps(Case):
                     self.build(0, 600, [0, 300], spare=spare)
                 self.assertEqual(len(self.did), count, self.did)
 
+    def test_a_piece_that_failed_for_want_of_room_is_not_left_out(self):
+        """The room was there before it was begun. A file with a hole would be the end of it."""
+        class Full(Exception):
+            pass
+
+        self.fails = {"piece": ["p0001.mp4"]}
+
+        def spare(count):
+            if [step[1] for step in self.did if step[0] == "piece"][1:]:
+                raise Full
+
+        with self.assertRaises(Full):
+            self.build(0, 900, [0, 300, 600], spare=spare)
+        self.assertEqual(self.did[-1][:2], ("piece", "p0001.mp4"), "nothing is started after it")
+
     def test_a_join_that_fails_or_has_no_length_is_said_with_a_line_in_the_log(self):
         for fails in ({"join": ["1.mp4"]}, {"length": 0}):
             with self.subTest(fails):

@@ -177,7 +177,8 @@ def build(archive: Archive, job: str, pieces: list[Piece], first: int, last: int
 
     `gone` says that nobody waits for the files any more, and is asked five times a second.
     `spare` is told before each piece and before each join how many bytes are written next, and
-    raises where they are not to be had. `done` is told after each piece how many are behind.
+    raises where they are not to be had. It is told again after a piece that failed, which can be
+    for want of room. `done` is told after each piece how many are behind.
 
     No file shows a moment from after `last`. A recording that holds nothing of the stretch, or of
     which ffmpeg makes nothing, is left out, as playing passes over it. Where that was the first
@@ -199,6 +200,9 @@ def build(archive: Archive, job: str, pieces: list[Piece], first: int, last: int
             part = work.part(f"p{number:04d}.mp4", piece, begins)
             if part is not None:
                 parts.append(part)
+            else:
+                # Where the room ran out meanwhile, the recording is no less whole for that.
+                spare(size(piece.picture))
         done(number + 1)
     if not parts:
         raise BuildError("nothing", _NOTHING)
