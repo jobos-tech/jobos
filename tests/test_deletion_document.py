@@ -9,8 +9,9 @@ from unittest import mock
 
 from jobos import logfile, paths
 from jobos.client import deletions
-from jobos.server import app, deletion, play
+from jobos.server import app, deletion, forgetting, play
 from tests.documents import flat
+from tests.test_agent_install import refused
 
 
 class Deletion(unittest.TestCase):
@@ -56,6 +57,21 @@ class Deletion(unittest.TestCase):
         self.assertIn("has not closed its file within twenty seconds", self.guide)
         self.assertIn("goes on with the deletion after about a minute", self.guide)
         self.assertIn("is left alone until a minute after its last change", self.architecture)
+
+    def test_the_words_of_a_reply_go_after_the_days_that_are_named(self):
+        days = forgetting.KEEP_DAYS
+        self.assertIn(f"{days} days after a task was closed, the words of its replies go by "
+                      "themselves", self.guide)
+        self.assertIn(f"also go by themselves, {days} days after the task was closed", self.guide)
+        self.assertIn(f"{days} days after a task was closed (`forgetting.KEEP_DAYS`)",
+                      self.architecture)
+
+    def test_the_command_that_takes_the_words_of_the_replies_is_the_one_that_is_named(self):
+        command = "jobos server drafts acme --forget all"
+        self.assertIn(f"`{command}` takes the words of all replies of the job", self.guide)
+        for line in (command, command.replace("all", "12")):
+            with self.subTest(line=line):
+                self.assertEqual(refused(line), "")
 
     def test_a_record_that_comes_too_late_is_refused_with_the_words_that_are_named(self):
         self.assertIn(f"the error `stale` and the status {app._STATUS['stale']}",

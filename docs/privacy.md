@@ -31,6 +31,14 @@ two files: `reader.json` with the switch and the names that you gave, and `reade
 the numbers of the last pass and what kept it from working. Neither holds a word of a chat, nor
 does the client's log. `jobos client leave` removes both.
 
+An agent can draft the reply to what a colleague wrote to you. For that it reads the message, what
+was said around it and what it finds in the recordings and the records of the job, and all of it
+goes to the provider of the agent's model. Your colleagues have not been asked, so look whether your
+employer allows it. A reply lies in the records on your server with the words that it rests on, and
+JobOS sends it to nobody. A deletion takes the words of every reply that rests on the time you
+delete, and leaves the task ([Deleting a stretch](#deleting-a-stretch)). 90 days after a task was
+closed, the words of its replies go by themselves.
+
 On Wayland the desktop shows a sign while the screen is shared, and it can end the share. GNOME does
 so by itself when the screen goes dark or is locked, and when its resolution or its scale changes.
 The recorder then opens the share again without asking: after a change within about twenty seconds,
@@ -156,7 +164,8 @@ were built of a stretch, `passes/<pass>` what a pass of a package keeps, and
 the file `server.db` the records: the jobs and what was set for each, the pairings, the index of the
 recordings, the meetings, the words that were said in them, those that were read on the screens, the
 notes and the statements, the pieces of work with their titles and hours, the messages of your
-chats with their tasks, and [the variables of your jobs](job.md#the-variables-of-a-job) with their values.
+chats with their tasks and the replies that were drafted to them, and [the variables of your
+jobs](job.md#the-variables-of-a-job) with their values.
 It also has a row for each request that a job's agent made to a model ([What the agent's models
 took](agents.md#what-the-agents-models-took)), so a copy of it holds the identifiers of the agent's chats
 and the times at which you used the agent, and no word of a chat.
@@ -404,6 +413,17 @@ another, keeps its title. The command says so where that title was given for tim
 it can have a word that you want to be gone. The hours that go cannot be had back, and
 `--keep-notes` does not keep them.
 
+A reply that an agent drafted to a colleague loses its words where it rests on something that goes:
+on what was said or shown in one of these recordings, on a record or on a statement. What was said
+of its task goes with it, such as what is missing for an answer, and so does every later reply to
+the same message, because it was written from the earlier one. `--keep-notes` keeps no reply that
+rests on the recordings themselves. The message of your colleague and its task stay, and so do how
+and when a reply was sent. The command names these tasks before it asks. Where you remove a single
+note or statement, the replies that rest on it lose their words as well.
+
+The words of a reply and what was said of its task also go by themselves, 90 days after the task was
+closed. The server looks for such tasks when it starts and once an hour.
+
 The record of a day is kept, because most of it is about other things, and the command names it. It
 can say what the screens showed in the stretch, and `--day-notes` deletes it too. That goes for each
 day on which the stretch lies, or a meeting began that was heard in it, by the clock of the job or
@@ -413,7 +433,8 @@ of that time: where the two clocks give different days, where the server's compu
 the time zone of the job, and where that was set, changed or cleared after the stretch began.
 `--day-notes` leaves these, and `jobos server note remove` takes one away. The facts, the documents,
 the statements for a day or from a document and the brief of the job are kept, and so are what was
-set for it, its variables, what was read of its chats, and the list of what its agents have read.
+set for it, its variables, what was read of its chats with the tasks made of it, and the list of
+what its agents have read.
 
 A video file that you had built of a stretch goes whole where one of the deleted recordings is in
 it, because nothing can be cut out of it. The command names these downloads by their numbers before
@@ -446,11 +467,12 @@ jobos client delete --day 2026-03-14
 
 This deletes what the computer recorded, on the computer and on its server, with the words of the
 screens and the transcripts, the records and the statements of the meetings, and the hours of that
-time in the pieces of work. It shows and asks in the same way. A video file that the server had
-built of one of these recordings goes too, and the answer has their number. The file that is being
-written goes as well: recording pauses for some seconds until the recorder has closed it, and then
-goes on. A pause of your own stays. Recordings that were set aside because the computer was paired
-anew go too, and the question names their job where it is known.
+time in the pieces of work. It shows and asks in the same way. The replies that rest on something of
+it lose their words on the server, and the answer has their number. A video file that the server had
+built of one of these recordings goes too, and the answer has the number of those as well. The file
+that is being written goes as well: recording pauses for some seconds until the recorder has closed
+it, and then goes on. A pause of your own stays. Recordings that were set aside because the computer
+was paired anew go too, and the question names their job where it is known.
 
 The question names the time that you asked for, and then how far the recordings reach that hold
 some of it, because each of those is deleted as a whole. A computer does not know which recordings
@@ -560,6 +582,11 @@ A deletion does not reach everything. These can stay:
   delete it. The tools ask the server what was deleted, once a minute at most, and remove those
   pictures before they do anything else. The same holds for an agent of another kind that runs under
   another account or has another temporary directory than the server.
+- **A reply that you sent.** It is a message of the chat, which your colleagues can read there, and
+  it stays in what was read of the chat.
+- **A reply that names nothing it rests on.** Nobody can tell what it was written from. The command
+  says how many there are before it asks. `jobos server drafts acme --forget all` takes the words of
+  all replies of the job, and the number of a task in the place of `all` those of the replies to it.
 - **What an agent writes later** from a transcript that it had read. The server refuses the record
   of a meeting whose words were deleted since, or made anew, and an agent's chat writes none of a
   transcript that it has not read since Hermes was started. Nobody can tell what an agent puts into

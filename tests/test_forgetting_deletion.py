@@ -79,6 +79,11 @@ class WhichGo(Case):
         self.assertEqual(self.gone(self.meeting, 10, keep_notes=True)["replies"], 0)
         self.assertEqual(self.gone(self.meeting, 701)["replies"], 1)
 
+    def test_one_that_rests_on_the_recordings_goes_also_where_the_records_are_kept(self):
+        self.reply(self.asked, heard(self.meeting, 701))
+        self.assertEqual(self.gone(self.meeting, 701, keep_notes=True)["replies"], 1)
+        self.assertEqual(self.texts(self.asked), [""])
+
     def test_one_that_rests_on_the_record_of_a_day_goes_where_the_owner_names_that_day(self):
         day = self.written("day", "Saturday", day="2026-03-14")["id"]
         self.reply(self.asked, {"kind": "note", "note": day, "quote": "What was said."})
