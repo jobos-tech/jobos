@@ -1045,7 +1045,8 @@ def _left() -> int:
     print()         # below the sign that the terminal wrote for the Ctrl-C
     print("jobos: this command waits no longer. A question of macOS that stands on the screen can "
           "still be answered, and a recorder that runs begins to record a few seconds after the "
-          "last answer. `jobos client allow` asks again." if _system() == "darwin" else
+          f"last answer. `jobos client allow` asks again. {NO_RESTART}"
+          if _system() == "darwin" else
           "jobos: nobody waits for your answer any more. `jobos client allow` asks again.",
           file=sys.stderr)
     return 1
@@ -1159,6 +1160,10 @@ answer. The password is that of the account at the Mac."""
 MACOS_ASKS = ("macOS asks about the application JobOS now, for what it may not do yet: "
               f"{MACOS_STEPS}. When the recording starts, it can ask once more (choose Allow).")
 
+NO_RESTART = ("Do not restart the Mac before macOS has been answered: a restart while it asks "
+              "about the microphone counts as Don't Allow, and it does not ask about that again.")
+"""The end of whatever a command says last while a question of macOS can stand on the screen."""
+
 # macOS asks about the screen once the question about the microphone is answered, and lists the
 # application only once it has asked. So the questions come before System Settings here. The switch
 # of an entry that macOS made for another build stands at on, and does nothing for this one. Only
@@ -1168,7 +1173,8 @@ MACOS_REFUSES = (
     f"and answer its questions: {MACOS_STEPS}. Where macOS asks nothing about the screen, turn "
     "JobOS on in System Settings, under Privacy & Security, Screen & System Audio Recording. "
     "Where it is on there already, that entry belongs to another build of the application: select "
-    "it, press the minus sign under the list, and run `jobos client allow` once more.")
+    "it, press the minus sign under the list, and run `jobos client allow` once more. "
+    f"{NO_RESTART}")
 
 
 MACOS_ASKS_ALONE = ("macOS asks about the application JobOS now, on the screen of this Mac. This "
@@ -1176,14 +1182,14 @@ MACOS_ASKS_ALONE = ("macOS asks about the application JobOS now, on the screen o
 
 MACOS_ANSWER = ("jobos: somebody at the Mac has to answer: {}. The recording begins by "
                 "itself a few seconds after the last answer. `jobos client status` says then "
-                "whether the recorder records.")
+                f"whether the recorder records. {NO_RESTART}")
 
 # The way out where macOS lets JobOS record the screen and not the microphone. Its question stands
-# until somebody answers it, and macOS does not ask again once it was refused. One that stood while
-# the Mac was restarted counts as refused, although nobody pressed anything. A program that runs
+# until somebody answers it, and macOS does not ask again once it was refused. A program that runs
 # already does not learn of the switch, so the recorder asks macOS anew every few seconds and then
 # gives the sound a new program.
-MICROPHONE_ASKED = "macOS's question about it still stands on the screen: choose Allow there."
+MICROPHONE_ASKED = ("macOS's question about it still stands on the screen: choose Allow there. "
+                    f"{NO_RESTART}")
 MICROPHONE_REFUSED = (
     "macOS does not ask about it again: turn JobOS on in System Settings, under Privacy & "
     "Security, Microphone. Choose Later where macOS then offers to quit JobOS and to open it "

@@ -19,7 +19,7 @@ from jobos.client import cli as client_cli
 from jobos.client.recorder import macos, macos_build
 from tests.care_update_support import NEW, OLD
 from tests.test_care_update_finish import GOES_ON, PATH, Finishing
-from tests.test_macos_permissions import APPLICATION, Mac, on_a_stand_in_mac
+from tests.test_macos_permissions import APPLICATION, NO_RESTART, Mac, on_a_stand_in_mac
 
 BOTH_ASKED = [[APPLICATION, "microphone"], [APPLICATION, "screen"]]
 
@@ -30,10 +30,6 @@ STAYS = ("The application JobOS, through which the recorder works, is built agai
 
 ALLOWED = ("macOS lets JobOS record the screen, the sound the Mac plays and the microphone.\n")
 
-NO_RESTART = (
-    " Do not restart the Mac before these questions are answered: a restart while macOS asks about "
-    "the microphone counts as Don't Allow, and macOS does not ask about it again.\n")
-
 NOTHING = (
     "jobos: nothing is recorded: the recorder runs, and macOS does not let it record the screen. "
     "Somebody at the Mac has to answer macOS's questions about JobOS: for the microphone (choose "
@@ -41,7 +37,7 @@ NOTHING = (
     "give the password of the account), and then whether JobOS is to be quit and opened again "
     "(choose Later, because JobOS needs no new start). The recording begins by itself a few "
     "seconds after the last answer. Where it does not, `jobos client allow` at the Mac has macOS "
-    "ask again." + NO_RESTART)
+    f"ask again. {NO_RESTART}\n")
 
 
 ASK = (
@@ -50,7 +46,7 @@ ASK = (
     "Allow), for the screen (choose Open System Settings, turn JobOS on in the list there and "
     "give the password of the account), and then whether JobOS is to be quit and opened again "
     "(choose Later, because JobOS needs no new start). The recording begins by itself a few "
-    "seconds after the last answer." + NO_RESTART)
+    f"seconds after the last answer. {NO_RESTART}\n")
 """Where the command itself has asked nothing."""
 
 
@@ -170,7 +166,8 @@ class TheQuestion(OnAMac):
         self.ends("client")
         self.mac.change(allows=[])
         code, _, err = self.run_command("--finish")
-        self.assertEqual((code, err), (1, f"{client_cli.MACOS_REFUSES}{NO_RESTART}"))
+        self.assertEqual((code, err), (1, f"{client_cli.MACOS_REFUSES}\n"))
+        self.assertTrue(err.endswith(f" {NO_RESTART}\n"), err)
 
     def test_a_step_that_failed_is_said_before_the_question_and_keeps_its_journal(self):
         self.mac.change(allows=[])

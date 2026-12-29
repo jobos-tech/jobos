@@ -404,20 +404,16 @@ _KEPT = ("jobos: nothing is recorded: the recorder runs, and macOS does not let 
 ANSWER_MACOS = (
     f"{_KEPT}Somebody at the Mac has to answer macOS's questions about JobOS: "
     f"{client_cli.MACOS_STEPS}. The recording begins by itself a few seconds after the last "
-    "answer. Where it does not, `jobos client allow` at the Mac has macOS ask again.")
+    "answer. Where it does not, `jobos client allow` at the Mac has macOS ask again. "
+    f"{client_cli.NO_RESTART}")
 ASK_MACOS = (
     f"{_KEPT}Run `jobos client allow` at the Mac and answer macOS's questions: "
     f"{client_cli.MACOS_STEPS}. The recording begins by itself a few seconds after the last "
-    "answer.")
+    f"answer. {client_cli.NO_RESTART}")
 """The last words where macOS keeps the recorder from the screen, for whoever reads them, who can be
 an agent away from the Mac: where this command has had macOS ask, and where it has not. In the
 second case no question need stand on the screen, so the first step there is the command that
 asks."""
-
-NO_RESTART = ("Do not restart the Mac before these questions are answered: a restart while macOS "
-              "asks about the microphone counts as Don't Allow, and macOS does not ask about it "
-              "again.")
-"""What stands behind those words, and behind the ones for a Mac on which no recorder runs."""
 
 
 def _joined(words: list[str]) -> str:
@@ -892,7 +888,7 @@ class _Finish:
         if refused:
             sys.stdout.flush()
             print(client_cli.MACOS_REFUSES if not autostart.runs("client") else
-                  ANSWER_MACOS if asked else ASK_MACOS, NO_RESTART, file=sys.stderr, flush=True)
+                  ANSWER_MACOS if asked else ASK_MACOS, file=sys.stderr, flush=True)
             return 1
         # Somebody whose output goes into a file would not see what the command waits for.
         if status == 0 and client_cli._at_a_terminal() and sys.stdout.isatty():

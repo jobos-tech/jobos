@@ -17,6 +17,7 @@ from jobos import autostart, cli, setup
 from jobos.client import cli as client_cli
 from jobos.client.recorder import macos
 from tests import test_setup as stand_ins
+from tests.test_macos_permissions import NO_RESTART
 
 ALLOW = client_cli._allow       # the command itself, which the stand-in computer replaces
 BY_THE_APPLICATION = ("Started this way the recorder runs as the application JobOS, and macOS asks "
@@ -110,6 +111,28 @@ class TheSetup(OnAMac):
         code, out, err = self.first_run(job="Acme Ltd", yes=True, wait=False)
         self.assertEqual((code, err, self.asked), (0, "", 0))
         self.assertEqual(self.of_the_question(out), ([], []))
+
+    def not_answered(self, screen):
+        """What the setup prints where macOS's question about the microphone still stands once it
+        has waited for the answers. `screen` is whether macOS lets JobOS record the screen."""
+        told = {"screen": screen, "microphone": "unknown"}
+        with mock.patch.object(macos, "allowed", lambda app: told), \
+                mock.patch.object(macos, "ask",
+                                  lambda app, wait: screen and self.recorder("recording")):
+            code, out, err = self.first_run(job="Acme Ltd", yes=True, wait=False)
+        self.assertEqual((code, (out + err).count(NO_RESTART)), (0, 1))
+        return out, err
+
+    def test_while_the_question_about_the_microphone_stands_the_mac_is_not_to_be_restarted(self):
+        out, err = self.not_answered(screen=True)
+        self.assertEqual(err, "")
+        self.assertInOrder(out, ["macOS's question about it still stands on the screen", NO_RESTART,
+                                 "The recorder is recording the screen and the sound.\n"])
+
+    def test_nor_where_macos_does_not_let_it_record_the_screen_yet(self):
+        _, err = self.not_answered(screen=False)
+        self.assertEqual(err, f"{client_cli.MACOS_REFUSES}\n")
+        self.assertTrue(err.endswith(f" {NO_RESTART}\n"), err)
 
     def test_what_is_noted_of_a_role_on_another_system_is_said_as_before(self):
         """Only the notes about macOS's question are left to the setup."""

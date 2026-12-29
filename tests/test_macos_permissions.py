@@ -43,6 +43,7 @@ from jobos.client.recorder import macos, macos_build, macos_sign
 from tests import forked, reader_chrome, test_page_browser
 from tests import test_client_describe as described
 from tests import test_setup as first_runs
+from tests.documents import flat
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -64,6 +65,11 @@ MICROPHONE_REFUSED = (
     "offers to quit JobOS and to open it again, because that switch is all it takes: within half "
     "a minute your voice is recorded as well.")
 """The last words of a command where macOS allows the screen and has the microphone on no."""
+
+NO_RESTART = (
+    "Do not restart the Mac before macOS has been answered: a restart while it asks about the "
+    "microphone counts as Don't Allow, and it does not ask about that again.")
+"""The end of whatever a command says while a question of macOS can stand on the screen."""
 
 on_a_stand_in_mac = unittest.skipUnless(
     os.name == "posix" and all(shutil.which(name) for name in LINKED),
@@ -644,7 +650,7 @@ class Allow(OnAMac):
         self.assertEqual(out.splitlines()[-1], (
             "macOS lets JobOS record the screen and the sound the Mac plays. The microphone is not "
             "allowed, so your own voice is not recorded. macOS's question about it still stands on "
-            "the screen: choose Allow there."))
+            f"the screen: choose Allow there. {NO_RESTART}"))
 
     def test_where_the_screen_is_refused_the_switch_is_named_and_the_way_past_an_older_entry(
             self):
@@ -707,6 +713,8 @@ class Allow(OnAMac):
         self.assertTrue(err.startswith("jobos: macOS does not let JobOS record the screen. Run "
                                        "`jobos client allow` again at the Mac and answer its "
                                        "questions: "), err)
+        self.assertTrue(err.endswith(f", and run `jobos client allow` once more. {NO_RESTART}\n"),
+                        err)
 
     def test_without_a_terminal_macos_asks_and_nobody_is_waited_for(self):
         """As an agent's tool runs the command. What it prints is what the agent passes on."""
@@ -719,7 +727,7 @@ class Allow(OnAMac):
         self.assertEqual(err, (
             f"jobos: somebody at the Mac has to answer: {client_cli.MACOS_STEPS}. The recording "
             "begins by itself a few seconds after the last answer. `jobos client status` says then "
-            "whether the recorder records.\n"))
+            f"whether the recorder records. {NO_RESTART}\n"))
         self.assertEqual(self.mac.kept["asked"], [[APPLICATION, "microphone"],
                                                   [APPLICATION, "screen"]])
         [asking] = [words for words in self.mac.calls("open") if "state" not in words]
@@ -805,6 +813,14 @@ class Allow(OnAMac):
                 code, _, err = self.client("allow")
                 self.assertEqual(code, 1)
                 self.assertIn("macOS does not let JobOS record the screen", err)
+
+
+class TheReadme(unittest.TestCase):
+    def test_the_question_about_the_microphone_is_to_be_answered_before_a_restart(self):
+        self.assertIn(
+            "A microphone that was refused can only be turned on in System Settings, under "
+            "Microphone. So answer before you restart the Mac: a restart while that question "
+            "stands counts as a refusal.", flat("helpers/macos/README.md"))
 
 
 class Building(OnAMac):
@@ -1070,7 +1086,7 @@ class CtrlC(Building):
              "application that was there is as it was.\n")
     LEFT = ("jobos: this command waits no longer. A question of macOS that stands on the screen "
             "can still be answered, and a recorder that runs begins to record a few seconds after "
-            "the last answer. `jobos client allow` asks again.\n")
+            f"the last answer. `jobos client allow` asks again. {NO_RESTART}\n")
 
     def leaves(self, *words, at, **environment):
         """Run `jobos client ...` and press Ctrl-C once the program `at` stands."""

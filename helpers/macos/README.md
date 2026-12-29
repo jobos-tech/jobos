@@ -187,7 +187,8 @@ press the minus sign under the list, and run the command again. macOS then asks 
 A build puts another application in the place of the one that is there. One that still waits for an
 answer then ends, although its question stays on the screen, and the new one asks. So macOS can ask
 for the microphone twice in the same words: choose Allow each time. A microphone that was refused
-can only be turned on in System Settings, under Microphone.
+can only be turned on in System Settings, under Microphone. So answer before you restart the Mac: a
+restart while that question stands counts as a refusal.
 
 Without the microphone the recorder records the screen and what the Mac plays, and its status says
 that your voice is missing. When you allow it while the recorder runs, your voice is recorded from
