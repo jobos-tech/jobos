@@ -214,7 +214,7 @@ def remember(settings: dict, args: dict) -> dict:
         read = tools.was_read(settings, server.job, "meeting", identifier)
         sound = read.input if read and not read.so_far else None
         if sound is None:
-            meeting = tools.transcribed(server, identifier)["meeting"]
+            meeting = tools.transcribed(server, identifier, handed_on=False)["meeting"]
             identifier, sound = meeting["id"], meeting["input"]
             if read:
                 raise No("You have read this meeting while more of its words were to come. Read "

@@ -66,12 +66,14 @@ MINUTE = "%Y-%m-%d %H:%M"
 
 def matching(server: Server, kind: str | None, **asked) -> dict | None:
     """The statements of the job that match what is `asked`: those that are given of each standing,
-    the newest first, and how many `more` match. None where the server is older than statements."""
+    the newest first, and how many `more` match. None where the server is older than statements.
+    The two questions are one look into the memory, of which the person is told once."""
     found: dict = {}
     for standing, (most, room) in GIVEN.items():
         try:
             answer = json.loads(server.about_job(
-                "statements", kind=kind, standing=standing, limit=most, **asked))
+                "statements", handed_on=not any(found.values()), kind=kind, standing=standing,
+                limit=most, **asked))
         except No as no:
             if no.more.get("code") != "not_found":
                 raise

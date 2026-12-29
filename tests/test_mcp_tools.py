@@ -306,7 +306,7 @@ class Settings(Case):
         program = self.program(start=("-c", FURTHER), job="globex")
         self.assertEqual(self.result(program, "jobos_shown", {"any": 1}), {
             "settings": hermes.settings(self.dirs, "globex") | {
-                "scheduled": False, "writer": "mcp", "mcp": True},
+                "scheduled": False, "writer": "mcp", "mcp": True, "agent": ""},
             "args": {"any": 1}})
         if os.name == "posix":
             self.assertEqual([where.stat().st_mode & 0o777 for where in (

@@ -63,9 +63,14 @@ REVISIONS = (MODERN, *LEGACY)
 
 NAMED = "io.modelcontextprotocol/protocolVersion"
 CAPABILITIES = "io.modelcontextprotocol/clientCapabilities"
+CLIENT = "io.modelcontextprotocol/clientInfo"
 SERVER = "io.modelcontextprotocol/serverInfo"
-"""What `_meta` holds in the revision 2026-07-28: in each request the revision and what the agent
-can do, and in each result which program gave it."""
+"""What `_meta` holds in the revision 2026-07-28: in each request the revision, what the agent can
+do and, where it says so, which program it is, and in each result which program gave it."""
+
+_OPENED: dict = {}
+"""The `clientInfo` with which the agent opened the exchange in one of the older revisions, where
+it gave one. One program serves one agent."""
 
 NO_JSON, NO_REQUEST, NO_METHOD, WRONG_PARAMS = -32700, -32600, -32601, -32602
 """What JSON-RPC calls a line that is no JSON, a message that is no request, a method that is
@@ -292,6 +297,9 @@ def _initialize(job: str, params: dict) -> dict:
     whose clock its times are by. The server has two seconds for that. Without its answer they say
     that it did not answer, and they are empty where JobOS's settings cannot be read.
     """
+    if isinstance(params.get("clientInfo"), dict):
+        _OPENED.clear()
+        _OPENED.update(params["clientInfo"])
     named = params.get("protocolVersion")
     return {"protocolVersion": named if named in LEGACY else LEGACY[0],
             "capabilities": {"tools": {}},
@@ -358,7 +366,7 @@ def _call(job: str, params: dict) -> dict:
         args = args | {"width": WIDTH}
     pictures = []
     try:
-        text = handler(_settings(job), args)
+        text = handler(_settings(job, _name(params)), args)
         said = json.loads(text)
         if name == SCREEN and "path" in said:
             text = json.dumps(said | {"note": NOTE})
@@ -375,15 +383,30 @@ def _picture(path: str) -> dict:
             "data": base64.b64encode(Path(path).read_bytes()).decode("ascii")}
 
 
-def _settings(job: str) -> dict:
+def _name(params: dict) -> str:
+    """The name of the agent that asks, for the person whom the server tells what an agent has read
+    (`jobos.server.reads`): the `title` that it has for people and else its `name`, as the protocol
+    shows a name. A request of 2026-07-28 says it by itself, and in the older revisions the opening
+    did. The protocol calls it an agent's own word, which is good for showing and nothing else.
+    Empty where nothing was said."""
+    meta = params.get("_meta")
+    said = meta.get(CLIENT) if isinstance(meta, dict) else None
+    if not isinstance(said, dict):
+        said = _OPENED
+    return next((said[key] for key in ("title", "name")
+                 if isinstance(said.get(key), str) and said[key].strip()), "")
+
+
+def _settings(job: str, agent: str = "") -> dict:
     """What a tool is told: the settings that `jobos hermes install` writes for an agent of
     this job. They are made at every call, so that a file of JobOS that was corrected counts
     from the next call on. The protocol has no word for a run on a schedule, which nobody
     watches, so `scheduled` is false, and what is written has the `writer` `mcp`. One program
-    serves one agent, so no `chat` is named. `mcp` says that this program serves the tools: what
-    an agent of it is told to set is in its entry for this program, and not in the plugin."""
+    serves one agent, so no `chat` is named, and `agent` is what that one calls itself. `mcp` says
+    that this program serves the tools: what an agent of it is told to set is in its entry for this
+    program, and not in the plugin."""
     return (hermes.settings(paths.prepare(paths.dirs()), job)
-            | {"scheduled": False, "writer": "mcp", "mcp": True})
+            | {"scheduled": False, "writer": "mcp", "mcp": True, "agent": agent})
 
 
 METHODS = {"initialize": _initialize, "ping": _ping, "tools/list": _list, "tools/call": _call}

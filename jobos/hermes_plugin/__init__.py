@@ -32,9 +32,12 @@ TOOLS = ((schemas.COMPUTERS, tools.computers), (schemas.TIMELINE, tools.timeline
          (schemas.RECALL, memory.recall), (schemas.REMEMBER, memory.remember),
          (schemas.ADD_STATEMENTS, statements.add))
 """The tools, each with what the model reads of it and the handler that answers. A handler is
-given the settings, with `scheduled`, `writer` and `chat` beside them, and the arguments, and
-returns JSON text. `register` gives them to Hermes, and in JobOS `jobos mcp` offers the same ones to
-any agent, with `mcp` beside the settings."""
+given the settings, with `scheduled`, `writer`, `chat` and `agent` beside them, and the arguments,
+and returns JSON text. `register` gives them to Hermes, and in JobOS `jobos mcp` offers the same
+ones to any agent, with `mcp` beside the settings."""
+
+AGENT = "Hermes"
+"""The name of the agent that the server tells the person of where a tool gave it something."""
 
 
 def register(ctx) -> None:
@@ -82,7 +85,7 @@ def register(ctx) -> None:
             # A handler is given `scheduled` beside the settings: nobody watches a run of a
             # cron job, and a tool can refuse there what it does in a chat. `chat` is the session
             # that Hermes names, so that the chats of one gateway are told apart.
-            return handler(read | {"scheduled": scheduled(), "writer": writer(),
+            return handler(read | {"scheduled": scheduled(), "writer": writer(), "agent": AGENT,
                                    "chat": str(kwargs.get("session_id") or "")}, args or {})
 
         ctx.register_tool(name=schema["name"], toolset="jobos", schema=schema, handler=handle)

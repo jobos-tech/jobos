@@ -153,6 +153,7 @@ class Server:
     def __init__(self, settings: dict):
         self.job = self._job(settings)
         self.mcp = bool(settings.get("mcp"))
+        self.agent = str(settings.get("agent") or "")[:NAME_CHARACTERS]
         state_file = str(settings.get("state_file") or "").strip()
         if state_file:
             # A running server says where it listens in this file, which it writes when it
@@ -374,12 +375,14 @@ class Server:
                 "and starts it again with `jobos server run`, or, if it starts at login, "
                 f"{at_login}.")
 
-    def get(self, path: str, seconds: float = TIMEOUT, **query) -> bytes:
+    def get(self, path: str, seconds: float = TIMEOUT, handed_on: bool = True, **query) -> bytes:
         """The body of a successful answer, for which the server has so many `seconds`. `path` is
-        below the job's own address."""
+        below the job's own address. Where the agent is given nothing of the answer, or was given
+        some of it before, it is not `handed_on`, and the person is told of no reading."""
         given = {key: value for key, value in query.items() if value is not None}
         asked = urlencode(given, doseq=True, errors=HALVES)
-        return self._ask("GET", path + ("?" + asked if given else ""), seconds=seconds)
+        return self._ask("GET", path + ("?" + asked if given else ""), seconds=seconds,
+                         handed_on=handed_on)
 
     def post(self, path: str, said: dict) -> bytes:
         """The body of the server's answer to `said`, which is sent as JSON. A server
@@ -387,11 +390,14 @@ class Server:
         return self._ask("POST", path, json.dumps(said).encode("utf-8"))
 
     def _ask(self, method: str, target: str, body: bytes | None = None,
-             seconds: float = TIMEOUT) -> bytes:
+             seconds: float = TIMEOUT, handed_on: bool = True) -> bytes:
         """One request with the owner token, and the body of its answer. Reading and
         writing go through here, so both go to the address whose listener showed that it
-        holds the token when this was made, and to no other."""
+        holds the token when this was made, and to no other. A request names the agent, and the
+        server keeps a line for the person of what it gave (`jobos.server.reads`)."""
         headers = {"Authorization": f"Bearer {self.token}"}
+        if handed_on:
+            headers["X-JobOS-Agent"] = quote(self.agent, safe="", errors=HALVES)
         if body is not None:
             headers["Content-Type"] = "application/json"
         connection = http.client.HTTPConnection(self.host, self.port, timeout=seconds)
@@ -422,8 +428,10 @@ class Server:
             str(said.get("message") or f"the JobOS server answered {response.status}"),
             code=code, **({"clients": said["clients"]} if "clients" in said else {}))
 
-    def about_job(self, what: str, seconds: float = TIMEOUT, **query) -> bytes:
-        return self.get(f"/v1/owner/jobs/{quote(self.job, safe='')}/{what}", seconds, **query)
+    def about_job(self, what: str, seconds: float = TIMEOUT, handed_on: bool = True,
+                  **query) -> bytes:
+        return self.get(f"/v1/owner/jobs/{quote(self.job, safe='')}/{what}", seconds, handed_on,
+                        **query)
 
     def to_job(self, what: str, said: dict) -> bytes:
         return self.post(f"/v1/owner/jobs/{quote(self.job, safe='')}/{what}", said)
@@ -508,6 +516,10 @@ def _exactly(moment: str, clock: Clock) -> str:
     seconds, point, thousandths = moment.partition(".")
     return _local(int(seconds), clock, point + thousandths)
 
+
+NAME_CHARACTERS = 200
+"""How many characters of an agent's name the server is sent. It keeps fewer, and refuses a request
+whose header is very long, for which a tool would answer nothing."""
 
 HALVES = "surrogatepass"
 """How an argument is written into an address, whatever it holds. JSON can spell half of a
@@ -1040,15 +1052,18 @@ def named_meeting(args: dict) -> str:
     return identifier
 
 
-def transcribed(server: Server, identifier: str, so_far: bool = False) -> dict:
+def transcribed(server: Server, identifier: str, so_far: bool = False,
+                handed_on: bool = True) -> dict:
     """What the server has of a meeting whose transcript is ready: the meeting and the
     turns of its transcript. A meeting the job does not have and one whose transcript is
     not ready are told in a `No`, the second with where its transcript stands. So is one that may
     still be going on, whose transcript the server says to be waiting. With `so_far` the asker knows
-    that more words can come, and is given those that are there."""
+    that more words can come, and is given those that are there. A tool that gives the agent nothing
+    of it says that it is not `handed_on`."""
     try:
         found = json.loads(server.about_job(
-            "meetings/" + quote(identifier, safe="", errors=HALVES), open=1 if so_far else None))
+            "meetings/" + quote(identifier, safe="", errors=HALVES), handed_on=handed_on,
+            open=1 if so_far else None))
     except No as no:
         if no.more.get("code") == "no_meeting":
             raise No(f"This job has no meeting {identifier!r}. jobos_meetings lists the "
