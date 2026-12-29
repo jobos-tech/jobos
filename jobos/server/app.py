@@ -105,6 +105,9 @@ For the owner, with the owner token and from this computer only:
     GET  /v1/owner/jobs/<job>/statements      what was decided, promised and left open in the job,
                                               the newest first, and what of that holds the `words`
                                               asked for
+    GET  /v1/owner/jobs/<job>/statements?as=chat&ids=...
+                                              a text that takes the statements that `ids` names
+                                              into a chat with the job's agent
     GET  /v1/owner/jobs/<job>/statements/<id> one statement, with what it was before
     GET  /v1/owner/jobs/<job>/statements/<id>/source
                                               the passage of a document that a statement quotes
