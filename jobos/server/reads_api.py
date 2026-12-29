@@ -180,6 +180,7 @@ SILENT = {
     "segments": "the tool for a picture looks here for the newest recording, and hands on none",
     "text": "how far the screens are read, in numbers",
     "changes": "no tool asks for it",
+    "front": "no tool asks for it",
     "pieces": "no tool asks for it",
     "play": "no tool asks for it",
     "reader": "no tool asks for it",

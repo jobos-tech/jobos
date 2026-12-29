@@ -157,6 +157,22 @@ class Without(unittest.TestCase):
                 self.assertTrue(all(begins < ends for begins, ends in left))
 
 
+class Joined(unittest.TestCase):
+    def window(self, start: float, until: float, name: str | None, title: str = "") -> dict:
+        return {"client": "c_1", "start": start, "until": until, "name": name, "title": title}
+
+    def test_it_goes_by_the_keys_that_are_named_and_changes_nothing_that_it_is_given(self):
+        given = [self.window(0, 10, "Mail", "one"), self.window(10, 20, "Mail", "two"),
+                 self.window(20, 30, None), self.window(35, 40, None), self.window(40, 50, "Mail")]
+        before = [dict(window) for window in given]
+        self.assertEqual(front.joined(iter(given), "name"), [
+            self.window(0, 20, "Mail", "one"), self.window(20, 40, None),
+            self.window(40, 50, "Mail")])
+        self.assertEqual(front.joined(given, "name", "title"),
+                         [*given[:2], self.window(20, 40, None), given[4]])
+        self.assertEqual(given, before)
+
+
 class Between(front_case.Case):
     def between(self, start: float, end: float, *clients) -> list[tuple]:
         return [(one["start"] - T0, one["until"] - T0, one["title"], one["left_out"])
@@ -193,6 +209,49 @@ class Between(front_case.Case):
                          [S, M, N])
         self.assertEqual(self.between(0, 300, other), [(100, 300, M, False)])
         self.assertEqual(self.between(0, 300), [])
+
+    def test_a_window_that_goes_on_in_the_next_file_is_one(self):
+        """The log goes into a new file with every period, and each begins with the window that is
+        in front."""
+        self.take(self.log((0, SHEET), (100, MAIL)), self.log((300, MAIL), start=300, end=600),
+                  self.log((600, MAIL), (700, OUT), start=600, end=900),
+                  self.log((900, OUT), (950, SHEET), start=900, end=1200))
+        self.assertEqual(self.between(0, 1200, self.client), [
+            (0, 100, S, False), (100, 700, M, False), (700, 950, None, True),
+            (950, 1200, S, False)])
+        self.assertEqual(self.between(200, 800, self.client),
+                         [(200, 700, M, False), (700, 800, None, True)])
+
+    def test_it_is_one_over_the_moments_between_two_files_and_no_longer_time(self):
+        """A file ends with its last write, so a second or two can be in none. Two recordings with
+        no more than ten seconds between them are one as well."""
+        for ends, windows in ((299.2, [(0, 599, S, False)]),
+                              (291, [(0, 599, S, False)]),
+                              (290.9, [(0, 290.9, S, False), (301, 599, S, False)])):
+            with self.subTest(ends=ends):
+                self.take(self.log(end=300), self.log(start=300, end=600))     # which had none
+                self.take(self.log((0, SHEET), end=ends),
+                          self.log((301, SHEET), start=301, end=599))
+                self.assertEqual([(round(start, 3), round(until, 3), *more) for start, until, *more
+                                  in self.between(0, 600, self.client)], windows)
+
+    def test_windows_that_differ_in_anything_are_two(self):
+        app, name, title = SHEET
+        for other in (("calc2", name, title), (app, "Calc", title), (app, name, "south.ods"),
+                      (app, name, ""), (app, name, None), OUT):
+            with self.subTest(other=other):
+                self.take(self.log((0, SHEET), (100, other), (200, SHEET)))
+                self.assertEqual([(start, until) for start, until, *_ in
+                                  self.between(0, 300, self.client)],
+                                 [(0, 100), (100, 200), (200, 300)])
+
+    def test_the_windows_of_two_computers_are_joined_each_for_itself(self):
+        other = self.paired("desk")
+        self.take(self.log((0, SHEET)), self.log((300, SHEET), start=300, end=600))
+        self.take(self.log((10, SHEET), start=10), self.log((300, MAIL), start=300, end=600),
+                  client=other)
+        self.assertEqual(self.between(0, 600, self.client, other),
+                         [(0, 600, S, False), (10, 300, S, False), (300, 600, M, False)])
 
     def test_a_window_that_came_as_early_as_one_can_is_found_from_its_last_moment(self):
         reach = P + ring.LATE_SECONDS

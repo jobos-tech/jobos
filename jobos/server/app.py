@@ -94,6 +94,10 @@ For the owner, with the owner token and from this computer only:
                                               what stood on the screens in a stretch of time, in
                                               one text
     GET  /v1/owner/jobs/<job>/text            how far the recorded screens are read
+    GET  /v1/owner/jobs/<job>/front?start=...&end=...
+                                              which windows were in front of the recorded computers
+                                              in a stretch of time; `app` narrows them to the
+                                              applications with that in their name
     POST /v1/owner/stop                       end the server
     GET  /v1/owner/jobs/<job>/play?at=...     the recording that holds a moment, with its
                                               sound, as an MP4 file
@@ -291,7 +295,8 @@ LINGER_SECONDS = 10.0
 """How long the rest of a request that was answered early is still taken."""
 
 _RANGE = re.compile(r"^bytes (?:(\d+)-(\d+)|\*)/(\d+)$")
-_KEPT_OUT = re.compile(r"(/(?:search|notes|said|statements|piece)\?|" + page.DOWNLOAD + ").*")
+_KEPT_OUT = re.compile(r"(/(?:search|notes|said|statements|piece|front)\?|" + page.DOWNLOAD
+                       + ").*")
 
 # How refusals of the records and of the archive are answered.
 _STATUS = {
@@ -307,16 +312,17 @@ _STATUS = {
 
 OWNERS = (tasks_api.owner, text_api.owner, changes.owner, job_settings.owner, variables.owner,
           usage.owner, pieces.owner, said_search.owner, statements_api.owner, records.owner,
-          downloads.owner, work_api.owner, reads_api.owner, looks_api.owner)
+          downloads.owner, work_api.owner, reads_api.owner, looks_api.owner, front_api.owner)
 """The functions of other modules that answer the owner's addresses, in the order in which they are
 asked: for a job's tasks and its readers, for the words of its recorded screens, for what was
 changed of it, for its settings and its clock, for its variables, for what the models of its agent
 took, for what a stretch of it has to play, for what was said in its meetings, for the statements of
 its memory, for the meetings whose record is due, for its downloads, for what its days went to, for
-what its agents have read, and for the looks of its agents at its chats. Each takes the handler, the
-method, the path and the query of a request that was let through. It gives the status and the body
-of the answer, or None for a request that is not its own, and the first answer holds. A refusal is
-raised, as `Refused` where the module has no error of its own."""
+what its agents have read, for the looks of its agents at its chats, and for the windows that were
+in front. Each takes the handler, the method, the path and the query of a request that was let
+through. It gives the status and the body of the answer, or None for a request that is not its own,
+and the first answer holds. A refusal is raised, as `Refused` where the module has no error of its
+own."""
 
 
 class Refusal(Exception):
@@ -706,11 +712,11 @@ def _number(query: dict[str, list[str]], key: str) -> int | None:
 
 def _logged(text: str) -> str:
     """An address, or a line that has one, as the log gets it. What follows the `?` of an address
-    that ends in `/search`, `/said`, `/notes`, `/statements` or `/piece` is left out: these are
-    words that somebody looks for on recorded screens, in what was said, in the notes of a job, in
-    its statements or among its pieces of work. So is the pass in the address of a file that a
-    browser saves. It is left out up to the end, because an address that was not written right can
-    hold blanks."""
+    that ends in `/search`, `/said`, `/notes`, `/statements`, `/piece` or `/front` is left out: these
+    are words that somebody looks for on recorded screens, in what was said, in the notes of a job,
+    in its statements, among its pieces of work or among the applications that were in front. So is
+    the pass in the address of a file that a browser saves. It is left out up to the end, because an
+    address that was not written right can hold blanks."""
     return _KEPT_OUT.sub(r"\1", text)
 
 
@@ -963,16 +969,16 @@ class Handler(BaseHTTPRequestHandler):
         that does not take its answer. Nothing is written of these either, as `_handle`
         writes nothing of a peer that falls silent in the body of a request.
 
-        Of a request for a search, for notes, for statements, for a piece of work or for a file that
-        the library refused it is written that this was so and not why: its sentence can repeat a
-        word of the address without the address. The line of the request comes next in the log and
-        has the status.
+        Of a request for a search, for notes, for statements, for a piece of work, for windows or
+        for a file that the library refused it is written that this was so and not why: its sentence
+        can repeat a word of the address without the address. The line of the request comes next in
+        the log and has the status.
         """
         if any(isinstance(arg, TimeoutError) for arg in args):
             return
         if _KEPT_OUT.search(self.requestline):
-            format = ("a request for a search, for notes, for statements, for a piece of work or "
-                      "for a file could not be read")
+            format = ("a request for a search, for notes, for statements, for a piece of work, "
+                      "for windows or for a file could not be read")
             args = ()
         super().log_error(format, *args)
 

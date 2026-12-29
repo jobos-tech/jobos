@@ -12,10 +12,8 @@ OUT = (None, None, None)
 """Three windows, and one that was left out: the application, its name and the title."""
 
 
-class Case(care_records_case.Case):
-    def setUp(self):
-        super().setUp()
-        self.client = self.paired()
+class Log:
+    """What a case with the computer `client` does with its log."""
 
     def log(self, *rows, start: float = 0, end: float = 300) -> Stretch:
         """A stretch of a log from `start` to `end`, with a window from each moment on. Every moment
@@ -30,3 +28,9 @@ class Case(care_records_case.Case):
         after `T0`, in the order of time. The title of one that was left out is None."""
         return [(row["start"] - T0, row["until"] - T0, row["title"]) for row in self.store._all(
             "SELECT * FROM front WHERE client = ? ORDER BY start", ((client or self.client).id,))]
+
+
+class Case(Log, care_records_case.Case):
+    def setUp(self):
+        super().setUp()
+        self.client = self.paired()

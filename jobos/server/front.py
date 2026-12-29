@@ -78,6 +78,27 @@ def without(first: float, last: float,
     return left
 
 
+def joined(windows: Iterable[dict], *keys: str) -> list[dict]:
+    """These windows, which are in the order of time, with every run of one computer's that are the
+    same in `keys` made one.
+
+    The log goes into a new file with every period, and each file begins with the window that is in
+    front. So one that stays there is in all of them, and the moments between the last write of a
+    file and the first of the next one are in none. Two windows follow each other where no more than
+    `ring.LATE_SECONDS` lie between them, which is the rule for two recordings as well."""
+    found: list[dict] = []
+    last: dict[str, dict] = {}
+    for window in windows:
+        before = last.get(window["client"])
+        if (before is not None and window["start"] - before["until"] <= ring.LATE_SECONDS
+                and all(window[key] == before[key] for key in keys)):
+            before["until"] = window["until"]
+        else:
+            last[window["client"]] = one = dict(window)
+            found.append(one)
+    return found
+
+
 class Front:
     """The log of the windows of one server, asked for by the pairings of its computers. `store` is
     the server's records, whose one connection and lock everything here goes over."""
@@ -149,11 +170,13 @@ class Front:
     def between(self, clients: Collection[str], start: float, end: float) -> list[dict]:
         """The windows that were in front of the computers of these pairings from `start` up to
         `end`, in the order of time and cut at both, so that their lengths can be added up: each
-        with `client`, `start`, `until`, `app`, `name`, `title` and `left_out`. Whether a pairing
-        exists, and of which job it is, is for the caller to know."""
+        with `client`, `start`, `until`, `app`, `name`, `title` and `left_out`. One that stayed in
+        front over the end of a file of the log is one window (`joined`). Whether a pairing exists,
+        and of which job it is, is for the caller to know."""
         rows = self._store._all(
             f"SELECT * FROM front WHERE client IN ({', '.join('?' * len(clients))}) "
             "AND start > ? AND start < ? AND until > ? ORDER BY start, client",
             (*clients, start - REACH, end, start))
-        return [{**dict(row), "start": max(row["start"], start), "until": min(row["until"], end),
-                 "left_out": row["app"] is None} for row in rows]
+        return joined(({**dict(row), "start": max(row["start"], start),
+                        "until": min(row["until"], end), "left_out": row["app"] is None}
+                       for row in rows), "app", "name", "title")

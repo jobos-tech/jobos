@@ -1,22 +1,31 @@
-"""The log of the windows at the listener: the request with which a recorded computer brings it.
+"""The log of the windows at the listener: the request with which a recorded computer brings it, and
+the one with which the owner asks for it.
 
-    POST /v1/front      up to `STRETCHES` stretches of the log, each what one of the computer's
-                        files says (`delivery`)
+    POST /v1/front                      up to `STRETCHES` stretches of the log, each what one of the
+                                        computer's files says (`delivery`)
+    GET  /v1/owner/jobs/<job>/front     which windows were in front between `start` and `end`. The
+                                        query has these two and can have `client` and `app`
+                                        (`found`)
 
 `jobos.server.front` says what a stretch is, and keeps it.
 
-A title is a word that stood on somebody's screen. So no answer and no line of the server's log
-repeats anything of a request, also where it could not be read.
+`start`, `end` and `client` are read as for the words of the screens (`jobos.server.text_api`).
+`app` is a part of the name of an application, in which the case does not count.
+
+A title is a word that stood on somebody's screen, and `app` is what somebody looks for. So no
+refusal and no line of the server's log repeats anything of a request, also where it could not be
+read.
 """
 
 from __future__ import annotations
 
-from typing import Any
+import re
+from typing import Any, Collection
 
-from jobos.server import text_engines
-from jobos.server.front import Stretch
+from jobos.server import notes, text_api, text_engines
+from jobos.server.front import DAY, Stretch
 from jobos.server.refused import Refused
-from jobos.server.store import Client
+from jobos.server.store import Client, Store
 from jobos.server.text_search import LATEST
 
 STRETCHES = 200
@@ -27,6 +36,12 @@ BODY_BYTES = 256 * 1024
 
 LONGEST = 300
 """How many characters are kept of an application, of its name and of a title."""
+
+MONTH = 31 * DAY + 3600
+"""How many seconds one answer covers at the most: the longest month there is, in which the clocks
+are set back. A year of windows would be some seventy megabytes in one answer."""
+
+_ADDRESS = re.compile("/v1/owner/jobs/([^/]+)/front")
 
 
 def delivery(handler, client: Client) -> tuple[int, dict]:
@@ -53,6 +68,43 @@ def delivery(handler, client: Client) -> tuple[int, dict]:
     if damaged:
         answer["damaged"] = damaged
     return 200, answer
+
+
+def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | None:
+    """Answer the owner's request for the windows, and None for any other request. The listener has
+    let the request through its gate for the owner's addresses before."""
+    match = _ADDRESS.fullmatch(path)
+    if method != "GET" or not match:
+        return None
+    store = handler.service.store
+    job = store.job(match.group(1))["slug"]
+    asked = text_api._read(query)
+    start, end, clients = text_api._narrowed(asked)
+    if start is None or end is None:
+        raise Refused(400, "bad_query", "start and end, the moments between which the windows were "
+                                        "in front, are required")
+    return 200, found(store, job, start, end, clients, asked.get("app", [None])[0])
+
+
+def found(store: Store, job: str, start: float, end: float,
+          clients: Collection[str] | None = None, app: str | None = None) -> dict:
+    """The answer about the windows of a job: `windows` (`Front.between`), of the pairings `clients`
+    or of every one that the job has, and `application`, which is `app` as it was asked for. A
+    program that asks a server which does not know `app` is told so by that key: it is missing."""
+    if end - start > MONTH:
+        raise Refused(400, "bad_query", f"one answer covers {MONTH // DAY} days at the most")
+    windows = store.front.between([client.id for client in store.clients() if client.job == job
+                                   and (clients is None or client.id in clients)], start, end)
+    return {"windows": windows if app is None else named(windows, app), "application": app}
+
+
+def named(windows: list[dict], app: str) -> list[dict]:
+    """Those of the windows whose application has `app` in its name. One that was left out has no
+    name, so it is none of them."""
+    part = notes.compared(app.strip())
+    if not part:
+        raise Refused(400, "bad_query", "an application is asked for by a part of its name")
+    return [window for window in windows if part in notes.compared(window["name"] or "")]
 
 
 def _stretch(sent: Any) -> Stretch | None:

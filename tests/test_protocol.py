@@ -51,7 +51,7 @@ NEVER = {
 ON_THE_WAY = (app.Service.client, app.Service.pair, app.Service.status, app.Service.leave,
               app.Service.upload, app.Handler._handle, app.Handler._route, app.Handler._json,
               store.Store.pair, archive, deletion.Deletions.by_client,
-              deletion.Deletions._stretch, deletion._bad, front_api)
+              deletion.Deletions._stretch, deletion._bad, front_api.delivery)
 
 # What the document says in numbers, each with the place in the code that it is said of.
 NUMBERS = [

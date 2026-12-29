@@ -590,8 +590,8 @@ class TheLog(Asked):
             self.assertKept(self.logged(self.ask, "GET", f"{self.PIECE}?of={self.QUERY}"),
                             f"GET {self.PIECE}? failed", "RuntimeError",
                             f'"GET {self.PIECE}?" 500 -')
-        said = ("a request for a search, for notes, for statements, for a piece of work or for a "
-                "file could not be read")
+        said = ("a request for a search, for notes, for statements, for a piece of work, for "
+                "windows or for a file could not be read")
         for request_line in (f"GET {self.PIECE}?of={' '.join(self.WORDS)} HTTP/1.1",
                              f"GET {self.PIECE}?of={' '.join(self.WORDS)}",
                              f"BREW {self.PIECE}?of={self.QUERY} HTTP/1.1"):

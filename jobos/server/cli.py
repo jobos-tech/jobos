@@ -38,6 +38,7 @@ from jobos.server import variables_cli
 from jobos.server import downloads_cli
 from jobos.server import drafts_cli
 from jobos.server import work
+from jobos.server import front_cli
 from jobos.server.archive import MIN_FREE_GB, Archive, numbers
 from jobos.server.store import Store, StoreError, unusable
 
@@ -142,6 +143,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     downloads_cli.add_parsers(actions, _guarded)
     drafts_cli.add_parsers(actions, _guarded)
     work_cli.add_parsers(actions, _guarded)
+    front_cli.add_parsers(actions, _guarded)
 
     shown = actions.add_parser("page", help="show a job's days of recording in a browser on "
                                             "this computer")
