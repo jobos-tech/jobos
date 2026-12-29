@@ -7,7 +7,7 @@ capture module ([`jobos/client/recorder/macos.py`](../../jobos/client/recorder/m
 it, puts the pictures and the samples on the clock and hands them to `ffmpeg`, which writes the
 segments.
 
-The application is one Swift file and uses nothing but the frameworks of macOS. Its sources are
+The application is written in Swift and uses nothing but the frameworks of macOS. Its sources are
 part of the JobOS package, in
 [`jobos/client/recorder/macos_app`](../../jobos/client/recorder/macos_app), so that an installed
 JobOS can build the application on the Mac it runs on.
@@ -193,6 +193,9 @@ Without the microphone the recorder records the screen and what the Mac plays, a
 that your voice is missing. When you allow it while the recorder runs, your voice is recorded from
 some seconds later on, in a new file. Without the screen it records nothing.
 
+JobOS's icon has macOS ask for one thing more: whether JobOS may give notifications. [JobOS's
+icon](../../docs/icon.md#macos-asks-first) says where that question stands and how a no is changed.
+
 While the recorder runs:
 
 - The menu bar shows that the screen is shared. Stop Sharing there pauses the recording, and the
@@ -212,11 +215,18 @@ The program is `JobOS.app/Contents/MacOS/JobOS`.
 | `JobOS screen WIDTH HEIGHT FPS` | writes each changed picture of the main screen as raw NV12 |
 | `JobOS sound` | writes what the Mac plays and the microphone, as packets of 16-bit samples |
 | `JobOS run PROGRAM ARGUMENT...` | runs a program as its child and passes a request to stop on to it |
+| `JobOS face PROGRAM ARGUMENT...` | the same for the program of JobOS's icon, for which it shows the icon and gives the notifications |
 
 `screen` and `sound` are for the capture module; the head of `main.swift` describes what they
 write and how they end. `run` is for a launchd agent that starts the recorder through the
 application, so that macOS counts everything the recorder starts as JobOS. `PROGRAM` is a path;
 the `PATH` is not searched.
+
+`face` is for the launchd agent of the icon, because macOS shows the icons and the notifications of
+applications alone. The two programs exchange lines over their pipes, which the head of `Face.swift`
+describes. `JobOS face` without a program ends with status 0, and an application that does not know
+the word ends with 2. Where macOS has the application quit, it ends with 1, and launchd starts it
+again.
 
 ## What else the recorder needs
 

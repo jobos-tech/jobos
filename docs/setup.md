@@ -216,6 +216,8 @@ for one account, and nothing here asks for elevated rights:
 | macOS | a launchd agent, `tech.jobos.server` or `tech.jobos.client` |
 | Windows | a value of the `Run` key in the account's registry, `JobOS server` or `JobOS client` |
 
+On macOS JobOS's icon comes and goes with the recorder's entry ([JobOS's icon](icon.md)).
+
 A server or a recorder that you started by hand in a terminal is left running by `on` and by
 `off`. `on` installs the entry without starting a second one, and the entry takes over at the next
 login; `off` removes the entry and says which command ends what you started.

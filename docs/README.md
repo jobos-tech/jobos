@@ -15,6 +15,7 @@ first hour is like. The guide has everything else, a page for each topic:
 - [What you set for a job](job.md): its time zone, your names there, and its passwords and keys
 - [Giving an agent the recordings](agents.md): Hermes and others, and what they do with them
 - [What is recorded, and where it goes](privacy.md): and how a stretch of time is deleted
+- [JobOS's icon](icon.md): on a Mac, what tells you that nothing is recorded
 
 For an agent that installs JobOS, and for whoever writes something that works with it:
 
