@@ -958,7 +958,7 @@ class Setup:
         if wanted:
             hermes._install(argparse.Namespace(job=self.slug, profile=None))
         else:
-            self.terminal.say(f"To do that later: {command}")
+            self.terminal.say(f"To give a Hermes agent the recordings later: {command}")
 
     def summary(self, local: bool) -> None:
         """Step 12: whether this computer records now, what runs and what starts at login,

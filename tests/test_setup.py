@@ -1168,6 +1168,15 @@ class OnOneComputer(Computer):
         self.assertFalse((root / "plugins").exists())
         self.assertIn("jobos hermes install acme-ltd", out)
 
+    def test_where_nobody_is_asked_the_command_for_later_says_what_it_is_for(self):
+        """The offer is not shown then, so nothing before the line says it."""
+        self.hermes_is_installed()
+        code, out, _ = self.first_run(job="Acme Ltd", yes=True, wait=False)
+        self.assertEqual(code, 0)
+        self.assertNotIn("Hermes Agent is installed on this computer.", out)
+        self.assertIn("\nTo give a Hermes agent the recordings later: jobos hermes install "
+                      "acme-ltd\n", out)
+
     def test_without_hermes_the_command_for_later_is_named(self):
         code, out, _ = self.first_run(job="Acme Ltd", yes=True, wait=False)
         self.assertEqual(code, 0)
