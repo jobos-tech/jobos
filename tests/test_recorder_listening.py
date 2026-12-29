@@ -782,7 +782,8 @@ class ARecorderHearsTheEndOfACall(unittest.TestCase):
             self.enterContext(mock.patch.object(listening, name, value))
         self.enterContext(mock.patch.object(S, "PASS_SECONDS", 1))
         made = recorders.RealWriters.lasting_sound(self, CALL)
-        made.cfg.update(segment_seconds=86400, bound_path=None)
+        # Its passes would remove files from a disk with less room than the recorder keeps free.
+        made.cfg.update(segment_seconds=86400, bound_path=None, min_free_bytes=0)
         made.listening.period = 86400
         made.capture.signal = lambda desktop_signal: "screen 1"
         root, sent = Path(made.cfg["root"]), []

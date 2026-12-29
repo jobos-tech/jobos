@@ -129,7 +129,10 @@ class Case(unittest.TestCase):
             pause_path=os.path.join(self.tmp, "paused"),
             bound_path=os.path.join(self.tmp, "paired"),
             capture="none", display=":7", far_source="far.monitor", near_source="mic",
-            video_encoder="libx264", fps=30)
+            video_encoder="libx264", fps=30,
+            # The recorder removes old files where the disk has less room than this. A `/tmp` in
+            # the memory of a small computer never has the 2 GiB that a real ring asks for.
+            min_free_bytes=0)
         # A pair of processes is ended in one of two ways, by the system; `Stopping` tests
         # both. Everything else here runs with the one that signals the encoder.
         self.enterContext(mock.patch.object(S, "WINDOWS", False))
