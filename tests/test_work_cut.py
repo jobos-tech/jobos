@@ -330,6 +330,14 @@ class NothingHappened(Case):
         self.assertEqual(self.cut(computer((STANDS, 30), pictures=pictures))["aside"],
                          [[1, 30, "still"]])
 
+    def test_a_gray_picture_is_one_in_which_nothing_happens(self):
+        """That is what a recorder shows while something can be seen that is left out."""
+        one = computer(("a", 60))
+        for picture in one["pictures"]:
+            if 20 <= (picture["from"] - T0) / 60 < 40:
+                picture["lines"] = []
+        self.assertEqual(self.cut(one)["aside"], [[20, 40, "still"]])
+
     def test_what_stands_there_after_a_time_without_a_recording_is_new(self):
         """The computer was woken, or the recorder was started, and somebody did that."""
         found = self.cut(computer(("a", 20), (STANDS, 6), (NOTHING, 3), (STANDS, 6), ("a", 10)))

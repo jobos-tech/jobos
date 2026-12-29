@@ -189,6 +189,10 @@ command lists them with their numbers.
   without text. So time in which you filled numbers into a table can stand among what is not
   counted. If you worked then, put that time into its piece of work. It counts from then on, because
   you say so.
+- **Not ten minutes of a gray picture.** On Windows and on Linux with X11 the whole picture is plain
+  gray while an application can be seen that you leave out of the recording, such as your password
+  manager ([What is left out of the recording](leave-out.md)). No line changes in it, so JobOS takes
+  that time for one in which nothing happened, whatever you do beside that window.
 - **A meeting from its first word to its last.** Without a transcript JobOS does not know these
   moments exactly, and the list says `about`.
 - **Time that is not read, as a whole.** Whether something changed is seen in the words on the
