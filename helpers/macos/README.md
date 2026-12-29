@@ -143,9 +143,10 @@ one that started the chain of programs. So there are two cases:
   jobos client allow
   ```
 
-  It has macOS open the application, waits until the screen is allowed, and ends with what macOS
-  allows the application. Without a terminal, as where an agent runs it, it waits for nobody: the
-  application asks by itself, and the command ends with status 1 and what is to be answered.
+  It has macOS open the application, waits for your answers, for five minutes at most, and ends
+  with what macOS allows the application. Without a terminal, as where an agent runs it, it waits
+  for nobody and ends with status 1 and what is to be answered. The application goes on asking
+  without the command.
 
 - **The recorder is started by hand in a terminal.** Then everything it starts counts as part of
   the terminal application, and that one needs the permissions. To be asked in its name, run the
@@ -167,15 +168,17 @@ In both cases:
    bypass the system private window picker and directly access your screen and audio". Choose
    Allow. The recording runs while this question is open.
 
-The program waits for up to five minutes and ends as soon as the screen is allowed. Run the command
-again if it still is not. macOS shows its question for the screen only once, so from the second time
-on the program opens that page of System Settings itself. Where the switch there is on and JobOS
-still may not record, the entry belongs to another build: select it, press the minus sign under the
-list, and run the command again. macOS then asks once more.
+The program waits for the first answer for as long as that question stands, because it asks for the
+screen only after it. A second one that is started meanwhile asks nothing and ends with the first.
+From the first answer on it waits for five minutes at most, and ends as soon as the screen is
+allowed. Run the command again if it still is not. macOS shows its question for the screen only
+once, so from the second time on the program opens that page of System Settings itself. Where the
+switch there is on and JobOS still may not record, the entry belongs to another build: select it,
+press the minus sign under the list, and run the command again. macOS then asks once more.
 
-A question that nobody answers stays on the screen, and an answer that is given after the program
-has ended counts too. A microphone that was refused can only be turned on in System Settings, under
-Microphone.
+A build puts another application in the place of the one that is there. One that still waits for an
+answer then ends, although its question stays on the screen, and the new one asks. A microphone
+that was refused can only be turned on in System Settings, under Microphone.
 
 Without the microphone the recorder records the screen and what the Mac plays, and its status says
 that your voice is missing. Without the screen it records nothing.
@@ -196,7 +199,6 @@ The program is `JobOS.app/Contents/MacOS/JobOS`.
 | Command | What it does |
 |---|---|
 | `JobOS` | asks for the permissions that are missing, as described above |
-| `JobOS --for PID` | the same, for as long as the process with that number runs |
 | `JobOS agent PLIST` | prints whether macOS starts the launchd agent of that file at login: `on`, `off` where it is switched off under Login Items in System Settings, or `unknown` |
 | `JobOS state` | prints what macOS allows, for example `{"microphone":"granted","screen":true}` |
 | `JobOS screen WIDTH HEIGHT FPS` | writes each changed picture of the main screen as raw NV12 |

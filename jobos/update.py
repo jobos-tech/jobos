@@ -343,9 +343,9 @@ ASK_MACOS = (
     f"{client_cli.MACOS_STEPS}. The recording begins by itself a few seconds after the last "
     "answer.")
 """The last words where macOS keeps the recorder from the screen, for whoever reads them, who can be
-an agent away from the Mac: where this command has had macOS ask, and where it has not. A question
-that stands on the screen in the second case is one that an earlier command has left, and the answer
-to it can lead nowhere. So the first step there is the command that asks."""
+an agent away from the Mac: where this command has had macOS ask, and where it has not. In the
+second case no question need stand on the screen, so the first step there is the command that
+asks."""
 
 
 def _joined(words: list[str]) -> str:
@@ -887,8 +887,8 @@ class _Finish:
         whether it lets JobOS record the screen. None where macOS has not opened the application, so
         that nothing was asked. A Ctrl-C ends the wait and nothing else.
 
-        Without a terminal nothing is waited for. An agent's tool ends a command after a while, and
-        the application would end with it, with its question still on the screen."""
+        Without a terminal nothing is waited for: an agent's tool ends a command after a while.
+        Whatever ends this one, the application goes on asking."""
         from jobos.client.recorder import macos
 
         app, waits = self.questions[-1]["app"], client_cli._at_a_terminal()

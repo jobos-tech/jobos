@@ -2313,11 +2313,13 @@ list is known where it is Hermes's default one and its settings name the token f
 Where the application is to be built, the server starts before the build and the recorder after it.
 What macOS has to be asked about the new application is asked last, when both run again and the
 journal is gone: the command waits minutes for a person then, and whatever ends it meanwhile leaves
-nothing undone but the answer. Without a terminal it waits for nobody and leaves the application to
-ask alone, because an agent's tool ends a command after a while and the application would end with
-it. A recorder that macOS keeps from the screen at the end is named with what to do, and the status
-is 1 although the update is finished. SIGTERM and SIGHUP end the command as a Ctrl-C does, but uv
-is left to finish: it takes the old package away before the new one is there.
+nothing undone but the answer. Without a terminal it waits for nobody, because an agent's tool ends
+a command after a while. The application outlives the command: macOS leaves its question about the
+microphone on the screen when the program that asked has ended, and only that program asks about the
+screen after the answer. So it waits for that answer without a limit. A recorder that macOS keeps
+from the screen at the end is named with what to do, and the status is 1 although the update is
+finished. SIGTERM and SIGHUP end the command as a Ctrl-C does, but uv is left to finish: it takes
+the old package away before the new one is there.
 The moment at which a role is ended is written into the journal before it is told to end, so a role
 that an update leaves behind is known to be the next one's to start. A step that fails is said, and
 the later ones are taken all the same. The server alone waits: it is not started on records that

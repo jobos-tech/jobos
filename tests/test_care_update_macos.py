@@ -187,7 +187,6 @@ class WithoutATerminal(OnAMac):
         return [words for words in self.mac.calls("open") if "state" not in words]
 
     def test_macos_asks_and_nobody_is_waited_for(self):
-        """The application is told of no program with which it would end."""
         code, out, err = self.run_command("--finish")
         self.assertEqual((code, err), (1, NOTHING))
         self.assertEqual(self.asked_with(), [["-n", str(self.app)]])
@@ -200,11 +199,10 @@ class WithoutATerminal(OnAMac):
         self.assert_both_run_and_nothing_is_left()
         self.finish()       # once it is answered
 
-    def test_at_a_terminal_the_application_ends_with_the_command(self):
+    def test_at_a_terminal_it_is_waited_for(self):
         self.terminal = True
         self.finish()
-        self.assertEqual(self.asked_with(),
-                         [["-n", "-W", str(self.app), "--args", "--for", str(os.getpid())]])
+        self.assertEqual(self.asked_with(), [["-n", "-W", str(self.app)]])
 
 
 class ATerminal(unittest.TestCase):

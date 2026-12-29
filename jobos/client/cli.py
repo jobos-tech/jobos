@@ -939,7 +939,10 @@ def _left() -> int:
     """Say that the person left the wait for their answer with Ctrl-C. Returns the status of
     the command."""
     print()         # below the sign that the terminal wrote for the Ctrl-C
-    print("jobos: nobody waits for your answer any more. `jobos client allow` asks again.",
+    print("jobos: this command waits no longer. A question of macOS that stands on the screen can "
+          "still be answered, and a recorder that runs begins to record a few seconds after the "
+          "last answer. `jobos client allow` asks again." if _system() == "darwin" else
+          "jobos: nobody waits for your answer any more. `jobos client allow` asks again.",
           file=sys.stderr)
     return 1
 
@@ -1072,9 +1075,9 @@ MACOS_ANSWER = (f"jobos: somebody at the Mac has to answer: {MACOS_STEPS}. The r
 
 
 def _allow_macos(cfg: dict, waits: bool = True) -> int:
-    """Have macOS ask about the helper application for the settings `cfg`, and wait for the answers.
-    Without `waits` nobody is waited for where there is something to ask, and the status says that
-    it is not allowed yet."""
+    """Have macOS ask about the helper application for the settings `cfg`, where it has something to
+    ask, and wait for the answers. Without `waits` nobody is waited for then, and the status says
+    that it is not allowed yet."""
     from jobos.client.recorder import macos
 
     app = macos.app_program(cfg)
@@ -1086,17 +1089,17 @@ def _allow_macos(cfg: dict, waits: bool = True) -> int:
         print(f"jobos: {app} is not in an application (a directory whose name ends in .app), "
               "and macOS asks about an application only.", file=sys.stderr)
         return 1
-    alone = not waits and _is_open(macos.allowed(app))
-    print(MACOS_ASKS_ALONE if alone else MACOS_ASKS, flush=True)
-    try:
-        macos.ask(app, wait=not alone)
-    except OSError as error:
-        print(f"jobos: macOS did not open the helper application at {macos.bundle(app)}: "
-              f"{error}", file=sys.stderr)
-        return 1
-    if alone:
-        print(MACOS_ANSWER, file=sys.stderr)
-        return 1
+    if _is_open(macos.allowed(app)):
+        print(MACOS_ASKS if waits else MACOS_ASKS_ALONE, flush=True)
+        try:
+            macos.ask(app, waits)
+        except OSError as error:
+            print(f"jobos: macOS did not open the helper application at {macos.bundle(app)}: "
+                  f"{error}", file=sys.stderr)
+            return 1
+        if not waits:
+            print(MACOS_ANSWER, file=sys.stderr)
+            return 1
     if not _macos_lets(app):
         print(MACOS_REFUSES, file=sys.stderr)
         return 1

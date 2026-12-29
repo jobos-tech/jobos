@@ -221,7 +221,7 @@ if tool != "JobOS":
         mac["sessions"].append(os.getsid(0))
     if tool in mac["fails"]:
         end(1, complaint=f"the stand-in for {tool} fails")
-    if tool in mac["stands"]:
+    if tool in mac["stands"] and "state" not in words:
         # It does not end by itself, and says that it has begun.
         signal.signal(signal.SIGINT, signal.SIG_DFL)
         FILE.write_text(json.dumps(mac))
@@ -286,7 +286,7 @@ if tool == "open":
         end(1, complaint=f"The file {bundle} does not exist.")
     if "-n" not in options or ("-W" not in options and words):
         end(1, complaint="this stand-in only opens a new instance that is waited for, or one that "
-                         "is given no word and asks for its five minutes")
+                         "is given no word and asks by itself")
     mac["known"] = True
     FILE.write_text(json.dumps(mac))
     with open(answer or os.devnull, "a") as out:
@@ -560,8 +560,8 @@ class Allow(OnAMac):
         self.assertEqual((code, err), (0, ""))
         answers = [words[words.index("-o") + 1] for words in self.mac.calls("open")
                    if "-o" in words]
-        self.assertEqual(len(answers), 2)
-        self.assertEqual(len(set(answers)), 2, "macOS writes at the end of a file that is there")
+        self.assertEqual(len(answers), 4, "one before the question and one after it, each time")
+        self.assertEqual(len(set(answers)), 4, "macOS writes at the end of a file that is there")
         self.assertEqual(list(self.temporary.iterdir()), [], "nothing is left of the answers")
 
     def test_what_open_itself_prints_is_not_shown(self):
@@ -578,11 +578,27 @@ class Allow(OnAMac):
             err.seek(0)
             self.assertEqual(err.read(), b"")
 
-    def test_the_application_is_told_which_program_waits_for_it(self):
+    def test_the_application_is_told_of_no_program_with_which_it_would_end(self):
         self.client("allow")
         asking = [words for words in self.mac.calls("open") if "state" not in words]
-        self.assertEqual([words[-3:] for words in asking],
-                         [["--args", "--for", str(os.getpid())]])
+        self.assertEqual(asking, [["-n", "-W", str(self.app)]])
+
+    def test_the_command_waits_for_five_minutes_and_no_longer(self):
+        """The application waits on, for as long as macOS's question about the microphone stands."""
+        run, waited = subprocess.run, []
+
+        def stands(words, **more):
+            if words[0] != "open" or "state" in words:
+                return run(words, **more)
+            waited.append(more["timeout"])
+            raise subprocess.TimeoutExpired(words, more["timeout"])
+
+        with mock.patch.object(macos.subprocess, "run", stands):
+            code, _, err = self.client("allow")
+        self.assertEqual((code, waited), (1, [300.0]))
+        self.assertTrue(err.startswith("jobos: macOS does not let JobOS record the screen. Run "
+                                       "`jobos client allow` again at the Mac and answer its "
+                                       "questions: "), err)
 
     def test_without_a_terminal_macos_asks_and_nobody_is_waited_for(self):
         """As an agent's tool runs the command. What it prints is what the agent passes on."""
@@ -601,16 +617,21 @@ class Allow(OnAMac):
         [asking] = [words for words in self.mac.calls("open") if "state" not in words]
         self.assertEqual(asking, ["-n", str(self.app)], "it does not end with this command")
 
-    def test_without_a_terminal_it_ends_well_where_there_is_nothing_left_to_ask(self):
-        for allows in (["microphone", "screen"], ["screen"]):
-            with self.subTest(allows):
-                self.mac.change(allows=allows, screen={}, microphone={}, noted=False)
-                self.terminal = True
-                said = self.client("allow")
-                self.terminal = False
-                self.mac.change(asked=[])
-                self.assertEqual(self.client("allow"), said)
-                self.assertEqual((said[0], self.mac.kept["asked"]), (0, []))
+    def test_no_question_is_announced_where_macos_has_none(self):
+        """An agent would tell its person of questions that never come."""
+        for allows, said in ((["microphone", "screen"], (
+                "macOS lets JobOS record the screen, the sound the Mac plays and the "
+                "microphone.\n")), (["screen"], (
+                "macOS lets JobOS record the screen and the sound the Mac plays. The microphone is "
+                "not allowed, so your own voice is not recorded.\n"))):
+            self.terminal = True
+            self.mac.change(allows=allows, screen={}, microphone={}, noted=False)
+            self.client("allow")
+            for self.terminal in (True, False):
+                with self.subTest(allows, terminal=self.terminal):
+                    self.mac.change(asked=[])
+                    self.assertEqual(self.client("allow"), (0, said, ""))
+                    self.assertEqual(self.mac.kept["asked"], [])
 
     def test_without_a_terminal_a_microphone_that_was_never_asked_about_is_asked_about(self):
         self.client("allow")
@@ -918,6 +939,9 @@ class CtrlC(Building):
 
     ENDED = ("jobos: the build was ended before it was done, and nothing of it is left. An "
              "application that was there is as it was.\n")
+    LEFT = ("jobos: this command waits no longer. A question of macOS that stands on the screen "
+            "can still be answered, and a recorder that runs begins to record a few seconds after "
+            "the last answer. `jobos client allow` asks again.\n")
 
     def leaves(self, *words, at, **environment):
         """Run `jobos client ...` and press Ctrl-C once the program `at` stands."""
@@ -954,8 +978,7 @@ class CtrlC(Building):
 
     def test_the_wait_for_the_person_ends_with_one_sentence(self):
         status, out, err = self.leaves("allow", at="open")
-        self.assertEqual((status, err), (1, "jobos: nobody waits for your answer any more. "
-                                            "`jobos client allow` asks again.\n"))
+        self.assertEqual((status, err), (1, self.LEFT))
         self.assertTrue(out.endswith("\n\n"), out)
         self.assertEqual(list(self.temporary.iterdir()), [])
 
@@ -964,8 +987,7 @@ class CtrlC(Building):
         self.mac.change(stands=["tccutil"])
         status, out, err = self.leaves("helper", "build", at="tccutil",
                                        STAND_IN_BUILD="the second build")
-        self.assertEqual((status, err), (1, "jobos: nobody waits for your answer any more. "
-                                            "`jobos client allow` asks again.\n"))
+        self.assertEqual((status, err), (1, self.LEFT))
         self.assertNotEqual(self.program.read_bytes(), self.before)
 
     def interrupted(self, moves):

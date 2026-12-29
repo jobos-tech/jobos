@@ -13,8 +13,8 @@
 //   JobOS state                         what macOS allows this application, as one line of
 //                                       JSON: {"microphone":"granted","screen":true}, where
 //                                       the microphone is "granted", "denied" or "unknown"
-//   JobOS                               ask the person for what is missing
-//   JobOS --for PID                     the same, for as long as the process PID runs
+//   JobOS                               ask the person for what is missing, also with any word
+//                                       that begins with a hyphen
 //   JobOS agent PLIST                   whether macOS starts the launchd agent of the file PLIST
 //                                       at login: "on", "off" when the person switched it off
 //                                       under Login Items in System Settings, or "unknown"
@@ -336,27 +336,62 @@ func freshState() -> [String: Any] {
     return (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
 }
 
-/// Ask for the microphone, then for the screen, and wait until the person has allowed the screen
-/// or five minutes have passed. macOS shows its own question for the screen only once, and again
-/// after its entry was removed. Otherwise only System Settings can allow it, so a second run
-/// opens them at the right page.
+/// The number of the file that is at the place of this program, or 0 where none is. A build puts
+/// another file there.
+func file() -> UInt64 {
+    var about = stat()
+    return stat(Bundle.main.executablePath ?? "", &about) == 0 ? UInt64(about.st_ino) : 0
+}
+
+/// Keep, until this program ends, the lock of the one that asks for the microphone with the program
+/// file `number`. Returns the lock where another program has it.
+func lockOfAnother(_ number: UInt64) -> Int32? {
+    let path = NSTemporaryDirectory() + "tech.jobos.asking.\(number)"
+    let lock = open(path, O_CREAT | O_RDONLY | O_CLOEXEC, 0o600)
+    return lock < 0 || flock(lock, LOCK_EX | LOCK_NB) == 0 ? nil : lock
+}
+
+/// Ask for the microphone, then for the screen.
+///
+/// macOS leaves its question about the microphone on the screen until it is answered, also when
+/// the program that asked has ended, and nobody would ask about the screen after that answer. So
+/// this program waits for it without a limit, whatever becomes of the command that had it opened.
+/// It ends earlier only where a build has put another application in its place, which asks anew.
 func ask() -> Never {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
     app.activate(ignoringOtherApps: true)
-    let settings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!
-    AVCaptureDevice.requestAccess(for: .audio) { _ in
-        DispatchQueue.main.async {
-            if CGPreflightScreenCaptureAccess() { exit(0) }
-            let asked = UserDefaults.standard.bool(forKey: "asked")
-            UserDefaults.standard.set(true, forKey: "asked")
-            // macOS asks again where its entry was removed since. Its question then lies over
-            // the window of System Settings, which is given the time to open, and not behind it.
-            if asked { NSWorkspace.shared.open(settings) }
-            DispatchQueue.main.asyncAfter(deadline: .now() + (asked ? 3 : 0)) {
-                CGRequestScreenCaptureAccess()
-            }
+    let own = file()
+    Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in if file() != own { exit(0) } }
+    if microphoneState() == "unknown", let lock = lockOfAnother(own) {
+        // The question is on the screen already, over every window, and needs no second one
+        // beside it. This program ends with the one that asked it.
+        DispatchQueue.global().async {
+            flock(lock, LOCK_SH)
+            exit(0)
         }
+    } else {
+        AVCaptureDevice.requestAccess(for: .audio) { _ in
+            DispatchQueue.main.async(execute: askForTheScreen)
+        }
+    }
+    app.run()
+    exit(0)
+}
+
+/// Ask for the screen, and wait until the person has allowed it or five minutes have passed. macOS
+/// shows its own question for it only once, and again after its entry was removed. Otherwise only
+/// System Settings can allow it, so a second run opens them at the right page.
+func askForTheScreen() {
+    if freshState()["screen"] as? Bool == true { exit(0) }
+    let settings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!
+    let asked = UserDefaults.standard.bool(forKey: "asked")
+    UserDefaults.standard.set(true, forKey: "asked")
+    // macOS asks again where its entry was removed since. Its question then lies over the window
+    // of System Settings, which is given the time to open, and not behind it.
+    if asked { NSWorkspace.shared.open(settings) }
+    DispatchQueue.main.asyncAfter(deadline: .now() + (asked ? 3 : 0)) {
+        CGRequestScreenCaptureAccess()
     }
     let end = Date().addingTimeInterval(300)
     let watch = DispatchSource.makeTimerSource(queue: .global())
@@ -367,8 +402,6 @@ func ask() -> Never {
     }
     watch.resume()
     kept.append(watch)
-    app.run()
-    exit(0)
 }
 
 // MARK: - running a program
@@ -425,18 +458,11 @@ case "agent" where words.count == 2:
     case .requiresApproval: print("off")
     default: print("unknown")
     }
-case "--for" where words.count == 2:
-    // macOS opened this application for a program that waits for it, and that program is no
-    // parent of it. Once it has ended nobody waits for the person's answers any more.
-    guard let waiting = pid_t(words[1]) else { fail("--for needs the number of a process") }
-    endWith(waiting)
-    // It may have ended before the watch began.
-    if kill(waiting, 0) != 0 { exit(0) }
-    ask()
 case nil:
     ask()
 default:
-    // Finder and launchd can add arguments of their own when a person opens the application.
+    // Finder and launchd can add arguments of their own when a person opens the application, and an
+    // older JobOS adds `--for PID`.
     if words[0].hasPrefix("-") { ask() }
-    fail("usage: JobOS [--for PID | agent PLIST | run PROGRAM ARGUMENT... | screen WIDTH HEIGHT FPS | sound | state]", 2)
+    fail("usage: JobOS [agent PLIST | run PROGRAM ARGUMENT... | screen WIDTH HEIGHT FPS | sound | state]", 2)
 }

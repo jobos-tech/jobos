@@ -276,10 +276,15 @@ class BuildScript(unittest.TestCase):
 
 
 ALLOWED = """#!/bin/sh
-# A stand-in for the program of the helper application, on a Mac that allows everything.
+# A stand-in for the program of the helper application, on a Mac whose person allows everything
+# once they are asked.
 echo "JobOS $*" >> "$0.calls"
-if [ "$1" = state ]; then
+if [ "$1" != state ]; then
+    touch "$0.asked"
+elif [ -e "$0.asked" ]; then
     echo '{"microphone":"granted","screen":true}'
+else
+    echo '{"microphone":"unknown","screen":false}'
 fi
 """
 
@@ -288,7 +293,7 @@ OPEN = """#!/bin/sh
 # A stand-in for `open` of macOS: it runs the program of the application that it is given, with
 # the words after --args, and writes what the program prints into the file after -o.
 answer=/dev/null
-while [ "$1" != --args ]; do
+while [ $# -gt 0 ] && [ "$1" != --args ]; do
     case "$1" in
         -o) answer=$2; shift ;;
         -*) ;;
@@ -296,7 +301,7 @@ while [ "$1" != --args ]; do
     esac
     shift
 done
-shift
+[ $# = 0 ] || shift
 exec "$app/Contents/MacOS/JobOS" "$@" >> "$answer"
 """
 
@@ -372,7 +377,7 @@ class CheckAndAllow(AMac):
         self.assertIn("macOS lets JobOS record the screen, the sound the Mac plays and the "
                       "microphone.", out)
         self.assertEqual(self.program.with_name("JobOS.calls").read_text(encoding="utf-8"),
-                         f"JobOS --for {os.getpid()}\nJobOS state\n",
+                         "JobOS state\nJobOS \nJobOS state\n",
                          "asked, and then asked what is allowed")
 
 

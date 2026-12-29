@@ -24,6 +24,7 @@ it.
 from __future__ import annotations
 
 import array
+import contextlib
 import ctypes
 import functools
 import json
@@ -96,19 +97,23 @@ def bundle(app: str) -> Path | None:
 # what such a one is told, the recorder is told. So the two functions below have macOS open the
 # application, with `open`, and never start its program themselves.
 
+ANSWER_SECONDS = 300.0
+"""How long `ask` waits for the person's answers."""
+
+
 def ask(app: str, wait: bool = True) -> None:
     """Have the application whose program is `app` ask the person for what macOS does not allow it
-    yet. Returns once the screen is allowed, or after the five minutes that the application waits
-    for that. Without `wait` it returns as soon as the application is open, which then waits its
-    five minutes whatever becomes of this program.
+    yet. Returns when the application has ended, which it does once everything is answered, or after
+    five minutes. Without `wait` it returns as soon as the application is open.
 
-    The application is no child of this program, so a Ctrl-C does not reach it. It is told the
-    number of this process, and ends with it. One that was built before it knew that word asks all
-    the same, as it does for any word that begins with a hyphen, and waits its time.
+    The application is no child of this program and outlives it. While its question about the
+    microphone stands it waits, because the question about the screen comes from it alone, after
+    that answer. A second one that is opened meanwhile asks nothing and ends with the first.
 
     Raises `OSError` with what `open` said where macOS does not open the application.
     """
-    _open(app, ["-W"] if wait else [], ["--for", str(os.getpid())] if wait else [])
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        _open(app, ["-W"] if wait else [], [], timeout=ANSWER_SECONDS if wait else None)
 
 
 def allowed(app: str) -> dict:
