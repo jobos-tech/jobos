@@ -34,7 +34,7 @@ class Made:
         self.process, self.title, self.box, self.kind = process, title, box, kind
         self.style, self.visible, self.minimized = style, visible, minimized
         self.cloaked = cloaked
-        self.affinity = affinity    # where the window is shown, None where Windows does not tell
+        self.affinity = affinity    # where it is to be shown, None where Windows does not tell
         self.region = region        # the kind of the region to which it is cut, 0 for none
         self.inside = inside        # the window that an application of the Store has in its frame
         self.behind = behind        # the one that does not answer, for which this one stands
@@ -223,14 +223,29 @@ class Windows(Case):
             self.assertEqual(self.seen(Made(10, "over it", (0, 0, *SCREEN), style=style), vault),
                              titles, hex(style))
 
-    def test_a_window_that_no_picture_has_covers_nothing_in_a_picture(self):
-        """A program can keep a window of its own out of every picture of the screen. The picture
-        has what is behind it, or a black place."""
+    def test_a_window_that_its_program_keeps_out_of_pictures_has_no_place_in_one(self):
+        """A person sees it, and the picture has what is behind it or a black place. So nothing is
+        left out for it, and it hides nothing that a picture could have."""
         vault, whole = Made(20, "vault", (300, 300, 200, 200)), (0, 0, *SCREEN)
-        for affinity, titles in ((0x11, ["over it", "vault"]), (None, ["over it", "vault"]),
-                                 (0x1, ["over it"])):
+        for affinity, titles in ((0, ["over it"]), (0x1, ["vault"]), (0x11, ["vault"]),
+                                 # What is not known can be in a picture, and covers nothing.
+                                 (0x2, ["over it", "vault"]), (None, ["over it", "vault"])):
             self.assertEqual(self.seen(Made(10, "over it", whole, affinity=affinity), vault),
                              titles, affinity)
+
+    def test_a_window_that_is_kept_out_of_pictures_is_still_known(self):
+        """A person can put its program on the list by its name, and it is the one in front."""
+        vault = Made(20, "Example Bank - Vault", affinity=0x11)
+        self.desktop.ahead = vault
+        (one,) = self.look(vault)
+        self.assertEqual((one.app, one.name, one.title, one.front),
+                         ("Vault.exe", "Vault", "Example Bank - Vault", True))
+
+    def test_a_window_counts_again_as_soon_as_its_program_lets_it_into_pictures(self):
+        vault = Made(20, "vault", affinity=0x11)
+        self.assertEqual(self.seen(vault), [])
+        vault.affinity = 0
+        self.assertEqual(self.seen(vault), ["vault"])
 
     def test_a_window_that_is_cut_to_a_shape_covers_nothing(self):
         """As the notifications of Windows, whose box is larger than what is shown of them."""
@@ -293,6 +308,14 @@ class SmallPictures(Case):
             for self.desktop.apart, before in (([pictures], ()), ([], (pictures,))):
                 self.assertEqual([title for title in self.titles(*before) if title != "small"],
                                  ["over it", "covered", "minimized", "elsewhere"], kind)
+
+    def test_a_window_that_is_kept_out_of_pictures_is_in_no_small_one_either(self):
+        """Windows shows a black field for it, with its title."""
+        self.desktop.apart = [Made(30, kind=kind) for kind in IN_SMALL]
+        for affinity, titles in ((0, ["vault"]), (0x1, []), (0x11, []), (None, ["vault"])):
+            for how in ({}, {"minimized": True}, {"cloaked": 2}, {"box": None}):
+                self.assertEqual(self.seen(Made(20, "vault", affinity=affinity, **how)), titles,
+                                 (affinity, how))
 
     def test_such_a_window_that_is_not_shown_makes_no_difference(self):
         (kind, *_) = IN_SMALL
@@ -477,13 +500,14 @@ class OnWindows(unittest.TestCase):
         (one,) = self.find("JobOS layered test window")
         self.assertFalse(one.solid)
 
-    def test_a_window_that_no_picture_has_and_one_that_is_cut_are_not_solid(self):
+    def test_a_window_that_no_picture_has_has_no_place_and_one_that_is_cut_is_not_solid(self):
         child = self.open("JobOS kept test window")
-        for command, solid in (("keep 0", True), ("keep 1", True), ("keep 17", False),
-                               ("keep 0", True), ("cut 50", False)):
+        for command, placed, solid in (
+                ("keep 0", True, True), ("keep 1", False, False), ("keep 17", False, False),
+                ("keep 0", True, True), ("cut 50", True, False)):
             self.tell(child, command)       # WDA_MONITOR is 1, WDA_EXCLUDEFROMCAPTURE is 17
             (one,) = self.find("JobOS kept test window")
-            self.assertIs(one.solid, solid, command)
+            self.assertEqual((one.box[2] * one.box[3] > 0, one.solid), (placed, solid), command)
 
     def test_a_look_costs_little_and_leaves_no_handle_behind(self):
         count = ctypes.c_uint32()

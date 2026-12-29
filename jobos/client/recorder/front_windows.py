@@ -47,6 +47,15 @@ because their titles are in the language of the system or empty."""
 ANYWHERE = -32768, -32768, 32767, 32767
 """The edges of a window that can be at any place of any screen."""
 
+WITHHELD = 0x1, 0x11
+"""WDA_MONITOR and WDA_EXCLUDEFROMCAPTURE. With one of them a program keeps a window of its own out
+of every picture of the screen, as some password managers do. A person sees the window, and a
+picture has a black place there, or what is behind it. The small pictures of `PREVIEWS` have a black
+field for it."""
+
+NOWHERE = 0, 0, 0, 0
+"""The edges of a window that is in no picture."""
+
 PROGRAMS: dict[int, tuple[int, str, str]] = {}
 """For each process that had a window in the last look: an open handle of it, the name of its file,
 and what a person calls the program. While the handle is open, Windows gives the number of the
@@ -59,6 +68,9 @@ def look() -> list[front.Window]:
     While Windows shows small pictures of the windows (`PREVIEWS`), one that is minimized, covered
     or on another virtual desktop can be seen in such a picture. Every window is in the look then,
     with no place of its own, and none covers another.
+
+    A window that its program keeps out of pictures (`WITHHELD`) is in the look without a place. So
+    nothing is left out for it, and it is still known which program has it and that it is in front.
 
     Raises OSError where Windows does not tell them. No two threads may be in it at once.
     """
@@ -90,31 +102,33 @@ def look() -> list[front.Window]:
         placed = ask(handle, 9, byref(box), 16) == 0
         if not placed and not exists(handle):
             continue        # it went a moment ago
-        placed = placed and not in_small
-        left, top, right, bottom = box if placed else ANYWHERE
+        placed, shown = placed and not in_small, affinity(handle)
+        left, top, right, bottom = NOWHERE if shown in WITHHELD else box if placed else ANYWHERE
         kind = words("GetClassNameW", handle)
         process = maker(handle, kind)
         processes.add(process)
         app, name = program(process)
         found.append(front.Window(
             app, name, words("GetWindowTextW", handle), (left, top, right - left, bottom - top),
-            placed and covers(handle), handle == ahead and kind not in SURFACES))
+            placed and shown == 0 and covers(handle), handle == ahead and kind not in SURFACES))
     for process in PROGRAMS.keys() - processes:
         function("kernel32", "CloseHandle", c_int, c_void_p)(PROGRAMS.pop(process)[0])
     return found
 
 
+def affinity(handle: int) -> int | None:
+    """Where the program of a window wants it to be shown: 0 for everywhere, one of `WITHHELD` for
+    no picture of the screen, and None where Windows does not tell."""
+    said = c_uint32()
+    told = function("user32", "GetWindowDisplayAffinity", c_int, c_void_p, c_void_p)(
+        handle, byref(said))
+    return said.value if told else None
+
+
 def covers(handle: int) -> bool:
-    """Whether it is known that a picture of the screen has nothing of what is behind this window,
-    in the whole of its box."""
+    """Whether it is known that nothing of what is behind this window can be seen in its box."""
     style = function("user32", "GetWindowLongW", c_int, c_void_p, c_int)(handle, -20)
     if style & SHOWS_THROUGH:       # its GWL_EXSTYLE
-        return False
-    # A program can keep a window of its own out of every picture of the screen. A person sees the
-    # window then, and the picture has what is behind it: WDA_EXCLUDEFROMCAPTURE.
-    shown = c_uint32()
-    if not function("user32", "GetWindowDisplayAffinity", c_int, c_void_p, c_void_p)(
-            handle, byref(shown)) or shown.value == 0x11:
         return False
     # A window with a region is cut to it, and the box says nothing of that.
     return not function("user32", "GetWindowRgnBox", c_int, c_void_p, c_void_p)(
