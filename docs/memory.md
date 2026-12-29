@@ -178,13 +178,13 @@ It takes more of your agent's model each day, and `jobos server usage` shows wha
 a whole ([What the agent's models took](agents.md#what-the-agents-models-took)). `off` ends it, and
 the statements that are there stay.
 
-The pass reads a meeting that began after you turned this on, lasts two hours at most, and has a
-transcript and a record of it. It reads each one once. Where the server could take nothing of what
-the agent wrote, the meeting is read once more on another day. A run reads eight meetings at the
-most and no more than two hours of them together, the shortest first. The others wait for the next
-run, for as long as they are among those of the last fourteen days. A longer meeting, and one from
-before you turned this on, is read when you ask for it in a chat: "Read the meetings of this week
-for statements."
+The pass reads a meeting whose first words were said after you turned this on, which lasts two hours
+at most and has a transcript and a record of it. It reads each one once. Where the server could take
+nothing of what the agent wrote, the meeting is read once more on another day. A run reads eight
+meetings at the most and no more than two hours of them together, the shortest first. The others
+wait for the next run, for as long as they are among those of the last fourteen days. A longer
+meeting, and one that had begun before you turned this on, is read when you ask for it in a chat:
+"Read the meetings of this week for statements."
 
 The server holds each quote against the transcript. Whether the sentence says what was meant,
 whether something that was taken back later is still there as a decision, and what is missing, only

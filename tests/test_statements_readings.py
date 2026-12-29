@@ -2,6 +2,7 @@
 (`jobos.server.statements.Statements.marked`)."""
 
 import unittest
+from unittest import mock
 
 from jobos.server import meetings
 from jobos.server.statements import AGAIN_SECONDS, READ_MEETINGS, READ_SECONDS
@@ -186,6 +187,18 @@ class WhichAreToBeRead(ReadingsCase):
         self.turn(None)
         self.assertEqual(self.to_read(HOUR), [])
 
+    def test_words_are_looked_up_of_a_meeting_alone_that_was_going_on_when_it_was_turned_on(self):
+        """Every other one lies whole before that moment or whole after it, and the list of the
+        meetings is asked for often."""
+        self.now = T0 + 2 * 24 * HOUR + 60
+        self.turn(False)
+        self.turn(True)
+        for more, wanted in (({}, ["m2"]), ({"record": "none"}, []), ({"wording": None}, [])):
+            with self.subTest(more=more), \
+                    mock.patch.object(self.store.heard, "transcript", return_value=None) as asked:
+                self.to_read(*[HOUR] * 5, **more)
+                self.assertEqual([call.args[0]["id"] for call in asked.call_args_list], wanted)
+
     def test_no_more_are_read_in_one_run_than_two_hours_and_eight_meetings(self):
         minute = 60
         self.assertEqual((READ_SECONDS, READ_MEETINGS), (120 * minute, 8))
@@ -205,6 +218,54 @@ class WhichAreToBeRead(ReadingsCase):
         with self.store.transaction() as db:
             db.execute("UPDATE meetings SET open = 1")
         self.assertEqual(self.marks(None, None, None, True), [("none", False)])
+
+
+class FromItsFirstWords(ReadingsCase):
+    """A meeting begins with a quiet period, which can hold the moment at which the setting was
+    turned on. Then its first words decide whether it is read."""
+
+    def setUp(self):
+        super().setUp()
+        self.meeting = self.met()
+        self.recorded(self.meeting)
+        self.start, self.end = self.meeting["start"], self.meeting["end"]
+
+    def read(self, turned: float) -> bool:
+        """Whether the pass is to read the meeting where the setting was turned on so many seconds
+        after its start."""
+        now, self.now = self.now, self.start + turned
+        self.turn(False)
+        self.turn(True)
+        self.now = now
+        [(state, to_read)] = self.marks()
+        self.assertEqual(state, "none")
+        return to_read
+
+    def test_a_meeting_is_read_whose_first_words_were_said_after_it_was_turned_on(self):
+        first, long = SAID[0][0], self.end - self.start
+        for turned, wanted in ((-1, True), (0, True), (first - 1, True), (first, False),
+                               (first + 1, False), (SAID[1][0], False), (long - 1, False),
+                               (long, False), (long + P, False)):
+            with self.subTest(turned=turned):
+                self.assertIs(self.read(turned), wanted)
+
+    def test_what_was_said_first_is_what_the_transcript_has_now(self):
+        """A recording can come late, or be heard anew."""
+        self.assertIs(self.read(80), False)
+        self.transcript(self.meeting["id"], SAID[1:])
+        self.assertIs(self.read(80), True)
+        self.transcript(self.meeting["id"], SAID)
+        self.assertIs(self.read(80), False)
+
+    def test_the_start_decides_where_nobody_said_a_word(self):
+        self.transcript(self.meeting["id"], ())
+        self.assertIsNotNone(self.its_wording(self.meeting))
+        self.assertEqual([self.read(turned) for turned in (-1, 0, 80)], [True, False, False])
+
+    def test_the_start_decides_of_a_transcript_that_was_made_as_a_whole(self):
+        """Its times run late, and an earlier JobOS made it, which had no such setting."""
+        self.made_whole(self.meeting)
+        self.assertEqual([self.read(turned) for turned in (-1, 0, 60)], [True, False, False])
 
 
 if __name__ == "__main__":

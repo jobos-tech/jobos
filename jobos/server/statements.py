@@ -1167,11 +1167,11 @@ class Statements:
         a reading gave could be taken.
 
         `to_read` says whether the daily pass is to read it. While the setting `read_meetings` of
-        the job is on, that is a meeting that began after it was turned on, whose words are given
-        and whose record is current. One that was read is not read again, and one of which nothing
-        could be taken is read once more, on another day. Of all these it is the `READ_MEETINGS`
-        shortest, and no more of them than last `READ_SECONDS` together, so that a run comes to an
-        end.
+        the job is on, that is a meeting whose first words were said after it was turned on
+        (`_first_words`), whose words are given and whose record is current. One that was read is
+        not read again, and one of which nothing could be taken is read once more, on another day.
+        Of all these it is the `READ_MEETINGS` shortest, and no more of them than last
+        `READ_SECONDS` together, so that a run comes to an end.
         """
         # A list can have hundreds of meetings and as many readings. Most of the meetings were read
         # with the words that they have now, and a pairing has one reading of a wording, so that one
@@ -1206,11 +1206,14 @@ class Statements:
             state = ("none" if not its else "refused" if all(one["refused"] for one in its) else
                      "older")
             marked.append({**meeting, "statements": state, "to_read": False})
-            if (on is not None and meeting["start"] > on and meeting["record"] == "current"
+            # Words are looked up only of a meeting that was going on when the setting was turned
+            # on. No word lies before the start of its meeting.
+            if (on is not None and meeting["end"] > on and meeting["record"] == "current"
                     and meeting["wording"] is not None
                     and (state == "none" or state == "refused"
                          and sum(one["refused"] for one in its) == 1
-                         and now - its[0]["at"] > AGAIN_SECONDS)):
+                         and now - its[0]["at"] > AGAIN_SECONDS)
+                    and (meeting["start"] > on or self._first_words(job, meeting) > on)):
                 waiting.append(marked[-1])
 
         def length(meeting: dict) -> int:
@@ -1221,3 +1224,13 @@ class Statements:
             left -= length(meeting)
             meeting["to_read"] = left >= 0
         return marked
+
+    def _first_words(self, job: str, meeting: dict) -> float:
+        """The moment at which the first words of a meeting were said. A meeting begins with a quiet
+        period, so that is some minutes after its start.
+
+        Its start stands for it where nobody said a word, and where the transcript was made as a
+        whole. The times of such a one run late, and it is from before there was the setting that
+        this is asked for."""
+        kept = self._store.heard.transcript({**meeting, "job": job, "sound": meeting.get("input")})
+        return kept["turns"][0]["start"] if kept and kept["turns"] else meeting["start"]
