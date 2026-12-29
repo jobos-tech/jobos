@@ -39,6 +39,7 @@ PLAY = {
     "plan": "plus",             # OpenAI's word for the plan, to which Hermes gives capitals
     "windows": [["Session", 3.0], ["Weekly", 12.0]],
     "details": [],              # its lines on credits and on extra usage
+    "untold": "",               # why it gives neither, although it ends well
     "fails": {},                # the first words of a call of `hermes`, and its last line
     "says": {},                 # the same, and what it prints in the place of its own answer
     "hangs": [],                # the first words of calls that never end
@@ -296,13 +297,15 @@ class Player:
         if provider == GROK:
             fail(f"No account usage available for provider '{provider}': the provider has no usage "
                  "endpoint.")
+        untold = self.play["untold"]
         print(json.dumps({
             "provider": provider, "source": "usage_api", "title": "Account limits",
-            "plan": capitals(self.play["plan"]) if provider == CHATGPT else None,
+            "plan": capitals(self.play["plan"]) if provider == CHATGPT and not untold else None,
             "fetched_at": "2026-01-01T00:00:00+00:00",
             "windows": [{"label": label, "used_percent": used, "resets_at": None, "detail": None}
-                        for label, used in self.play["windows"]],
-            "details": self.play["details"], "unavailable_reason": None}, indent=2))
+                        for label, used in ([] if untold else self.play["windows"])],
+            "details": [] if untold else self.play["details"],
+            "unavailable_reason": untold or None}, indent=2))
 
     def plugins(self, action, *words):
         agent = self.agent()

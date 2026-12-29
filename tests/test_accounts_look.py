@@ -303,6 +303,28 @@ class Account(Case):
         self.world.play(fails={}, says={"usage": "no JSON at all"})
         self.assertIn("could not be asked: no JSON at all.", self.says())
 
+    def test_only_the_limits_that_are_given_are_said(self):
+        """OpenAI can give the one of the week alone."""
+        self.on_chatgpt()
+        self.world.play(windows=[["Weekly", 3.0]])
+        self.assertEqual(self.says(), f"{self.ON_CHATGPT}Used of the plan's limits: Weekly 3%.")
+
+    def test_that_openai_was_asked_too_often_is_said_in_place_of_the_limits(self):
+        """Hermes ends well then, and gives neither the limits nor the plan."""
+        self.on_chatgpt()
+        self.world.play(untold="Rate limited; retry after in 2m (2026-01-01 00:02 UTC)")
+        self.assertEqual(self.says(), (
+            "is set to your ChatGPT plan, with the model gpt-6-sol, and is signed in. How much of "
+            "the plan is used could not be asked: Rate limited; retry after in 2m (2026-01-01 "
+            "00:02 UTC)."))
+
+    def test_that_claudes_program_does_not_tell_the_limits_is_said_in_their_place(self):
+        self.on_claude(planTier="max_20x")
+        self.world.play(untold="Claude Code did not answer in time")
+        self.assertEqual(self.says(), (
+            f"is set to your Claude plan, Ultra, with the model sonnet, and is signed in as {WHO}. "
+            "How much of the plan is used could not be asked: Claude Code did not answer in time."))
+
     def test_a_program_that_never_answers_is_waited_for_no_longer_than_its_time(self):
         self.on_chatgpt()
         self.world.play(hangs=["usage"])

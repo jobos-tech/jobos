@@ -615,7 +615,9 @@ def _claude_says(program: str, own: str, asked: _Hermes) -> dict:
 
 
 def _with_limits(asked: _Hermes, plan: Plan, held: _Held) -> _Held:
-    """`held` with how much of the plan is used, and with what the account pays apart from it."""
+    """`held` with how much of the plan is used, and with what the account pays apart from it. Only
+    the limits that the provider gave are there: OpenAI can leave out the one of the session. Where
+    none could be asked, Hermes can end well all the same and give the reason in their place."""
     try:
         said = asked.ask("usage", "--provider", plan.provider, "--json")
     except HermesFailed as error:
@@ -628,8 +630,9 @@ def _with_limits(asked: _Hermes, plan: Plan, held: _Held) -> _Held:
                  and isinstance(each.get("used_percent"), (int, float)))
     besides = tuple(_shown(str(line)) for line in told.get("details") or ()
                     if re.match(r"(?:Usage c|C)redits |Extra usage: (?!off)", str(line)))
+    untold = told.get("unavailable_reason")
     return held._replace(plan=held.plan or _called(plan, told.get("plan")), used=used,
-                         besides=besides)
+                         besides=besides, untold=_line(str(untold)) if untold else "")
 
 
 # What is said of it
