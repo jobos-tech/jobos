@@ -220,7 +220,7 @@ def report(dirs: paths.Dirs, last: Pass | None = None) -> dict:
                 if segment.start >= since]
     return {
         "client": {"version": jobos.__version__, "system": system_name()},
-        "paused": pairing.paused_flag(dirs).exists(),
+        "paused": pairing.is_paused(dirs),
         "ring": {
             "segments": len(segments),
             "bytes": sum(segment.size for segment in segments),

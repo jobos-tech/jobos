@@ -577,7 +577,7 @@ class Worker:
     def _wanted(self) -> tuple[pairing.Pairing, Switch] | None:
         """The pairing and the switch by which a pass is made now, or None where none is."""
         switched = switch(self.dirs)
-        if self.stop.is_set() or not switched.on or pairing.paused_flag(self.dirs).exists():
+        if self.stop.is_set() or not switched.on or pairing.is_paused(self.dirs):
             return None
         current = pairing.load(self.dirs)
         return None if current is None else (current, switched)

@@ -3,7 +3,7 @@
 The pairing is one private file. Beside it stands a flag file that the recorder watches: while
 the flag exists this computer is paired and may record. Removing the pairing removes the flag,
 and the recorder stops within one of its passes. A second flag pauses the recording while it
-exists (`paused_flag`).
+exists (`paused_flag`). It can say when the pause ends, and the recorder then lets go of it.
 
 A third file notes for which server and job this computer records, and since when. It outlives the
 pairing, so that a later pairing can tell whether what is still in the ring is its own. A recording
@@ -14,7 +14,10 @@ found, and is never sent under this one (`recorded_since`).
 from __future__ import annotations
 
 import errno
+import math
 import os
+import re
+import secrets
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -39,32 +42,123 @@ def paired_flag(dirs: paths.Dirs) -> Path:
 
 
 def paused_flag(dirs: paths.Dirs) -> Path:
-    """The flag of a pause. That it exists is all that the recorder and the reader of chats ask.
-    Its text says whose pause it is (`whose_pause`)."""
+    """The flag of a pause. That it exists is all that the recorder asks in a pass, once it has let
+    go of one whose time is over (`let_go`). Everybody else asks `is_paused`, because no recorder
+    need be there. Its text says whose pause it is (`whose_pause`)."""
     return dirs.state / "paused"
 
 
+def is_paused(dirs: paths.Dirs) -> bool:
+    """Whether recording is paused now. A flag that cannot be read at this moment is taken for a
+    pause that goes on."""
+    flag = paused_flag(dirs)
+    try:
+        return whose(flag) is not None
+    except OSError:
+        return flag.exists()
+
+
 def whose_pause(dirs: paths.Dirs) -> str | None:
-    """Whose pause is in force: the text that `pause_for` was given, an empty one for the
-    person's own, None while recording is not paused."""
+    """Whose pause is in force: the text that `pause_for` was given, for the person's own an empty
+    one or one with its end (`persons`), None while recording is not paused. A pause whose time is
+    over is none, also where its flag is still there."""
     return whose(paused_flag(dirs))
 
 
 def whose(flag: Path) -> str | None:
     """`whose_pause` for the recorder, which has the flag from its settings."""
+    return _in_force(_text(flag), time.time())
+
+
+def _text(flag: Path) -> str | None:
+    """What the flag says, None where there is none."""
     try:
         return files.patiently(flag.read_text, "utf-8", "replace")
     except FileNotFoundError:
         return None
 
 
-def pause(flag: Path) -> None:
-    """Pause recording for the person, until the person resumes it. `flag` is `paused_flag`, which
-    the recorder has from its settings.
+_WITH_AN_END = re.compile("until ([0-9]+) since ([0-9]+)")
+"""The text of a pause that ends by itself: when, and when it began, in seconds since 1970."""
 
-    It has no text then, whatever it held. So a pause that `pause_for` made is the person's from
-    now on, and does not end with the work that it was made for."""
-    files.write_atomic(flag, "")
+CORRECTED_SECONDS = 60
+"""By how much a clock can be set back to before the beginning of a pause, and the pause keeps its
+end. It lasts longer by no more than that. Systems correct their clocks by a second now and then."""
+
+
+def persons(whose: str | None) -> bool:
+    """Whether a pause with this text (`whose_pause`) is the person's own, with its end or without
+    one."""
+    return whose == "" or ends_at(whose) is not None
+
+
+def ends_at(whose: str | None) -> int | None:
+    """When a pause with this text (`whose_pause`) ends by itself, in seconds since 1970. None for
+    one that lasts until somebody ends it, and for none."""
+    found = _WITH_AN_END.fullmatch(whose or "")
+    return None if found is None else int(found[1])
+
+
+def paused_until(flag: Path) -> float | None:
+    """When the pause that is in force ends by itself, as `ends_at` says it."""
+    return ends_at(whose(flag))
+
+
+def _in_force(text: str | None, now: float) -> str | None:
+    """What stands at the moment `now` of a pause whose flag has this text: the text, or None where
+    the time of the pause is over.
+
+    Where the clock was set back to before its beginning, the pause begins anew by the new clock and
+    for the same time. An end that came early would have recorded what the person wanted unrecorded.
+    So the pause lasts about twice as long as they asked for at the most, and never less."""
+    found = _WITH_AN_END.fullmatch(text or "")
+    if found is None:
+        return text
+    until, since = int(found[1]), int(found[2])
+    if since - now > CORRECTED_SECONDS:
+        return _for_a_time(now + until - since, now)
+    return None if now >= until else text
+
+
+def _for_a_time(until: float, now: float) -> str:
+    """The text of a pause from `now` to `until`, in whole seconds that hold all of it."""
+    return f"until {math.ceil(until)} since {int(now)}"
+
+
+def let_go(flag: Path, now: float) -> bool:
+    """Remove the flag of a pause whose time is over, and say whether that was done. The recorder
+    asks this before it looks at the flag, in every pass. So no other program has to live until
+    then, and a computer that sleeps or is off at that moment records again with the recorder's
+    next pass. A pause that begins anew because the clock was set back (`_in_force`) gets its new
+    text here.
+
+    The flag is moved aside and read once more before it is removed. A pause that the person makes
+    after the first look is put back, and not removed for the one before it."""
+    text = _text(flag)
+    stands = _in_force(text, now)
+    if stands == text:
+        return False
+    if stands is not None:
+        files.write_atomic(flag, stands)
+        return False
+    aside = flag.with_name(f"{flag.name}.{secrets.token_hex(4)}.tmp")
+    try:
+        files.patiently(os.replace, flag, aside)
+    except FileNotFoundError:
+        return False        # the person has resumed meanwhile
+    if _in_force(_text(aside), now) is None:
+        return files.remove(aside)
+    files.patiently(os.replace, aside, flag)
+    return False
+
+
+def pause(flag: Path, until: float | None = None) -> None:
+    """Pause recording for the person, until the person resumes it or, where `until` is given,
+    until that moment. `flag` is `paused_flag`, which the recorder has from its settings.
+
+    What it held before does not count any more. So a pause that `pause_for` made is the person's
+    from now on, and does not end with the work that it was made for."""
+    files.write_atomic(flag, "" if until is None else _for_a_time(until, time.time()))
 
 
 def pause_for(dirs: paths.Dirs, whose: str) -> bool:
@@ -76,10 +170,9 @@ def pause_for(dirs: paths.Dirs, whose: str) -> bool:
     The flag appears with its text in it. A program that is ended in between, or a disk that is
     full, leaves none that would read as the person's.
     """
-    flag = paused_flag(dirs)
-    if flag.exists():
+    if is_paused(dirs):
         return False
-    files.write_atomic(flag, whose)
+    files.write_atomic(paused_flag(dirs), whose)
     return True
 
 

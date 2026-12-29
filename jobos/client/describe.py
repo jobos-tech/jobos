@@ -50,8 +50,8 @@ _NOT_RECORDING = {
 PAUSED = "Recording is paused. `jobos client resume` allows it again."
 PAUSED_FOR_A_DELETION = ("Recording is paused for a deletion. The recorder ends that pause by "
                          "itself, as soon as it has closed its files and deleted what is to go.")
-"""What is said of a pause that is in force, of the person's own and of one that a deletion has
-made (`deletions.pauses`)."""
+"""What is said of a pause that is in force, of the person's own without an end and of one that a
+deletion has made (`deletions.pauses`). `paused_for_a_time` has the words for one with an end."""
 
 SHARE_ENDED = ("The share of the screen has just ended. If you ended it yourself, recording stays "
                "paused, and `jobos client resume` allows it again. Otherwise it goes on in a few "
@@ -63,6 +63,13 @@ _TAKES_A_PAUSE = ("recording", "consent_needed", "locked", "dark", "opening", "s
 """The gates that become `paused` once the recorder has looked again after a pause. A computer
 that is not paired, and one at whose screen nobody is logged in, keep their gate through a
 pause. What becomes of a gate that JobOS does not know is not known either."""
+
+
+def paused_for_a_time(until: float, now: float, how: str = "") -> list[str]:
+    """What is said of a pause of the person's that ends by itself, in two sentences: until when it
+    lasts, and what ends it now. `how` is what a command has to add about how it came to be."""
+    return [f"Recording is paused until {moment(until, now)}{how}, and goes on by itself then.",
+            "`jobos client resume` allows it again now."]
 
 
 def _records_nothing(status: dict, gate: str) -> str:

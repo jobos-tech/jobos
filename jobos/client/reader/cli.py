@@ -17,7 +17,7 @@ from collections import Counter
 from dataclasses import asdict
 
 from jobos import paths
-from jobos.client import pairing
+from jobos.client import describe, pairing
 from jobos.client.reader import run, teams
 from jobos.client.reader.browser import BrowserError, ChromeUse
 
@@ -107,7 +107,12 @@ def _status(args: argparse.Namespace) -> int:
     if switched.on:
         print(f"The reader is on since {_at(switched.since / 1000)}. Your own messages are known "
               f"by the name {_names(switched)}.")
-        if pairing.paused_flag(dirs).exists():
+        whose = pairing.whose_pause(dirs)
+        until = pairing.ends_at(whose)
+        if until is not None:
+            print(f"The client is paused until {describe.moment(until, time.time())}, so nothing "
+                  "is read until then.")
+        elif whose is not None:
             print("The client is paused, so nothing is read until `jobos client resume`.")
         if last is None:
             print("No pass has been made yet. The reader works while `jobos client run` runs.")

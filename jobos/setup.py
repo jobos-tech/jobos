@@ -1048,7 +1048,7 @@ class Setup:
 
     def paused(self) -> bool:
         """Whether recording is paused, by the person or by a share that the person ended."""
-        return pairing.paused_flag(self.dirs).exists()
+        return pairing.is_paused(self.dirs)
 
     def recorder_runs(self) -> bool:
         return describe.runs(self.status(), self.clock(), self.held())

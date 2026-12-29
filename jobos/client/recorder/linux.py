@@ -641,9 +641,9 @@ class Capture:
             self.close()
         if self.holder and not wanted and not self.asking:
             ended = [answer for answer in self.close() if answer.get("closed")]
-            # The person can have ended the share a moment before a pause that is not theirs. That
-            # of a deletion ends by itself, and unheard, the share would be opened again then. On
-            # a locked screen it was the lock, which can be over by the time at which
+            # The person can have ended the share a moment before a pause that ends by itself, as
+            # that of a deletion does, or one for a time. Unheard, the share would be opened again
+            # then. On a locked screen it was the lock, which can be over by the time at which
             # `_closed_by_whom` looks.
             if ended and self.gate == "paused" and not self.locked:
                 self._outside_close(ended[0].get("why", ""))

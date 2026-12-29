@@ -99,6 +99,16 @@ recording at the desktop's own sign for it, on Wayland or on macOS, has paused i
 system](#capture-per-system)). The server has no way to start a recording that the client has
 paused.
 
+A pause can have an end: `jobos client pause --for 30m`. The flag that stands for a pause then says
+when it ends and when it began, by this computer's clock, and the recorder removes it in its first
+pass after that moment. No other program has to live until then, and a computer that sleeps or is
+off at the end of the pause records again once the recorder makes its next pass. Where the clock is
+set back to before the beginning of the pause, by more than a minute, the pause begins anew by the
+new clock and for the same time: one that ended early would record what somebody wanted unrecorded.
+A clock that is set forward past the end does end the pause, because the flag cannot tell that from
+a computer that has slept. While no recorder runs the flag stays, and every command takes a pause
+whose time is over for none.
+
 One recorder writes a ring. A recorder claims its ring before it writes anything, and one that is
 started for a ring that is claimed says that a recorder already runs, and ends. The claim is a lock
 on `recorder.lock`, which the system gives up when the process ends, however it ends: an advisory
@@ -387,10 +397,11 @@ paused until it is closed. The flag of that pause holds the deletion's identifie
 uploader ends the pause where the command is gone. The uploader ends it as well where the recorder
 has stopped its writers but could not end an encoder, and a minute has passed since the deletion was
 asked for: nothing would be recorded for as long as that encoder runs. Its file is deleted once the
-recorder has begun the next one. A pause of the person's has a flag without a text, which `jobos
-client pause` and a stop at the desktop's own sign write also over a deletion's, and no deletion
-ends it. The pause that `jobos client leave` makes for its last delivery has none either, so where
-that command is killed, recording stays paused until the person resumes it.
+recorder has begun the next one. A pause of the person's has a flag without a text, or with the end
+of the pause in it. `jobos client pause` and a stop at the desktop's own sign write theirs also over
+a deletion's, and no deletion ends it. A stop at the sign has no end, also where it comes during a
+pause that has one. The pause that `jobos client leave` makes for its last delivery has no text
+either, so where that command is killed, recording stays paused until the person resumes it.
 
 A person can end the share shortly before a deletion pauses, and the recorder looks only every five
 seconds. So where the recorder ends the process that holds the share on Wayland for the pause, it

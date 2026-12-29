@@ -120,6 +120,9 @@ def deliver_the_last(dirs: paths.Dirs, clock=time) -> bool:
             pass
         return False
     flag = pairing.paused_flag(dirs)
+    # A pause that ends before the delivery can be over counts as none. The recorder would record
+    # again meanwhile, and what it has open is not delivered.
+    pairing.let_go(flag, time.time() + LEAVE_SECONDS)
     paused_here = not flag.exists()
     flag.touch()
     try:

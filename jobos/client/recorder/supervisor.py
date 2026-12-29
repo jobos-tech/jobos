@@ -734,7 +734,7 @@ def person_paused(cfg: dict) -> bool:
     the next pass looks again."""
     pause = cfg.get("pause_path")
     try:
-        return bool(pause) and pairing.whose(Path(pause)) == ""
+        return bool(pause) and pairing.persons(pairing.whose(Path(pause)))
     except OSError:
         return False
 
@@ -1418,6 +1418,16 @@ class Ring:
         except OSError:
             pass
 
+    def let_go_of_the_pause(self) -> None:
+        """End a pause whose time is over, before this pass looks whether there is one. A flag that
+        cannot be removed at this moment pauses until a later pass has removed it."""
+        pause = self.cfg.get("pause_path")
+        try:
+            if pause and pairing.let_go(Path(pause), now()):
+                log(self.logfh, "the pause has ended, because its time is over")
+        except OSError:
+            pass
+
     def allowed(self, answer: str) -> str:
         """The signal of this pass: what the capture module has answered, or "" while this
         computer is not paired or recording is paused.
@@ -1490,6 +1500,7 @@ class Ring:
             while not self.stop_flag:
                 self.follow()
                 self.note()
+                self.let_go_of_the_pause()
                 if self.away():
                     # The module is not asked. It could open the screen, and nothing would be
                     # recorded.

@@ -137,7 +137,7 @@ It asks for a line with a code that is not for you to read
 
 Tell the person this, and you are done:
 
-- `jobos client pause` stops the recording until `jobos client resume`.
+- `jobos client pause` stops the recording until `jobos client resume`, or for a time: `--for 30m`.
 - `jobos client delete --last 15m` deletes what was recorded in the last fifteen minutes.
 - `jobos server page --open` shows a day in their browser. They run it, and not you.
 - [Removing JobOS](../README.md#removing-jobos) has the lines that remove it. If you run them for

@@ -350,6 +350,7 @@ Each step of the setup is a command of its own. With the server and the recorder
    what it recorded last before it ends. `jobos server stop` ends the server. `jobos client
    pause` and `jobos client resume` stop and allow recording while the recorder runs, and a
    paused recorder delivers what it recorded last within seconds, once it has closed its files.
+   With `--for 30m`, `jobos client pause` ends by itself: the recorder goes on after half an hour.
    A second `jobos client run` beside a running recorder says that a recorder already runs, and
    ends.
 

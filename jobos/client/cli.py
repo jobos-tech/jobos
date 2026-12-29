@@ -62,7 +62,11 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     status.add_argument("--json", action="store_true")
     status.set_defaults(run=_status)
 
-    pause = actions.add_parser("pause", help="stop recording until `jobos client resume`")
+    pause = actions.add_parser(
+        "pause", help="stop recording for a time, or until `jobos client resume`")
+    pause.add_argument("--for", dest="duration", metavar="DURATION",
+                       help="record again by itself after this long, such as 30m, 90s or 2h "
+                            "(default: not before `jobos client resume`)")
     pause.set_defaults(run=_pause)
     resume = actions.add_parser("resume", help="allow recording again")
     resume.set_defaults(run=_resume)
@@ -312,10 +316,7 @@ def _stretch(args: argparse.Namespace, now: int) -> tuple[int, int | None]:
 
     begin = args.begin
     if args.last is not None:
-        found = re.fullmatch("([0-9]*[1-9][0-9]*)([smh])", args.last)
-        if found is None:
-            raise ValueError(f"not a duration: {args.last} (try 15m, 90s or 2h)")
-        return max(0, now - int(found[1]) * {"s": 1, "m": 60, "h": 3600}[found[2]]), None
+        return max(0, now - _duration(args.last)), None
     if args.day is not None:
         try:
             day = date.fromisoformat(args.day)
@@ -340,6 +341,14 @@ def _stretch(args: argparse.Namespace, now: int) -> tuple[int, int | None]:
     if last <= first:
         raise ValueError("--to has to be later than --from")
     return first, last
+
+
+def _duration(words: str) -> int:
+    """How many seconds a duration such as 15m has. Raises `ValueError` for what is none."""
+    found = re.fullmatch("([0-9]*[1-9][0-9]*)([smh])", words)
+    if found is None:
+        raise ValueError(f"not a duration: {words} (try 15m, 90s or 2h)")
+    return int(found[1]) * {"s": 1, "m": 60, "h": 3600}[found[2]]
 
 
 def _what_goes(found: list[deletions.Held], first: int, last: int | None,
@@ -518,9 +527,12 @@ def _what_went(dirs: paths.Dirs, done: deletions.Cleared, entry: deletions.Delet
     if deletions.pauses(whose):
         print(describe.PAUSED_FOR_A_DELETION)
     elif whose is not None:
-        how = ("because you paused it meanwhile" if before is None or deletions.pauses(before)
-               else "as it was before")
-        print(f"Recording is paused, {how}. `jobos client resume` allows it again.")
+        how = ", as it was before" if whose == before else ", because you paused it meanwhile"
+        until = pairing.ends_at(whose)
+        if until is None:
+            print(f"Recording is paused{how}. `jobos client resume` allows it again.")
+        else:
+            print(*describe.paused_for_a_time(until, now, how))
     elif done.paused:
         # The recorder ends the share itself for a pause, so it knows by then whether the desktop
         # had ended it, and decides some seconds later whether that was the person.
@@ -571,7 +583,7 @@ def _status(args: argparse.Namespace) -> int:
         print("Not paired. Pair this computer with: jobos client join SERVER CODE")
     else:
         print(f"Paired with {known.server}, recording for {_job(known)}.")
-    now, held = time.time(), _held(dirs)
+    now, held, whose = time.time(), _held(dirs), pairing.whose_pause(dirs)
     runs = describe.runs(found["recorder"], now, held)
     # Reading the version takes longer than the rest of this command, and only a recorder
     # that runs is held against it.
@@ -581,7 +593,7 @@ def _status(args: argparse.Namespace) -> int:
     entry = ((not runs or describe.from_another(found["recorder"], installed))
              and _starts_at_login())
     for line in describe.lines(found["recorder"], now, entry=entry, held=held,
-                               installed=installed, paused=found["paused"]):
+                               installed=installed, paused=whose is not None):
         print(line)
     named = pairing.ring_dir(dirs)
     if runs and not found["recorder"].get("ring_away") and named.is_absolute():
@@ -589,9 +601,11 @@ def _status(args: argparse.Namespace) -> int:
         at = pairing.recorder_dir(dirs)
         if os.path.realpath(at) != os.path.realpath(named):
             print(describe.by_other_settings(at, named))
-    if found["paused"]:
-        print(describe.PAUSED_FOR_A_DELETION if deletions.pauses(pairing.whose_pause(dirs))
-              else describe.PAUSED)
+    until = pairing.ends_at(whose)
+    if until is not None:
+        print(*describe.paused_for_a_time(until, now))
+    elif whose is not None:
+        print(describe.PAUSED_FOR_A_DELETION if deletions.pauses(whose) else describe.PAUSED)
     still = None if known is None else run.standstill(dirs, known)
     if still is not None:
         print(still.why(known.server), still.waits(runs, time.time()))
@@ -631,9 +645,23 @@ def _starts_at_login() -> bool:
 
 
 def _pause(args: argparse.Namespace) -> int:
-    dirs = paths.prepare(paths.dirs())
-    pairing.pause(pairing.paused_flag(dirs))
-    print(describe.PAUSED)
+    flag, now = pairing.paused_flag(paths.prepare(paths.dirs())), time.time()
+    if args.duration is None:
+        pairing.pause(flag)
+        print(describe.PAUSED)
+        return 0
+    try:
+        until = math.ceil(now + _duration(args.duration))
+        said = describe.paused_for_a_time(until, now)
+    except ValueError as error:
+        print(f"jobos: {error}", file=sys.stderr)
+        return 1
+    except (OverflowError, OSError):    # the calendar of this system does not reach so far
+        print(f"jobos: {args.duration} is too long. Without --for the pause lasts until `jobos "
+              "client resume`.", file=sys.stderr)
+        return 1
+    pairing.pause(flag, until)
+    print(*said, sep="\n")
     return 0
 
 
