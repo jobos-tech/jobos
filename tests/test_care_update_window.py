@@ -10,13 +10,15 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import autostart, files, update
+from jobos import about, autostart, files, update
 from tests import test_install_scripts as scripts
 from tests.care_update_support import NEW, OLD, Computer
 
 INSTALL_LINE = "irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex"
 
 ARCHIVE = "https://github.com/jobos-tech/jobos/archive/refs/heads/main.tar.gz"
+
+COMMIT = "4b066ec000000000000000000000000000000000"
 
 GOES_ON = ("The update goes on in the window that has opened, and ends there. If that window is "
            "closed before it asks for Enter, `jobos update --finish` goes on from there.\n")
@@ -108,9 +110,9 @@ class Update(Computer):
         (self.tool / "uv-receipt.toml").write_text(
             f"[tool]\nrequirements = [{', '.join(entries)}]\n", encoding="utf-8")
 
-    def fetching(self, status=0):
-        """uv, asked before a window opens. `fetched` is what it was asked then, and what of the
-        roles was ended by that time."""
+    def fetching(self, status=0, commit=None):
+        """uv, asked before a window opens, which fetches a JobOS of this commit. `fetched` is what
+        it was asked then, and what of the roles was ended by that time."""
         self.fetched = []
 
         def asks(words):
@@ -120,9 +122,55 @@ class Update(Computer):
             self.aside = Path(aside)
             if isinstance(status, OSError):
                 raise status
+            if commit is not None:
+                (self.aside / "jobos").mkdir()
+                (self.aside / "jobos" / "commit.txt").write_text(commit, encoding="utf-8")
             return status
 
         return mock.patch.object(update, "_ask_uv", asks)
+
+    def installed_of(self, commit):
+        """The installed JobOS carries this commit, as one from an archive does."""
+        file = self.tmp / "commit.txt"
+        file.write_text(commit, encoding="utf-8")
+        return mock.patch.object(about, "COMMIT_FILE", file)
+
+    def test_where_the_newest_is_installed_nothing_is_ended_and_no_window_opens(self):
+        """An agent that updates every day would cost a recording each time."""
+        self.receipt(f"{{ name = 'jobos', url = '{ARCHIVE}' }}")
+        with self.installed_of(f"{COMMIT}\n"), self.fetching(commit=f"{COMMIT}\n"):
+            code, out, err = self.run_with(AssertionError("a window was opened"))
+        self.assertEqual((code, err, self.events), (0, "", []))
+        self.assertIn(f"\nAsking uv for the newest ...\nInstalled as before: JobOS {OLD}.\n", out)
+        self.assertTrue(out.endswith(", the server and the recorder.\n"), out)
+        self.assertIsNone(self.journal())
+
+    def test_a_role_that_runs_from_an_older_jobos_is_started_again_there_too(self):
+        """As after the install line, where the finish was not run."""
+        self.receipt(f"{{ name = 'jobos', url = '{ARCHIVE}' }}")
+        self.starts("client", jobos=NEW)
+        with self.installed_of(COMMIT), self.fetching(commit=COMMIT):
+            code, _, err = self.run_with(AssertionError("a window was opened"))
+        self.assertEqual((code, err, self.events), (0, "", ["end client", "start client"]))
+
+    def test_a_copy_that_was_asked_for_is_made_there_too(self):
+        self.receipt(f"{{ name = 'jobos', url = '{ARCHIVE}' }}")
+        with self.installed_of(COMMIT), self.fetching(commit=COMMIT):
+            _, out, _ = self.run_with(AssertionError("a window was opened"), "--copy-records")
+        self.assertIn("This computer has no server's records, so none were copied.\n", out)
+
+    def test_where_a_commit_cannot_be_told_the_window_decides_as_before(self):
+        self.receipt(f"{{ name = 'jobos', url = '{ARCHIVE}' }}")
+        for installed, fetched in ((COMMIT, "a" * 40), (COMMIT, "$Format:%H$\n"), (COMMIT, None),
+                                   ("$Format:%H$\n", "$Format:%H$\n"), ("$Format:%H$\n", COMMIT)):
+            with self.subTest(installed=installed, fetched=fetched), \
+                    self.installed_of(installed), self.fetching(commit=fetched):
+                self.set_up()
+                self.events.clear()
+                code, out, _ = self.run_with(Window(self))
+                self.assertEqual((code, self.events), (0, ["end server", "end client"]))
+                self.assertTrue(out.endswith(GOES_ON), out)
+                files.remove(update.journal_file(self.dirs))
 
     def test_the_newest_is_fetched_before_anything_is_ended(self):
         fetch = [*self.uv, "pip", "install", "--target", "ASIDE", "--refresh-package", "jobos",

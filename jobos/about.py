@@ -55,13 +55,14 @@ def origin() -> dict:
     return said if isinstance(said, dict) else {}
 
 
-def _packed() -> str | None:
-    """The commit that `COMMIT_FILE` names, or None: the file holds one where its content
+def _packed(file: Path | None = None) -> str | None:
+    """The commit that `COMMIT_FILE` names, or that `file` does, which is the same one of another
+    JobOS. None where it names none: the file holds one where its content
     is the forty characters of a full identifier, with or without a line end, and nothing
     else. The placeholder of a clone is no commit, and a file that is missing or cannot be
     read names none."""
     try:
-        text = COMMIT_FILE.read_text(encoding="utf-8")
+        text = (file or COMMIT_FILE).read_text(encoding="utf-8")
     except (OSError, ValueError):
         # No file, one that cannot be read, or bytes that are no text.
         return None

@@ -1126,13 +1126,17 @@ def _archive() -> str | None:
         return None
 
 
-def _fetches(uv: list[str], archive: str) -> bool:
+def _fetched(uv: list[str], archive: str) -> str | None:
     """Have uv fetch and build the newest JobOS while everything goes on running, so that a network
     that is away or slow costs no recording. uv keeps what it has built, and upgrades from that
-    without a network once nothing runs any more. What it installs here is thrown away."""
+    without a network once nothing runs any more. What it installs here is thrown away. Returns the
+    commit of the JobOS that was fetched, an empty text where that names none, and None where uv
+    failed."""
     with tempfile.TemporaryDirectory(prefix="jobos-", ignore_cleanup_errors=True) as aside:
-        return _ask_uv([*uv, "pip", "install", "--target", aside, "--refresh-package", "jobos",
-                        "--python", autostart._python(), archive]) == 0
+        if _ask_uv([*uv, "pip", "install", "--target", aside, "--refresh-package", "jobos",
+                    "--python", autostart._python(), archive]) != 0:
+            return None
+        return about._packed(Path(aside, "jobos", about.COMMIT_FILE.name)) or ""
 
 
 def _window_lines(uv: list[str], python: str, tool: Path, waits_for: list[int], mark: Path,
@@ -1214,19 +1218,23 @@ def _in_a_window(dirs: paths.Dirs, found: Found, journal: dict) -> int:
     """Have a window ask uv and finish the update, and end what the journal names and this command,
     since uv can replace neither while it runs.
 
-    What uv has to fetch it fetches first, where JobOS was installed from an archive. Then comes the
-    window. One that does not begin is closed, and every role runs on. After that its lines decide:
-    they go on whether the roles were ended or not, and ask uv only where nothing is left that
-    runs."""
+    What uv has to fetch it fetches first, where JobOS was installed from an archive. If that is the
+    JobOS that is installed, nothing has to be replaced, and the update is finished here without a
+    window. Otherwise the window comes next. One that does not begin is closed, and every role runs
+    on. After that its lines decide: they go on whether the roles were ended or not, and ask uv only
+    where nothing is left that runs."""
     archive = _archive()
     if archive:
         print("Asking uv for the newest ...", flush=True)
         why = "uv did not fetch the newest JobOS"
         try:
-            if not _fetches(found.uv, archive):
-                return _not_done(dirs, journal, f"{why}. What it said stands above.", whole=True)
+            commit = _fetched(found.uv, archive)
         except OSError as error:
             return _not_done(dirs, journal, f"{why}: {_refused(error)}.")
+        if commit is None:
+            return _not_done(dirs, journal, f"{why}. What it said stands above.", whole=True)
+        if commit and commit == about._packed():
+            return _Finish(dirs).run(journal["copy_records"])
     why, shell = "the window in which the update goes on did not start", program("powershell")
     mark = dirs.state / "update.window"
     files.remove(mark)
