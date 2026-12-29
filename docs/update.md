@@ -118,6 +118,12 @@ Where uv keeps JobOS elsewhere than usual, as after an install with `UV_TOOL_DIR
 works there by itself. The install line that it prints names the place then: copy it whole, on
 Windows all of its lines.
 
+One account can have two JobOS, as one that was installed with `UV_TOOL_DIR` set beside one in the
+usual place. An update of one of them leaves a server or a recorder whose entry starts the other as
+it is, with the server's records, the plugin of the Hermes agents and the helper application on a
+Mac, and names the other one by the path of its Python. `jobos server autostart on` and `jobos
+client autostart on` have the JobOS that they belong to take the role over.
+
 A newer JobOS can keep the server's records in a newer form. It brings them to that form when it
 first opens them, and `jobos update` says so before it does. An older JobOS does not open them
 afterward, and ends with a line such as
@@ -189,7 +195,8 @@ the tools of `jobos mcp`, and for an account whose name has a space and accents.
 tried with a locked screen, over SSH, by an agent's tool that ends a command after two minutes, with
 macOS's questions refused and left without an answer, and without Apple's command line tools. A
 deletion that waited for the server was carried out after an update that had ended and started both.
-An update beside a Hermes agent on Windows or macOS has not been tried.
+Beside another JobOS of the same account it was tried on Debian 13 with Xfce, and nowhere else. An
+update beside a Hermes agent on Windows or macOS has not been tried.
 
 A server that still runs an early JobOS cannot show that it holds the owner token, so `jobos server
 stop`, `jobos server page`, `jobos setup` and the agent's tools say so and send it nothing. End it
