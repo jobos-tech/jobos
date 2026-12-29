@@ -35,6 +35,6 @@ else. Do its steps in this order.
    meeting may still be going on, write "so far" behind its times and end with "If much more
    is said after 10:58, the whole meeting follows once it is over.", with its own last time.
    If you were told that this is the whole meeting, begin with "The whole meeting," and its
-   times, and say up to when the record went that this one replaces. If the transcript is no
-   conversation that the person took part in, but a video, a broadcast or music, answer
-   `[SILENT]` alone.
+   times. If you were told of an earlier record, say up to when it went and that this one
+   replaces it. If the transcript is no conversation that the person took part in, but a
+   video, a broadcast or music, answer `[SILENT]` alone.

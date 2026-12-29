@@ -76,7 +76,8 @@ takes one of this age for a scheduler that runs."""
 
 ASKED = "Write the record of the meeting {id}, {first} to {last}, as the skill above says."
 GOES_ON = "It may still be going on."
-WHOLE = "This is the whole meeting. An earlier record of it went up to {again}."
+WHOLE = "This is the whole meeting."
+EARLIER = "An earlier record of it went up to {again}."
 NO_SKILL = ("If no skill stands above these words, the JobOS plugin was not loaded for this run: "
             "write no record, invent nothing, and answer ")
 NO_TOOL = "If a JobOS tool fails, so that no record can be written, answer "
@@ -91,8 +92,8 @@ to the skill.
 Hermes runs a job as well where it does not find the skill, because the plugin was switched off or
 given up since, and sends the answer to the person as the record of the meeting. The server hands
 the meeting out again, so such a run says nothing, and neither does one whose tools fail. After the
-last try nobody is asked any more. The run of that one says in a sentence what the person did not
-get."""
+last try nobody is asked for this message any more. The run of that one says in a sentence what the
+person did not get."""
 
 
 def is_on(setting: object) -> bool:
@@ -178,7 +179,9 @@ def words_for(answer: dict, clock) -> tuple[str, str]:
     if meeting["so_far"]:
         said.append(GOES_ON)
     elif again is not None:
-        said.append(WHOLE.format(again=clock.written(again, "%H:%M")))
+        said.append(WHOLE)
+    if again is not None:
+        said.append(EARLIER.format(again=clock.written(again, "%H:%M")))
     said.append(LAST_TRY.format(first=first, last=last) if answer.get("last_try") else ANOTHER_TRY)
     return (f"Meeting of {first} to {last}" + (", so far" if meeting["so_far"] else ""),
             " ".join(said))

@@ -338,10 +338,14 @@ class OneMeeting(Agent):
         self.assertIn("as the skill above says. It may still be going on. If no skill", prompt)
 
     def test_the_run_is_told_of_the_record_that_was_there(self):
-        name, prompt = self.prompt(again=1773485100.0)
-        self.assertEqual(name, "Meeting of 11:30 to 11:59")
-        self.assertIn("as the skill above says. This is the whole meeting. An earlier record of it "
-                      "went up to 11:45. If no skill", prompt)
+        """Also of a meeting that goes on. How many messages one gets is the server's to say."""
+        for so_far, stands in ((False, "This is the whole meeting."),
+                               (True, "It may still be going on.")):
+            with self.subTest(so_far=so_far):
+                name, prompt = self.prompt(again=1773485100.0, so_far=so_far)
+                self.assertEqual(name, "Meeting of 11:30 to 11:59" + ", so far" * so_far)
+                self.assertIn(f"as the skill above says. {stands} An earlier record of it went up "
+                              "to 11:45. If no skill", prompt)
 
     def test_a_run_that_cannot_write_the_record_says_so_with_the_last_try_alone(self):
         """Hermes runs a job also where it finds no skill of the plugin, and sends the answer to
@@ -736,8 +740,10 @@ class Skill(unittest.TestCase):
                 "say nothing that the record does not say",
                 'write "so far" behind its times and end with "If much more is said after 10:58, '
                 'the whole meeting follows once it is over.", with its own last time.',
-                'begin with "The whole meeting," and its times, and say up to when the record went '
-                "that this one replaces.",
+                'If you were told that this is the whole meeting, begin with "The whole meeting," '
+                "and its times.",
+                "If you were told of an earlier record, say up to when it went and that this one "
+                "replaces it.",
                 "but a video, a broadcast or music, answer `[SILENT]` alone."):
             with self.subTest(words=words):
                 self.assertIn(words, self.steps[3])
@@ -746,7 +752,9 @@ class Skill(unittest.TestCase):
         self.assertIn("If you were told that the meeting may still be going on", self.said)
         self.assertEqual(following.GOES_ON, "It may still be going on.")
         self.assertIn("If you were told that this is the whole meeting", self.said)
-        self.assertTrue(following.WHOLE.startswith("This is the whole meeting."))
+        self.assertEqual(following.WHOLE, "This is the whole meeting.")
+        self.assertIn("If you were told of an earlier record", self.said)
+        self.assertTrue(following.EARLIER.startswith("An earlier record of it went up to "))
 
 
 class TwoAgents(unittest.TestCase):

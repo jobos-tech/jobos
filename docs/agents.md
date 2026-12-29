@@ -342,10 +342,11 @@ it would.
 
 JobOS cannot always tell the end of a meeting from a pause, so the first message can come while the
 meeting goes on. It then says "so far" and up to when it goes. Where the others say much more after
-that, a second message has the whole meeting once it is over. There is never a third: what is said
-later is written into the record by the next daily pass. Some meetings bring no message, and their
-record is left to the daily pass as well: one in which you hardly said a word, because JobOS cannot
-tell it from a video, and one that ended more than 24 hours before the agent could ask for it.
+that, another message comes. It has the meeting from its beginning and says up to when the one
+before it went. What is said after the last message is written into the record by the next daily
+pass. Some meetings bring no message, and their record is left to the daily pass as well: one in
+which you hardly said a word, because JobOS cannot tell it from a video, and one that ended more
+than 24 hours before the agent could ask for it.
 
 The target is written as `hermes cron create --deliver` takes it: a platform's home channel such as
 `telegram`, one chat such as `telegram:123456`, `inbox` for the Inbox of Hermes's Desktop and Web
