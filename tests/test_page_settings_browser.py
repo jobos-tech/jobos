@@ -24,7 +24,7 @@ from unittest import mock
 from jobos.server import app, changes, changes_cli, clock, tasks_cli
 from jobos.server.job_settings import KINDS
 from tests.clock_case import CASES, NOBODYS_ZONE, Hour, signed
-from tests.test_job_settings import NAMING, READING
+from tests.test_job_settings import NAMING, PICTURES, READING
 from tests.test_page2_bars import DAY
 from tests.test_page2_sight import Sized
 from tests.test_page_browser import chrome
@@ -36,7 +36,7 @@ HOUR = 3600
 AT = DAY + 8 * HOUR + 15 * 60       # 2026-03-14 08:15 UTC, and 20:15 of the day before by the job's
 UNKNOWN = "Nowhere/Town"            # a zone that the browser does not know
 # The server's words for a switch, as a label.
-BOX, NAMES = (words[0].upper() + words[1:] for words in (READING, NAMING))
+BOX, NAMES, SHOWN = (words[0].upper() + words[1:] for words in (READING, NAMING, PICTURES))
 
 BY_THE_JOB = f"Times are acme's clock ({NOBODYS_ZONE})."
 WITHOUT = "Times are this browser's clock: {} has no time zone yet. Set it"
@@ -777,12 +777,12 @@ class SettingsShown(InSettings):
                          ("Acme Ltd, Settings", "JobOS: Acme Ltd, Settings"))
         self.assertEqual(list(view["fields"].items()), [
             (self.ZONE, NOBODYS_ZONE), (self.LINE, MARKUP), (self.NAME, "Sam Example"),
-            (self.OTHERS, "Sam\nS. Example"), (BOX, False), (NAMES, False)])
+            (self.OTHERS, "Sam\nS. Example"), (BOX, False), (NAMES, False), (SHOWN, True)])
         for name, (label, about, *_) in zip(KINDS, self.seen["about"], strict=True):
             with self.subTest(setting=name):
                 self.assertTrue(about.startswith(KINDS[name].about), about)
         self.assertEqual([tuple(one[2:]) for one in self.seen["about"]],
-                         [("INPUT", None)] * 3 + [("TEXTAREA", 5)] + [("INPUT", None)] * 2)
+                         [("INPUT", None)] * 3 + [("TEXTAREA", 5)] + [("INPUT", None)] * 3)
 
     def test_a_value_with_markup_in_it_is_shown_as_text(self):
         self.assertEqual((self.seen["view"]["fields"][self.LINE], self.seen["markup"]),
@@ -806,7 +806,7 @@ class SettingsShown(InSettings):
         does. A name stands in an isolation of its own. There are more kinds of changes than lines,
         and `tests.test_work_changes` holds the words of the others against those of the server."""
         view, record = self.seen["view"], self.seen["record"]
-        self.assertEqual(view["heads"], ["What JobOS does by itself", "What was changed"])
+        self.assertEqual(view["heads"], ["What your agents may do", "What was changed"])
         self.assertEqual((len(record), self.seen["apart"]), (20, 20))
         self.assertEqual([one["what"] for one in record], [*changes.WHAT, "moved_on"][:-21:-1])
         self.assertEqual(view["changed"], [
@@ -821,7 +821,7 @@ class SettingsShown(InSettings):
         self.assertEqual(self.seen["view"]["buttons"], ["Save"])
         self.assertEqual(self.seen["none"]["fields"], {
             **dict.fromkeys((self.ZONE, self.LINE, self.NAME, self.OTHERS), ""), BOX: False,
-            NAMES: False})
+            NAMES: False, SHOWN: True})
         self.assertEqual(self.seen["none"]["buttons"], [offer, "Save"])
         view, place = self.seen["offered"]
         self.assertEqual((view["fields"][self.ZONE], view["buttons"]), ("UTC", ["Save"]))
@@ -889,7 +889,7 @@ class SettingsSaved(InSettings):
     def test_the_fields_have_what_the_server_keeps(self):
         self.assertEqual(self.seen["more"]["fields"], {
             self.ZONE: NOBODYS_ZONE, self.LINE: "Stock of the shelves", self.NAME: "",
-            self.OTHERS: "Sam\nS. Example", BOX: False, NAMES: False})
+            self.OTHERS: "Sam\nS. Example", BOX: False, NAMES: False, SHOWN: True})
 
     def test_the_button_says_for_two_seconds_that_it_has_saved(self):
         self.assertEqual([(self.seen[name]["buttons"][-1], self.seen[name]["aloud"])
@@ -1038,7 +1038,7 @@ class SettingsRefused(InSettings):
         self.assertEqual((self.seen["tab"], view["trouble"]), (200, [CHANGED_SINCE]))
         self.assertEqual(view["fields"], {self.ZONE: "UTC", self.LINE: "Typed here",
                                           self.NAME: "Sam Sample", self.OTHERS: "Sam",
-                                          BOX: False, NAMES: False})
+                                          BOX: False, NAMES: False, SHOWN: True})
         self.assertEqual(self.seen["held"]["settings"]["description"], "From the other tab")
         self.assertEqual(view["clock"], "Times are acme's clock (UTC).")
         self.assertTrue(view["changed"][0].endswith(", page: set your name"), view["changed"])
@@ -1188,7 +1188,9 @@ class SettingsTyped(InSettings):
 
     def test_what_was_typed_for_one_job_is_not_there_for_another(self):
         """Nor for the first one when it is chosen again."""
-        self.assertEqual(set(self.seen["other"]["fields"].values()), {"", False})
+        self.assertEqual(self.seen["other"]["fields"], {
+            **dict.fromkeys((self.ZONE, self.LINE, self.NAME, self.OTHERS), ""), BOX: False,
+            NAMES: False, SHOWN: True})
         self.assertEqual((self.seen["first"]["fields"][self.LINE], self.seen["first"]["trouble"]),
                          ("Sent", []))
 
@@ -1219,8 +1221,9 @@ class SettingsWithASwitch(InSettings):
 
     def test_a_switch_has_a_box_with_its_words_beside_it_and_a_sentence_under_it(self):
         view = self.seen["view"]
-        self.assertEqual(view["heads"], ["What JobOS does by itself", "What was changed"])
-        self.assertEqual(list(view["fields"].items())[-2:], [(BOX, False), (NAMES, False)])
+        self.assertEqual(view["heads"], ["What your agents may do", "What was changed"])
+        self.assertEqual(list(view["fields"].items())[-3:],
+                         [(BOX, False), (NAMES, False), (SHOWN, True)])
         self.assertEqual(self.seen["box"], ["checkbox", KINDS["read_meetings"].about])
 
     def test_a_box_that_was_ticked_is_saved_with_the_others(self):
@@ -1262,18 +1265,18 @@ class SettingsOfAPageThatOnlyReads(InSettings):
     def test_the_settings_stand_there_as_text_and_there_is_no_control(self):
         """A setting that the job has not is said to be not set."""
         for slug, values in (
-                ("acme", [NOBODYS_ZONE, MARKUP, "not set", "Sam\nS. Example", "on", "off"]),
-                ("anew", ["UTC", MARKUP, "not set", "not set", "on", "off"]),
-                ("globex", ["not set"] * 4 + ["off", "off"])):
+                ("acme", [NOBODYS_ZONE, MARKUP, "not set", "Sam\nS. Example", "on", "off", "on"]),
+                ("anew", ["UTC", MARKUP, "not set", "not set", "on", "off", "on"]),
+                ("globex", ["not set"] * 4 + ["off", "off", "on"])):
             seen = self.seen[slug]
-            names = (self.ZONE, self.LINE, self.NAME, self.OTHERS, BOX, NAMES)
+            names = (self.ZONE, self.LINE, self.NAME, self.OTHERS, BOX, NAMES, SHOWN)
             with self.subTest(job=slug):
                 self.assertEqual([one[:2] for one in seen["settings"]],
                                  [list(one) for one in zip(names, values, strict=True)])
                 self.assertEqual([one[2] for one in seen["settings"]],
                                  [kind.about for kind in KINDS.values()])
                 self.assertEqual((seen["controls"], seen["markup"]), (0, 0))
-                self.assertEqual(seen["heads"], ["What JobOS does by itself", "What was changed"])
+                self.assertEqual(seen["heads"], ["What your agents may do", "What was changed"])
         self.assertEqual((self.seen["acme"]["changed"], self.seen["sent"]), (4, []))
 
     def test_the_line_under_the_title_does_not_lead_to_where_nothing_can_be_set(self):

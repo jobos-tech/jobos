@@ -14,7 +14,7 @@ from jobos import cli
 from jobos.server import engines
 from tests.clock_case import CASES
 from tests.test_clock import database, own_clock, shown, zone_file, zones
-from tests.test_job_settings import NONE, READING, switches
+from tests.test_job_settings import NONE, PICTURES, READING, switches
 
 CASE = {case.name: case for case in CASES}
 FORWARD, BACK = CASE["forward at 2:00"], CASE["back at 3:00"]
@@ -83,7 +83,8 @@ class Show(CommandCase):
             "your name    not set: jobos server job set acme --person NAME\n"
             "other names  not set: jobos server job set acme --also NAME\n"
             "the reading of meetings for statements: off\n"
-            "the naming of each day's work: off\n"))
+            "the naming of each day's work: off\n"
+            "the picture tool for agents: on\n"))
 
     def test_what_is_set_stands_beside_its_words(self):
         self.set("--zone", "UTC", "--person", "Sam Example", "--also", "Sam",
@@ -95,7 +96,8 @@ class Show(CommandCase):
             "your name    Sam Example\n"
             "other names  Sam, S. Example\n"
             "the reading of meetings for statements: off\n"
-            "the naming of each day's work: off\n"))
+            "the naming of each day's work: off\n"
+            "the picture tool for agents: on\n"))
         self.set("--description", "A made-up job")
         self.assertIn("\ndescription  A made-up job\n", self.printed("show", "acme"))
 
@@ -230,7 +232,7 @@ class WhereTheZoneIsNotKnown(CommandCase):
             lines = self.printed("show", "acme").splitlines(keepends=True)
             self.assertEqual(lines[1], "time zone    Nowhere/Else, whose rules this computer does "
                                        "not know\n")
-            self.assertEqual("".join(lines[7:]), lacks)
+            self.assertEqual("".join(lines[8:]), lacks)
             self.assertEqual(self.held()["lacking"], lacks.rstrip("\n"))
             self.assertEqual(self.set("--clear", "zone"), "Cleared for acme: the time zone.\n")
             self.assertEqual(self.set("--zone", "UTC"), "Set for acme: the time zone.\n")
@@ -241,7 +243,7 @@ class WhereTheZoneIsNotKnown(CommandCase):
             lines = self.printed("show", "acme").splitlines()
         self.assertEqual(lines[1], "time zone    Nowhere/Town, whose rules this computer does not "
                                    "know")
-        self.assertEqual(lines[7:], ["Times are this computer's clock: its database of time zones "
+        self.assertEqual(lines[8:], ["Times are this computer's clock: its database of time zones "
                                      "does not have Nowhere/Town."])
 
 
@@ -261,6 +263,16 @@ class ASwitch(CommandCase):
                               self.printed("show", "acme"))
                 self.assertEqual(self.held()["switches"], switches(on))
         self.assertEqual(set(self.held()["settings"]), set(NONE))
+
+    def test_a_switch_that_is_on_from_the_start_goes_off_and_back(self):
+        for words, said, on in (
+                (("--agent-pictures", "on"), "Nothing to change for acme: it is all set so.\n",
+                 True),
+                (("--agent-pictures", "off"), f"Set for acme: {PICTURES}: off.\n", False),
+                (("--clear", "agent-pictures"), f"Cleared for acme: {PICTURES}: on.\n", True)):
+            with self.subTest(words=words):
+                self.assertEqual(self.set(*words), said)
+                self.assertEqual(self.held()["switches"], switches(pictures=on))
 
     def test_a_switch_is_on_or_off(self):
         code, out, err = self.run_command("set", "acme", "--read-meetings", "yes")

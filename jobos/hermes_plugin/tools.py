@@ -643,6 +643,12 @@ def timeline(server: Server, clock: Clock, args: dict) -> dict:
             "stretches": stretches}
 
 
+NO_PICTURES = ("The person gives agents no pictures of the screens of this job, and can change "
+               "that in the job's settings. The words that stood on the screens are to be had: "
+               "jobos_activity reads them, and jobos_search looks for some of them.")
+"""What the tool says while the person has switched pictures off."""
+
+
 @answering
 def screen(settings: dict, args: dict) -> dict:
     server = server_of(settings)
@@ -685,6 +691,8 @@ def screen(settings: dict, args: dict) -> dict:
         if no.more.get("code") == "not_kept":
             # The sentence names the clock of a time in it by itself: `clock` is that of `at`.
             no.more |= told
+        if no.more.get("code") == "pictures_off":
+            raise No(NO_PICTURES, **no.more) from None
         raise
     name = pairings[0]["name"] if pairings else None
     # The file is named after the pairing that was asked for. Where a name stands for

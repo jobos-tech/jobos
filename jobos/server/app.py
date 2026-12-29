@@ -840,6 +840,8 @@ class Handler(BaseHTTPRequestHandler):
                 return 200, service.revoke(match.group(1))
             match = re.fullmatch(r"/v1/owner/jobs/([^/]+)/(segments|timeline|frame)", path)
             if method == "GET" and match:
+                if match.group(2) == "frame" and not self.of_page:
+                    job_settings.give_a_picture(service.store, match.group(1))
                 answer = getattr(service, match.group(2))(match.group(1), parse_qs(url.query))
                 return 200, answer
             match = re.fullmatch(r"/v1/owner/jobs/([^/]+)/meetings(?:/([^/]+))?", path)

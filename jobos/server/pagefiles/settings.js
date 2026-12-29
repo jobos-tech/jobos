@@ -1,5 +1,5 @@
 /* The view of a job's settings: the time zone of its times, the job in one line, what the person is
-   called there, and what JobOS does by itself. Under them stands what was changed of the job.
+   called there, and what the agents may do. Under them stands what was changed of the job.
 
    What a setting may be, what is said of a wrong one and which of them are switches is the server's
    to know (`jobos.server.job_settings`). So what was typed is sent as it was typed, and this file
@@ -243,7 +243,7 @@ function made(switches) {
   });
   texts.firstChild.appendChild(parts.lacks);
   if (switches.length) {
-    const boxes = part("What JobOS does by itself").appendChild(make(kind));
+    const boxes = part("What your agents may do").appendChild(make(kind));
     switches.forEach(function (one) {
       boxes.appendChild(changes ? box(one) : text(one.name, capital(one.words), one.about));
     });

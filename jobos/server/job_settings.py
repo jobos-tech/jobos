@@ -125,6 +125,11 @@ KINDS = {
         "of your screens for that, as it does for the record of the day, and take a little more of "
         "your agent's model. In this version no pass does it yet: name your work in the view Work.",
         switch=True),
+    "agent_pictures": Kind(
+        "the picture tool for agents", "--agent-pictures", True, bool,
+        "An agent of this job can then ask for a picture of a screen at any moment. While it is "
+        "off, an agent is told that you give it none, and can still read the words on the "
+        "screens.", switch=True),
 }
 
 
@@ -238,6 +243,23 @@ def answer(store, job: str) -> dict:
     prints them: what `JobSettings.shown` gives, and under `lacking` the sentence for a job whose
     zone could not be looked up here (`Clock.lacking`), or None. `store` is the server's records."""
     return {**store.job_settings.shown(job), "lacking": clock.of(store, job).lacking()}
+
+
+def give_a_picture(store, job: str) -> None:
+    """Raise `Refused` where the person gives the agents of this job no pictures.
+
+    The listener asks this for every picture but one for the page. The tools name the agent that
+    they ask for, but an older copy of the plugin does not, so the header decides nothing here and a
+    program of the person's own is refused as well. `jobos server frame` asks nobody.
+
+    The status is one that the plugin takes for an answer: with 403 it would tell the agent that
+    JobOS failed, and an agent can give up all the tools after a few of those. An older copy of the
+    plugin hands the sentence on as it is. It names no command, because an agent that has a
+    terminal could run that."""
+    if not store.job_settings.all(job)["agent_pictures"]:
+        raise Refused(409, "pictures_off",
+                      "the person gives no picture of the screens of this job to agents and other "
+                      "programs; the words that stood on the screens are to be had as before")
 
 
 def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | None:
