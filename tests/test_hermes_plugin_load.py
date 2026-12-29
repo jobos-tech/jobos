@@ -160,8 +160,8 @@ class Load(unittest.TestCase):
         others = set(threading.enumerate())
         with self.lock:
             hermes_plugin.register(Whole({"evening": "18:30"}, self.cron))
-            [thread] = set(threading.enumerate()) - others
-            self.assertEqual((thread.name, thread.daemon), ("jobos-evening", True))
+            begun = {thread.name: thread.daemon for thread in set(threading.enumerate()) - others}
+            self.assertIs(begun["jobos-evening"], True)
 
     def test_what_fails_in_the_thread_is_one_warning(self):
         self.cron.raises = {"list_jobs": RuntimeError("no scheduler")}
@@ -194,7 +194,7 @@ class Load(unittest.TestCase):
         escaped.assert_not_called()
         self.assertEqual((self.cron.calls, self.cron.jobs), ([], {}))
 
-    def test_a_thread_that_cannot_be_started_leaves_the_tools_and_one_warning(self):
+    def test_threads_that_cannot_be_started_leave_the_tools_and_a_warning_for_each(self):
         loaded = Whole({"evening": "18:30"}, self.cron)
         with self.assertLogs("jobos.hermes_plugin", "WARNING") as logged, \
                 mock.patch.object(threading.Thread, "start",
@@ -205,7 +205,9 @@ class Load(unittest.TestCase):
                 self.fail(f"`register` raised {error!r}")
         self.assertEqual([record.getMessage() for record in logged.records], [
             "The JobOS plugin could not start the thread that brings the cron job jobos-evening "
-            "in line (RuntimeError: can't start new thread). Its tools work all the same."])
+            "in line (RuntimeError: can't start new thread). Its tools work all the same.",
+            "The JobOS plugin could not start the thread that asks for the meetings whose record "
+            "is due (RuntimeError: can't start new thread). Its tools work all the same."])
         self.assertEqual((len(loaded.tools), loaded.skills),
                          (len(hermes_plugin.TOOLS), {"jobos:evening": SKILL}))
 

@@ -1,0 +1,274 @@
+"""The record of a meeting that comes by itself, minutes after its end: a thread that asks the JobOS
+server for the meeting whose record is due, and has Hermes run one job for it at once.
+
+When a record is due, how often a person is told of a meeting and who is at work on one is the
+server's to say (`jobos/server/records.py`). Nothing of that rule is here. The server gives a
+meeting to one asker alone, and the job lands in the one list of the agent, so it does not matter
+which process of Hermes asks, nor how many do. A run of the job reads the words and writes the
+record as the skill `jobos:meeting` says, and its answer is the message for the person.
+
+The person has to have said two things. The setting `records` holds a value that means on, and every
+other value means off (`is_on`). And `deliver` names the place for the message (`place`). Nothing is
+asked and nothing is made without both.
+
+Hermes loads the plugin in processes that run no scheduled job as well: a chat, `hermes serve`, and
+the gateway that a single question starts for itself. What such a process calls itself does not tell
+it from one that does. A meeting that is handed out where nobody runs its job counts as tried, and
+after its last try as told. So the thread asks only while Hermes's own sign is fresh that a
+scheduler looks at the jobs of this agent (`has_scheduler`).
+
+`register` waits for nothing (see `evening`), so the thread is all that it starts, and the thread
+makes every call about jobs. It reads the settings before each question. So the records can be
+turned on and off without a restart.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import contextvars
+import json
+import logging
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable
+
+from . import evening, tools
+
+log = logging.getLogger(__name__)
+
+NAME = "jobos-following"
+"""The name of the thread."""
+
+SKILLS = ("jobos:meeting",)
+"""The skills of a job. A run gets their whole text at the top of its prompt."""
+
+HOME = Path(__file__).parents[2]
+"""The home of the agent. `jobos hermes install` puts this directory there as `plugins/jobos`, and
+Hermes loads the plugin of each agent from the agent's own home, as a module of its own."""
+
+ROLES = ("gateway", "serve")
+"""What a process of Hermes calls itself that can run scheduled jobs."""
+
+FIRST_SECONDS = 20
+"""How long after the load the thread asks for the first time. Where the gateway starts as a
+service, Hermes loads its plugins before it can say that the process is the gateway, and holds a
+lock meanwhile that every call about jobs takes."""
+
+EVERY_SECONDS = 20
+"""How long it waits between two questions."""
+
+AGAIN_SECONDS = 15 * 60
+"""How long it waits after a job that Hermes did not make. The server gives a meeting that was given
+back to the next who asks, which can be another process of Hermes."""
+
+OLDER_SECONDS = 3600
+"""How long it waits where the server is from before this question. Somebody has to update it."""
+
+FRESH_SECONDS = 200
+"""How old the sign of a scheduler can be. Hermes writes it once a minute, and `hermes cron status`
+takes one of this age for a scheduler that runs."""
+
+ASKED = "Write the record of the meeting {id}, {first} to {last}, as the skill above says."
+GOES_ON = "It may still be going on."
+WHOLE = "This is the whole meeting. An earlier record of it went up to {again}."
+NO_SKILL = ("If no skill stands above these words, the JobOS plugin was not loaded for this run: "
+            "write no record, invent nothing, and answer ")
+NO_TOOL = "If a JobOS tool fails, so that no record can be written, answer "
+ANOTHER_TRY = (f"{NO_SKILL}[SILENT] alone. {NO_TOOL}[SILENT] alone as well: another run gets the "
+               "meeting then.")
+LAST_TRY = (f"{NO_SKILL}with this sentence alone: JobOS wrote no record of the meeting of "
+            "{first} to {last}, because its plugin was not loaded in Hermes. "
+            f"{NO_TOOL}with the same sentence, and with what the tool said as the reason.")
+"""What a run is asked. It names the meeting and nothing that was said in it, and leaves every step
+to the skill.
+
+Hermes runs a job as well where it does not find the skill, because the plugin was switched off or
+given up since, and sends the answer to the person as the record of the meeting. The server hands
+the meeting out again, so such a run says nothing, and neither does one whose tools fail. After the
+last try nobody is asked any more. The run of that one says in a sentence what the person did not
+get."""
+
+
+def is_on(setting: object) -> bool:
+    """Whether a value of the setting `records` turns the records on. These two do: the text `on`,
+    and the true value, which the command that writes a setting makes of it. That command makes a
+    value that is no text of `off` and `no` too, and a number of `1`, which Python takes to be equal
+    to the true value."""
+    return setting is True or setting == "on"
+
+
+def place(setting: object) -> str:
+    """Where Hermes sends a record, as a value of the setting `deliver` names it, and the empty text
+    where it names no place. `origin` names none: a job of a plugin was made in no chat, and for
+    such a one Hermes takes the first home channel that it finds, in an order of its own."""
+    if not isinstance(setting, str):
+        return ""
+    names = [name.strip().lower() for name in setting.split(",")]
+    return "" if "origin" in names else setting.strip()
+
+
+def has_scheduler(home: Path) -> bool:
+    """Whether a scheduler of Hermes looks at the jobs of the agent with this home. Each time that
+    one does, about once a minute, Hermes writes the time into `cron/ticker_heartbeat` there. A file
+    that is missing or does not tell counts as none."""
+    try:
+        beat = float((home / "cron" / "ticker_heartbeat").read_text(encoding="utf-8").split()[0])
+    except (OSError, ValueError, IndexError):
+        return False
+    # In both directions, for a clock that was set back since.
+    return abs(time.time() - beat) <= FRESH_SECONDS
+
+
+def waiting(home: Path) -> list[str]:
+    """The identifiers of the jobs that this plugin made for the record of a meeting and that have
+    not begun, in the agent with this home.
+
+    Hermes ends the run of a job that is removed, and gives a plugin the same answer about a job in
+    work as about one that waits. The file in which it keeps the jobs tells them apart: a run that
+    begins claims its job there and is counted. A job of which that file does not say all of this is
+    not named, and stays."""
+    try:
+        jobs = json.loads((home / "cron" / "jobs.json").read_text(encoding="utf-8-sig"))["jobs"]
+        return [job["id"] for job in jobs
+                if job.get("owner_plugin") == "jobos" and job.get("skills") == list(SKILLS)
+                and job.get("state") == "scheduled" and job["repeat"]["completed"] == 0
+                and not job.get("run_claim") and not job.get("fire_claim")]
+    except (OSError, LookupError, TypeError, ValueError, AttributeError):
+        return []
+
+
+def words_for(answer: dict, clock) -> tuple[str, str]:
+    """The name of the job for a meeting that was handed out, and what its run is asked. Hermes puts
+    the name above the message, and names a run that failed by it, so it has the times of the
+    meeting and not what it was about."""
+    meeting, again = answer["meeting"], answer["again"]
+    first, last = (clock.written(meeting[key], "%H:%M") for key in ("first", "last"))
+    said = [ASKED.format(id=meeting["id"], first=first, last=last)]
+    if meeting["so_far"]:
+        said.append(GOES_ON)
+    elif again is not None:
+        said.append(WHOLE.format(again=clock.written(again, "%H:%M")))
+    said.append(LAST_TRY.format(first=first, last=last) if answer.get("last_try") else ANOTHER_TRY)
+    return (f"Meeting of {first} to {last}" + (", so far" if meeting["so_far"] else ""),
+            " ".join(said))
+
+
+def _failed(do: str, error: Exception) -> str:
+    """The warning in which everything ends that fails here."""
+    return (f"The JobOS plugin could not {do} ({type(error).__name__}: {error}). Its tools work "
+            "all the same.")
+
+
+def arrange(ctx, settings: Callable[[], dict]) -> None:
+    """Start the thread, which ends when Hermes unloads the plugin. This is what `register` does for
+    the records of meetings. It waits for nothing and never raises. `settings` gives the plugin's
+    settings as they are at that moment.
+
+    The thread runs in a copy of the context that `register` is called in, because Hermes keeps
+    there which agent's home it works for."""
+    ended = threading.Event()
+    try:
+        ctx.on_unload(ended.set)
+        threading.Thread(target=contextvars.copy_context().run, args=(follow, ctx, settings, ended),
+                         name=NAME, daemon=True).start()
+    except Exception as error:
+        log.warning("%s", _failed("start the thread that asks for the meetings whose record is due",
+                                  error))
+
+
+def follow(ctx, settings: Callable[[], dict], ended: threading.Event) -> None:
+    """The work of the thread, until `ended` is set. It ends by itself in a process of Hermes that
+    runs no scheduled job. Never raises."""
+    if ended.wait(FIRST_SECONDS):
+        return
+    try:
+        # Asked here and not in `register`, where the gateway can still pass for a chat.
+        if ctx.process_role() not in ROLES:
+            return
+        looks = Looks(ctx, settings)
+    except Exception as error:
+        log.warning("%s", _failed("ask for the meetings whose record is due", error))
+        return
+    while not ended.wait(looks.once()):
+        pass
+
+
+class Looks:
+    """The looks of one thread, one after the other."""
+
+    def __init__(self, ctx, settings: Callable[[], dict]):
+        self.cron, self.settings = ctx.cron, settings
+        self.is_clear = False       # whether no job waits any more since the records are off
+        self.warned: set[str] = set()       # the warnings that are not given again
+
+    def once(self) -> float:
+        """Ask for the meeting whose record is due, and have Hermes make a job for it, where the
+        person wants records and somebody runs the job. Gives the seconds until the next look, and
+        never raises."""
+        doing = "read its settings for the records of meetings"
+        try:
+            read = self.settings()
+            to, wanted = place(read["deliver"]), is_on(read["records"])
+            if not (wanted and to):
+                if wanted:
+                    self._warn("The setting `records` of the JobOS plugin is on and `deliver` "
+                               "names no place, so no record of a meeting is written by itself. "
+                               "Name one with: jobos hermes install JOB --deliver TARGET")
+                doing = "remove the jobs for the records of meetings that have not begun"
+                self._clear()
+                return EVERY_SECONDS
+            self.is_clear = False
+            if not has_scheduler(HOME):
+                return EVERY_SECONDS
+            doing = "ask for the meeting whose record is due"
+            server = tools.Server(read)
+            answer = json.loads(server.to_job("records/next", {}))
+            meeting = answer["meeting"]
+            self.warned.clear()
+            return EVERY_SECONDS if meeting is None or self._made(server, answer, to) \
+                else AGAIN_SECONDS
+        except tools.Failed as failed:
+            if failed.more.get("code") == "not_found":
+                return OLDER_SECONDS
+            # A server that does not run is asked again, and that is nothing to say in a log.
+            if not str(failed).startswith(tools.STOPPED):
+                self._warn(_failed(doing, failed))
+        except Exception as error:
+            self._warn(_failed(doing, error))
+        return EVERY_SECONDS
+
+    def _made(self, server: tools.Server, answer: dict, to: str) -> bool:
+        """Have Hermes make the job for a meeting that was handed out. Where it is not made, the
+        meeting is given back, which counts as no try."""
+        try:
+            name, prompt = words_for(answer, tools.clock_of(server))
+            try:
+                self.cron.create(datetime.now(timezone.utc).astimezone().isoformat("T", "seconds"),
+                                 prompt, name=name, deliver=to, skills=SKILLS,
+                                 enabled_toolsets=evening.TOOLSETS)
+            except RuntimeError:
+                pass        # by this Hermes says that it has saved the job all the same
+            return True
+        except Exception as error:
+            log.warning("%s", _failed("make the job for the record of a meeting", error))
+            with contextlib.suppress(tools.Failed):     # the try then ends by its time
+                server.to_job("records/next", {"not_made": answer["meeting"]["id"]})
+            return False
+
+    def _clear(self) -> None:
+        """Remove the jobs that have not begun, once after the records were turned off. A run in
+        work ends as it would."""
+        if not self.is_clear:
+            for job in waiting(HOME):
+                with contextlib.suppress(LookupError):      # it began, or somebody has removed it
+                    self.cron.remove(job)
+            self.is_clear = True
+
+    def _warn(self, text: str) -> None:
+        """A warning in Hermes's log. It is not repeated at every look, but only after a question
+        has been answered in between."""
+        if text not in self.warned:
+            log.warning("%s", text)
+        self.warned.add(text)

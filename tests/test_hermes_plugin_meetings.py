@@ -34,6 +34,9 @@ class Context:
     def register_tool(self, name, toolset, schema, handler):
         self.tools[name] = (toolset, schema, handler)
 
+    def on_unload(self, callback):
+        callback()      # so the thread that asks for due meetings, which has its own tests, ends
+
     def register_skill(self, name, path):
         self.skills = getattr(self, "skills", {}) | {name: path}
 

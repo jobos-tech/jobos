@@ -1,7 +1,8 @@
 """The JobOS plugin for Hermes Agent: tools that look into one job's recordings and keep
 its notes and its statements, the section of the system prompt that tells the agent which job
 it works for, the daily pass in which the agent makes the records of the job's meetings and
-days, and the count of what the agent asks of a model.
+days, the thread that has it write the record of a meeting soon after its end, and the count of
+what the agent asks of a model.
 
 Hermes loads this directory as a plugin once it has been copied into an agent's `plugins`
 directory, which `jobos hermes install` does. It is written to stand alone there: it imports
@@ -17,12 +18,12 @@ from __future__ import annotations
 import json
 import logging
 
-from . import evening, memory, schemas, section, statements, tools, usage, words
+from . import evening, following, memory, schemas, section, statements, tools, usage, words
 
 log = logging.getLogger(__name__)
 
 SETTINGS = {"job": "", "server": "http://127.0.0.1:8760", "token_file": "", "state_file": "",
-            "evening": "", "evening_screens": "", "deliver": ""}
+            "evening": "", "evening_screens": "", "records": False, "deliver": ""}
 """The settings and their defaults, as `plugin.yaml` declares them."""
 
 TOOLS = ((schemas.COMPUTERS, tools.computers), (schemas.TIMELINE, tools.timeline),
@@ -41,10 +42,11 @@ AGENT = "Hermes"
 
 
 def register(ctx) -> None:
-    """Register the tools, the section of the system prompt, the daily pass and the hooks that
-    count the agent's requests to a model. Hermes calls this when it loads the plugin, and goes on
-    without a plugin that is not back in time. So nothing here waits for Hermes: what has to ask
-    it something does so later (see `evening`)."""
+    """Register the tools, the section of the system prompt, the daily pass, the records of
+    meetings that come by themselves, and the hooks that count the agent's requests to a model.
+    Hermes calls this when it loads the plugin, and goes on without a plugin that is not back in
+    time. So nothing here waits for Hermes: what has to ask it something does so later (see
+    `evening` and `following`)."""
     def settings() -> dict:
         # Read at every call, so that a change of the settings needs no restart.
         return {key: ctx.get_config(key, default=default) for key, default in SETTINGS.items()}
@@ -104,6 +106,7 @@ def register(ctx) -> None:
 
     # After the tools and the section, so that whatever comes of it both are registered.
     evening.arrange(ctx)
+    following.arrange(ctx, settings)
 
     # Last, and guarded by itself: a Hermes that takes no hook has all of the above.
     try:

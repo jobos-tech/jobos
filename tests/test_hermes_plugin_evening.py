@@ -153,6 +153,9 @@ class Context:
     def register_hook(self, name, callback):
         self.hooks = getattr(self, "hooks", {}) | {name: callback}
 
+    def on_unload(self, callback):
+        callback()      # so the thread that asks for due meetings, which has its own tests, ends
+
     def register_skill(self, name, path, description="", frontmatter=None):
         if not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
             raise ValueError(f"Invalid skill name '{name}'. Must match [a-zA-Z0-9_-]+.")

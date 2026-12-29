@@ -171,9 +171,9 @@ class Install(unittest.TestCase):
         target = self.root / "plugins" / "jobos"
         source = Path(hermes_plugin.__file__).parent
         self.assertEqual(self.tree(target), [
-            "__init__.py", "clock.py", "evening.py", "memory.py", "plugin.yaml", "schemas.py",
-            "section.py", "skills/evening/SKILL.md", "statements.py", "tools.py", "usage.py",
-            "words.py"])
+            "__init__.py", "clock.py", "evening.py", "following.py", "memory.py", "plugin.yaml",
+            "schemas.py", "section.py", "skills/evening/SKILL.md", "statements.py", "tools.py",
+            "usage.py", "words.py"])
         for name in self.tree(target):
             self.assertEqual((target / name).read_bytes(), (source / name).read_bytes(), name)
         self.assertEqual(json.loads((self.root / "enabled.json").read_text()), ["jobos"])
@@ -195,12 +195,13 @@ class Install(unittest.TestCase):
         self.assertEqual(self.calls()[-1], ["config", "get", "model.provider", "--json"])
 
     def test_every_setting_that_the_plugin_reads_is_set_but_for_the_daily_pass(self):
-        """`evening` turns the daily pass on. It is the person's to set, and an install that
-        does not name it leaves it as it is."""
+        """`evening` turns the daily pass on, and `records` the records of meetings that come by
+        themselves. Both are the person's to set, and an install that does not name one leaves it
+        as it is."""
         self.assertEqual(self.run_command("hermes", "install", "acme")[0], 0)
         self.assertEqual(sorted(self.set_to()),
                          sorted(set(hermes_plugin.SETTINGS)
-                                - {"evening", "evening_screens", "deliver"}))
+                                - {"evening", "evening_screens", "records", "deliver"}))
         self.assertEqual(hermes_plugin.SETTINGS["evening"], "")
         self.assertEqual(self.set_to()["state_file"], str(running.state_file(self.dirs)))
 
@@ -210,7 +211,8 @@ class Install(unittest.TestCase):
         self.assertEqual(self.set_to()["evening"], "18:30")
         self.assertEqual(self.sets()[-1], ("plugins.entries.jobos.settings.evening", "18:30"))
         self.assertEqual(sorted(self.set_to()),
-                         sorted(set(hermes_plugin.SETTINGS) - {"evening_screens", "deliver"}))
+                         sorted(set(hermes_plugin.SETTINGS)
+                                - {"evening_screens", "records", "deliver"}))
         self.assertIn(
             "Every day at 18:30 the agent makes the records of the job's meetings and of the "
             "day. Hermes has the cron job `jobos-evening` for that from now on where a gateway "

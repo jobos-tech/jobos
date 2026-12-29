@@ -43,6 +43,9 @@ class Context:
     def register_hook(self, name, callback):
         self.hooks = getattr(self, "hooks", {}) | {name: callback}
 
+    def on_unload(self, callback):
+        callback()      # so the thread that asks for due meetings, which has its own tests, ends
+
     def register_skill(self, name, path):
         self.skills = getattr(self, "skills", {}) | {name: path}
 
