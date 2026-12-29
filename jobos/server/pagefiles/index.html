@@ -52,6 +52,10 @@
         <h2 id="recorded-head">Recorded</h2>
         <p class="hint">A high block is where somebody spoke or a video played, a low one is the rest of what was recorded. A mark above is a meeting.</p>
         <p id="keys" class="visually-hidden">An arrow key moves the moment by a minute, and by ten minutes with Shift. It passes over what was not recorded. Home and End lead to where the recording on the bar begins and ends, and Enter or the space bar shows the screen of the moment anew.</p>
+        <p id="times" class="times">
+          <label for="from">Stretch from</label> <input type="time" id="from"> <span id="from-says" role="status"></span>
+          <label for="to">to</label> <input type="time" id="to"> <span id="to-says" role="status"></span>
+        </p>
         <div id="bars" class="bars"></div>
         <p id="under" class="hint under"></p>
         <p id="soon" class="hint" hidden>What is recorded now shows here within about ten minutes.</p>

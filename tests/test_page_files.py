@@ -38,14 +38,14 @@ SIZES = {
     "page.js": 35_000,
     "settings.js": 12_000,
     "tasks.js": 21_000,
-    "timeline.js": 44_000,
+    "timeline.js": 45_000,
     "computers.js": 8_000,
     "computers.css": 1_000,
     "usage.css": 5_000,
     "usage.js": 29_000,
     "variables.css": 4_000,
     "variables.js": 34_000,
-    "stretch.js": 13_000,
+    "stretch.js": 16_000,
 }
 NAMES = sorted(SIZES)
 SCRIPTS = [name for name in NAMES if name.endswith(".js")]

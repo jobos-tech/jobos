@@ -1,5 +1,6 @@
 """A stretch that is chosen on the server's page, in a headless Chrome: how a person chooses one, by
-dragging over a bar, by a meeting or by an address, how it is trimmed, and what takes it back.
+dragging over a bar, by a meeting, by two times or by an address, how it is trimmed, and what takes
+it back.
 
 The page is driven as in `tests/test_page_hours_browser.py`, whose clocks these tests have as well:
 the browser is on UTC, and midnight of the job is noon of the browser. A pointer is what a browser
@@ -11,11 +12,11 @@ Where no Chrome is found, or the one found does not start, the tests are skipped
 
 import unittest
 
-from tests.clock_case import NOBODYS_ZONE
+from tests.clock_case import NOBODYS_ZONE, signed
 from tests.test_page2_bars import DAY, clock
 from tests.test_page2_sight import Sized
 from tests.test_page_browser import chrome
-from tests.test_page_clock_browser import BACK, MADE_UP
+from tests.test_page_clock_browser import BACK, CASE, MADE_UP
 from tests.test_page_hours_browser import LIES, Lately
 from tests.test_page_settings_browser import HOUR
 
@@ -382,6 +383,284 @@ class MeetingOverMidnight(Stretched):
             self.assertEqual(seen["marks"], [[1 if place else 0, place, last - first,
                                               [place, place + last - first]]])
             self.assertEqual(seen["said"], ["Good night."])
+
+
+FIELDS = """
+    /* Type a time into one of the two fields, as a browser gives it to the page. */
+    async function typed(end, time) {
+      byId(end).focus();
+      byId(end).value = time;
+      byId(end).dispatchEvent(new Event("change", { bubbles: true }));
+      await sleep(50);
+      return fields();
+    }
+    /* What stands in the fields and beside each, with the buttons among that. */
+    function fields() {
+      return Object.assign(stretch(), {
+        fields: ["from", "to"].map(function (end) { return byId(end).value; }),
+        says: ["from-says", "to-says"].map(function (name) { return byId(name).textContent; }),
+        asks: ["from-says", "to-says"].map(function (name) {
+          return Array.from(byId(name).querySelectorAll("button")).map(function (one) {
+            return one.textContent;
+          });
+        })
+      });
+    }
+"""
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Typed(Stretched):
+    """The two fields above the bars, in the last hours and on a day. The clock of the job is twelve
+    hours behind that of the browser."""
+
+    # What is typed into which field, one after another in the last hours, which are 12:00 of the
+    # 13th to 1:00 of the 14th by the clock of the job. Then what stands in the fields, and the
+    # stretch that is chosen then, by UTC.
+    LATELY = (("from", "20:10", ["20:10", ""], None), ("to", "20:35", ["20:10", "20:35"],
+                                                       ("8:10", "8:35")),
+              ("to", "20:36", ["20:10", "20:36"], ("8:10", "8:36")),
+              ("to", "20:10", ["20:10", "20:10"], ("8:10", "8:36")),
+              ("to", "20:36", ["20:10", "20:36"], ("8:10", "8:36")),
+              ("from", "23:30", ["23:30", "20:36"], ("8:10", "8:36")),
+              ("from", "10:15", ["10:15", "20:36"], ("8:10", "8:36")),
+              ("from", "23:30", ["23:30", "20:36"], ("8:10", "8:36")),
+              ("to", "00:20", ["23:30", "00:20"], ("11:30", "12:20")),
+              ("to", "01:00", ["23:30", "01:00"], ("11:30", "13:00")),
+              ("from", "", ["", "01:00"], ("11:30", "13:00")),
+              ("from", "12:00", ["12:00", "01:00"], ("0:00", "13:00")),
+              ("from", "10:15", ["10:15", "01:00"], ("0:00", "13:00")),
+              ("to", "00:40", ["10:15", "00:40"], ("0:00", "13:00")),
+              ("to", "12:00", ["10:15", "12:00"], ("0:00", "13:00")))
+    LATE = "The end has to come after the beginning."
+    NOT_THERE = "There is no {} in the last 12 hours."
+    SAYS = {3: ["", LATE], 5: ["", LATE], 6: [NOT_THERE.format("10:15"), ""], 7: ["", LATE],
+            12: [NOT_THERE.format("10:15"), ""], 13: [NOT_THERE.format("10:15"), ""],
+            14: [NOT_THERE.format("10:15"), NOT_THERE.format("12:00")]}
+
+    STEPS = FIELDS + """
+    await begun();
+    await sleep(500);
+    seen.first = fields();
+    seen.above = byId("from").getBoundingClientRect().bottom <=
+      document.querySelector("#bars").getBoundingClientRect().top;
+    seen.lately = [];
+    for (const [end, time] of /*LATELY*/) {
+      seen.lately.push(await typed(end, time));
+    }
+    /* The fields go with the stretch, however it is chosen. */
+    seen.follow = [];
+    for (const act of [
+      function () { return drag(LAPTOP, "8:20", "8:40"); }, function () { key("]"); },
+      function () { byId("end-back").click(); }, function () { listed()[0].click(); },
+      function () { byId("close").click(); }
+    ]) {
+      document.activeElement.blur();
+      await act();
+      await sleep(400);
+      seen.follow.push(fields());
+    }
+    /* Whose bar it is: that of the chosen stretch, else that of the moment, else the first. */
+    await after(function () { click(bar(STUDIO), place(bar(STUDIO), at("11:40"))); });
+    await typed("from", "23:10");
+    seen.whose = [await typed("to", "23:20")];
+    await after(function () { click(bar(LAPTOP), place(bar(LAPTOP), at("8:40"))); });
+    seen.whose.push(await typed("to", "23:25"));
+
+    /* A time that is typed halfway when the bars are drawn anew. */
+    byId("close").click();
+    await typed("from", "20:20");
+    await record("12:50", "12:55");
+    await minute();
+    seen.half = fields();
+    seen.then = await typed("to", "20:30");
+
+    /* On a day. Its last moment is the 0:00 of the next one. */
+    await pressed("later");
+    seen.day = [fields(), await typed("from", "00:05"), await typed("to", "00:15"),
+                await typed("to", "00:00"), await typed("from", "00:00")];
+    await opened("job=acme&view=timeline&day=2026-03-20");
+    seen.empty = shows(byId("from"));
+
+    /* A stretch whose first moment is within a minute, and one that goes on over midnight. */
+    seen.kept = [];
+    for (const [ends, end, time] of [[["8:10:20", "8:30"], "to", "20:11"],
+                                     [["11:20", "12:15"], "from", "23:00"]]) {
+      await opened("job=acme&view=timeline&day=2026-03-13&from=" + at(ends[0]) + "&to=" +
+        at(ends[1]) + "&clients=" + (end === "to" ? WHO.laptop : WHO.studio));
+      seen.kept.push([fields(), await typed(end, time)]);
+    }
+
+    /* Last hours that are all of one date. */
+    now(/*NOW*/ + 14 * 3600);
+    await record("20:00", "21:00");
+    await opened("job=acme&view=tasks");
+    await opened("job=acme&view=timeline");
+    await typed("from", "08:10");
+    seen.one = await typed("to", "08:20");
+    """
+
+    @classmethod
+    def given(cls):
+        return {"LATELY": [[end, time] for end, time, *_ in cls.LATELY]}
+
+    def test_a_typed_time_is_the_jobs_and_is_found_on_the_right_date_in_the_last_hours(self):
+        self.assertTrue(self.seen["above"], "they stand above the bars")
+        self.assertEqual((self.seen["first"]["fields"], self.seen["first"]["says"]),
+                         (["", ""], ["", ""]))
+        for number, (typed, seen) in enumerate(zip(self.LATELY, self.seen["lately"], strict=True)):
+            end, time, stand, chosen = typed
+            with self.subTest(typed=(end, time)):
+                self.assertEqual(seen["fields"], stand)
+                self.assertEqual((seen["words"].get("from"), seen["words"].get("to")),
+                                 tuple(str(at(one)) for one in chosen) if chosen else (None, None))
+                self.assertEqual(seen["says"], self.SAYS.get(number, ["", ""]))
+
+    def test_a_typed_time_is_found_once_where_the_last_hours_have_one_date(self):
+        self.assertEqual((self.seen["one"]["asks"], self.seen["one"]["words"]["from"],
+                          self.seen["one"]["words"]["to"]),
+                         ([[], []], str(at("20:10")), str(at("20:20"))))
+
+    def test_an_end_that_is_not_after_its_beginning_is_said_and_changes_nothing(self):
+        """Nor does a time that the last hours have not."""
+        for number in self.SAYS:
+            before, seen = self.seen["lately"][number - 1], self.seen["lately"][number]
+            for part in ("line", "marks", "words"):
+                self.assertEqual(seen[part], before[part])
+
+    def test_the_fields_show_the_stretch_however_it_is_chosen(self):
+        self.assertEqual([seen["fields"] for seen in self.seen["follow"]],
+                         [["20:20", "20:40"], ["20:21", "20:40"], ["20:21", "20:39"],
+                          ["20:10", "20:30"], ["", ""]])
+        self.assertEqual(self.seen["follow"][0]["says"], ["", ""], "what was said before is gone")
+
+    def test_a_typed_stretch_is_of_the_computer_that_was_chosen_before(self):
+        """Of the first one where none was."""
+        self.assertEqual([seen["marks"][0][0] for seen in self.seen["whose"]], [1, 1])
+        self.assertEqual(self.seen["lately"][1]["marks"][0][0], 0)
+
+    def test_a_time_that_is_typed_halfway_stays_when_the_bars_are_drawn_anew(self):
+        self.assertEqual(self.seen["half"]["fields"], ["20:20", ""])
+        self.assertEqual((self.seen["then"]["words"]["from"], self.seen["then"]["words"]["to"]),
+                         (str(at("8:20")), str(at("8:30"))))
+
+    def test_midnight_ends_a_day_and_begins_it(self):
+        first, begins, ends, midnight, whole = self.seen["day"]
+        self.assertEqual((first["fields"], begins["panel"]), (["", ""], False))
+        noon = at("12:00")      # midnight of the job, with which its 14th begins
+        self.assertEqual([(int(seen["words"]["from"]) - noon, int(seen["words"]["to"]) - noon)
+                          for seen in (ends, midnight, whole)],
+                         [(300, 900), (300, 24 * HOUR), (0, 24 * HOUR)])
+        self.assertFalse(self.seen["empty"], "where nothing was recorded there is no stretch")
+
+    def test_a_field_says_the_minute_and_the_stretch_keeps_its_moment(self):
+        """It is a minute long at the least. An end behind midnight stays where it was."""
+        for (before, after), fields, ends in zip(self.seen["kept"], (
+                (["20:10", "20:30"], ["20:10", "20:11"]), (["23:20", "00:15"], ["23:00", "00:15"])),
+                (("8:10:20", "8:11:20"), ("11:00", "12:15")), strict=True):
+            self.assertEqual((before["fields"], after["fields"]), fields)
+            self.assertEqual((after["words"]["from"], after["words"]["to"]),
+                             tuple(str(at(end)) for end in ends))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class TypedOnAChangedClock(Stretched):
+    """A time that a made-up clock shows twice, and one that it passes over: on their day, and in
+    the last hours. The laptop recorded in the hours beside each change."""
+
+    STEPS = MADE_UP + FIELDS + """
+    await begun();
+    await sleep(500);
+    seen.cases = [];
+    for (const one of /*CASES*/) {
+      made = function (moment) { return moment < one.change ? one.before : one.after; };
+      now(one.change + 4 * 3600);
+      const found = [];
+      for (const address of ["job=acme&view=timeline&day=" + one.day, "job=acme&view=timeline"]) {
+        await opened("job=acme&view=tasks");
+        await opened(address);
+        const first = await typed("from", one.typed);
+        const second = await typed("to", one.after_it);
+        const chosen = [];
+        for (let number = 0; number < second.asks[0].length; number += 1) {
+          byId("from-says").querySelectorAll("button")[number].click();
+          await sleep(50);
+          chosen.push(fields());
+          await typed("from", one.typed);
+        }
+        /* The later one is chosen before the other end is known. */
+        const early = [];
+        if (chosen.length) {
+          byId("close").click();
+          await typed("from", one.typed);
+          byId("from-says").querySelectorAll("button")[1].click();
+          await sleep(50);
+          early.push(fields(), await typed("to", one.after_it));
+        }
+        found.push({ first: first, second: second, chosen: chosen, early: early,
+                     day: byId("day").value });
+      }
+      found.push(one.moments.map(function (moment) { return writes(moment, ZONE).minute; }));
+      seen.cases.push(found);
+    }
+    """
+
+    @classmethod
+    def cases(cls):
+        """The clock that is put back and the one that is put forward, each with a time of its
+        change and one an hour and a half after it."""
+        found = []
+        for case, time in ((BACK, "02:30"), (CASE["forward at 2:00"], "02:30")):
+            (typed,) = [one for one in case.typed if one.time.endswith(f"T{time}")]
+            found.append((case, time, typed.moments))
+        return found
+
+    @classmethod
+    def records(cls):
+        super().records()
+        for case, _, _ in cls.cases():
+            for begins in (case.change - HOUR, case.change + HOUR):
+                day, second = divmod(begins - DAY, 24 * HOUR)
+                first, after = (f"{one // HOUR}:{one // 60 % 60}:{one % 60}"
+                                for one in (second, second + HOUR))
+                cls.recorded("laptop", first, after, day=day)
+
+    @classmethod
+    def given(cls):
+        return {"CASES": [{"day": case.day, "before": case.before, "change": case.change,
+                           "after": case.after, "typed": time, "after_it": "04:30",
+                           "moments": list(moments)} for case, time, moments in cls.cases()]}
+
+    def test_a_typed_time_that_comes_twice_is_asked_for(self):
+        """Beside the field stand both with their offsets, and the person chooses one. Nothing is
+        guessed, also where the other end is known. The keyboard's place is in the field then."""
+        case, _, moments = self.cases()[0]
+        *views, times = self.seen["cases"][0]
+        self.assertEqual((len(moments), [found["day"] for found in views]), (2, [case.day, ""]))
+        wanted = [f"{time} {signed(case.offset(moment))}"
+                  for time, moment in zip(times, moments, strict=True)]
+        for found in views:
+            self.assertEqual(found["first"]["asks"], [wanted, []])
+            self.assertEqual(found["second"]["asks"], [wanted, []])
+            self.assertEqual(found["second"]["marks"], [])
+            for moment, seen in zip(moments, found["chosen"], strict=True):
+                self.assertEqual(seen["words"]["from"], str(moment))
+                self.assertEqual((seen["asks"], seen["fields"], seen["place"]),
+                                 ([[], []], ["02:30", "04:30"], "from"))
+            early, then = found["early"]
+            self.assertEqual((early["asks"], early["fields"], early["marks"]),
+                             ([[], []], ["02:30", ""], []))
+            self.assertEqual((then["asks"], then["words"]["from"]), ([[], []], str(moments[1])))
+
+    def test_a_typed_time_that_the_day_has_not_is_said(self):
+        case, _, moments = self.cases()[1]
+        *views, _ = self.seen["cases"][1]
+        self.assertEqual(moments, ())
+        for found in views:
+            for name in ("first", "second"):
+                self.assertEqual(found[name]["says"][0],
+                                 "There is no 02:30 on this day: the clocks were put forward.")
+                self.assertEqual(found[name]["marks"], [])
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -872,6 +1151,85 @@ class Twins(Stretched):
         for number, key in enumerate(("twin", "other")):
             self.shows(self.seen["twins"][number], 2 + number, "twin", at("6:10"), at("6:30"),
                        "20 minutes", key)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Fields(Stretched, Sized):
+    """Where the two fields stand, in windows of several sizes, with nothing beside them and with
+    the longest that the page says there in the last hours."""
+
+    WINDOW = (1366, 768)
+
+    STEPS = LIES + FIELDS + """
+    /* The section that the fields are in, all that it holds above the bars, and whether something
+       of it lies beside the window. */
+    function placed() {
+      const section = document.querySelector(".recorded");
+      return { section: lies(section), bars: lies(byId("bars")),
+               parts: Array.from(section.querySelectorAll("h2, .times > *, .times button"))
+                 .concat(document.querySelector("#recorded-head + .hint")).filter(shows)
+                 .map(function (one) { return [one.id || one.textContent, lies(one)]; }),
+               fits: document.documentElement.scrollWidth <= innerWidth,
+               picture: [byId("picture").width, byId("picture").height] };
+    }
+    await begun();
+    await sleep(500);
+    await after(function () { click(bar(LAPTOP), place(bar(LAPTOP), at("8:40"))); });
+    seen.placed = [placed()];
+    await typed("from", "10:15");
+    await typed("to", "10:20");
+    seen.placed.push(placed());
+    seen.lines = [document.querySelector("#recorded-head + .hint"), byId("from")].map(
+      function (one) { return one.getBoundingClientRect().height; });
+    window.dispatchEvent(new Event("resize"));
+    seen.resized = placed();
+    """
+
+    def test_the_fields_and_what_is_said_beside_them_stand_whole_above_the_bars(self):
+        for placed in self.seen["placed"]:
+            left, right, top, bottom = placed["section"]
+            self.assertTrue(placed["fits"])
+            for number, (name, (begins, ends, over, under)) in enumerate(placed["parts"]):
+                with self.subTest(element=name):
+                    self.assertTrue(left <= begins < ends <= right + 0.5, (begins, ends, right))
+                    self.assertTrue(top <= over < under <= placed["bars"][2] + 0.5)
+                for other, (one, last, first, end) in placed["parts"][:number]:
+                    self.assertTrue(last <= begins + 0.5 or ends <= one + 0.5
+                                    or end <= over + 0.5 or under <= first + 0.5, (name, other))
+        self.assertGreater(len(self.seen["placed"][1]["parts"]),
+                           len(self.seen["placed"][0]["parts"]))
+
+    def test_the_picture_gives_way_to_what_is_said_beside_a_field(self):
+        """At once, and not with the next change of the window."""
+        self.assertEqual(self.seen["placed"][1]["picture"], self.seen["resized"]["picture"])
+
+    def test_the_hint_does_not_become_a_column_beside_what_is_said(self):
+        """In a wide window it takes the line no more room than a field does."""
+        hint, field = self.seen["lines"]
+        if self.WINDOW[0] > 1000:
+            self.assertLessEqual(hint, field)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class FieldsInAHighWindow(Fields):
+    """The bars and the picture are in sight together here, whatever is said."""
+
+    WINDOW = (1280, 900)
+
+    def test_the_picture_gives_way_to_what_is_said_beside_a_field(self):
+        super().test_the_picture_gives_way_to_what_is_said_beside_a_field()
+        before, after = (placed["picture"] for placed in self.seen["placed"])
+        self.assertLess(after, before)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class FieldsInALowWindow(Fields):
+    WINDOW = (1024, 600)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class FieldsOnANarrowScreen(Fields):
+    WINDOW = (500, 900)
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")

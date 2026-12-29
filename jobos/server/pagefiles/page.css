@@ -167,6 +167,7 @@ textarea {
 .choose select,
 .days input,
 .days button,
+.times input,
 .field input[type="text"],
 .field textarea {
   min-height: 2.75rem;
@@ -192,6 +193,7 @@ textarea {
 .days button:hover,
 .choose select:hover,
 .days input:hover,
+.times input:hover,
 .field input[type="text"]:hover,
 .field textarea:hover {
   border-color: var(--ink);
@@ -267,6 +269,25 @@ h2 {
 .hint a,
 .said a {
   color: inherit;
+}
+
+/* The two fields for the ends of a stretch, each with what the page has to say of its time. */
+.times {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.5rem;
+  margin-top: 0.75rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.times span:empty {
+  display: none;
+}
+
+.times .quiet {
+  margin-right: 0.375rem;
 }
 
 /* The bars: one row to a computer, and the hours under them. A bar is drawn in seconds, from the
@@ -1066,6 +1087,8 @@ main {
   .choose select,
   .days input,
   .days button,
+  .times input,
+  .times .quiet,
   .panel .quiet {
     min-height: 2rem;
   }
@@ -1090,6 +1113,19 @@ main {
     flex: 1 1 0;
     max-width: none;
     margin-top: 0;
+  }
+
+  /* The two fields stand at the end of that line. Beside them the hint has two small lines, as the
+     sentence on the clock has, so that the line is no higher for it than the fields are. */
+  .recorded .times {
+    margin-top: 0;
+  }
+
+  #recorded-head + .hint {
+    flex-basis: 24rem;
+    align-self: center;
+    font-size: 0.8125rem;
+    line-height: 1.15;
   }
 
   /* What is under the pointer, the sentence of the last hours and the line that opens the table of
@@ -1148,6 +1184,10 @@ main {
 
   .controls {
     margin-top: 0.5rem;
+  }
+
+  .controls .button {
+    min-height: 2rem;
   }
 }
 

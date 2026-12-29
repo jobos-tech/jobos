@@ -1,7 +1,7 @@
 /* The chosen stretch of the timeline: a part of one bar with a first and a last moment. This file
    is the timeline's own, which gives it what it needs of the view (`init`). It takes the pointer
-   that is dragged over a bar, draws the stretch on the bar, and has the panel under the bars and
-   the keys that trim the stretch or take it back.
+   that is dragged over a bar and the times that are typed above the bars, draws the stretch on its
+   bar, and has the panel under the bars and the keys that trim the stretch or take it back.
 
    A stretch names its pairings: those of its computer that recorded in it. Every request about it
    asks for these, so that all that the page shows of it is of one computer. It is one minute long
@@ -9,8 +9,8 @@
    address names may reach past the end of the range, as a call over midnight does. The bar shows
    the part of it that lies in the range, and all else is of the whole. */
 
-import { byId, drawn, empty, put } from "./common.js";
-import { minute } from "./clock.js";
+import { byId, drawn, empty, make, put } from "./common.js";
+import * as clock from "./clock.js";
 
 const MINUTE = 60;
 
@@ -28,6 +28,9 @@ const TRIMS = {
 };
 const KEYS = { "[": "begin-back", "]": "begin-on", "{": "end-back", "}": "end-on" };
 
+/* The two fields above the bars, by the end of the stretch that each is for. */
+const ENDS = ["from", "to"];
+
 /* What the timeline gives this file (`init`). */
 let view = null;
 
@@ -40,6 +43,7 @@ const state = {
   press: null,          /* the press on a bar that can become a drag: its bar and pointer, where it
                            began, and the stretch that it marks once it is a drag */
   dragged: false,       /* whether a drag has just ended, whose click is none */
+  typed: { from: null, to: null },   /* the moments that the two fields say, where they are known */
   band: [],             /* what is drawn of the stretch */
   meetings: []          /* the meetings in the panel */
 };
@@ -48,6 +52,7 @@ const state = {
 
    range()               the first moment that is shown and the first one behind it
    row(client)           the bar of a pairing as `{ client, bar, drawing, now }`, or nothing
+   client()              the pairing by whose bar a stretch goes where none is chosen, or nothing
    name(client)          what its computer is called
    recorded(client, from, to)   the pairings of that bar that recorded between two moments
    meetings(stretch)     the meetings of the bar that overlap a stretch
@@ -57,6 +62,11 @@ const state = {
 export function init(given) {
   view = given;
   byId("close").addEventListener("click", close);
+  ENDS.forEach(function (end) {
+    byId(end).addEventListener("change", function () {
+      typed(end);
+    });
+  });
   Object.keys(TRIMS).forEach(function (name) {
     byId(name).addEventListener("click", function () {
       trim(name);
@@ -95,10 +105,16 @@ export function same(stretch) {
 
 /* Choose a stretch, or none (null). */
 export function choose(stretch) {
-  state.chosen = stretch;
   state.first = stretch ? stretch.from : 0;
   state.last = stretch ? stretch.to : 0;
-  changed();
+  become(stretch);
+  view.changed();
+}
+
+function become(stretch) {
+  state.chosen = stretch;
+  written();
+  refresh();
 }
 
 /* Choose the stretch that an address names, if there is a bar for it. The pairings that are not of
@@ -119,22 +135,22 @@ export function pick(client, from, to) {
 
 function within(client, from, to) {
   const range = view.range();
-  const first = Math.max(range.first, Math.min(from, range.last - MINUTE));
-  const last = Math.min(range.last, first + MOST, Math.max(to, first + MINUTE));
-  return { clients: view.recorded(client, first, last), from: first, to: last };
+  return between(client, Math.max(range.first, Math.min(from, range.last - MINUTE)),
+    Math.min(range.last, to));
 }
 
-function changed() {
-  refresh();
-  view.changed();
+/* The stretch of a bar between two moments: a minute long at the least, and as long as one can be
+   at the most. */
+function between(client, from, to) {
+  const last = Math.min(from + MOST, Math.max(to, from + MINUTE));
+  return { clients: view.recorded(client, from, last), from: from, to: last };
 }
 
 /* No stretch is chosen any more, and no press on a bar counts. Another day is to be shown, or
    another view, and what the address says then the caller knows. */
 export function quiet() {
-  state.chosen = null;
   state.press = null;
-  refresh();
+  become(null);
 }
 
 /* Take the stretch back. Where the keyboard's place is in its panel it goes to its bar. */
@@ -166,8 +182,8 @@ function trimmed(name) {
 function trim(name) {
   const stretch = trimmed(name);
   if (stretch) {
-    state.chosen = stretch;
-    changed();
+    become(stretch);
+    view.changed();
   }
 }
 
@@ -185,6 +201,81 @@ export function keyed(event) {
   }
 }
 
+/* The two fields */
+
+/* Write the two ends of the stretch into the fields, or nothing where none is chosen. A field that
+   has the time already is left alone, because somebody can be typing in it. */
+function written() {
+  ENDS.forEach(function (end) {
+    const text = state.chosen ? clock.wall(state.chosen[end]).slice(0, 5) : "";
+    state.typed[end] = state.chosen && state.chosen[end];
+    empty(byId(end + "-says"));
+    if (byId(end).value !== text) {
+      byId(end).value = text;
+    }
+  });
+}
+
+/* The moments that the clock shows as the time that was typed for an end, among those of the range
+   that is shown. The last hours have two dates, and a day ends with the 0:00 of the next one. A
+   time that its day has not is one moment, at which the clock shows another time. */
+function meant(end, text) {
+  const { first, last } = view.range();
+  return Array.from(new Set([first, last].map(function (moment) {
+    return clock.dayOf(moment);
+  }))).flatMap(function (day) {
+    return clock.read(day, text);
+  }).filter(function (moment) {
+    return end === "from" ? first <= moment && moment < last : first < moment && moment <= last;
+  });
+}
+
+/* A time was typed for one end, or taken out of its field. Where it is no moment, or two, the page
+   says so beside the field, and the stretch stays as it is until the person has chosen one. What
+   was said of the two ends together goes with it. */
+function typed(end) {
+  const text = byId(end).value;
+  const found = text ? meant(end, text) : [];
+  const says = byId(end + "-says");
+  ENDS.forEach(function (one) {
+    if (one === end || state.typed[one] !== null) {
+      empty(byId(one + "-says"));
+    }
+  });
+  state.typed[end] = null;
+  if (found.length > 1) {
+    found.forEach(function (moment) {
+      const button = says.appendChild(make("button", "quiet", clock.minute(moment)));
+      button.type = "button";
+      button.addEventListener("click", function () {
+        empty(says);
+        byId(end).focus();
+        ended(end, moment);
+      });
+    });
+  } else if (found.length && clock.wall(found[0]).slice(0, 5) === text) {
+    ended(end, found[0]);
+  } else if (text) {
+    put(says, "There is no " + text + (found.length
+      ? " on this day: the clocks were put forward." : " in the last 12 hours."));
+  }
+  view.page.player.fit();
+}
+
+/* One end is known now. With the other one it is a stretch: of the bar of the one before, or of the
+   bar of the chosen moment. */
+function ended(end, moment) {
+  state.typed[end] = moment;
+  const { from, to } = state.typed;
+  if (from !== null && to !== null) {
+    if (from < to) {
+      choose(between(state.chosen ? state.chosen.clients[0] : view.client(), from, to));
+    } else {
+      put(byId("to-says"), "The end has to come after the beginning.");
+    }
+  }
+}
+
 /* Dragging over a bar */
 
 /* The moment that a bar shows at a place in the window. Beside the bar it lies beside the range. */
@@ -196,7 +287,7 @@ function momentAt(row, x) {
 
 /* What a drag from one place to another marks: from the full minute before the first moment under
    it to the full minute after the last one. */
-function between(row, one, other) {
+function under(row, one, other) {
   const first = momentAt(row, Math.min(one, other));
   const last = momentAt(row, Math.max(one, other));
   return within(row.client, Math.floor(first / MINUTE) * MINUTE, Math.ceil(last / MINUTE) * MINUTE);
@@ -209,7 +300,8 @@ export function draggable(row) {
   const bar = row.bar;
   function gone() {
     state.press = null;
-    changed();
+    refresh();
+    view.changed();
   }
   bar.addEventListener("pointerdown", function (event) {
     if (event.isPrimary) {
@@ -225,7 +317,7 @@ export function draggable(row) {
     if (!press.marks) {
       bar.setPointerCapture(event.pointerId);
     }
-    press.marks = between(row, press.x, event.clientX);
+    press.marks = under(row, press.x, event.clientX);
     band();
   });
   bar.addEventListener("pointerleave", function () {
@@ -264,7 +356,7 @@ export function dragging() {
 
 /* From when to when a stretch lasts. */
 export function ends(stretch) {
-  return minute(stretch.from) + " to " + minute(stretch.to);
+  return clock.minute(stretch.from) + " to " + clock.minute(stretch.to);
 }
 
 /* How long a stretch is, in words. */
@@ -286,6 +378,7 @@ export function refresh() {
     return one.within === document.activeElement;
   })[0];
   byId("stretch").hidden = !stretch;
+  byId("times").hidden = !view.client();
   empty(list);
   state.meetings = stretch ? view.meetings(stretch) : [];
   state.meetings.forEach(function (meeting) {

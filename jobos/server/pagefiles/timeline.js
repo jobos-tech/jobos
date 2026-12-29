@@ -112,8 +112,8 @@ export function init(given) {
   page.minute(again, missed);
   page.keys(keyed);
   stretch.init({
-    page: page, range: range, row: rowOf, name: nameOf, recorded: recorded, meetings: overlapping,
-    entry: entry, hear: listen,
+    page: page, range: range, row: rowOf, client: foremost, name: nameOf, recorded: recorded,
+    meetings: overlapping, entry: entry, hear: listen,
     changed: function () {
       note();
       under();
@@ -469,6 +469,12 @@ function rowOf(client) {
   return state.rows.filter(function (row) {
     return row.client === barOf(client);
   })[0];
+}
+
+/* The pairing by which the bar of the chosen moment goes, or else the first bar. */
+function foremost() {
+  const row = rowOf(state.client) || state.rows[0];
+  return row && row.client;
 }
 
 /* The computers of which two pairings recorded at the same time in the stretch that is shown,
