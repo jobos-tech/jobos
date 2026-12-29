@@ -56,7 +56,7 @@ class OfTheIcon(support.Computer):
     def test_one_that_runs_as_it_should_is_not_spoken_of(self):
         """None is what an icon has told that has started a moment ago, and what one of a system
         tells that asks nobody."""
-        for notifications in ("allowed", None):
+        for notifications in ("allowed", "unasked", None):
             with self.subTest(notifications):
                 self.tells(notifications)
                 self.assertEqual(self.says(), [])

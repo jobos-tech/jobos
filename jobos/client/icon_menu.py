@@ -430,8 +430,8 @@ def _answers(err: str) -> str:
     return " ".join(answer for question, answer in (
         (cli.MACOS_MICROPHONE, "Choose Allow for the microphone."),
         (cli.MACOS_SCREEN, "Choose Open System Settings, turn JobOS on in the list there and give "
-                           "the password of your account. Quit & Reopen and Later are both right. "
-                           "JobOS records a few seconds after your last answer."))
+                           "the password of your account. Then choose Later, because JobOS needs "
+                           "no new start. It records a few seconds after your last answer."))
         if question in err)
 
 

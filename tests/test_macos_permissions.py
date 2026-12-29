@@ -60,9 +60,9 @@ PROGRAMS = ("open", "tccutil", "defaults", "codesign", "xcode-select", "swiftc",
 MICROPHONE_REFUSED = (
     "macOS lets JobOS record the screen and the sound the Mac plays. The microphone is not "
     "allowed, so your own voice is not recorded. macOS does not ask about it again: turn JobOS on "
-    "in System Settings, under Privacy & Security, Microphone. That switch is all it takes: Quit & "
-    "Reopen and Later are both right after it, and within half a minute your voice is recorded as "
-    "well.")
+    "in System Settings, under Privacy & Security, Microphone. Choose Later where macOS then "
+    "offers to quit JobOS and to open it again, because that switch is all it takes: within half "
+    "a minute your voice is recorded as well.")
 """The last words of a command where macOS allows the screen and has the microphone on no."""
 
 on_a_stand_in_mac = unittest.skipUnless(
@@ -605,7 +605,7 @@ class Allow(OnAMac):
         self.assertIn("macOS asks about the application JobOS", first)
         steps = [first.find(step) for step in (
             "microphone (choose Allow)", "Open System Settings", "turn JobOS on", "password",
-            "Quit & Reopen", "When the recording starts, it can ask once more")]
+            "choose Later", "When the recording starts, it can ask once more")]
         self.assertNotIn(-1, steps, first)
         self.assertEqual(steps, sorted(steps), "in the order in which macOS asks")
         for word in ("microphone", "Allow", "screen", "Open System Settings", "turn JobOS on"):
@@ -730,8 +730,8 @@ class Allow(OnAMac):
         for a click, and speaks to the person who has clicked."""
         microphone, screen = "Choose Allow for the microphone.", (
             "Choose Open System Settings, turn JobOS on in the list there and give the password of "
-            "your account. Quit & Reopen and Later are both right. JobOS records a few seconds "
-            "after your last answer.")
+            "your account. Then choose Later, because JobOS needs no new start. It records a few "
+            "seconds after your last answer.")
         for missing, steps, answers in (
                 (("microphone", "screen"), client_cli.MACOS_STEPS, f"{microphone} {screen}"),
                 (("screen",), client_cli.MACOS_SCREEN, screen),

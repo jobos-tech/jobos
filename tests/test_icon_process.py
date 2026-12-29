@@ -67,7 +67,8 @@ class TheLines(unittest.TestCase):
 
     def test_the_two_programs_for_a_face_take_the_same_lines(self):
         self.assertEqual({kind for line in LINES for kind in line},
-                         {"show", "say", "chosen", "idle", "place", "said", "notifications"})
+                         {"show", "say", "ask", "chosen", "idle", "place", "said",
+                          "notifications"})
         self.assertEqual({shown["state"] for shown in of("show")},
                          {"recording", "left_out", "paused", "cannot", "stopped"})
         for shown in of("show"):
@@ -76,6 +77,8 @@ class TheLines(unittest.TestCase):
         for said in of("say"):
             self.face.say(said["title"], said["text"], keep="keep" in said)
             self.assertEqual(self.heard(), [{"say": said}])
+        self.face.ask()
+        self.assertEqual(self.heard(), [{"ask": asks} for asks in of("ask")])
         for key in of("chosen"):
             self.tell({"chosen": key})
             self.assertEqual(self.face.chosen(PATIENCE), key)
@@ -152,6 +155,7 @@ class Shows:
 
     def __init__(self):
         self.now, self.given, self.keys, self.age = 1000.0, [], [], 0.0
+        self.asked = []             # when macOS was to ask about the notifications
         self.place = self.notifications = None
         self.kept, self.refuses, self.told = [], False, False
 
@@ -162,6 +166,9 @@ class Shows:
         self.given.append((title, text))
         self.kept += [title] * keep
         self.told = self.refuses and not keep
+
+    def ask(self):
+        self.asked.append(self.now)
 
     def refused(self):
         told, self.told = self.told, False
@@ -363,6 +370,41 @@ class ThePasses(unittest.TestCase):
         self.assertRegex(pairing.whose_pause(self.dirs), r"\Auntil \d+ since \d+\Z")
         made.menu.say("The page does not open", "Try it again.")
         self.assertIn(("The page does not open", "Try it again."), self.face.given)
+
+    def test_macos_asks_once_jobos_has_recorded_for_a_while_and_only_then(self):
+        """Until then the person can still be answering what macOS asks about the recording. The
+        last of that offers to quit JobOS, and the question about the notifications would be gone
+        with the icon."""
+        made = self.made(Menu)
+        self.face.notifications = "unasked"
+        self.passes(made, 89)
+        self.assertEqual(self.face.asked, [])
+        self.passes(made, 600)
+        self.assertEqual(self.face.asked, [1090.0], "and it is told once")
+
+    def test_the_while_begins_anew_where_nothing_is_recorded(self):
+        made = self.made(Menu)
+        self.face.notifications = "unasked"
+        records = made.menu.now
+        for state in ("stopped", "cannot", "paused"):
+            with self.subTest(state):
+                made.menu.now = records
+                self.passes(made, 60)
+                made.menu.now = icon.Shown(state, ())
+                self.passes(made, 60)
+                self.assertEqual(self.face.asked, [])
+        made.menu.now, began = icon.Shown("left_out", ()), self.face.now
+        self.passes(made, 45)
+        made.menu.now = records
+        self.passes(made, 60)
+        self.assertEqual(self.face.asked, [began + 90])
+
+    def test_where_macos_has_asked_or_asks_nobody_nothing_is_asked(self):
+        for state in ("asked", "allowed", "refused", None):
+            with self.subTest(state):
+                self.face.notifications = state
+                self.passes(self.made(Menu), 200)
+                self.assertEqual(self.face.asked, [])
 
     def test_it_says_in_a_file_what_it_is(self):
         made = self.made()

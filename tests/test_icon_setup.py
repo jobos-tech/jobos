@@ -93,8 +93,9 @@ class TheStarter(unittest.TestCase):
         return said
 
     def test_it_says_what_the_icon_is_for_and_where_macos_asks(self):
-        self.assertEqual(self.says("darwin", {"notifications": "asked"}),
-                         f"{THERE}\n{icon.NOTIFICATIONS['asked']}")
+        self.assertEqual(self.says("darwin", {"notifications": "unasked"}), (
+            f"{THERE}\nIn a minute or two macOS asks at the top right of the screen whether JobOS "
+            "may show notifications: choose Allow."))
 
     def test_each_system_has_a_word_of_its_own_for_where_the_icon_is(self):
         self.assertEqual(self.says("linux", {"place": True}),

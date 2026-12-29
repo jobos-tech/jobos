@@ -97,6 +97,14 @@ class TheSwift(unittest.TestCase):
                 self.assertIn(f'said["{field}"]', face)
         self.assertIn("icon.say(title, text, keep: keep, ", face)
 
+    def test_it_has_macos_ask_when_the_program_says_so_and_never_by_itself(self):
+        face = FACE.read_text(encoding="utf-8")
+        self.assertEqual([line.strip() for line in face.splitlines() if "ask()" in line], [
+            "private func ask() {", 'if line["ask"] as? Bool == true { ask() }'])
+        [asks] = re.findall(r"    private func ask\(\) \{\n(.*?)\n    \}\n", face, re.S)
+        self.assertIn("center.requestAuthorization(", asks)
+        self.assertEqual(face.count("requestAuthorization"), 1)
+
 
 SHOWN = """
 import AppKit

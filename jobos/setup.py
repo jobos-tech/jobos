@@ -773,9 +773,9 @@ class Setup:
 
     def icon(self) -> None:
         """After step 9: JobOS's icon, which comes and goes with what starts the recorder at login.
-        It comes now because macOS asks about its notifications: the person is there to answer, and
-        has no other question of macOS before them. What keeps the icon away is said, and the setup
-        goes on, as the recorder does without it."""
+        It comes now because macOS asks about its notifications a minute or two later, while the
+        person is still there to answer. What keeps the icon away is said, and the setup goes on, as
+        the recorder does without it."""
         if self.started.get("client") != "login":
             return
         try:

@@ -27,6 +27,8 @@ ASKS = ("macOS asks whether JobOS may give notifications. The question stands at
         "the screen, maybe between others, with the title \"JobOS\" Notifications. Put the mouse "
         "on it, choose Options, and then Allow. A question that nobody has answered counts as a "
         "no once the icon ends.\n")
+ASKS_SOON = ("In a minute or two macOS asks at the top right of the screen whether JobOS may show "
+             "notifications: choose Allow.\n")
 SHOWS_NONE = ("macOS shows no notifications of JobOS, so its icon alone says when nothing is "
               "recorded. To change that, open System Settings, Notifications, JobOS, and switch on "
               "Allow notifications.\n")
@@ -133,9 +135,11 @@ class OnAMac(Account):
 
     def test_on_says_where_macos_asks_about_the_notifications(self):
         """The icon has told of it a moment after its start."""
-        self.notes = [{}, {"notifications": None}, {"notifications": "asked"}]
-        self.assertEqual(self.icon("on"), self.tells(0, ON + ASKS))
+        self.notes = [{}, {"notifications": None}, {"notifications": "unasked"}]
+        self.assertEqual(self.icon("on"), self.tells(0, ON + ASKS_SOON))
         self.assertEqual(len(self.notes), 1)
+        self.notes = [{"notifications": "asked"}]
+        self.assertEqual(self.icon("on"), self.tells(0, ON + ASKS))
         self.notes = [{"notifications": "refused"}]
         self.assertEqual(self.icon("on"), self.tells(0, ON + SHOWS_NONE))
 
@@ -213,7 +217,8 @@ class OnAMac(Account):
     def test_status_says_that_macos_does_not_show_its_notifications(self):
         """Of one that runs. One that was killed leaves what it has told."""
         self.icon("on")
-        for notifications, said in (("refused", SHOWS_NONE), ("asked", ASKS), (None, "")):
+        for notifications, said in (("refused", SHOWS_NONE), ("asked", ASKS), ("unasked", ""),
+                                    (None, "")):
             with self.subTest(notifications):
                 self.notes = [{"notifications": notifications}]
                 self.assertEqual(self.icon("status"), self.tells(0, STANDS + said))

@@ -7,6 +7,8 @@
 //   {"say": {"title": "...", "text": "...", "keep": true}}
 //                                               to this program: give a notification. `keep` marks
 //                                               what came of a click, which the icon says as well
+//   {"ask": true}                               to it, once: have macOS ask the person whether it may
+//                                               show the notifications of this application
 //   {"show": {...}}                             to it: the icon and its menu (Menu.swift, where the
 //                                               line that answers it is, too)
 //   {"idle": 3.2}                               from it, every fifteen seconds: those since the last
@@ -14,8 +16,9 @@
 //   {"place": true}                             from it, once: the menu bar has a place for an icon
 //   {"notifications": "allowed"}                from it, at the start and when it changes: whether
 //                                               macOS shows the notifications of this application.
-//                                               "asked" while its question stands unanswered, and
-//                                               "refused" where the person has said no
+//                                               "unasked" until macOS has asked the person, "asked"
+//                                               while its question stands unanswered, and "refused"
+//                                               where the person has said no
 //
 // Either program ends when the other one has.
 
@@ -31,8 +34,8 @@ final class Face: NSObject, NSApplicationDelegate, UNUserNotificationCenterDeleg
     private let writes: Int32
     private var rest = Data()
     private var notifications = ""
-    /// Whether the question of macOS waits for the person, nil until that is known.
-    private var asks: Bool?
+    /// Whether the question of macOS waits for the person.
+    private var asks = false
     /// The icon in the menu bar. It is there once the first line tells what it shows.
     private lazy var icon = StatusItem { [self] line in send(line) }
 
@@ -59,22 +62,6 @@ final class Face: NSObject, NSApplicationDelegate, UNUserNotificationCenterDeleg
         }
         lines.resume()
         send(["place": true])
-        // macOS asks the person at the first start and never again. Its question waits for as long
-        // as this program runs. If the program ends before the answer, macOS takes that for a no.
-        // An answer of an earlier start comes back at once, so after a second without one the
-        // question stands.
-        center.requestAuthorization(options: [.alert]) { _, _ in
-            DispatchQueue.main.async { [self] in
-                asks = false
-                look()
-            }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in
-            if asks == nil {
-                asks = true
-                look()
-            }
-        }
         let clock = DispatchSource.makeTimerSource(queue: .main)
         clock.schedule(deadline: .now(), repeating: Face.tellSeconds)
         clock.setEventHandler { [self] in
@@ -87,15 +74,28 @@ final class Face: NSObject, NSApplicationDelegate, UNUserNotificationCenterDeleg
         kept += [lines, clock]
     }
 
+    /// Have macOS ask the person, which it does once for an application. Its question waits for as
+    /// long as this program runs. If the program ends before the answer, macOS takes that for a no.
+    private func ask() {
+        asks = true
+        look()
+        center.requestAuthorization(options: [.alert]) { _, _ in
+            DispatchQueue.main.async { [self] in
+                asks = false
+                look()
+            }
+        }
+    }
+
     /// Tell whether macOS shows the notifications of this application, if that has changed. The
     /// person can change it at any time in System Settings. The settings call an application denied
     /// while its question waits as well, so they do not tell the two apart.
     private func look() {
         center.getNotificationSettings { settings in
             let shown = settings.authorizationStatus == .authorized && settings.alertStyle != .none
+            let isNew = settings.authorizationStatus == .notDetermined
             DispatchQueue.main.async { [self] in
-                guard let asks else { return }
-                let now = shown ? "allowed" : asks ? "asked" : "refused"
+                let now = shown ? "allowed" : asks ? "asked" : isNew ? "unasked" : "refused"
                 if now == notifications { return }
                 notifications = now
                 send(["notifications": now])
@@ -106,6 +106,7 @@ final class Face: NSObject, NSApplicationDelegate, UNUserNotificationCenterDeleg
     private func take(_ line: Data) {
         guard let line = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return }
         if let shown = line["show"] as? [String: Any] { icon.show(shown) }
+        if line["ask"] as? Bool == true { ask() }
         if let said = line["say"] as? [String: Any],
            let title = said["title"] as? String, let text = said["text"] as? String {
             say(title, text, keep: said["keep"] as? Bool ?? false)

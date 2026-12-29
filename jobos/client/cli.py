@@ -1149,7 +1149,7 @@ def _answered(answer: dict) -> int:
 MACOS_MICROPHONE = "for the microphone (choose Allow)"
 MACOS_SCREEN = ("for the screen (choose Open System Settings, turn JobOS on in the list there and "
                 "give the password of the account), and then whether JobOS is to be quit and "
-                "opened again (Quit & Reopen and Later are both right)")
+                "opened again (choose Later, because JobOS needs no new start)")
 MACOS_STEPS = f"{MACOS_MICROPHONE}, {MACOS_SCREEN}"
 """The questions of macOS about the application, in the order in which it asks them, each with its
 answer. The password is that of the account at the Mac."""
@@ -1184,8 +1184,9 @@ MACOS_ANSWER = ("jobos: somebody at the Mac has to answer: {}. The recording beg
 MICROPHONE_ASKED = "macOS's question about it still stands on the screen: choose Allow there."
 MICROPHONE_REFUSED = (
     "macOS does not ask about it again: turn JobOS on in System Settings, under Privacy & "
-    "Security, Microphone. That switch is all it takes: Quit & Reopen and Later are both right "
-    "after it, and within half a minute your voice is recorded as well.")
+    "Security, Microphone. Choose Later where macOS then offers to quit JobOS and to open it "
+    "again, because that switch is all it takes: within half a minute your voice is recorded as "
+    "well.")
 
 
 def _allow_macos(cfg: dict, waits: bool = True) -> int:

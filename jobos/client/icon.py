@@ -14,6 +14,8 @@ of JobOS. The two talk over pipes, in lines of one JSON object each:
                                                  a notification. With `keep` it is true later as
                                                  well, and the face keeps it while the system shows
                                                  none
+                     {"ask": true}               on a Mac, once: have macOS ask whether it may show
+                                                 the notifications of JobOS
     from the face    {"chosen": "pause 1800"}    the key of what was chosen in the menu. Before the
                                                  menu is seen it is "open", which a `show` answers
                      {"idle": 3.2}               every fifteen seconds, those since the last key or
@@ -69,12 +71,19 @@ END_SECONDS = 10
 STOP_SECONDS = END_SECONDS + 5
 """How long the icon may take, which waits for its face."""
 
+ASK_SECONDS = 90
+"""For how long JobOS has recorded, as this icon has seen, before macOS asks about the
+notifications. Until then the person answers macOS's questions about the recording. The last one of
+them offers to quit JobOS and to open it again, which ends the icon, and macOS takes the end of an
+application whose question stands for a no."""
+
 LOCK, NOTE = "icon.lock", "icon.json"
 """The files of the icon in the directory `front` of the state directory: the lock that it holds for
 as long as it runs, and what it says of itself."""
 
 NOTIFICATIONS = {
     "allowed": "",
+    "unasked": "",
     "asked": ("macOS asks whether JobOS may give notifications. The question stands at the top "
               "right of the screen, maybe between others, with the title \"JobOS\" Notifications. "
               "Put the mouse on it, choose Options, and then Allow. A question that nobody has "
@@ -86,6 +95,10 @@ NOTIFICATIONS = {
 """What the person has to know in each state that the face of a Mac tells. macOS asks once for each
 application. The question is a banner that shows its two answers only under the mouse. It stays for
 as long as the application runs, and macOS never asks again after that."""
+
+ASKS_SOON = ("In a minute or two macOS asks at the top right of the screen whether JobOS may show "
+             "notifications: choose Allow.")
+"""What `on` says of a question that macOS has not asked yet."""
 
 NONE_HERE = "JobOS has no icon on this system yet."
 THERE = "JobOS's icon is there, and starts at login from now on."
@@ -157,6 +170,10 @@ class Face:
         """Have the system tell the person something, by a notification. Where it shows none at the
         time, the face keeps one that is still true later (`keep`), and refuses another one."""
         self._write({"say": {"title": title, "text": text, **({"keep": True} if keep else {})}})
+
+    def ask(self) -> None:
+        """Have macOS ask the person whether it may show JobOS's notifications."""
+        self._write({"ask": True})
 
     def chosen(self, seconds: float) -> str | None:
         """The key of what the person chooses within so many seconds, None where that is nothing.
@@ -291,6 +308,8 @@ class Icon:
         self.dirs, self.face = dirs, face
         self.menu = _menu(dirs, functools.partial(face.say, keep=True))     # what came of a click
         self.shown: Shown | None = None
+        self.records: float | None = None   # since when it has shown that JobOS records
+        self.asked = False
         self.opens = False          # whether the menu is about to be seen
         self.watch = watch.Watch(dirs, autostart._system())
         self.look_at = time.monotonic()
@@ -307,6 +326,7 @@ class Icon:
         if now is not None and (self.opens or now != self.shown):
             self.face.show(now)
             self.shown = now
+        self.ask()
         if time.monotonic() >= self.look_at:
             self.look_at = time.monotonic() + watch.LOOK_SECONDS
             word = self.tried(self.look)
@@ -318,6 +338,18 @@ class Icon:
             self.watch.take_back()
         if key is not None:
             self.tried(self.menu.choose, key)
+
+    def ask(self) -> None:
+        """Have macOS ask about the notifications, where it has not yet and JobOS has recorded for
+        `ASK_SECONDS` without a stop."""
+        if self.shown is None or self.shown.state not in ("recording", "left_out"):
+            self.records = None
+        elif self.records is None:
+            self.records = time.monotonic()
+        elif (self.face.notifications == "unasked" and not self.asked
+                and time.monotonic() - self.records >= ASK_SECONDS):
+            self.face.ask()
+            self.asked = True
 
     def look(self) -> watch.Word | None:
         """What the watch has to say at this moment."""
@@ -468,7 +500,7 @@ def on(there: str = THERE) -> str:
     while (now := told(paths.dirs())).get(tells) is None and tells and time.monotonic() < until:
         time.sleep(autostart.POLL_SECONDS)
     there = UNSEEN if now.get("place") is False else there.format(WHERE.get(system, "there"))
-    known = _known(now)
+    known = ASKS_SOON if now.get("notifications") == "unasked" else _known(now)
     return f"{there}\n{known}" if known else there
 
 
