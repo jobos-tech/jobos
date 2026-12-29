@@ -55,6 +55,18 @@ PREVIEWS = frozenset({"kwin", "marco", "xfwm4"})
 MATE and Xfce do for Alt+Tab. Such a window is no part of the window manager's list. GNOME and
 Cinnamon draw theirs without a window, and X11 tells nothing of it."""
 
+GONE_SECONDS = 0.5
+"""How long a picture can still show a window after the last look that had it (`front.Judge`). What
+decides it is the program that puts the windows together on the display. Many let a window that has
+gone fade out, and it is on no list by then.
+
+On a virtual computer with four processors and no graphics chip, a window of one color was hidden,
+closed, minimized, sent to another desktop and ended with its program, once at rest and once beside
+eight programs that never wait. A trace of it stayed for 0.37 seconds at the most with picom and the
+fading of its own example, for 0.29 on KDE, 0.26 on GNOME, 0.23 on Cinnamon, and for 0.02 with the
+program that Xfce brings. This is a third more than the longest. A person who has set a slower
+fading than these can have the end of it on the film."""
+
 ONE_AT_A_TIME = "mutter", "gnome shell", "kwin"
 """Words in the names of the window managers that show one desktop on all screens and leave the
 windows of the others where they are, so that the X server takes them for shown. Most take those

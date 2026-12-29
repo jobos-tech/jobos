@@ -6,6 +6,7 @@ stands a program that hands the words on to the real one, with a generated pictu
 """
 
 import io
+import itertools
 import json
 import os
 import shutil
@@ -19,7 +20,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos.client import recorder
+from jobos import files
+from jobos.client import leave_out, recorder
 from jobos.client.recorder import linux, shared, supervisor
 from tests import x_stand_in
 
@@ -63,8 +65,9 @@ class Case(unittest.TestCase):
         return writers
 
     def screen(self, source, real=False):
-        """A program in the place of ffmpeg that has the generated picture `source` for the display.
-        With `real` the pictures come at their times and without an end, as from a display."""
+        """A program in the place of ffmpeg that has the generated picture `source` for the display,
+        or what the picture file `source` holds at each moment. With `real` the pictures come at
+        their times and without an end, as from a display."""
         path = self.root / "ffmpeg"
         path.write_text(f"""#!{sys.executable}
 import os, sys
@@ -72,6 +75,9 @@ words = sys.argv[1:]
 if "x11grab" in words:
     rate = words[words.index("-framerate") + 1]
     words[words.index("x11grab") - 1:words.index("-i") + 2] = [
+        "-threads", "1", "-analyzeduration", "1", "-fpsprobesize", "0", "-re", "-f", "image2",
+        "-loop", "1", "-framerate", rate, "-i", {source!r}
+        ] if {source.endswith(".ppm")} else [
         *{['-re'] if real else []!r}, "-f", "lavfi", "-i",
         {source!r} + ("" if "rate=" in {source!r} else ":rate=" + rate) + ",format=bgr0"]
 os.execv({FFMPEG!r}, [{FFMPEG!r}, *words])
@@ -91,8 +97,9 @@ os.execv({FFMPEG!r}, [{FFMPEG!r}, *words])
 
     def pictures(self, path, size):
         """Every picture of a film, in its own form."""
-        done = subprocess.run([FFMPEG, *QUIET, "-i", str(path), "-fps_mode", "passthrough", "-f",
-                               "rawvideo", "-"], capture_output=True, timeout=120)
+        done = subprocess.run([FFMPEG, *QUIET, "-i", str(path), "-fps_mode", "passthrough",
+                               "-enc_time_base", "1:1000", "-f", "rawvideo", "-"],
+                              capture_output=True, timeout=120)
         self.assertEqual((done.returncode, done.stderr), (0, b""))
         self.assertEqual(len(done.stdout) % size, 0)
         return [done.stdout[at:at + size] for at in range(0, len(done.stdout), size)]
@@ -111,7 +118,8 @@ class Words(Case):
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
             "-threads", "4", "-thread_type", "slice", *shared.COLORS, *self.LASTS]))
         self.assertEqual(video.feeder_command(), recorder.helper(
-            "linux", "screen", self.cfg["ffmpeg"], "libx264", 10, python=self.cfg["python"]))
+            "linux", "screen", self.root / "state" / "front", self.cfg["ffmpeg"], "libx264", 10,
+            python=self.cfg["python"]))
         self.assertIsNone(audio.feeder_command())
         # Each file of the picture has a feeder of its own, and its name is the second in which it
         # began.
@@ -307,7 +315,7 @@ class InTheFile(Films):
 @linux_only
 @needs_ffmpeg
 @x_stand_in.needs_xcb
-class Recording(Case):
+class Recorder(Case):
     """The writer of the picture with its feeder, all of them real programs."""
 
     def setUp(self):
@@ -315,6 +323,11 @@ class Recording(Case):
         self.server = x_stand_in.Server(161, 91)
         self.addCleanup(self.server.close)
         self.cfg["display"] = self.server.name
+        self.list()
+
+    def list(self, *apps):
+        files.write_json(Path(self.cfg["state_dir"], "front", "list.json"),
+                         {"apps": apps, "titles": []})
 
     def start(self, source="testsrc2=size=161x91"):
         self.screen(source, real=True)
@@ -328,6 +341,8 @@ class Recording(Case):
     def files(self):
         return sorted(Path(self.cfg["root"]).glob("v-*.mkv"))
 
+
+class Recording(Recorder):
     def test_a_display_is_recorded_and_the_file_closed(self):
         began = time.time()
         self.start()
@@ -376,7 +391,8 @@ class Recording(Case):
         with mock.patch.dict(os.environ, {"DISPLAY": self.server.name}), \
                 mock.patch.object(linux, "awake", side_effect=lambda: next(slept, 3600.0)), \
                 mock.patch.object(sys, "stdout", out):
-            self.assertEqual(linux.screen(self.cfg["ffmpeg"], "libx264", "10"), 0)
+            self.assertEqual(linux.screen(Path(self.cfg["state_dir"], "front"),
+                                          self.cfg["ffmpeg"], "libx264", "10"), 0)
         self.assertTrue(ends.is_alive(), "it ended with the X server alone")
         ends.cancel()
         ends.join()
@@ -418,6 +434,92 @@ class Recording(Case):
         self.assertTrue(until(lambda: self.grabbers() not in ([], [first])))
         self.assertTrue(self.video.alive())
         self.assertIn("the screen is out of reach: ", self.log())
+
+
+class LeftOut(Recorder):
+    WIDE, HIGH = 160, 90
+    VAULT = 40, 30, 80, 40
+    """Where the password manager stands, a window of one color."""
+    FADES = 0.4
+    """For how many seconds the display still shows a window that the server has taken away."""
+
+    def paint(self):
+        """Draw the display anew twenty times a second: a bar that moves, and the window while
+        `painted` is set."""
+        left, top, wide, high = self.VAULT
+        for number in itertools.count():
+            if self.over.wait(0.05):
+                return
+            row = bytearray(b"\x40\x60\x80" * self.WIDE)
+            bar = 3 * (number % self.WIDE)
+            row[bar:bar + 3] = b"\xff\xff\xff"
+            rows = [row] * self.HIGH
+            if self.painted.is_set():
+                with_it = row[:3 * left] + b"\xff\0\0" * wide + row[3 * (left + wide):]
+                rows[top:top + high] = [with_it] * high
+            new = self.display.with_suffix(".new")
+            new.write_bytes(b"P6 %d %d 255\n" % (self.WIDE, self.HIGH) + b"".join(rows))
+            os.replace(new, self.display)
+
+    def setUp(self):
+        super().setUp()
+        self.display = self.root / "display.ppm"
+        self.server.size = self.WIDE, self.HIGH
+        self.painted, self.over = threading.Event(), threading.Event()
+        painter = threading.Thread(target=self.paint)
+        painter.start()
+        self.addCleanup(painter.join)
+        self.addCleanup(self.over.set)
+        self.assertTrue(until(self.display.exists))
+        self.editor = self.server.add("editor", "Editor", box=(0, 0, self.WIDE, self.HIGH))
+        self.vault = self.server.add("vault", "Vault", box=self.VAULT, drawn=False)
+        self.server.manage(self.editor, self.vault)
+
+    def grows(self, by=1):
+        """Wait until the file has got that many further clusters."""
+        size = self.video.output_bytes() + by
+        self.assertTrue(until(lambda: self.video.output_bytes() > size))
+
+    def kinds(self, path):
+        """What each picture of a file shows: the display, the display with the window, or nothing,
+        which is one gray."""
+        size, found = self.WIDE * self.HIGH, []
+        for one in self.pictures(path, size * 3 // 2):
+            left, top, wide, high = (side // 2 for side in self.VAULT)
+            reds = one[size + size // 4:]           # one byte for four pixels
+            place = [reds[(top + row) * self.WIDE // 2 + left + column]
+                     for row in range(high) for column in range(wide)]
+            found.append("window" if max(place) > 170 else
+                         "plain" if max(one[:size]) - min(one[:size]) < 8 else "display")
+        return found
+
+    def record(self, *listed):
+        """What the pictures of a file show, one after the other, for a display on which the window
+        opens and closes twice."""
+        self.list(*listed)
+        self.start(str(self.display))
+        self.grows()
+        for _ in range(2):
+            self.server.windows[self.vault].drawn = True
+            self.painted.set()
+            time.sleep(1.2)
+            seen = leave_out.seen_now(Path(self.cfg["state_dir"]), time.time())
+            self.assertEqual(seen["left_out"], ["Vault"] if listed else [])
+            self.server.windows[self.vault].drawn = False
+            time.sleep(self.FADES)
+            self.painted.clear()
+            time.sleep(2)
+        self.video.stop()
+        [path] = self.files()
+        return [kind for kind, _ in itertools.groupby(self.kinds(path))]
+
+    def test_a_password_manager_is_in_no_picture_of_the_file(self):
+        self.assertEqual(self.record("vault"), ["display", "plain", "display", "plain", "display"])
+        self.assertEqual(self.log(), "")
+
+    def test_a_window_that_nobody_has_put_on_the_list_is_recorded(self):
+        """So the other test sees what it looks for."""
+        self.assertEqual(self.record(), ["display", "window", "display", "window", "display"])
 
 
 if __name__ == "__main__":

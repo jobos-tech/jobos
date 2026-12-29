@@ -5,7 +5,9 @@ PulseAudio interface: what the default output plays, and the default input.
 
 On X11 nothing has to be granted, and ffmpeg can read the display. One ffmpeg does so and writes raw
 pictures, and the writer's own encodes them. Between the two is a feeder, this module run with the
-verb `screen`, which has each picture in hand before it is encoded.
+verb `screen`, which has each picture in hand before it is encoded. While a window of an application
+can be seen that the person has left out of the recording, it writes a plain picture in the place of
+each one (`jobos.client.recorder.front`).
 
 On Wayland a program sees the screen only through a ScreenCast session of the desktop portal, which
 a person grants in the desktop's own dialog. Two programs serve that case. Both are this module, run
@@ -412,6 +414,7 @@ class Capture:
         self.status = state / "capture.json"
         self.token = state / "portal-token"
         self.request = state / "allow-screen.request"
+        self.front = state / "front"    # with the list of what is left out of the picture
         self._remove_unfinished()
         self.pause = Path(cfg["pause_path"])
         self.session = None     # (id, type) of the session being recorded
@@ -576,7 +579,8 @@ class Capture:
             return None
         cfg = self.cfg
         if not self.wayland:
-            return self._program("screen", cfg["ffmpeg"], self.video.video_encoder(), cfg["fps"])
+            return self._program("screen", self.front, cfg["ffmpeg"], self.video.video_encoder(),
+                                 cfg["fps"])
         return self._program("feed", self.socket, cfg["fps"], cfg["gop_seconds"],
                              cfg["video_crf"], cfg["video_preset"])
 
@@ -1485,9 +1489,11 @@ def awake() -> float:
     return time.clock_gettime(time.CLOCK_BOOTTIME)
 
 
-def screen(ffmpeg, encoder, fps) -> int:
+def screen(directory, ffmpeg, encoder, fps) -> int:
     """The program `screen`: write the pictures of the X display that `DISPLAY` names to standard
-    output, each new one, and the last one again once a second. Returns the exit code."""
+    output, each new one, and the last one again once a second. In the place of those in which a
+    window can be seen that is left out, a plain one is written; `directory` has the list. Returns
+    the exit code."""
     try:
         display = front_x11.Display()
         shape = display.size()
@@ -1502,8 +1508,16 @@ def screen(ffmpeg, encoder, fps) -> int:
             return False        # the X server is gone, and the screen with it
     width, height = (side & ~1 for side in shape)
     out = shared.Dated(sys.stdout.buffer, width, height, ENCODERS[encoder][1], float(fps), awake)
-    return shared.feed_screen(grab_command(ffmpeg, encoder, *shape, fps), width * height * 3 // 2,
-                              out, same_screen=same_screen, clock=awake, steady=True)
+    judge = front.Judge(display.look, shape, Path(directory), awake,
+                        gone_seconds=front_x11.GONE_SECONDS)
+    try:
+        return shared.feed_screen(
+            grab_command(ffmpeg, encoder, *shape, fps), width * height * 3 // 2, out,
+            same_screen=same_screen, clock=awake, judge=judge, plain=front.plain(width, height),
+            steady=True)
+    finally:
+        judge.close()
+        display.close()
 
 
 if __name__ == "__main__":

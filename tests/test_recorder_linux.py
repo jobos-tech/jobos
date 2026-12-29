@@ -218,8 +218,9 @@ class OnEverySystem(unittest.TestCase):
         self.assertEqual((encoder, arguments[:12]), ("libx264", [
             *linux.shared.COLORS, "-f", "matroska", "-i", "-"]))
         self.assertEqual(self.capture.feeder_command("video"), [
-            sys.executable, "-B", "-m", "jobos.client.recorder.linux",
-            "screen", "ffmpeg", "libx264", "30"])
+            sys.executable, "-B", "-m", "jobos.client.recorder.linux", "screen",
+            str(self.capture.front), "ffmpeg", "libx264", "30"])
+        self.assertEqual(self.capture.front, Path(self.writers[0].cfg["state_dir"], "front"))
         self.assertIsNone(self.capture.feeder_command("audio"))
 
     def test_on_wayland_one_feeder_hands_ffmpeg_the_picture_already_encoded(self):
