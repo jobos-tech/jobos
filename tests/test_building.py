@@ -1,12 +1,16 @@
 """One video file of a stretch of a recorded day.
 
 A file is built from the pieces that the player plays, so what the player starts is held here
-too. The programs of a build are run by a function that ends them: it is shown with programs of
-the tests' own, which stop writing, write without end or fill their error output.
+too, and each piece of a file is held against what the player makes of the same recording. The
+programs of a build are run by a function that ends them: it is shown with programs of the tests'
+own, which stop writing, write without end or fill their error output.
 """
 
+import array
 import contextlib
+import itertools
 import json
+import math
 import os
 import shutil
 import signal
@@ -23,6 +27,7 @@ from jobos.server import building, play, running, timeline
 from jobos.server.archive import Archive
 from jobos.server.building import BuildError
 from jobos.server.store import Store
+from tests.test_server_play import stated
 
 T0 = 1773483300  # 2026-03-14 10:15:00 UTC, the start of a period
 
@@ -30,8 +35,49 @@ FFMPEG = shutil.which("ffmpeg")
 FFPROBE = shutil.which("ffprobe")
 needs_ffmpeg = unittest.skipUnless(FFMPEG and FFPROBE, "needs ffmpeg and ffprobe")
 
+RATE = 48000
+
 LIMIT = 60
 """Seconds a test waits at most for what is due at once."""
+
+
+def packets(path, kind, *entries):
+    """What ffprobe says of each packet of a file's picture (`v`) or sound (`a`)."""
+    said = subprocess.run(
+        [FFPROBE, "-v", "error", "-select_streams", f"{kind}:0", "-show_entries",
+         f"packet={','.join(entries)}", "-of", "csv=p=0", str(path)],
+        capture_output=True, text=True, check=True).stdout
+    return [line.split(",")[:len(entries)] for line in said.split()]
+
+
+def pictures(path):
+    """Every picture of a file: the second at which it is shown, and a digest of what it shows. The
+    times are those in the file. ffmpeg has been seen to guess others for the last pictures before
+    a border."""
+    said = subprocess.run(
+        [FFMPEG, "-v", "error", "-nostdin", "-i", str(path), "-map", "0:v:0", "-fps_mode",
+         "passthrough", "-f", "framemd5", "-"], capture_output=True, text=True, check=True).stdout
+    shown = [line.split(",")[5].strip() for line in said.splitlines() if not line.startswith("#")]
+    times = sorted(float(time) for time, in packets(path, "v", "pts_time"))
+    return list(zip(times, shown, strict=True))
+
+
+def samples(path):
+    """The sound of a file as a player hears it that plays one frame of it behind the other."""
+    said = subprocess.run(
+        [FFMPEG, "-v", "error", "-nostdin", "-i", str(path), "-map", "0:a:0", "-f", "s16le", "-"],
+        capture_output=True, check=True).stdout
+    found = array.array("h")
+    found.frombytes(said)
+    if sys.byteorder == "big":
+        found.byteswap()
+    return found
+
+
+def steps(path):
+    """The samples from each frame of a file's sound to the next one."""
+    times = [int(time) for time, in packets(path, "a", "pts")]
+    return {after - before for before, after in itertools.pairwise(times)}
 
 
 class Case(unittest.TestCase):
@@ -69,6 +115,11 @@ class Case(unittest.TestCase):
              "-sc_threshold", "0", "-force_key_frames", ",".join(map(str, keys)), *more,
              "-f", "matroska", str(path)], check=True, stdin=subprocess.DEVNULL)
         return self.store.segment(self.one.id, path.name)
+
+    def pieces(self):
+        """What a build is given for every picture recording that the archive has."""
+        return [building.Piece(row, play._sounds(self.store, "acme", row))
+                for row in self.rows("v")]
 
 
 PROBE = ("/programs/ffprobe -v error -show_entries stream=codec_type -of json "
@@ -432,17 +483,436 @@ class Cut(Case):
             self.refused("no_ffmpeg", picture, 1)
 
 
+@needs_ffmpeg
+class Files(Case):
+    """Files that a real ffmpeg builds of recordings that the tests make: a counter runs in the
+    picture, in which no two are alike, and the tone is another one in every second."""
+
+    def setUp(self):
+        super().setUp()
+        # In an address, what follows the # would be no part of the file's name.
+        self.where = self.root / "acme's #1.part"
+        self.where.mkdir()
+        patch = mock.patch.object(play, "_where", self.root / "play")
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def sound(self, start, seconds):
+        """An archived sound recording: a tone on the far side, and silence on the near one."""
+        path = self.place("a", start)
+        subprocess.run(
+            [FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i",
+             f"aevalsrc='0.3*sin(2*PI*t*(200+10*({start - T0}+floor(t))))':s={RATE}:d={seconds}",
+             "-f", "lavfi", "-i", f"anullsrc=r={RATE}:cl=mono:d={seconds}", "-map", "0:a",
+             "-map", "1:a", "-c:a", "libopus", "-b:a", "40k", "-ac", "1", "-f", "matroska",
+             str(path)], check=True, stdin=subprocess.DEVNULL)
+
+    def build(self, first, last, **more):
+        given = {"most": 10 ** 9, "ffmpeg": FFMPEG, "gone": lambda: False,
+                 "spare": lambda count: None, "done": lambda count: None}
+        return building.build(self.archive, "acme", self.pieces(), T0 + first, T0 + last,
+                              self.where, **{**given, **more})
+
+    def hold(self, made, last=math.inf):
+        """Hold every piece of a finished file against what the player makes of its recording: the
+        same pictures, each at its time, and the same sound under them. `last` is the moment, from
+        `T0` on, at which the file ends before its last recording does. No picture from after it
+        is in the file, and the last ones before it can be lacking: those that are stored behind
+        one from after it."""
+        shown, heard = pictures(made.path), samples(made.path)
+        self.assertLessEqual(steps(made.path), {1023, 1024, 1025}, "a frame of sound is missing")
+        self.assertEqual((made.pieces[0][0], made.pieces[0][1]), (0.0, made.begins))
+        self.assertAlmostEqual(shown[0][0], 0.0, delta=0.001, msg="it begins with a picture")
+        edges = [second for second, _ in made.pieces[1:]] + [math.inf]
+        for (second, moment), edge in zip(made.pieces, edges, strict=True):
+            played = play.recording(self.store, self.archive, "acme", int(moment), ffmpeg=FFMPEG)
+            skipped = moment - played.start
+            end = T0 + last - played.start if edge == math.inf else math.inf
+            want = [(at - skipped, digest) for at, digest in pictures(played.path)
+                    if skipped - 0.001 < at < end - 0.001]
+            found = [(at - second, digest) for at, digest in shown
+                     if second - 0.002 < at < edge - 0.002]
+            lost = len(want) - len(found) if end < math.inf else 0
+            self.assertIn(lost, range(4))
+            self.assertEqual([digest for _, digest in found],
+                             [digest for _, digest in want[:len(want) - lost]])
+            for (at, _), (due, _) in zip(found, want):
+                self.assertAlmostEqual(at, due, delta=0.002, msg="a picture is not at its time")
+            alone, late = samples(played.path), round(skipped * RATE)
+            most = min(len(alone) - late, len(heard) - round(second * RATE))
+            # Behind a cut a decoder needs some frames to give the sound back, and what an encoder
+            # took for noise is made up anew each time. The tone has an amplitude of 9800.
+            far = max(abs(heard[round(second * RATE) + at] - alone[late + at])
+                      for at in range(4096, most - 2048, 97))
+            self.assertLess(far, 1000, "the sound does not lie under its picture")
+
+    def test_a_file_holds_what_the_player_plays_piece_after_piece(self):
+        """The second recording began a second before the first had ended."""
+        for start, seconds in ((0, 6), (5, 7), (12, 5)):
+            self.picture(T0 + start, seconds=seconds)
+        self.sound(T0 - 1, 9)
+        self.sound(T0 + 8, 12)
+        made, = self.build(0, 100)
+        self.assertEqual([moment - T0 for _, moment in made.pieces], [0, 5, 12])
+        self.assertEqual((made.path, made.begins), (self.where / "1.mp4", T0))
+        # A piece takes the time of whole frames of its sound, a little longer than its picture.
+        for (second, _), due in zip(made.pieces, (0, 6, 13)):
+            self.assertTrue(due <= second < due + 0.05, made.pieces)
+        self.assertAlmostEqual(made.ends, T0 + 17, delta=0.05)
+        self.hold(made)
+
+    def test_a_break_is_a_cut_and_the_text_names_the_moment_behind_it(self):
+        self.picture(T0, seconds=4)
+        self.picture(T0 + 3600, seconds=4)
+        made, = self.build(0, 7200)
+        self.assertEqual([moment - T0 for _, moment in made.pieces], [0, 3600])
+        self.assertAlmostEqual(made.pieces[1][0], 4, delta=0.05)
+        self.assertAlmostEqual(play.length(made.path), 8, delta=0.1)
+        self.assertAlmostEqual(made.ends, T0 + 3604, delta=0.05)
+        self.hold(made)
+
+    def test_it_begins_with_the_key_frame_before_the_stretch_and_ends_with_the_stretch(self):
+        self.picture(T0, seconds=12, keys=(0, 2.3, 10))
+        self.picture(T0 + 12, seconds=8, keys=(0, 5))
+        self.sound(T0, 20)
+        made, = self.build(4, 18)
+        self.assertAlmostEqual(made.begins, T0 + 2.3, delta=0.001)
+        self.assertEqual(made.pieces[0], (0.0, made.begins))
+        self.assertAlmostEqual(made.pieces[1][0], 9.7, delta=0.05)
+        self.assertEqual(made.ends, T0 + 18)
+        self.hold(made, last=18)
+
+    def test_every_picture_up_to_the_end_is_there_where_none_is_stored_ahead_of_its_time(self):
+        """As the encoders of most graphics cards write a recording."""
+        self.picture(T0, seconds=8, keys=(0, 5), more=("-bf", "0"))
+        made, = self.build(0, 7)
+        times = [at for at, _ in pictures(made.path)]
+        self.assertEqual((len(times), round(times[-1], 2)), (70, 6.9))
+        self.hold(made, last=7)
+
+    def test_no_moment_after_the_end_is_shown_where_it_lies_in_two_recordings(self):
+        """The first goes on until a second after the end, and the second one has begun before."""
+        self.picture(T0, seconds=8)
+        self.picture(T0 + 6, seconds=6)
+        self.sound(T0, 12)
+        made, = self.build(0, 7)
+        self.assertEqual((made.pieces, made.ends), ([(0.0, T0)], T0 + 7))
+        self.hold(made, last=7)
+
+    def test_a_stretch_inside_one_recording_is_cut_at_both_ends(self):
+        self.picture(T0, seconds=12, keys=(0, 5, 10))
+        self.sound(T0, 12)
+        made, = self.build(6, 9)
+        self.assertEqual((made.begins, len(made.pieces)), (T0 + 5, 1))
+        self.assertAlmostEqual(play.length(made.path), 4, delta=0.05)
+        self.hold(made, last=9)
+
+    def test_a_change_of_the_pictures_size_makes_a_second_file(self):
+        """And the size that comes back a third one: the pieces stay in their order."""
+        for number, size in enumerate(("160x120", "160x120", "128x96", "160x120")):
+            self.picture(T0 + 4 * number, seconds=4, keys=(0, 2), size=size)
+        self.sound(T0, 16)
+        files = self.build(3, 15)
+        self.assertEqual([made.path.name for made in files], ["1.mp4", "2.mp4", "3.mp4"])
+        self.assertEqual([[moment - T0 for _, moment in made.pieces] for made in files],
+                         [[2, 4], [8], [12]])
+        self.assertEqual([round(made.ends - T0) for made in files], [8, 12, 15])
+        for made in files:
+            self.hold(made, last=15 if made is files[-1] else math.inf)
+
+    def test_a_recording_that_is_a_playlist_is_read_as_no_other_file(self):
+        """Neither a picture nor a sound under one. The build goes on with what is left."""
+        self.picture(T0, seconds=4)
+        self.picture(T0 + 8, seconds=4)
+        self.sound(T0, 6)
+        for track in "va":
+            real = self.archive.path("acme", self.one.id, self.rows(track)[0]["name"])
+            listed = self.place(track, T0 + 4)
+            shutil.copy(real, listed.with_name(f"{track}.mkv"))
+            listed.write_text(f"ffconcat version 1.0\nfile {track}.mkv\n", encoding="utf-8")
+        made, = self.build(0, 100)
+        self.assertEqual([moment - T0 for _, moment in made.pieces], [0, 8])
+        self.hold(made)
+
+    def test_where_nothing_comes_of_the_first_recording_the_next_one_begins_the_file(self):
+        """It is cut at its own key frame then, as a recording that began while another ran."""
+        self.place("v", T0).write_bytes(b"not a recording")
+        self.picture(T0 + 1, seconds=9, keys=(0, 4))
+        made, = self.build(6, 100)
+        self.assertEqual(made.begins, T0 + 5)
+        self.hold(made)
+
+    def test_a_build_has_its_bound_and_leaves_nothing_outside_its_directory(self):
+        self.picture(T0, seconds=6)
+        before = {path for path in self.root.rglob("*") if self.where not in path.parents}
+        with self.assertRaises(BuildError) as caught:
+            self.build(0, 100, most=1000)
+        self.assertEqual(caught.exception.code, "too_large")
+        self.assertEqual({path for path in self.root.rglob("*")
+                          if self.where not in path.parents}, before)
+
+
+LIST = """ffconcat version 1.0
+file 'p0000.mp4'
+duration 293.361333
+inpoint 6.500000
+file 'p0001.mp4'
+duration 299.861333
+"""
+"""The list for a stretch that begins inside its first recording. Each piece has 14056 frames of
+1024 samples."""
+
+JOIN = ("/programs/ffmpeg -v error -nostdin -y "
+        "-f concat -protocol_whitelist file -i picture.txt "
+        "-f concat -protocol_whitelist file -i sound.txt "
+        "-map 0:v:0 -map 1:a:0 -c copy -copyts -map_metadata -1 -map_chapters -1 "
+        "-movflags +faststart -f mp4 1.mp4")
+
+FORM = {"codec_name": "h264", "profile": "High", "level": 40, "width": 1920, "height": 1080,
+        "pix_fmt": "yuv420p", "time_base": "1/16000", "extradata_hash": "SHA256:0f"}
+
+
+class Steps(Case):
+    """What a build starts, asks and tells, in its order. A stand-in does the work of the programs,
+    so ffmpeg is not needed."""
+
+    def setUp(self):
+        super().setUp()
+        self.where = self.root / "1.part"
+        self.where.mkdir()
+        self.did, self.lists = [], []
+        self.gone = lambda: False
+        self.fails = {}         # what a program does not do, by its step
+        self.keys = {}          # what is said of a picture's packets, by its start
+        self.forms = {}         # what is other than usual in the form of a piece, by its file
+        self.stored = "0.000000,0.000000\n299.700000,299.700000\n"
+        for module, name, stand_in in (
+                (building, "worked", self.worked),
+                (building.programs, "find", lambda name: f"/programs/{name}"),
+                (building.programs, "ffprobe_for", lambda _: "/programs/ffprobe")):
+            patch = mock.patch.object(module, name, stand_in)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def worked(self, command, where, seconds, most, gone):
+        """Does what each program of a build would do, and notes what it was given."""
+        self.assertEqual((where, gone), (self.where, self.gone))
+        words = " ".join(command)
+        name = Path(command[-1]).name
+        if "-f concat" in words:
+            step = "join"
+            self.lists.append((words, *((where / f"{kind}.txt").read_text(encoding="utf-8")
+                                        for kind in ("picture", "sound"))))
+            (where / name).write_bytes(stated(self.fails.get("length", 400)) + bytes(100))
+        elif command[0].endswith("ffmpeg"):
+            step = "piece"
+            (where / name).write_bytes(stated(self.fails.get(name, 299.84)) + bytes(500))
+        elif "-show_data_hash" in words:
+            step, name = "form", command[command.index("-i") + 1]
+            (where / "out").write_text(json.dumps({"streams": [
+                {"codec_type": "audio", "nb_frames": "14056", "sample_rate": "48000"},
+                {"codec_type": "video", "nb_frames": "3000", **FORM, **self.forms.get(name, {})},
+            ]}), encoding="utf-8")
+        elif "packet=pts_time,dts_time" in words:
+            step, name = "stored", command[command.index("-i") + 1]
+            (where / "out").write_text(self.stored, encoding="utf-8")
+        else:
+            step = "look" if "packet=pts_time,flags" in words else "streams"
+            name = Path(command[command.index("-i") + 1]).name
+            start = ring.parse_name(name)[1] - T0
+            (where / "out").write_text(self.keys.get(start, "0.000000,K__\n299.900000,___\n")
+                                       if step == "look" else "audio\naudio\n",
+                                       encoding="utf-8")
+        self.did.append((step, name, seconds, most))
+        return 1 if name in self.fails.get(step, ()) else 0
+
+    def build(self, first, last, starts=None, spare=None, **more):
+        """Build a stretch of the recordings that begin at these seconds from `T0` on."""
+        for start in starts or ():
+            self.place("v", T0 + start)
+        return building.build(
+            self.archive, "acme", self.pieces(), T0 + first, T0 + last, self.where, 10 ** 9,
+            "ffmpeg", self.gone, spare or (lambda count: self.did.append(("spare", count))),
+            lambda count: self.did.append(("done", count)), **more)
+
+    def refused(self, code, *arguments, **more):
+        with self.assertRaises(BuildError) as caught:
+            self.build(*arguments, **more)
+        self.assertEqual(caught.exception.code, code)
+        return caught.exception
+
+    def test_what_a_build_does_in_its_order_with_the_time_the_room_and_the_count_of_each_step(self):
+        """The first recording ended after 200 seconds, and of the second nobody said when it
+        ended, so it counts to the end of its period."""
+        self.place("v", T0, ended=T0 + 200)
+        second = self.place("v", T0 + 310)
+        sound = self.place("a", T0 + 312)
+        self.build(0, 10_000)
+        piece = len(stated(1)) + 500
+        most = 10 ** 9
+        names = [row["name"] for row in self.rows("v")]
+        self.assertEqual(names[1], second.name)
+        look = (play.PROBE_SECONDS, building.LOOK_BYTES)
+        self.assertEqual([(step[0], step[1], *([step[2], step[3] - look[1] < 2000]
+                                               if step[2:3] == look[:1] else step[2:]))
+                          for step in self.did], [
+            ("look", names[0], look[0], True),
+            ("spare", 100 + 12_000 * 200),
+            ("piece", "p0000.mp4", building.PIECE_SECONDS, most),
+            ("form", "p0000.mp4", look[0], True),
+            ("done", 1),
+            ("spare", 100 + 12_000 * 290),
+            ("streams", sound.name, look[0], True),
+            ("piece", "p0001.mp4", building.PIECE_SECONDS, most),
+            ("form", "p0001.mp4", look[0], True),
+            ("done", 2),
+            ("spare", 2 * piece),
+            ("join", "1.mp4", building.JOIN_SECONDS, most)])
+
+    def test_the_lists_of_a_join_have_the_length_of_every_piece_and_the_two_cuts(self):
+        """The stretch ends with the second 143 of its last recording. A picture from after it is
+        stored for 142.7 there, ahead of one from before it."""
+        self.keys = {0: "0.000000,K__\n6.500000,K__\n299.900000,___\n"}
+        self.stored = ("0.000000,-0.200000\n142.800000,142.600000\n143.200000,142.700000\n"
+                       "142.900000,142.800000\n143.100000,142.900000\n143.300000,143.000000\n")
+        made, = self.build(7, 443, [0, 300])
+        self.assertEqual(self.lists, [(JOIN, LIST + "outpoint 142.700000\n",
+                                       LIST + "outpoint 143.000000\n")])
+        self.assertEqual(made.path, self.where / "1.mp4")
+        self.assertEqual(made.pieces[0], (0.0, T0 + 6.5))
+        self.assertAlmostEqual(made.pieces[1][0], 14056 * 1024 / 48000 - 6.5, places=9)
+        self.assertEqual(made.pieces[1][1], T0 + 300)
+        self.assertEqual(made.begins, T0 + 6.5)
+        self.assertEqual(made.ends, T0 + 443)
+
+    def test_a_stretch_of_whole_recordings_is_cut_nowhere(self):
+        """The last one ends with its picture, at the same moment as the stretch."""
+        self.fails["p0001.mp4"] = 300
+        self.build(0, 600, [0, 300])
+        for listed in self.lists[0][1:]:
+            self.assertEqual([line.split()[0] for line in listed.splitlines()],
+                             ["ffconcat", *["file", "duration"] * 2])
+        self.assertNotIn("stored", [step[0] for step in self.did])
+
+    def test_a_file_ends_with_its_recording_where_that_ends_before_the_stretch(self):
+        """Also where the recording is cut at its beginning, from which nothing is counted."""
+        self.keys = {0: "0.000000,K__\n6.500000,K__\n299.900000,___\n"}
+        made, = self.build(7, 303, [0])
+        self.assertAlmostEqual(made.ends, T0 + 299.84, places=6)
+        self.assertNotIn("outpoint", "".join(self.lists[0][1:]))
+
+    def test_what_begins_after_a_recording_that_reaches_the_end_is_not_made(self):
+        self.fails["p0000.mp4"] = 300
+        made, = self.build(0, 300, [0, 298, 299])
+        self.assertEqual(made.pieces, [(0.0, T0)])
+        self.assertEqual([step[1] for step in self.did if step[0] in ("piece", "done")],
+                         ["p0000.mp4", 1, 2, 3], "and it counts as one that is behind")
+
+    def test_a_stretch_that_ends_while_the_last_picture_stands_has_all_pictures(self):
+        """The last one was taken 0.3 seconds before the end, and the file goes on after it."""
+        self.fails["p0000.mp4"] = 300.02
+        self.build(0, 300, [0])
+        for listed in self.lists[0][1:]:
+            self.assertEqual(listed.splitlines()[-1], "outpoint 300.000000")
+
+    def test_a_new_file_begins_where_a_field_of_the_form_differs_and_nowhere_else(self):
+        """By what ffprobe says of the pieces. Each field decides by itself."""
+        self.assertEqual(len(self.build(0, 1200, [0, 300, 600])), 1)
+        for field in FORM:
+            with self.subTest(field):
+                self.lists.clear()
+                self.forms = {"p0001.mp4": {field: "other"}}
+                files = self.build(1, 700)
+                self.assertEqual([[moment - T0 for _, moment in made.pieces] for made in files],
+                                 [[0], [300], [600]])
+                self.assertEqual([[listed.count("file") for listed in lists]
+                                  for _, *lists in self.lists], [[1, 1]] * 3)
+                self.assertEqual([["outpoint" in listed for listed in lists]
+                                  for _, *lists in self.lists], [[False] * 2] * 2 + [[True] * 2],
+                                 "the stretch ends in the last file alone")
+
+    def test_what_nothing_can_be_made_of_is_left_out_and_counted(self):
+        """The look at the first recording fails, and ffmpeg fails at the third and makes a file
+        without a length of the fourth."""
+        names = [ring.segment_name("v", T0 + start) for start in (0, 300, 600, 900, 1200)]
+        self.fails = {"look": names[:1], "piece": ["p0002.mp4"], "p0003.mp4": 0}
+        made, = self.build(0, 1500, [0, 300, 600, 900, 1200])
+        self.assertEqual([moment - T0 for _, moment in made.pieces], [300, 1200])
+        self.assertEqual([step[1] for step in self.did if step[0] == "done"], [1, 2, 3, 4, 5])
+        self.assertEqual([step[1] for step in self.did if step[0] == "look"], names[:2],
+                         "the look goes on until a file has begun")
+        self.assertEqual([step[1] for step in self.did if step[0] == "form"],
+                         ["p0001.mp4", "p0004.mp4"])
+
+    def test_a_build_of_which_no_piece_is_left_fails(self):
+        self.fails = {"piece": ["p0000.mp4", "p0001.mp4"]}
+        error = self.refused("nothing", 0, 600, [0, 300])
+        self.assertEqual(str(error), "nothing of that time is left to build it from")
+        self.assertEqual(self.lists, [])
+        self.assertEqual([step[0] for step in self.did if step[0] == "look"], ["look"] * 2)
+
+    def test_a_stretch_that_cannot_be_cut_is_refused_before_a_piece_is_made(self):
+        self.refused("no_cut", 100, 600, [0, 300])
+        self.assertEqual([step[0] for step in self.did], ["look"])
+
+    def test_a_build_ends_with_the_error_of_whoever_keeps_the_room(self):
+        """Before the first piece, before the second and before the join. Nothing is started after
+        it."""
+        class Full(Exception):
+            pass
+
+        for before, count in ((1, 1), (2, 4), (3, 7)):
+            with self.subTest(before):
+                self.did.clear()
+                asked = itertools.count(1)
+
+                def spare(_):
+                    if next(asked) == before:
+                        raise Full
+
+                with self.assertRaises(Full):
+                    self.build(0, 600, [0, 300], spare=spare)
+                self.assertEqual(len(self.did), count, self.did)
+
+    def test_a_join_that_fails_or_has_no_length_is_said_with_a_line_in_the_log(self):
+        for fails in ({"join": ["1.mp4"]}, {"length": 0}):
+            with self.subTest(fails):
+                self.fails = fails
+                (self.where / "said").write_text("first\nthe last line\n", encoding="utf-8")
+                with self.assertLogs("jobos.server", "INFO") if "length" in fails \
+                        else contextlib.nullcontext() as logs:
+                    error = self.refused("failed", 0, 300, [0])
+                self.assertEqual(str(error), "ffmpeg could not build it: the server's log says "
+                                             "more")
+                if logs:
+                    self.assertIn("the last line", logs.output[0])
+
+    def test_a_piece_that_ffprobe_cannot_read_ends_the_build(self):
+        """ffmpeg has made it a moment before, so something is wrong with the programs."""
+        for step, name in (("form", "p0000.mp4"), ("stored", "p0001.mp4")):
+            with self.subTest(step):
+                self.did.clear()
+                self.fails = {step: [name]}
+                self.assertEqual(str(self.refused("failed", 0, 500, [0, 300])),
+                                 "ffmpeg could not build it: the server's log says more")
+                self.assertEqual(self.did[-1][:2], (step, name))
+
+
 class Programs(unittest.TestCase):
 
     def test_a_program_named_from_the_servers_directory_is_found_from_another_one(self):
-        """The programs of a build run in its directory."""
-        relative = os.path.join("bin", "ffprobe")
-        with mock.patch.object(building.programs, "ffprobe_for", lambda _: relative):
-            build = building._Build(None, "acme", Path("somewhere"), "ffmpeg", lambda: False)
-        self.assertEqual(build.ffprobe, os.path.join(os.getcwd(), relative))
-        with mock.patch.object(building.programs, "ffprobe_for", lambda _: "ffprobe"):
-            build = building._Build(None, "acme", Path("somewhere"), "ffmpeg", lambda: False)
-        self.assertEqual(build.ffprobe, "ffprobe", "a bare name is looked up on the PATH")
+        """The programs of a build run in its directory. A bare name is what is left where a
+        program was not found, and it is looked up on the `PATH` again."""
+        def started(found, beside):
+            with mock.patch.object(building.programs, "find", lambda _: found), \
+                    mock.patch.object(building.programs, "ffprobe_for", lambda _: beside):
+                build = building._Build(None, "acme", Path("somewhere"), "ffmpeg", lambda: False)
+            return build.ffmpeg, build.ffprobe
+
+        names = [os.path.join("bin", name) for name in ("ffmpeg", "ffprobe")]
+        self.assertEqual(started(*names), tuple(os.path.join(os.getcwd(), name)
+                                                for name in names))
+        self.assertEqual(started(None, "ffprobe"), ("ffmpeg", "ffprobe"))
 
 
 if __name__ == "__main__":
