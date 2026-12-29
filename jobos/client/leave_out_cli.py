@@ -85,7 +85,7 @@ def _refused(*sentences: str) -> int:
 
 def _list(args: argparse.Namespace, dirs: paths.Dirs) -> int:
     found, (how, said) = leave_out.current(dirs), leave_out.asked(dirs)
-    now = leave_out.seen_now(dirs.state, time.time())
+    now = leave_out.seen_now(leave_out.kept_in(dirs), time.time())
     if args.json:
         print(json.dumps({
             "how": how, "sentences": said, "seen_now": now.get("left_out") or [],
@@ -256,12 +256,11 @@ def in_the_status(dirs: paths.Dirs, status: object, now: float) -> list[str]:
     part = capture.get("front")
     if isinstance(part, dict) and part.get("error"):
         return [str(part["error"])]
-    seen = leave_out.seen_now(dirs.state, now)
-    if seen.get("left_out"):
-        return [describe.can_be_seen(seen["left_out"], seen.get("how"))]
-    if seen:
-        return []
     try:
+        seen = leave_out.seen_now(leave_out.kept_in(dirs), now)
+        if seen:
+            names = seen.get("left_out")
+            return [describe.can_be_seen(names, seen.get("how"))] if names else []
         how, said = leave_out.asked(dirs)
     except ValueError:          # `jobos client check` says what is wrong with the settings
         return []

@@ -436,6 +436,29 @@ class TheStatus(Computer):
         self.assertEqual(self.asked, 0)
 
 
+class KeptElsewhere(Computer):
+    """The setting `state_dir` puts what the capture module keeps into another directory. The
+    recorder and whoever judges the pictures go by it, so the commands have to as well."""
+
+    def test_the_commands_go_by_the_setting_of_the_recorder(self):
+        elsewhere = self.home / "elsewhere"
+        files.write_json(self.dirs.config / "recorder.json", {"state_dir": str(elsewhere)})
+        self.says("remove", "KeePassXC")
+        self.assertEqual(files.read_json(leave_out.list_file(elsewhere))["apps"],
+                         ["bitwarden.exe", "protonpass.exe"])
+        self.assertFalse((self.dirs.state / "front").exists())
+        files.write_json(elsewhere / "front/now.json", {
+            "at": self.clock.now, "left_out": ["Bitwarden"], "how": "plain", "error": ""})
+        self.assertIn("\nBitwarden can be seen now, so no picture is recorded", self.says())
+        [said] = leave_out_cli.in_the_status(self.dirs, described.status(), self.clock.now)
+        self.assertTrue(said.startswith("A window of Bitwarden can be seen"), said)
+
+    def test_settings_that_name_no_directory_leave_it_in_its_place(self):
+        for text in ("{", "[]", "{}", '{"state_dir": ""}', '{"state_dir": 7}'):
+            (self.dirs.config / "recorder.json").write_text(text)
+            self.assertEqual(leave_out.kept_in(self.dirs), self.dirs.state, text)
+
+
 class TheRecordersReport(recorder.InTheLoop):
     """What the recorder writes into its status, which the server is sent."""
 

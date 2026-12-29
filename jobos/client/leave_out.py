@@ -145,7 +145,7 @@ def remove(dirs: paths.Dirs, name: str) -> None:
 
 def _write(dirs: paths.Dirs, person: dict) -> None:
     files.write_json(settings_file(dirs), person, private=True)
-    put_in_force(settings_file(dirs), dirs.state)
+    put_in_force(settings_file(dirs), kept_in(dirs))
 
 
 def put_in_force(person: Path, state: Path) -> None:
@@ -161,6 +161,16 @@ def put_in_force(person: Path, state: Path) -> None:
     path = list_file(state)
     if files.read_json(path) != said:
         files.write_json(path, said)
+
+
+def kept_in(dirs: paths.Dirs) -> Path:
+    """The directory that has `front` with its two files: the state directory, or another one that
+    the recorder's settings name as `state_dir`. The recorder and whoever judges the pictures go by
+    the settings, so everybody else has to ask here. Where they name none, or their file is
+    damaged, it is the state directory."""
+    settings = files.read_json(dirs.config / "recorder.json")
+    named = settings.get("state_dir") if isinstance(settings, dict) else None
+    return Path(named) if isinstance(named, str) and named else dirs.state
 
 
 def list_file(state: Path) -> Path:
