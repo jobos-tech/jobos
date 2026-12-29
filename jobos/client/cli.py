@@ -573,6 +573,10 @@ def _what_went_there(answer: dict, now: float) -> str:
     if notes:
         said.append("1 record of a meeting is deleted" if notes == 1 else
                     f"{notes} records of meetings are deleted")
+    statements = answer.get("statements")       # which the server of an older JobOS does not name
+    if isinstance(statements, int) and statements:
+        said.append("1 statement from a meeting is deleted" if statements == 1 else
+                    f"{statements} statements from meetings are deleted")
     return "; ".join(said) + "."
 
 

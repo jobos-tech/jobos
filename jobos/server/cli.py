@@ -111,7 +111,8 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     delete.add_argument("--client", metavar="COMPUTER",
                         help="only what this computer recorded, by its name or its identifier")
     delete.add_argument("--keep-notes", action="store_true",
-                        help="keep the records that were written of the meetings of that time")
+                        help="keep the records that were written of the meetings of that time, and "
+                             "the statements from them")
     delete.add_argument("--day-notes", action="store_true",
                         help="also delete the records of the days that the stretch lies in")
     delete.add_argument("--yes", action="store_true", help="delete without asking")
@@ -620,7 +621,9 @@ def _deletion(dirs: paths.Dirs, job: str, body: dict) -> tuple[int, dict]:
     finally:
         connection.close()
     refusal = answer.get("error")
-    if refusal == "not_found":
+    # A server from before there were statements names no number of them. It cannot delete either:
+    # this command has brought the records to the form in which that fails (`statements.NAMED`).
+    if refusal == "not_found" or refusal in (None, "changed") and "statements" not in answer:
         raise ValueError("the server that runs was started from an older JobOS, which cannot "
                          "delete a stretch. Start it again: with `jobos server autostart on` "
                          "where it starts at login, and otherwise with `jobos server stop` and "
@@ -670,6 +673,10 @@ def _planned(answer: dict, args: argparse.Namespace, by: clock.Clock, first: int
     if plan["notes"]:
         lines.append("These records of the meetings are deleted:")
         lines += _columns([(note["id"], note["title"]) for note in plan["notes"]])
+    if plan["statements"]:
+        lines.append("These statements from the meetings are deleted:")
+        lines += _columns([(one["id"], tasks_cli._line(one["text"]))
+                           for one in plan["statements"]])
     within = [note for note in plan["day_notes"] if not note.get("near")]
     around = [note for note in plan["day_notes"] if note.get("near")]
     if within:
@@ -689,9 +696,9 @@ def _planned(answer: dict, args: argparse.Namespace, by: clock.Clock, first: int
             "What an agent or an AI provider has kept of an answer, what a person has saved or "
             "copied and what a package keeps for itself is out of reach. Pictures that an agent "
             "has looked at and that lie where this server does not look go when that agent next "
-            "uses one of its JobOS tools. The facts, the documents and the brief of the job, what "
-            "was read of its chats and the server's log, which names a meeting by its first "
-            "minute, are kept.",
+            "uses one of its JobOS tools. The facts, the documents, the statements for a day or "
+            "from a document and the brief of the job, what was read of its chats and the server's "
+            "log, which names a meeting by its first minute, are kept.",
             "A recording of that time that a computer has not delivered yet is turned away when it "
             "comes. It can hold up to five minutes before or after the time you asked for as well.",
             *filter(None, [by.said()])]
@@ -726,6 +733,9 @@ def _deleted(answer: dict, by: clock.Clock) -> str:
     if answer["notes"]:
         said.append(f"{_counted(answer['notes'], 'record')} "
                     f"{'is' if answer['notes'] == 1 else 'are'} deleted")
+    if answer["statements"]:
+        said.append(f"{_counted(answer['statements'], 'statement')} "
+                    f"{'is' if answer['statements'] == 1 else 'are'} deleted")
     return "; ".join(said) + "."
 
 
@@ -765,7 +775,8 @@ def _deletions(args: argparse.Namespace) -> int:
                 f"{_recordings(one['recordings'], one['bytes'])} from "
                 f"{by.span(one['removed']['from'], one['removed']['to'])}",
                 *([_counted(one["meetings"], "meeting")] if one["meetings"] else []),
-                *([_counted(one["notes"], "record")] if one["notes"] else [])])
+                *([_counted(one["notes"], "record")] if one["notes"] else []),
+                *([_counted(one["statements"], "statement")] if one["statements"] else [])])
         print(f"{'':{wide}}  {said}")
         if one["unfinished"]:
             print(f"{'':{wide}}  not done: {_counted(one['unfinished'], 'thing')} "

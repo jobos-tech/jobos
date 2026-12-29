@@ -412,9 +412,23 @@ CREATE TABLE IF NOT EXISTS statement_readings (
 """
 
 
+NAMED = """
+CREATE TRIGGER IF NOT EXISTS deletions_name_statements BEFORE INSERT ON deletions
+WHEN NEW.statements IS NULL BEGIN
+    SELECT RAISE(ABORT, 'this deletion does not say what it did with the statements');
+END
+"""
+"""Ends every deletion that does not say how many statements it took. A server that was started
+before there were statements can still have the records open. It knows none, and would leave those
+whose words were heard in the recordings that it deletes. The entry is the first thing that a
+deletion writes, so nothing goes then, no row and no file."""
+
+
 def install(connection: sqlite3.Connection) -> None:
-    """Create the tables in the file that `connection` has open. Safe to run again."""
-    for statement in filter(None, map(str.strip, TABLES.split(";"))):
+    """Create the tables in the file that `connection` has open, and the trigger on its deletions.
+    Safe to run again."""
+    # The trigger is no part of `TABLES`, because it has a semicolon within.
+    for statement in (*filter(None, map(str.strip, TABLES.split(";"))), NAMED):
         connection.execute(statement)
 
 

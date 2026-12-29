@@ -4,7 +4,7 @@
 import unittest
 from unittest import mock
 
-from jobos.server import meetings, statements
+from jobos.server import deletion, meetings, statements
 from jobos.server.statements import wording_of
 from tests.statements_case import CREW, NEVER, P, PILOT, SAID, SIGNS, T0, Case
 
@@ -184,6 +184,45 @@ class WhichGo(DeletionCase):
                        (moment, moment))
         self.assertEqual(self.one_gone(meeting, 700)["recordings"], 1)
         self.assertEqual(self.texts(), [PILOT["text"]])
+
+
+class WhatIsTold(DeletionCase):
+    NUMBERS = ("number", "removed", "recordings", "bytes", "meetings", "notes", "statements",
+               "unfinished")
+
+    def test_the_answer_names_the_number_also_where_it_is_none(self):
+        """The owner is shown the kind and the text of each before it goes. A recorded computer is
+        given the number alone."""
+        meeting = self.met()
+        pilot, _ = self.stated(meeting, PILOT, CREW)
+        whole = (T0, T0 + 9 * P)
+        within = int(meeting["start"] + 701), int(meeting["start"] + 702)
+        for (first, last), more, goes in (
+                (within, {}, [pilot]), (within, {"keep_notes": True}, []),
+                (within, {"clients": [self.paired("tower").id]}, []),
+                ((T0 - 3 * P, T0 - 2 * P), {}, [])):
+            with self.subTest(first=first - T0, more=more):
+                plan = self.plan(first, last, **more)
+                self.assertEqual((plan["statements"], plan["plan"]["statements"]), (len(goes), [
+                    {key: one[key] for key in ("id", "kind", "text")} for one in goes]))
+        gone = self.one_gone(meeting, 701)
+        self.assertEqual((gone["statements"], gone["plan"]["statements"][0]["text"]),
+                         (1, PILOT["text"]))
+        self.now += 60
+        for count in (1, 0):
+            answer = self.asks(self.client, *whole)
+            self.assertEqual((sorted(answer), answer["statements"]), (sorted(self.NUMBERS), count))
+        self.assertEqual([one["statements"] for one in deletion.listed(self.store, "acme")],
+                         [0, 1, 1])
+
+    def test_the_log_of_the_server_counts_them_and_has_no_text(self):
+        meeting = self.met()
+        self.stated(meeting, PILOT)
+        with self.assertLogs("jobos.server", "INFO") as logged:
+            self.one_gone(meeting, 701)
+        self.assertIn("1 recordings, 100 bytes, 1 meetings, 0 notes, 1 statements",
+                      logged.output[0])
+        self.assertNotIn(PILOT["text"], "".join(logged.output))
 
 
 class WhatWasRead(DeletionCase):

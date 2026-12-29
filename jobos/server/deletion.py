@@ -12,6 +12,9 @@ while the meeting had another beginning or another end. Those meetings are looke
 the sound that is left, and one that is still found has a transcript of the words that are left.
 Meetings of other times are not touched.
 
+The statements go whose words were heard in one of the recordings (`statements.gone_with`), unless
+the owner keeps the records of the meetings.
+
 The words that were read on the screens and those that were heard in the sound go with the rows of
 their recordings. Where one of these recordings is being read, the process that reads it is ended,
 and the pictures that it was given go (`text_pass.Pass.forget`). Where one is being heard, that
@@ -204,10 +207,11 @@ def copies(records: Path) -> list[str]:
 
 
 def _answer(made: dict) -> dict:
-    """What the one who asked is told of a deletion, from its entry: numbers and times alone."""
+    """What the one who asked is told of a deletion, from its entry: numbers and times alone.
+    `statements` is None for a deletion from before there were statements."""
     return {"number": made["number"], "removed": _whole(made["removed"]),
             **{key: made[key] for key in ("recordings", "bytes", "meetings", "notes",
-                                          "unfinished")}}
+                                          "statements", "unfinished")}}
 
 
 def _whole(removed: dict[str, list[int]]) -> dict | None:
@@ -303,7 +307,8 @@ class _Plan:
     def counted(self) -> dict:
         gone = [note for note in self.day_notes if note["goes"]]
         return {"recordings": len(self.rows), "bytes": _bytes(self.rows),
-                "meetings": len(self.told), "notes": len(self.notes) + len(gone)}
+                "meetings": len(self.told), "notes": len(self.notes) + len(gone),
+                "statements": len(self.stated["statements"])}
 
     def shown(self) -> dict:
         """The plan as the owner is given it."""
@@ -324,6 +329,7 @@ class _Plan:
                 "day_notes": [{**{key: note[key] for key in ("id", "title", "day", "goes")},
                                **({"near": True} if note["near"] else {})}
                               for note in self.day_notes],
+                "statements": self.stated["statements"],
                 "copies": self.copies}
 
 
@@ -466,9 +472,9 @@ class Deletions:
                     self._at_work.add(number)
                 made = self._entry(number)
                 log.info("deletion %d of %s, asked for by %s: %d recordings, %d bytes, "
-                         "%d meetings, %d notes", number, job,
+                         "%d meetings, %d notes, %d statements", number, job,
                          asked_by.id if asked_by else "the owner", made["recordings"],
-                         made["bytes"], made["meetings"], made["notes"])
+                         made["bytes"], made["meetings"], made["notes"], made["statements"])
                 self._do(made, _UNDER_THE_LOCK)
             self._do(made, _AFTER_IT)
             self._end(made)
@@ -597,7 +603,7 @@ class Deletions:
             (job, json.dumps(clients) if clients is not None else None, first, last, keep_notes,
              json.dumps(days), asked_by.id if asked_by else None, request, now,
              json.dumps(plan.removed), counted["recordings"], counted["bytes"],
-             counted["meetings"], counted["notes"], len(plan.stated["statements"]))).lastrowid
+             counted["meetings"], counted["notes"], counted["statements"])).lastrowid
         # Every pairing that the deletion covers has its directories looked through, also one
         # that had delivered nothing of the stretch that the records name.
         covered = clients if clients is not None else [

@@ -331,7 +331,7 @@ class WhatAPersonIsTold(Reading):
 
     def test_the_answers_have_no_field_more(self):
         self.assertEqual(sorted(self.answer(1, 100)), [
-            "bytes", "meetings", "notes", "number", "plan", "recordings", "removed",
+            "bytes", "meetings", "notes", "number", "plan", "recordings", "removed", "statements",
             "unfinished"])
 
 

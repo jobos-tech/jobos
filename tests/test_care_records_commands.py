@@ -17,8 +17,9 @@ from tests.care_records_case import NOW, P, T0, Case, content
 STAYS = ("What an agent or an AI provider has kept of an answer, what a person has saved or copied "
          "and what a package keeps for itself is out of reach. Pictures that an agent has looked "
          "at and that lie where this server does not look go when that agent next uses one of its "
-         "JobOS tools. The facts, the documents and the brief of the job, what was read of its "
-         "chats and the server's log, which names a meeting by its first minute, are kept.")
+         "JobOS tools. The facts, the documents, the statements for a day or from a document and "
+         "the brief of the job, what was read of its chats and the server's log, which names a "
+         "meeting by its first minute, are kept.")
 LATER = ("A recording of that time that a computer has not delivered yet is turned away when it "
          "comes. It can hold up to five minutes before or after the time you asked for as well.")
 
