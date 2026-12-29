@@ -1,15 +1,16 @@
-/* The view that finds words: the places at which they stood on the job's screens, the newest first.
+/* The view that finds words: the places at which they stood on the job's screens, and those at
+   which they were said in its meetings, the newest first. Each of the two lists asks for itself.
 
    What a person looks for is on the page and nowhere else. It is not in the address, because a
    browser keeps that in its history, and the field asks the browser neither to complete nor to
    check what is typed. The question and its places stay while another view is shown, so that the
    way back from the timeline leads to them, and are forgotten with the job or the sign-in.
 
-   What is found is the server's to say (`jobos.server.text_search`). The page marks the words in
-   the lines that it is given, by the rule by which the server compares them (`letters`). A line in
-   which it finds nothing to mark stands there all the same.
+   What is found is the server's to say. The page marks the words in the lines that it is given, by
+   the rule by which the server compares them (`letters`). A line in which it finds nothing to mark
+   stands there all the same.
 
-   What stood on a screen can be anything, so it is put into the page as text.
+   What stood on a screen or was said can be anything, so it is put into the page as text.
 
    The server cuts each picture out of its recording when it is asked for it. So the page asks for
    one only when its place is in sight, and for one after the other. */
@@ -19,8 +20,22 @@ import {
 } from "./common.js";
 import { fromTo } from "./clock.js";
 
-const HINT = "All of the words have to have stood on one screen at the same time. A word is also " +
-  "found inside of a longer one, whatever its case.";
+const HINT = "All of the words have to have stood on one screen at the same time, or to have " +
+  "been said within a minute of each other. A word is also found inside of a longer one, " +
+  "whatever its case.";
+
+/* The two lists. Each has its head, the words of the sentence on the number of its places, for none
+   and for some, and what asks for them. `place` makes a place, and `far` the sentences on what was
+   not searched. The answer that has the places says that as well, or `measure` asks for it. The
+   sentences are those of the command `jobos server search` (`jobos.server.text_cli`). */
+const SCREENS = {
+  head: "On the screens", none: "No screen showed ", some: " stood on the screen",
+  ask: askScreens, measure: askFar, place: onScreen, far: howFar
+};
+const MEETINGS = {
+  head: "Said in meetings", none: "No transcript has ", some: " came up in meetings",
+  ask: askMeetings, measure: null, place: inMeeting, far: unheard
+};
 
 /* One letter of a text with the accents that follow it, or with the other parts of its syllable in
    the Korean script. A keyboard writes such a letter as one character, and a program can write it
@@ -37,8 +52,7 @@ let page = null;
 /* Whether the view is out of sight. */
 let away = true;
 
-/* The elements that the view has whatever is asked: the field, what holds the lists and the list of
-   the screens. Null while the view is empty. */
+/* The field and the two lists. Null while the view is empty. */
 let parts = null;
 
 /* The words that are looked for, each as it was typed and as it is compared, or null. */
@@ -75,16 +89,16 @@ export function show(words) {
   if (!parts) {
     made();
   }
-  told(parts.screens);
+  parts.lists.forEach(told);
   if (!comes) {
     return null;
   }
   if (opened) {
     page.focus(opened);
-  } else if (!parts.screens.found.length) {
+  } else if (!parts.lists.some(function (list) { return list.found.length; })) {
     page.focus(parts.field);
   }
-  return Promise.all([resumed(parts.screens), pictures()]);
+  return Promise.all(parts.lists.map(resumed).concat(pictures()));
 }
 
 export function leave(over) {
@@ -109,7 +123,7 @@ function heard(found) {
   people = found.clients.filter(function (one) {
     return one.job === page.job().slug;
   });
-  told(parts.screens);
+  parts.lists.forEach(told);
 }
 
 /* Making the view */
@@ -120,6 +134,7 @@ function made() {
   const field = make("input");
   const button = make("button", "button", "Search");
   const row = make("div", "field asks");
+  const both = make("div", "both");
   field.type = "text";
   field.id = label.htmlFor = "looked-for";
   hint.id = "how";
@@ -136,16 +151,18 @@ function made() {
   button.type = "button";
   button.addEventListener("click", asks);
   row.setAttribute("role", "search");
-  parts = { field: field, screens: listOf("On the screens") };
-  byId("view-search").append(joined(row, [label, field, button]), hint, parts.screens.block);
+  parts = { field: field, lists: [SCREENS, MEETINGS].map(listOf) };
+  both.append(...parts.lists.map(function (list) { return list.block; }));
+  byId("view-search").append(joined(row, [label, field, button]), hint, both);
 }
 
-/* A list of places. `found` are the places with their elements, `next` is the word with which the
-   server goes on after the last of them, and `far` what it says of how far it has read. `turn`
-   counts the questions, so that an answer which a later one has overtaken is dropped, and `waits`
-   says what is asked for while no answer has come: the newest places or older ones. */
-function listOf(head) {
-  const list = { block: make("div", "found"), count: make("div", "count"),
+/* A list of places of one kind. `found` are the places with their elements, `next` is the word with
+   which the server goes on after the last of them, and `far` what it says of what it has not
+   searched. `turn` counts the questions, so that an answer which a later one has overtaken is
+   dropped, and `waits` says what is asked for while no answer has come: the newest places, older
+   ones, or how far the server has read. */
+function listOf(kind) {
+  const list = { kind: kind, block: make("div", "found"), count: make("div", "count"),
                  trouble: make("p", "trouble"), places: make("ol", "places"),
                  older: make("button", "quiet older", "Older ones"), read: make("div", "read"),
                  found: [], next: null, far: null, turn: 0, waits: null };
@@ -155,7 +172,7 @@ function listOf(head) {
   list.older.addEventListener("click", function () {
     return list.next ? look(list, "older") : null;
   });
-  list.block.append(make("h2", "", head), list.count, list.places, list.older, list.trouble,
+  list.block.append(make("h2", "", kind.head), list.count, list.places, list.older, list.trouble,
     list.read);
   fresh(list);
   return list;
@@ -173,6 +190,19 @@ function fresh(list) {
 
 /* Asking */
 
+function askScreens(query) {
+  return page.ask("search", { job: page.job().slug }, query);
+}
+
+function askMeetings(query) {
+  return page.ask("said", { job: page.job().slug }, query);
+}
+
+/* How far the screens are read. */
+function askFar(query) {
+  return page.ask("text", { job: page.job().slug }, query);
+}
+
 /* The question that stands in the field. An empty field asks for nothing. */
 function asks() {
   const typed = line(parts.field.value).split(" ").filter(Boolean);
@@ -181,8 +211,10 @@ function asks() {
   }) : null;
   opened = null;
   unpictured();
-  fresh(parts.screens);
-  return question ? look(parts.screens, "newest") : null;
+  parts.lists.forEach(fresh);
+  return question ? Promise.all(parts.lists.map(function (list) {
+    return look(list, "newest");
+  })) : null;
 }
 
 /* Ask for the places of a list, the `newest` ones or the `older` ones behind the last that is
@@ -202,7 +234,7 @@ async function look(list, which) {
   }
   let answer;
   try {
-    answer = await content(await page.ask("search", { job: page.job().slug }, asked));
+    answer = await content(await list.kind.ask(asked));
   } catch (found) {
     if (turn === list.turn) {
       list.waits = null;
@@ -218,8 +250,9 @@ async function look(list, which) {
   }
   list.waits = null;
   list.next = answer.next;
+  list.far = answer.missing || list.far;
   added(list, answer.places);
-  if (!older) {
+  if (!older && list.kind.measure) {
     await measured(list, turn);
   }
 }
@@ -236,7 +269,7 @@ async function measured(list, turn) {
   let far;
   list.waits = "far";
   try {
-    far = await content(await page.ask("text", { job: page.job().slug }, { start: 0 }));
+    far = await content(await list.kind.measure({ start: 0 }));
   } catch (found) {
     far = sentence(found);
   }
@@ -262,11 +295,9 @@ function added(list, places) {
   const first = list.found.length;
   const pressed = document.activeElement === list.older;
   places.forEach(function (place) {
-    const one = placeOf(place);
+    const one = list.kind.place(place);
     list.found.push(one);
     list.places.appendChild(make("li")).appendChild(one.link);
-    pictured.push(one);
-    sight.observe(one.link);
   });
   list.older.hidden = list.next === null;
   told(list);
@@ -275,28 +306,50 @@ function added(list, places) {
   }
 }
 
-/* A place on a screen, which is a link to the moment of its picture. The moment is a text that the
-   server wrote: with its fraction the timeline shows the picture that was read, and not another one
-   of the same second. */
-function placeOf(place) {
+/* A place, which is a link to the moment `at` on the timeline. `holds` are the elements of what
+   stood there or was said, and `more` says how many others there are, each of them a `thing`. */
+function placeOf(place, at, holds, more, thing) {
   const one = { place: place, link: make("a", "place"), when: make("span", "when"),
-                computer: quoted("computer"), shot: make("span", "shot"), image: make("img") };
-  const words = make("div", "words");
-  const title = make("p", "title");
-  const found = make("ul", "lines");
-  const more = place.more_lines;
-  title.appendChild(marked(place.title));
-  place.lines.forEach(function (shown) {
-    found.appendChild(make("li")).appendChild(marked(shown.text));
-  });
-  one.link.href = page.link("timeline", { client: place.client, at: place.moment });
+                computer: quoted("computer") };
+  one.link.href = page.link("timeline", { client: place.client, at: at });
   one.link.addEventListener("click", function () {
     opened = one.link;
   });
-  joined(words, [
-    joined(make("p", "about"), [one.when, one.computer]), title, found,
-    make("p", "more", more ? more + (more === 1 ? " more line" : " more lines") : "")
-  ]);
+  one.link.appendChild(joined(make("div", "words"), [
+    joined(make("p", "about"), [one.when, one.computer]), ...holds,
+    make("p", "more", more ? more + " more " + thing + (more === 1 ? "" : "s") : "")
+  ]));
+  return one;
+}
+
+/* The lines of a place: `shown` makes each of them out of what the server gave of it. */
+function linesOf(all, shown) {
+  const list = make("ul", "lines");
+  list.append(...all.map(shown));
+  return list;
+}
+
+/* A place in a meeting, with who said it as the transcript on the timeline names the two sides. The
+   link leads to the second in which the first of these turns began, as a press on it does there. */
+function inMeeting(place) {
+  return placeOf(place, Math.floor(place.at), [linesOf(place.turns, function (said) {
+    const who = said.side === "me" ? "me" : "them";
+    return joined(make("li", who), [make("span", "who", who), marked(said.text)]);
+  })], place.more_turns, "turn");
+}
+
+/* A place on a screen, with its picture. The moment is a text that the server wrote: with its
+   fraction the timeline shows the picture that was read, and not another one of the same second. */
+function onScreen(place) {
+  const title = make("p", "title");
+  title.appendChild(marked(place.title));
+  const one = placeOf(place, place.moment, [title, linesOf(place.lines, function (shown) {
+    const item = make("li");
+    item.appendChild(marked(shown.text));
+    return item;
+  })], place.more_lines, "line");
+  one.shot = make("span", "shot");
+  one.image = make("img");
   /* Whoever does not see the picture has its words beside it. */
   one.image.alt = "";
   one.image.addEventListener("load", function () {
@@ -308,7 +361,9 @@ function placeOf(place) {
     one.shot.hidden = true;
   });
   one.shot.append(one.image, framed(place));
-  one.link.append(one.shot, words);
+  one.link.prepend(one.shot);
+  pictured.push(one);
+  sight.observe(one.link);
   return one;
 }
 
@@ -390,9 +445,9 @@ function told(list) {
     put(one.computer, several() ? nameOf(one.place.client) : "");
   });
   if (question && list.waits !== "newest" && !list.trouble.textContent) {
-    lines(list.count, "p", "hint", [counted(list.found.length, list.next !== null)]);
+    lines(list.count, "p", "hint", [counted(list)]);
   }
-  lines(list.read, "p", "hint", list.far ? howFar(list.far) : []);
+  lines(list.read, "p", "hint", list.far ? list.kind.far(list.far) : []);
 }
 
 /* Whether the job has more than one computer. One that was paired anew has several pairings, and
@@ -467,19 +522,33 @@ function named() {
   }).concat("”");
 }
 
-/* How often the words stood on a screen, and how far that is known: the sentences of the command
-   `jobos server search` (`jobos.server.text_cli`). */
+/* The sentences */
 
-function counted(number, more) {
+/* How often the words were found, as far as the server was asked. */
+function counted(list) {
+  const number = list.found.length;
   const together = question.length > 1 ? " together" : "";
   if (!number) {
-    return ["No screen showed ", ...named(), together + "."];
+    return [list.kind.none, ...named(), together + "."];
   }
-  return [...named(), " stood on the screen" + together +
-    (more ? " more than " + number + " times. These are the newest " + number + "."
-      : number === 1 ? " once." : " " + number + " times, the newest first.")];
+  return [...named(), list.kind.some + together + (list.next !== null
+    ? " more than " + number + " times. These are the newest " + number + "."
+    : number === 1 ? " once." : " " + number + " times, the newest first.")];
 }
 
+/* How many meetings have no transcript, and what the server lacks to make one. */
+function unheard(far) {
+  const job = page.job().slug;
+  return (far.sentence ? [[far.sentence]] : []).concat([[
+    !far.meetings ? "No meetings are found for " + job + " yet."
+      : !far.without ? "Every meeting has a transcript."
+        : far.without + " of " + far.meetings + (far.meetings === 1 ? " meeting" : " meetings") +
+          (far.without === 1 ? " has" : " have") + " no transcript. Why: jobos server meetings " +
+          job
+  ]]);
+}
+
+/* How far the screens are read, or why nobody can say. */
 function howFar(far) {
   if (typeof far === "string") {
     return [[far]];

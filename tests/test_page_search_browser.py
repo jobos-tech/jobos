@@ -1,9 +1,10 @@
 """The page's view that finds words, in a headless Chrome.
 
-What the server finds is held by `tests/test_text_search.py`. Here the view asks for it and shows
+What the server finds is held by the tests of its two searches. Here the view asks for it and shows
 it: the places with their times, the words marked in them, the way to the timeline and back, and
-what the server has not read. The words of the recorded screens are written into the records of a
-class, as the server's own reading writes them.
+what the server has not searched. The words of the recorded screens are written into the records of
+a class, as the server's own reading writes them. What was said is answered by a function of the
+tests (`saying`), in the form that the request `said` has.
 
 The page is driven as in `tests/test_page_settings_browser.py`. Where a sentence of the view is one
 that a command prints as well, the test holds the two against each other.
@@ -19,9 +20,10 @@ import time
 import types
 import unittest
 from unittest import mock
+from urllib.parse import parse_qs
 
 from jobos import ring
-from jobos.server import notes, page, text_cli, text_engines, text_search
+from jobos.server import app, notes, page, text_cli, text_engines, text_search
 from tests import test_page_browser
 from tests.clock_case import NOBODYS_ZONE
 from tests.test_page2_bars import DAY, clock, painted
@@ -48,11 +50,42 @@ def lines(texts):
             for place, one in enumerate([texts] if isinstance(texts, str) else texts)]
 
 
+def met(client, *turns, more=0):
+    """A place in a meeting as the request `said` gives it. Each turn has its moment, who spoke and
+    what was said, and lasts for four seconds."""
+    given = [{"start": at, "end": at + 4, "side": side, "text": text} for at, side, text in turns]
+    return {"client": client, "meeting": "20260314T0800-3fa2b1", "from": given[0]["start"],
+            "to": given[-1]["end"], "at": given[0]["start"], "turns": given, "more_turns": more}
+
+
+def saying(places, missing):
+    """What answers the request `said`, in the place of the server's own function: those of these
+    places, the newest first, whose turns have every word, twenty at a time. `missing` has what it
+    says of the meetings that are not searched, by the question."""
+    def owner(handler, method, path, query):
+        if method != "GET" or not path.endswith("/said"):
+            return None
+        asked = {key: values[0] for key, values in parse_qs(query).items()}
+        words = notes.compared(asked["words"]).split()
+        found = [place for place in places if all(
+            word in notes.compared("\n".join(turn["text"] for turn in place["turns"]))
+            for word in words)] if "/jobs/acme/" in path else []
+        first = int(asked.get("next", 0))
+        return 200, {"places": found[first:first + 20],
+                     "next": str(first + 20) if len(found) > first + 20 else None,
+                     "missing": missing.get(asked["words"], NO_MEETINGS)}
+    return owner
+
+
+NO_MEETINGS = {"meetings": 0, "without": 0, "sentence": None}
+
+
 class Searched(Settled):
-    """A computer that recorded from 8:00 to 9:00, with the words that a class writes (`words`), and
-    the view that finds them."""
+    """A computer that recorded from 8:00 to 9:00, with the words that a class writes (`words`) and
+    those that it has said in meetings (`said`), and the view that finds them."""
 
     START = "job=acme&view=search"
+    MISSING = {}        # what the request `said` says of the meetings, by the question
     SETTINGS = {}       # those of the server
     LACKS = None        # the sentence that says what the reading of the screens lacks
     NOW = DAY + 10 * HOUR
@@ -135,12 +168,12 @@ class Searched(Settled):
       return place === field() ? "field" : every(".place").indexOf(place) >= 0
         ? every(".place").indexOf(place) : place.id || place.textContent;
     }
-    /* What stands in the view, and what was asked for since the last look at it. */
-    function stands() {
+    /* What stands in one of the two lists. */
+    function stood(list) {
       return {
-        field: field() && field().value,
-        count: every(".count").map(function (one) { return one.textContent; }).join(" | "),
-        places: every(".place").map(function (place) {
+        head: list.querySelector("h2").textContent,
+        count: list.querySelector(".count").textContent,
+        places: Array.from(list.querySelectorAll(".place")).map(function (place) {
           return {
             words: Object.fromEntries(new URLSearchParams(place.getAttribute("href").slice(1))),
             when: place.querySelector(".when").textContent,
@@ -150,13 +183,22 @@ class Searched(Settled):
             more: place.querySelector(".more").textContent
           };
         }),
-        older: every(".older:not([hidden])").length,
-        trouble: every(".trouble").map(function (one) { return one.textContent; }).join(""),
-        read: every(".read p").map(function (one) { return one.textContent; }),
-        shown: every(".found:not([hidden])").length,
+        older: list.querySelectorAll(".older:not([hidden])").length,
+        trouble: list.querySelector(".trouble").textContent,
+        read: Array.from(list.querySelectorAll(".read p")).map(
+          function (one) { return one.textContent; }),
+        shown: list.hidden ? 0 : 1
+      };
+    }
+    /* What stands in the view, and what was asked for since the last look at it: the list of the
+       screens, and that of the meetings as `said`. */
+    function stands() {
+      const lists = every(".found").map(stood);
+      return Object.assign({}, lists[0], {
+        said: lists[1], field: field() && field().value,
         placed: placed(), words: words(), title: byId("title").textContent, tab: document.title,
         requests: requests.splice(0)
-      };
+      });
     }
     async function rested() {
       await sleep(500);
@@ -181,11 +223,18 @@ class Searched(Settled):
     def records(cls):
         super().records()
         cls.instead(text_engines, "choose", lambda settings: (None, cls.LACKS))
+        # The first answer holds, also where the server has a function of its own for it.
+        cls.instead(app, "OWNERS", (saying(cls.said(), cls.MISSING), *app.OWNERS))
         cls.words()
 
     @classmethod
     def words(cls):
         """Write what stood on the screens."""
+
+    @classmethod
+    def said(cls):
+        """The places in meetings, the newest first (`met`)."""
+        return []
 
     @classmethod
     def read(cls, key, begins, *pictures):
@@ -287,6 +336,7 @@ class Asking(Searched):
         its maker."""
         self.assertEqual(self.seen["attributes"], ["off", "false", "none", None])
         label, hint = self.seen["label"]
+        self.assertIn("within a minute", hint)
         self.assertEqual(label, "Words to look for")
         self.assertIn("inside of a longer one, whatever its case", hint)
 
@@ -503,6 +553,14 @@ class Older(Searched):
     def test_a_question_begins_with_the_newest_again(self):
         self.assertEqual(self.numbers("anew"), self.numbers("newest"))
         self.assertEqual(self.queries("anew", "search"), ["words=page"])
+
+    def test_how_far_the_screens_are_read_is_asked_for_once_and_stays(self):
+        read = self.seen["newest"]["read"]
+        self.assertTrue(read)
+        for step in ("further", "refused", "last"):
+            with self.subTest(step=step):
+                self.assertEqual(self.seen[step]["read"], read)
+                self.assertEqual(self.queries(step, "text"), [])
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -727,6 +785,11 @@ class Computers(Several):
             cls.read(key, "08:00", (0, ["Notes", f"a budget of {key}"]), (90, "nothing"))
 
     @classmethod
+    def said(cls):
+        return [met(cls.who["studio"], (cls.AT, "them", "the budget"),
+                    (cls.AT + 86, "me", "a budget"))]
+
+    @classmethod
     def given(cls):
         return {"AT": cls.AT}
 
@@ -742,6 +805,8 @@ class Computers(Several):
     def test_the_computer_is_named_as_soon_as_it_is_known(self):
         self.assertEqual(self.named("early"), {"studio": "", "other": "", "laptop": ""})
         self.assertEqual(self.named("named")["studio"], "studio")
+        self.assertEqual([self.seen[step]["said"]["places"][0]["computer"]
+                          for step in ("early", "named")], ["", "studio"])
 
     def test_two_computers_of_one_name_are_told_apart_by_their_pairings(self):
         """As the command tells them apart."""
@@ -753,8 +818,11 @@ class Computers(Several):
     def test_the_times_are_written_anew_by_another_clock_of_the_job(self):
         utc, zoned = self.seen["lasts"]
         self.assertNotEqual(utc, zoned)
-        self.assertEqual({place["when"] for place in self.places("named")}, {utc})
-        self.assertEqual({place["when"] for place in self.places("zoned")}, {zoned})
+        for step, when in (("named", utc), ("zoned", zoned)):
+            with self.subTest(step=step):
+                self.assertEqual({place["when"] for place in self.places(step)}, {when})
+                self.assertEqual([place["when"] for place in self.seen[step]["said"]["places"]],
+                                 [when])
         self.assertEqual([address for address in self.seen["asked"] if "/search?" in address], [])
 
 
@@ -1117,14 +1185,215 @@ class Framed(Pictures):
         """Its two strokes reach two pixels inward."""
         for ((wide, _), boxes), shares, width in zip(self.LINES_AT.items(), self.seen["shares"],
                                                      self.seen["width"], strict=True):
-            self.assertGreater(width, 200)
+            self.assertGreater(width, 180)
             for (left, _, across, _), share in zip(boxes, shares[::2], strict=True):
-                self.assertGreater((left / wide - share[1]) * width, 2.5)
-                self.assertGreater((share[1] + share[3] - (left + across) / wide) * width, 2.5)
+                self.assertGreater((left / wide - share[1]) * width, 2)
+                self.assertGreater((share[1] + share[3] - (left + across) / wide) * width, 2)
 
     def test_the_picture_has_the_proportions_of_the_recorded_one(self):
         for (width, height), shape in zip(self.LINES_AT, self.seen["shape"], strict=True):
             self.assertAlmostEqual(shape, width / height, delta=0.02)
+
+
+SPEECH = "No speech recognizer is installed. Install it with: example-installer <b>speech</b>"
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Said(Several):
+    """What was said in the meetings, beside what stood on the screens."""
+
+    MISSING = {"budget": {"meetings": 14, "without": 2, "sentence": SPEECH},
+               "one": {"meetings": 14, "without": 1, "sentence": None},
+               "monday": {"meetings": 1, "without": 1, "sentence": None},
+               "nowhere": {"meetings": 3, "without": 0, "sentence": None}}
+
+    STEPS = """
+    seen.found = await asks("Budget");
+    seen.lacks = await asks("budget");
+    seen.both = await asks("budget friday");
+    seen.once = await asks("monday");
+    seen.none = await asks("nowhere");
+    seen.apart = await asks("budget nowhere");
+    seen.one = await asks("one");
+    seen.lasts = [lasts(/*AT*/ + 605.2, /*AT*/ + 659, "UTC"), writes(/*AT*/ + 100.9, "UTC").when];
+    seen.inside = every("b, script, .words img").length;
+    /* A place in a meeting that is the only one: there and back. */
+    seen.only = await asks("only-said");
+    await chosen("Tasks");
+    await chosen("Search");
+    seen.unopened = stands();
+    await after(function () { every(".place")[0].click(); });
+    seen.led = [words(), byId("moment").textContent];
+    history.back();
+    seen.back = await rested();
+    """
+    AT = DAY + 8 * HOUR
+
+    @classmethod
+    def words(cls):
+        cls.read("laptop", "08:00", (0, ["Notes", "a budget"]))
+
+    @classmethod
+    def said(cls):
+        return [
+            met(cls.who["laptop"], (cls.AT + 605.2, "them", "The budget is due by Friday."),
+                (cls.AT + 620, "me", "The BUDGET? Not before Monday."),
+                (cls.AT + 655, "them", f"A {MARKUP} for the budget"), more=2),
+            met(cls.who["studio"], (cls.AT + 100.9, "me", "one budget"), more=1),
+            met(cls.who["laptop"], (cls.AT + 60.75, "them", "only-said")),
+        ]
+
+    @classmethod
+    def given(cls):
+        return {"AT": cls.AT}
+
+    def heard(self, step):
+        return self.seen[step]["said"]
+
+    def test_each_list_has_its_head_and_asks_for_itself_with_the_same_words(self):
+        self.assertEqual([self.seen["found"]["head"], self.heard("found")["head"]],
+                         ["On the screens", "Said in meetings"])
+        for name in ("search", "said"):
+            with self.subTest(name=name):
+                self.assertEqual(self.queries("both", name), ["words=budget+friday"])
+
+    def test_a_place_has_its_times_its_computer_and_who_said_what_with_the_words_marked(self):
+        marked = MARKUP
+        found = self.heard("found")["places"]
+        self.assertEqual([place["lines"] for place in found], [
+            ["them The [budget] is due by Friday.", "me The [BUDGET]? Not before Monday.",
+             f"them A {marked} for the [budget]"], ["me one [budget]"]])
+        self.assertEqual([place["when"] for place in found], self.seen["lasts"])
+        self.assertEqual([place["computer"] for place in found], ["laptop", "studio"])
+        self.assertEqual([place["more"] for place in found], ["2 more turns", "1 more turn"])
+        self.assertEqual([place["more"] for place in self.heard("only")["places"]], [""])
+        self.assertEqual(self.seen["inside"], 0, "what was said is text")
+
+    def test_a_place_is_a_link_to_the_second_in_which_its_first_turn_began(self):
+        """As a press on that turn in the transcript leads there."""
+        self.assertEqual([place["words"] for place in self.heard("found")["places"]], [
+            {"job": "acme", "view": "timeline", "client": self.who["laptop"],
+             "at": str(self.AT + 605)},
+            {"job": "acme", "view": "timeline", "client": self.who["studio"],
+             "at": str(self.AT + 100)}])
+        address, moment = self.seen["led"]
+        self.assertEqual((address["client"], address["at"]),
+                         (self.who["laptop"], str(self.AT + 60)))
+        self.assertTrue(moment.startswith("laptop, "), moment)
+
+    def test_the_number_is_said_in_a_sentence_also_where_nothing_was_found(self):
+        for step, sentence in (
+                ("found", "“Budget” came up in meetings 2 times, the newest first."),
+                ("both", "“budget” and “friday” came up in meetings together once."),
+                ("once", "“monday” came up in meetings once."),
+                ("none", "No transcript has “nowhere”."),
+                ("apart", "No transcript has “budget” and “nowhere” together.")):
+            with self.subTest(step=step):
+                self.assertEqual(self.heard(step)["count"], sentence)
+
+    def test_what_was_not_searched_is_said_and_what_the_server_lacks(self):
+        """By the server's own words for that, as text."""
+        why = " Why: jobos server meetings acme"
+        for step, sentences in (
+                ("lacks", [SPEECH, "2 of 14 meetings have no transcript." + why]),
+                ("one", ["1 of 14 meetings has no transcript." + why]),
+                ("once", ["1 of 1 meeting has no transcript." + why]),
+                ("none", ["Every meeting has a transcript."]),
+                ("both", ["No meetings are found for acme yet."])):
+            with self.subTest(step=step):
+                self.assertEqual(self.heard(step)["read"], sentences)
+
+    def test_places_in_meetings_are_places_to_come_back_to(self):
+        self.assertEqual((self.places("only"), len(self.heard("only")["places"])), ([], 1))
+        self.assertEqual(self.seen["unopened"]["placed"], "title")
+        self.assertEqual(self.seen["back"]["placed"], 0)
+        self.assertEqual(self.heard("back")["places"], self.heard("only")["places"])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Apart(Searched):
+    """One list that is late, that fails or that has older places leaves the other one alone."""
+
+    STEPS = """
+    let release = null;
+    function held(name) {
+      late[name] = new Promise(function (resolve) { release = resolve; });
+    }
+    for (const name of ["search", "said"]) {
+      held(name);
+      seen[name] = await asks("page");
+      late[name] = null;
+      release();
+      seen[name + "Then"] = await rested();
+      instead[name] = [500, JSON.stringify({ error: "server", message: "the disk is full" })];
+      seen[name + "Fails"] = await asks("page");
+      delete instead[name];
+    }
+    held("said");
+    await asks("page");
+    await chosen("Tasks");
+    late.said = null;
+    release();
+    await chosen("Search");
+    seen.returned = await rested();
+    seen.newest = await asks("page");
+    every(".older")[1].click();
+    seen.further = await rested();
+    seen.empty = await asks("nothing");
+    """
+
+    @classmethod
+    def words(cls):
+        cls.read("laptop", "08:00", (0, ["Notes", "a page"]), (60, "nothing"))
+
+    @classmethod
+    def said(cls):
+        return [met(cls.who["laptop"], (DAY + 9 * HOUR - 60 * number, "them", f"page {number}"))
+                for number in range(1, 24)]
+
+    def test_a_list_that_is_late_does_not_hold_up_the_other_one(self):
+        for late, other in (("search", "said"), ("said", "search")):
+            with self.subTest(late=late):
+                first, then = self.lists(late), self.lists(late + "Then")
+                self.assertEqual((first[late]["count"], first[late]["places"]), ("Looking.", []))
+                self.assertGreater(len(first[other]["places"]), 0)
+                self.assertGreater(len(then[late]["places"]), 0)
+                self.assertEqual(then[other], first[other])
+
+    def lists(self, step):
+        found = self.seen[step]
+        return {"said": found["said"], "search": {key: found[key] for key in found["said"]}}
+
+    def test_a_list_that_fails_says_so_in_its_own_place(self):
+        for fails, other in (("search", "said"), ("said", "search")):
+            with self.subTest(fails=fails):
+                found = self.lists(fails + "Fails")
+                self.assertEqual((found[fails]["trouble"], found[fails]["count"],
+                                  found[fails]["places"], found[fails]["read"]),
+                                 ("The server answered: the disk is full.", "", [], []))
+                self.assertEqual(found[other]["trouble"], "")
+                self.assertGreater(len(found[other]["places"]), 0)
+
+    def test_what_was_waited_for_is_asked_for_again_when_the_view_is_chosen_again(self):
+        returned = self.lists("returned")["said"]
+        self.assertEqual((len(returned["places"]), returned["trouble"]), (20, ""))
+
+    def test_another_question_takes_the_places_of_both_lists_away(self):
+        """The word is that of a screen, and nobody said it."""
+        empty = self.lists("empty")
+        self.assertEqual((len(empty["search"]["places"]), empty["said"]["places"]), (1, []))
+
+    def test_each_list_brings_its_own_older_places(self):
+        newest, further = self.lists("newest"), self.lists("further")
+        self.assertEqual((newest["said"]["older"], newest["search"]["older"]), (1, 0))
+        self.assertEqual([place["lines"] for place in further["said"]["places"]],
+                         [[f"them [page] {number}"] for number in range(1, 24)])
+        self.assertEqual(further["said"]["older"], 0)
+        self.assertEqual(further["search"], newest["search"])
+        self.assertEqual(self.queries("further", "said"), ["words=page&next=20"])
+        self.assertEqual(self.queries("further", "search"), [])
+        self.assertEqual(newest["said"]["count"], "“page” came up in meetings more than 20 times. "
+                                                  "These are the newest 20.")
 
 
 class HowFar(Searched):
@@ -1290,6 +1559,7 @@ class Nobody(Searched):
         self.assertEqual(found["read"], [text_cli._nobody("globex")])
 
 
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Wide(Sized):
     """The view in a window of the size of a class, with lines and names that are longer than it is
     wide and have no place at which a line can break."""
@@ -1312,8 +1582,8 @@ class Wide(Sized):
     const root = document.documentElement;
     seen.view = [root.clientWidth, root.scrollWidth];
     seen.boxes = {};
-    ["input", ".asks button", ".place", ".shot", ".words", ".title", ".lines li", ".count",
-     ".read p"].forEach(function (name) {
+    ["input", ".asks button", ".found", ".place", ".shot", ".words", ".title", ".lines li",
+     ".count", ".read p"].forEach(function (name) {
       seen.boxes[name] = all("#view-search " + name).map(lies);
     });
     /* As narrow as the smallest telephones are. */
@@ -1331,6 +1601,10 @@ class Wide(Sized):
                  "name": ring.segment_name("v", DAY + 8 * HOUR)}
         cls.store.screen_text.write(begun, ENGINE, size=SIZE, chosen=[[0, 0, 300_000, 1]],
                                     read=[[0, lines([cls.LONG, cls.LONG + " again"])]])
+        said = saying([met(cls.who["long"], (DAY + 8 * HOUR, "them", cls.LONG))], {})
+        for_said = mock.patch.object(app, "OWNERS", (said, *app.OWNERS))
+        for_said.start()
+        cls.addClassCleanup(for_said.stop)
 
     def test_nothing_is_wider_than_the_window(self):
         width, scrolled = self.seen["view"]
@@ -1353,20 +1627,44 @@ class Wide(Sized):
         self.assertLessEqual(button["right"], view["right"] + 0.5)
         self.assertGreater(field["width"], 100)
 
+    def test_the_lists_are_beside_each_other_or_below_each_other_in_a_narrow_window(self):
+        screens, meetings = self.seen["boxes"][".found"]
+        if self.WINDOW[0] > 992:
+            self.assertLess(screens["right"], meetings["left"])
+            self.assertAlmostEqual(screens["top"], meetings["top"], delta=1)
+            self.assertGreater(screens["width"], meetings["width"])
+        else:
+            self.assertLess(screens["bottom"], meetings["top"])
+            self.assertAlmostEqual(screens["left"], meetings["left"], delta=1)
+
     def test_a_picture_is_beside_its_words_or_above_them_in_a_narrow_window(self):
-        for shot, words in zip(self.seen["boxes"][".shot"], self.seen["boxes"][".words"],
-                               strict=True):
-            if self.WINDOW[0] > 704:
-                self.assertLess(shot["right"], words["left"])
-                self.assertAlmostEqual(shot["width"], 256, delta=1)
-            else:
-                self.assertLess(shot["bottom"], words["top"])
-                self.assertAlmostEqual(shot["width"], words["width"], delta=1)
+        [shot], [words, _] = self.seen["boxes"][".shot"], self.seen["boxes"][".words"]
+        if self.WINDOW[0] > 704:
+            self.assertLess(shot["right"], words["left"])
+            self.assertAlmostEqual(shot["width"], 192 if 992 <= self.WINDOW[0] < 1280 else 256,
+                                   delta=1)
+        else:
+            self.assertLess(shot["bottom"], words["top"])
+            self.assertAlmostEqual(shot["width"], words["width"], delta=1)
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Narrow(Wide):
     WINDOW = (500, 900)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Between(Wide):
+    """The lists are below each other here, and each picture is beside its words."""
+
+    WINDOW = (800, 900)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Beside(Wide):
+    """The lists are beside each other as soon as there is room, and the pictures are smaller."""
+
+    WINDOW = (1040, 800)
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")

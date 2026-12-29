@@ -41,8 +41,8 @@ SIZES = {
     "timeline.js": 50_000,
     "computers.js": 8_000,
     "computers.css": 1_000,
-    "search.css": 3_000,
-    "search.js": 20_000,
+    "search.css": 4_000,
+    "search.js": 23_000,
     "usage.css": 5_000,
     "usage.js": 29_000,
     "variables.css": 4_000,
@@ -287,8 +287,8 @@ class Files(unittest.TestCase):
         named = dict(re.findall(r'(\w+): "([^"]*)"', block))
         self.assertEqual(named.pop("session"), "/v1/page/session")
         # The server answers these for the page, and nothing on the page asks for them yet.
-        later = ("/v1/owner/jobs/acme/said",
-                 )
+        later = (
+        )
         # The page may send these changes, and nothing on it does yet.
         sent_later = (
         )
