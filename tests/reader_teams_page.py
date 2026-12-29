@@ -20,6 +20,8 @@ How it behaves, which is what the reader's waits and retries are for:
 - The pane holds sixteen messages at most. Scrolled near its top it shows a busy mark, and
   `load_frames` frames later six older messages are there and the newest are gone; scrolled
   to its end it shows the newest again.
+- A message with `mentions` has a mark around each of these names in its words. The mark names
+  its kind in its `itemtype`, as a picture's does.
 - With `side_pane` the page holds a second message pane from its first frame on, beside
   the chat, with one message in it. With `pinned` an open chat shows its newest message
   once more above the pane, in other words and under the same ids as in the pane.
@@ -115,12 +117,16 @@ def chats() -> list:
                 files=[{"name": f"receipt-{n}.pdf", "shown": True} for n in range(12)]),
         message(1, text="Thank you.", quote={"author": "Ben Sample", "text": "q" * 700}),
     ]
+    sync = [
+        message(0, "Ben Sample"),
+        message(1, "Ben Sample", "Ada Example and User Name, who of you has the notes?",
+                mentions=["Ada Example", "User Name"]),
+    ]
     return [
         chat(RELEASE, "Release planning", release, unread=True, badge=2),
         chat(ADA, "Ada Example", [message(n) for n in range(3)], marked=True),
         chat(BEN, "Ben Sample", [message(n, "Ben Sample") for n in range(60)]),
-        chat(SYNC, "Weekly sync", [message(n, "Ben Sample") for n in range(2)],
-             section="meetings"),
+        chat(SYNC, "Weekly sync", sync, section="meetings"),
         chat(BUDGET, "Budget review", budget, section="custom-folder",
              value="folder|chat|" + BUDGET),
     ]
@@ -276,6 +282,20 @@ function open() {
   }
 }
 
+// The words of a message, with a mark around each name that it mentions.
+function drawWords(message) {
+  const words = make('div', {});
+  let rest = message.text;
+  for (const name of message.mentions || []) {
+    const place = rest.indexOf(name);
+    words.append(rest.slice(0, place),
+                 make('span', {itemtype: 'https://example.com/schema/Mention'}, name));
+    rest = rest.slice(place + name.length);
+  }
+  words.append(rest);
+  return words;
+}
+
 function drawMessage(message) {
   const row = make('div', {'data-tid': 'chat-pane-message'});
   if (!message.id) {
@@ -288,7 +308,7 @@ function drawMessage(message) {
     body.append(make('div', {'data-tid': 'quoted-reply-card'},
                      make('div', {}, message.quote.author), make('div', {}, message.quote.text)));
   }
-  body.append(make('div', {}, message.text));
+  body.append(drawWords(message));
   if (message.preview) {
     body.append(make('div', {'data-tid': 'url-preview'}, make('div', {}, message.preview.title),
                      make('div', {}, message.preview.text)));

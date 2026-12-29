@@ -115,6 +115,32 @@ _CUT = r"""
   };
 """
 
+# What a look at the page gives, and `otherwise` where it fails. It is for what a message can
+# do without: a mark of another build than the one that is expected costs what the mark would
+# have said, and never the message.
+_QUIETLY = r"""
+  const quietly = (look, otherwise) => {
+    try { return look(); } catch (fault) { return otherwise; }
+  };
+"""
+
+# The names that the page marks as mentioned in the words of a message, as they are shown,
+# each once and 20 at the most. A mark is expected to be an element whose `itemtype` holds
+# `Mention`, as that of a picture holds `AMSImage`, with the name as its text. No such mark
+# was seen on the page of a real account yet. One in a quoted message or in the preview of a
+# link stands in words that are not the message's own.
+_MENTIONS = r"""
+  const mentionsIn = (body) => {
+    const names = new Set();
+    for (const mark of body ? body.querySelectorAll('[itemtype*="Mention"]') : []) {
+      if (mark.closest('[data-tid=quoted-reply-card], [data-tid=url-preview]')) continue;
+      const name = cut((mark.innerText || '').trim(), 120);
+      if (name) names.add(name);
+    }
+    return [...names].slice(0, 20);
+  };
+"""
+
 # The chat list as the page shows it now, and what tells a page of the application from any
 # other page: whether it is shown, its title and its host.
 #
@@ -235,12 +261,14 @@ UP = r"""() => {""" + _PANE + r"""
 # card (`[role=group][aria-label]`) that shows a picture and no name adds its label to the
 # files, after the lines that are shown, which stay as they are: a later change of them is
 # how an edited message is known. Pictures in the words (`img` whose `itemtype` names an
-# `AMSImage`) are counted.
+# `AMSImage`) are counted. The names that a message mentions are its `mentions`, a key that
+# is left out where there is none.
 #
 # Instead of messages the answer is `{error: 'wrong_chat'}` while the header does not carry
 # the conversation's id, `{error: 'no_pane'}` without a message pane, and
 # `{error: 'panes'}` with more than one.
-MESSAGES = r"""({id, after, overlap}) => {""" + _CUT + _IS_MESSAGE + _PANE + r"""
+MESSAGES = r"""({id, after, overlap}) => {""" + (
+    _CUT + _IS_MESSAGE + _PANE + _QUIETLY + _MENTIONS) + r"""
   if (!document.getElementById('chat-header-' + id)) return {error: 'wrong_chat'};
   if (!panes.length) return {error: 'no_pane'};
   if (!pane) return {error: 'panes'};
@@ -275,6 +303,7 @@ MESSAGES = r"""({id, after, overlap}) => {""" + _CUT + _IS_MESSAGE + _PANE + r""
       const name = card.getAttribute('aria-label').trim();
       if (name && !files.includes(name)) files.push(name);
     }
+    const mentions = quietly(() => mentionsIn(body), []);
     rows.push({
       id: mid,
       author: shown(inPane('author-', mid)).trim(),
@@ -282,6 +311,7 @@ MESSAGES = r"""({id, after, overlap}) => {""" + _CUT + _IS_MESSAGE + _PANE + r""
       quote,
       files: files.slice(0, 10),
       images: body ? body.querySelectorAll('img[itemtype*="AMSImage"]').length : 0,
+      ...(mentions.length ? {mentions} : {}),
     });
   }
   const title = shown(document.querySelector('[data-tid=chat-title]')).trim();

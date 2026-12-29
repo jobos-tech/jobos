@@ -125,6 +125,10 @@ else."""
 
 MESSAGE_ID = re.compile(scripts.MESSAGE_ID)
 
+MARKED = ("mentions",)
+"""What the page says of some messages and not of others. A message has such a key only where
+the page says it, so that a page without the mark gives the message as if nobody had looked."""
+
 KINDS = {
     "two": re.compile(r"19:[A-Za-z0-9:.-]+_[A-Za-z0-9:.-]+@unq\.gbl\.spaces"),
     "group": re.compile(r"19:[0-9A-Fa-f]{32}@thread\.v2"),
@@ -217,7 +221,8 @@ def read(browser, tab, listed: list, plan: dict, since: int, clock=time) -> dict
       person's unread mark and gave it back, `lost` when it could not make sure that the
       mark stands, and empty otherwise. A message has `id`, `author`, `sent` (the id as a
       number), `text`, `quote`, `files`, `images` and `context`, which is true for a
-      message that is not newer than `since`. The first read of a chat gives every message
+      message that is not newer than `since`. One that mentions somebody has `mentions` as
+      well, the names as the page shows them. The first read of a chat gives every message
       after `since` and the newest older ones, at most `CONTEXT` of them. A later read
       gives every message newer than the newest one the server holds, and with them the
       newest ones it holds already, at most `OVERLAP` and as far as they stand at the end
@@ -378,7 +383,8 @@ def _messages(browser, tab, cid: str, last: str, since: int, clock, before: str,
         ordered, complete = ordered[-READ_MOST:], False
     messages = [{"id": row["id"], "author": row["author"], "sent": int(row["id"]),
                  "text": row["text"], "quote": row["quote"], "files": row["files"],
-                 "images": row["images"], "context": int(row["id"]) <= start}
+                 "images": row["images"], "context": int(row["id"]) <= start,
+                 **{key: row[key] for key in MARKED if key in row}}
                 for row in ordered]
     return {"title": seen["title"], "complete": complete, "messages": messages}
 
