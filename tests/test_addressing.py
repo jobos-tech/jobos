@@ -86,22 +86,27 @@ class ForThePerson(unittest.TestCase):
         self.assertEqual(meant(mentions=[""]), "not_named")
 
 
-class WhereTheReaderDoesNotSay(unittest.TestCase):
-    def test_a_chat_that_is_called_like_the_one_who_wrote_is_one_of_two(self):
-        self.assertEqual(meant(kind="", title="ada  example"), "")
-        self.assertEqual(meant(kind="", title="Ada Example, Ben Sample"), "not_named")
-        self.assertEqual(meant(kind="", title="Ada Example", follow="named"), "not_named")
+class WhereTheReaderCannotTell(unittest.TestCase):
+    def test_a_chat_of_two_under_another_name_than_its_author_has_stays_for_the_person(self):
+        for title in ("Ada Example", "Ada Example (Guest)", "Aunt Ada", "+15550100", ""):
+            with self.subTest(title=title):
+                self.assertEqual(meant(kind="", title=title), "")
 
-    def test_where_nothing_tells_what_a_chat_is_its_messages_are_for_the_person(self):
-        self.assertEqual(meant(kind="", title=" "), "")
-        self.assertEqual(meant(kind="", title="", follow="named"), "not_named")
-        self.assertEqual(meant(kind="group", title=""), "not_named")
+    def test_what_a_reader_from_before_the_kinds_gives_of_a_group_is_for_the_person(self):
+        """It was a task that waits before there were these rules, and still is."""
+        self.assertEqual(meant(kind="", title="Release"), "")
+        self.assertEqual(meant("Thanks!", kind="", title="Release"), "short")
 
-    def test_it_is_not_taken_for_one_of_two(self):
+    def test_the_persons_word_that_they_want_to_be_named_holds_there_as_well(self):
+        for title in ("Ada Example", "Release", ""):
+            self.assertEqual(meant(kind="", title=title, follow="named"), "not_named", title)
+
+    def test_only_a_kind_that_is_known_is_one_of_two_or_a_title_that_is_the_authors_name(self):
         """All that waits in a chat of two goes aside when the person writes there."""
         self.assertFalse(addressing.two({"kind": "", "title": ""}, ""))
         self.assertFalse(addressing.two({"kind": "", "title": ""}, "Ada Example"))
-        self.assertTrue(addressing.two({"kind": "", "title": "Ada Example"}, "Ada Example"))
+        self.assertFalse(addressing.two({"kind": "", "title": "Release"}, "Ada Example"))
+        self.assertTrue(addressing.two({"kind": "", "title": "ada  example"}, "Ada Example"))
         self.assertTrue(addressing.two({"kind": "two", "title": ""}, "Ada Example"))
         self.assertFalse(addressing.two({"kind": "group", "title": "Ada Example"}, "Ada Example"))
 

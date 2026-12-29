@@ -41,8 +41,9 @@ def meant(message: dict, chat: dict, names: Collection[str], his: Iterable[str])
     A message is for the person where one of these holds:
 
     - the person wants every message of the chat;
-    - the chat has two people (`two`), or nothing says what kind of chat it is, and the person
-      does not want to be named there;
+    - the chat has two people, or the reader cannot tell what kind of chat it is, and the person
+      does not want to be named there. What somebody asks in a chat of two is missed where it is
+      set aside, and a message of a group that waits too much costs a glance;
     - it mentions somebody who can be the person (`mentions`);
     - one of the names stands in its words, or in what it quotes, which is read with the name of
       whoever is quoted;
@@ -53,8 +54,8 @@ def meant(message: dict, chat: dict, names: Collection[str], his: Iterable[str])
     calls them.
     """
     quote = message["quote"]
-    everything = chat["follow"] == "all" or chat["follow"] != "named" and (
-        two(chat, message["author"]) or not (chat["kind"] or _words(chat["title"])))
+    everything = chat["follow"] == "all" or (
+        chat["follow"] != "named" and chat["kind"] in ("two", ""))
     if not (everything or mentions(message["mentions"], names)
             or any(stands(name, text) for name in names for text in (message["text"], quote))
             or quote and any(matching.shows(quote, text) for text in his)):
@@ -64,8 +65,8 @@ def meant(message: dict, chat: dict, names: Collection[str], his: Iterable[str])
 
 
 def two(chat: dict, author: str) -> bool:
-    """Whether a chat has two people, the person and `author`. Where the reader cannot tell its
-    kind, one whose title is the name of the author does."""
+    """Whether a chat is known to have two people, the person and `author`. Where the reader cannot
+    tell its kind, one whose title is the name of the author does."""
     if chat["kind"]:
         return chat["kind"] == "two"
     name = _words(author)

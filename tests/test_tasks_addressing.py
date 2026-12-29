@@ -138,10 +138,11 @@ class WhatTheReaderSays(Filing):
                          "a reader that says nothing takes nothing back")
 
     def test_a_reader_that_says_nothing_more_files_as_before(self):
-        found = read(said(5, ASK))
-        del found["kind"]
-        self.assertEqual(self.deliver(found)["filed"], 1)
-        self.assertEqual(self.states(), {5: ("new", None)})
+        for number, title in ((5, "Ben Sample"), (6, "Release")):
+            found = read(said(number, ASK), title=title)
+            del found["kind"]
+            self.assertEqual(self.deliver(found)["filed"], 1)
+        self.assertEqual(self.states(), {5: ("new", None), 6: ("new", None)})
         self.assertEqual(self.tasks.tasks("acme")[0]["kind"], "")
 
     def test_an_address_that_a_browser_would_run_is_not_kept(self):
