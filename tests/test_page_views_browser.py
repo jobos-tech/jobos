@@ -503,11 +503,13 @@ class Row(Viewed):
 
     def test_the_page_asks_for_both_once_a_minute_and_a_view_for_what_is_its_own(self):
         """Another day asks for nothing of the tasks, which belong to no day. A view that asks
-        by itself when it is chosen, as for the task of its address, has the page ask once."""
+        by itself when it is chosen, as for the task of its address, has the page ask once. The
+        timeline asks for its list of the downloads more often than once a minute."""
         for name in ("day", "linked"):
             self.assertEqual(self.seen[name], ["clients", "meetings", "timeline"], name)
         for name in ("minute", "unseen"):
-            self.assertEqual(self.seen[name], ["clients", "tasks"], "the timeline is shown")
+            others = [one for one in self.seen[name] if one != "downloads"]
+            self.assertEqual(others, ["clients", "tasks"], "the timeline is shown")
         self.assertEqual(self.seen["asked"], ["clients", "reader", "tasks"])
         self.assertEqual(self.seen["task"], sorted(["clients", "reader", str(self.task), "tasks"]))
         self.assertTrue(self.seen["kept"], "a task keeps its item while another view is shown")

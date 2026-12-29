@@ -123,7 +123,7 @@ export function init(given) {
   page = given;
   page.minute(again, missed);
   page.keys(keyed);
-  downloads.init({ page: page });
+  downloads.init({ page: page, name: nameOf, ends: stretch.ends });
   stretch.init({
     page: page, range: range, row: rowOf, client: foremost, name: nameOf, recorded: recorded,
     meetings: overlapping, entry: entry, hear: listen, look: choose, still: still,
@@ -203,6 +203,7 @@ export function leave(over) {
   state.fresh = true;
   state.answered = false;
   quiet();
+  downloads.left();
   if (over) {
     Object.assign(state, { day: null, clients: {}, apart: [], rows: [], meetings: [],
                            known: { stretches: [], meetings: [] } });
@@ -292,6 +293,7 @@ async function load(day, client, at, named) {
   }
   taken(answers[0].clients, answers[1]);
   byId("shown").hidden = false;
+  downloads.show();
   if (named) {
     stretch.open(named);
   }

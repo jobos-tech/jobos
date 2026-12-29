@@ -55,8 +55,8 @@ const VIEWS = [
 /* Every address this script asks the server for. At the first a ticket is exchanged for a key. At
    `close` a key that may change something closes a task, and at `save` it saves settings of a job.
    At `set` it adds or changes a variable, at `remove` it removes one, and at `value` it is given
-   the value of one. At `build` it is told what a file of a stretch would hold, or has it built. A
-   key reads all the others. */
+   the value of one. At `build` it is told what a file of a stretch would hold, or has it built, at
+   `cancel` it takes a download back, and at `delete` it deletes one. A key reads all the others. */
 const ADDRESSES = {
   session: "/v1/page/session",
   jobs: "/v1/owner/jobs",
@@ -89,7 +89,10 @@ const ADDRESSES = {
   accept: "/v1/owner/jobs/{job}/statements/accept",
   correct: "/v1/owner/jobs/{job}/statements/{statement}/correct",
   keep: "/v1/owner/jobs/{job}/statements/{statement}/{what}",
-  build: "/v1/owner/jobs/{job}/downloads"
+  downloads: "/v1/owner/jobs/{job}/downloads",
+  build: "/v1/owner/jobs/{job}/downloads",
+  cancel: "/v1/owner/jobs/{job}/downloads/{download}/cancel",
+  delete: "/v1/owner/jobs/{job}/downloads/{download}/delete"
 };
 
 /* The name under which the storage of this tab keeps the key. */

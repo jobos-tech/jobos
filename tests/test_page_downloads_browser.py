@@ -1,5 +1,6 @@
 """The downloads of a job on the server's page, in a headless Chrome: the question that the page
-puts before a file of a stretch is built.
+puts before a file of a stretch is built, and the list of the downloads, where each says how it
+stands and what is in it, and where it is canceled or deleted.
 
 The page is driven as in `tests/test_page_stretch_browser.py`, with the clocks of those tests: the
 browser is on UTC, and midnight of the job is noon of the browser. The recordings are rows of the
@@ -14,7 +15,7 @@ import re
 import unittest
 
 from jobos import ring
-from jobos.server import building
+from jobos.server import building, page
 from jobos.server.refused import Refused
 from tests.clock_case import signed
 from tests.test_page2_sight import Sized
@@ -33,7 +34,11 @@ NO_PICTURE = "The server answered: no picture was recorded for acme in that stre
 NO_FFMPEG = ("The server answered: ffmpeg was not found on the server; a download is made with it.")
 NO_CUT = ("the picture can be cut at 20:09:48 and at 20:10:15, and not nearer to 20:10:00: ask "
           "from one of the two")
-ASKED = "The file is asked for."
+ASKED = ("The file is asked for. How it stands is said under Downloads, at the end of this "
+         "view.")
+LASTS = ("A download is a copy: it is kept until you delete it here, also when the recording is "
+         "deleted for its age. It goes when you delete a recording that it is made from.")
+NONE = "No file was asked for yet. Choose a stretch above."
 
 
 class Downloading(Watched):
@@ -110,6 +115,31 @@ class Downloading(Watched):
     async function asks(number, from, to) {
       await drag(number, from, to);
       return download();
+    }
+    /* The list: of each line the stretch with its computer, how it stands, its buttons, what is in
+       it, if that is open, and what went wrong. */
+    function list() {
+      return Array.from(byId("downloads").children).map(function (line) {
+        return { which: texts(line, ".which").join(), stands: texts(line, ".stands").join(),
+                 buttons: texts(line, "button"), more: texts(line, "summary"),
+                 pieces: Array.from(line.querySelectorAll("li")).filter(function (one) {
+                   return one.checkVisibility();
+                 }).map(function (one) { return one.textContent; }),
+                 trouble: texts(line, ".trouble").filter(Boolean) };
+      });
+    }
+    /* What stands under it. */
+    function under() {
+      return [byId("takes").textContent, byId("unlisted").textContent];
+    }
+    /* The button of a line, by its place in the list and by its words. */
+    function control(line, label) {
+      return Array.from(byId("downloads").children[line].querySelectorAll("button")).filter(
+        function (one) { return one.textContent === label; })[0];
+    }
+    /* How often the list was asked for since the last call. */
+    function looks() {
+      return asked.splice(0).filter(function (one) { return one[0] === "downloads"; }).length;
     }
     """
 
@@ -654,7 +684,16 @@ class OverAChange(Downloading):
     await opened("job=acme&view=timeline&from=" + (/*CHANGE*/ - 600) + "&to=" + (/*CHANGE*/ + 600) +
       "&clients=" + WHO.laptop);
     seen.question = await download();
+    await press("Build it");
+    await builds({ number: 1, state: "ready", bytes: 1000000, files: [
+      { name: "1-1.mp4", bytes: 1000000, begins: /*CHANGE*/ - 603, ends: /*CHANGE*/ + 600 }],
+      pieces: [{ file: 1, second: 0, moment: /*CHANGE*/ - 603, gap: [] },
+               { file: 1, second: 603, moment: /*CHANGE*/, gap: [] }] });
+    await sleep(2100);
+    document.querySelector("#downloads summary").click();
+    await sleep(100);
     seen.line = stretch().line;
+    seen.list = list();
     """
 
     @classmethod
@@ -680,6 +719,18 @@ class OverAChange(Downloading):
             rf"\AThe file begins at \S+( [AP]M)? {re.escape(before)}, 3 seconds before the "
             rf"stretch, because .*, and ends at \S+( [AP]M)? {re.escape(after)}\. It takes "))
         self.assertEqual(BACK.before - BACK.after, HOUR)
+
+    def test_the_list_tells_the_two_hours_apart(self):
+        """As the panel does."""
+        before, after = (signed(offset) for offset in (BACK.before, BACK.after))
+        (line,) = self.seen["list"]
+        times = self.seen["line"].split(", ")[1]
+        self.assertIn(before, times)
+        self.assertIn(after, times)
+        self.assertIn(f", {times}, laptop", line["which"])
+        first, second = line["pieces"]
+        self.assertTrue(first.startswith("0:00:00  ") and first.endswith(before), first)
+        self.assertTrue(second.startswith("0:10:03  ") and second.endswith(after), second)
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -777,6 +828,520 @@ class QuestionInSightOnANarrowScreen(QuestionInSight):
         panel, before, after = self.seen["left"]
         self.assertLess(panel, 0, "the panel is out of the window")
         self.assertEqual(after, before)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class List(Downloading):
+    """The lines of downloads that stand in every way that there is, and of three jobs that have
+    another one each: globex has none, and initech one that takes more than a gigabyte."""
+
+    TIMES = ("8:10", "8:30", "11:50", "12:10", "8:09:57", "8:15", "8:20", "8:22:10", "8:26:40",
+             "8:18", "8:19", "11:49:56", "12:00", "9:00", "10:15", "8:25")
+    STEPS = """
+    await begun();
+    await sleep(1000);
+    seen.list = list();
+    seen.under = under();
+    seen.last = byId("shown").lastElementChild.contains(byId("downloads"));
+    document.querySelectorAll("#downloads summary").forEach(function (one) { one.click(); });
+    await sleep(100);
+    seen.open = list();
+    await opened("job=acme&view=timeline&day=2026-03-12");
+    seen.day = list();
+    await job("globex");
+    await sleep(500);
+    seen.none = [list(), under()];
+    await job("initech");
+    await sleep(500);
+    document.querySelector("#downloads summary").click();
+    await sleep(100);
+    seen.large = [list(), under()];
+    seen.writes = {};
+    /*TIMES*/.forEach(function (time) { seen.writes[time] = writes(at(time), ZONE); });
+    """
+
+    @classmethod
+    def given(cls):
+        return {"TIMES": cls.TIMES}
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.store.add_job("initech")
+        cls.settings.change("initech", cls.SET, "command")
+        both = [cls.who["before"], cls.who["studio"]]
+        cls.built(state="canceled")
+        cls.built(state="failed", reason="ffmpeg took too long over a part of it")
+        cls.built(state="ready", bytes=48_100_000, first=at("11:50"), last=at("12:10"),
+                  clients=both, count=2, done=2,
+                  files=[{"name": "3-1.mp4", "bytes": 48_100_000, "begins": at("11:49:56") + 0.3,
+                          "ends": at("12:10")}],
+                  pieces=[{"file": 1, "second": 0.0, "moment": at("11:49:56") + 0.3, "gap": []},
+                          {"file": 1, "second": 303.9, "moment": at("12:00"), "gap": []}])
+        cls.built(state="ready", bytes=214_000_000, files=[
+            {"name": "4-1.mp4", "bytes": 100_000_000, "begins": at("8:09:57"), "ends": at("8:20")},
+            {"name": "4-2.mp4", "bytes": 90_000_000, "begins": at("8:22:10"), "ends": at("8:25")},
+            {"name": "4-3.mp4", "bytes": 24_000_000, "begins": at("8:26:40"), "ends": at("8:30")}],
+            pieces=[{"file": 1, "second": 0, "moment": at("8:09:57"), "gap": []},
+                    {"file": 1, "second": 303.04, "moment": at("8:15"), "gap": []},
+                    {"file": 2, "second": 0, "moment": at("8:22:10"), "gap": [
+                        {"from": at("8:18"), "to": at("8:19"), "why": "sound"},
+                        {"from": at("8:19"), "to": at("8:22:10"), "why": "nothing"}]},
+                    {"file": 3, "second": 0, "moment": at("8:26:40"), "gap": [
+                        {"from": at("8:25"), "to": at("8:26:40"), "why": "deleted"}]}])
+        cls.built(state="running", done=2, count=12, bytes=900_000_000)
+        cls.built(bytes=300_000_000)
+        cls.built(job="initech", state="ready", bytes=1_460_000_000, first=at("9:00"),
+                  last=at("12:10"), clients=["c_7"], files=[
+                      {"name": "7-1.mp4", "bytes": 1_460_000_000, "begins": at("9:00"),
+                       "ends": at("12:10")}],
+                  pieces=[{"file": 1, "second": 0, "moment": at("9:00"), "gap": []},
+                          {"file": 1, "second": 4500.2, "moment": at("10:15"), "gap": []}])
+
+    def time(self, of, form="time"):
+        return self.seen["writes"][of][form]
+
+    def stretch(self, first="8:10", last="8:30"):
+        return " to ".join(self.time(one, "minute") for one in (first, last))
+
+    def test_each_download_says_its_stretch_its_computer_and_how_it_stands(self):
+        """The newest first. A stretch over midnight has the day of its beginning."""
+        self.assertEqual([one["which"] for one in self.seen["list"]], [
+            *[f"Friday, March 13, {self.stretch()}, laptop"] * 3,
+            f"Friday, March 13, {self.stretch('11:50', '12:10')}, studio",
+            *[f"Friday, March 13, {self.stretch()}, laptop"] * 2])
+        forms = f"{self.time('8:22:10')} and at {self.time('8:26:40')}"
+        self.assertEqual([one["stands"] for one in self.seen["list"]], [
+            "waits", "is being built, 2 of 12",
+            f"214.0 MB in 3 files, because the picture changed its form at {forms}", "48.1 MB",
+            "failed: ffmpeg took too long over a part of it", "canceled"])
+
+    def test_the_list_stands_at_the_end_whatever_range_is_shown(self):
+        self.assertTrue(self.seen["last"])
+        self.assertEqual([one["stands"] for one in self.seen["day"]],
+                         [one["stands"] for one in self.seen["list"]])
+
+    def test_a_download_has_the_buttons_for_how_it_stands(self):
+        self.assertEqual([one["buttons"] for one in self.seen["list"]],
+                         [["Cancel"]] * 2 + [["Delete"]] * 4)
+
+    def test_what_is_in_it_names_the_moment_of_each_piece_and_what_is_missing(self):
+        """For a download that is ready, and only once somebody opens it."""
+        self.assertEqual([one["more"] for one in self.seen["list"]],
+                         [[], [], ["What is in it"], ["What is in it"], [], []])
+        self.assertEqual({tuple(one["pieces"]) for one in self.seen["list"]}, {()})
+        time = self.time
+        self.assertEqual(self.seen["open"][3]["pieces"],
+                         [f"0:00:00  {time('11:49:56')}", f"0:05:03  {time('12:00')}"])
+        self.assertEqual(self.seen["open"][2]["pieces"], [
+            "File 1", f"0:00:00  {time('8:09:57')}", f"0:05:03  {time('8:15')}",
+            "File 2", f"0:00:00  {time('8:22:10')}, not in it: {time('8:18')} to {time('8:19')}, "
+                      f"where there is sound and no picture, not in it: {time('8:19')} to "
+                      f"{time('8:22:10')}, where there is no recording",
+            "File 3", f"0:00:00  {time('8:26:40')}, not in it: {time('8:25')} to "
+                      f"{time('8:26:40')}, whose recording was deleted by a person"])
+
+    def test_the_downloads_of_all_jobs_take_the_room_together(self):
+        self.assertEqual(self.seen["under"], [f"2.9 GB of 10 GB. {LASTS}", ""])
+        (line,), under = self.seen["large"]
+        self.assertEqual((line["stands"], line["which"]),
+                         ("1.5 GB", f"Friday, March 13, {self.stretch('9:00', '12:10')}, c_7"))
+        self.assertEqual(line["pieces"],
+                         [f"0:00:00  {self.time('9:00')}", f"1:15:00  {self.time('10:15')}"])
+        self.assertEqual(under, self.seen["under"])
+
+    def test_a_job_without_a_download_says_one_sentence(self):
+        self.assertEqual(self.seen["none"], [[], [NONE, ""]])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class ListOfWhoReadsOnly(Downloading):
+    """A page that only reads shows the list without a button."""
+
+    READ_ONLY = True
+    STEPS = """
+    await begun();
+    await sleep(500);
+    seen.list = list();
+    seen.under = under();
+    await job("globex");
+    await sleep(500);
+    seen.none = under();
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.built(state="canceled")
+        cls.built(state="ready", bytes=48_100_000, files=[
+            {"name": "2-1.mp4", "bytes": 48_100_000, "begins": at("8:10"), "ends": at("8:30")}],
+            pieces=[{"file": 1, "second": 0, "moment": at("8:10"), "gap": []}])
+        cls.built(state="running", done=1, count=2)
+
+    def test_the_list_has_no_button_and_says_nothing_of_what_cannot_be_done_here(self):
+        self.assertEqual([one["buttons"] for one in self.seen["list"]], [[]] * 3)
+        self.assertEqual([one["stands"] for one in self.seen["list"]],
+                         ["is being built, 1 of 2", "48.1 MB", "canceled"])
+        self.assertEqual(self.seen["list"][1]["more"], ["What is in it"])
+        self.assertEqual((self.seen["under"], self.seen["none"]),
+                         (["48.1 MB of 10 GB.", ""], ["No file was asked for yet.", ""]))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Built(Downloading):
+    """A download from the question to its end."""
+
+    STEPS = """
+    /* Whether a tab is in front, which a browser without a window always says. */
+    let front = "visible";
+    Object.defineProperty(document, "visibilityState", { get: function () { return front; } });
+    await begun();
+    await sleep(500);
+    seen.before = [list(), under()];
+    looks();
+    await sleep(60000);
+    seen.rests = looks();
+    await asks(LAPTOP, "8:10", "8:30");
+    await press("Build it");
+    seen.asked = list();
+    looks();
+    await sleep(20000);
+    seen.waits = looks();
+    await builds({ number: 1, state: "running", done: 3 });
+    await sleep(2100);
+    seen.runs = list();
+    front = "hidden";
+    looks();
+    await sleep(60000);
+    seen.hidden = looks();
+    front = "visible";
+    await sleep(2100);
+    seen.shown = looks();
+    await builds({ number: 1, state: "ready", done: 5, bytes: 48100000, files: [
+      { name: "1-1.mp4", bytes: 48100000, begins: at("8:09:57"), ends: at("8:30") }],
+      pieces: [{ file: 1, second: 0, moment: at("8:09:57"), gap: [] }] });
+    await sleep(2100);
+    seen.ready = [list(), under()];
+    looks();
+    await sleep(60000);
+    seen.done = looks();
+    /* The person looks at another view. */
+    await chosen("Tasks");
+    seen.kept = byId("downloads").childNodes.length;
+    looks();
+    await sleep(60000);
+    seen.elsewhere = looks();
+    await chosen("Timeline");
+    await sleep(500);
+    seen.back = [list().length, looks()];
+    """
+
+    def test_a_download_is_asked_for_built_and_shown_when_it_is_ready(self):
+        self.assertEqual(self.seen["before"], [[], [NONE, ""]])
+        for name, says, buttons in (("asked", "waits", ["Cancel"]),
+                                    ("runs", "is being built, 3 of 5", ["Cancel"])):
+            (line,) = self.seen[name]
+            with self.subTest(step=name):
+                self.assertEqual((line["stands"], line["buttons"], line["more"]),
+                                 (says, buttons, []))
+        (line,), under = self.seen["ready"]
+        self.assertEqual((line["stands"], line["buttons"], line["more"]),
+                         ("48.1 MB", ["Delete"], ["What is in it"]))
+        self.assertEqual(under, [f"48.1 MB of 10 GB. {LASTS}", ""])
+
+    def test_the_list_is_asked_for_every_two_seconds_while_something_is_built(self):
+        """And every fifteen otherwise."""
+        self.assertEqual((self.seen["rests"], self.seen["done"]), (4, 4))
+        self.assertAlmostEqual(self.seen["waits"], 10, delta=1)
+
+    def test_the_list_is_asked_for_while_it_can_be_seen(self):
+        """Not behind another tab, and not beside another view."""
+        self.assertEqual((self.seen["hidden"], self.seen["shown"]), (0, 1))
+        self.assertEqual((self.seen["kept"], self.seen["elsewhere"], self.seen["back"]),
+                         (0, 0, [1, 1]))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Joined(Downloading):
+    """A download that is asked for elsewhere comes into the list, and goes from it again."""
+
+    STEPS = """
+    await begun();
+    await sleep(500);
+    const line = byId("downloads").firstChild;
+    const says = line.querySelector("summary");
+    says.click();
+    says.focus();
+    await builds({ first: at("8:20") });
+    await sleep(15500);
+    seen.list = list();
+    seen.stays = [byId("downloads").lastChild === line, document.activeElement === says];
+    byId("last").focus();
+    await builds({ number: 2, state: "removing" });
+    await sleep(2100);
+    seen.gone = [list().length, document.activeElement.id];
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.built(state="ready", bytes=48_100_000, files=[
+            {"name": "1-1.mp4", "bytes": 48_100_000, "begins": at("8:10"), "ends": at("8:30")}],
+            pieces=[{"file": 1, "second": 0, "moment": at("8:10"), "gap": []}])
+
+    def test_the_other_lines_stay_with_what_is_open_and_with_the_keyboards_place(self):
+        self.assertEqual([(one["stands"], len(one["pieces"])) for one in self.seen["list"]],
+                         [("waits", 0), ("48.1 MB", 1)])
+        self.assertEqual(self.seen["stays"], [True, True])
+        self.assertEqual(self.seen["gone"], [1, "last"])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Restarted(Downloading):
+    """The server ends while the page shows the list, and another one on the same records takes its
+    place. That one knows no key of the one before, and builds anew what was being built."""
+
+    STEPS = """
+    await begun();
+    await sleep(500);
+    if (seen.before) {
+      seen.after = [list(), under()];
+      return;
+    }
+    seen.before = [list(), under()];
+    const answering = window.fetch;
+    window.fetch = function () { return Promise.reject(new TypeError("no answer")); };
+    await sleep(2100);
+    seen.gone = [list(), under()];
+    window.fetch = answering;
+    const answer = await real.call(window, "/v1/owner/restarted", {
+      method: "POST", headers: { Authorization: "Bearer owner-token-for-tests" }, body: "{}" });
+    const found = await answer.json();
+    await sleep(2100);
+    seen.out = [byId("said").textContent, list(), under()];
+    await ticket("ticket=" + found.ticket + "&job=acme&view=timeline");
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.built(state="ready", bytes=48_100_000, files=[
+            {"name": "1-1.mp4", "bytes": 48_100_000, "begins": at("8:10"), "ends": at("8:30")}],
+            pieces=[{"file": 1, "second": 0, "moment": at("8:10"), "gap": []}])
+        cls.built(state="running", done=3)
+
+    @classmethod
+    def commanded(cls, handler, method, path, query):
+        if path == "/v1/owner/restarted":
+            cls.built(2, state="waiting", done=0)
+            cls.service.page = page.Access()
+            return 200, {"ticket": cls.service.page.ticket()}
+        return super().commanded(handler, method, path, query)
+
+    def test_the_list_survives_a_restart_of_the_server(self):
+        """While no server answers it stays as it was, and says why nothing new comes."""
+        before, under = self.seen["before"]
+        self.assertEqual(([one["stands"] for one in before], under[1]),
+                         (["is being built, 3 of 5", "48.1 MB"], ""))
+        self.assertEqual(self.seen["gone"], [before, [under[0], UNREACHABLE]])
+        said, *held = self.seen["out"]
+        self.assertTrue(said.startswith("This browser is no longer signed in."), said)
+        self.assertEqual(held, [[], ["", ""]])
+        after, again = self.seen["after"]
+        self.assertEqual(([one["stands"] for one in after], again),
+                         (["waits", "48.1 MB"], under))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class TakenBack(Downloading):
+    """Cancel and Delete."""
+
+    STEPS = """
+    function standing() {
+      return list().map(function (one) { return [one.stands].concat(one.buttons, one.trouble); });
+    }
+    function here() {
+      const place = document.activeElement;
+      return place === document.body ? null : place.id || place.textContent;
+    }
+    await begun();
+    await sleep(500);
+    seen.described = byId(control(0, "Cancel").getAttribute("aria-describedby")).textContent;
+    lost = "before";
+    control(0, "Cancel").focus();
+    control(0, "Cancel").click();
+    await sleep(600);
+    seen.uncanceled = standing()[0];
+    lost = null;
+    posted.length = 0;
+    control(0, "Cancel").click();
+    await sleep(600);
+    seen.canceled = [standing(), here(), posted.splice(0)];
+
+    /* A press asks, and that goes by itself. The second half of a double click does nothing. */
+    seen.asks = [];
+    async function delete_(...pauses) {
+      const button = control(0, "Delete");
+      button.focus();
+      for (const pause of pauses) {
+        button.click();
+        await sleep(pause);
+        seen.asks.push([button.textContent, posted.length]);
+      }
+      return button;
+    }
+    const button = await delete_(100, 2800);
+    await sleep(200);
+    seen.asks.push([button.textContent, posted.length]);
+    await delete_(100, 450);
+    seen.held = ["keydown"].map(function (kind) {
+      const event = new KeyboardEvent(kind, { key: "Enter", repeat: true, bubbles: true,
+                                              cancelable: true });
+      button.dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+    button.click();
+    await sleep(600);
+    seen.deleted = [standing(), here(), posted.splice(0)];
+
+    /* What the server does not do, and what it did before its answer was lost. */
+    lost = "before";
+    control(0, "Delete").click();
+    await sleep(600);
+    control(0, "Delete?").click();
+    await sleep(600);
+    seen.lost = standing();
+    lost = "after";
+    control(0, "Delete").click();
+    await sleep(600);
+    control(0, "Delete?").click();
+    await sleep(600);
+    seen.done = [standing(), here()];
+    lost = null;
+    await builds({ number: 1, state: "ready", bytes: 48100000, files: [], pieces: [] });
+    control(1, "Cancel").focus();
+    control(1, "Cancel").click();
+    await sleep(600);
+    seen.refused = [standing()[1], here()];
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.built()
+        cls.built(state="failed", reason="the server's disk has no room left")
+        cls.built(state="failed", reason="ffmpeg took too long over a part of it")
+        cls.built(state="running", done=1)
+
+    def test_a_download_that_waits_or_is_built_is_canceled_at_one_press(self):
+        """The keyboard's place goes to the button that comes for it. What went wrong with an
+        earlier press is not said any more."""
+        self.assertEqual(self.seen["uncanceled"],
+                         ["is being built, 1 of 5", "Cancel", UNREACHABLE])
+        lines, place, sent = self.seen["canceled"]
+        self.assertEqual((lines[0], place, sent),
+                         (["canceled", "Delete"], "Delete", [["/4/cancel", {}]]))
+        self.assertIn(", laptop", self.seen["described"])
+
+    def test_delete_asks_on_the_button_itself(self):
+        """For three seconds. A double click asks, and so does Enter that is held down."""
+        self.assertEqual(self.seen["asks"], [["Delete?", 0], ["Delete?", 0], ["Delete", 0],
+                                             ["Delete?", 0], ["Delete?", 0]])
+        self.assertEqual(self.seen["held"], [True])
+
+    def test_a_second_press_deletes_and_the_keyboards_place_goes_to_the_heading(self):
+        lines, place, sent = self.seen["deleted"]
+        self.assertEqual((len(lines), place, sent), (3, "downloads-head", [["/4/delete", {}]]))
+
+    def test_the_list_tells_what_became_of_a_download_whose_answer_was_lost(self):
+        self.assertEqual(self.seen["lost"][0],
+                         ["failed: ffmpeg took too long over a part of it", "Delete", UNREACHABLE])
+        lines, place = self.seen["done"]
+        self.assertEqual(lines, [["failed: the server's disk has no room left", "Delete"],
+                                 ["waits", "Cancel"]])
+
+    def test_a_refusal_stands_with_its_download(self):
+        """The list has the button by then that the server asks for."""
+        self.assertEqual(self.seen["refused"], [
+            ["48.1 MB", "Delete", "The server answered: download 1 is finished: delete it."],
+            "Delete"])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class ListInSight(Downloading, Sized):
+    """Where the parts of the list stand, with a name, a reason and a gap that no line holds."""
+
+    WINDOW = (1366, 768)
+
+    STEPS = LIES + """
+    await begun();
+    await sleep(500);
+    document.querySelectorAll("#downloads summary").forEach(function (one) {
+      if (shows(one)) {
+        one.click();
+      }
+    });
+    control(1, "Delete").click();
+    lost = "before";
+    await sleep(600);
+    control(1, "Delete?").click();
+    await sleep(600);
+    byId("downloads").scrollIntoView();
+    const holder = byId("downloads").parentElement;
+    seen.section = lies(holder);
+    seen.fits = document.documentElement.scrollWidth <= innerWidth;
+    seen.lines = Array.from(byId("downloads").children).map(function (line) {
+      return { line: lies(line), parts: Array.from(
+        line.querySelectorAll(".which, .stands, button, summary, .pieces li, .trouble")).filter(
+        shows).map(function (one) { return [one.textContent.slice(0, 30), lies(one)]; }) };
+    });
+    seen.under = lies(byId("takes"));
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.paired("named", "The computer of the third room on the left " * 3, "00c000")
+        cls.built(state="ready", bytes=214_000_000, clients=[cls.who["named"]], files=[
+            {"name": "1-1.mp4", "bytes": 100_000_000, "begins": at("8:10"), "ends": at("8:20")},
+            {"name": "1-2.mp4", "bytes": 114_000_000, "begins": at("8:22"), "ends": at("8:30")}],
+            pieces=[{"file": 1, "second": 0, "moment": at("8:10"), "gap": []},
+                    {"file": 2, "second": 0, "moment": at("8:22"), "gap": [
+                        {"from": at("8:20"), "to": at("8:21"), "why": "sound"},
+                        {"from": at("8:21"), "to": at("8:22"), "why": "deleted"}] * 3}])
+        cls.built(state="failed", reason="this could not be built for a reason that is long " * 5)
+        cls.built(state="running", done=1)
+
+    def test_every_part_lies_in_its_line_whole_and_over_no_other_one(self):
+        left, right, _, bottom = self.seen["section"]
+        self.assertTrue(self.seen["fits"])
+        reached = 0
+        for line in self.seen["lines"]:
+            begins, ends, top, end = line["line"]
+            self.assertTrue(left - 0.5 <= begins < ends <= right + 0.5)
+            self.assertGreaterEqual(top + 0.5, reached)
+            reached = end
+            self.assertGreaterEqual(len(line["parts"]), 3)
+            for number, (name, (one, last, over, under)) in enumerate(line["parts"]):
+                with self.subTest(part=name):
+                    self.assertTrue(begins - 0.5 <= one < last <= ends + 0.5)
+                    self.assertTrue(top - 0.5 <= over < under <= end + 0.5)
+                    for other, (first, end_, above, below) in line["parts"][:number]:
+                        self.assertTrue(end_ <= one + 0.5 or last <= first + 0.5
+                                        or below <= over + 0.5 or under <= above + 0.5, other)
+        self.assertGreaterEqual(self.seen["under"][2] + 0.5, reached)
+        self.assertLessEqual(self.seen["under"][3], bottom + 0.5)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class ListInSightInAWideWindow(ListInSight):
+    WINDOW = (1920, 1080)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class ListInSightOnANarrowScreen(ListInSight):
+    WINDOW = (500, 900)
+
 
 if __name__ == "__main__":
     unittest.main()

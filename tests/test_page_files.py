@@ -33,8 +33,9 @@ FILES = ROOT / "jobos" / "server" / "pagefiles"
 SIZES = {
     "clock.js": 16_000,
     "common.js": 12_000,
-    "downloads.js": 7_000,
-    "index.html": 9_000,
+    "downloads.css": 2_000,
+    "downloads.js": 15_000,
+    "index.html": 10_000,
     "page.css": 25_000,
     "page.js": 37_000,
     "settings.js": 13_000,
@@ -57,7 +58,7 @@ SCRIPTS = [name for name in NAMES if name.endswith(".js")]
 
 # What stands for the parts of an address that the script fills in.
 PARTS = {"{job}": "acme", "{meeting}": "20260314T1015-ab12", "{task}": "12",
-         "{statement}": "s_4b1c09d2e7a3", "{what}": "withdraw"}
+         "{statement}": "s_4b1c09d2e7a3", "{what}": "withdraw", "{download}": "3"}
 
 # Elements that have no end tag.
 VOID = frozenset("area base br col embed hr img input link meta source track wbr".split())
@@ -292,11 +293,9 @@ class Files(unittest.TestCase):
         self.assertEqual(named.pop("session"), "/v1/page/session")
         # The server answers these for the page, and nothing on the page asks for them yet.
         later = (
-            "/v1/owner/jobs/acme/downloads",
         )
         # The page may send these changes, and nothing on it does yet.
         sent_later = (
-            "/v1/owner/jobs/acme/downloads/3/cancel", "/v1/owner/jobs/acme/downloads/3/delete",
             "/v1/owner/jobs/acme/downloads/3/pass",
         )
         self.assertTrue(all(page.reads("GET", address) for address in later))
@@ -406,7 +405,8 @@ class Files(unittest.TestCase):
                 self.assertNotIn(other, self.script)
 
     def test_the_question_of_the_minute_is_asked_only_while_the_page_is_in_front(self):
-        """`page.js` asks it, whatever is shown, and no view has a clock of its own."""
+        """`page.js` asks it, whatever is shown, and no view asks another one by the minute. The
+        list of the downloads is asked for by itself while it can be seen (`downloads.js`)."""
         self.assertIn("const AGAIN = 60000;", self.script)
         self.assertEqual(self.script.count("setInterval("), 1)
         (by_itself,) = re.findall(r"setInterval\(function \(\) \{(.*?)\}, AGAIN\);",

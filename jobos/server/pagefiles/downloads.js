@@ -1,12 +1,26 @@
 /* The downloads of a job: files that the server builds of a stretch. This file is the timeline's
    own, as `stretch.js` is. It has the question that the page puts before a file is built, in the
-   panel of the chosen stretch.
+   panel of the chosen stretch, and the list of the downloads at the end of the view.
 
    What a file would hold and which one cannot be is the server's to know. So the page asks it for
    both, and says of a stretch that is too long or too short what the server says. */
 
-import { byId, empty, joined, make, pressed, sentence } from "./common.js";
-import { time, timed, whose } from "./clock.js";
+import {
+  byId, empty, joined, lines, make, ordered, pressed, put, sentence
+} from "./common.js";
+import { dayOf, nearDay, time, timed, whose } from "./clock.js";
+
+/* The list is asked for again after so many milliseconds: while a download waits or is built, and
+   while none does. */
+const SOON = 2000;
+const LATER = 15000;
+
+/* For how many milliseconds the button that deletes asks whether it is meant. */
+const ASKS = 3000;
+
+/* What is said under the list of how long a download lasts. */
+const LASTS = "A download is a copy: it is kept until you delete it here, also when the " +
+  "recording is deleted for its age. It goes when you delete a recording that it is made from.";
 
 /* Why something is not in a file, by the server's word for it: what stands behind the two ends of
    that time. */
@@ -17,7 +31,8 @@ const WHY = {
   deleted: "whose recording was deleted by a person"
 };
 
-/* What the timeline gives this file (`init`): the object `page` of the entry module. */
+/* What the timeline gives this file (`init`): the object `page` of the entry module, what the
+   computer of a pairing is called (`name`), and from when to when a stretch lasts (`ends`). */
 let view = null;
 
 /* What stands in the panel, or null: the `stretch` that it is about, the digits by which the server
@@ -25,6 +40,17 @@ let view = null;
    what has the stretch `begin` at another moment and asks again, and whether it is a question that
    `waits` for the person. */
 let question = null;
+
+/* The lines of the list. Each has the `number` of its download, how that stood last (`state`), and
+   the elements that change. */
+let rows = [];
+
+/* What asks for the list again, null while the view is not shown, and whether a download waited or
+   was built when the last answer came. A question that is answered after a later one was asked is
+   dropped. */
+let next = null;
+let busy = false;
+let turn = 0;
 
 export function init(given) {
   view = given;
@@ -118,11 +144,15 @@ function grown() {
 function puts(mine, plan) {
   const trouble = make("p", "trouble");
   told(make("p", "", holds(plan)), ...plan.gaps.map(function (gap) {
-    return make("p", "", "Not in it: " + time(gap.from) + " to " + time(gap.to) + ", " +
-      WHY[gap.why] + ".");
+    return make("p", "", "Not in it: " + missing(gap) + ".");
   }), joined(make("p", "controls"), [pressed("Build it", function () {
     return build(mine, trouble);
   }, "button"), pressed("Cancel", dropped)]), trouble);
+}
+
+/* A time that a file leaves out, and why. */
+function missing(gap) {
+  return time(gap.from) + " to " + time(gap.to) + ", " + WHY[gap.why];
 }
 
 /* From when to when the file goes, each end with its offset, and how much it takes. */
@@ -156,9 +186,11 @@ async function build(mine, trouble) {
   if (question === mine) {
     mine.waits = false;
     returned(function () {
-      told(make("p", "", "The file is asked for."));
+      told(make("p", "", "The file is asked for. How it stands is said under Downloads, at the " +
+        "end of this view."));
     });
   }
+  await listed();
 }
 
 /* Take the question back. False where none waits for the person. */
@@ -192,4 +224,211 @@ export function chosen(stretch) {
   if (question && JSON.stringify(stretch) !== JSON.stringify(question.stretch)) {
     gone();
   }
+}
+
+/* The list */
+
+/* The view is in sight, and the list is asked for from now on. */
+export function show() {
+  return next === null ? listed() : null;
+}
+
+/* The view is left. The list goes, because it is asked for anew when the view comes into sight
+   again, for another job or by another clock. */
+export function left() {
+  turn += 1;
+  clearTimeout(next);
+  next = null;
+  busy = false;
+  rows = [];
+  empty(byId("downloads"));
+  put(byId("takes"), "");
+  put(byId("unlisted"), "");
+}
+
+/* Ask for the list, and again after a while. */
+async function listed() {
+  const mine = ++turn;
+  clearTimeout(next);
+  let trouble = "";
+  try {
+    const answer = await view.page.ask("downloads", { job: view.page.job().slug });
+    const found = await answer.json();
+    if (mine !== turn) {
+      return;
+    }
+    shown(found);
+  } catch (found) {
+    if (mine !== turn) {
+      return;
+    }
+    trouble = sentence(found);
+  }
+  put(byId("unlisted"), trouble);
+  waits();
+}
+
+/* By itself the page asks while somebody can see it, as for the tasks. A view that has failed is
+   not told that it is left, and there is no list any more. */
+function waits() {
+  next = setTimeout(function () {
+    if (!byId("downloads")) {
+      return null;
+    }
+    return document.visibilityState === "visible" ? listed() : waits();
+  }, busy ? SOON : LATER);
+}
+
+/* Show the downloads, the newest first. A line that is there already stays with what is open in it
+   and with the keyboard's place. Where that was on a line which goes, it is the heading. */
+function shown({ downloads, taken, most }) {
+  const before = rows;
+  busy = downloads.some(function (one) {
+    return one.state === "waiting" || one.state === "running";
+  });
+  rows = downloads.map(function (one) {
+    const row = before.filter(function (other) {
+      return other.number === one.number;
+    })[0] || made(one.number);
+    written(row, one);
+    return row;
+  });
+  if (before.some(function (row) {
+    return rows.indexOf(row) < 0 && row.item.contains(document.activeElement);
+  })) {
+    byId("downloads-head").focus({ preventScroll: true });
+  }
+  ordered(byId("downloads"), rows.map(function (row) {
+    return row.item;
+  }));
+  const changes = view.page.changes();
+  put(byId("takes"), rows.length
+    ? size(taken) + " of " + most / 1e9 + " GB." + (changes ? " " + LASTS : "")
+    : "No file was asked for yet." + (changes ? " Choose a stretch above." : ""));
+}
+
+/* The line of a download, with nothing in it yet. */
+function made(number) {
+  const row = {
+    number: number, state: null, item: make("li", "download"), which: make("p", "which"),
+    stands: make("p", "stands"), controls: make("p", "controls"), within: make("details"),
+    pieces: make("ol", "pieces"), trouble: make("p", "trouble")
+  };
+  row.which.id = "download-" + number;
+  row.trouble.setAttribute("role", "alert");
+  joined(row.within, [make("summary", "", "What is in it"), row.pieces]);
+  joined(row.item, [row.which, row.stands, row.controls, row.within, row.trouble]);
+  return row;
+}
+
+/* Write what the server says of a download into its line. */
+function written(row, one) {
+  put(row.which, nearDay(dayOf(one.first)) + ", " + view.ends({ from: one.first, to: one.last }) +
+    ", " + view.name(one.clients[0]));
+  put(row.stands, stands(one));
+  row.within.hidden = !one.pieces;
+  lines(row.pieces, "li", "", one.pieces ? contents(one) : []);
+  if (row.state !== one.state) {
+    row.state = one.state;
+    controlled(row);
+  }
+}
+
+/* How a download stands, in words. */
+function stands(one) {
+  if (one.state === "running") {
+    return "is being built, " + one.done + " of " + one.count;
+  }
+  if (one.state === "ready") {
+    const more = one.files.slice(1).map(function (file) {
+      return time(file.begins);
+    });
+    return size(one.bytes) + (more.length ? " in " + one.files.length + " files, because the " +
+      "picture changed its form at " + more.join(" and at ") : "");
+  }
+  return { waiting: "waits", failed: "failed: " + one.reason }[one.state] || one.state;
+}
+
+function size(bytes) {
+  return bytes < 1e9 ? (bytes / 1e6).toFixed(1) + " MB" : (bytes / 1e9).toFixed(1) + " GB";
+}
+
+/* What is in a download: a line for each piece, with its place in the file, the moment that it
+   shows there, and what is missing before it. Where there are several files, the lines of each
+   stand under its number. */
+function contents(one) {
+  return one.pieces.flatMap(function (piece, index) {
+    const first = !index || piece.file !== one.pieces[index - 1].file;
+    return (one.files.length > 1 && first ? [["File " + piece.file]] : []).concat([
+      [place(piece.second) + "  " + time(piece.moment) + piece.gap.map(function (gap) {
+        return ", not in it: " + missing(gap);
+      }).join("")]
+    ]);
+  });
+}
+
+/* A place in a file as a player shows it, 0:05:05. */
+function place(second) {
+  const whole = Math.floor(second);
+  return [Math.floor(whole / 3600), Math.floor(whole / 60) % 60, whole % 60]
+    .map(function (part, index) {
+      return String(part).padStart(index ? 2 : 1, "0");
+    }).join(":");
+}
+
+/* The buttons of a download, by how it stands. A page that only reads has none. Where the
+   keyboard's place was on one that goes, it is on the first of the new ones. */
+function controlled(row) {
+  const within = row.controls.contains(document.activeElement);
+  empty(row.controls);
+  if (view.page.changes()) {
+    const busy = row.state === "waiting" || row.state === "running";
+    joined(row.controls, [busy ? pressed("Cancel", function () {
+      return changed(row, view.page.change("cancel", which(row), {}));
+    }) : deleter(row)]);
+    Array.from(row.controls.children).forEach(function (button) {
+      button.setAttribute("aria-describedby", row.which.id);
+    });
+  }
+  if (within) {
+    row.controls.firstChild.focus({ preventScroll: true });
+  }
+}
+
+/* The button that deletes a download. A press makes it ask, and another one while it asks
+   deletes. */
+function deleter(row) {
+  let asking = null;
+  const button = pressed("Delete", function () {
+    if (asking === null) {
+      button.textContent = "Delete?";
+      asking = setTimeout(rest, ASKS);
+      return null;
+    }
+    rest();
+    return changed(row, view.page.change("delete", which(row), {}));
+  });
+  function rest() {
+    clearTimeout(asking);
+    asking = null;
+    button.textContent = "Delete";
+  }
+  return button;
+}
+
+/* The download of a line in an address of the server. */
+function which(row) {
+  return { job: view.page.job().slug, download: row.number };
+}
+
+/* The server is asked to cancel or to delete a download. The list is asked for after a trouble as
+   well: the server can have done it before its answer was lost. */
+async function changed(row, answer) {
+  row.trouble.textContent = "";
+  try {
+    await answer;
+  } catch (found) {
+    row.trouble.textContent = refusal(found);
+  }
+  await listed();
 }
