@@ -414,16 +414,12 @@ A directory that is there is taken for the one of the recordings, also an empty 
 point of a volume that is away, such as one that an earlier JobOS made. The command then finds
 nothing in it and says that nothing of that time was on this computer. What the volume holds of that
 time is deleted all the same once the volume is back, and none of it is sent before. A server that
-has deleted that time turns it away, and the computer deletes it then. While the server has not
-answered, and for the seven days in which `jobos client status` names a refusal, the computer
-deletes it by itself. What comes back after those days is sent as long as the computer is paired for
-the same job, so attach the volume before they are over.
+has deleted that time turns it away, and the computer deletes it then. Where the server has not
+answered yet or has refused, the computer deletes it by itself, whenever it comes back.
 
 Only their time tells such recordings from others. So if the clock of this computer is set back into
 a deleted stretch, what it records while the clock shows a time in that stretch is deleted as well.
-Where the server has refused the deletion, that ends with those seven days. Where it has deleted the
-stretch, it does not end: the server turns such a recording away whenever it is delivered, and the
-computer deletes it then.
+That does not end, whether the server has deleted the stretch or has refused to.
 
 The command looks for the recordings in the directory that the recorder's settings name now. If you
 have changed that directory and the recorder still runs by the earlier settings, what the earlier
@@ -453,15 +449,17 @@ delete. The computer hears of such a deletion when it delivers. So a recording o
 still being written stays here until its file is closed, after five minutes at the latest, and the
 status says nothing of it until then.
 
-The deletions that are not finished are listed in `deletions.json` in the `state` directory, and
-those that the server refused for good for seven days more. While that file is damaged, or behind a
+The deletions that are not finished are listed in `deletions.json` in the `state` directory. Of one
+that no server has carried out, the two times of the stretch, the server and the job stay in that
+file until you remove JobOS: without them the computer would not know a recording of that time that
+comes back later, and would send it. While that file is damaged, or behind a
 link to a disk that is away, nothing is sent and no deletion goes on, because nobody can tell what
 must not be sent. `jobos client status` says so, and how to go on.
 
 The server takes a computer's word only for what that computer delivered under its present pairing,
 and only for a stretch that begins within the last 24 hours. So a day that is over goes from the
 computer, and on the server it is the owner's to delete. The command says so, and `jobos client
-status` does for seven days, in which the computer sends nothing of that time either.
+status` does for seven days. The computer sends nothing of that time, also after them.
 `client_delete_hours` in `server.json` sets another number of hours, and `0` leaves every deletion
 to the owner of the server:
 

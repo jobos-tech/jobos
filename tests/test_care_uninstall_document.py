@@ -46,7 +46,7 @@ class Document(unittest.TestCase):
         self.assertEqual(leaving.LEAVE_SECONDS, 30)
         self.assertIn("for thirty seconds at most", flat(self.guide))
         self.assertEqual(deletions.SAID_SECONDS, 7 * 86400)
-        self.assertIn("refused for good for seven days more",
+        self.assertIn("`jobos client status` does for seven days.",
                       flat(section("docs/privacy.md", "## Deleting a stretch")))
 
     def test_the_lines_that_have_a_mac_forget_are_those_of_the_command(self):

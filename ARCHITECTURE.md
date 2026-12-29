@@ -401,7 +401,8 @@ that it has taken and could not remove. What did not reach the server stays in t
 command says how much it is, and why where a note tells. When a computer is paired anew, what is
 still in its ring goes to the new server only if the earlier pairing was with the same server, at
 the same address, for the same job. Otherwise the recordings that no server has are moved out of the
-ring, to a directory where nothing sends them.
+ring, to a directory where nothing sends them. Those that a deletion is still to remove stay in it:
+the uploader removes them and never sends them.
 
 A pairing looks only into the directory that the settings name then. That one can be on a volume
 that is away, and recordings can lie in another one that the settings name again later. So the note
@@ -433,8 +434,8 @@ other records there after it was paired itself.
 
 A person can take back a stretch of time at the computer that recorded it (`jobos client delete`).
 The deletion is written to `deletions.json` in the client's state directory before anything is
-removed, and leaves it only when it is finished: when no recording of the stretch is found here any
-more, and the server has removed everything or refused for good. For as long as it is in the list,
+removed, and leaves it only when no recording of the stretch is found here any more and the server
+has removed everything. For as long as it is in the list,
 the uploader sends nothing of a recording that holds a moment of the stretch, under this pairing or
 a later one. It asks at the start of a pass, before each recording and before each request that a
 recording takes: the command can have removed a file that the uploader has open and could send to
@@ -446,7 +447,8 @@ and which stays until the server's owner deletes the stretch. At the start of ea
 uploader goes on with what is left to do, and removes a recording of the stretch that has turned up
 since, as on a volume that was away. A computer that leaves its server does the latter before it
 asks that server a last time: once the server has carried a deletion out, it leaves the list, and
-nothing here would tell its recordings from others. A list that is there and cannot be read ends
+nothing here would tell its recordings from others. Where the ring is not found then, the deletion
+stays on the list until it is. A list that is there and cannot be read ends
 each pass before anything is sent: nobody knows then what must stay. A stretch up to now ends when
 it was asked for, or where the command's own pause has closed the files. The end is written down
 before the server hears of it, so a request that is repeated names the same two moments.
@@ -500,8 +502,10 @@ its clock was set back into a stretch of the list is removed as well, on Linux a
 file that is being written, and a server that has deleted the stretch turns such a recording away
 for good. A recording that the server calls deleted and that cannot be removed here is entered in
 the same list by the name of its file. A deletion that the server refuses for good, because the
-stretch began too long ago or its owner lets no computer delete, is kept for seven days, for `jobos
-client status` to say and so that nothing of its stretch is sent.
+stretch began too long ago or its owner lets no computer delete, stays in the list for good, and so
+does one of a computer that was not paired: no server turns away what comes back of its stretch.
+`jobos client status` speaks of a refusal for seven days, and after them only where something of the
+stretch is here.
 
 ### Capture per system
 

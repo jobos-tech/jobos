@@ -349,10 +349,11 @@ running and waits for the next pairing.
 A deletion that still waits for the server ([Deleting a stretch](privacy.md#deleting-a-stretch)) is asked for
 once more before the pairing ends. Where the server does not take it, the command names the
 stretch, and only the server's owner can delete it there. It also names a deleted stretch of which
-something is still on this computer. The recorder deletes that when it can, also after the pairing
-has ended.
+something is still on this computer, or can be because the directory of the recordings is not there.
+The recorder deletes that when it can, also after the pairing has ended, and until then the list of
+what you had deleted keeps it from being sent.
 
-What becomes of recordings that stayed on the computer when a pairing ended, by `jobos client
+What becomes of other recordings that stayed on the computer when a pairing ended, by `jobos client
 leave` or by `jobos server revoke`, depends on the next pairing. One for the same job on the same
 server, at the same address, sends them. One for another job or with another server does not:
 `jobos client join` moves them to `set-aside` in the computer's data directory and says so, and
