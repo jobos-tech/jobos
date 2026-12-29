@@ -1524,15 +1524,18 @@ class Elsewhere(Steps):
     def test_where_no_start_is_told_its_lock_answers_for_its_number(self):
         """As on Windows. The one that holds the ring wrote the status there, with its number. Once
         it was ended from outside, the number can be that of another home's recorder."""
-        recorder = self.runs_there("another ring")
-        with mock.patch.object(autostart, "_starts_are_told", lambda: False), \
-                mock.patch.object(supervisor, "process_start", lambda _: None):
-            plan = uninstall.look(self.dirs)
-            self.assertEqual(uninstall._running("client", plan), (True, recorder.pid))
-            self.ended(recorder)
-            with mock.patch.object(uninstall, "_processes", lambda: [
-                    uninstall.Process(recorder.pid, 1, "client", None)]):
-                self.assertEqual(uninstall._running("client", plan), (True, None))
+        self.settings["the ring that it is in"] = json.dumps({"root": str(self.ring)})
+        self.enterContext(mock.patch.object(autostart, "_starts_are_told", lambda: False))
+        self.enterContext(mock.patch.object(supervisor, "process_start", lambda _: None))
+        for settings in ("another ring", "the ring that it is in"):
+            with self.subTest(settings):
+                recorder = self.runs_there(settings)
+                plan = uninstall.look(self.dirs)
+                self.assertEqual(uninstall._running("client", plan), (True, recorder.pid))
+                self.ended(recorder)
+                with mock.patch.object(uninstall, "_processes", lambda: [
+                        uninstall.Process(recorder.pid, 1, "client", None)]):
+                    self.assertEqual(uninstall._running("client", plan), (True, None))
 
     @unittest.skipUnless(os.name == "posix", "ends a program with a signal")
     def test_it_is_ended_as_any_other(self):
