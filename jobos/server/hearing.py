@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import sqlite3
 
@@ -138,6 +139,34 @@ def _end(file: sqlite3.Row) -> float:
     if file["heard"]:
         return file["start"] + file["seconds"]
     return ring.period_end(file["start"]) if file["ended"] is None else file["ended"]
+
+
+def ends(files: list[sqlite3.Row]) -> float:
+    """When the sound of these files ends: that of the one which goes furthest."""
+    return max(map(_end, files))
+
+
+def said_in(file: sqlite3.Row) -> list[dict]:
+    """The turns of one file, each at the moment that the file has for it. None where it has no
+    words."""
+    return [{**turn, "start": round(file["start"] + turn["start"], 2),
+             "end": round(file["start"] + turn["end"], 2)}
+            for turn in json.loads(file["turns"] or "[]")]
+
+
+def silence(files: list[sqlite3.Row]) -> float:
+    """For how many seconds nobody had said a word when the sound of these files ended, which come
+    in the order of time. Only sound that was heard is silent. So the silence begins behind the
+    last word, behind a stretch that is missing between two files, and behind one that waits to be
+    heard or has failed, whichever is the latest."""
+    begins = reached = -math.inf
+    for file in files:
+        if file["start"] - reached > GAP_SECONDS:
+            begins = file["start"]
+        reached = max(reached, _end(file))
+        begins = max([begins, *(turn["end"] for turn in said_in(file))] if file["heard"]
+                     else [begins, _end(file)])
+    return reached - begins
 
 
 def _said_until(files: list[sqlite3.Row]) -> int | None:
@@ -315,9 +344,7 @@ class Heard:
         before = None
         for file in files:
             if file["heard"]:
-                more = [{**turn, "start": round(file["start"] + turn["start"], 2),
-                         "end": round(file["start"] + turn["end"], 2)}
-                        for turn in json.loads(file["turns"])]
+                more = said_in(file)
                 if before is not None and before["heard"]:
                     turns = _mend(turns, more, file["start"], _end(before))
                 else:
