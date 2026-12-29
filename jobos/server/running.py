@@ -72,8 +72,27 @@ def state_file(dirs: paths.Dirs) -> Path:
     return dirs.state / "server.json"
 
 
+def runs(dirs: paths.Dirs) -> bool | None:
+    """Whether the server of this installation runs, for whoever may not take from under it what
+    it uses. None where that cannot be told: its file cannot be read, or the process in it is there
+    and nothing answers at the address in time as a JobOS server does. That can be a server that has
+    no time to answer, and it can be another program, which has the number of one that was killed.
+    """
+    if find(dirs) is not None:
+        return True
+    try:
+        found = files.read_json(state_file(dirs))
+    except OSError:
+        return None
+    if found is None and not os.path.lexists(state_file(dirs)):
+        return False
+    pid = found.get("pid") if isinstance(found, dict) else None
+    return None if not isinstance(pid, int) or alive(pid) else False
+
+
 def find(dirs: paths.Dirs) -> dict | None:
-    """What the running server of this installation wrote about itself; None when none runs."""
+    """What the running server of this installation wrote about itself; None when none runs, and
+    when one runs that does not answer in `ANSWER_SECONDS` (`runs`)."""
     try:
         found = files.read_json(state_file(dirs))
     except (OSError, ValueError):

@@ -1,0 +1,1267 @@
+"""`jobos uninstall` before it changes anything: what it finds, the plan and the two questions."""
+
+import contextlib
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import unittest
+from dataclasses import replace
+from pathlib import Path, PureWindowsPath
+from unittest import mock
+
+import jobos
+from jobos import autostart, files, paths, programs, uninstall
+from jobos.client import deletions
+from jobos.client import run as client_run
+from jobos.client.describe import moment
+from jobos.server import run as server_run
+from jobos.server import running
+from jobos.setup import Terminal
+from tests.care_uninstall_support import (
+    POWERSHELLS, T0, Computer, in_powershell, listing, placed_one_by_one,
+    words_in_windows_powershell)
+
+
+class Plan(Computer):
+    def look(self):
+        return uninstall.look(self.dirs)
+
+    def told(self, things):
+        """The lines of a group of the plan, with the test's own directory left out."""
+        return [str(thing).replace(str(self.tmp) + os.sep, "") for thing in things]
+
+
+class Look(Plan):
+
+    def test_two_roles_of_which_the_same_is_true_stand_in_one_line(self):
+        self.server_runs()
+        self.recorder_runs()
+        for role in uninstall.ROLES:
+            self.entry(role)
+        self.assertEqual(str(self.look().removed[0]), "the recorder and the server, which run "
+                                                      "now, and what starts them at login")
+
+    NOT_TOLD = ("Whether other computers are paired with this server is not told here: %s. `jobos "
+                "server clients` lists each one that is. It goes on recording and can no longer "
+                "deliver, and `jobos client leave` there ends that.")
+    """Of this computer it would not be true: if it is one of them, the command has it leave."""
+
+    def test_the_records_of_a_server_that_may_run_are_not_opened(self):
+        """SQLite would write files beside them, and take part in the server's locks."""
+        self.server_is_here(["desk"])
+        before = listing(self.dirs.data)
+        for runs, self.listed in ((True, []), (None, None)):
+            with self.subTest(runs), mock.patch.object(running, "runs", return_value=runs), \
+                    mock.patch.object(uninstall.sqlite3, "connect") as opens:
+                self.assertEqual(self.look().notes[0], self.NOT_TOLD % (
+                    "its records are not read while it can be writing them"))
+                opens.assert_not_called()
+        self.assertEqual(listing(self.dirs.data), before)
+
+    def test_records_that_a_server_did_not_close_are_not_opened(self):
+        """What it wrote last is in a log beside them, and SQLite would work it in, or make a file
+        for the readers of it."""
+        self.server_is_here(["desk"])
+        records = server_run.store_path(self.dirs)
+        for ending in ("-wal", "-journal"):
+            with self.subTest(ending):
+                log = records.with_name(records.name + ending)
+                log.write_bytes(b"x")
+                before = listing(self.dirs.data)
+                self.assertEqual(self.look().notes[0], self.NOT_TOLD % (
+                    f"it was ended before it had put everything into its records, as {log} says"))
+                self.assertEqual(listing(self.dirs.data), before)
+                log.unlink()
+        before = listing(self.dirs.data)
+        self.assertIn("desk (acme)", self.look().notes[0])
+        self.assertEqual(listing(self.dirs.data), before, "SQLite made no file there for a moment")
+
+    def test_a_client_alone(self):
+        self.paired()
+        self.recording()
+        plan = self.look()
+        self.assertEqual([thing.what for thing in plan.removed], [
+            "the pairing with Acme Ltd (the server is told; 1 recording is offered to it first, "
+            "for at most 30 seconds)",
+            "logs and working files"])
+        self.assertEqual([str(thing) for thing in plan.kept],
+                         [f"the recordings, 2.0 KB in {self.dirs.data}"])
+        self.assertEqual(plan.data, ("the recordings",), "the pairing is none of the settings")
+
+    def test_what_an_earlier_pairing_has_left_in_the_ring_is_offered_to_no_server(self):
+        """A pass of the recorder sets that aside. It is delivered under no pairing."""
+        self.paired()
+        self.recording()
+        for start in (T0 - 2 * 86400, T0 - 3 * 86400):
+            self.recording(start=start)
+        plan = self.look()
+        self.assertEqual(plan.removed[0].what, "the pairing with Acme Ltd (the server is told; 1 "
+                                               "recording is offered to it first, for at most 30 "
+                                               "seconds)")
+        self.assertEqual([str(thing) for thing in plan.kept], [
+            f"the recordings, 6.0 KB in {self.dirs.data}",
+            "among them 2 recordings of an earlier pairing that no server has, 4.0 KB in "
+            f"{self.dirs.data / 'ring'}"])
+
+    def test_a_deletion_that_waits_is_named_with_its_stretch_and_its_server(self):
+        known = self.paired()
+        deletions.add(self.dirs, T0, T0 + 600, known)
+        done = deletions.add(self.dirs, T0 + 900, T0 + 1200, known)
+        deletions.note(self.dirs, done, request=deletions.DONE)
+        named = [str(thing) for thing in self.look().removed if "deletion" in thing.what]
+        self.assertEqual(named, [
+            "a deletion that waits for the server at http://192.0.2.10:8760, of what this computer "
+            f"recorded from {moment(T0, time.time())} to {moment(T0 + 600, time.time())} (the "
+            "server is asked once more)"])
+        [waits] = [one for one in deletions.entries(self.dirs) if one.id != done.id]
+        deletions.note(self.dirs, waits, answer={"number": 1, "recordings": 2, "bytes": 3000,
+                                                 "meetings": 1, "notes": 0, "unfinished": 1,
+                                                 "removed": None})
+        [named] = [str(thing) for thing in self.look().removed if "deletion" in thing.what]
+        self.assertTrue(named.startswith("a deletion that the server at http://192.0.2.10:8760 has "
+                                         "not finished yet, of what this computer recorded from "),
+                        named)
+
+    def test_recordings_that_no_server_has_are_named_where_they_are(self):
+        paths.prepare(self.dirs)
+        self.recording()
+        aside = client_run.set_aside_dir(self.dirs)
+        for start in (T0, T0 + 300, T0 + 600):
+            self.recording(start=start, where=aside / "20260313T080000-globex")
+        plan = self.look()
+        data = self.dirs.data
+        self.assertEqual([str(thing) for thing in plan.kept], [
+            f"the recordings, 8.0 KB in {data}",
+            f"among them 1 recording that no server has, 2.0 KB in {data / 'ring'}",
+            "among them 3 recordings of an earlier pairing that no server has, 6.0 KB in "
+            f"{data / 'set-aside'}"])
+
+    @unittest.skipUnless(os.name == "posix" and os.getuid() != 0, "needs a directory that is shut")
+    def test_a_directory_that_cannot_be_read_ends_the_command_before_a_question(self):
+        """What is in it could not be named, and there would seem to be nothing."""
+        self.server_is_here()
+        self.paired()
+        for directory in (self.dirs.config, self.dirs.data, self.dirs.state):
+            for mode in (0, 0o300):
+                with self.subTest(directory=directory, mode=mode):
+                    directory.chmod(mode)
+                    try:
+                        status, out, err = self.uninstall(answers=["y", "y"])
+                    finally:
+                        directory.chmod(0o700)
+                    self.assertEqual((status, out, self.asked), (1, "", []))
+                    self.assertRegex(err, f"^jobos: {re.escape(str(directory))}.* cannot be used: "
+                                          "Permission denied\n$")
+
+    def test_what_jobos_has_in_the_data_directory_is_named_and_asked_about(self):
+        paths.prepare(self.dirs)
+        files.write_json(self.dirs.config / "recorder.json", {"fps": 5})
+        for name, called in (("server.db.before-0.0.1", "the records"),
+                             ("jobs/acme/meetings/20260314T1015-0123.txt", "the recordings"),
+                             ("old ring/v-20260314T101500.mkv", "the recordings")):
+            with self.subTest(name=name):
+                path = self.put(self.dirs.data / name, 40)
+                plan = self.look()
+                self.assertEqual(plan.data, (called, "the settings"))
+                self.assertEqual(plan.kept[0], uninstall.Thing(called, self.dirs.data, 40))
+                _, out, _ = self.uninstall(answers=["y", "n"])
+                self.assertEqual(self.asked[1:], [
+                    f"Delete {called} and the settings as well? It cannot be undone. [y/N] "])
+                self.assertEqual(path.stat().st_size, 40)
+                path.unlink()
+
+    def test_a_file_of_the_persons_among_the_data_is_named_and_not_asked_about(self):
+        self.server_is_here()
+        self.put(self.dirs.data / "films" / "summer.mkv")
+        self.put(self.dirs.data / "ring" / "notes.txt")
+        plan = self.look()
+        self.assertEqual(plan.data, ("the recordings", "the records", "the settings"))
+        self.assertEqual(plan.others, (f"films in {self.dirs.data}",
+                                       f"notes.txt in {self.dirs.data / 'ring'}"))
+        _, out, _ = self.uninstall(answers=["n"])
+        self.assertIn(f"Not JobOS's, and left where it is:\n  films in {self.dirs.data}\n"
+                      f"  notes.txt in {self.dirs.data / 'ring'}\n", out)
+
+    def test_a_pairing_whose_file_is_damaged_is_named_and_is_none_of_the_settings(self):
+        paths.prepare(self.dirs)
+        self.put(self.dirs.config / "client.json", 60)
+        self.put(self.dirs.config / "reader.json", 20)
+        plan = self.look()
+        self.assertEqual(plan.removed, (uninstall.Thing("what is left of a pairing",
+                                                        self.dirs.config, 80),))
+        self.assertEqual((plan.known, plan.kept, plan.data), (None, (), ()))
+
+    def test_what_a_pass_keeps_is_named_and_stays_in_any_case(self):
+        paths.prepare(self.dirs)
+        self.put(self.dirs.data / "passes" / "minutes" / "notes.db", 40)
+        plan = self.look()
+        self.assertEqual(plan.kept, (uninstall.Thing(
+            "what the passes of installed packages keep", self.dirs.data / "passes", 40),))
+        self.assertEqual(plan.data, (), "there is nothing to ask the second question about")
+
+    def test_recordings_in_the_directory_of_the_logs_are_no_logs(self):
+        """The recorder's settings can put the ring anywhere."""
+        paths.prepare(self.dirs)
+        files.write_json(self.dirs.config / "recorder.json",
+                         {"root": str(self.dirs.state / "ring")})
+        self.recording()
+        self.put(self.dirs.state / "recorder.log", 30)
+        plan = self.look()
+        self.assertEqual([(thing.what, thing.size) for thing in plan.removed],
+                         [("logs and working files", 30)])
+        self.assertIn(uninstall.Thing("the recorder's recordings", self.dirs.state / "ring", 2000),
+                      plan.kept)
+
+    @placed_one_by_one
+    def test_logs_in_the_directory_of_the_data_go_without_it(self):
+        with mock.patch.dict(os.environ, {"XDG_STATE_HOME": os.environ["XDG_DATA_HOME"]}):
+            self.recording()
+            self.put(self.dirs.data / "recorder.log", 30)
+            plan = self.look()
+            self.assertEqual(plan.removed,
+                             (uninstall.Thing("logs and working files", self.dirs.data, 30),))
+            self.assertEqual(plan.kept, (
+                uninstall.Thing("the recordings", self.dirs.data, 2000),
+                uninstall.Thing("among them 1 recording that no server has",
+                                self.dirs.data / "ring", 2000)))
+
+    def test_what_lies_in_the_temporary_directory_is_known_by_its_whole_name(self):
+        played = self.put(self.temp / "jobos-play-1773483300-ab_9xy01.mp4", 300)
+        seen = [self.put(self.temp / "jobos-screens" / "acme" / name, 20)
+                for name in ("c_0123456789ab-1773483300.jpg", "screen-1773483300.4711.tmp")]
+        for name in ("jobos-play-birthday.mp4", "jobos-play-1773483300-ab_9xy01.mp4.txt",
+                     "my-jobos-play-1773483300-ab_9xy01.mp4", "jobos-play-1773483300-cut.mp4"):
+            self.neighbor(played, name)
+        for name in ("holiday.jpg", "c_0-1773483300.png", "screen-1.jpg.bak"):
+            self.neighbor(seen[0], name)
+        self.assertEqual(uninstall._made_to_play(), [played])
+        self.assertEqual(sorted(uninstall._looked_at()), sorted(seen))
+        self.assertEqual(self.told(self.look().removed), [
+            "copies of recordings that were made to be played, 300 bytes in temp",
+            f"pictures of the recorded screen that an agent looked at, 40 bytes in "
+            f"temp{os.sep}jobos-screens"])
+
+    @unittest.skipUnless(os.name == "posix", "sockets with a name in a directory")
+    def test_a_socket_is_a_leftover_once_its_recorder_is_gone(self):
+        gone, another = (subprocess.Popen([sys.executable, "-c", ""]) for _ in range(2))
+        gone.wait()
+        another.wait()
+        with contextlib.chdir(self.runtime):        # the name of a socket is short
+            for number in (gone.pid, os.getpid()):
+                with socket.socket(socket.AF_UNIX) as made:
+                    made.bind(f"jobos-ring-{number}.sock")
+        left = self.runtime / f"jobos-ring-{gone.pid}.sock"
+        self.neighbor(left, "jobos-ring-1.sock.txt")
+        self.put(self.runtime / f"jobos-ring-{another.pid}.sock")        # no socket
+        self.assertEqual(uninstall._sockets(), [left])
+        self.assertIn(uninstall.Thing("what a recorder that was killed has left", self.runtime),
+                      self.look().removed)
+        with mock.patch.object(autostart, "_system", lambda: "darwin"):
+            self.assertEqual(uninstall._sockets(), [])
+        with mock.patch.object(uninstall.os, "getuid", return_value=os.getuid() + 1):
+            self.assertEqual(uninstall._sockets(), [], "it is another account's")
+
+    def test_only_what_the_plugin_would_write_is_a_picture_that_an_agent_looked_at(self):
+        """A person's pictures are left, in a directory of their own or beside JobOS's, and so are
+        directories of whichever other name, also empty ones."""
+        top = self.temp / "jobos-screens"
+        job, client = "a" * 63, "c" * 64
+        ours = [self.put(top / name) for name in (
+            f"{job}/{client}-1773483300.jpg", "acme-2/screen-1773483300.4711.tmp",
+            "acme-2/c_0123456789ab-1773483300.jpg", "screen-1773483300.jpg")]
+        for name in ("My Photos/holiday-1.jpg", "Acme/screen-1773483300.jpg", "-a/screen-1.jpg",
+                     f"{job}a/screen-1773483300.jpg", f"acme-2/{client}c-1773483300.jpg",
+                     "acme-2/holiday.jpg", "acme-2/a b-1.jpg", "acme-2/screen-1.jpg.tmp",
+                     "acme-2/2026/screen-1773483300.jpg"):
+            self.put(top / name)
+        for name in ("My Notes", "acme_3", "empty"):
+            (top / name).mkdir()
+        self.put(top / "a-file")
+        self.assertEqual(sorted(uninstall._looked_at()), sorted(ours))
+        self.assertEqual([path.name for path in uninstall._screens()],
+                         [job, "acme-2", "empty", "jobos-screens"])
+
+    @unittest.skipUnless(os.name == "posix", "an account has a number there")
+    def test_what_another_account_has_put_into_the_temporary_directory_is_left(self):
+        self.put(self.temp / "jobos-play-1773483300-ab_9xy01.mp4")
+        self.put(self.temp / "jobos-screens" / "acme" / "screen-1773483300.jpg")
+        self.assertEqual(len(self.look().removed), 2)
+        with mock.patch.object(uninstall.os, "getuid", return_value=os.getuid() + 1):
+            self.assertEqual((uninstall._made_to_play(), uninstall._screens()), ([], []))
+
+    def test_what_works_with_jobos_and_is_there_is_named_as_not_its_own(self):
+        self.programs = {"chrome-use"}
+        self.hermes = None
+        self.receipt("faster-whisper")
+        self.entry("server")
+        with mock.patch.dict(os.environ, {"FAKE_LINGER": "yes"}):
+            self.assertEqual(self.look().foreign, ("chrome-use", "the lingering of this account"))
+        with mock.patch.dict(os.environ, {"FAKE_LINGER": "no"}):
+            self.assertEqual(self.look().foreign, ("chrome-use",),
+                             "whether the recognizer has fetched a model, nobody has looked")
+
+    def test_a_server_that_does_not_answer_and_whose_process_is_there_runs(self):
+        """Under load a server can take longer than the question waits."""
+        paths.prepare(self.dirs)
+        files.write_json(self.dirs.state / "server.json", {"pid": 4711, "port": 1})
+        self.assertEqual(self.look().roles, ())
+        self.listed = [uninstall.Process(4711, 1, "server", None)]
+        self.assertEqual(self.look().roles, (uninstall.Role("server", True, ""),))
+        self.assertEqual(self.look().sharing, "")
+
+    def test_a_role_of_which_it_cannot_be_told_is_named_as_that(self):
+        """Where the system lists the programs that run, the list tells."""
+        with mock.patch.object(autostart, "runs", side_effect=PermissionError(13, "no", "x")):
+            self.assertEqual(self.look().roles, ())
+            self.listed = None
+            plan = self.look()
+            self.assertEqual([(role.name, role.runs) for role in plan.roles], [("client", None)])
+            self.assertIn("the recorder, if it runs, which cannot be told",
+                          map(str, plan.removed))
+            self.entry("client")
+            self.assertIn("the recorder, if it runs, which cannot be told, and what starts it at "
+                          "login", map(str, self.look().removed))
+            paths.prepare(self.dirs)
+            self.put(self.dirs.state / "server.json")
+            self.assertIn("the server, if it runs, which cannot be told", str(self.look().removed))
+            self.entry("server")
+            self.assertIn("the recorder and the server, if they run, which cannot be told, and "
+                          "what starts them at login", str(self.look().removed))
+
+
+class List(Plan):
+    """What the plan and the second question say of files is made from one list, on which each file
+    is once and has one class (`own_files.walk`)."""
+
+    def notes(self):
+        self.hermes = None      # what is said of agents is no matter here
+        return self.look().notes
+
+    def test_what_is_not_jobos_own_is_named_by_the_directory_that_holds_it(self):
+        dirs = paths.prepare(self.dirs)
+        for path in (dirs.state / "server.log", dirs.state / "server.log.2", dirs.state / "x" / "y",
+                     dirs.state / "x" / "z", dirs.config / "client.json.bak",
+                     dirs.data / "server.db.old", dirs.data / "set-aside" / "mine.txt",
+                     dirs.data / "passes" / "minutes" / "theirs.txt"):
+            self.put(path)
+        self.assertEqual(self.look().others, (
+            f"server.db.old in {dirs.data}", f"mine.txt in {dirs.data / 'set-aside'}",
+            f"client.json.bak in {dirs.config}", f"server.log.2 and x in {dirs.state}"))
+        self.assertEqual(self.look().data, ())
+        for number in range(uninstall.NAMED + 5):
+            self.put(dirs.state / f"y{number:02}")
+        [said] = [line for line in self.look().others if str(dirs.state) in line]
+        self.assertTrue(said.startswith("server.log.2, x, y00, y01, "))
+        self.assertTrue(said.endswith(f"y17 and 7 more in {dirs.state}"))
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_a_link_is_named_with_what_it_leads_to(self):
+        self.server_is_here()
+        elsewhere, dirs = self.tmp.resolve() / "elsewhere", self.dirs
+        self.put(elsewhere / "status.json")
+        for path, target in ((dirs.data / "ring", elsewhere), (dirs.state / "mine", elsewhere),
+                             (dirs.state / "archive", dirs.data / "jobs"),
+                             (dirs.config / "all", self.home), (dirs.data / "gone", "nowhere"),
+                             (dirs.state / "my directory" / "x", elsewhere)):
+            path.parent.mkdir(exist_ok=True)
+            os.symlink(target, path)
+        said = [note for note in self.notes() if " is a link to " in note]
+        there = os.path.realpath(dirs.data)
+        self.assertEqual(said, [
+            f"{dirs.data / 'gone'} is a link to {there}{os.sep}nowhere. {uninstall.LEADS_NOWHERE}",
+            f"{dirs.data / 'ring'} is a link to {elsewhere}. {uninstall.NOT_FOLLOWED}",
+            f"{dirs.config / 'all'} is a link to {os.path.realpath(self.home)}. "
+            f"{uninstall.LEADS_ABOVE}",
+            f"{dirs.state / 'archive'} is a link to {there}{os.sep}jobs. "
+            f"{uninstall.STAYS_A_LINK}",
+            f"{dirs.state / 'mine'} is a link to {elsewhere}. {uninstall.NOT_FOLLOWED}",
+            f"{dirs.state / 'my directory' / 'x'} is a link to {elsewhere}. "
+            f"{uninstall.NOT_FOLLOWED}"])
+        self.assertEqual(self.look().others, (f"my directory in {dirs.state}",))
+        for number in range(uninstall.NAMED):
+            os.symlink(elsewhere, dirs.state / f"y{number}")
+        self.assertEqual(self.notes()[-1],
+                         "6 more links are in JobOS's directories, and stay as well.")
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_the_question_names_what_a_link_of_another_name_leads_to(self):
+        """The link stands in the place of a working file, and what it leads to is the records."""
+        self.server_is_here()
+        (self.dirs.data / "jobs").rename(self.tmp / "away")
+        (self.dirs.data / "ring").mkdir()
+        os.symlink(Path("..", "server.db"), self.dirs.data / "ring" / "status.json")
+        os.symlink(self.dirs.config / "server.json", self.dirs.config / "client.json")
+        plan = self.look()
+        self.assertEqual(plan.data, ("the records", "the settings"))
+        size = (self.dirs.data / "server.db").stat().st_size
+        self.assertEqual(plan.kept[0], uninstall.Thing("the records", self.dirs.data, size))
+
+    def settings(self, text):
+        path = paths.prepare(self.dirs).config / "recorder.json"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def not_known(self, why, begins=None):
+        """That nothing works on the recordings is said once, and nothing is promised of what is
+        there. With `begins`, which is the beginning of what is said, their place is known, and a
+        link keeps the command away from it."""
+        plan = self.look()
+        self.assertIsNone(plan.ring.place)
+        nothing = "no deletion goes on."
+        said = (f"{begins}, because {why}, and {nothing}" if begins else
+                f"Where the recorder keeps its recordings is not known, because {why}. Recordings "
+                f"outside JobOS's directories are not counted or deleted, nothing is delivered, "
+                f"and {nothing}")
+        self.assertEqual([note for note in plan.notes if nothing in note], [said])
+        told = " ".join(map(str, plan.removed))
+        self.assertIn("the pairing with Acme Ltd (the server is told)", told)
+        self.assertNotIn("which you have had deleted", told)
+        self.assertNotIn("that no server has", " ".join(map(str, plan.kept)))
+        return plan
+
+    def test_the_place_of_the_ring_is_not_known_where_the_settings_do_not_tell_it(self):
+        self.paired()
+        self.recording()
+        deletions.add(self.dirs, T0, T0 + 300, None)
+        self.assertIn("which you have had deleted", str(self.look().removed))
+        for text, told in (('{"root": "recordings"}', "recordings"), ('{"root": 7}', "7"),
+                           ('{"root": ["x"]}', '["x"]'), ('{"root": null}', "null"),
+                           ('{"root": ""}', '""'), ('{"root": "~/ring"}', "~/ring")):
+            with self.subTest(text):
+                self.settings(text)
+                plan = self.not_known(f"its settings name {told} as `root`, which is not a whole "
+                                      "path")
+                # What is in JobOS's own directories is told by its name there. The deletion does
+                # not go on, and its list stays whatever is answered: there can be more of what it
+                # covers in a place that nobody knows.
+                self.assertEqual(plan.data, ("the recordings", "the settings"))
+                self.assertIn(uninstall.LIST, str(plan.kept))
+        for text in ("{", "[]", "7", "\x00"):
+            with self.subTest(text):
+                path = self.settings(text)
+                self.not_known(f"its settings in {path} cannot be read")
+        for text in ("{}", '{"fps": 5}', f'{{"root": "{(self.dirs.data / "ring").as_posix()}"}}'):
+            with self.subTest(text):
+                self.settings(text)
+                self.assertEqual(self.look().ring,
+                                 uninstall.Ring(Path((self.dirs.data / "ring").as_posix())))
+
+    @unittest.skipUnless(os.name == "posix" and os.getuid() != 0, "needs a file that is shut")
+    def test_settings_that_the_system_does_not_let_be_read_do_not_tell_it(self):
+        self.paired()
+        path = self.settings("{}")
+        path.chmod(0)
+        self.not_known(f"its settings in {path} cannot be read")
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_nothing_works_on_the_ring_where_a_link_is_on_the_way(self):
+        """What a link leads to is not on the list. Recordings beside a link are."""
+        elsewhere, away = self.tmp / "elsewhere", "are not counted, delivered or deleted"
+        self.recording(where=elsewhere)
+        segment = "v-20260314T101500.mkv"
+        for number, (name, target) in enumerate((
+                ("ring", elsewhere), ("set-aside", elsewhere), ("set-aside/x", elsewhere),
+                (f"ring/{segment}", elsewhere / segment), ("ring/tracks.json", elsewhere / "x"))):
+            with self.subTest(name), self.copy(self.tmp / f"copy {number}"):
+                self.paired()
+                (self.dirs.data / "ring").rmdir()
+                link = self.dirs.data / name
+                link.parent.mkdir(exist_ok=True)
+                os.symlink(target, link)
+                listed = name.startswith("ring/")
+                self.assertEqual(self.not_known(
+                    f"{link} is a link", f"The recordings in {self.dirs.data / 'ring'} "
+                    f"{'are not delivered' if listed else away}").data, ())
+        with self.copy(self.tmp / "copy"):
+            self.paired()
+            os.symlink(elsewhere, self.dirs.data / "ring" / "mine")
+            self.assertEqual(self.look().ring, uninstall.Ring(self.dirs.data / "ring"),
+                             "nothing works on what is under another name")
+            self.dirs.data.rename(self.tmp / "disk")
+            os.symlink(self.tmp / "disk", self.dirs.data)
+            self.not_known(f"{self.dirs.data} is a link",
+                           f"The recordings in {self.dirs.data / 'ring'} {away}")
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_recordings_behind_a_link_that_leads_to_one_of_the_three_are_on_the_list(self):
+        """They are among the logs at their own place, and go or stay as such."""
+        self.paired()
+        (self.dirs.data / "ring").rmdir()
+        self.recording(where=self.dirs.state / "disk")
+        os.symlink(self.dirs.state / "disk", self.dirs.data / "ring")
+        plan = self.not_known(f"{self.dirs.data / 'ring'} is a link",
+                              f"The recordings in {self.dirs.data / 'ring'} are not delivered")
+        self.assertEqual(plan.data, ("the recordings",))
+        self.assertIn(uninstall.Thing("recordings among the logs", self.dirs.state / "disk", 2000),
+                      plan.kept)
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_nothing_works_on_a_ring_below_a_link_in_one_of_the_three(self):
+        """Also where the link leads out of them, and the settings write the way differently. A link
+        above the three is how the person has laid out the disk."""
+        disk, alias = self.tmp / "disk", self.tmp / "alias"
+        kept = self.recording(where=disk / "ring")
+        os.symlink(self.tmp, alias)
+        for number, name in enumerate(("config", "data", "state")):
+            with self.subTest(name), self.copy(self.tmp / f"copy {number}"):
+                paths.prepare(self.dirs)
+                deep = getattr(self.dirs, name) / "deep"
+                os.symlink(disk, deep)
+                for link in (deep, alias / deep.relative_to(self.tmp)):
+                    files.write_json(self.dirs.config / "recorder.json",
+                                     {"root": str(link / "ring")})
+                    plan = self.look()
+                    self.assertEqual(plan.ring, uninstall.Ring(
+                        None, f"{link} is a link", behind=link / "ring"))
+                    self.assertEqual(plan.data, ("the settings",))
+                os.symlink(self.dirs.data, self.tmp / f"shortcut {number}")
+                (self.dirs.data / "ring").mkdir()
+                for above in (alias / self.dirs.data.relative_to(self.tmp),
+                              self.tmp / f"shortcut {number}"):
+                    files.write_json(self.dirs.config / "recorder.json",
+                                     {"root": str(above / "ring")})
+                    self.assertEqual(self.look().ring, uninstall.Ring(above / "ring"))
+        self.assertTrue(kept.exists())
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_nothing_works_on_a_ring_in_one_of_the_three_that_is_a_link(self):
+        alias = self.tmp / "alias"
+        os.symlink(self.tmp, alias)
+        for number, name in enumerate(("config", "data", "state")):
+            with self.subTest(name), self.copy(self.tmp / f"copy {number}"):
+                paths.prepare(self.dirs)
+                directory, disk = getattr(self.dirs, name), self.tmp / f"disk {number}"
+                directory.rename(disk)
+                os.symlink(disk, directory)
+                for link in (directory, alias / directory.relative_to(self.tmp)):
+                    files.write_json(self.dirs.config / "recorder.json",
+                                     {"root": str(link / "ring")})
+                    found = self.look().ring
+                    self.assertEqual((found.place, found.why, found.behind),
+                                     (None, f"{link} is a link", link / "ring"))
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_nothing_works_on_a_ring_outside_that_is_a_link_or_holds_one(self):
+        self.paired()
+        outside, link = self.tmp / "disk" / "ring", self.tmp / "ring"
+        name = self.recording(where=outside).name
+        os.symlink(outside, link)
+        files.write_json(self.dirs.config / "recorder.json", {"root": str(link)})
+        self.assertEqual(self.not_known(
+            f"{link} is a link", f"The recordings in {link} are not counted, delivered or deleted"
+        ).data, ("the settings",))
+        files.write_json(self.dirs.config / "recorder.json", {"root": str(outside)})
+        self.assertEqual(self.look().data, (f"the 1 recording in {outside}", "the settings"))
+        for other in (name.replace("v-", "a-"), "status.json"):
+            os.symlink(self.tmp / "x", outside / other)
+            self.not_known(f"{outside / other} is a link",
+                           f"The recordings in {outside} are not counted, delivered or deleted")
+            (outside / other).unlink()
+        # A link above it is the person's way to that place.
+        os.symlink(outside.parent, self.tmp / "way")
+        files.write_json(self.dirs.config / "recorder.json",
+                         {"root": str(self.tmp / "way" / "ring")})
+        self.assertEqual([one.path for one in self.look().ring.outside],
+                         [str(self.tmp / "way" / "ring" / name)])
+
+    def test_recordings_are_the_only_thing_in_a_ring_outside_that_is_asked_about(self):
+        outside = self.tmp / "films"
+        self.recording(where=outside)
+        self.recording("a", where=outside)
+        for name in ("status.json", "summer.mkv", "v-summer.mkv"):
+            self.put(outside / name)
+        (outside / "a-20260314T102000.mkv").mkdir()
+        paths.prepare(self.dirs)
+        files.write_json(self.dirs.config / "recorder.json", {"root": str(outside)})
+        self.uninstall(answers=["y", "n"])
+        self.assertEqual(self.asked[1:], [f"Delete the 2 recordings in {outside} and the settings "
+                                          "as well? It cannot be undone. [y/N] "])
+        self.assertEqual(self.look().kept[0],
+                         uninstall.Thing("the recorder's recordings", outside, 4000))
+
+    def test_the_settings_of_the_recorder_are_read_once(self):
+        paths.prepare(self.dirs)
+        files.write_json(self.dirs.config / "recorder.json", {"state_dir": str(self.tmp)})
+        with mock.patch.object(uninstall, "_recorder_settings",
+                               wraps=uninstall._recorder_settings) as reads:
+            self.uninstall(answers=["y", "y"])
+        self.assertEqual(reads.call_count, 1)
+
+    def test_a_recorder_without_a_whole_path_for_its_ring_is_told_by_the_list_of_programs(self):
+        """Its lock and its status would be looked for wherever this command was started."""
+        self.paired()
+        self.entry("client")
+        for text in ('{"root": "recordings"}', '{"root": 7}'):
+            self.settings(text)
+            for listed, there in (([], False), (None, None), (
+                    [uninstall.Process(4711, 1, "client", self.dirs)], True), (
+                    [uninstall.Process(4711, 1, "client", None)], None), (
+                    [uninstall.Process(4711, 1, "server", None)], False)):
+                with self.subTest(text=text, listed=listed), \
+                        mock.patch.object(autostart, "runs", return_value=False) as asked:
+                    self.listed = listed
+                    [role] = [one for one in self.look().roles if one.name == "client"]
+                    self.assertIs(role.runs, there)
+                    self.assertNotIn(mock.call("client"), asked.mock_calls)
+
+    @unittest.skipUnless(os.name == "posix" and os.getuid() != 0, "needs a directory that is shut")
+    def test_a_place_that_cannot_be_looked_at_is_not_known(self):
+        self.server_is_here()
+        shut = self.dirs.data / "jobs" / "acme"
+        shut.chmod(0)
+        self.addCleanup(shut.chmod, 0o700)
+        self.assertIn(f"What is in {shut} is not known, because it cannot be read: Permission "
+                      "denied. It is left.", self.notes())
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_where_jobos_is_behind_a_link_it_is_not_said_to_be_nowhere(self):
+        self.server_is_here()
+        for name in ("config", "state"):
+            shutil.rmtree(getattr(self.dirs, name))
+        self.dirs.data.rename(self.tmp / "disk")
+        os.symlink(self.tmp / "disk", self.dirs.data)
+        _, out, _ = self.uninstall(answers=["n"])
+        self.assertNotIn("not set up", out)
+        self.assertIn(f"{self.dirs.data} is a link to {self.tmp.resolve() / 'disk'}. "
+                      f"{uninstall.NOT_FOLLOWED}\n", out)
+
+
+class Tool(Plan):
+    """Whether `uv tool uninstall jobos` is what removes this JobOS."""
+
+    def test_the_tool_of_uv_that_runs_this_command(self):
+        self.receipt("faster-whisper", "jobos-pass-minutes")
+        self.assertEqual(self.look().tool, uninstall.Tool(
+            self.prefix, tuple(self.a_program("uv")), ("faster-whisper", "jobos-pass-minutes")))
+
+    def test_a_jobos_that_the_tools_python_finds_elsewhere_is_not_the_tool(self):
+        """As `python -m jobos` does in a directory with the source."""
+        self.package = self.tmp / "a checkout" / "jobos"
+        self.assertEqual(self.look().tool.stays,
+                         f"uv keeps JobOS as a tool in {self.prefix}, and the JobOS that runs is "
+                         f"another one, in {self.tmp / 'a checkout'}.")
+        self.assertEqual(PACKAGE(), Path(jobos.__file__).parent)
+
+    def test_the_tool_stays_where_it_and_what_jobos_keeps_are_one_in_the_other(self):
+        """uv removes the environment with all that is in it."""
+        for home, place, how in (
+                (self.prefix / "home", self.prefix / "home" / "config", "is in it"),
+                (self.tmp / "tools" / "jobos", self.prefix / "config", "is in it")):
+            for programs in (self.programs, set()):     # uv's line would do so later as well
+                with self.subTest(home, programs=programs), self.copy(home), \
+                        mock.patch.object(self, "programs", programs):
+                    tool = self.look().tool
+                    self.assertEqual((tool.stays, tool.waits), (
+                        f"uv keeps JobOS as a tool in {self.prefix}, and {place}, which JobOS "
+                        f"uses, {how}.", ""))
+        state, tools = self.dirs.state, self.tmp / "tools"
+        for prefix, how in ((state / "tools" / "jobos", "is around it"),
+                            (state, "is that directory")):
+            with self.subTest(how):
+                self.prefix, self.package = prefix, prefix / "lib" / "jobos"
+                self.receipt()
+                self.assertEqual(self.look().tool.stays,
+                                 f"uv keeps JobOS as a tool in {prefix}, and {state}, which JobOS "
+                                 f"uses, {how}.")
+        self.prefix, self.package = tools / "jobos", tools / "jobos" / "jobos"
+        for root, stays in ((self.prefix / "films", True), (tools, False), (self.tmp, False)):
+            with self.subTest(root=root):
+                files.write_json(self.dirs.config / "recorder.json", {"root": str(root)})
+                self.assertEqual(self.look().tool.stays, (
+                    f"uv keeps JobOS as a tool in {self.prefix}, and {root}, which JobOS uses, is "
+                    "in it.") if stays else "")
+
+    def test_an_environment_without_a_receipt_is_no_tool_of_uvs(self):
+        for text in (None, "[tool", "[tool]\nrequirements = 3\n"):
+            with self.subTest(text=text):
+                if text is None:
+                    (self.prefix / "uv-receipt.toml").unlink()
+                else:
+                    self.receipt(text=text)
+                self.assertEqual(self.look().tool.stays,
+                                 f"JobOS runs from {self.prefix}, which is no tool of uv's.")
+
+    def test_jobos_beside_another_tool_is_not_the_tool(self):
+        self.receipt(text='[tool]\nrequirements = [{ name = "another" }]\n')
+        self.assertEqual(self.look().tool.stays,
+                         f"uv's receipt in {self.prefix} does not name JobOS.")
+
+    def test_a_tool_that_uv_would_look_for_elsewhere_is_left(self):
+        self.prefix = self.tmp / "older" / "jobos"
+        self.package = self.prefix / "lib" / "jobos"
+        self.receipt()
+        self.assertEqual(self.look().tool.stays,
+                         f"JobOS runs from {self.prefix}, and uv keeps its tools in "
+                         f"{self.tmp / 'tools'}.")
+        with mock.patch.dict(os.environ, {"FAKE_REFUSES": "uv tool dir"}):
+            tool = self.look().tool
+        self.assertEqual((tool.stays, tool.waits), (
+            "uv keeps JobOS as a tool, and `uv tool dir` failed: that did not work.",
+            "Once uv works again"))
+
+    def test_without_uv_the_tool_is_left(self):
+        self.programs = set()
+        tool = self.look().tool
+        self.assertEqual((tool.stays, tool.waits),
+                         ("uv keeps JobOS as a tool, and `uv` was not found.",
+                          "Once uv is there again"))
+
+
+REAL_PROGRAM, PACKAGE = uninstall.program, uninstall._package
+
+
+class Program(Plan):
+    """How a program is found, with the function that the other tests replace."""
+
+    def find(self, name, system="linux"):
+        with mock.patch.object(autostart, "_system", lambda: system):
+            return REAL_PROGRAM(name)
+
+    def test_uv_is_looked_for_where_its_installer_puts_it_too(self):
+        ending = ".exe" if os.name == "nt" else ""
+        system = "win32" if os.name == "nt" else "linux"
+        self.uv.unlink()
+        self.assertIsNone(self.find("uv", system))
+        own = self.home / ".local" / "bin" / f"uv{ending}"
+        named = self.tmp / "named" / f"uv{ending}"
+        for path in (own, named):
+            self.put(path).chmod(0o755)
+        with mock.patch.object(Path, "home", lambda: self.home):
+            self.assertEqual(self.find("uv", system), [str(own)])
+            with mock.patch.dict(os.environ, {"XDG_BIN_HOME": str(named.parent)}):
+                self.assertEqual(self.find("uv", system), [str(named)])
+            self.assertIsNone(self.find("tccutil", system), "only uv is looked for there")
+
+    def test_a_program_is_named_by_its_whole_path(self):
+        """The command goes into another directory before it removes anything."""
+        with mock.patch.object(programs, "find", return_value=os.path.join("bin", "uv")):
+            self.assertEqual(self.find("uv"), [os.path.join(os.getcwd(), "bin", "uv")])
+
+    def test_another_program_is_the_one_of_the_path(self):
+        self.assertEqual(self.find("ffmpeg", sys.platform), [programs.find("ffmpeg")])
+        self.assertEqual(REAL_PROGRAM("hermes"), self.hermes)
+        with mock.patch.object(uninstall.browser, "program", return_value=["/x/chrome-use"]):
+            self.assertEqual(REAL_PROGRAM("chrome-use"), ["/x/chrome-use"])
+
+
+class Others(Plan):
+    """Another JobOS on the account: what it has at login, and what of it runs."""
+
+    def setUp(self):
+        super().setUp()
+        self.other = self.tmp / "another copy"
+        self.name = hashlib.sha256(str(self.other).encode()).hexdigest()[:8]
+
+    def test_an_entry_of_another_home_is_found_by_its_name_and_its_home_is_read(self):
+        with self.copy(self.other):
+            self.entry("server")
+        self.entry("client")
+        self.neighbor(autostart._way("client").path, "jobos-mine.service")
+        plan = self.look()
+        self.assertEqual(plan.sharing, f"the JobOS in {self.other} (the systemd user unit "
+                                       f"jobos-{self.name}-server.service)")
+        with self.copy(self.other):
+            self.assertEqual(self.look().sharing, "the JobOS that has no `--home` (the systemd "
+                                                  "user unit jobos-client.service)")
+
+    def test_an_entry_that_cannot_be_read_counts_by_its_name(self):
+        self.put(self.home / ".config" / "systemd" / "user" / "jobos-0123abcd-client.service")
+        self.assertEqual(self.look().sharing, "the JobOS that has no `--home` (the systemd user "
+                                              "unit jobos-0123abcd-client.service)")
+        self.assertEqual(self.look().roles, (), "it holds nothing of this home")
+
+    def test_a_role_that_runs_for_another_home_is_found(self):
+        elsewhere = paths.dirs({"JOBOS_HOME": str(self.other)})
+        self.listed = [uninstall.Process(11, 1, "server", elsewhere),
+                       uninstall.Process(12, 11, "server", elsewhere),
+                       uninstall.Process(13, 1, "client", elsewhere)]
+        plan = self.look()
+        self.assertEqual(plan.sharing,
+                         f"the JobOS in {self.other} (its server runs, its recorder runs)")
+        self.assertEqual((plan.roles, plan.removed), ((), ()), "nothing of this home runs")
+
+    def test_a_role_of_this_home_is_none_of_another(self):
+        paths.prepare(self.dirs)
+        files.write_json(self.dirs.state / "server.json", {"pid": 4712, "port": 1})
+        self.listed = [uninstall.Process(4700, 1, "client", self.dirs),
+                       uninstall.Process(4711, 1, "server", None),
+                       uninstall.Process(4712, 4711, "server", None)]
+        self.assertEqual(self.look().sharing, "", "a command is the parent of its program")
+        self.listed.append(uninstall.Process(4713, 1, "server", None))
+        self.assertEqual(self.look().sharing, "the JobOS that has no `--home` (its server runs)")
+
+    def test_every_process_in_the_line_that_leads_to_a_role_is_that_of_the_role(self):
+        """On Windows a command starts the Python of the tool's environment, and that one starts
+        the Python that it was made from. The role knows the number of the last."""
+        paths.prepare(self.dirs)
+        files.write_json(self.dirs.state / "server.json", {"pid": 4713, "port": 1})
+        self.listed = [uninstall.Process(4711, 90, "server", None),
+                       uninstall.Process(4712, 4711, "server", None),
+                       uninstall.Process(4713, 4712, "server", None)]
+        plan = self.look()
+        self.assertEqual((plan.sharing, plan.pids), ("", {4711, 4712, 4713}))
+        self.listed[0] = uninstall.Process(4711, 4713, "server", None)      # a number given again
+        self.assertEqual(self.look().pids, {4711, 4712, 4713})
+        self.listed[0] = uninstall.Process(4711, 90, "", None)
+        self.assertEqual((self.look().pids, self.look().sharing), ({4712, 4713}, ""),
+                         "a program whose command line is not shown is nobody's")
+
+    def test_a_recording_has_its_end_only_where_no_recorder_can_have_it_open(self):
+        """Up to there it counts among what a deletion covers."""
+        paths.prepare(self.dirs)
+        deletions.add(self.dirs, T0, T0 + 200, None)
+        for runs, closed in ((False, True), (None, False), (True, False)):
+            with self.subTest(runs), mock.patch.object(
+                    uninstall, "_runs", lambda role, *_: runs if role == "client" else False), \
+                    mock.patch.object(deletions, "held_for", return_value=[]) as asked:
+                self.look()
+                self.assertEqual({call.args[2] for call in asked.mock_calls
+                                  if len(call.args) > 2}, {closed})
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_a_home_that_is_written_in_two_ways_is_one(self):
+        os.symlink(self.tmp, self.tmp / "link")
+        with self.copy(self.tmp / "copy"):
+            self.listed = [uninstall.Process(11, 1, "server", paths.dirs(
+                {"JOBOS_HOME": str(self.tmp / "link" / "copy")}))]
+            plan = self.look()
+        self.assertEqual((plan.sharing, [role.name for role in plan.roles]), ("", ["server"]))
+
+    def test_an_entry_is_for_the_home_that_its_command_names(self):
+        """A home that is no whole path is known to nobody but the system that starts the entry."""
+        def entry(home):
+            return uninstall.Start("server", "how", "by hand", False, home)
+
+        with self.copy(self.home / "a home"), contextlib.chdir(self.home):
+            for home, for_it in ((str(self.home / "a home"), True), ("~/a home", True),
+                                 ("a home", False), ("%h/a home", False), ("", False),
+                                 (None, False), (str(self.home / "another"), False)):
+                with self.subTest(home):
+                    self.assertIs(entry(home).is_for(self.dirs), for_it)
+        self.assertTrue(entry("").is_for(self.dirs))
+        dirs = self.dirs
+        for name in ("config", "data", "state"):
+            self.assertFalse(uninstall._is_one_home(dirs, replace(dirs, **{name: self.tmp})), name)
+
+    @unittest.skipUnless(os.name == "posix" and os.getuid() != 0, "needs a directory that is shut")
+    def test_a_directory_of_entries_that_cannot_be_read_is_no_empty_one(self):
+        for system, below in (("linux", Path(".config") / "systemd" / "user"),
+                              ("darwin", Path("Library") / "LaunchAgents")):
+            with self.subTest(system), mock.patch.object(autostart, "_system", lambda: system):
+                directory = self.home / below
+                self.assertEqual(uninstall._starts(), [])
+                directory.parent.mkdir(parents=True)
+                self.put(directory)
+                self.assertEqual(uninstall._starts(), [], "a file holds no entry")
+                directory.unlink()
+                directory.mkdir()
+                self.assertEqual(uninstall._starts(), [])
+                directory.chmod(0)
+                self.addCleanup(directory.chmod, 0o700)
+                self.assertIsNone(uninstall._starts())
+        self.assertEqual(self.look().sharing,
+                         "another JobOS of this account, should there be one: this system did not "
+                         "say what starts at login")
+
+    def test_where_the_system_does_not_say_what_runs_one_is_taken_to_be_there(self):
+        self.listed = None
+        self.assertEqual(self.look().sharing,
+                         "another JobOS of this account, should there be one: this system did not "
+                         "say which programs run")
+
+    def test_what_is_shared_stands_in_the_plan_as_what_stays(self):
+        self.put(self.temp / "jobos-play-1773483300-ab_9xy01.mp4", 300)
+        self.server_is_here()
+        with self.copy(self.other):
+            self.entry("server")
+        _, out, _ = self.uninstall(answers=["n"])
+        self.assertEqual(out.count("JobOS itself, the tool "), 1)
+        self.assertTrue(out.replace(str(self.tmp), "").replace(os.sep, "/").endswith(
+            f"This stays for the JobOS in /another copy (the systemd user unit "
+            f"jobos-{self.name}-server.service):\n"
+            "  copies of recordings that were made to be played, 300 bytes in /temp\n"
+            "  JobOS itself, the tool `jobos` of uv, "
+            f"{(self.prefix / 'uv-receipt.toml').stat().st_size} bytes in /tools/jobos\n\n"
+            "Nothing was removed.\n"), out)
+
+
+PROCESSES, PROGRAM, PATH = uninstall._processes, uninstall.program, os.environ.get("PATH", "")
+ASK, OF_LINUX = uninstall._ask, uninstall._processes_of_linux
+
+
+class Processes(Plan):
+    """What the system says that runs, with the function that the other tests replace."""
+
+    def started(self, *words, cwd=None, python=sys.executable, **env):
+        """The number of a program that has begun with these words after the Python's own. It is a
+        stand-in: Python looks for a module where it is started first, and in the directory of the
+        tests that is JobOS itself."""
+        process = subprocess.Popen(
+            [python, *words], cwd=cwd or self.stand_in(), stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            env={**{name: os.environ[name] for name in ("SYSTEMROOT",) if name in os.environ},
+                 "HOME": str(self.home), "PYTHONPATH": str(self.stand_in()), **env})
+        self.addCleanup(self.ended, process)
+        self.assertIn(process.stdout.readline(), (b"\n", b"\r\n"), "it is not the stand-in")
+        return process.pid
+
+    def asked(self, numbers, system=sys.platform):
+        """What the command makes of the list of this system. It is asked for these programs alone,
+        which the test has started: JobOS can be in use on the computer that runs the tests, and
+        its words and its environment are not theirs to read."""
+        def of_linux(proc):
+            self.assertEqual(proc, Path("/proc"))
+            own = self.tmp / "proc"
+            own.mkdir(exist_ok=True)
+            for number in map(str, numbers):
+                if not os.path.lexists(own / number):
+                    os.symlink(proc / number, own / number)
+            return OF_LINUX(own)
+
+        def ask(program, *words):
+            *words, last = words
+            if program == "ps":
+                # With `-x` the one of Linux tells of every program of the account all the same.
+                words = [word for word in words if word != "-xww" or sys.platform == "darwin"]
+                words += [last, "-ww", "-p", ",".join(map(str, numbers))]
+            else:
+                self.assertEqual(last.count("Win32_Process |"), 1)
+                only = " or ".join(f"ProcessId = {number}" for number in numbers)
+                words += [last.replace("Win32_Process |", f"Win32_Process -Filter '{only}' |")]
+            return ASK(program, *words)
+
+        with mock.patch.object(uninstall, "program", PROGRAM), \
+                mock.patch.object(uninstall, "_ask", ask), \
+                mock.patch.object(uninstall, "_processes_of_linux", of_linux), \
+                mock.patch.object(autostart, "_system", lambda: system), \
+                mock.patch.dict(os.environ, {"PATH": PATH}):
+            return PROCESSES()
+
+    def stand_in(self):
+        """A directory with a `jobos` that does nothing for a minute."""
+        directory = self.tmp / "stand-in"
+        directory.mkdir(exist_ok=True)
+        for name in ("jobos", "jobos.py", "server"):
+            (directory / name).write_text("import time\nprint(flush=True)\ntime.sleep(60)\n",
+                                          encoding="utf-8")
+        return directory
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "reads /proc")
+    def test_linux_tells_the_home_of_a_process_from_its_words_and_its_environment(self):
+        started, stand_in = [], self.stand_in()
+
+        def start(*words, **more):
+            started.append(self.started(*words, **more))
+            return started[-1]
+
+        one, two, command = self.tmp / "one home", self.tmp / "two", str(stand_in / "jobos")
+        two.mkdir()
+        expected = {
+            start(command, "server", "run"): ("server", paths.dirs({}, "linux", self.home)),
+            start("-m", "jobos", "--home", str(one), "client", "run"):
+                ("client", paths.dirs({"JOBOS_HOME": str(one)})),
+            start("-B", command, "server", "run", "--listen", "a:1", JOBOS_HOME=str(two)):
+                ("server", paths.dirs({"JOBOS_HOME": str(two)})),
+            start("-m", "jobos", "--home=two", "server", "run", cwd=self.tmp):
+                ("server", paths.dirs({"JOBOS_HOME": str(two.resolve())}))}
+        for words in ((command, "client", "status"), ("-m", "jobos", "uninstall"),
+                      (str(stand_in / "server"), "run"),
+                      # Programs that were handed the line of a role.
+                      ("-c", "import time; print(flush=True); time.sleep(60)", command, "client",
+                       "run"), (str(stand_in / "server"), "-m", "jobos", "client", "run")):
+            start(*words)
+        found = self.asked(started)
+        self.assertEqual({one.pid: (one.role, one.dirs) for one in found}, expected)
+        self.assertEqual({one.parent for one in found}, {os.getpid()})
+        with mock.patch.object(uninstall.os, "getuid", return_value=os.getuid() + 1):
+            self.assertEqual(self.asked(started), [], "they are another account's")
+
+    @unittest.skipUnless(sys.platform == "win32" or shutil.which("ps"), "there is no `ps`")
+    def test_the_systems_own_tool_tells_the_role_and_the_home_of_a_process(self):
+        """In the forms in which a person, an entry at login or the tool's own command starts one.
+        The list of a Mac marks no blank in a word, and the `ps` of Linux gives the same one."""
+        one, two, python = self.tmp / "one  home", self.tmp / "two", sys.executable
+        for home in (one, two):
+            home.mkdir()
+        if os.name == "posix":
+            python = str(self.tmp / "a tool" / "python")
+            os.mkdir(os.path.dirname(python))
+            os.symlink(sys.executable, python)
+        command = str(self.stand_in() / "jobos")
+        expected = {
+            self.started(*words, python=python, cwd=cwd): (
+                role, home and paths.dirs({"JOBOS_HOME": str(home)}))
+            for role, home, cwd, words in (
+                ("client", one, None, ("-m", "jobos", "--home", str(one), "client", "run")),
+                ("server", one, None, ("-m", "jobos", f"--home={one}", "server", "run")),
+                ("server", two, None, ("-B", "-X", "utf8", command, "--home", str(two), "server",
+                                       "run", "--listen", "a:1")),
+                ("client", None, None, ("-m", "jobos", "client", "run")),
+                ("client", None, self.tmp, ("-m", "jobos", "--home", "two", "client", "run")))}
+        others = [self.started(*words) for words in (
+            (command, "client", "status"),
+            (str(self.stand_in() / "server"), "-m", "jobos", "server", "run"))]
+        found = self.asked([*expected, *others], "win32" if sys.platform == "win32" else "darwin")
+        self.assertEqual({one.pid: (one.role, one.dirs) for one in found}, expected)
+        self.assertEqual({one.parent for one in found}, {os.getpid()})
+
+    def listed_as(self, system, text):
+        self.programs = {"ps", "powershell"}
+        with mock.patch.object(autostart, "_system", lambda: system), \
+                mock.patch.dict(os.environ, {"FAKE_LISTS": text}):
+            return PROCESSES()
+
+    LINES = {
+        "darwin": (
+            "    1     0 /sbin/launchd\n"
+            "  501     1 /Users/you/Applications/JobOS.app/Contents/MacOS/JobOS run "
+            "/x/jobos/bin/python -m jobos client run\n"
+            "  502   501 /x/jobos/bin/python -m jobos --home {root} server run\n"
+            "  503   501 {root}/bin/python3.14 {root}/bin/jobos --home={root} client run\n"
+            "  504   501 /Library/Frameworks/Python.framework/Versions/3.14/Resources/Python.app/"
+            "Contents/MacOS/Python -X utf8 -m jobos server run --listen a:1\n"
+            "  505   501 vi jobos server.txt run\n"
+            "  506   501 /x/jobos/bin/python /x/bin/jobos client status\n"
+            "  507   501 ssh box jobos server run\n"
+            "  508   501 jobos client run\n"
+            "  509   501 /usr/bin/ssh box /usr/local/bin/jobos server run\n"
+            "  510   501 \n"),
+        "win32": (
+            "    4     0 \n"
+            "  501     1 C:\\x\\JobOS.EXE client run\n"
+            "  502   501 C:\\x\\python.exe -m jobos --home \"{root}\" server run\n"
+            "  503   501 \"C:\\x y\\pythonw.exe\" C:\\x\\jobos.exe \"--home={root}\" client run\n"
+            "  504   501 \"C:\\Users\\you\\.local\\bin\\jobos.exe\" server run --listen a:1\n"
+            "  505   501 notepad jobos server.txt run\n"
+            "  506   501 \"C:\\x\\jobos.exe\" client status\n"
+            "  507   501 ssh box python -m jobos server run\n"
+            "  508   501 jobos  client run\n"
+            "  509   501 cmd /c \"C:\\x\\jobos.exe server run\"\n"
+            "  510   501 \n")}
+
+    def test_a_mac_and_windows_tell_it_in_a_list_of_command_lines(self):
+        """A line of which nothing is shown is there with its number alone."""
+        root = self.tmp / "two of them"
+        (root / "bin").mkdir(parents=True)
+        for name in ("python3.14", "jobos"):
+            self.put(root / "bin" / name)
+        there = paths.dirs({"JOBOS_HOME": str(root)})
+        for system, program, words in (
+                ("darwin", "ps", ["-xww", "-o", "pid=,ppid=,command="]),
+                ("win32", "powershell", ["-NoProfile", "-NonInteractive", "-Command"])):
+            with self.subTest(system=system):
+                if system == "darwin" and os.name != "posix":
+                    self.skipTest("the paths in a Mac's list are those of a Mac")
+                found = self.listed_as(system, self.LINES[system].replace("{root}", str(root)))
+                self.assertEqual([one for one in found if one.role], [
+                    uninstall.Process(501, 1, "client", None),
+                    uninstall.Process(502, 501, "server", there),
+                    uninstall.Process(503, 501, "client", there),
+                    uninstall.Process(504, 501, "server", None),
+                    uninstall.Process(508, 501, "client", None)])
+                self.assertEqual([one.pid for one in found if not one.role],
+                                 [510] if system == "darwin" else [4, 510])
+                asked = self.calls(program)[-1]
+                self.assertEqual(asked[1:len(words) + 1], words)
+                self.assertEqual("GetOwnerSid" in asked[-1], system == "win32",
+                                 "the list of Windows has the programs of every account")
+
+    def test_the_form_of_a_command_that_runs_a_role(self):
+        for words, told in (
+                (["/x/bin/jobos", "server", "run"], ("server", "")),
+                (["jobos", "--home", "/a b", "client", "run", "--fps", "5"], ("client", "/a b")),
+                (["jobos", "--home=/a b", "client", "run"], ("client", "/a b")),
+                (["/x/python3.11", "-I", "-W", "error", "-m", "jobos", "server", "run"],
+                 ("server", "")),
+                (["python", "/x/bin/jobos", "client", "run"], ("client", "")),
+                (["/x/python3.14t", "-m", "jobos", "client", "run"], ("client", "")),
+                (["C:\\x\\pythonw.exe", "-m", "jobos", "client", "run"], ("client", "")),
+                (["pypy3", "-m", "jobos", "client", "run"], ("client", "")),
+                (["/A/JobOS.app/Contents/MacOS/JobOS", "run", "/x/python", "-m", "jobos", "client",
+                  "run"], ("client", "")),
+                ([], None), ([""], None), (["jobos"], None), (["jobos", "server"], None),
+                (["jobos", "run"], None), (["jobos", "run", "python"], None),
+                (["jobos", "--home"], None), (["jobos", "--home", "/a"], None),
+                (["jobos", "server", "stop"], None), (["jobos", "agents", "run"], None),
+                (["jobos", "--ho", "/a", "client", "run"], None),
+                (["python", "-m"], None), (["python", "-W"], None), (["python"], None),
+                (["python", "-c", "x", "/x/bin/jobos", "client", "run"], None),
+                (["python", "-m", "jobos.cli", "client", "run"], None),
+                (["bash", "/x/bin/jobos", "client", "run"], None),
+                (["sudo", "python", "-m", "jobos", "client", "run"], None),
+                (["timeout", "60", "jobos", "client", "run"], None),
+                (["sh", "-c", "jobos client run"], None)):
+            with self.subTest(words):
+                self.assertEqual(uninstall._role_of(words), told)
+
+    def test_a_word_for_powershell_has_each_of_its_five_quotation_marks_twice(self):
+        with mock.patch.object(autostart, "_system", lambda: "win32"):
+            self.assertEqual(uninstall._quoted("tool", "--home=C:\\x", "a b"),
+                             "tool --home=C:\\x 'a b'")
+            self.assertEqual(uninstall._quoted("'\u2018\u2019\u201a\u201b"),
+                             "''\'\u2018\u2018\u2019\u2019\u201a\u201a\u201b\u201b'")
+
+    def read_by(self, powershell, words):
+        """The words that a program gets of these, as they are written in a line of PowerShell."""
+        code = "import json, sys; print(json.dumps(sys.argv[1:]))"
+        return json.loads(in_powershell(powershell, " ".join(
+            ["&", *map(uninstall._in_quotes, (sys.executable, "-c", code)), words])))
+
+    @unittest.skipUnless(POWERSHELLS, "needs a PowerShell")
+    def test_powershell_reads_the_words_of_a_line_unchanged(self):
+        """It takes the quotation marks of a text for such marks as well. That of every Windows and
+        the newer one differ in what they hand on, so each is asked that is there."""
+        words = ["a", "b c", "it's", "Bob\u2019s \u2018PC\u201a \u201b", "$HOME `x` (1);&|",
+                 "C:\\x y", "D:\\", "--home=a b", "@a", "#c", "a,b", "\u0141\u00f3d\u017a"]
+        share = str(PureWindowsPath("\\\\nas\\my share"))
+        with mock.patch.object(autostart, "_system", lambda: "win32"):
+            line = uninstall._quoted(*words, share, "uninstall")
+        for powershell in POWERSHELLS:
+            with self.subTest(powershell=powershell):
+                self.assertEqual(self.read_by(powershell, line), [*words, share[:-1], "uninstall"])
+
+    def test_what_windows_powershell_makes_of_a_word_that_ends_in_a_backslash(self):
+        """What stands for it in the tests says the same as the one of a Windows 11 did. On Windows
+        it is asked again."""
+        for words, read in (
+                (["it's", "C:\\x y\\", "--home=a b", "@a", "", "#c", "a,b"],
+                 ["it's", 'C:\\x y" --home=a', "b @a  #c a,b"]),
+                (["C:\\a\u00a0b\\", "c", "d e"], ['C:\\a\u00a0b" c d', "e"]),
+                (["C:\\a(b)$\\", "c", "d e"], ["C:\\a(b)$\\", "c", "d e"])):
+            with self.subTest(words):
+                line = " ".join(map(uninstall._in_quotes, words))
+                self.assertEqual(words_in_windows_powershell(line), read)
+                if os.name == "nt":     # the first one, which every Windows has
+                    self.assertEqual(self.read_by(POWERSHELLS[0], line), read)
+
+    @unittest.skipUnless(os.name == "posix", "runs a shell")
+    def test_a_shell_reads_the_words_of_a_line_unchanged(self):
+        words = ["a", "b c", "it's", "$HOME `x` (1);&|", "-x", "", "#c", "*"]
+        said = subprocess.run(["/bin/sh", "-c", f"printf '%s\\0' {uninstall._quoted(*words)}"],
+                              capture_output=True, text=True)
+        self.assertEqual(said.stdout.split("\0")[:-1], words)
+
+    def test_windows_takes_a_command_line_apart_by_its_quotation_marks(self):
+        for words in (["a", "b c", ""], ["C:\\x y\\z.exe", 'a "quoted" word', "C:\\end\\"],
+                      ["C:\\an end\\", "\\\\server\\share", '\\"', "a\\\\b"]):
+            with self.subTest(words):
+                self.assertEqual(uninstall._words_of_windows(subprocess.list2cmdline(words)), words)
+
+    @unittest.skipUnless(os.name == "posix" and os.getuid() != 0, "needs files that are shut")
+    def test_what_linux_does_not_show_of_a_process_cannot_be_told(self):
+        """One that has ended meanwhile is none."""
+        def process(number, *words, shut=(), without=()):
+            at = self.tmp / "proc" / str(number)
+            at.mkdir(parents=True)
+            (at / "cmdline").write_bytes("\0".join([*words, ""]).encode())
+            (at / "stat").write_text(f"{number} (a program) S 90 1 1", encoding="utf-8")
+            (at / "environ").write_bytes(f"HOME={self.home}\0".encode())
+            for name in without:
+                (at / name).unlink()
+            for name in shut:
+                (at / name).chmod(0)
+
+        run = ("jobos", "server", "run")
+        process(11, *run)
+        process(12, *run, shut=["environ"])
+        process(13, *run, shut=["cmdline"])
+        process(14, *run, without=["environ"])
+        process(15, "vi", *run, shut=["environ"])
+        self.assertEqual(sorted(uninstall._processes_of_linux(self.tmp / "proc"),
+                                key=lambda one: one.pid), [
+            uninstall.Process(11, 90, "server", paths.dirs({}, "linux", self.home)),
+            uninstall.Process(12, 90, "server", None), uninstall.Process(13, 0, "", None)])
+        self.assertIsNone(uninstall._processes_of_linux(self.tmp / "none"))
+
+    def test_a_system_that_gives_no_list_does_not_tell(self):
+        self.assertIsNone(self.listed_as("darwin", ""))
+        with mock.patch.dict(os.environ, {"FAKE_REFUSES": "powershell"}):
+            self.assertIsNone(self.listed_as("win32", "1 0 x"))
+        self.assertIsNone(uninstall._processes_of_linux(self.tmp / "none"))
+
+
+class Questions(Plan):
+    def test_a_plan_from_which_nothing_goes_does_not_say_that_nothing_starts(self):
+        """Only recordings are there. Then something starts a role that this command leaves."""
+        self.recording()
+
+        def first():
+            return uninstall._told(self.look(), delete=False, keep_tool=True)[0]
+
+        self.assertEqual(first(), "Nothing of JobOS runs on this computer or starts at login.")
+        with mock.patch.object(uninstall, "_at_login", lambda *_: ("", ("Mine starts it.",))):
+            self.assertEqual(first(), "Nothing of JobOS can be removed from this computer now.")
+
+    def answered(self, *words, answers=None):
+        """What the removal is called with, or None: whether the data goes, and whether the tool
+        is to stay."""
+        with mock.patch.object(uninstall, "_remove", return_value=0) as remove:
+            self.uninstall(*words, answers=answers)
+        if not remove.mock_calls:
+            return None
+        plan, delete, keep_tool, _ = remove.call_args.args
+        self.assertIsInstance(plan, uninstall.Plan)
+        return delete, keep_tool
+
+    def test_the_second_question_names_what_is_there_and_is_not_asked_for_nothing(self):
+        self.paired()
+        self.assertEqual(self.answered(answers=["y"]), (False, False))
+        self.assertEqual(self.asked, ["Remove JobOS: the pairing with Acme Ltd, logs and working "
+                                      "files and the tool? [y/N] "])
+        self.recording()
+        self.answered(answers=["y"])
+        self.assertEqual(self.asked[1:], ["Delete the recordings as well? It cannot be undone. "
+                                          "[y/N] "])
+        files.write_json(self.dirs.config / "recorder.json", {"fps": 5})
+        self.answered(answers=["y"])
+        self.assertEqual(self.asked[1:], ["Delete the recordings and the settings as well? It "
+                                          "cannot be undone. [y/N] "])
+
+    def test_with_the_option_the_data_stands_among_what_goes_and_a_pass_does_not(self):
+        self.server_is_here()
+        self.put(self.dirs.data / "passes" / "minutes" / "notes.db", 40)
+        _, out, _ = self.uninstall("--delete-data", answers=["n"])
+        lines = out.splitlines()
+        at = lines.index("Deleted with it, as `--delete-data` says:")
+        self.assertTrue(lines[at + 1].startswith("  the recordings and the records, "))
+        self.assertTrue(lines[at + 2].startswith("  the settings, "))
+        always = ["Kept in any case:", "  what the passes of installed packages keep, 40 bytes in "
+                                       f"{self.dirs.data / 'passes'}"]
+        self.assertEqual(lines[at + 3:at + 5], always)
+        self.assertNotIn("Kept, unless you say otherwise:", lines)
+        _, out, _ = self.uninstall(answers=["n"])
+        lines = out.splitlines()
+        at = lines.index("Kept, unless you say otherwise:")
+        self.assertEqual(lines[at + 3:at + 5], always)
+
+    def test_where_there_is_nothing_at_all_to_remove_nothing_is_asked(self):
+        self.assertEqual(self.uninstall("--keep-tool", answers=["y"])[0], 0)
+        self.assertEqual(self.asked, [])
+        (self.prefix / "uv-receipt.toml").unlink()
+        status, out, _ = self.uninstall(answers=["y"])
+        self.assertEqual((status, self.asked), (0, []))
+        self.assertEqual(out.splitlines()[-1], f"JobOS runs from {self.prefix}, which is no tool "
+                                               "of uv's. It is left as it is.")
+
+    def test_a_ctrl_c_during_the_look_is_a_no(self):
+        with mock.patch.object(uninstall, "look", side_effect=KeyboardInterrupt):
+            self.assertEqual(self.uninstall(answers=["y"]), (1, "\nNothing was removed.\n", ""))
+
+    def test_an_input_that_is_a_pipe_is_nobody(self):
+        self.server_is_here()
+        with mock.patch.object(sys, "stdin", io.StringIO("y\ny\n")), \
+                mock.patch.object(uninstall, "_remove") as remove:
+            self.assertFalse(Terminal().interactive())
+            self.assertFalse(uninstall._agrees(Terminal(), "Remove JobOS?"))
+        self.assertEqual(remove.mock_calls, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

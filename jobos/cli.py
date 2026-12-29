@@ -41,7 +41,7 @@ def build_parser() -> argparse.ArgumentParser:
                              "does: a second, separate copy of JobOS on one account")
     commands = parser.add_subparsers(dest="command", metavar="COMMAND")
 
-    from jobos import hermes, mcp, setup, update
+    from jobos import hermes, mcp, setup, uninstall, update
     from jobos.client import cli as client_cli
     from jobos.server import cli as server_cli
     setup.add_parser(commands)
@@ -50,6 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
     hermes.add_parser(commands)
     mcp.add_parser(commands)
     update.add_parser(commands)
+    uninstall.add_parser(commands)
 
     show = commands.add_parser("paths", help="show where JobOS keeps its files")
     show.add_argument("--json", action="store_true", help="print the directories as JSON")
