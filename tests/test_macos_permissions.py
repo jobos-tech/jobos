@@ -11,6 +11,10 @@ behaves about permissions as macOS 27 does:
   without a question until the entry is gone. For the microphone macOS asks anew by itself.
 - An entry can be removed once macOS has opened the application, and not before.
 - `open -o` writes at the end of a file that is there.
+- A keychain is a file with a password. A program that wants something of a locked one has macOS ask
+  the person for that password, and so has one that wants a key which it was not given. An unlocking
+  with a wrong password, or of a file that is gone or damaged, asks nothing and fails at once.
+- `security -i` reads its commands from the standard input, and ends with the status of the last.
 
 The stand-in's programs are the whole `PATH` while a test runs, beside links to the few programs
 of the system that the build script uses. The account's home is a temporary directory.
@@ -34,7 +38,7 @@ from unittest import mock
 from jobos import cli, paths
 from jobos.client import cli as client_cli
 from jobos.client import describe, pairing
-from jobos.client.recorder import macos, macos_build
+from jobos.client.recorder import macos, macos_build, macos_sign
 from tests import reader_chrome, test_page_browser
 from tests import test_client_describe as described
 from tests import test_setup as first_runs
@@ -48,7 +52,8 @@ the person types a command."""
 LINKED = ("sh", "dirname", "rm", "mkdir", "cp")
 """The programs of the system that the build script uses besides the Mac's tools."""
 
-PROGRAMS = ("open", "tccutil", "defaults", "codesign", "xcode-select", "swiftc", "uname")
+PROGRAMS = ("open", "tccutil", "defaults", "codesign", "xcode-select", "swiftc", "uname",
+            "security", "openssl")
 """The programs of macOS that the stand-in takes the place of."""
 
 on_a_stand_in_mac = unittest.skipUnless(
@@ -68,10 +73,24 @@ STAND_IN_MAC names:
     known       whether macOS has opened the application, and so knows its identifier
     tools       whether Apple's command line tools are installed
     allows      which of the two the person allows when asked
+    told        every command that `security` was given on its standard input
+    open        the keychain files that are open. A login locks them all
+    listed      the account's own list of keychains
+    default     its default one, or none, as a list
+    mild        whether `security -i` ends well whatever became of its commands
+    shuts       whether a keychain is locked once it was made
+    adopts      whether macOS puts a new keychain into the list, and takes it for the default one
+                where there is none
+    clings      whether macOS then keeps it there, whatever the list is set to
+    refuses     the certificates that `codesign` does not sign with
+    sessions    the sessions of the programs that work with keychains
+    made        how many certificates were made
 """
 import hashlib
 import json
 import os
+import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -98,8 +117,104 @@ def code(program):
     return hashlib.sha1(Path(program).read_bytes()).hexdigest()
 
 
+def keychain(path):
+    """What a keychain file holds. None where there is no file, and for one that is damaged."""
+    try:
+        return json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def wants(who, what):
+    """Have macOS ask the person for the password of a keychain. Nobody knows it."""
+    mac["asked"].append([who, what])
+
+
+def security(words):
+    """One command of `security`: its status, what it prints and what it complains of."""
+    name, given, rest = words[0], {}, []
+    words = words[1:]
+    while words:
+        word = words.pop(0)
+        if word in ("-p", "-P", "-k", "-S", "-T", "-d"):
+            given[word] = words.pop(0)
+        elif word.startswith("-"):
+            given[word] = True
+        else:
+            rest.append(word)
+    if f"security {name}" in mac["fails"]:
+        return 1, "", f"security: the stand-in for {name} fails"
+    if name in ("list-keychains", "default-keychain"):
+        which = {"list-keychains": "listed", "default-keychain": "default"}[name]
+        if "-s" in given:
+            mac[which] = rest if not mac["clings"] else mac[which]
+            return 0, "", ""
+        if which == "default" and not mac["default"]:
+            return 1, "", f"security: {name}: A default keychain could not be found."
+        return 0, "\n".join(f'    "{path}"' for path in mac[which]), ""
+    path = given["-k"] if name == "import" else rest[0]
+    held = keychain(path)
+    if name == "create-keychain":
+        if os.path.lexists(path):
+            return 48, "", f"security: {name} {path}: A keychain with the same name already exists."
+        Path(path).write_text(json.dumps(
+            {"password": given["-p"], "identities": [], "locks itself": True}))
+        if not mac["shuts"]:
+            mac["open"].append(path)
+        if mac["adopts"]:
+            mac["listed"].insert(0, path)
+            mac["default"] = mac["default"] or [path]
+        return 0, "", ""
+    if held is None:
+        return 50, "", f"security: {name} {path}: The specified keychain could not be found."
+    if name == "unlock-keychain":
+        if given["-p"] != held["password"]:
+            return 51, "", (f"security: {name} {path}: The user name or passphrase you entered is "
+                            "not correct.")
+        mac["open"].append(path)
+        return 0, "", ""
+    if name == "delete-keychain":
+        try:
+            os.unlink(path)
+        except OSError as error:
+            return 1, "", f"security: {name} {path}: {error.strerror}"
+        for which in ("open", "listed", "default"):
+            mac[which] = [one for one in mac[which] if one != path]
+        return 0, "", ""
+    if name == "find-identity":
+        # Nobody trusts these certificates, so with -v none of them is shown.
+        shown = [] if "-v" in given else [one for one in held["identities"]
+                                          if "codeSigning" in one["for"]]
+        lines = [f'  {number}) {one["sha1"]} "{one["name"]}" (CSSMERR_TP_NOT_TRUSTED)'
+                 for number, one in enumerate(shown, 1)]
+        return 0, "\n".join(["", "Policy: Code Signing", "  Matching identities", *lines,
+                             f"     {len(shown)} identities found", "",
+                             "  Valid identities only", "     0 valid identities found"]), ""
+    if path not in mac["open"]:
+        wants("security", "the password of the keychain")
+        return 36, "", f"security: {name} {path}: User interaction is not allowed."
+    if name == "set-keychain-settings":
+        held["locks itself"] = bool(given)
+    elif name == "import":
+        key = json.loads(Path(rest[0]).read_text())
+        if key.pop("password") != given["-P"]:
+            return 1, "", f"security: {name}: MAC verification failed during PKCS12 import"
+        held["identities"].append({**key, "program": given["-T"], "partitions": []})
+    elif name == "set-key-partition-list":
+        if given["-k"] != held["password"]:
+            return 51, "", f"security: {name}: The passphrase you entered is not correct."
+        for one in held["identities"]:
+            one["partitions"] = given["-S"].split(",")
+    else:
+        return 2, "", f"security: no stand-in for {name}"
+    Path(path).write_text(json.dumps(held))
+    return 0, "1 identity imported." if name == "import" else "", ""
+
+
 if tool != "JobOS":
     mac["calls"].append([tool, *words])
+    if tool in ("security", "openssl", "codesign"):
+        mac["sessions"].append(os.getsid(0))
     if tool in mac["fails"]:
         end(1, complaint=f"the stand-in for {tool} fails")
     if tool in mac["stands"]:
@@ -193,11 +308,53 @@ if tool == "swiftc":
     Path(program).write_text(f'#!/bin/sh\n# {build}\nexec {fake} "$0" "$@"\n')
     Path(program).chmod(0o755)
     end()
+if tool == "security" and words == ["-i"]:
+    if "security -i" in mac["fails"]:
+        end(1)
+    status = 0
+    for line in sys.stdin:
+        mac["told"].append(line)
+        status, said, complaint = security(shlex.split(line))
+        print(said, end="")
+        if status:
+            print(complaint, f"{line.split()[0]}: returned {status}", sep="\n", file=sys.stderr)
+    end(0 if mac["mild"] else status)
+if tool == "security":
+    end(*security(words))
+if tool == "openssl":
+    def after(option):
+        return Path(words[words.index(option) + 1].removeprefix("file:"))
+
+    if words[0] == "req":
+        mac["made"] += 1
+        wanted = after("-config").read_text()
+        after("-keyout").write_text(f"the key of certificate {mac['made']}")
+        after("-out").write_text(json.dumps({
+            "sha1": hashlib.sha1(f"certificate {mac['made']}".encode()).hexdigest().upper(),
+            "name": re.search("CN = (.*)", wanted)[1], "days": int(str(after("-days"))),
+            "for": re.search("extendedKeyUsage = (.*)", wanted)[1]}))
+    else:
+        after("-inkey").read_text()
+        after("-out").write_text(json.dumps({**json.loads(after("-in").read_text()),
+                                             "password": after("-passout").read_text()}))
+    end()
 if tool == "codesign" and words[0] == "--force":
     # A signature with a certificate is one file more in the bundle.
-    identity = words[words.index("-s") + 1]
-    if identity != "-":
-        Path(words[-1], "Contents", "certificate").write_text(identity)
+    identity, signed = words[words.index("-s") + 1], Path(words[-1])
+    if "--keychain" in words:
+        path = words[words.index("--keychain") + 1]
+        found = [one for one in (keychain(path) or {"identities": []})["identities"]
+                 if one["sha1"] == identity]
+        if not found or identity in mac["refuses"]:
+            end(1, complaint=f"{identity}: no identity found")
+        if path not in mac["open"] or "codesign:" not in found[0]["partitions"] \
+                or found[0]["program"] != "/usr/bin/codesign":
+            wants("codesign", "the password of the keychain")
+            end(1, complaint=f"{signed}: replacing existing signature\n"
+                             f"{signed}: errSecInternalComponent")
+        identity = identity.lower()     # as macOS writes it into what it goes by
+    if identity != "-" and signed.is_dir():
+        Path(signed, "Contents", "certificate").write_text(identity)
     end()
 if tool == "codesign" and words[0] == "--verify":
     end()
@@ -236,9 +393,13 @@ class Mac:
         self.bin.mkdir()
         self.file, self.fake = root / "mac.json", root / "mac.py"
         self.fake.write_text(MAC, encoding="utf-8")
+        login = [str(root / "Library" / "Keychains" / "login.keychain-db")]
         self.put({"calls": [], "asked": [], "screen": {}, "microphone": {}, "noted": False,
                   "known": False, "tools": True, "allows": ["microphone", "screen"],
-                  "fails": [], "stands": []})
+                  "fails": [], "stands": [], "told": [], "open": [], "listed": login,
+                  "default": login, "mild": False, "shuts": False, "adopts": False,
+                  "clings": False,
+                  "refuses": [], "sessions": [], "made": 0})
         for name in PROGRAMS:
             self.script(self.bin / name, name)
         for name in LINKED:
@@ -300,7 +461,9 @@ class OnAMac(unittest.TestCase):
         self.temporary.mkdir()
         self.mac = Mac(self.tmp)
         self.app = self.home / "Applications" / "JobOS.app"
+        self.openssl_of_macos = macos_sign.OPENSSL
         for patch in (
+                mock.patch.object(macos_sign, "OPENSSL", "openssl"),
                 mock.patch.dict(os.environ, {"HOME": str(self.home),
                                              "JOBOS_HOME": str(self.tmp / "jobos"),
                                              **self.mac.environment()}),
