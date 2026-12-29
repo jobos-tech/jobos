@@ -1,0 +1,325 @@
+"""What is left out of the recording: JobOS's own list, the person's, and the one of both by which
+whoever has the pictures goes.
+
+JobOS's own, `recorder/password_managers.json`, comes with each release and is never copied into the
+person's files, so that a newer one counts at once. The person's, `leave-out.json` in the
+configuration directory, has what they have put on the list and which of JobOS's own they have taken
+off. `front/list.json` in the state directory is made of the two. It has what this system calls the
+applications, and nothing else. The commands write it with the person's list, and the recorder sees
+to it in each of its passes (`put_in_force`), so that a newer JobOS and a change by hand count too.
+
+What is on the list stays on this computer. The recorder reports none of it to the server.
+"""
+
+from __future__ import annotations
+
+import configparser
+import functools
+import importlib.resources
+import json
+import os
+import plistlib
+import sys
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+from typing import Iterator
+from xml.parsers.expat import ExpatError
+
+from jobos import files, paths
+from jobos.client.recorder.front import Window
+from jobos.client.recorder.front import sentences as _sentences
+
+SYSTEM = {"darwin": "mac", "win32": "windows"}.get(sys.platform, "linux")
+"""The key under which JobOS's own list has what this system calls an application."""
+
+
+@dataclass(frozen=True)
+class Listed:
+    """An application, by one of the names that the system has for it."""
+
+    app: str
+    """What the system calls it, as `front.Window` has it."""
+    name: str
+    """What a person calls it."""
+    since: str = ""
+    """The day on which the person has put it on the list, such as 2026-03-14, if that is known."""
+
+
+@dataclass(frozen=True)
+class List:
+    """What is left out on this system, and what of JobOS's own list is not. An application that the
+    system knows by two names is there twice."""
+
+    added: tuple[Listed, ...]
+    """What the person has put on the list."""
+    brought: tuple[Listed, ...]
+    """What JobOS leaves out by itself."""
+    taken_off: tuple[Listed, ...]
+    """What JobOS would leave out by itself if the person had not taken it off."""
+
+
+class Unreadable(ValueError):
+    """The person's list cannot be read. It is not taken for an empty one, because what they have
+    put on it would be recorded then."""
+
+    def __init__(self, path: Path, reason: str) -> None:
+        super().__init__(f"The list of what is left out cannot be read ({path}: {reason}). Correct "
+                         "the file or delete it; without it JobOS's own list counts.")
+        self.path, self.reason = path, reason
+
+
+# -- the lists -------------------------------------------------------------------------------------
+
+def settings_file(dirs: paths.Dirs) -> Path:
+    return dirs.config / "leave-out.json"
+
+
+@functools.cache
+def _own() -> tuple[dict, ...]:
+    """JobOS's own list: for each application its name and, under `mac`, `windows` and `linux`, what
+    these systems call it. One that has `off` is recorded until the person says otherwise.
+
+    What a system calls an application was read at its maker, in its package or off the installed
+    program. A mistake there leaves nothing out, and nobody notices it."""
+    held = importlib.resources.files("jobos.client.recorder").joinpath("password_managers.json")
+    return tuple(json.loads(held.read_text("utf-8")))
+
+
+def _merged(person: dict) -> List:
+    taken_off = {name.lower() for name in person["remove"]}
+    own = [Listed(app, one["name"]) for one in _own() if not one.get("off")
+           for app in one.get(SYSTEM, ())]
+    return List(
+        tuple(Listed(one["app"], one["name"],
+                     one["since"] if isinstance(one.get("since"), str) else "")
+              for one in person["add"]),
+        tuple(one for one in own if one.name.lower() not in taken_off),
+        tuple(one for one in own if one.name.lower() in taken_off))
+
+
+def current(dirs: paths.Dirs) -> List:
+    """What the two lists say at this moment. Raises `Unreadable`."""
+    return _merged(_read(settings_file(dirs)))
+
+
+def add(dirs: paths.Dirs, app: str, name: str) -> None:
+    """Leave an application out from now on. `app` is what the system calls it, and `name` what a
+    person does. One of JobOS's own that was taken off comes back. One that is on the list stays
+    there as it is.
+
+    Raises `Unreadable`, and `OSError` where the list cannot be written."""
+    person = _read(settings_file(dirs))
+    everyone = _merged({**person, "remove": []}).brought
+    own = next((one.name.lower() for one in everyone if one.app == app.lower()), None)
+    if own is not None:
+        person["remove"] = [one for one in person["remove"] if one.lower() != own]
+    elif app.lower() not in {one["app"].lower() for one in person["add"]}:
+        person["add"].append({"app": app, "name": name, "since": date.today().isoformat()})
+    _write(dirs, person)
+
+
+def remove(dirs: paths.Dirs, name: str) -> None:
+    """Record every application of this name again from now on. Of JobOS's own the person's list
+    keeps the name.
+
+    Raises `ValueError` with a sentence where none is on the list, `Unreadable`, and `OSError` where
+    the list cannot be written."""
+    person = _read(settings_file(dirs))
+    kept = [one for one in person["add"] if one["name"].lower() != name.lower()]
+    own = [one.name for one in _merged(person).brought if one.name.lower() == name.lower()]
+    if not own and len(kept) == len(person["add"]):
+        raise ValueError(f"{name} is not on the list of what is left out.")
+    _write(dirs, {**person, "add": kept, "remove": person["remove"] + own[:1]})
+
+
+def _write(dirs: paths.Dirs, person: dict) -> None:
+    files.write_json(settings_file(dirs), person, private=True)
+    put_in_force(settings_file(dirs), dirs.state)
+
+
+def put_in_force(person: Path, state: Path) -> None:
+    """Have `front/list.json` in the directory `state` say what the person's list `person` and
+    JobOS's own do, for whoever judges the pictures. `apps` is what this system calls the
+    applications, in small letters. `titles`, for words of titles by which a window is left out, is
+    empty, and `keep_titles` says that a log of the windows may keep their titles.
+
+    A file that says so already is left alone, because whoever goes by it reads another one anew.
+    Raises `Unreadable`, and the file stays as it is then, and `OSError` where it cannot be
+    written."""
+    found = _merged(_read(person))
+    said = {"apps": sorted({one.app.lower() for one in (*found.added, *found.brought)}),
+            "titles": [], "keep_titles": True}
+    path = state / "front" / "list.json"
+    if files.read_json(path) != said:
+        files.write_json(path, said)
+
+
+def _read(path: Path) -> dict:
+    """The person's list, with whatever else its file holds. It is empty where there is none."""
+    try:
+        found = json.loads(files.patiently(path.read_text, "utf-8-sig"))
+    except FileNotFoundError:
+        found = {}
+    except OSError as error:
+        raise Unreadable(path, error.strerror or str(error)) from error
+    except ValueError as error:         # text that is no JSON, or bytes that are no text
+        raise Unreadable(path, str(error)) from error
+    if not isinstance(found, dict):
+        raise Unreadable(path, "it holds no JSON object")
+    person = {"add": [], "remove": [], **found}
+    if not isinstance(person["add"], list):
+        raise Unreadable(path, "`add` is no list")
+    for one in person["add"]:
+        if not (isinstance(one, dict) and _said(one.get("app")) and _said(one.get("name"))):
+            raise Unreadable(path, "an entry of `add` has no `app` or no `name`")
+    if not (isinstance(person["remove"], list) and all(map(_said, person["remove"]))):
+        raise Unreadable(path, "`remove` is no list of names")
+    return person
+
+
+def _said(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+# -- how a name leads to an application ------------------------------------------------------------
+
+def find(name: str, windows: list[Window]) -> list[Listed]:
+    """The applications of this name, which is compared without regard to case, from the first place
+    that has it: JobOS's own list, also where the person has taken it off, then `windows`, those of
+    a look, and then what is installed. The person has to choose where there is more than one."""
+    for place in (lambda: [Listed(one[SYSTEM][0], one["name"]) for one in _own() if SYSTEM in one],
+                  lambda: [Listed(one.app, one.name) for one in windows],
+                  _installed):
+        found = {one.app.lower(): one for one in place() if one.name.lower() == name.lower()}
+        if found:
+            return list(found.values())
+    return []
+
+
+def _installed() -> Iterator[Listed]:
+    """What is installed on this computer, once for each name that it has there. Windows has no list
+    that leads from the name of an application to its program."""
+    if SYSTEM == "mac":
+        yield from _bundles()
+    elif SYSTEM == "linux":
+        yield from _desktop_files()
+
+
+def _applications() -> list[Path]:
+    """The directories in which a Mac has its applications."""
+    return [Path("/Applications"), Path("/System/Applications"), Path.home() / "Applications"]
+
+
+def _bundles() -> Iterator[Listed]:
+    """The applications of a Mac, by the file in which each says what it is called. Some are in a
+    directory of their own there, as the system's tools are."""
+    for place in _applications():
+        for bundle in (*place.glob("*.app"), *place.glob("*/*.app")):
+            try:
+                with open(bundle / "Contents" / "Info.plist", "rb") as file:
+                    said = plistlib.load(file)
+            except (OSError, ValueError, ExpatError):
+                continue
+            app = said.get("CFBundleIdentifier")
+            for name in (bundle.stem, said.get("CFBundleDisplayName"), said.get("CFBundleName")):
+                if _said(app) and _said(name):
+                    yield Listed(app, name)
+
+
+def _desktop_places() -> list[Path]:
+    """The directories in which a Linux desktop looks for `applications`. Flatpak and Snap name
+    theirs for the programs of a session alone, and this command can run outside of one."""
+    own = Path.home() / ".local" / "share"
+    shared = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+    return [Path(os.environ.get("XDG_DATA_HOME") or own),
+            *(Path(place) for place in shared.split(":") if place),
+            own / "flatpak" / "exports" / "share", Path("/var/lib/flatpak/exports/share"),
+            Path("/var/lib/snapd/desktop")]
+
+
+def _desktop_files() -> Iterator[Listed]:
+    """The applications of a Linux desktop, by the files from which its menu is made, in each
+    language that they have. Only a file that says what the class of the windows is can be used."""
+    for place in _desktop_places():
+        for path in sorted((place / "applications").rglob("*.desktop")):
+            said = configparser.ConfigParser(interpolation=None, strict=False)
+            said.optionxform = str          # a capital letter counts
+            try:
+                said.read_string(path.read_text("utf-8", "replace"))
+                entry = said["Desktop Entry"]
+            except (OSError, KeyError, configparser.Error):
+                continue
+            for key, name in entry.items():
+                if key.partition("[")[0] == "Name" and entry.get("StartupWMClass"):
+                    yield Listed(entry["StartupWMClass"], name)
+
+
+# -- what the capture module and the desktop answer ------------------------------------------------
+
+def how(dirs: paths.Dirs) -> str:
+    """How the recorder of this computer leaves an application out: the answer of the capture module
+    that its settings name (`shared.Capture.leaves_out`), "cut", "plain" or "". It is "" as well for
+    a recorder without a module, for a module that cannot be used and for one that gives no such
+    answer, because nothing can be promised of them.
+
+    Raises `OSError` or `ValueError` where the recorder's settings cannot be read."""
+    return _how(_settings(dirs))
+
+
+def sentences(dirs: paths.Dirs) -> list[str]:
+    """What a person is told of leaving applications out on this computer (`front.sentences`).
+    Raises what `how` does."""
+    cfg = _settings(dirs)
+    answer = _how(cfg)
+    return _sentences(answer, bool(answer) or _tells_windows(cfg))
+
+
+def look(dirs: paths.Dirs) -> tuple[list[Window], tuple[int, int]] | None:
+    """The windows that are on the screen at this moment, from front to back, and the size of that
+    screen, for a command. None where JobOS cannot look at them, or the desktop does not tell them.
+
+    Raises `OSError` with a sentence where there is no answer, and what `how` does."""
+    from jobos.client.recorder import supervisor
+
+    cfg = _settings(dirs)
+    if not (_built_in(cfg) and _tells_windows(cfg)):
+        return None
+    module = supervisor.capture_module()
+    if SYSTEM != "mac":
+        return module.look(cfg) if hasattr(module, "look") else None
+    if not hasattr(module, "windows"):
+        return None
+    return ([Window(**{**one, "box": tuple(one["box"])})
+             for one in module.windows(module.app_program(cfg))], module.screen_pixels())
+
+
+def _settings(dirs: paths.Dirs) -> dict:
+    from jobos.client.recorder import supervisor
+
+    return supervisor.load_config(dirs.config / "recorder.json")
+
+
+def _built_in(cfg: dict) -> bool:
+    from jobos.client.recorder import modules
+
+    return cfg.get("capture") == modules.AUTO
+
+
+def _how(cfg: dict) -> str:
+    from jobos.client.recorder import modules, supervisor
+
+    try:
+        # A recorder that uses no module (`modules.NONE`) has none that can be loaded.
+        capture = supervisor.capture_module().Capture if _built_in(cfg) else modules.load(cfg)
+        answer = capture.leaves_out(cfg)
+    except Exception:       # the code of a package can raise anything
+        return ""
+    return answer if answer in ("cut", "plain") else ""
+
+
+def _tells_windows(cfg: dict) -> bool:
+    """Whether the desktop tells other programs which windows are open. One on Wayland does not."""
+    from jobos.client.recorder import linux
+
+    return SYSTEM != "linux" or not _built_in(cfg) or linux.local_session()[1] != "wayland"

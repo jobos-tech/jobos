@@ -120,6 +120,7 @@ TABLE: dict[str, tuple[Row, ...]] = {
         _replaced(r"agents\.json", Class.SETTINGS),
         # Whether JobOS looks once a day for a newer one (`jobos.newer`).
         _replaced(r"look\.json", Class.SETTINGS),
+        _replaced(r"leave-out\.json", Class.SETTINGS),
         # A person writes these two. JobOS only reads them.
         Row(r"(?:server|recorder)\.json", Class.SETTINGS),
     ),
@@ -172,6 +173,7 @@ TABLE: dict[str, tuple[Row, ...]] = {
         _replaced(r"reader-status\.json", Class.WORKING),
         _directory("reader", Class.WORKING, _filled(f"jobos-{_JOB}", Class.WORKING)),
         _replaced(r"capture\.json", Class.WORKING),
+        _directory("front", Class.WORKING, _replaced(r"list\.json", Class.WORKING)),
         _replaced(r"allow-screen\.request", Class.WORKING),
         _replaced("portal-token", Class.WORKING),
         _replaced(r"deletions\.json", Class.WORKING),

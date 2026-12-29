@@ -49,7 +49,7 @@ from pathlib import Path
 from typing import Callable
 
 from jobos import about, files, paths, programs, ring
-from jobos.client import pairing
+from jobos.client import leave_out, pairing
 from jobos.client.recorder import AlreadyRunning, helper_environment, modules, needs, shared
 from jobos.client.recorder.listening import Listening
 
@@ -182,6 +182,8 @@ def defaults() -> dict:
         # does: it is there for as long as this computer is paired with a server.
         "pause_path": str(found.state / "paused"),
         "bound_path": str(found.state / "paired"),
+        # What the person has left out of the recording, and has recorded that JobOS leaves out.
+        "leave_out_path": str(leave_out.settings_file(found)),
         # Where the recorder notes which ring it has claimed, for the commands.
         "note_path": str(pairing.ring_note(found)),
         "python": sys.executable,
@@ -1358,6 +1360,8 @@ class Ring:
         # The word for the gate where the last pass recorded nothing although the capture
         # module allowed it (`allowed`), "" where the module's own word stands.
         self.overruled = ""
+        # Why the list of what is left out is not what it should be, as the log has it.
+        self.list_trouble = ""
         self.started_at = now()
         # With the process's number in the status, what `jobos client stop` knows it by.
         self.started = process_start(os.getpid())
@@ -1555,6 +1559,24 @@ class Ring:
         except OSError:
             pass
 
+    def see_to_the_list(self) -> None:
+        """Have the list of what is left out in force before this pass starts a writer
+        (`leave_out.put_in_force`): as this JobOS has it, and as the person has changed it by hand.
+
+        Where the person's list cannot be read, the one that is in force stays. The log has the
+        reason once, and the next pass looks again."""
+        person, trouble = self.cfg.get("leave_out_path"), ""
+        try:
+            if person:
+                leave_out.put_in_force(Path(person), Path(self.cfg["state_dir"]))
+        except leave_out.Unreadable as unreadable:
+            trouble = str(unreadable)
+        except OSError as error:
+            trouble = f"the list of what is left out could not be written: {error}"
+        if trouble and trouble != self.list_trouble:
+            log(self.logfh, trouble)
+        self.list_trouble = trouble
+
     def allowed(self, answer: str) -> str:
         """The signal of this pass: what the capture module has answered, or "" while this
         computer is not paired or recording is paused.
@@ -1663,6 +1685,7 @@ class Ring:
                 self.follow()
                 self.note()
                 self.let_go_of_the_pause()
+                self.see_to_the_list()
                 if self.away():
                     # The module is not asked. It could open the screen, and nothing would be
                     # recorded.

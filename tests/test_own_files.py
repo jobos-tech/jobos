@@ -57,6 +57,7 @@ WORKING = {
         "the lock of a session of the reader": "reader/jobos-acme/recorder.lock",
         "the picture of a chat page": "reader/jobos-0a1b2c3d4e5f/frame-ab12cd34/frame.jpg",
         "the last report of the capture module": "capture.json",
+        "what is left out of the pictures on this system": "front/list.json",
         "a request to ask for the screen": "allow-screen.request",
         "the desktop's permission to go on without asking": "portal-token",
         "the deletions that are not finished": "deletions.json",
@@ -93,7 +94,8 @@ SETTINGS = {"config": {"the server's settings": "server.json",
                        "the recorder's settings": "recorder.json",
                        "the key to the server": "owner-token",
                        "the agents that have the plugin": "agents.json",
-                       "whether JobOS looks for a newer one": "look.json"}}
+                       "whether JobOS looks for a newer one": "look.json",
+                       "what the person has left out of the recording": "leave-out.json"}}
 
 RECORDS = {"data": {
     "the records": "server.db",
@@ -136,12 +138,12 @@ WRITTEN_ANEW = {
     "state": ("server.json", "server.log.pid", "client.log.pid", "acme-20260314T101500.jpg",
               "paired", "paused", "recorded-for.json", "recorder-ring.json", "uploaded.json",
               "unanswered.json", "deliver-now.request", "reader-status.json", "capture.json",
-              "allow-screen.request", "portal-token", "deletions.json", "update.json",
-              "helper.json", "newer.json"),
+              "front/list.json", "allow-screen.request", "portal-token", "deletions.json",
+              "update.json", "helper.json", "newer.json"),
     "data": ("ring/status.json", "ring/tracks.json", "jobs/acme/meetings/20260314T1015-0123.json",
              "jobs/acme/meetings/20260314T1015-0123.txt"),
     "config": ("client.json", "reader.json", "owner-token", "agents.json", "look.json",
-               ".signing-room"),
+               ".signing-room", "leave-out.json"),
 }
 """What is replaced in one step, so that a program which ends in the middle leaves another file."""
 
@@ -150,6 +152,7 @@ NOT_OWN = {
               "my-paired", "my-20260314.jpg", "acme-20260314T101500.png", "transcribe/notes.txt",
               "transcribe/acme/far.wav", "reader/notes.txt", "reader/mine/recorder.lock",
               "deletions/notes.txt", "server.db", "recorder.json", "portal-token.bak",
+              "list.json", "front/notes.txt", "front/leave-out.json", "leave-out.json",
               "recorder.log.ab_9xy01.tmp", "jobs/acme/notes.txt", "play/holiday.mp4",
               "play/jobos-play-1773483300-ab_9xy01.mp4", "play/jobos-play-acme-1773483300-cut.mp4",
               "jobos-play-acme-1773483300-ab_9xy01.mp4", "usage/notes.txt", "usage/0a0a.json",
