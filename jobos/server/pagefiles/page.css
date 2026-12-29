@@ -487,6 +487,11 @@ h2 {
   min-height: 3em;
 }
 
+/* The link to what the day went to, which the last hours do not have. */
+#day-work:empty {
+  display: none;
+}
+
 /* The table of the keys, which a line under the bars opens. */
 .keys {
   margin-top: 0.375rem;
@@ -1213,11 +1218,11 @@ main {
     line-height: 1.15;
   }
 
-  /* What is under the pointer, the sentence of the last hours and the line that opens the table of
-     the keys share a line where they fit. The first has what the other two leave it and keeps its
-     one line, so that nothing below moves with the pointer: where its words are wider, as they are
-     with wider type, an ellipsis stands for those that the line does not hold. The table has a line
-     of its own. */
+  /* What is under the pointer, the sentence of the last hours or the link of a day, and the line
+     that opens the table of the keys share a line where they fit. The first has what the other two
+     leave it and keeps its one line, so that nothing below moves with the pointer: where its words
+     are wider, as they are with wider type, an ellipsis stands for those that the line does not
+     hold. The table has a line of its own. */
   .recorded .under {
     flex: 1 1 44rem;
     overflow: hidden;
@@ -1225,7 +1230,8 @@ main {
     white-space: nowrap;
   }
 
-  #soon {
+  #soon,
+  #day-work {
     flex: 0 1 auto;
   }
 

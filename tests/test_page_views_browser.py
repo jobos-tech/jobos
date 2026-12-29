@@ -326,7 +326,7 @@ class Addresses(Viewed):
         """As a person reads the row. No other test holds it whole, so a view that is added is given
         its place here."""
         self.assertEqual(self.seen["alone"]["row"], [
-            "Timeline", "Search", "Tasks", "Memory", "Environment variables", "AI usage",
+            "Timeline", "Work", "Search", "Tasks", "Memory", "Environment variables", "AI usage",
             "Computers", "Settings"])
 
     def test_the_row_has_a_link_for_each_view_and_marks_the_one_that_is_shown(self):

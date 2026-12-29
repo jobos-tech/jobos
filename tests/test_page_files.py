@@ -52,6 +52,8 @@ SIZES = {
     "variables.css": 3_000,
     "variables.js": 33_000,
     "stretch.js": 31_000,
+    "work.css": 2_000,
+    "work.js": 18_000,
 }
 NAMES = sorted(SIZES)
 SCRIPTS = [name for name in NAMES if name.endswith(".js")]
@@ -295,8 +297,7 @@ class Files(unittest.TestCase):
         self.assertEqual(named.pop("file"), "/v1/page/download/{pass}")
         # The server answers these for the page, and nothing on the page asks for them yet.
         later = (
-            "/v1/owner/jobs/acme/work", "/v1/owner/jobs/acme/work/hours",
-            "/v1/owner/jobs/acme/work/piece",
+            "/v1/owner/jobs/acme/work/hours", "/v1/owner/jobs/acme/work/piece",
         )
         # The page may send these changes, and nothing on it does yet.
         sent_later = (

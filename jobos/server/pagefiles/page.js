@@ -40,6 +40,8 @@ import { chosen, whose } from "./clock.js";
 const VIEWS = [
   { name: "timeline", label: "Timeline", file: "./timeline.js",
     words: ["day", "client", "at", "from", "to", "clients"], lasting: ["day"] },
+  { name: "work", label: "Work", file: "./work.js", words: ["date", "week", "piece"],
+    lasting: [] },
   { name: "search", label: "Search", file: "./search.js", words: ["since", "until", "of"],
     lasting: [] },
   { name: "tasks", label: "Tasks", file: "./tasks.js", words: ["task"], lasting: [] },
@@ -96,7 +98,8 @@ const ADDRESSES = {
   cancel: "/v1/owner/jobs/{job}/downloads/{download}/cancel",
   delete: "/v1/owner/jobs/{job}/downloads/{download}/delete",
   pass: "/v1/owner/jobs/{job}/downloads/{download}/pass",
-  file: "/v1/page/download/{pass}"
+  file: "/v1/page/download/{pass}",
+  work: "/v1/owner/jobs/{job}/work"
 };
 
 /* The name under which the storage of this tab keeps the key. */

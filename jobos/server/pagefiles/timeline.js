@@ -217,6 +217,7 @@ export function leave(over) {
                            known: { stretches: [], meetings: [] } });
     empty(byId("bars"));
     empty(byId("meetings"));
+    empty(byId("day-work"));
     byId("met").textContent = "";
     under();
     byId("day").value = "";
@@ -267,6 +268,12 @@ async function load(day, client, at, named) {
   }
   byId("day").value = day || "";
   byId("later").setAttribute("aria-label", day === null ? "Today" : "The day after");
+  empty(byId("day-work"));
+  if (day !== null) {
+    const link = make("a", "", "The work of this day");
+    link.href = page.link("work", { day: day, date: day });
+    byId("day-work").append(link);
+  }
   if (day === null) {
     page.title(byId("last").textContent);
   } else {

@@ -204,6 +204,8 @@ FILES = {
     "/page/memory.css": ("memory.css", "text/css; charset=utf-8"),
     "/page/downloads.js": ("downloads.js", "text/javascript; charset=utf-8"),
     "/page/downloads.css": ("downloads.css", "text/css; charset=utf-8"),
+    "/page/work.js": ("work.js", "text/javascript; charset=utf-8"),
+    "/page/work.css": ("work.css", "text/css; charset=utf-8"),
 }
 """The page's own addresses: the file behind each, and the kind it is sent as."""
 
