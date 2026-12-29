@@ -441,12 +441,16 @@ function meetingOf(id) {
 
 /* The meeting that holds a moment of a bar, or null. The server finds the meetings pairing by
    pairing and widens each a little, so two of one computer can hold the same moment. The one whose
-   transcript is shown already stays. */
+   transcript is shown already stays. One that may still be going on also holds what comes after its
+   sound and is in no other: the pictures go on when a call falls silent, and the newest of them is
+   the moment that the view chooses by itself. */
 function meetingAt(client, at) {
-  const held = state.known.meetings.filter(function (one) {
-    return barOf(one.client) === client && one.start <= at && at < one.end;
+  const begun = state.known.meetings.filter(function (one) {
+    return barOf(one.client) === client && one.start <= at;
   });
-  return held.filter(function (one) { return one.id === state.heard; })[0] || held[0] || null;
+  const held = begun.filter(function (one) { return at < one.end; });
+  return held.filter(function (one) { return one.id === state.heard; })[0] || held[0] ||
+    begun.filter(function (one) { return one.so_far; })[0] || null;
 }
 
 /* The nearest minute to the end of a recording, by which that end is told: a recording can end with

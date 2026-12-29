@@ -149,11 +149,11 @@ class Call(Lately):
              "open": open}])["added"], getattr(cls, "meeting", None)][:1]
 
     @classmethod
-    def say(cls, number, turns):
+    def say(cls, number, turns, seconds=SOUND):
         """A recording was heard, by a child that knew when somebody last asked for that."""
         asked = cls.store.meeting("acme", cls.meeting)["anew_at"]
         cls.store.heard.write({**cls.files[number], "anew_at": asked}, {
-            "turns": turns, "seconds": SOUND, "engine": "example", "model": "small",
+            "turns": turns, "seconds": seconds, "engine": "example", "model": "small",
             "language": "en"})
 
     @classmethod
@@ -562,6 +562,67 @@ class Behind(Call, Watched):
         self.assertEqual((before["turn"], before["whole"]), ("Turn 29 of 3.", True))
         self.assertRegex(after["turn"], r"^Turn \d+ of 4\.$")
         self.assertTrue(after["whole"])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Newest(Call):
+    """The page is opened after a call and nobody touches it. It shows the newest moment, and the
+    pictures go on after the sound of the call, whose file the recorder closes when the others have
+    fallen silent."""
+
+    STEPS = """
+    await begun();
+    await until("the answers of the server", function () { return !waits; });
+    await sleep(500);
+    seen.opened = told();
+    seen.current = document.querySelector("#meetings button[aria-current]") !== null;
+    /* Another pairing of the same computer has a meeting at that moment. */
+    await call("beside");
+    seen.beside = await later();
+    await call("alone");
+    seen.alone = await later();
+    /* The mark goes, and the end of the call with it to where it was heard last. */
+    await call("found", 1, false);
+    seen.over = await later();
+    """
+
+    @classmethod
+    def began(cls):
+        cls.file(0)
+        cls.file(1, seconds=100.0)
+        cls.found(3, True)
+        cls.say(0, [turn(20, "Good morning.")])
+        cls.say(1, [turn(90, "See you.")], seconds=100.0)
+
+    @classmethod
+    def beside(cls):
+        cls.store.leave(cls.who["laptop"])
+        cls.again = cls.store.pair(cls.store.invite("acme"), "laptop", "linux")[0].id
+        cls.store.set_meetings("acme", cls.again, BEGAN + P, [
+            {"start": BEGAN + P, "end": BEGAN + 2 * P, "sound": "2" * 64, "open": False}])
+
+    @classmethod
+    def alone(cls):
+        cls.store.set_meetings("acme", cls.again, BEGAN + P, [])
+
+    def test_the_words_of_the_call_are_there_without_a_click(self):
+        opened = self.seen["opened"]
+        self.assertEqual(self.call("opened")[0], self.spans("12:00", "12:07", " so far"))
+        self.assertEqual((opened["heard"], opened["lines"]), ("", [
+            self.line(20, "Good morning."), self.line(390, "See you."),
+            GOES_ON.format(self.minute("12:07"))]))
+        self.assertTrue(self.seen["current"], "the call is marked in the list")
+
+    def test_a_meeting_that_holds_the_moment_by_its_times_goes_first(self):
+        beside, alone = self.seen["beside"], self.seen["alone"]
+        self.assertEqual((beside["heard"], beside["lines"]),
+                         ("This meeting has no words yet: waiting for its transcript.", []))
+        self.assertEqual(alone["lines"], self.seen["opened"]["lines"])
+
+    def test_a_meeting_that_is_over_holds_no_moment_after_its_end(self):
+        self.assertEqual(self.call("over")[0], self.spans("12:00", "12:05"))
+        self.assertEqual((self.seen["over"]["heard"], self.seen["over"]["lines"]),
+                         ("A moment within a meeting shows here what was said in it.", []))
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
