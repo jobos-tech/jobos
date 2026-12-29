@@ -116,6 +116,11 @@
   font: 0.875rem/1.5 var(--mono);
 }
 
+/* A field that hides what stands in it. The view asks the browser whether it knows this style. */
+.masked {
+  -webkit-text-security: disc;
+}
+
 /* What the person has to know before typing: that it can be seen. */
 .warning {
   margin-top: 0.25rem;

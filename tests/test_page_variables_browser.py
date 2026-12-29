@@ -40,6 +40,7 @@ BY_ACCIDENT = ("Shown by accident? Change the value where it is used. jobos serv
                "it only from the recording of this job and of the time that you name.")
 NOT_COPIED = "This browser did not let the page copy it. Show it to copy it yourself."
 EXACTLY = "Kept exactly as written, quotes and spaces included."
+ANY_LINES = "One line or several, such as a key. Enter begins a new line."
 ONE_LINE = ("One line. For a value of several lines, such as a key, open the other field: this one "
             "takes the line breaks out.")
 SEEN = ("What you type or paste here can be seen, and is in the recording if this computer is "
@@ -240,12 +241,17 @@ class InVariables(Settled):
         for environment, name, value, about in cls.HAS:
             cls.store.variables.set("acme", environment, name, "command", 0, value, about)
 
+    # Whether the browser says that it has the style that hides what stands in a field.
+    HIDES = True
+
     @classmethod
     def sent(cls, name, data):
         data = super().sent(name, data)
         if name == "variables.js":
             data += (b"\nwindow.handed = Object.assign(window.handed || {}, "
                      b"{ variables: function () { return page; } });\n")
+            if not cls.HIDES:
+                data += b"CSS.supports = function () { return false; };\n"
         return data
 
     @classmethod
@@ -901,7 +907,6 @@ class Forgotten(InVariables):
       await opened("job=acme&view=variables");
       await reached();
       await press(item("dev", "DB_HOST"), "Show");
-      await press(part("Add a variable"), "Several lines");
       type(part("Add a variable"), "Value", "a drafted value\\nof two lines");
       type(part("Add a variable"), "Name", "A_DRAFT");
       return there();
@@ -1087,7 +1092,7 @@ class Fields(InVariables):
     seen.looks = Array.from(adding.querySelectorAll("button")).map(function (one) {
       return [one.textContent, one.className];
     });
-    seen.alike = Array.from(adding.querySelectorAll("input, select")).filter(visible).map(
+    seen.alike = Array.from(adding.querySelectorAll("input, select, textarea")).filter(visible).map(
       function (one) {
         const style = getComputedStyle(one);
         return [style.width, style.height, style.display, style.borderTopColor,
@@ -1103,38 +1108,23 @@ class Fields(InVariables):
     type(adding, "Environment", "prod");
     seen.back = form(adding);
 
-    /* The field of several lines: what stands there before a key is pressed. */
-    type(adding, "Value", "typed while it was hidden");
-    await press(adding, "Several lines");
-    let field = fieldOf(adding, "Value");
-    const warning = adding.querySelector(".warning");
-    seen.several = {
-      kind: field.type, holds: field.value, place: document.activeElement === field,
-      above: warning.getBoundingClientRect().bottom <= field.getBoundingClientRect().top,
-      seen: visible(warning), described: described(field), spelled: field.spellcheck,
-      complete: field.autocomplete, buttons: form(adding).buttons
-    };
-    seen.moved = [anywhere("typed while it was hidden")];
-    function instead() {
-      return adding.querySelector(".warning code").textContent;
+    /* The field for a value, empty, with several lines and with one. */
+    const field = fieldOf(adding, "Value");
+    function looks() {
+      return [getComputedStyle(field).webkitTextSecurity, field.rows];
     }
-    seen.commands = [instead()];
+    seen.hides = [looks()];
+    type(adding, "Value", "made up\\nof two lines");
+    seen.hides.push(looks());
+    type(adding, "Value", "made up");
+    seen.hides.push(looks());
+    seen.corrects = ["autocapitalize", "autocorrect", "spellcheck"].map(function (one) {
+      return field.getAttribute(one);
+    });
+    type(adding, "Value", "");
     type(adding, "Name", "TLS_KEY");
-    seen.commands.push(instead());
-    type(adding, "Environment", "default");
-    seen.commands.push(instead());
     type(adding, "Environment", "");
-    seen.commands.push(instead());
     type(adding, "Name of the new environment", "stage");
-    seen.commands.push(instead());
-    type(adding, "Value", "seen while\\nit was typed");
-    seen.moved.push(anywhere("seen while"));
-    await press(adding, "One line");
-    field = fieldOf(adding, "Value");
-    seen.one = [field.type, field.value, document.activeElement === field,
-      adding.querySelector(".warning") === null, form(adding).buttons];
-    seen.moved.push(anywhere("seen while"));
-    seen.sent = sent.slice();
 
     /* The list comes again while something is typed. The environment that is chosen goes, and
        another one comes. */
@@ -1153,18 +1143,27 @@ class Fields(InVariables):
     seen.kept = [form(adding).fields, same === fieldOf(adding, "Environment").options[1]];
     """
 
-    def test_the_part_has_the_four_fields_the_way_to_the_other_field_and_one_dark_button(self):
+    def test_the_part_has_the_four_fields_and_one_dark_button(self):
         self.assertEqual(self.seen["begins"], {
             "fields": {"Environment": "default", "Name": "", "Value": "", "Description": ""},
-            "buttons": ["Several lines", "Add"], "trouble": []})
+            "buttons": ["Add"], "trouble": []})
         self.assertEqual(self.seen["entries"], ["Default", "dev", "prod", "New environment…"])
-        self.assertEqual(self.seen["looks"], [["Several lines", "quiet"], ["Add", "button"]])
+        self.assertEqual(self.seen["looks"], [["Add", "button"]])
 
-    def test_the_field_for_a_value_hides_one_line_and_no_field_is_completed(self):
+    def test_the_field_for_a_value_is_none_for_a_password_and_no_field_is_completed(self):
+        """A browser offers to keep what is typed into a field for a password, and can type it into
+        the next one by itself. A text field that the style hides is such a one to Safari. One of
+        several lines is not."""
         self.assertEqual(self.seen["kinds"], [
             ["select-one", "off", []], ["text", "off", []],
-            ["password", "off", [EXACTLY, ONE_LINE]], ["text", "off", []]])
+            ["textarea", "off", [EXACTLY, ANY_LINES]], ["text", "off", []]])
         self.assertIs(self.seen["spelled"], False, "a name is no word of a language")
+
+    def test_the_field_for_a_value_hides_every_line_and_is_one_row_high_for_one(self):
+        self.assertEqual(self.seen["hides"], [["disc", 1], ["disc", 6], ["disc", 1]])
+
+    def test_no_browser_corrects_what_is_typed_there(self):
+        self.assertEqual(self.seen["corrects"], ["off", "off", "false"])
 
     def test_the_fields_look_the_same_and_are_equally_far_apart(self):
         self.assertEqual(len(self.seen["alike"]), 4)
@@ -1178,12 +1177,174 @@ class Fields(InVariables):
         self.assertEqual(self.seen["back"]["fields"], {
             "Environment": "prod", "Name": "", "Value": "", "Description": ""})
 
+    def test_the_environment_that_is_chosen_stays_so_when_the_list_comes_again(self):
+        """Also where it has gone with its last variable: what is added makes it anew. With another
+        one in its place a value would come to where nobody meant it to be."""
+        self.assertEqual(self.seen["gone"], [
+            ["Default", "dev", "test", "prod", "New environment…"], "prod"])
+        self.assertEqual(self.seen["left"], [
+            ["Default", "dev", "test", "New environment…"], "dev"])
+        self.assertEqual(self.seen["kept"], [
+            {"Environment": "", "Name of the new environment": "stage", "Name": "TLS_KEY",
+             "Value": "", "Description": ""}, True], "and a list that is the same is left alone")
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class QuickBlanks(InVariables):
+    """macOS makes a period and a blank of two blanks that are typed quickly. The steps type with
+    the events that Chrome 159 and Firefox 162 gave there: the browser selects the range that is to
+    be replaced, which can be that of an earlier pair, and announces both characters at once."""
+
+    HAS = SOME
+
+    STEPS = """
+    const field = fieldOf(part("Add a variable"), "Value");
+    let heard = 0;
+    field.parentNode.addEventListener("input", function () { heard += 1; });
+    /* A key, or several that come as one: their text, and the range that it takes the place of. */
+    function key(text, from, to) {
+      field.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true }));
+      if (to) {
+        field.setSelectionRange(from, to);
+      }
+      if (field.dispatchEvent(new InputEvent("beforeinput", {
+        inputType: "insertText", data: text, bubbles: true, cancelable: true }))) {
+        document.execCommand("insertText", false, text);
+      }
+    }
+    function keys(...typed) {
+      field.value = "";
+      field.focus();
+      heard = 0;
+      typed.forEach(function (one) { key(...one); });
+      return [field.value, field.selectionStart, field.selectionEnd, heard];
+    }
+    seen.two = keys(["a"], [" "], [". ", 1, 2], ["b"]);
+    seen.three = keys(["a"], [" "], [". ", 1, 2], [". ", 1, 2], ["b"]);
+    seen.four = keys(["a"], [" "], [". ", 1, 2], [" "], [" "], ["b"]);
+    seen.pairs = keys(["a"], [" "], [". ", 1, 2], ["b"], [" "], [". ", 1, 2], ["c"]);
+
+    keys(["a"], [" "], ["b"]);
+    field.setSelectionRange(2, 2);
+    key(". ", 1, 2);
+    seen.moved = [field.value, field.selectionStart];
+
+    seen.meant = keys(["a"], [". "], ["b"]);
+    seen.single = keys(["a"], [" "], ["."], [" "], ["b"]);
+    keys(["a"], [" "]);
+    const paste = new InputEvent("beforeinput", { inputType: "insertFromPaste", data: ". ",
+      bubbles: true, cancelable: true });
+    field.dispatchEvent(paste);
+    seen.pasted = [paste.defaultPrevented, field.value];
+    """
+
+    def test_two_blanks_and_more_stay_what_was_typed(self):
+        """In a field that hides them nobody would see that the value is another one. The form hears
+        of each as it hears of a key."""
+        self.assertEqual(self.seen["two"], ["a  b", 4, 4, 4])
+        self.assertEqual(self.seen["three"], ["a   b", 5, 5, 5])
+        self.assertEqual(self.seen["four"], ["a    b", 6, 6, 6])
+        self.assertEqual(self.seen["pairs"], ["a  b  c", 7, 7, 7])
+
+    def test_the_blank_goes_to_where_the_caret_was_at_the_key(self):
+        self.assertEqual(self.seen["moved"], ["a  b", 3])
+
+    def test_a_period_and_a_blank_that_were_meant_are_left_alone(self):
+        self.assertEqual(self.seen["meant"], ["a. b", 4, 4, 3], "as one that is dictated")
+        self.assertEqual(self.seen["single"], ["a . b", 5, 5, 5])
+        self.assertEqual(self.seen["pasted"], [False, "a "])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class WithoutTheStyle(InVariables):
+    """A browser that cannot hide what stands in a field of several lines. Its field for a value is
+    one for a password, and at a press one of several lines comes in its place, which shows them."""
+
+    HAS = SOME
+    BUDGET = 400_000
+    HIDES = False
+
+    STEPS = """
+    const adding = part("Add a variable");
+    let field = fieldOf(adding, "Value");
+    function instead() {
+      return adding.querySelector(".warning code").textContent;
+    }
+    seen.begins = { kind: field.type, described: described(field), complete: field.autocomplete,
+                    buttons: Array.from(adding.querySelectorAll("button")).map(function (one) {
+                      return [one.textContent, one.className]; }) };
+    seen.alike = Array.from(adding.querySelectorAll("input, select")).filter(visible).map(
+      function (one) {
+        const style = getComputedStyle(one);
+        return [style.width, style.height, style.display, style.borderTopColor,
+                style.borderTopLeftRadius, style.backgroundColor, style.marginTop].join();
+      });
+
+    /* What stands at the field of several lines before a key is pressed. */
+    type(adding, "Environment", "prod");
+    type(adding, "Value", "typed while it was hidden");
+    await press(adding, "Several lines");
+    field = fieldOf(adding, "Value");
+    const warning = adding.querySelector(".warning");
+    seen.several = {
+      kind: field.type, holds: field.value, place: document.activeElement === field,
+      above: warning.getBoundingClientRect().bottom <= field.getBoundingClientRect().top,
+      seen: visible(warning), described: described(field), spelled: field.spellcheck,
+      complete: field.autocomplete, rows: field.rows, buttons: form(adding).buttons
+    };
+    seen.moved = [anywhere("typed while it was hidden")];
+    seen.commands = [instead()];
+    type(adding, "Name", "TLS_KEY");
+    seen.commands.push(instead());
+    type(adding, "Environment", "default");
+    seen.commands.push(instead());
+    type(adding, "Environment", "");
+    seen.commands.push(instead());
+    type(adding, "Name of the new environment", "stage");
+    seen.commands.push(instead());
+    type(adding, "Value", "seen while\\nit was typed");
+    seen.moved.push(anywhere("seen while"));
+    await press(adding, "One line");
+    field = fieldOf(adding, "Value");
+    seen.one = [field.type, field.value, document.activeElement === field,
+      adding.querySelector(".warning") === null, form(adding).buttons];
+    seen.moved.push(anywhere("seen while"));
+    seen.sent = sent.slice();
+
+    await press(adding, "Several lines");
+    type(adding, "Value", /*LINES*/);
+    await press(adding, "Add");
+    seen.added = [sent.splice(0)[0].value, fieldOf(adding, "Value").type, anywhere(/*LINES*/)];
+
+    const host = item("dev", "DB_HOST");
+    await press(host, "Change");
+    seen.change = [fieldOf(host, "Value").type, described(fieldOf(host, "Value")),
+                   sees(host, ".change button")];
+    type(host, "Value", "one");
+    await press(host, "Save");
+    seen.asks = question(host) !== null;
+    await press(host, "Several lines");
+    seen.gone = [question(host), form(host).fields.Value,
+                 host.querySelector(".warning code").textContent];
+    """
+
+    @classmethod
+    def given(cls):
+        return {**super().given(), "LINES": LINES}
+
+    def test_the_field_is_one_for_a_password_and_leads_to_the_other_one(self):
+        begins = self.seen["begins"]
+        self.assertEqual((begins["kind"], begins["complete"], begins["described"]),
+                         ("password", "off", [EXACTLY, ONE_LINE]))
+        self.assertEqual(begins["buttons"], [["Several lines", "quiet"], ["Add", "button"]])
+        self.assertEqual((len(self.seen["alike"]), len(set(self.seen["alike"]))), (4, 1))
+
     def test_the_warning_stands_above_the_field_of_several_lines_before_a_key_is_pressed(self):
         command = "jobos server env set acme NAME --env prod --file FILE"
         self.assertEqual(self.seen["several"], {
             "kind": "textarea", "holds": "", "place": True, "above": True, "seen": True,
             "described": [SEEN + command, EXACTLY], "spelled": False, "complete": "off",
-            "buttons": ["One line", "Add"]})
+            "rows": 6, "buttons": ["One line", "Add"]})
 
     def test_the_command_that_shows_nothing_is_for_what_the_other_fields_say(self):
         """A word in capitals stands where nothing is typed yet. Default needs no option."""
@@ -1198,16 +1359,17 @@ class Fields(InVariables):
         self.assertEqual(self.seen["one"], ["password", "", True, True, ["Several lines", "Add"]])
         self.assertEqual(self.seen["sent"], [], "nothing of it was sent")
 
-    def test_the_environment_that_is_chosen_stays_so_when_the_list_comes_again(self):
-        """Also where it has gone with its last variable: what is added makes it anew. With another
-        one in its place a value would come to where nobody meant it to be."""
+    def test_the_field_that_shows_what_is_typed_closes_when_the_value_is_sent(self):
+        self.assertEqual(self.seen["added"], [LINES, "password", False])
+
+    def test_a_change_has_the_same_two_fields(self):
+        """The question that was asked about what stood in the one goes with it."""
+        self.assertEqual(self.seen["change"], [
+            "password", [STAYS, EXACTLY, ONE_LINE],
+            ["Several lines", "Make it empty", "Save", "Cancel"]])
+        self.assertIs(self.seen["asks"], True)
         self.assertEqual(self.seen["gone"], [
-            ["Default", "dev", "test", "prod", "New environment…"], "prod"])
-        self.assertEqual(self.seen["left"], [
-            ["Default", "dev", "test", "New environment…"], "dev"])
-        self.assertEqual(self.seen["kept"], [
-            {"Environment": "", "Name of the new environment": "stage", "Name": "TLS_KEY",
-             "Value": "", "Description": ""}, True], "and a list that is the same is left alone")
+            None, "", "jobos server env set acme DB_HOST --env dev --file FILE"])
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -1249,10 +1411,9 @@ class Added(InVariables):
     seen.rests = [adds.textContent, byId("copied").textContent];
 
     type(adding, "Name", "OTHER_KEY");
-    await press(adding, "Several lines");
     type(adding, "Value", /*LINES*/);
     await add();
-    seen.several = { sent: sent.splice(0), form: form(adding), kind: fieldOf(adding, "Value").type,
+    seen.several = { sent: sent.splice(0), form: form(adding), rows: fieldOf(adding, "Value").rows,
                      there: [/*ONE*/, /*LINES*/].filter(anywhere) };
 
     type(adding, "Environment", "");
@@ -1315,13 +1476,12 @@ class Added(InVariables):
         self.assertEqual(self.seen["several"]["sent"], [self.body("OTHER_KEY", LINES)])
 
     def test_the_fields_are_empty_afterward_and_the_environment_stays(self):
-        """The field of several lines, which shows what is typed, closes with it."""
+        """And the one for a value is one row high again."""
         kept = {"Environment": "dev", "Name": "", "Value": "", "Description": ""}
         self.assertEqual((self.seen["one"]["form"], self.seen["one"]["there"]), (kept, []))
         several = self.seen["several"]
-        self.assertEqual((several["form"], several["kind"], several["there"]), (
-            {"fields": kept, "buttons": ["Several lines", "Added"], "trouble": []}, "password",
-            []))
+        self.assertEqual((several["form"], several["rows"], several["there"]), (
+            {"fields": kept, "buttons": ["Added"], "trouble": []}, 1, []))
 
     def test_an_environment_is_made_with_its_first_variable_and_is_the_chosen_one_then(self):
         another = self.seen["another"]
@@ -1441,22 +1601,22 @@ class NotAdded(InVariables):
         for what, (_, sentence) in self.WRONG.items():
             with self.subTest(what=what):
                 self.assertEqual(self.seen["refused"][what], [
-                    [f"The server answered: {sentence}."], True, ["Several lines", "Add"]])
+                    [f"The server answered: {sentence}."], True, ["Add"]])
         self.assertEqual(self.seen["under"], ["trouble", "alert"])
         self.assertEqual(self.seen["cards"], ["Default, 2 variables", "dev, 2 variables",
                                               "prod, 1 variable"])
 
     def test_where_no_answer_comes_the_fields_are_kept_until_the_next_press(self):
         self.assertEqual(self.seen["silent"], {
-            "fields": self.TYPED, "buttons": ["Several lines", "Add"], "trouble": [UNREACHABLE]})
+            "fields": self.TYPED, "buttons": ["Add"], "trouble": [UNREACHABLE]})
         self.assertEqual(self.seen["asks"], [], "and it is not said any more")
 
     def test_a_press_while_the_one_before_is_not_answered_sends_nothing(self):
         self.assertEqual((self.seen["twice"], self.seen["next"]), (1, 1))
-        self.assertEqual(self.seen["done"], ["Several lines", "Added"])
+        self.assertEqual(self.seen["done"], ["Added"])
 
     def test_the_button_does_not_say_that_it_added_when_the_next_one_is_refused(self):
-        self.assertEqual(self.seen["corrected"], ["Several lines", "Add"])
+        self.assertEqual(self.seen["corrected"], ["Add"])
 
 
 HELD = (("default", "API_URL", "http:8080/made-up", "the address"),
@@ -1565,10 +1725,8 @@ class Changes(Held):
     type(host, "Description", "another one");
     seen.gone.push(question(host));
     await press(host, "Save");
-    await press(host, "Several lines");
-    seen.gone.push(question(host), form(host).fields.Value);
-    seen.instead = host.querySelector(".warning code").textContent;
     type(host, "Value", /*LINES*/);
+    seen.gone.push(question(host));
     await press(host, "Save");
     await answer(host, "Replace");
     seen.lines = [sent.splice(0)[0].value, await value("DB_HOST")];
@@ -1605,10 +1763,10 @@ class Changes(Held):
         self.assertEqual((opened["head"], opened["label"]), ("Change TLS_KEY in dev",) * 2)
         self.assertEqual(opened["form"], {
             "fields": {"Value": "", "Description": "a key"}, "trouble": [],
-            "buttons": [*SHOWS, "Several lines", "Make it empty", "Save", "Cancel"]})
-        self.assertEqual(opened["looks"], ["quiet", "quiet", "button", "quiet"])
-        self.assertEqual((opened["kinds"], opened["place"]), (["password", "text"], "Value"))
-        self.assertEqual(opened["described"], [STAYS, EXACTLY, ONE_LINE])
+            "buttons": [*SHOWS, "Make it empty", "Save", "Cancel"]})
+        self.assertEqual(opened["looks"], ["quiet", "button", "quiet"])
+        self.assertEqual((opened["kinds"], opened["place"]), (["textarea", "text"], "Value"))
+        self.assertEqual(opened["described"], [STAYS, EXACTLY, ANY_LINES])
         self.assertEqual(opened["alert"], "alert", "the part in which a refusal is said")
 
     def test_change_leads_to_the_fields_that_are_open_and_keeps_what_was_typed(self):
@@ -1649,11 +1807,9 @@ class Changes(Held):
                           replaced["there"]), (" a newer host ", {}, "Saved", False))
 
     def test_a_question_goes_when_something_else_is_typed(self):
-        self.assertEqual(self.seen["gone"], [None, None, ""])
+        self.assertEqual(self.seen["gone"], [None, None])
 
     def test_a_value_of_several_lines_takes_the_place_of_another(self):
-        self.assertEqual(self.seen["instead"],
-                         "jobos server env set acme DB_HOST --env dev --file FILE")
         self.assertEqual(self.seen["lines"], [LINES, LINES])
 
     def test_a_value_is_made_empty_by_a_button_of_its_own(self):

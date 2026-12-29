@@ -4,10 +4,10 @@
    The page can stand on a screen that is recorded. So a value is on it only while the person has
    asked to see it. The server's list, which this view asks for, has none, and one is asked for at a
    press of Show or of Copy. What is copied goes from the server's answer to the clipboard and into
-   no element. A new value is typed into a field that hides it, unless the person opens the one of
-   several lines, which says beforehand that it does not. With the view every value, every answer
-   and all that was typed is forgotten. On a page that only reads the view has names and
-   descriptions alone, and nothing in it can be pressed.
+   no element. A new value is typed or pasted into a field that hides it. Only where a browser
+   cannot hide several lines does the field for these show them, and it says so beforehand. With the
+   view every value, every answer and all that was typed is forgotten. On a page that only reads the
+   view has names and descriptions alone, and nothing in it can be pressed.
 
    No earlier value is kept anywhere. So the page asks before one takes the place of another and
    before one is removed, and a change names the revision of the variable that the person was shown.
@@ -50,9 +50,10 @@ const BY_ACCIDENT = ["Shown by accident? Change the value where it is used. ",
   " removes it only from the recording of this job and of the time that you name."];
 const NOT_COPIED = "This browser did not let the page copy it. Show it to copy it yourself.";
 
-/* What stands at the two fields for a value. */
+/* What stands at the fields for a value. */
 const STAYS = "The value stays unless you write another one.";
 const EXACTLY = "Kept exactly as written, quotes and spaces included.";
+const ANY_LINES = "One line or several, such as a key. Enter begins a new line.";
 const ONE_LINE = "One line. For a value of several lines, such as a key, open the other field: " +
   "this one takes the line breaks out.";
 const SEEN = "What you type or paste here can be seen, and is in the recording if this computer " +
@@ -69,6 +70,9 @@ const UNSETTLED = "A value that was replaced or removed can still be read in the
    minute at once. */
 let page = null;
 let again = null;
+
+/* Whether the browser has the style that hides what stands in a field of several lines. */
+let hides = null;
 
 /* The environment that the address named, until the keyboard's place was brought to its card. */
 let sought = null;
@@ -105,6 +109,7 @@ let fields = 0;
 export function init(given) {
   page = given;
   again = page.minute(heard, missed);
+  hides = CSS.supports("-webkit-text-security", "disc");
 }
 
 /* The list is not asked for here: the page asks the question of the minute for a view that comes
@@ -514,13 +519,50 @@ function typed(kind) {
   return input;
 }
 
-/* The field for a value. It takes one line, which the browser hides as it does a password. At a
-   press one of several lines comes in its place. That one shows what is typed, because no kind of
-   field hides several lines in every browser, and the sentence above it says so before the first
-   key. What stood in the field that goes is forgotten: the one of several lines would show it, and
-   the other one would take its line breaks out. `command` gives the command that takes the value
-   from a file, which `named` writes anew. For a variable that is changed, `emptying` is the button
-   that makes the value empty, because an empty field leaves it as it is. */
+/* A field that takes one line or several and hides them by a style, typed or pasted. It is one row
+   high until a line break stands in it.
+
+   It is none for a password. Safari, Chrome and Firefox offer to keep what is typed into one of
+   those, and Chrome has typed what it kept into the next one by itself. Safari takes a text field
+   that this style hides for one as well. None of the three did so with a field of several lines.
+   The price: Chrome hands a screen reader the text of this one, and dots of one for a password.
+
+   macOS makes a period and a blank of two blanks that are typed quickly, and in a field that hides
+   them nobody would see it. Chrome and Firefox announce this as one event with both characters. It
+   is canceled, and the second blank goes to where the caret was at the key. The range that the
+   browser has selected by then is not to be relied on: it can be that of an earlier pair. */
+function masked() {
+  const input = make("textarea", "masked");
+  let caret = 0;
+
+  function noted() {
+    caret = input.selectionEnd;
+    input.rows = input.value.indexOf("\n") < 0 ? 1 : 6;
+  }
+
+  input.rows = 1;
+  input.setAttribute("autocapitalize", "off");
+  input.setAttribute("autocorrect", "off");
+  input.addEventListener("keydown", noted);
+  input.addEventListener("input", noted);
+  input.addEventListener("beforeinput", function (event) {
+    if (event.inputType === "insertText" && event.data === ". " &&
+        input.value[caret - 1] === " ") {
+      event.preventDefault();
+      input.setRangeText(" ", caret, caret, "end");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  });
+  return input;
+}
+
+/* The field for a value: one that hides every line. Where the browser cannot do that (`hides`), it
+   is one for a password, which takes one line, and at a press one of several lines comes in its
+   place. That one shows what is typed, and the sentence above it says so before the first key. What
+   stood in the field that goes is forgotten: the one of several lines would show it, and the other
+   one would take its line breaks out. `command` gives the command that takes the value from a file,
+   which `named` writes anew. For a variable that is changed, `emptying` is the button that makes
+   the value empty, because an empty field leaves it as it is. */
 function valueField(command, emptying) {
   const instead = make("code");
   let input = null;
@@ -530,22 +572,22 @@ function valueField(command, emptying) {
     const before = block;
     const exactly = make("p", "hint", EXACTLY);
     const seen = make("p", "warning", SEEN);
-    input = several ? make("textarea") : typed("password");
+    input = hides ? masked() : several ? make("textarea") : typed("password");
+    /* A browser can be set to send its maker what it checks for spelling. */
+    input.spellcheck = false;
     if (several) {
       input.rows = 6;
-      /* A browser can be set to send its maker what it checks for spelling. */
-      input.spellcheck = false;
       seen.appendChild(instead);
     }
     block = field("Value", input, several ? [seen] : [],
       (emptying ? [make("p", "hint", STAYS)] : []).concat(exactly,
-        several ? [] : make("p", "hint", ONE_LINE)));
-    joined(block, [pressed(several ? "One line" : "Several lines", function () {
+        several ? [] : make("p", "hint", hides ? ANY_LINES : ONE_LINE)));
+    joined(block, (hides ? [] : [pressed(several ? "One line" : "Several lines", function () {
       opened(!several);
       page.focus(input);
       /* What is typed is another one now, which the form is told as it is told of a key. */
       input.dispatchEvent(new Event("input", { bubbles: true }));
-    })].concat(emptying || []));
+    })]).concat(emptying || []));
     if (before) {
       before.replaceWith(block);
     }
