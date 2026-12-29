@@ -533,6 +533,28 @@ class WhichOfTheTwo(BothWays):
         self.assertEqual(self.ask("jobos_screen", AT), (said, said, True))
 
 
+class Letters(unittest.TestCase):
+    """The text of an answer, before anything reads the JSON in it."""
+
+    def test_those_of_another_script_stand_as_they_are(self):
+        words = "\u0417\u0430\u043a\u0430\u0437 14, \u4e2d\u56fd, caf\u00e9 \U0001f600"
+
+        def raising(error):
+            raise error(words)
+
+        self.assertEqual(tools.answering(lambda settings, args: {"text": words})({}, {}),
+                         f'{{"text": "{words}"}}')
+        for error in (tools.No, tools.Failed, ValueError):
+            with self.subTest(error=error):
+                handler = tools.answering(lambda settings, args, error=error: raising(error))
+                self.assertIn(words, handler({}, {}))
+
+    def test_half_of_a_pair_becomes_a_question_mark(self):
+        """A file name on Linux can have one, and an answer with it could not be sent on."""
+        answer = tools.answering(lambda settings, args: {"text": "a \ud83d b"})({}, {})
+        self.assertEqual(answer.encode("utf-8"), b'{"text": "a ? b"}')
+
+
 class WithoutARecording(BothWays):
     """A moment at which nothing was recorded is an answer, and holds no error."""
 

@@ -128,8 +128,8 @@ class TheAnswer(Told):
             "now": local(T + 7), "text": TEXT, "note": LAST})
 
     def test_the_longest_text_comes_to_the_character_and_all_else_is_short(self):
-        """Twelve thousand characters are the most that the server writes. JSON has six for each
-        that is no ASCII, and the note beside them is full."""
+        """Twelve thousand characters are the most that the server writes. Each letter stands in
+        the answer as it is, and the note beside them is full."""
         text = "\u00e9\u4e2d\U0001f600\n" * 3000
         self.answers[ACTIVITY] = told(text, sentence="x" * 790, computers=[
             computer(f"c_{number}", in_part=[[T, T + 60]] * 9, failed=[[T, T + 60]] * 9)
@@ -142,7 +142,8 @@ class TheAnswer(Told):
         self.assertEqual(answer.pop("text"), text)
         self.assertGreater(len(answer["note"]), 900)
         self.assertLess(len(json.dumps(answer)), 1500)
-        self.assertEqual(len(answered), len(json.dumps(answer | {"text": text})))
+        self.assertEqual(len(answered), len(json.dumps(answer | {"text": text},
+                                                       ensure_ascii=False)))
 
     def test_its_note_is_about_the_stretch(self):
         """What a person deleted stands in the text and not in the note as well."""

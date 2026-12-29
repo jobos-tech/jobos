@@ -24,7 +24,7 @@ def shown(settings, args):
     return json.dumps({"settings": settings, "args": args})
 
 def broken(settings, args):
-    raise RuntimeError("a fault")
+    raise RuntimeError("a fault \\u00e9")
 
 hermes_plugin.TOOLS += tuple(
     ({"name": name, "description": "A tool that is still to come.",
@@ -329,7 +329,8 @@ class Settings(Case):
         program = self.program(start=("-c", FURTHER))
         answer = program.ask("tools/call", {"name": "jobos_broken"})
         self.assertEqual(answer, {"result": {"isError": True, "content": [
-            {"type": "text", "text": '{"error": "RuntimeError: a fault", "failed": true}'}]}})
+            {"type": "text",
+             "text": '{"error": "RuntimeError: a fault \u00e9", "failed": true}'}]}})
         self.assertEqual(program.ask("ping"), {"result": {}})
 
 

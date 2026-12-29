@@ -74,18 +74,26 @@ class No(Failed):
     argument cannot be read. Another question can have another answer at once."""
 
 
+def as_text(answer: dict) -> str:
+    """An answer as the agent reads it, in JSON whose letters stand as they are. Written in ASCII,
+    each letter of another script takes six characters, and the words of a screen that has them
+    would fill six times the room. Half of a surrogate pair is no character, and what the agent
+    sends on could not hold it: it becomes a question mark."""
+    return json.dumps(answer, ensure_ascii=False).encode("utf-8", "replace").decode("utf-8")
+
+
 def answering(handler):
     """A handler that returns JSON text whatever happens in `handler`."""
 
     def handle(settings: dict, args: dict) -> str:
         try:
-            return json.dumps(handler(settings, args))
+            return as_text(handler(settings, args))
         except No as no:
-            return json.dumps({"error": str(no), **no.more})
+            return as_text({"error": str(no), **no.more})
         except Failed as failed:
-            return json.dumps({"error": str(failed), **failed.more, "failed": True})
+            return as_text({"error": str(failed), **failed.more, "failed": True})
         except Exception as error:      # a tool must not raise into the agent
-            return json.dumps({"error": f"{type(error).__name__}: {error}", "failed": True})
+            return as_text({"error": f"{type(error).__name__}: {error}", "failed": True})
 
     return handle
 

@@ -48,7 +48,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from jobos import about, autostart, hermes, hermes_plugin, paths, prepared
-from jobos.hermes_plugin import schemas, section
+from jobos.hermes_plugin import schemas, section, tools
 from jobos.server import run
 from jobos.server.store import Store, StoreError
 
@@ -392,11 +392,11 @@ def _call(job: str, params: dict) -> dict:
         text = handler(_settings(job, _name(params)), args)
         said = json.loads(text)
         if name == SCREEN and "path" in said:
-            text = json.dumps(said | {"note": NOTE})
+            text = tools.as_text(said | {"note": NOTE})
             pictures.append(_picture(said["path"]))     # last, so that no failure has one
     except Exception as error:      # said as the plugin's tools say it, which never raise
         said = {"error": f"{type(error).__name__}: {error}", "failed": True}
-        text = json.dumps(said)
+        text = tools.as_text(said)
     return {"content": [{"type": "text", "text": text}, *pictures], "isError": "failed" in said}
 
 
