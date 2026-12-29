@@ -33,7 +33,7 @@ fi
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS"
 swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos$TARGET" \
-    "$here/JobOS.swift" -o "$app/Contents/MacOS/JobOS"
+    "$here"/*.swift -o "$app/Contents/MacOS/JobOS"
 cp "$here/Info.plist" "$app/Contents/Info.plist"
 
 # The hardened runtime lets the application use the microphone only with the entitlement for it.

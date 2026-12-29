@@ -556,7 +556,7 @@ class Application(Shared):
         for name in ("Info.plist", "MacOS/JobOS", "MacOS/JobOS.cstemp",
                      "_CodeSignature/CodeResources"):
             self.put(build / "out" / "JobOS.app" / "Contents" / name)
-        for name in macos_build.SOURCES:
+        for name in (*macos_build.SOURCES, *macos_build.EARLIER_SOURCES):
             self.put(build / name)
         self.assertEqual(self.step().removed, ["What was left of a build of the application is "
                                                f"removed from {self.place.parent}."])

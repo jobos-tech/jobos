@@ -52,8 +52,12 @@ from typing import Callable
 from jobos import paths
 from jobos.client.recorder import macos_sign
 
-SOURCES = ("JobOS.swift", "Info.plist", "JobOS.entitlements", "build.sh")
-"""The files that the application is built from."""
+SOURCES = ("main.swift", "Info.plist", "JobOS.entitlements", "build.sh")
+"""The files that the application is built from. Its program begins in `main.swift`: where there
+are several Swift files, only one of this name may have statements outside its functions."""
+
+EARLIER_SOURCES = ("JobOS.swift",)
+"""Names of sources that an earlier JobOS built from. A build that was ended can have left one."""
 
 TOOLS = ("swiftc", "codesign")
 """The programs of Apple's command line tools that the build script starts."""

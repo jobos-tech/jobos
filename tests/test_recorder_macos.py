@@ -589,14 +589,14 @@ class HelperApplication(unittest.TestCase):
         self.assertEqual(entitlements, {"com.apple.security.device.audio-input": True})
 
     def test_the_application_and_the_module_agree_on_the_exit_codes(self):
-        source = (HELPER / "JobOS.swift").read_text(encoding="utf-8")
+        source = (HELPER / "main.swift").read_text(encoding="utf-8")
         self.assertIn(f"let stoppedByPerson: Int32 = {macos.STOPPED}\n", source)
         self.assertIn(f"let notAllowed: Int32 = {macos.REFUSED}\n", source)
 
     def test_the_picture_is_asked_for_in_the_colors_that_the_film_says_it_has(self):
         """By itself macOS gives the values of the display, and that of a MacBook has a wider range
         of colors than a film."""
-        source = (HELPER / "JobOS.swift").read_text(encoding="utf-8")
+        source = (HELPER / "main.swift").read_text(encoding="utf-8")
         screen = source[source.index("func screen("):]
         self.assertIn("    c.colorSpaceName = CGColorSpace.sRGB\n", screen)
         self.assertIn("    c.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2\n", screen)

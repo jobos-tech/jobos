@@ -642,7 +642,7 @@ class Helper(Finishing):
         source = macos_build.source
 
         def other(name):
-            if name != "JobOS.swift":
+            if name != "main.swift":
                 return source(name)
             changed = self.tmp / "changed.swift"
             changed.write_text("a newer source", encoding="utf-8")

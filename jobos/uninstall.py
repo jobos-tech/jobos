@@ -2203,7 +2203,8 @@ def _application() -> Path | None:
 
 _OUT = r"out/JobOS\.app/Contents"
 _FILE_OF_A_BUILD = re.compile("|".join([
-    *map(re.escape, macos_build.SOURCES), rf"{_OUT}/Info\.plist",
+    *map(re.escape, (*macos_build.SOURCES, *macos_build.EARLIER_SOURCES)),
+    rf"{_OUT}/Info\.plist",
     rf"{_OUT}/MacOS/JobOS(?:\.\w+)?", rf"{_OUT}/_CodeSignature/CodeResources"]))
 _DIRECTORY_OF_A_BUILD = re.compile(
     rf"out|out/JobOS\.app|{_OUT}|{_OUT}/MacOS|{_OUT}/_CodeSignature")

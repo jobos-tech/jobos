@@ -30,7 +30,7 @@ from jobos.client.recorder import macos, macos_build, needs, supervisor
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ROOT / "jobos" / "client" / "recorder" / "macos_app"
-FILES = ("JobOS.swift", "Info.plist", "JobOS.entitlements", "build.sh")
+FILES = ("main.swift", "Info.plist", "JobOS.entitlements", "build.sh")
 
 SH = shutil.which("sh")
 LINKED = ("sh", "dirname", "rm", "mkdir", "cp", "env")
@@ -123,11 +123,12 @@ def tree(root):
             for path in sorted(root.rglob("*")) if path.is_file()}
 
 
-def built(sources, app, identity="-", keychain=()):
-    """The calls that build the application at `app` from `sources` and sign it."""
+def built(sources, app, identity="-", keychain=(), swift=("main.swift",)):
+    """The calls that build the application at `app` from the files `swift` of `sources` and sign
+    it."""
     return [
         call("swiftc", "-O", "-swift-version", "5", "-target", "arm64-apple-macos15.0",
-             sources / "JobOS.swift", "-o", app / "Contents" / "MacOS" / "JobOS"),
+             *(sources / name for name in swift), "-o", app / "Contents" / "MacOS" / "JobOS"),
         call("codesign", "--force", "--timestamp=none", "--options", "runtime",
              "--entitlements", sources / "JobOS.entitlements", *keychain, "-s", identity, app),
         call("codesign", "--verify", "--strict", app)]
@@ -251,6 +252,15 @@ class BuildScript(unittest.TestCase):
                             f"swiftc -O in {theirs}", f"codesign --force in {own or theirs}",
                             f"codesign --verify in {theirs}"])
                         noted.unlink()
+
+    def test_every_swift_file_beside_the_script_is_compiled_into_the_one_program(self):
+        named = self.tmp / "out"
+        for name in ("Another.swift", "notes.txt"):
+            (self.sources / name).write_text("of the second file", encoding="utf-8")
+        code, _, err = self.build(str(named))
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.tools.calls(), built(self.sources, named / "JobOS.app",
+                                                   swift=("Another.swift", "main.swift")))
 
     def test_an_identity_that_is_empty_means_the_ad_hoc_signature(self):
         named = self.tmp / "out"

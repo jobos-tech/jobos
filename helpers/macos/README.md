@@ -209,7 +209,7 @@ The program is `JobOS.app/Contents/MacOS/JobOS`.
 | `JobOS sound` | writes what the Mac plays and the microphone, as packets of 16-bit samples |
 | `JobOS run PROGRAM ARGUMENT...` | runs a program as its child and passes a request to stop on to it |
 
-`screen` and `sound` are for the capture module; the head of `JobOS.swift` describes what they
+`screen` and `sound` are for the capture module; the head of `main.swift` describes what they
 write and how they end. `run` is for a launchd agent that starts the recorder through the
 application, so that macOS counts everything the recorder starts as JobOS. `PROGRAM` is a path;
 the `PATH` is not searched.
