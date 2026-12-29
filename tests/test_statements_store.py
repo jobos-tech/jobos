@@ -10,7 +10,7 @@ from datetime import timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from jobos.server import clock, statements
+from jobos.server import clock, statements, transcribe
 from jobos.server import store as store_module
 from jobos.server.notes import NotesError
 from jobos.server.refused import Refused
@@ -604,6 +604,17 @@ class WhatBecameOfTheSource(StoreCase):
         self.assertEqual((gone["source_now"], gone["meeting"], gone["began"], gone["quote"]),
                          ("gone", self.meeting["id"], None, one["quote"]))
 
+    def test_a_list_asks_once_for_the_words_of_a_meeting_and_the_next_list_asks_again(self):
+        """A meeting can have many statements, and its wording is worked out from the records."""
+        other = self.met(T0 + 20 * P)
+        self.stated(self.meeting, PILOT, CREW, SIGNS)
+        self.stated(other, PILOT, CREW)
+        for said, now in ((SAID, ["same"] * 5), (SAID[1:], ["changed"] * 2 + ["same"] * 3)):
+            self.transcript(other["id"], said)
+            with mock.patch.object(transcribe, "wording", side_effect=transcribe.wording) as asked:
+                self.assertEqual([one[0] for one in self.now_given()], now)
+            self.assertEqual(asked.call_count, 2)
+
     def test_a_meeting_that_got_another_identifier_is_found_by_its_computer_and_moment(self):
         self.met(client=self.paired("tower"))
         [one] = self.stated(self.meeting, PILOT)
@@ -678,7 +689,7 @@ class TheRecordsForm(unittest.TestCase):
         new = self.path / "new.db"
         Store(new).close()
         wanted = self.layout(new)
-        self.assertEqual([len(columns) for _, columns, *_ in wanted], [18, 21, 7, 7])
+        self.assertEqual([len(columns) for _, columns, *_ in wanted], [18, 22, 7, 7])
         self.assertEqual([[name for name, _ in triggers] for *_, triggers in wanted],
                          [["deletions_name_statements"], [], [], []])
         for number in range(1, store_module.SCHEMA):

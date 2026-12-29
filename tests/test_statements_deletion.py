@@ -64,12 +64,12 @@ class WhichGo(DeletionCase):
 
     def test_a_quote_across_the_border_of_two_recordings_goes_with_either_and_one_beside_it_stays(
             self):
-        """The time of a word can be early by three seconds, and the end of a recording is the
-        second before the next one begins."""
+        """The time of a word can be off by three seconds, and whole seconds are counted. The sound
+        of each recording ends where the next one begins."""
         border = 2 * P
         moments = said((border - 2, border + 2), (border - 20, border - 4),
                        (border + 4, border + 9), (border - 20, border - 2.5),
-                       (border + 2.5, border + 9))
+                       (border + 3.5, border + 9))
         for second, left in ((border - 100, ["1", "2"]), (border + 100, ["1", "2"])):
             meeting = self.met(T0 if second < border else T0 + 30 * P, said=moments)
             self.stated(meeting, *map(nth, range(5)))

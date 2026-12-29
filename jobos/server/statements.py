@@ -32,6 +32,13 @@ transaction that takes the recordings out, so nothing is written of words that w
 A statement of a meeting keeps the pairing in whose sound its words were heard, and the stretch of
 time. The identifier of a meeting can change, and so can its beginning and its end. So a statement
 finds its meeting, and a deletion finds the statement, by the pairing and the time alone.
+
+The time of a word is right where its recording was heard by itself (`jobos.server.hearing`). An
+earlier JobOS made the transcript of a meeting as a whole. Its times run late, by as much as the
+recordings before a word have more sound than the time in which they were made, and the records do
+not say how much that was. So a statement from such a transcript also keeps the beginning of its
+meeting (`earliest`). Its words were said at some moment from then on up to the time that the
+transcript gives them, and it goes with every recording that began in between.
 """
 
 from __future__ import annotations
@@ -102,7 +109,8 @@ PIECE_SECONDS = 10
 OFF_SECONDS = 3.0
 """By how much the time that a transcript gives a word can be off: so far can the clock of a
 recorder and the sound of one recording lie apart. That much counts to a quote on both sides where a
-recording is deleted, and two moments of a meeting that are no further apart are one."""
+recording is deleted, and two moments of a meeting that are no further apart are one. In a
+transcript that was made as a whole a word can be late by more, and early by no more than this."""
 
 SHOWN = 200
 """How many characters of a source a refusal repeats at the most."""
@@ -359,10 +367,12 @@ def no_quote_in_document(identifier: str, text: str, quote: str) -> Refused:
 # The tables. Times are seconds since 1970 by the server's clock. `meeting` is the identifier that
 # the meeting had when the statement was written, and is never looked for. `place` is the number of
 # the turn in which the quote began then, or for a document the place of its first character. It
-# moves with what goes or comes before the quote, so it is not compared. `accepted` is when the
-# person first stood by the statement. A row of `statement_changes` has what a statement was before
-# a change. One of `statement_readings` says that a meeting was read whole for statements, and in
-# `refused` on how many days nothing of that could be taken, 0 once something was.
+# moves with what goes or comes before the quote, so it is not compared. `earliest` is the beginning
+# of the meeting where its transcript was made as a whole, whose times are late, and NULL for every
+# other statement. `accepted` is when the person first stood by the statement. A row of
+# `statement_changes` has what a statement was before a change. One of `statement_readings` says
+# that a meeting was read whole for statements, and in `refused` on how many days nothing of that
+# could be taken, 0 once something was.
 TABLES = """
 CREATE TABLE IF NOT EXISTS statements (
     job       TEXT NOT NULL,
@@ -379,6 +389,7 @@ CREATE TABLE IF NOT EXISTS statements (
     day       TEXT,
     at        REAL NOT NULL,
     until     REAL,
+    earliest  REAL,
     writer    TEXT NOT NULL,
     recorded  REAL NOT NULL,
     changed   REAL NOT NULL,
@@ -434,33 +445,48 @@ def install(connection: sqlite3.Connection) -> None:
 
 # What a deletion takes (`jobos.server.deletion`).
 
+def _reaches(db: sqlite3.Connection, row: dict) -> float:
+    """The last moment of which a recording may hold words: the second in which it ended, or the end
+    of the sound in which its words were heard, where that is later. The recording is dated by the
+    clock of its computer. Where that was set back meanwhile, the sound goes on behind the end."""
+    ended = (ring.period_end(row["start"]) + ring.LATE_SECONDS if row["ended"] is None
+             else row["ended"])
+    heard = db.execute("SELECT seconds FROM heard WHERE client = ? AND name = ?",
+                       (row["client"], row["name"])).fetchone()
+    return max(ended, row["start"] + (heard and heard["seconds"] or 0))
+
+
 def gone_with(db: sqlite3.Connection, job: str, rows: list[dict], left: list[dict]) -> dict:
-    """What goes with the recordings `rows` of a job: under `statements` each one with its `id`,
-    `kind` and `text`, in the order of their times, and under `readings` each with its `client` and
-    `wording`. `left` is the meetings that are left then.
+    """What goes with the recordings `rows` of a job, the oldest first: under `statements` each one
+    with its `id`, `kind` and `text`, in the order of their times, and under `readings` each with
+    its `client` and `wording`. `left` is the meetings that are left then.
 
     A statement goes where the sound of its pairing loses a recording that may hold a moment of its
-    quote, to which `OFF_SECONDS` count on both sides.
+    quote (`_reaches`), to which `OFF_SECONDS` count on both sides. One whose words can have been
+    said earlier (`earliest`) also goes with every recording that began from then on up to the end
+    of the quote.
 
     That a meeting was read goes where such a recording may hold a moment of it and no meeting is
     left in its time. One that lost a part stays read: the statements whose words are left are still
     there.
     """
-    def start(row: dict) -> int:
-        return row["start"]
-
     sound: dict[str, list[dict]] = {}
-    for row in sorted(rows, key=start):
+    for row in rows:
         if row["track"] == ring.AUDIO:
             sound.setdefault(row["client"], []).append(row)
+    # When these recordings of a pairing began, and beside each beginning the last moment that this
+    # one or one before it reaches.
+    times = {client: ([row["start"] for row in its],
+                      list(accumulate((_reaches(db, row) for row in its), max)))
+             for client, its in sound.items()}
 
-    def lost(client: str, first: float, last: float) -> bool:
-        """Whether one of these recordings may hold a moment from `first` up to `last`."""
-        its = sound.get(client, [])
-        # None reaches further from its start than the end of its period and these seconds.
-        near = its[bisect_left(its, first - ring.PERIOD - ring.LATE_SECONDS, key=start):
-                   bisect_left(its, last, key=start)]
-        return any(ring.may_hold(row["start"], row["ended"], first, last) for row in near)
+    def lost(client: str, first: float, last: float, earliest: float | None = None) -> bool:
+        """Whether one of these recordings may hold a moment from `first` up to `last`, or began
+        from `earliest` on up to `last`."""
+        starts, reached = times.get(client, ([], []))
+        before = bisect_left(starts, last)      # so many of them began before that
+        return before > 0 and (reached[before - 1] >= first
+                               or earliest is not None and starts[before - 1] >= earliest)
 
     return {
         "statements": [
@@ -468,7 +494,7 @@ def gone_with(db: sqlite3.Connection, job: str, rows: list[dict], left: list[dic
                 "SELECT * FROM statements WHERE job = ? AND source = 'meeting' ORDER BY at, id",
                 (job,))
             if lost(one["client"], math.floor(one["at"]) - OFF_SECONDS,
-                    math.floor(one["until"]) + 1 + OFF_SECONDS)],
+                    math.floor(one["until"]) + 1 + OFF_SECONDS, one["earliest"])],
         "readings": [
             {key: one[key] for key in ("client", "wording")} for one in db.execute(
                 "SELECT * FROM statement_readings WHERE job = ?", (job,))
@@ -658,8 +684,11 @@ class _Meeting:
         if self._turns is None:
             now = store.meeting(job, asked.name)
             raise self.other() if transcribe.wording(store, root, now) else _no_transcript(now)
+        # A transcript of which the records have no words was made as a whole.
+        whole = store.heard.wording(self.meeting) is None
         self.columns = {"meeting": asked.name, "client": self.meeting["client"],
-                        "wording": asked.wording}
+                        "wording": asked.wording,
+                        "earliest": self.meeting["start"] if whole else None}
 
     def find(self, given: dict) -> dict:
         near, side, quote = given.get("at"), given.get("side"), given["quote"]
@@ -743,13 +772,14 @@ _READ = {"meeting": _Meeting, "document": _Document, "day": _Day}
 
 
 _COLUMNS = ("job", "id", "kind", "whose", "source", "meeting", "client", "note", "wording", "place",
-            "side", "day", "at", "until", "writer", "recorded", "changed", "accepted", "withdrawn",
-            "quote", "text")
+            "side", "day", "at", "until", "earliest", "writer", "recorded", "changed", "accepted",
+            "withdrawn", "quote", "text")
 
 _SAME = """
 SELECT id FROM statements AS held
-WHERE job = :job AND at BETWEEN :at - :off AND :at + :off AND source = :source
-AND client IS :client AND note IS :note AND day IS :day AND side IS :side AND quote IS :quote
+WHERE job = :job AND at >= :at - :off AND COALESCE(earliest, at - :off) <= :at
+AND source = :source AND client IS :client AND note IS :note AND day IS :day
+AND side IS :side AND quote IS :quote
 AND ((kind, whose, text) = (:kind, :whose, :text) OR EXISTS (
     SELECT 1 FROM statement_changes AS was WHERE was.job = held.job AND was.statement = held.id
     AND (was.kind, was.whose, was.text) = (:kind, :whose, :text)))
@@ -762,7 +792,8 @@ places are told apart without them: in a meeting by the moment and the side, and
 always the first place of a quote that counts.
 
 `off` is by how many seconds the moment may be another one: `OFF_SECONDS` in a meeting, and none for
-a document or a day."""
+a document or a day. The words of a statement that has an `earliest` can turn out to have been said
+at any moment from then on, once the recordings of its meeting are heard one by one."""
 
 
 class Statements:
