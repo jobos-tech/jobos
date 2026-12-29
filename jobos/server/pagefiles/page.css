@@ -957,6 +957,47 @@ h3 {
   }
 }
 
+/* What is set aside: how much of it for which reason, and the list of it. Its lines have a button
+   beside them, and under them what the person wrote after the message. */
+
+#aside {
+  margin-top: 1.5rem;
+}
+
+#aside-says {
+  flex: 1 1 20rem;
+  max-width: 46rem;
+  text-wrap: pretty;
+}
+
+.again {
+  padding: 0 0.25rem 0.75rem 2.5rem;
+}
+
+.again .trouble:empty {
+  display: none;
+}
+
+@media (min-width: 62rem) {
+  .task.aside .stands {
+    grid-column: 2 / -1;
+    grid-row: 2;
+  }
+
+  .task.aside {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .task.aside .again {
+    padding: 0.25rem 0;
+  }
+
+  .task.aside .whole {
+    grid-column: 1 / -1;
+  }
+}
+
 .draft {
   display: flex;
   flex-wrap: wrap;

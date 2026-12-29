@@ -20,6 +20,10 @@ from tests.test_page_tasks_browser import UNREACHABLE, filed
 from tests.test_page_views_browser import SIGNED_OUT, Viewed
 from tests.test_server_tasks import Clock
 
+# What the buttons of an open task say, and what they say while the first of them asks.
+BUTTONS = ["No reply needed", "Done", "I do it myself"]
+ASKS = ["No reply needed?", *BUTTONS[1:]]
+
 LIST = """
     /* Every request that is no read, with its address and its body. Its answer waits for `hold`. */
     const sent = [];
@@ -45,6 +49,11 @@ LIST = """
     function button() {
       return document.querySelector("#open .dismiss button");
     }
+    /* What of the controls of the open task is in sight. */
+    function controls(kind) {
+      return Array.from(document.querySelectorAll("#open .dismiss " + kind)).filter(
+        function (one) { return one.checkVisibility(); });
+    }
     /* What stands in the view of the tasks, and what was sent since the last look at it. */
     function stands() {
       const place = document.activeElement;
@@ -54,12 +63,10 @@ LIST = """
         tasks: tasks().map(number),
         open: tasks().filter(function (one) { return one.querySelector(".whole"); }).map(number),
         named: words().task || null,
-        says: Array.from(document.querySelectorAll("#open .dismiss button")).map(
-          function (one) { return one.textContent; }),
-        looks: Array.from(document.querySelectorAll("#open .dismiss button")).map(
-          function (one) { return one.className; }),
+        says: controls("button").map(function (one) { return one.textContent; }),
+        looks: controls("button").map(function (one) { return one.className; }),
         grayed: document.querySelectorAll("#view-tasks button:disabled").length,
-        command: document.querySelectorAll("#open .dismiss code").length,
+        command: controls("code").length,
         trouble: trouble && [trouble.textContent, trouble.getAttribute("role")],
         link: links().find(function (one) { return /view=tasks/.test(one.hash); }).textContent,
         place: within ? [number(within), place.className] : place.id,
@@ -191,6 +198,13 @@ class Dismissed(Dismissing):
     seen.elsewhere = stands();
     seen.only = await dismissed(WHO.invoice);
     seen.awaited = byId("awaited").textContent;
+    /* When the test's own clock stood, as the page writes it. */
+    const read = new Date((await (await real.call(window, "/v1/owner/jobs/acme/tasks",
+      { headers: { Authorization: "Bearer " + JSON.parse(kept()).key } })).json()).last * 1000);
+    seen.read = [{ weekday: "long", month: "long", day: "numeric" },
+                 { hour: "2-digit", minute: "2-digit" }].map(function (form) {
+      return new Intl.DateTimeFormat(undefined, form).format(read);
+    }).join(" at ");
     seen.stamp = window.stamp;
     """
 
@@ -198,15 +212,16 @@ class Dismissed(Dismissing):
         self.stands("before", tasks=self.numbers("invoice", "report", "chart", "task"),
                     link="Tasks · 2 ready", says=[], sent=[])
         self.stands("opened", open=self.numbers("report"), named=self.who["report"],
-                    says=["Dismiss"], grayed=0, command=0, trouble=["", "alert"], sent=[])
+                    says=BUTTONS, grayed=0, command=0, trouble=["", "alert"], sent=[])
 
-    def test_dismiss_takes_the_task_out_of_the_list_without_a_reload(self):
+    def test_no_reply_needed_takes_the_task_out_of_the_list_without_a_reload(self):
         self.stands("middle", tasks=self.numbers("invoice", "chart", "task"), open=[], named=None,
                     link="Tasks · 1 ready")
         self.stands("last", tasks=self.numbers("invoice", "chart"), named=None,
                     link="Tasks · 1 ready")
         self.stands("only", tasks=[], named=None, link="Tasks")
-        self.assertEqual(self.seen["awaited"], "Nothing awaits you: no task of this job is open.")
+        self.assertEqual(self.seen["awaited"], "Nothing waits for you. The last message was read "
+                         f"on {self.seen['read']}.")
         self.assertEqual(self.seen["stamp"], "the first document")
 
     def test_the_record_of_changes_has_one_line_for_each_that_names_the_page(self):
@@ -216,17 +231,17 @@ class Dismissed(Dismissing):
                           for number in self.numbers("invoice", "chart", "task", "report")])
 
     def test_one_click_closes_nothing_and_neither_does_a_second_one_after_three_seconds(self):
-        for step, says in (("asks", "Dismiss?"), ("asks still", "Dismiss?"),
-                           ("asks no more", "Dismiss"), ("double", "Dismiss?")):
-            self.stands(step, says=[says], open=self.numbers("report"), sent=[],
+        for step, says in (("asks", ASKS), ("asks still", ASKS), ("asks no more", BUTTONS),
+                           ("double", ASKS)):
+            self.stands(step, says=says, open=self.numbers("report"), sent=[],
                         tasks=self.numbers("invoice", "report", "chart", "task"))
 
     def test_a_double_click_asks_and_does_not_confirm(self):
         """No click in the half second after the first one does anything. The button goes on asking
         until three seconds after the first."""
-        for step, says in (("double", "Dismiss?"), ("double still", "Dismiss?"),
-                           ("double no more", "Dismiss"), ("quick", "Dismiss?")):
-            self.stands(step, says=[says], open=self.numbers("report"), sent=[],
+        for step, says in (("double", ASKS), ("double still", ASKS), ("double no more", BUTTONS),
+                           ("quick", ASKS)):
+            self.stands(step, says=says, open=self.numbers("report"), sent=[],
                         tasks=self.numbers("invoice", "report", "chart", "task"))
 
     def test_enter_that_is_held_down_on_the_button_is_one_click(self):
@@ -347,21 +362,21 @@ class Refused(Dismissing):
         said = [f"The server answered: {self.REFUSED}.", "alert"]
         for step in ("refused", "refused again", "later"):
             self.stands(step, open=self.numbers("report"), named=self.who["report"],
-                        says=["Dismiss"], trouble=said, place=[self.who["report"], "quiet"],
+                        says=BUTTONS, trouble=said, place=[self.who["report"], "quiet"],
                         tasks=self.numbers("report", "chart", "task"))
 
     def test_after_a_refusal_the_button_asks_anew_for_three_seconds(self):
         for step in ("asks again", "asks still"):
-            self.stands(step, says=["Dismiss?"], trouble=["", "alert"], sent=[])
+            self.stands(step, says=ASKS, trouble=["", "alert"], sent=[])
 
     def test_a_button_whose_answer_never_came_takes_a_click_when_the_view_is_chosen_again(self):
-        self.stands("left", says=["Dismiss"], sent=["a change without an answer"])
+        self.stands("left", says=BUTTONS, sent=["a change without an answer"])
         self.stands("anew", sent=["a change without an answer"])
 
     def test_a_task_that_was_opened_meanwhile_stays_open(self):
         self.stands("meanwhile", sent=[self.change("report")])
         self.stands("another", tasks=self.numbers("chart", "task"), open=self.numbers("chart"),
-                    named=self.who["chart"], says=["Dismiss"],
+                    named=self.who["chart"], says=BUTTONS,
                     place=[self.who["chart"], "line"])
 
     def test_a_change_whose_answer_was_lost_is_shown_as_the_server_has_it(self):
@@ -422,7 +437,7 @@ class BothKinds(Dismissing):
 
     COMMAND = {"says": ["Copy the command"], "looks": ["button"], "command": 1,
                "head": "JobOS reads only", "reads": ["reads only", "only reads"]}
-    BUTTON = {"says": ["Dismiss"], "looks": ["quiet"], "command": 0, "head": "JobOS", "reads": []}
+    BUTTON = {"says": BUTTONS, "looks": ["quiet"] * 3, "command": 0, "head": "JobOS", "reads": []}
 
     def test_a_read_only_ticket_after_one_that_changes_takes_every_control_away(self):
         """The command stands in the place of the button, and the head says why. A page that may
@@ -434,11 +449,11 @@ class BothKinds(Dismissing):
     def test_a_ticket_that_changes_after_a_read_only_one_brings_them(self):
         self.stands("changes again", open=self.numbers("task"), **self.BUTTON)
 
-    def test_the_button_that_takes_something_away_stands_back(self):
+    def test_a_button_that_takes_something_away_stands_back(self):
         """It has the lighter style of Look again. The dark one is for what the person is meant to
         press, as the button that copies the command is."""
         self.assertEqual([self.seen[step]["looks"] for step in ("changes", "reads")],
-                         [["quiet"], ["button"]])
+                         [["quiet"] * 3, ["button"]])
 
     def test_a_page_that_is_signed_out_does_not_say_that_it_reads(self):
         self.assertEqual(self.seen["out"], {"head": "JobOS", "said": SIGNED_OUT})
@@ -450,6 +465,7 @@ class Walked(Dismissing):
     as well."""
 
     FILED = (("report", True),)
+    BUDGET = 300_000
     START = f"job=acme&view=tasks&task=TASK&day=2026-03-14&client=CLIENT&at={DAY + 8 * 3600 + 900}"
 
     STEPS = """
@@ -482,7 +498,8 @@ class Walked(Dismissing):
           await sleep(500);
           button.click();
         }
-        await sleep(300);
+        /* No button takes a press in the half second after another one. */
+        await sleep(600);
       }
     }
     await until("the open task", function () { return document.querySelector("#open .whole h3"); });
@@ -518,8 +535,8 @@ class ReadsOnly(Walked):
         views = re.findall(r'\{ name: "(\w+)",', page.file("page.js").decode())
         self.assertEqual(list(self.seen["pressed"]), views)
         self.assertLessEqual({"Play from here", "Keys"}, set(self.seen["pressed"]["timeline"]))
-        self.assertEqual(self.seen["pressed"]["tasks"].count("Copy the command"), 2,
-                         "one for each task, which the walk opens")
+        self.assertEqual(self.seen["pressed"]["tasks"].count("Copy the command"), 2 * 2,
+                         "two for each task, which the walk opens, and one of the two is hidden")
         self.assertEqual(self.seen["pressed"]["computers"], ["Copy the command"] * 3)
 
 
@@ -529,8 +546,12 @@ class MayChange(Walked):
     would meet one on a page that only reads."""
 
     def test_the_walk_meets_the_control_that_changes_something(self):
-        self.assertEqual(self.seen["sent"]["tasks"],
-                         [self.change("task"), self.change("report")])
+        self.assertEqual(self.seen["sent"]["tasks"], [
+            [f"POST /v1/owner/jobs/acme/tasks/{self.who[key]}/{change}", body]
+            for key, change, body in (
+                ("task", "mine", {}), ("report", "mine", {}), ("report", "close", {"why": "done"}),
+                ("task", "mine", {}), ("task", "close", {"why": "done"}))],
+            "the walk presses what is hidden as well, and opens a task that has moved once more")
 
     def test_the_view_of_the_computers_has_no_more_controls_than_with_the_other_key(self):
         self.assertEqual((self.seen["pressed"]["computers"], self.seen["sent"]["computers"]),

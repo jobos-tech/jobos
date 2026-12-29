@@ -58,7 +58,8 @@ const VIEWS = [
 
 /* Every address this script asks the server for, and the one of a file, which the browser asks for
    by a link (`file`). At the first a ticket is exchanged for a key. At
-   `close` a key that may change something closes a task, and at `save` it saves settings of a job.
+   `close` a key that may change something closes a task, at `mine` it makes one the person's, and
+   at `save` it saves settings of a job.
    At `set` it adds or changes a variable, at `remove` it removes one, and at `value` it is given
    the value of one. At `build` it is told what a file of a stretch would hold, or has it built, at
    `cancel` it takes a download back, at `delete` it deletes one, and at `pass` it gets what opens
@@ -82,6 +83,7 @@ const ADDRESSES = {
   task: "/v1/owner/jobs/{job}/tasks/{task}",
   reader: "/v1/owner/jobs/{job}/reader",
   close: "/v1/owner/jobs/{job}/tasks/{task}/close",
+  mine: "/v1/owner/jobs/{job}/tasks/{task}/mine",
   settings: "/v1/owner/jobs/{job}/settings",
   save: "/v1/owner/jobs/{job}/settings",
   changes: "/v1/owner/jobs/{job}/changes",
@@ -635,9 +637,9 @@ function given(view) {
     },
 
     /* Call `heard({ tasks, clients })` with every answer to the question of the minute while this
-       view is shown: the open tasks of the job and the paired computers. Where no answer comes,
-       `missed` is called with the `Trouble`, if it is given. Returns a function that asks the
-       question at once. */
+       view is shown: the open tasks of the job, with what else the server says beside them, and the
+       paired computers. Where no answer comes, `missed` is called with the `Trouble`, if it is
+       given. Returns a function that asks the question at once. */
     minute: function (heard, missed) {
       view.heard = guarded(view, heard);
       view.missed = guarded(view, missed);
@@ -818,9 +820,9 @@ async function look() {
   /* The sentence stands above the picture, which gives way to it. */
   fit();
   if (state.view.heard) {
-    state.view.heard({
-      tasks: answers[0].tasks, clients: answers[1].clients, newer: answers[1].newer
-    });
+    state.view.heard(Object.assign({}, answers[0], {
+      clients: answers[1].clients, newer: answers[1].newer
+    }));
   }
 }
 

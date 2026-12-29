@@ -53,8 +53,10 @@ TURNED = "Dee \u202eFourth"    # a name that turns the direction of writing
 UNBROKEN = "a" * 40 + "/" + "b" * 50   # a word that is wider than a small screen
 SENTENCE = "Chrome <b>is</b> closed, or the extension is not connected."
 
-UNREAD = "Nothing is read for this job yet: no reader has delivered its chats."
-NOTHING = "Nothing awaits you: no task of this job is open."
+UNREAD = ("Nothing is read for this job yet: no reader has delivered its chats. To switch one on, "
+          "run jobos client reader on --name NAME on the computer that is recorded, with the name "
+          "that your chats show for you.")
+NOTHING = "Nothing waits for you."
 REFUSED = "The browser did not let this page copy. The text is selected: copy it yourself."
 UNREACHABLE = ("The JobOS server does not answer. Start it with jobos server run, then load "
                "this page again.")
@@ -104,8 +106,9 @@ DRIVER = """
           return part.tagName.toLowerCase() + (part.className ? "." + part.className : "") +
             ": " + part.textContent;
         }),
-      dismiss: whole && !whole.querySelector(".dismiss").hidden
-        ? whole.querySelector(".dismiss code").textContent : null
+      dismiss: whole && Array.from(whole.querySelectorAll(".dismiss code")).filter(
+        function (code) { return code.checkVisibility(); }).map(
+        function (code) { return code.textContent; })[0] || null
     };
   }
   function select(node, from, to) {

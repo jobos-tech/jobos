@@ -11,6 +11,7 @@ import unittest
 
 from tests.test_page_browser import chrome
 from tests.test_page_tasks_browser import ADA, MARKUP, PLANS, TITLE, Tasked
+from tests.test_server_tasks import delivery, read, said
 
 CHAT = "https://chat.example/l/chat/19:round@thread.v2/0"
 
@@ -236,6 +237,375 @@ class Linked(Shown):
             with self.subTest(address=name):
                 self.assertEqual(self.seen[str(getattr(self, name))], [])
 
+
+
+
+CHANGING = """
+    /* Every change that the page sends, with its body. Its answer waits for `hold`. */
+    const sent = [];
+    const fetched = window.fetch;
+    let hold = null;
+    let refuses = null;
+    window.fetch = async function (address, more) {
+      if (!more || more.method !== "POST") {
+        return fetched.call(window, address, more);
+      }
+      sent.push([address.split("/tasks/")[1], JSON.parse(more.body)]);
+      if (refuses) {
+        return new Response(JSON.stringify(refuses), { status: 409 });
+      }
+      const answer = await fetched.call(window, address, more);
+      await hold;
+      return answer;
+    };
+    function away(number) {
+      return all("#aside-tasks .task").filter(function (task) {
+        return task.querySelector(".number").textContent === String(number);
+      })[0];
+    }
+    function again(number) {
+      return away(number).querySelector(".again button");
+    }
+    function show() {
+      return one("#aside .show");
+    }
+    /* What stands of the part with the tasks that are set aside. */
+    function aside() {
+      return { hidden: one("#aside").hidden, says: one("#aside-says").textContent,
+               button: [show().textContent, show().getAttribute("aria-expanded")],
+               heads: heads("#aside-tasks") };
+    }
+    /* Where the keyboard's place is: the list, the task and the part of it. */
+    function place() {
+      const here = document.activeElement;
+      const task = here.closest(".task");
+      return task ? [task.parentNode.id, task.querySelector(".number").textContent,
+                     here.textContent && here.matches(".line") ? "line" : here.textContent]
+        : [here.id || here.textContent];
+    }
+    /* The buttons for a task itself, those that are in sight. */
+    function buttons(number) {
+      const task = item(number) || away(number);
+      return Array.from(task.querySelectorAll("button:not(.line, .follows button)")).filter(
+        function (button) { return button.checkVisibility(); }).map(
+        function (button) { return button.textContent; });
+    }
+    async function press(button) {
+      button.focus();
+      button.click();
+      await sleep(600);
+    }
+    async function open(number) {
+      (item(number) || away(number)).querySelector(".line").click();
+      await sleep(600);
+    }
+    function button(number, says) {
+      return Array.from((item(number) || away(number)).querySelectorAll("button")).filter(
+        function (one) { return one.checkVisibility() && one.textContent.indexOf(says) === 0; })[0];
+    }
+"""
+
+REASONS = ("own_words", "no_reply", "short", "not_named")
+
+
+class Aside(Shown):
+    """A job of whose tasks JobOS has set some aside, for each reason that there is."""
+
+    @classmethod
+    def records(cls):
+        cls.front = cls.ask(5, "Please send the report by Friday.")
+        cls.group = cls.ask(6, "Shelf 9 is counted.")
+        cls.thanks = cls.ask(7, "Thanks!", "Ada Example", ADA, "Ada Example")
+        cls.settled = cls.ask(8, "That works for me.")
+        cls.moves = cls.ask(9, "When does the server move?", "Ada Example", ADA, "Ada Example")
+        cls.plan = cls.ask(10, "Can you send the plan?", "Ada Example", ADA, "Ada Example")
+        cls.shelf = cls.ask(11, "Shelf 11 is counted.")
+        cls.own = said(12, "sure,\n<b>later</b> today", "User Name")
+        cls.tasks.file("acme", cls.laptop.id, delivery(
+            read(cls.own, chat=ADA, title="Ada Example")))
+        for task, why, more in (
+                (cls.group, "not_named", {}), (cls.thanks, "short", {}),
+                (cls.settled, "no_reply", {}), (cls.plan, "own_words", {}),
+                (cls.moves, "own_words", {"own_message": cls.own["id"]}),
+                (cls.shelf, "not_named", {})):
+            put(cls.tasks, task, "aside", why=why, **more)
+
+    def state(self, name):
+        return self.tasks.task("acme", getattr(self, name))["state"]
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class SetAside(Aside):
+    """What was set aside is counted under the list, shown when the person asks for it, and brought
+    back."""
+
+    STEPS = CHANGING + """
+    seen.before = aside();
+    seen.front = heads("#open");
+    await press(show());
+    seen.shown = aside();
+    seen.own = away(<moves>).querySelector(".stands").textContent;
+    seen.quoted = away(<moves>).querySelector(".stands bdi").textContent;
+    seen.others = [<plan>, <settled>, <thanks>, <group>].map(function (number) {
+      return away(number).querySelector(".stands").textContent;
+    });
+
+    refuses = { error: "not_allowed", message: "it is not to be had" };
+    await press(again(<moves>));
+    seen.refused = [away(<moves>).querySelector(".again .trouble").textContent,
+                    away(<moves>).querySelector(".again .trouble").getAttribute("role"), place()];
+    refuses = null;
+    sent.splice(0);
+
+    let answer;
+    hold = new Promise(function (come) { answer = come; });
+    again(<moves>).focus();
+    again(<moves>).click();
+    again(<moves>).click();
+    await sleep(700);
+    again(<moves>).click();
+    await sleep(100);
+    seen["on its way"] = sent.length;
+    answer();
+    await sleep(600);
+    seen.back = { sent: sent.splice(0), front: heads("#open"), aside: aside(), place: place(),
+                  aloud: one("#copied").textContent };
+
+    /* The last one of the list, and then one that is open. */
+    await press(again(<group>));
+    seen.last = [heads("#aside-tasks"), place()];
+    await open(<settled>);
+    seen.opened = [away(<settled>).querySelector(".line").getAttribute("aria-expanded"),
+                   buttons(<settled>), location.hash.indexOf("task=<settled>") > 0];
+    await press(button(<settled>, "Open again"));
+    seen.follows = [heads("#open"), place(), Boolean(item(<settled>).querySelector(".whole")),
+                    buttons(<settled>)];
+    await open(<settled>);
+
+    await press(show());
+    seen.hidden = aside();
+    await press(show());
+    await open(<thanks>);
+    await press(show());
+    seen["hidden while one was open"] = [location.hash.indexOf("task=") < 0, heads("#open").length];
+
+    location.hash = "#job=acme&view=tasks&task=<thanks>";
+    await sleep(600);
+    seen.address = [heads("#open").slice(-1)[0],
+                    item(<thanks>).querySelector(".stands").textContent, aside().button];
+    """
+
+    def test_what_was_set_aside_says_why_and_comes_back_with_one_click(self):
+        seen = self.seen
+        self.assertEqual(seen["before"], {
+            "hidden": False, "button": ["Show", "false"], "heads": [],
+            "says": "Set aside: 2 you answered in your own words, 1 needs no reply, 1 is only a "
+                    "word or two, 2 do not name you."})
+        self.assertEqual(seen["shown"], {**seen["before"], "button": ["Hide", "true"], "heads": [
+            ["You answered in your own words · 2", *self.named("plan", "moves")],
+            ["No reply needed · 1", *self.named("settled")],
+            ["Only a word or two · 1", *self.named("thanks")],
+            ["You are not named · 2", *self.named("shelf", "group")]]})
+        self.assertEqual(seen["back"]["sent"], [[f"{self.moves}/mine", {}]], "one click")
+        self.assertEqual(seen["back"]["front"][-1], ["Yours · 1", *self.named("moves")])
+        self.assertEqual(seen["back"]["aside"]["heads"][0],
+                         ["You answered in your own words · 1", *self.named("plan")])
+        self.assertIn("1 you answered in your own words, 1 needs", seen["back"]["aside"]["says"])
+
+    def test_the_line_has_what_the_person_wrote_after_the_message(self):
+        """It stands beside the question, so the person sees whether it was the answer. The other
+        reasons are in the headings, and one whose message is not known has its heading too."""
+        self.assertEqual(self.seen["own"], "You wrote here on Wednesday, December 23 at 04:26 AM, "
+                                           'after the question: "sure, <b>later</b> today"')
+        self.assertEqual(self.seen["quoted"], "sure, <b>later</b> today")
+        self.assertEqual(self.seen["others"], [""] * 4)
+
+    def test_nothing_of_it_stands_on_the_front(self):
+        self.assertEqual(self.seen["front"], [["New · 1", *self.named("front")]])
+
+    def test_a_click_while_the_answer_is_on_its_way_sends_nothing(self):
+        self.assertEqual(self.seen["on its way"], 1)
+
+    def test_what_the_server_refuses_is_said_beside_the_task(self):
+        self.assertEqual(self.seen["refused"], [
+            "The server answered: it is not to be had.", "alert",
+            ["aside-tasks", str(self.moves), "Open again"]])
+
+    def test_the_keyboards_place_goes_on_in_the_list_of_what_is_set_aside(self):
+        """The person goes through that list, and the task that was brought back is at the top of
+        the page. A task that is open is the one that the person works on, so the place goes
+        along."""
+        self.assertEqual(self.seen["back"]["place"], ["aside-tasks", str(self.settled), "line"])
+        self.assertEqual(self.seen["back"]["aloud"], f"Task {self.moves} is yours.")
+        self.assertEqual(self.seen["last"][1], ["aside-tasks", str(self.shelf), "line"])
+        front, place, whole, buttons = self.seen["follows"]
+        self.assertEqual(front[-1], ["Yours · 3", *self.named("group", "settled", "moves")])
+        self.assertEqual((place, whole), (["open", str(self.settled), "line"], True))
+        self.assertEqual(buttons, ["No reply needed", "Done"], "it is the person's already")
+
+    def test_one_that_is_open_there_has_the_button_and_no_other(self):
+        self.assertEqual(self.seen["opened"], ["true", ["Open again"], True])
+
+    def test_hide_takes_the_list_away_and_closes_what_was_open_in_it(self):
+        self.assertEqual((self.seen["hidden"]["button"], self.seen["hidden"]["heads"]),
+                         (["Show", "false"], []))
+        self.assertEqual(self.seen["hidden while one was open"], [True, 2])
+
+    def test_one_that_the_address_names_stands_on_the_front_with_its_reason(self):
+        self.assertEqual(self.seen["address"], [["Set aside", str(self.thanks)],
+                                                "it is only a word or two", ["Show", "false"]])
+
+    def test_the_records_have_what_the_page_shows(self):
+        self.assertEqual([self.state(name) for name in ("moves", "group", "settled", "plan")],
+                         ["yours", "yours", "yours", "aside"])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Settled(Shown):
+    """The buttons under a task that is open: each of them pressed on a task of its own."""
+
+    STEPS = CHANGING + """
+    await open(<ready>);
+    seen.ready = buttons(<ready>);
+    await press(button(<ready>, "I do it myself"));
+    seen.mine = { sent: sent.splice(0), heads: heads("#open"), buttons: buttons(<ready>),
+                  place: place(), draft: all("#open .task .draft").length,
+                  became: all("#open .whole .by").slice(-1)[0].textContent };
+
+    await open(<needless>);
+    seen.new = buttons(<needless>);
+    await press(button(<needless>, "No reply needed"));
+    seen.asks = [buttons(<needless>), sent.length];
+    await press(button(<needless>, "No reply needed"));
+    seen.needless = { sent: sent.splice(0), heads: heads("#open") };
+
+    await open(<done>);
+    await press(button(<done>, "Done"));
+    seen["asks too"] = [buttons(<done>), sent.length];
+    await press(button(<done>, "Done"));
+    seen.done = { sent: sent.splice(0), heads: heads("#open"), open: all(".whole").length };
+
+    location.hash = "#job=acme&view=tasks&task=<done>";
+    await sleep(600);
+    seen.closed = [heads("#open").slice(-1)[0], item(<done>).querySelector(".stands").textContent,
+                   buttons(<done>)];
+    await press(button(<done>, "Open again"));
+    seen.reopened = { sent: sent.splice(0), heads: heads("#open"), buttons: buttons(<done>) };
+    """
+
+    @classmethod
+    def records(cls):
+        cls.ready = cls.ask(5, "Please send the report by Friday.")
+        cls.needless = cls.ask(6, "I have found it.")
+        cls.done = cls.ask(7, "Can you count shelf 9?")
+        cls.tasks.draft("acme", cls.ready, "It is attached.")
+
+    def test_a_task_that_is_not_the_persons_has_three_buttons(self):
+        for state in ("ready", "new"):
+            self.assertEqual(self.seen[state][-3:], ["No reply needed", "Done", "I do it myself"])
+
+    def test_i_do_it_myself_makes_a_task_the_persons_and_its_draft_waits_no_longer(self):
+        mine = self.seen["mine"]
+        self.assertEqual(mine["sent"], [[f"{self.ready}/mine", {}]])
+        self.assertEqual(mine["heads"], [["New · 2", *self.named("done", "needless")],
+                                         ["Yours · 1", *self.named("ready")]])
+        self.assertEqual((mine["buttons"], mine["draft"]), (["No reply needed", "Done"], 0))
+        self.assertEqual(mine["place"], ["open", str(self.ready), "line"],
+                         "the button that had the keyboard's place is gone")
+        self.assertRegex(mine["became"], "^.+, no longer offered since .+$")
+
+    def test_no_reply_needed_and_done_ask_before_they_close_a_task(self):
+        self.assertEqual(self.seen["asks"], [["No reply needed?", "Done", "I do it myself"], 0])
+        self.assertEqual(self.seen["needless"], {
+            "sent": [[f"{self.needless}/close", {"why": "dismissed"}]],
+            "heads": [["New · 1", *self.named("done")], ["Yours · 1", *self.named("ready")]]})
+        self.assertEqual(self.seen["asks too"], [["No reply needed", "Done?", "I do it myself"], 0])
+        self.assertEqual(self.seen["done"], {
+            "sent": [[f"{self.done}/close", {"why": "done"}]], "open": 0,
+            "heads": [["Yours · 1", *self.named("ready")]]})
+
+    def test_a_task_that_was_closed_comes_back_as_well(self):
+        """The address of the page still leads to it."""
+        self.assertEqual(self.seen["closed"], [["Closed", str(self.done)], "closed: it is done",
+                                               ["Open again"]])
+        self.assertEqual(self.seen["reopened"], {
+            "sent": [[f"{self.done}/mine", {}]], "buttons": ["No reply needed", "Done"],
+            "heads": [["Yours · 2", *self.named("ready", "done")]]})
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class OnlyLooked(Aside):
+    """The same page with a sign-in that changes nothing."""
+
+    READ_ONLY = True
+    STEPS = CHANGING + """
+    await press(show());
+    seen.shown = heads("#aside-tasks");
+    seen.buttons = all("#aside-tasks button:not(.line)").length;
+    for (const number of [<front>, <thanks>]) {
+      await open(number);
+      const task = item(number) || away(number);
+      seen[number] = [buttons(number)].concat(Array.from(task.querySelectorAll(
+        ".dismiss p:not(.command, .trouble), .dismiss code")).filter(
+        function (part) { return part.checkVisibility(); }).map(
+        function (part) { return part.textContent; }));
+      await press(button(number, "Copy the command"));
+      seen["copied " + number] = wrote.slice(-1)[0];
+    }
+    seen.sent = sent.length;
+    """
+
+    def test_it_shows_what_is_set_aside_and_has_no_button_that_brings_it_back(self):
+        self.assertEqual(len(self.seen["shown"]), len(REASONS))
+        self.assertEqual((self.seen["buttons"], self.seen["sent"]), (0, 0))
+
+    def test_it_says_that_it_only_reads_and_has_the_command_in_the_place_of_the_button(self):
+        for name, does, command in (
+                ("front", "dismiss this task", f"jobos server dismiss acme {self.front}"),
+                ("thanks", "open this task again",
+                 f"jobos server task acme {self.thanks} --mine")):
+            with self.subTest(task=name):
+                number = str(getattr(self, name))
+                self.assertEqual(self.seen[number], [
+                    ["Copy the command"], f"This page only reads. To {does}, run the command below "
+                    "on the server's computer.", command])
+                self.assertEqual(self.seen["copied " + number], command)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Empty(Shown):
+    """A job on whose list nothing waits, and one of whose chats nothing was read."""
+
+    STEPS = """
+    item(<thanks>).querySelector(".line").click();
+    await sleep(600);
+    Array.from(one("#open .whole").querySelectorAll("button")).filter(function (button) {
+      return button.textContent === "Done";
+    }).forEach(function (button) {
+      button.click();
+      setTimeout(function () { button.click(); }, 600);
+    });
+    await sleep(1500);
+    seen.nothing = [one("#awaited").textContent, all("#open > *").length, one("#aside").hidden];
+    one("#job").value = "globex";
+    one("#job").dispatchEvent(new Event("change"));
+    await sleep(500);
+    seen.unread = one("#awaited").textContent;
+    """
+
+    @classmethod
+    def records(cls):
+        cls.thanks = cls.ask(5, "Are you there?")
+
+    def test_where_nothing_waits_the_page_says_until_when_the_chats_were_read(self):
+        says, items, hidden = self.seen["nothing"]
+        self.assertRegex(says, r"^Nothing waits for you\. The last message was read on Thursday, "
+                               r"December 24 at 01:4\d PM\.$")
+        self.assertEqual((items, hidden), (0, True), "and nothing is said of what is set aside")
+
+    def test_where_nothing_was_read_it_says_what_switches_the_reader_on(self):
+        self.assertIn("no reader has delivered its chats", self.seen["unread"])
+        self.assertIn("jobos client reader on --name NAME", self.seen["unread"])
 
 
 if __name__ == "__main__":

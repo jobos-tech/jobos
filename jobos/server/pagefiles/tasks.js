@@ -1,10 +1,10 @@
 /* The view of the tasks: the messages of the job's chats under the headings that say whose each of
-   them is, and what the job's readers reported.
+   them is, what was set aside and why, and what the job's readers reported.
 
    Its one word in the address is the task that is open. */
 
-import { SAYS, byId, copier, empty, joined, line, lines, make, ordered, put, quoted, sentence,
-         worded } from "./common.js";
+import { SAYS, byId, copier, empty, joined, line, lines, make, ordered, pressed, put, quoted,
+         sentence, worded } from "./common.js";
 import { dayOf, minute, nearDay, shortDay, when, whose } from "./clock.js";
 
 /* How many events of the job's readers are listed, the newest. */
@@ -14,7 +14,7 @@ const EVENTS = 10;
    `jobos server tasks` does. */
 const FIRST = 80;
 
-/* For how many milliseconds the button that dismisses a task asks whether it is meant, and for how
+/* For how many milliseconds a button that closes a task asks whether it is meant, and for how
    many of them, the first ones, it takes no click, so that a double click does not confirm. */
 const ASKS = 3000;
 const PAUSE = 500;
@@ -22,14 +22,28 @@ const PAUSE = 500;
 /* The headings of the list in their order, each with the states of the tasks that stand under it.
    What is the person's comes first. What is set aside or closed stands there only while it is open
    on the page. */
-const NEW = { says: "New", states: ["new"] };
+const NEW = { says: "New", by: "state", of: ["new"] };
 const HEADINGS = [
-  { says: "Yours", states: ["ready", "yours"] },
-  { says: "With your agent", states: ["working"] },
-  { says: "You wait for", states: ["waiting"] },
+  { says: "Yours", by: "state", of: ["ready", "yours"] },
+  { says: "With your agent", by: "state", of: ["working"] },
+  { says: "You wait for", by: "state", of: ["waiting"] },
   NEW,
-  { says: "Set aside", states: ["aside"], alone: true },
-  { says: "Closed", states: ["closed"], alone: true }
+  { says: "Set aside", by: "state", of: ["aside"], alone: true },
+  { says: "Closed", by: "state", of: ["closed"], alone: true }
+];
+
+/* The headings of what is set aside, each for the reason that the server gives by a word. What
+   JobOS guessed comes first, and last what is most of it. `one` and `more` are what the page says
+   behind a number of such tasks. */
+const REASONS = [
+  { says: "You answered in your own words", by: "why", of: ["own_words"],
+    one: "you answered in your own words", more: "you answered in your own words" },
+  { says: "No reply needed", by: "why", of: ["no_reply"],
+    one: "needs no reply", more: "need no reply" },
+  { says: "Only a word or two", by: "why", of: ["short"],
+    one: "is only a word or two", more: "are only a word or two" },
+  { says: "You are not named", by: "why", of: ["not_named"],
+    one: "does not name you", more: "do not name you" }
 ];
 
 /* What a reader reported, in the words of `jobos server reader`. */
@@ -41,12 +55,19 @@ const REPORTED = {
   working: "the reader works again"
 };
 
-/* Why a task is closed, and how a draft was sent, in the words of `jobos server task`. */
-const CLOSED = {
+/* Why a task is set aside or closed, and how a draft was sent, in the words of
+   `jobos server task`. */
+const WHY = {
   sent: "its draft was sent",
-  answered: "it was answered without its draft",
-  no_reply: "there was nothing to send",
-  dismissed: "it was dismissed"
+  answered: "you answered it in your own words",
+  dismissed: "it was dismissed",
+  done: "it is done",
+  replaced: "the message was edited, and its new version is a task of its own",
+  gone: "its author deleted the message",
+  no_reply: "it needs no reply",
+  own_words: "you answered in your own words",
+  not_named: "it does not name you",
+  short: "it is only a word or two"
 };
 const SENT = {
   same: "sent as it was written",
@@ -87,6 +108,12 @@ const heads = {};
 let shown = [];
 let whole = null;
 
+/* What is set aside: how many tasks for each reason, and these tasks themselves where the person
+   has them shown (`asked`), else null. `toggle` is the button that shows and
+   hides them. */
+let aside = { many: {}, asked: false, tasks: null };
+let toggle = null;
+
 /* The task that the address named, until the keyboard's place has been brought to it. */
 let sought = null;
 
@@ -102,6 +129,7 @@ export function init(given) {
   page = given;
   again = page.minute(heard, missed);
   byId("again").addEventListener("click", look);
+  toggle = pressed("Show", toggled, "quiet show");
 }
 
 /* Show the task that the address names, and close the one that it no longer names. A task goes by
@@ -137,6 +165,9 @@ function emptied() {
   listed = {};
   shown = [];
   whole = null;
+  aside = { many: {}, asked: false, tasks: null };
+  counted();
+  empty(byId("aside-tasks"));
   empty(byId("open"));
   empty(byId("failing"));
   empty(byId("events"));
@@ -167,6 +198,7 @@ function missed(trouble) {
 async function heard(found) {
   const mine = ++turn;
   const asked = opened;
+  const wanted = aside.asked;
   const job = page.job().slug;
   const awaited = byId("awaited");
   let answers;
@@ -180,7 +212,8 @@ async function heard(found) {
         : page.ask("task", { job: job, task: asked }).catch(function (trouble) {
           none = trouble;
           return null;
-        })
+        }),
+      wanted ? page.ask("tasks", { job: job }, { state: "aside" }) : null
     ]);
     answers = await Promise.all(answers.map(function (answer) {
       return answer && answer.json();
@@ -197,6 +230,9 @@ async function heard(found) {
     return;
   }
   shown = found.tasks;
+  /* The person may have hidden them while the answer was under way. */
+  aside.many = (wanted ? answers[2] : found).aside;
+  aside.tasks = wanted && aside.asked ? answers[2].tasks : null;
   /* The person may have closed the task while the answer for it was under way. */
   if (asked !== null && asked === opened) {
     if (none) {
@@ -222,8 +258,51 @@ async function heard(found) {
   sought = null;
   failed(answers[0].readers, name);
   reported(answers[0].events, name);
-  put(awaited, shown.length ? ""
-    : (answers[0].readers.length ? SAYS.nothing_open : SAYS.nothing_read));
+  put(awaited, shown.length ? "" : !answers[0].readers.length ? SAYS.nothing_read
+    : SAYS.nothing_open + (found.last === null ? ""
+      : " The last message was read " + at(found.last) + "."));
+}
+
+/* Show what is set aside, or hide it. A task that is open there is closed with that. */
+function toggled() {
+  aside.asked = !aside.asked;
+  if (aside.asked) {
+    look();
+  } else {
+    aside.tasks = null;
+    if (whole && whole.state === "aside") {
+      open(null);
+    }
+  }
+  lay();
+}
+
+/* The headings of what is set aside. A reason that this page does not know has its word. */
+function reasons() {
+  return REASONS.concat(Object.keys(aside.many).filter(function (why) {
+    return !REASONS.some(function (reason) { return reason.of[0] === why; });
+  }).map(function (why) {
+    return { says: why, by: "why", of: [why], one: why, more: why };
+  }));
+}
+
+/* Say how many tasks are set aside, and for which reasons. */
+function counted() {
+  const many = reasons().filter(function (reason) {
+    return aside.many[reason.of[0]];
+  }).map(function (reason) {
+    const number = aside.many[reason.of[0]];
+    return number + " " + (number === 1 ? reason.one : reason.more);
+  });
+  byId("aside").hidden = !many.length;
+  put(byId("aside-says"), many.length ? "Set aside: " + many.join(", ") + "." : "");
+  put(toggle, aside.asked ? "Hide" : "Show");
+  toggle.setAttribute("aria-expanded", String(aside.asked));
+  if (!many.length) {
+    toggle.remove();
+  } else if (!toggle.parentNode) {
+    byId("aside-head").appendChild(toggle);
+  }
 }
 
 /* The list */
@@ -248,7 +327,7 @@ function sooner(one, other) {
 /* The tasks that stand under a heading, in their order: the server gives the newest first. */
 function under(heading, tasks) {
   const found = tasks.filter(function (task) {
-    return heading.states.indexOf(task.state) >= 0;
+    return heading.of.indexOf(task[heading.by]) >= 0;
   });
   return heading === HEADINGS[0] ? found.sort(sooner) : found;
 }
@@ -279,6 +358,12 @@ function came(moment) {
   return day === dayOf() ? minute(moment) : shortDay(day);
 }
 
+/* When something was, within a sentence. */
+function at(moment) {
+  const day = dayOf(moment);
+  return (day === dayOf() ? "" : "on " + nearDay(day) + " ") + "at " + minute(moment);
+}
+
 /* A new item of the list, for the task of that number. Its line is a button that opens
    the task in place and closes it again. `filled` writes into the item what the server
    says of its task. */
@@ -292,6 +377,7 @@ function itemOf(number) {
     words: quoted("words"),
     stands: make("span", "stands"),
     came: make("span", "came"),
+    again: null,
     draft: null,
     whole: null
   };
@@ -310,13 +396,15 @@ function itemOf(number) {
    message came. Under the line stands the draft, while the task has one that awaits the person. */
 function filled(row, task) {
   row.item.classList.toggle("ready", task.state === "ready");
+  row.item.classList.toggle("aside", task.state === "aside");
   put(row.number, String(task.id));
   put(row.who, line(task.who === "other" && task.whom || task.author));
   /* A conversation with one person goes by that person's name, which the line has. */
   put(row.where, line(task.title) === line(task.author) ? "" : line(task.title));
   put(row.words, asks(task));
-  put(row.stands, standing(task));
+  lines(row.stands, "span", "", [standing(task)].filter(function (parts) { return parts.length; }));
   put(row.came, came(task.filed));
+  returned(row, task);
   if (task.draft === null) {
     if (row.draft) {
       taken(row, row.draft.block);
@@ -348,16 +436,37 @@ function drafted() {
   return { block: block, words: words };
 }
 
-/* What there is to do with a task, in words, where its heading does not say it. Only a task that is
-   open on the page can be closed: the list holds none that is. */
+/* The button that brings back a task which is set aside or closed, beside its line. */
+function returned(row, task) {
+  const gone = page.changes() && (task.state === "aside" || task.state === "closed");
+  if (gone && !row.again) {
+    row.again = { block: make("div", "again"), denied: troubled(), sent: null };
+    row.again.block.append(pressed("Open again", function () {
+      return mine(row.again, String(task.id));
+    }), row.again.denied);
+    row.item.insertBefore(row.again.block, row.line.nextSibling);
+  }
+  if (!gone && row.again) {
+    taken(row, row.again.block);
+    row.again = null;
+  }
+}
+
+/* What there is to do with a task, or why nothing is, where its heading does not say it: words of
+   the page and what is quoted among them, as `lines` takes them. Only a task that is open on the
+   page can be closed: the list holds none that is. */
 function standing(task) {
   if (task.state === "closed") {
-    return "closed: " + (CLOSED[task.why] || task.why);
+    return ["closed: " + (WHY[task.why] || task.why)];
+  }
+  if (task.state === "aside") {
+    return task.own ? ["You wrote here " + at(task.own.sent / 1000) + ", after the question: \"",
+      { quoted: line(task.own.text) }, "\""] : aside.tasks ? [] : [WHY[task.why] || task.why];
   }
   if (task.state === "ready") {
-    return "a reply is ready";
+    return ["a reply is ready"];
   }
-  return task.missing ? "something is missing" : task.to_do ? "to do" + due(task) : "";
+  return task.missing ? ["something is missing"] : task.to_do ? ["to do" + due(task)] : [];
 }
 
 /* By when there is something to do, where a day was named. */
@@ -375,8 +484,8 @@ function taken(row, part) {
 }
 
 /* What became of a draft, in the words of `jobos server task`. `newest` says whether it
-   is the task's last. */
-function became(draft, newest) {
+   is the task's last, and `closed` when the task was closed. */
+function became(draft, newest, closed) {
   if (draft.state === "ready") {
     return "waits for you to send it";
   }
@@ -387,7 +496,11 @@ function became(draft, newest) {
     }
     return SENT[draft.sent.how] || "sent (" + draft.sent.how + ")";
   }
-  /* A draft stops waiting when a newer one takes its place or when its task is closed. */
+  /* A draft stops waiting when a newer one takes its place, when its task is closed, or when that
+     goes elsewhere, as it does when the person takes it. */
+  if (newest && draft.replaced !== closed) {
+    return "no longer offered since " + when(draft.replaced);
+  }
   return (newest ? "set aside when the task was closed" : "replaced by a newer draft") +
     ", " + when(draft.replaced);
 }
@@ -443,48 +556,94 @@ function chatOf(task) {
   }
 }
 
-/* The view of an open task: what the server says of it, which `told` writes, and under
-   that what dismisses it. That is a button where this sign-in may change something, in the
-   lighter style because it takes something away, and the command where it may not. */
+/* The view of an open task: what the server says of it, which `told` writes, and under that what
+   the person can say of it. These are buttons where this sign-in may change something, in the
+   lighter style because they take the task away, and commands where it may not. */
 function viewOf(number) {
   const view = { block: make("div", "whole"), said: make("div", "said"),
-                 dismiss: make("div", "dismiss"), stands: "" };
-  const button = make("button", page.changes() ? "quiet" : "button");
-  const denied = make("p", "trouble");
-  button.type = "button";
-  denied.setAttribute("role", "alert");
+                 dismiss: make("div", "dismiss"), denied: troubled(), stands: "", sent: null,
+                 open: null, own: null, again: null };
+  view.block.append(view.said, view.dismiss);
   if (page.changes()) {
-    dismisser(button, number, denied);
-    view.dismiss.appendChild(button);
+    view.open = make("p", "controls");
+    view.own = pressed("I do it myself", function () { return mine(view, number); });
+    view.dismiss.appendChild(joined(view.open, [
+      closer(view, number, "No reply needed", "dismissed"), closer(view, number, "Done", "done"),
+      view.own]));
   } else {
-    const command = make("code", "", "jobos server dismiss " + page.job().slug + " " + number);
-    button.textContent = "Copy the command";
-    copier(button, command, denied, page.aloud);
-    view.dismiss.appendChild(make("p", "", SAYS.only_reads));
-    joined(view.dismiss.appendChild(make("p", "command")), [command, button]);
+    const named = page.job().slug + " " + number;
+    view.open = commandOf(SAYS.only_reads, "dismiss " + named, view.denied);
+    view.again = commandOf(SAYS.only_reads_again, "task " + named + " --mine", view.denied);
+    view.dismiss.append(view.open, view.again);
   }
-  view.dismiss.appendChild(denied);
-  view.block.appendChild(view.said);
-  view.block.appendChild(view.dismiss);
+  view.dismiss.appendChild(view.denied);
   return view;
 }
 
-/* Have a button dismiss the task of that number. A click makes it ask, and a second one while
-   it asks sends the change. The second half of a double click comes too early to be meant, and does
-   nothing. Neither does a click while the answer is on its way. What goes wrong is said in
-   `denied`, and the task stays open. */
-function dismisser(button, number, denied) {
+/* Where the page says what went wrong with something that was pressed there. */
+function troubled() {
+  const trouble = make("p", "trouble");
+  trouble.setAttribute("role", "alert");
+  return trouble;
+}
+
+/* The command that does what this page does not, with the button that copies it. */
+function commandOf(says, does, denied) {
+  const block = make("div");
+  const button = make("button", "button", "Copy the command");
+  const command = make("code", "", "jobos server " + does);
+  button.type = "button";
+  copier(button, command, denied, page.aloud);
+  block.append(make("p", "", says), joined(make("p", "command"), [command, button]));
+  return block;
+}
+
+/* Wait for the answer to a change that was pressed in `part`, and ask for the list again. After a
+   trouble as well: the server can have made the change before its answer was lost. `part` says what
+   went wrong, and that an answer is on its way: `sent` is the number of times that the view had
+   been left by then, because no answer comes to what was sent before it is left again. */
+async function answered(part, request) {
+  let trouble = null;
+  part.sent = left;
+  part.denied.textContent = "";
+  try {
+    await request;
+  } catch (found) {
+    trouble = found;
+  }
+  part.sent = null;
+  look();
+  if (trouble) {
+    part.denied.textContent = sentence(trouble);
+  }
+  return !trouble;
+}
+
+/* Make the task of that number the person's, from wherever it is. */
+async function mine(part, number) {
+  if (part.sent !== left && await answered(part,
+    page.change("mine", { job: page.job().slug, task: number }, {}))) {
+    page.aloud("Task " + number + " is yours.");
+  }
+}
+
+/* A button that closes the task of that number, with the word `why`. A click makes it ask, and a
+   second one while it asks sends the change. The second half of a double click comes too early to
+   be meant, and does nothing. Neither does a click while the answer is on its way. What goes wrong
+   is said in the view, and the task stays open. */
+function closer(view, number, says, why) {
+  const button = make("button", "quiet");
   let asking = null;
   let early = false;
-  let sent = null;
 
   function rest() {
     clearTimeout(asking);
     asking = null;
-    button.textContent = "Dismiss";
+    button.textContent = says;
   }
 
   rest();
+  button.type = "button";
   /* Enter clicks again and again while it is held down, and that is one click all the same. */
   button.addEventListener("keydown", function (event) {
     if (event.repeat && event.key === "Enter") {
@@ -492,12 +651,12 @@ function dismisser(button, number, denied) {
     }
   });
   button.addEventListener("click", async function () {
-    if (early || sent === left) {
+    if (early || view.sent === left) {
       return;
     }
-    denied.textContent = "";
+    view.denied.textContent = "";
     if (asking === null) {
-      button.textContent = "Dismiss?";
+      button.textContent = says + "?";
       asking = setTimeout(rest, ASKS);
       early = true;
       setTimeout(function () {
@@ -505,36 +664,38 @@ function dismisser(button, number, denied) {
       }, PAUSE);
       return;
     }
-    sent = left;
-    let trouble = null;
-    try {
-      await page.change("close", { job: page.job().slug, task: number }, { why: "dismissed" });
-    } catch (found) {
-      trouble = found;
-    }
-    sent = null;
+    const closed = await answered(view,
+      page.change("close", { job: page.job().slug, task: number }, { why: why }));
     rest();
-    if (trouble) {
-      denied.textContent = sentence(trouble);
-    } else if (opened === number) {
+    if (closed && opened === number) {
       open(null);
     }
-    /* After a trouble as well: the server can have closed the task before its answer was lost. */
-    look();
   });
+  return button;
+}
+
+/* Show a part of the view of a task, or hide it. The keyboard's place goes from what is hidden to
+   the line of the task. */
+function offers(row, part, shows) {
+  if (part) {
+    if (!shows && part.contains(document.activeElement)) {
+      row.line.focus();
+    }
+    part.hidden = !shows;
+  }
 }
 
 /* Write what the server said of the open task into its view, unless it stands there: a
    view that says the same is left alone, and with it what is selected in it. A task that
-   is closed has nothing to dismiss. */
+   is set aside or closed can only be opened again. */
 function told(row, task) {
   const view = row.whole;
   const now = JSON.stringify(task);
-  const closed = task.state === "closed";
-  if (closed && view.dismiss.contains(document.activeElement)) {
-    row.line.focus();
-  }
-  view.dismiss.hidden = closed;
+  const gone = task.state === "aside" || task.state === "closed";
+  offers(row, view.open, !gone);
+  offers(row, view.own, !gone && task.state !== "yours");
+  offers(row, view.again, gone);
+  offers(row, view.dismiss, !gone || view.again);
   if (view.stands === now) {
     return;
   }
@@ -564,7 +725,7 @@ function told(row, task) {
   task.drafts.forEach(function (draft, index) {
     const block = make("div", "message");
     block.appendChild(make("p", "by", when(draft.created) + ", " +
-      became(draft, index === task.drafts.length - 1)));
+      became(draft, index === task.drafts.length - 1, task.closed)));
     block.appendChild(passage("words", draft.text));
     view.said.appendChild(block);
   });
@@ -596,25 +757,40 @@ function unfolded(row, number) {
   }
 }
 
-/* Bring the list to what the server said last, heading by heading. A task that is listed
+/* Bring both lists to what the server said last, heading by heading. A task that is listed
    keeps its item, and only what has changed of it is written anew. The task that is open
-   stays in the list when it is no longer among the open ones, under the last heading: the person
-   has it open. Where the keyboard's place is in a task that is gone, it goes to the line of
-   the next one, or of the one before, and to the heading of the page where none is left. */
+   stays on the front when it is in neither list any more, under the last heading: the person
+   has it open. */
 function lay() {
   const kept = {};
-  const tasks = shown.slice();
-  const before = Array.from(byId("open").children);
-  const place = before.findIndex(function (item) {
-    return item.contains(document.activeElement);
-  });
-  if (whole && !tasks.some(function (task) {
-    return task.id === whole.id;
-  })) {
-    tasks.push(whole);
+  const away = aside.tasks || [];
+  const front = shown.filter(function (task) { return !holds(away, task); });
+  if (whole && !holds(front.concat(away), whole)) {
+    front.push(whole);
   }
+  const lists = [[byId("open"), headings(), front], [byId("aside-tasks"), reasons(), away]].map(
+    function (one) {
+      const before = Array.from(one[0].children);
+      return { list: one[0], before: before, items: itemsOf(one[1], one[2], kept),
+               place: before.findIndex(function (item) {
+                 return item.contains(document.activeElement);
+               }) };
+    });
+  lists.forEach(function (one) { ordered(one.list, one.items); });
+  listed = kept;
+  counted();
+  lists.forEach(goesOn);
+}
+
+function holds(tasks, one) {
+  return tasks.some(function (task) { return task.id === one.id; });
+}
+
+/* The items of a list: its headings, and under each the tasks that stand there. They are written,
+   and kept in `kept`. */
+function itemsOf(all, tasks, kept) {
   const items = [];
-  headings().forEach(function (heading) {
+  all.forEach(function (heading) {
     const own = under(heading, tasks);
     if (own.length) {
       items.push(headOf(heading, own.length));
@@ -628,13 +804,21 @@ function lay() {
       items.push(row.item);
     });
   });
-  ordered(byId("open"), items);
-  listed = kept;
-  if (place >= 0 && items.indexOf(before[place]) < 0) {
-    const near = before.slice(place).concat(before.slice(0, place).reverse()).filter(
-      function (item) { return items.indexOf(item) >= 0 && item.matches(".task"); })[0];
-    page.focus(near ? near.firstChild : byId("title"));
+  return items;
+}
+
+/* Where the keyboard's place was in a task that is no longer in this list, it goes to the line of
+   the next one there, or of the one before, and to the heading of the page where none is left. The
+   place goes along with a task that is open, because that is the one the person works on. */
+function goesOn(one) {
+  const item = one.before[one.place];
+  if (!item || one.items.indexOf(item) >= 0) {
+    return;
   }
+  const near = opened && listed[opened] && listed[opened].item === item ? item
+    : one.before.slice(one.place).concat(one.before.slice(0, one.place).reverse()).filter(
+      function (other) { return one.items.indexOf(other) >= 0 && other.matches(".task"); })[0];
+  page.focus(near ? near.firstChild : byId("title"));
 }
 
 /* Open the task of that number in place, or close the one that is open (null). One task

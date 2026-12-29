@@ -230,15 +230,18 @@ class Named(Conversations):
         self.assertEqual([raw(name) for name in self.found(files, tag="bdi")], FILES)
 
     def test_under_the_task_stands_the_command_that_dismisses_it_with_a_button(self):
-        dismiss = self.one(self.task(self.report), klass="dismiss")
-        self.assertNotIn("hidden", dismiss.attrs)
+        controls = self.one(self.task(self.report), klass="dismiss")
+        self.assertNotIn("hidden", controls.attrs)
+        (dismiss,) = [part for part in self.found(controls, tag="div")
+                      if "hidden" not in part.attrs]
         self.assertEqual(self.found(dismiss, tag="p")[0].text(), ONLY_READS)
         self.assertEqual([code.text() for code in self.found(dismiss, tag="code")],
                          [f"jobos server dismiss acme {self.report}"])
         self.assertEqual([button.text() for button in self.found(dismiss, tag="button")],
                          ["Copy the command"])
         buttons = self.found(self.one(self.page, id="open"), tag="button")
-        self.assertEqual(len(buttons), 4 + 2, "a line for each task, and the two that copy")
+        self.assertEqual(len(buttons), 4 + 3, "a line for each task, the one that copies the "
+                                              "draft, and one for each of the two commands")
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -421,8 +424,9 @@ class Walked(Conversations):
         self.assertEqual((found["wholes"], found["place"]), (1, True),
                          "one task is open, and the keyboard's place is on its line")
         view = found["view"]
-        self.assertEqual((view["open"], view["draft"], view["dismiss"]), ("true", False, None),
-                         "a closed task has no draft to copy and nothing to dismiss")
+        self.assertEqual((view["open"], view["draft"], view["dismiss"]),
+                         ("true", False, f"jobos server task acme {number} --mine"),
+                         "a closed task has no draft to copy, and can be opened again")
         by = [line for line in view["said"] if line.startswith("p.by: ")][-1]
         start = f"p.by: {self.at(name + ' drafted')}, "
         self.assertTrue(by.startswith(start), by)
@@ -435,7 +439,7 @@ class Walked(Conversations):
                  "sent with other spaces, line breaks or capitals"),
                 ("changed", "closed: its draft was sent",
                  "sent with changes (89% of its words are in the message)"),
-                ("quoted", "closed: it was answered without its draft",
+                ("quoted", "closed: you answered it in your own words",
                  "not sent: the message was answered in other words"),
                 ("pasted", "closed: expired", "sent (pasted)"),
                 ("dismissed", "closed: it was dismissed",
@@ -628,12 +632,13 @@ class OpenWhileAskedAgain(Tasked):
     def test_a_task_that_is_closed_while_it_is_open_stays_and_says_that_it_is_closed(self):
         """It is no longer among the open tasks, so it stands last. Its draft and the
         command that dismisses are gone, and the keyboard's place, which was on the
-        command's button, is on the task's line."""
+        command's button, is on the task's line. The command that opens it again is there."""
         fourth = self.driven()["fourth"]
         self.assertEqual(fourth["numbers"], [str(self.chart), str(self.memo), str(self.report)])
         view = fourth["view"]
         self.assertEqual((view["stands"], view["open"], view["draft"], view["dismiss"]),
-                         ("closed: it was dismissed", "true", False, None))
+                         ("closed: it was dismissed", "true", False,
+                          f"jobos server task acme {self.report} --mine"))
         self.assertEqual((fourth["place"], fourth["same"], fourth["link"]), (True, True, "Tasks"))
         self.assertIn(f"task={self.report}", fourth["address"].split("&"))
         self.assertIn(", set aside when the task was closed, ", view["said"][-2])

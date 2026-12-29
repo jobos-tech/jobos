@@ -39,7 +39,7 @@ SIZES = {
     "page.css": 27_000,
     "page.js": 39_000,
     "settings.js": 14_000,
-    "tasks.js": 24_000,
+    "tasks.js": 32_000,
     "timeline.js": 58_000,
     "memory.css": 5_000,
     "memory.js": 36_000,
@@ -302,7 +302,6 @@ class Files(unittest.TestCase):
         )
         # The page may send these changes, and nothing on it does yet.
         sent_later = (
-            "/v1/owner/jobs/acme/tasks/7/mine",
             "/v1/owner/jobs/acme/tasks/7/chat",
         )
         self.assertTrue(all(page.reads("GET", address) for address in later))
@@ -390,20 +389,22 @@ class Files(unittest.TestCase):
                           "button, source, denied, page.aloud"])
         # The texts: the statements for a chat as the server put them into one text, what stood on
         # the screens in a stretch of time as the server tells it, the words of a draft as it gave
-        # them, the command that dismisses a task, made of the job and the task's number, the one
-        # that starts a program with the variables of the job, the one after which Hermes has what
-        # the job's agent asks counted, and those of the view of the computers. Of a computer they
-        # have the identifier of its pairing, which the server made, and nothing that it said of
-        # itself. The first three of that view stand in sentences and have no button. The last ones
-        # are the hours of several days, as a table and as lines for a report.
+        # them, the commands that dismiss a task and open it again, made of the job and the task's
+        # number, the one that starts a program with the variables of the job, the one after which
+        # Hermes has what the job's agent asks counted, and those of the view of the computers. Of a
+        # computer they have the identifier of its pairing, which the server made, and nothing that
+        # it said of itself. The first three of that view stand in sentences and have no button. The
+        # last ones are the hours of several days, as a table and as lines for a report.
         self.assertEqual(re.findall(r"jobos (?:client|server) .*", read("computers.js"))[3:], [
             'jobos client " + (one.state === "paused" ? "resume" : "pause"));',
             'jobos server invite " + page.job().slug), denied)',
             'jobos server revoke " + one.id),'])
         self.assertIn("  parts.text.textContent = found.text;\n", read("memory.js"))
         self.assertIn("put(row.draft.words, task.draft);", self.script)
-        self.assertIn('const command = make("code", "", "jobos server dismiss " + '
-                      'page.job().slug + " " + number);', self.script)
+        self.assertIn('const command = make("code", "", "jobos server " + does);', self.script)
+        self.assertIn('const named = page.job().slug + " " + number;', self.script)
+        self.assertEqual(re.findall(r'commandOf\(\S+, (".*?), view\.denied\)', self.script),
+                         ['"dismiss " + named', '"task " + named + " --mine"'])
         self.assertIn('put(parts.command, "jobos server env run " + page.job().slug + ',
                       self.script)
         self.assertIn('const command = make("code", "", "jobos hermes install " + job);',
@@ -424,7 +425,8 @@ class Files(unittest.TestCase):
                          'document.visibilityState === "visible") { look(); }'.split())
 
     def test_each_state_of_a_task_stands_under_one_heading_and_none_is_a_word_of_the_server(self):
-        headings = re.findall(r'\{ says: "([^"]+)", states: \[([^]]+)\]', read("tasks.js"))
+        headings = re.findall(r'\{ says: "([^"]+)", by: "state", of: \[([^]]+)\]',
+                              read("tasks.js"))
         states = [state for _, named in headings for state in re.findall(r'"(\w+)"', named)]
         self.assertEqual(sorted(states), sorted(tasks.STATES))
         for says, _ in headings:
