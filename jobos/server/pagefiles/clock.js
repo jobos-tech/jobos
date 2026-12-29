@@ -31,7 +31,10 @@ const FORMS = {
   hour: { hour: "numeric", timeZone: "UTC" },
   day: { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC" },
   date: { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" },
-  span: { month: "long", day: "numeric", timeZone: "UTC" }
+  span: { month: "long", day: "numeric", timeZone: "UTC" },
+  near: { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" },
+  weekday: { weekday: "short", timeZone: "UTC" },
+  number: { day: "numeric", timeZone: "UTC" }
 };
 
 /* The form that the offset is read from. Nobody sees it, and it is the same in every language. */
@@ -316,6 +319,18 @@ export function longDay(day) {
 /* The same in short, without the year, as it stands under an hour. */
 export function shortDay(day) {
   return shows.date.format(dateOf(day));
+}
+
+/* A day in words without its year, for one that is among others of the same weeks. */
+export function nearDay(day) {
+  return shows.near.format(dateOf(day));
+}
+
+/* A day as it stands under a bar, as in Mon 9: the shortest that tells it from the days beside it.
+   Its two halves are written apart, because not every language that has the day of the week first
+   in a longer form has it first here. */
+export function barDay(day) {
+  return shows.weekday.format(dateOf(day)) + " " + shows.number.format(dateOf(day));
 }
 
 /* The days from one to a later one, as in March 8 to 14. The month stands there once where it is

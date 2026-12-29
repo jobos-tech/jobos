@@ -102,6 +102,22 @@ class InUsage(Settled):
         return [sees(one, ".called").join(), sees(one, ".took").join(), sees(one, ".hint")];
       });
     }
+    /* The bars: what each says, its parts from the bottom up, each with its fill and with where it
+       begins and ends as shares of the height of the chart, and what stands under it. */
+    function bars() {
+      return Array.from(document.querySelectorAll("#view-usage .columns li")).filter(visible).map(
+        function (one) {
+          return {
+            says: one.querySelector("button").getAttribute("aria-label"),
+            parts: Array.from(one.querySelectorAll(".fill")).map(function (part) {
+              const top = Number(part.getAttribute("y"));
+              return [part.getAttribute("class"), 100 - top - Number(part.getAttribute("height")),
+                      100 - top];
+            }),
+            under: sees(one, ".date").join()
+          };
+        });
+    }
     /* What stands in the view. */
     function usage() {
       const holder = byId("view-usage");
@@ -112,6 +128,7 @@ class InUsage(Settled):
         pressed: sees(holder, ".days button[aria-pressed=true]"),
         sums: sees(holder, ".sums").filter(Boolean), heads: sees(holder, "h2, h3"),
         used: uses("#view-usage .used .use"), idle: uses("#view-usage .unused .use"),
+        scale: sees(holder, ".scale").join(), bars: bars(), under: sees(holder, ".under").join(),
         none: sees(holder, ".none > p:not(.command), .none code, .none .hint"),
         counting: sees(holder, ".counting .hint")
       };
@@ -536,6 +553,7 @@ class Nothing(InUsage):
         self.assertEqual((lately["sums"], lately["heads"]),
                          ([], ["What it was for", "Not used in this period",
                                "How this is counted"]))
+        self.assertEqual([one["bars"] for one in (never, lately)], [[], []], "nothing is drawn")
         self.assertEqual([one[0] for one in lately["idle"]],
                          [name for name, _ in usage.WHAT.values()])
         self.assertEqual([one[2][-1] for one in lately["idle"]],
@@ -586,12 +604,197 @@ class Unanswered(InUsage):
             with self.subTest(step=name):
                 step = self.seen[name]
                 self.assertEqual((step["said"], step["pressed"]), (UNREACHABLE, [period]))
-                self.assertEqual((step["sums"], step["heads"], step["used"]), ([], [], []))
+                self.assertEqual((step["sums"], step["heads"], step["used"], step["bars"]),
+                                 ([], [], [], []))
         for name in ("then", "found"):
             with self.subTest(step=name):
                 step = self.seen[name]
                 self.assertEqual((step["said"], len(step["sums"]), len(step["used"]) > 0),
                                  ("", 1, True))
+
+
+HOW = "Point at a bar, or go to it with the keyboard, to read here what was taken then."
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Bars(InUsage):
+    """The chart of the week of `WEEK`, and in the month a day with six parts, two of which a later
+    plugin wrote."""
+
+    HAS = (*WEEK, *(took("2026-02-20 10:00", 100 * number, what=word) for number, word in enumerate(
+        ("zebra", "scheduled", "heartbeat", "daily_pass", "chats"), 1)),
+        {**took("2026-02-21 10:00", 50), "output": None},
+        took("2026-02-21 11:00", 30, what="daily_pass"),
+        {**took("2026-02-22 10:00", 1), "output": None}, took("2026-02-23 10:00", 1),
+        failed("2026-03-14 22:30", "limit", job="globex"))      # today by the browser's clock too
+
+    STEPS = """
+    const chart = document.querySelector("#view-usage .columns");
+    /* The fill before the name of each part in the lists, or null. */
+    function swatches() {
+      return Array.from(document.querySelectorAll("#view-usage .use")).filter(visible).map(
+        function (one) {
+          const fill = one.querySelector(".fill");
+          return [one.querySelector(".called").textContent, fill && fill.getAttribute("class")];
+        });
+    }
+    seen.week = usage();
+    seen.swatches = { week: swatches() };
+    seen.heights = [];
+    Array.from(chart.querySelectorAll("svg")).forEach(function (one) {
+      const box = one.getBoundingClientRect();
+      seen.heights.push([box.top - chart.getBoundingClientRect().top,
+                         one.parentNode.getBoundingClientRect().bottom - box.bottom, box.height]);
+    });
+    /* The colors of the page: of what is said, of what is said beside it, and of the lines. */
+    seen.page = [getComputedStyle(document.querySelector("#view-usage .called")).color,
+                 getComputedStyle(document.querySelector("#view-usage .hint")).color,
+                 getComputedStyle(chart).borderTopColor];
+
+    /* The pointer on one bar and the keyboard's place on another. */
+    const buttons = Array.from(chart.querySelectorAll("button"));
+    function says() {
+      return document.querySelector("#view-usage .under").textContent;
+    }
+    function pointer(kind, one) {
+      one.dispatchEvent(new PointerEvent(kind));
+      return says();
+    }
+    seen.line = {};
+    seen.line.over = pointer("pointerenter", buttons[2]);
+    seen.line.gone = pointer("pointerleave", buttons[2]);
+    buttons[4].focus();
+    seen.line.focus = says();
+    seen.line.both = pointer("pointerenter", buttons[0]);
+    seen.line.left = pointer("pointerleave", buttons[0]);
+    buttons[4].blur();
+    seen.line.none = says();
+    buttons[4].focus();
+    pointer("pointerenter", buttons[4]);
+    seen.month = await press("30 days");
+    /* The colors of each fill in the chart, and in the list below. */
+    seen.inks = ["#view-usage .columns .fill", "#view-usage .use .fill"].map(function (selector) {
+      return Object.fromEntries(Array.from(document.querySelectorAll(selector)).map(
+        function (one) {
+          const style = getComputedStyle(one);
+          return [one.getAttribute("class"), [style.fill, style.stroke, style.vectorEffect]];
+        }));
+    });
+    seen.swatches.month = swatches();
+    seen.today = await press("Today");
+    await job("globex");
+    seen.failed = usage();
+    await job("acme");
+    seen.quarter = await press("90 days");
+    seen.widths = Array.from(document.querySelectorAll("#view-usage .columns li")).map(
+      function (one) { return one.getBoundingClientRect().width; });
+    """
+
+    def bar(self, name, day):
+        """The bar of a day by what it says."""
+        (found,) = [one for one in self.seen[name]["bars"] if f", {day}: " in one["says"]]
+        return found
+
+    def test_the_bars_are_as_high_as_the_answer_says_with_their_parts_in_one_order(self):
+        """The fullest bar is as high as the chart, and its number stands over it. The part that
+        took most in the whole period is at the bottom of each, also on a day on which it took
+        less."""
+        self.assertEqual(self.seen["week"]["scale"], "41,450 tokens")
+        most, bars = 41_450, self.seen["week"]["bars"]
+        wanted = [
+            [("chats", 33_204)], [], [("chats", 20_150), ("daily_pass", 21_300)], [("chats", 0)],
+            [("chats", 18_907)], [("daily_pass", 24_118)], [("chats", 111)]]
+        self.assertEqual(len(bars), len(wanted))
+        for bar, parts in zip(bars, wanted):
+            with self.subTest(bar=bar["says"]):
+                self.assertEqual([part[0] for part in bar["parts"]],
+                                 [f"fill {word}" for word, _ in parts])
+                stood = 0
+                for (_, begins, ends), (_, took_then) in zip(bar["parts"], parts):
+                    self.assertAlmostEqual(begins, stood, places=6)
+                    stood += 100 * took_then / most
+                    self.assertAlmostEqual(ends, stood, places=6)
+
+    def test_a_period_in_which_every_request_failed_has_bars_without_a_height(self):
+        failed = self.seen["failed"]
+        self.assertEqual((failed["pressed"], failed["scale"]), (["Today"], "0 tokens"))
+        self.assertEqual([(one["says"].partition(": ")[2], one["parts"]) for one in failed["bars"]],
+                         [("0 tokens in 1 request. Your chats 0.", [["fill chats", 0, 0]])])
+
+    def test_every_bar_has_the_same_room_also_one_with_a_day_under_it(self):
+        self.assertEqual(len(self.seen["widths"]), 90)
+        self.assertLess(max(self.seen["widths"]) - min(self.seen["widths"]), 0.1)
+
+    def test_every_drawing_is_as_high_as_the_chart(self):
+        """So a share of the drawing is the same share of the chart in every bar."""
+        first = self.seen["heights"][0]
+        self.assertGreater(first[2], 100)
+        for over, below, height in self.seen["heights"]:
+            self.assertAlmostEqual(height, first[2], places=3)
+            self.assertAlmostEqual(over, 1, delta=0.5)      # the line at the top of the chart
+            self.assertAlmostEqual(below, 1, delta=0.5)     # and the one at its foot
+
+    def test_a_bar_says_its_day_its_tokens_its_requests_and_its_largest_parts(self):
+        self.assertEqual([one["says"] for one in self.seen["week"]["bars"]], [
+            "Sunday, March 8: 33,204 tokens in 1 request. Your chats 33,204.",
+            "Monday, March 9: no request.",
+            "Tuesday, March 10: 41,450 tokens in 2 requests. The daily pass 21,300, your chats "
+            "20,150.",
+            "Wednesday, March 11: 0 tokens in 1 request. Your chats 0.",
+            "Thursday, March 12: at least 18,907 tokens in 4 requests. Your chats at least 18,907.",
+            "Friday, March 13: 24,118 tokens in 1 request. The daily pass 24,118.",
+            "Saturday, March 14: 111 tokens in 1 request. Your chats 111."])
+        self.assertEqual(self.bar("month", "February 20")["says"],
+                         "Friday, February 20: 1,500 tokens in 5 requests. Your chats 500, the "
+                         "daily pass 400, heartbeat 300, other scheduled jobs 200.")
+        self.assertEqual([self.bar("month", f"February {day}")["says"] for day in (21, 22, 23)], [
+            "Saturday, February 21: at least 80 tokens in 2 requests. Your chats at least 50, the "
+            "daily pass 30.",
+            "Sunday, February 22: at least 1 token in 1 request. Your chats at least 1.",
+            "Monday, February 23: 1 token in 1 request. Your chats 1."])
+
+    def test_a_word_that_the_script_does_not_know_is_drawn_and_named(self):
+        """With the outline alone, in the chart and before its name."""
+        self.assertEqual([part[0] for part in self.bar("month", "February 20")["parts"]],
+                         ["fill chats", "fill daily_pass", "fill scheduled", "fill", "fill"])
+        self.assertEqual(self.seen["swatches"], {
+            "week": [["Your chats", "fill chats"], ["The daily pass", "fill daily_pass"],
+                     ["heartbeat", None], ["Other scheduled jobs", None], ["zebra", None]],
+            "month": [["Your chats", "fill chats"], ["The daily pass", "fill daily_pass"],
+                      ["Other scheduled jobs", "fill scheduled"], ["heartbeat", "fill"],
+                      ["zebra", "fill"]]})
+
+    def test_a_part_is_told_from_the_others_by_how_dark_it_is_and_by_its_outline(self):
+        """The red of the page is for what was recorded and stands for no part."""
+        ink, muted, line = self.seen["page"]
+        self.assertEqual(len({ink, muted, line}), 3)
+        fills = {"fill chats": [ink, "none"], "fill daily_pass": [muted, "none"],
+                 "fill scheduled": [line, muted], "fill": ["none", muted]}
+        # The outline is as thin however far the drawing is stretched.
+        wanted = {name: [*colors, "non-scaling-stroke"] for name, colors in fills.items()}
+        self.assertEqual(self.seen["inks"], [wanted, wanted])
+
+    def test_the_line_below_says_what_the_label_of_the_bar_says(self):
+        """The bar under the pointer comes first, and then the one with the keyboard's place.
+        Nothing of a bar stays when another period is drawn."""
+        said = [one["says"] for one in self.seen["week"]["bars"]]
+        self.assertEqual(self.seen["line"], {
+            "over": said[2], "gone": HOW, "focus": said[4], "both": said[0], "left": said[4],
+            "none": HOW})
+        self.assertEqual([self.seen[name]["under"] for name in ("week", "month")], [HOW, HOW])
+
+    def test_the_days_stand_under_the_bars_as_far_as_there_is_room(self):
+        self.assertEqual([one["under"] for one in self.seen["week"]["bars"]],
+                         ["Sun 8", "Mon 9", "Tue 10", "Wed 11", "Thu 12", "Fri 13", "Sat 14"])
+        self.assertEqual([one["under"] for one in self.seen["today"]["bars"]], ["Sat 14"])
+        for name, days in (("month", 30), ("quarter", 90)):
+            with self.subTest(period=name):
+                under = [one["under"] for one in self.seen[name]["bars"]]
+                self.assertEqual(len(under), days)
+                self.assertEqual([place for place, day in enumerate(under) if day],
+                                 list(range((days - 1) % 7, days, 7)))
+                self.assertEqual(under[-1:] + under[-8:-7] + under[-15:-14],
+                                 ["Sat 14", "Sat 7", "Sat 28"])
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -623,6 +826,8 @@ class PassedOver(InUsage):
         week = self.seen["week"]
         self.assertEqual((week["said"], week["sums"]), ("", [
             "7 tokens of new input and output in 1 request, July 6 to 12."]))
+        self.assertEqual([one["under"] for one in week["bars"]],
+                         ["Mon 6", "Tue 7", "Wed 8", "Thu 9", "Sat 11", "Sun 12"])
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -630,6 +835,7 @@ class Spans(InUsage):
     STEPS = """
     const clock = await import("/page/clock.js");
     seen.spans = /*SPANS*/.map(function (one) { return clock.span(one[0], one[1]); });
+    seen.day = [clock.nearDay("2026-03-09"), clock.barDay("2026-03-09")];
     """
 
     SPANS = {("2026-03-08", "2026-03-14"): "March 8 to 14",
@@ -643,24 +849,38 @@ class Spans(InUsage):
     def test_some_days_are_written_with_the_month_once_and_with_the_years_where_they_differ(self):
         self.assertEqual(self.seen["spans"], list(self.SPANS.values()))
 
+    def test_a_day_is_written_without_its_year_in_two_lengths(self):
+        self.assertEqual(self.seen["day"], ["Monday, March 9", "Mon 9"])
+
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Placed(InUsage, Sized):
     """The view with all that can stand in it, in a window of the size `WINDOW`."""
 
     WINDOW = (1366, 768)
+    # How many of the days stand under the bars of each period.
+    DAYS = {"week": 7, "month": 5, "quarter": 13}
 
-    # A part of the month has a long name.
+    # A bar of the month that says as much as one can, and a part with a long name.
     HAS = (*WEEK, took("2026-02-23 10:00", 44_000_000,
-                       what="a_word_of_a_later_plugin_that_is_long"))
+                       what="a_word_of_a_later_plugin_that_is_long"),
+           *({**took("2026-02-25 10:00", 1_000_000 * number, what=word), "output": None}
+             for number, word in enumerate(
+                 ("heartbeat", "scheduled", "daily_pass", "chats"), 121)))
 
     STEPS = """
     function lies(element) {
       const box = element.getBoundingClientRect();
       return [box.left, box.top, box.right, box.bottom];
     }
-    /* What of the view is cut or lies outside the window, and which words lie over a button that
-       they are not in. */
+    /* Where the words of an element lie, which can be wider than its box. */
+    function written(element) {
+      const words = document.createRange();
+      words.selectNodeContents(element);
+      return lies(words);
+    }
+    /* What of the view has not the room that it needs, or lies outside the window, and which words
+       lie over a button that they are not in. */
     function placed() {
       const all = Array.from(byId("view-usage").querySelectorAll("*")).filter(visible);
       const words = all.filter(function (one) {
@@ -674,25 +894,36 @@ class Placed(InUsage, Sized):
       }
       return {
         wide: document.documentElement.scrollWidth > width,
+        /* The days under many bars are wider than their bars, and have the room of those beside. */
         cut: words.filter(function (one) {
-          return getComputedStyle(one).display !== "inline" &&
-            one.scrollWidth > one.clientWidth + 1;
+          return !one.matches(".many .date") && (written(one)[0] < lies(one)[0] - 1 ||
+            written(one)[2] > lies(one)[2] + 1);
         }).map(says),
         outside: all.filter(function (one) {
           return lies(one)[0] < 0 || lies(one)[2] > width + 0.5;
-        }).map(says),
+        }).concat(words.filter(function (one) {
+          return written(one)[0] < 0 || written(one)[2] > width + 0.5;
+        })).map(says),
         buttons: all.filter(function (one) { return one.tagName === "BUTTON"; }).map(says),
+        scale: all.filter(function (one) { return one.matches(".scale"); }).map(says),
         /* In how many lines it stands what each part took. */
         took: all.filter(function (one) { return one.matches(".took"); }).map(function (one) {
           const text = document.createRange();
           text.selectNodeContents(one);
           return text.getClientRects().length;
         }),
+        chart: all.filter(function (one) { return one.matches(".columns"); }).map(lies)[0],
+        /* The words of each day under the bars, as far to the left and to the right as they go. */
+        days: words.filter(function (one) {
+          return one.classList.contains("date") && getComputedStyle(one).visibility === "visible";
+        }).map(function (one) {
+          return [says(one), written(one)[0], written(one)[2]];
+        }),
         over: all.filter(function (one) { return one.tagName === "BUTTON"; }).flatMap(
           function (button) {
             const [left, top, right, bottom] = lies(button);
             return words.filter(function (one) {
-              const box = lies(one);
+              const box = written(one);
               return !button.contains(one) && box[0] < right && left < box[2] &&
                 box[1] < bottom && top < box[3];
             }).map(function (one) { return [says(button), says(one)]; });
@@ -700,23 +931,54 @@ class Placed(InUsage, Sized):
       };
     }
     seen.week = placed();
-    seen.month = await after(function () { button("30 days").click(); }) && placed();
+    await press("30 days");
+    seen.month = placed();
+    /* Where what stands under the chart begins while the pointer is on none and on each bar. */
+    function below() {
+      return document.querySelector("#view-usage .part").getBoundingClientRect().top;
+    }
+    seen.below = [below()];
+    Array.from(byId("view-usage").querySelectorAll(".columns button")).forEach(function (one) {
+      one.dispatchEvent(new PointerEvent("pointerenter"));
+      seen.below.push(below());
+      one.dispatchEvent(new PointerEvent("pointerleave"));
+    });
+    await press("90 days");
+    seen.quarter = placed();
     await job("globex");
     seen.never = placed();
     """
 
     def test_nothing_is_cut_and_nothing_lies_outside_the_window_or_over_a_button(self):
-        for name, buttons in (("week", 4), ("month", 4), ("never", 5)):
+        for name, buttons in (("week", 4 + 7), ("month", 4 + 30), ("quarter", 4 + 90),
+                              ("never", 5)):
             with self.subTest(view=name):
                 step = self.seen[name]
                 self.assertEqual(len(step["buttons"]), buttons)
                 self.assertEqual({key: step[key] for key in ("wide", "cut", "outside", "over")},
                                  {"wide": False, "cut": [], "outside": [], "over": []})
 
+    def test_the_number_over_the_chart_has_a_plus_where_its_bar_lacks_a_count(self):
+        self.assertEqual(self.seen["month"]["scale"], ["490,000,000+ tokens"])
+
     def test_what_a_part_took_stands_in_one_line(self):
         """Under the name where there is no room beside it."""
         for name, parts in (("week", 2), ("month", 5)):
             self.assertEqual(self.seen[name]["took"], [1] * parts)
+
+    def test_the_days_under_the_bars_stand_apart_and_within_the_chart(self):
+        for name, number in self.DAYS.items():
+            with self.subTest(view=name):
+                days, chart = self.seen[name]["days"], self.seen[name]["chart"]
+                self.assertEqual(len(days), number, days)
+                self.assertGreaterEqual(days[0][1], chart[0] - 0.5)
+                self.assertLessEqual(days[-1][2], chart[2] + 0.5)
+                for (before, _, ends), (after, begins, _) in zip(days, days[1:]):
+                    self.assertLessEqual(ends + 3, begins, f"{before} and {after}")
+
+    def test_nothing_below_moves_with_the_pointer(self):
+        """The line has as much room as the longest that a bar says."""
+        self.assertEqual((len(self.seen["below"]), len(set(self.seen["below"]))), (31, 1))
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -731,7 +993,10 @@ class InAWindowThatIsNotHigh(Placed):
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class InANarrowWindow(Placed):
+    """Some of the days give way here."""
+
     WINDOW = (500, 900)
+    DAYS = {"week": 7, "month": 4, "quarter": 6}
 
 
 if __name__ == "__main__":

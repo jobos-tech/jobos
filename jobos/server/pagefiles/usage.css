@@ -27,6 +27,115 @@
   margin-top: 1rem;
 }
 
+/* The chart: a bar for each day, which is a button as high as the chart, and under it the day
+   where there is room for one. The line at the top is as high as the fullest bar, whose number
+   stands over it. The buttons have no room between them, so that a pointer which goes along the
+   bars is on one of them all the time. */
+.chart {
+  margin-top: 1rem;
+}
+
+.scale {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.columns {
+  display: flex;
+  border-top: 1px solid var(--line);
+}
+
+.columns li {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.columns button {
+  display: block;
+  width: 100%;
+  height: 12rem;
+  padding: 0 10%;
+  border: 0;
+  border-bottom: 1px solid var(--muted);
+  background: transparent;
+  cursor: pointer;
+}
+
+.columns button:hover {
+  background: var(--surface);
+}
+
+.columns button:focus-visible {
+  outline-offset: 0;
+}
+
+.held,
+.swatch {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* The parts of a bar are told apart by how dark they are, and the lightest ones by their outline,
+   which stays as thin however far the drawing is stretched. */
+.fill {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.fill.chats {
+  fill: var(--ink);
+  stroke: none;
+}
+
+.fill.daily_pass {
+  fill: var(--muted);
+  stroke: none;
+}
+
+.fill.scheduled {
+  fill: var(--line);
+}
+
+.swatch {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-right: 0.5rem;
+}
+
+/* A day stands in the middle under its bar. Where the bars can be narrower than that, it ends with
+   its bar and lies under the ones before it, which have none. */
+.date {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.many .date {
+  display: flex;
+  justify-content: flex-end;
+  height: 1.25em;
+  white-space: nowrap;
+}
+
+.gives {
+  visibility: hidden;
+}
+
+/* The longest that a bar says needs four lines in a narrow window and two in a wide one. Whatever
+   stands there takes as much, so that nothing below moves with the pointer. */
+.chart .under {
+  max-width: none;
+  min-height: 6em;
+}
+
 /* What the requests were for: a line for each, with what it took at its end, and under it the
    sentences that belong to it. */
 .uses {
@@ -54,4 +163,20 @@
 
 .unused {
   margin-top: 1.25rem;
+}
+
+@media (min-width: 44rem) {
+  .gives {
+    visibility: visible;
+  }
+
+  .chart .under {
+    min-height: 4.5em;
+  }
+}
+
+@media (min-width: 62rem) {
+  .chart .under {
+    min-height: 3em;
+  }
 }

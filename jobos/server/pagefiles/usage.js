@@ -1,5 +1,6 @@
 /* The view of what the models of the job's agent took: how many requests the agent made in a period
-   and how many tokens these took, what they were for, and why one of them got no answer.
+   and how many tokens these took, day by day and by what they were for, and why one of them got no
+   answer.
 
    The server has a row for each request and sums the rows between the moments that it is asked for
    (`jobos.server.usage`). Which moments these are the page's clock says, because a day is one of
@@ -14,8 +15,9 @@
    These are tokens and no money. No provider tells JobOS what a request takes from a plan, so
    nothing here says it. */
 
-import { byId, copier, empty, joined, lines, make, put, quoted, sentence } from "./common.js";
-import { dayOf, longDay, minute, moved, span, startOf } from "./clock.js";
+import { byId, copier, drawn, empty, joined, lines, make, put, quoted,
+         sentence } from "./common.js";
+import { barDay, dayOf, longDay, minute, moved, nearDay, span, startOf } from "./clock.js";
 
 /* The periods to choose from: how many days up to today each has, and what its button says. The
    view opens on the one that has `USUAL` days, and the address names every other one. */
@@ -24,6 +26,16 @@ const PERIODS = [
   { days: 90, says: "90 days" }
 ];
 const USUAL = 7;
+
+/* The words for what a request was for that have a fill of their own in the chart (`usage.css`).
+   Every other word, which a later plugin can write, has an outline alone. */
+const FILLED = ["chats", "daily_pass", "scheduled"];
+
+/* How many of its parts a bar says, the largest ones. */
+const SAID = 4;
+
+/* What the line under the chart says while no bar has the pointer or the keyboard's place. */
+const HOW = "Point at a bar, or go to it with the keyboard, to read here what was taken then.";
 
 /* The first sentences of how this is counted. */
 const TOKENS = "These are tokens, not money: a provider says to no one what a request takes from " +
@@ -39,6 +51,10 @@ let days = USUAL;
 
 /* The elements of the view, which are filled with each answer. Null while the view is empty. */
 let parts = null;
+
+/* What the bar under the pointer says, and the one that has the keyboard's place. */
+let pointed = null;
+let focused = null;
 
 /* The view, as the entry module calls it */
 
@@ -62,15 +78,31 @@ export function leave(over) {
 
 /* Asking */
 
-/* The days of the period, the last of them today. A day that the clock passes over has no moment
-   and is none of them. */
+/* What is asked for and shown: the bars in the order of time, each with its first moment, what it
+   is called and what stands under it, the moment at which the last one ends, and how a sentence
+   says when all of it was.
+
+   For a period these are its days, of which today is the last. A day that the clock passes over
+   has no moment and is none of them. Under seven bars there is room for each day, and under more
+   for every seventh, counted from today. In a narrow window some of these give way (`gives`):
+   every second one of 90 days, and the first, which has not the room of seven bars. */
 function daysOf() {
   const today = dayOf();
-  return Array.from({ length: days }, function (_, index) {
+  const all = Array.from({ length: days }, function (_, index) {
     return moved(today, index + 1 - days);
   }).filter(function (day) {
     return startOf(day) < startOf(moved(day, 1));
   });
+  return {
+    bars: all.map(function (day, index) {
+      const before = all.length - 1 - index;
+      return { start: startOf(day), called: nearDay(day),
+               under: all.length > 7 && before % 7 ? "" : barDay(day),
+               gives: all.length > 7 && (index < 6 || all.length > 30 && before % 14 > 0) };
+    }),
+    end: startOf(moved(today, 1)),
+    when: all.length > 1 ? ", " + span(all[0], today) : " on " + longDay(today)
+  };
 }
 
 /* Ask for a period of so many days, and show it. Where no answer comes, the view shows none: what
@@ -85,9 +117,7 @@ async function load(chosen) {
   });
   page.note({ days: days === USUAL ? null : days });
   const shown = daysOf();
-  const edges = shown.concat(moved(shown[shown.length - 1], 1)).map(function (day) {
-    return startOf(day);
-  });
+  const edges = shown.bars.map(function (bar) { return bar.start; }).concat(shown.end);
   let found;
   try {
     found = await (await page.ask("usage", { job: page.job().slug },
@@ -140,20 +170,22 @@ function timed(moment) {
 
 /* What the view says. A sentence is a list of texts, as `lines` takes it. */
 
-/* The sums of the period in one line, which says what the period is. */
-function summed(all, shown) {
-  const first = shown[0];
-  const last = shown[shown.length - 1];
+/* The sums of the period in one line. `when` says what the period is. */
+function summed(all, when) {
   const cached = all.cached || all.missing.cached
     ? " " + number(all.cached, all.missing.cached > 0) + (all.cached === 1 ? " more was" :
       " more were") + " read again from the provider's cache." : "";
-  return tokens(all) + " of new input and output in " + counted(all.requests, "request") +
-    (first === last ? " on " + longDay(first) : ", " + span(first, last)) + "." + cached;
+  return tokens(all) + " of new input and output in " + counted(all.requests, "request") + when +
+    "." + cached;
 }
 
 /* The name of a part as it stands within a sentence. */
+function lowered(name) {
+  return name.charAt(0).toLowerCase() + name.slice(1);
+}
+
 function within(entry) {
-  return { quoted: entry.name.charAt(0).toLowerCase() + entry.name.slice(1) };
+  return { quoted: lowered(entry.name) };
 }
 
 /* The requests that Hermes made beside those of a chat or of a run, by the names that it gives
@@ -220,7 +252,7 @@ function told(found, shown) {
   const nothing = found.since === null;
   const used = found.what.filter(function (entry) { return entry.requests; });
   const idle = nothing ? [] : found.what.filter(function (entry) { return !entry.requests; });
-  put(parts.sums, used.length ? summed(found.all, shown) : "");
+  put(parts.sums, used.length ? summed(found.all, shown.when) : "");
   empty(parts.none);
   if (nothing) {
     uncounted(found);
@@ -229,6 +261,12 @@ function told(found, shown) {
     parts.none.appendChild(make("p", "", "No request in this period. The last was on " +
       dated(last) + "."));
   }
+  parts.chart.hidden = !used.length;
+  drawBars(shown.bars, found.bars.map(function (bar) {
+    return used.filter(function (entry) { return bar.what[entry.what]; }).map(function (entry) {
+      return Object.assign({ word: entry.what, name: entry.name }, bar.what[entry.what]);
+    });
+  }));
   parts.what.hidden = parts.how.hidden = nothing;
   filled(parts.used, used, about);
   filled(parts.idle, idle, function (entry) {
@@ -238,6 +276,90 @@ function told(found, shown) {
   parts.unused.hidden = !idle.length;
   lines(parts.counting, "p", "hint", nothing ? [] : counting(found));
   parts.shown.hidden = false;
+}
+
+/* The chart */
+
+/* The requests of a bar together: their tokens, whether these are too low, and their number. */
+function together(held) {
+  return held.reduce(function (sum, part) {
+    return { tokens: sum.tokens + amount(part), low: sum.low || lacks(part),
+             requests: sum.requests + part.requests };
+  }, { tokens: 0, low: false, requests: 0 });
+}
+
+function atLeast(count, low) {
+  return (low ? "at least " : "") + number(count);
+}
+
+/* What a bar says: when it was, its tokens and its requests, and its largest parts by their
+   names. */
+function spoken(called, held) {
+  const all = together(held);
+  if (!all.requests) {
+    return called + ": no request.";
+  }
+  const largest = held.slice().sort(function (one, other) {
+    return amount(other) - amount(one);
+  }).slice(0, SAID);
+  return called + ": " + atLeast(all.tokens, all.low) + (all.tokens === 1 ? " token" : " tokens") +
+    " in " + counted(all.requests, "request") + ". " + largest.map(function (part, index) {
+      return (index ? lowered(part.name) : part.name) + " " + atLeast(amount(part), lacks(part));
+    }).join(", ") + ".";
+}
+
+/* A drawing that is stretched to the room that it is given, and the fill of a part in one. */
+function drawing(className) {
+  return drawn("svg", className, { viewBox: "0 0 1 100", preserveAspectRatio: "none",
+                                   "aria-hidden": "true", focusable: "false" });
+}
+
+function fill(word, y, height) {
+  return drawn("rect", "fill" + (FILLED.indexOf(word) < 0 ? "" : " " + word),
+    { x: 0, y: y, width: 1, height: height });
+}
+
+/* Draw the bars. `held` has the parts of each in the order of their amounts in the whole period, so
+   the one that took most then stands at the bottom of every bar. The bar with the most tokens is as
+   high as the chart, and its number stands over it. The drawing says nothing to a screen reader,
+   which reads what the bar says. */
+function drawBars(bars, held) {
+  const sums = held.map(together);
+  const fullest = sums.reduce(function (most, one) {
+    return one.tokens > most.tokens ? one : most;
+  });
+  put(parts.scale, number(fullest.tokens, fullest.low) + (fullest.tokens === 1 && !fullest.low
+    ? " token" : " tokens"));
+  empty(parts.bars);
+  parts.bars.classList.toggle("many", bars.length > 7);
+  pointed = focused = null;
+  bars.forEach(function (bar, index) {
+    const says = spoken(bar.called, held[index]);
+    const button = make("button");
+    const picture = drawing("held");
+    let top = 100;
+    held[index].forEach(function (part) {
+      const height = 100 * amount(part) / (fullest.tokens || 1);
+      top -= height;
+      picture.appendChild(fill(part.word, top, height));
+    });
+    button.type = "button";
+    button.setAttribute("aria-label", says);
+    button.appendChild(picture);
+    button.addEventListener("pointerenter", function () { pointed = says; under(); });
+    button.addEventListener("pointerleave", function () { pointed = null; under(); });
+    button.addEventListener("focus", function () { focused = says; under(); });
+    button.addEventListener("blur", function () { focused = null; under(); });
+    const item = parts.bars.appendChild(make("li"));
+    item.append(button, make("span", bar.gives ? "date gives" : "date", bar.under));
+  });
+  under();
+}
+
+/* The line under the chart says what the bar says that has the pointer, or else the keyboard's
+   place. */
+function under() {
+  put(parts.under, pointed || focused || HOW);
 }
 
 /* What stands there before the first request of the job was counted. */
@@ -261,15 +383,21 @@ function lined(all) {
   return holder;
 }
 
-/* Fill a list with a line for each of these parts of the agent, and under it what `says` gives. */
+/* Fill a list with a line for each of these parts of the agent, and under it what `says` gives. One
+   that is in the chart has its fill before its name. */
 function filled(list, entries, says) {
   empty(list);
   entries.forEach(function (entry) {
     const took = entry.requests
       ? [make("span", "took", tokens(entry) + " in " + counted(entry.requests, "request"))] : [];
     const item = list.appendChild(make("li", "use"));
-    item.append(joined(make("p", "sum"), [quoted("called", entry.name)].concat(took)),
-      lined(says(entry)));
+    const name = quoted("called", entry.name);
+    if (entry.requests) {
+      const swatch = drawing("swatch");
+      swatch.appendChild(fill(entry.what, 0, 100));
+      name.prepend(swatch);
+    }
+    item.append(joined(make("p", "sum"), [name].concat(took)), lined(says(entry)));
   });
 }
 
@@ -291,6 +419,10 @@ function made() {
   section.append(joined(make("p", "days"), parts.periods), parts.sums, parts.shown);
   parts.shown.hidden = true;
   parts.shown.appendChild(parts.none);
+  parts.chart = parts.shown.appendChild(make("div", "chart"));
+  parts.scale = parts.chart.appendChild(make("p", "scale"));
+  parts.bars = parts.chart.appendChild(make("ol", "columns"));
+  parts.under = parts.chart.appendChild(make("p", "hint under"));
   parts.what = part("What it was for");
   parts.used = parts.what.appendChild(make("ul", "uses used"));
   parts.unused = parts.what.appendChild(make("div", "unused"));

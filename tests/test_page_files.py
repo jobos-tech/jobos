@@ -31,7 +31,7 @@ FILES = ROOT / "jobos" / "server" / "pagefiles"
 # beyond its line writes the new number there, so that somebody notices when the page grows. No
 # line has room in advance.
 SIZES = {
-    "clock.js": 13_000,
+    "clock.js": 14_000,
     "common.js": 11_000,
     "index.html": 7_000,
     "page.css": 22_000,
@@ -41,8 +41,8 @@ SIZES = {
     "timeline.js": 40_000,
     "computers.js": 8_000,
     "computers.css": 1_000,
-    "usage.css": 1_000,
-    "usage.js": 13_000,
+    "usage.css": 4_000,
+    "usage.js": 18_000,
     "variables.css": 4_000,
     "variables.js": 34_000,
 }
@@ -439,14 +439,17 @@ class Files(unittest.TestCase):
         lists = dict(re.findall(r"^const (\w+) = \{\n(.*?)\n\};", read("clock.js"),
                                 re.DOTALL | re.MULTILINE))
         self.assertEqual(re.findall(r"^  (\w+): \{", lists["FORMS"], re.MULTILINE),
-                         ["time", "minute", "when", "hour", "day", "date", "span"],
+                         ["time", "minute", "when", "hour", "day", "date", "span", "near",
+                          "weekday", "number"],
                          "a time, a time without seconds, a day with its time, an hour, a day, a "
-                         "day as it stands under the bars, and the days from one to another")
+                         "day as it stands under the hours, the days from one to another, a day "
+                         "without its year, and the two halves of a day as it stands under a bar")
         self.assertIn('calendar: "gregory", numberingSystem: "latn", hourCycle: "h23"',
                       lists["NUMBERS"])
         self.assertEqual(re.findall(r"\bshows(\S+?)\(", self.script),
                          [".numbers.formatToParts", "[form].format", ".hour.format", ".day.format",
-                          ".date.format", ".span.formatRangeToParts"])
+                          ".date.format", ".near.format", ".weekday.format", ".number.format",
+                          ".span.formatRangeToParts"])
         for other in ("getHours", "getMinutes", "getSeconds", "toLocale", "toISOString",
                       "toTimeString", "hour12", "hourCycle"):
             with self.subTest(other=other):
