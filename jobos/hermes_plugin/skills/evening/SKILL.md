@@ -45,14 +45,28 @@ steps in this order.
    worked on by what the screens showed, which meetings there were and what came of each,
    and what is open.
 
-5. **Write nothing else.** In this pass write notes of the kinds `meeting` and `day` only.
-   A fact is written in a chat with the person, and not here.
+5. **Then read meetings for statements,** where `jobos_meetings` said that `reading` is
+   true. Ask it once more for the last fourteen days, and take each meeting whose
+   `to_read` is true, one after the other. Where you have not read its transcript in this
+   run, read it whole with `jobos_transcript`. Then give `jobos_add_statements` what the
+   job will need to know later, in one call with the meeting's `id` and `whole`: what was
+   decided, what has to hold, what somebody promised or is to do by when, and what stayed
+   open. Take what matters, no more than twelve for one meeting. Where nothing of the kind
+   was said, give an empty list, so that the meeting counts as read. Quote the transcript
+   word for word, also where a word was misheard, and put it right in the text. Where one
+   is refused, give it once more with the words as they stand there, and then leave it.
 
-6. **End with a message for the person.** Hermes sends them your last answer as it stands, so
-   that answer is the message and nothing else. In a few lines it says what was recorded
-   today; names each meeting of today, and each earlier one that got its record now, with a
-   sentence on what came of it; says what is open, and what could not be done and why, with
-   a tool's error in the tool's own words; and says where the records are: in the notes of
-   this job on the JobOS server, which they can ask you for in a chat. Where nothing was
-   recorded, there was nothing to do and no tool failed, the answer of a scheduled run is
-   `[SILENT]` alone, and Hermes sends nothing. In a chat, say that in one line instead.
+6. **Write nothing else.** In this pass write notes of the kinds `meeting` and `day` and
+   the statements of step 5 only. A fact is written in a chat with the person, and not
+   here.
+
+7. **End with a message for the person.** Hermes sends them your last answer as it stands,
+   so that answer is the message and nothing else. In a few lines it says what was
+   recorded today; names each meeting of today, and each earlier one that got its record
+   now, with a sentence on what came of it; says what is open, and what could not be done
+   and why, with a tool's error in the tool's own words; and says where the records are:
+   in the notes of this job on the JobOS server, which they can ask you for in a chat.
+   Where step 5 wrote statements, say how many, and that they wait in the view Memory of
+   the JobOS page to be accepted. Where nothing was recorded, there was nothing to do and
+   no tool failed, the answer of a scheduled run is `[SILENT]` alone, and Hermes sends
+   nothing. In a chat, say that in one line instead.

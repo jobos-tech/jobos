@@ -959,6 +959,9 @@ def _meeting(meeting: dict, names: dict, clock: Clock) -> dict:
         told["record"] = meeting["record"]
         if meeting.get("note"):
             told["record_id"] = meeting["note"]
+    if "to_read" in meeting:
+        # And one that keeps statements, whether it was read for them and the daily pass is to.
+        told |= {"statements": meeting["statements"], "to_read": meeting["to_read"]}
     return told
 
 
@@ -967,9 +970,12 @@ def _meeting(meeting: dict, names: dict, clock: Clock) -> dict:
 def meetings(server: Server, clock: Clock, args: dict) -> dict:
     first, last, start, end = _days(args, clock)
     names = {client.get("id"): client.get("name") for client in server.clients()}
-    found = json.loads(server.about_job("meetings", start=start, end=end))["meetings"]
+    found = json.loads(server.about_job("meetings", start=start, end=end))
+    # Whether the daily pass reads meetings for statements, which an older server does not say.
+    reading = {"reading": found["reading"]} if "reading" in found else {}
+    listed = [_meeting(meeting, names, clock) for meeting in found["meetings"]]
     return {"job": server.job, "from_day": first.isoformat(), "to_day": last.isoformat(),
-            "meetings": [_meeting(meeting, names, clock) for meeting in found]}
+            **reading, "meetings": listed}
 
 
 def parts(lines: list[str], limit: int) -> list[list[str]]:

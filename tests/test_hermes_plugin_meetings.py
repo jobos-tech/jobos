@@ -170,10 +170,11 @@ class Tools(unittest.TestCase):
                          ("acme", datetime.now().date().isoformat()))
         self.assertEqual(answer["from_day"],
                          (datetime.now().date() - timedelta(days=1)).isoformat())
-        # What the server says of a meeting's record is passed on. A server that keeps notes
-        # says that these meetings have none, and a server without notes says nothing.
+        # What the server says of a meeting's record, and of whether it was read for statements, is
+        # passed on. A server that keeps both says that these meetings have none, and one from
+        # before says nothing.
         said = json.loads(tools.Server(self.settings).about_job("meetings"))["meetings"][0]
-        record = {"record": said["record"]} if "record" in said else {}
+        record = {key: said[key] for key in ("record", "statements", "to_read") if key in said}
         self.assertEqual(answer["meetings"], [
             {"id": first, "computer": "laptop", "from": local(self.t0),
              "to": local(self.t0 + 3 * P), "minutes": 15, "transcript": "ready"} | record,

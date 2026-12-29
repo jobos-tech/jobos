@@ -189,7 +189,10 @@ MEETINGS = {
         "of the meeting: `none`; `current`, written from the sound the meeting is made of "
         "now; or `older`, written before that sound changed, as it does when a late part "
         "of a recording arrives: the transcript is then made again. `record_id` is that "
-        "note's `id` for jobos_recall."
+        "note's `id` for jobos_recall. `reading` says whether the daily pass reads this job's "
+        "meetings for statements, which the person sets. `statements` says whether a meeting was "
+        "read for them: `none`; `read`; `older`, when it had other words; or `refused`, when "
+        "nothing could be taken. `to_read` is true where the daily pass is to read it now."
     ),
     "parameters": {
         "type": "object",

@@ -686,7 +686,8 @@ class Skill(unittest.TestCase):
         for words in ("the last fourteen days", "`transcript` is `ready`",
                       "`record` is `none` or `older`", "the oldest first", "every part",
                       "kind `meeting`", "about 600 words", "in two lines", "kind `day`",
-                      "of the kinds `meeting` and `day` only", "a few lines", "in one line"):
+                      "of the kinds `meeting` and `day` and the statements of step 5 only",
+                      "a few lines", "in one line"):
             with self.subTest(words=words):
                 self.assertIn(words, self.said)
 
