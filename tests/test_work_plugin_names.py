@@ -121,6 +121,20 @@ class ADay(Case):
             "error": "`work` and `correct` are lists of objects, one for each piece of work.",
             "today": "2026-03-10", "clock": CLOCK})
 
+    def test_an_answer_with_very_many_refusals_has_a_bound(self):
+        """The list gives way: what was refused has to be sent again."""
+        self.with_names_of_a_day()
+        said = self.said("jobos_name_work", day="2026-03-10",
+                         work=[{"stretches": ["09:00"], "piece": 14}] * 70)
+        self.assertLessEqual(len(said), 17_000)
+        self.assertGreater(len(said), 16_000)
+        answer = json.loads(said)
+        self.assertEqual(len(answer["refused"]), 70)
+        self.assertRegex(answer["list"], r"\n\(no room here for \d+ more of this day\)$")
+
+    def with_names_of_a_day(self):
+        self.assertEqual(self.name(*NAMED)["refused"], [])
+
     def test_the_list_of_a_day_with_very_many_names_has_a_bound(self):
         day = self.day()
         day["pieces"] = [{"id": number, "title": "x " * 20, "counts": True, "writer": "pass",
@@ -166,12 +180,11 @@ class WhatWasListed(Case):
                               asked.mock_calls)
 
     def test_the_newest_fifty_days_are_kept(self):
-        for number in range(52):
-            self.work(chat=f"s{number}")
-        self.work(chat="s2")
-        self.work(chat="s52")
-        self.assertEqual([chat for chat, *_ in work.LISTED],
-                         [f"s{number}" for number in range(4, 52)] + ["s2", "s52"])
+        self.assertEqual(work.MOST_LISTED, 50)
+        with mock.patch.object(work, "MOST_LISTED", 4):
+            for chat in ("s0", "s1", "s2", "s3", "s1", "s4"):
+                self.work(chat=chat)
+        self.assertEqual([chat for chat, *_ in work.LISTED], ["s2", "s3", "s1", "s4"])
 
     def test_a_job_and_a_day_have_a_list_each(self):
         self.work()
@@ -233,7 +246,10 @@ class Refusals(Case):
 
     def test_an_entry_that_is_none(self):
         for entry in (None, "09:02", [], {}, {"stretches": "09:02", "piece": 14},
-                      {"stretches": [], "piece": 14}, {"piece": 14}):
+                      {"stretches": [], "piece": 14}, {"piece": 14},
+                      {"stretches": ["09:02", "booking-rules.md - Editor"], "piece": 14},
+                      {"stretches": ["09:02 to 10:09"], "piece": 14},
+                      {"stretches": ["2026-03-10T09:02:00"], "piece": 14}):
             with self.subTest(entry=entry):
                 self.assertEqual(self.why(entry), [
                     "Each entry of `work` has `stretches`, a list of the times at which they "

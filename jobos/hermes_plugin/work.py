@@ -110,6 +110,11 @@ OLDER = ("This JobOS server does not know pieces of work yet. `jobos update` on 
 MORE = re.compile(r"  (\d+) more rows?")
 """The row with which the server counts those that it left out of a stretch."""
 
+TIME = re.compile(r"\d\d:\d\d( [+-]\d\d:\d\d(:\d\d)?)?")
+"""How a stretch is called: by the time at which it begins, with the offset behind one that comes
+twice. The reason of a refusal repeats nothing else of an entry, because a model can put there what
+stood on a screen, and that must not come back in a sentence of the tool."""
+
 RULES = ("persons", "naming_off", "unattended")
 """The server's words for what it lets this agent not do. It answers these with the status that a
 wrong token has too, and has done its work all the same: an agent counts a failure against all of
@@ -644,15 +649,17 @@ def _name(settings: dict, server: Server, clock: Clock, args: dict) -> dict:
     # What was called by its beginning before still can be, also where it is a part of another
     # stretch by now.
     _keep(settings, server.job, Listing(day, listing.times | now.times, now.bare, listing.shown))
-    return told | {
-        "day": day, "named": [answers[place] for place in sorted(answers)
-                              if "refused" not in answers[place]],
-        **({"corrected": corrected} if corrected else {}),
-        "refused": [{"stretches": _stretches_of(entries[place]), "why": answers[place]["refused"]}
-                    for place in sorted(answers) if "refused" in answers[place]] + wrong,
-        "list": _fitting(_day(server.job, found, _say(server, clock, found), []), LIST,
-                         "(no room here for {} more of this day)")
-                if any(found["sums"].values()) else _nothing(found)}
+    told |= {"day": day, "named": [answers[place] for place in sorted(answers)
+                                   if "refused" not in answers[place]],
+             **({"corrected": corrected} if corrected else {}),
+             "refused": [{"stretches": _stretches_of(entries[place]),
+                          "why": answers[place]["refused"]}
+                         for place in sorted(answers) if "refused" in answers[place]] + wrong}
+    if not any(found["sums"].values()):
+        return told | {"list": _nothing(found)}
+    return told | {"list": _fitting(_day(server.job, found, _say(server, clock, found), []),
+                                    min(LIST, MOST - AROUND - _size(told)),
+                                    "(no room here for {} more of this day)")}
 
 
 def _listing(found: dict, clock: Clock, bare: list[dict], shown: Iterable[dict] = ()) -> Listing:
@@ -697,7 +704,7 @@ def _entry(given: Any, listing: Listing, writer: str) -> dict:
     """An entry as the server takes it. What was left empty is left out: a model can fill in every
     key that the tool has."""
     stretches = _stretches_of(given)
-    if not stretches:
+    if not stretches or not all(map(TIME.fullmatch, stretches)):
         raise No("Each entry of `work` has `stretches`, a list of the times at which they begin, "
                  "such as 09:02.")
     if unknown := [one for one in stretches if one not in listing.times]:
