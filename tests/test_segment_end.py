@@ -433,10 +433,14 @@ class ASoundThatFfmpegCuts(Recording):
             if finish:
                 self.encoders[1].finish()
 
+        # The recorder waits for the new file in the pass that has started its encoder. What that
+        # pass had read of the ring before does not show the file yet, so the first look proves
+        # nothing, and there are two while both encoders run.
         with mock.patch.object(S.Writer, "_stop_pair", hangs):
-            self.record(lambda: self.begins(T0 + 10), new_programs, begins, lambda: look(True),
-                        look)
-        self.assertEqual(said, [ring.segment_name("a", T0 + 10), ring.segment_name("a", T0 + 110)])
+            self.record(lambda: self.begins(T0 + 10), new_programs, begins, look,
+                        lambda: look(True), look)
+        old, new = (ring.segment_name("a", T0 + start) for start in (10, 110))
+        self.assertEqual(said, [old, old, new])
 
 
 class WhoIsBelieved(unittest.TestCase):
