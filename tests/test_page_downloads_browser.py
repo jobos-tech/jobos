@@ -164,11 +164,16 @@ class Downloading(Watched):
     @classmethod
     def built(cls, number=None, **now):
         """Write a download into the records, or how far one has come (`number`). Its files have
-        their names in them."""
+        their names in them. Where nothing else is said each is one piece, and nothing of the
+        stretch is missing behind it."""
         for file in now.get("files", ()):
             kept = cls.root / "jobs" / now.get("job", "acme") / "downloads" / file["name"]
             kept.parent.mkdir(parents=True, exist_ok=True)
             kept.write_text(file["name"], encoding="utf-8")
+        if "files" in now:
+            now = {"pieces": [{"file": which, "second": 0, "moment": file["begins"], "gap": []}
+                              for which, file in enumerate(now["files"], 1)],
+                   **now, "files": [{"gap": [], **file} for file in now["files"]]}
         now = {name: json.dumps(value) if isinstance(value, list) else value
                for name, value in now.items()}
         with cls.store.transaction() as db:
@@ -738,9 +743,10 @@ class OverAChange(Downloading):
         self.assertIn(before, times)
         self.assertIn(after, times)
         self.assertIn(f", {times}, laptop", line["which"])
-        first, second = line["pieces"]
+        first, second, end = line["pieces"]
         self.assertTrue(first.startswith("0:00:00  ") and first.endswith(before), first)
         self.assertTrue(second.startswith("0:10:03  ") and second.endswith(after), second)
+        self.assertTrue(end.startswith("0:20:03  ") and end.endswith(f"{after}, the end"), end)
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -846,7 +852,7 @@ class List(Downloading):
     another one each: globex has none, and initech one that takes more than a gigabyte."""
 
     TIMES = ("8:10", "8:30", "11:50", "12:10", "8:09:57", "8:15", "8:20", "8:22:10", "8:26:40",
-             "8:18", "8:19", "11:49:56", "12:00", "9:00", "10:15", "8:25")
+             "8:18", "8:19", "11:49:56", "12:00", "9:00", "10:15", "8:25", "8:28", "8:29")
     STEPS = """
     await begun();
     await sleep(1000);
@@ -891,7 +897,9 @@ class List(Downloading):
         cls.built(state="ready", bytes=214_000_000, files=[
             {"name": "4-1.mp4", "bytes": 100_000_000, "begins": at("8:09:57"), "ends": at("8:20")},
             {"name": "4-2.mp4", "bytes": 90_000_000, "begins": at("8:22:10"), "ends": at("8:25")},
-            {"name": "4-3.mp4", "bytes": 24_000_000, "begins": at("8:26:40"), "ends": at("8:30")}],
+            {"name": "4-3.mp4", "bytes": 24_000_000, "begins": at("8:26:40"), "ends": at("8:28"),
+             "gap": [{"from": at("8:28"), "to": at("8:29"), "why": "sound"},
+                     {"from": at("8:29"), "to": at("8:30"), "why": "not_kept"}]}],
             pieces=[{"file": 1, "second": 0, "moment": at("8:09:57"), "gap": []},
                     {"file": 1, "second": 303.04, "moment": at("8:15"), "gap": []},
                     {"file": 2, "second": 0, "moment": at("8:22:10"), "gap": [
@@ -938,20 +946,27 @@ class List(Downloading):
                              ["Save", "Delete"]] + [["Delete"]] * 2)
 
     def test_what_is_in_it_names_the_moment_of_each_piece_and_what_is_missing(self):
-        """For a download that is ready, and only once somebody opens it."""
+        """For a download that is ready, and only once somebody opens it. The last line of a file is
+        its end, with what of the stretch is missing behind it."""
         self.assertEqual([one["more"] for one in self.seen["list"]],
                          [[], [], ["What is in it"], ["What is in it"], [], []])
         self.assertEqual({tuple(one["pieces"]) for one in self.seen["list"]}, {()})
         time = self.time
         self.assertEqual(self.seen["open"][3]["pieces"],
-                         [f"0:00:00  {time('11:49:56')}", f"0:05:03  {time('12:00')}"])
+                         [f"0:00:00  {time('11:49:56')}", f"0:05:03  {time('12:00')}",
+                          f"0:15:03  {time('12:10')}, the end"])
         self.assertEqual(self.seen["open"][2]["pieces"], [
             "File 1", f"0:00:00  {time('8:09:57')}", f"0:05:03  {time('8:15')}",
+            f"0:10:03  {time('8:20')}, the end",
             "File 2", f"0:00:00  {time('8:22:10')}, not in it: {time('8:18')} to {time('8:19')}, "
                       f"where there is sound and no picture, not in it: {time('8:19')} to "
                       f"{time('8:22:10')}, where there is no recording",
+            f"0:02:50  {time('8:25')}, the end",
             "File 3", f"0:00:00  {time('8:26:40')}, not in it: {time('8:25')} to "
-                      f"{time('8:26:40')}, whose recording was deleted by a person"])
+                      f"{time('8:26:40')}, whose recording was deleted by a person",
+            f"0:01:20  {time('8:28')}, the end, not in it: {time('8:28')} to {time('8:29')}, where "
+            f"there is sound and no picture, not in it: {time('8:29')} to {time('8:30')}, whose "
+            "picture is no longer kept"])
 
     def test_the_downloads_of_all_jobs_take_the_room_together(self):
         self.assertEqual(self.seen["under"], [f"2.9 GB of 10 GB. {LASTS}", ""])
@@ -959,7 +974,8 @@ class List(Downloading):
         self.assertEqual((line["stands"], line["which"]),
                          ("1.5 GB", f"Friday, March 13, {self.stretch('9:00', '12:10')}, c_7"))
         self.assertEqual(line["pieces"],
-                         [f"0:00:00  {self.time('9:00')}", f"1:15:00  {self.time('10:15')}"])
+                         [f"0:00:00  {self.time('9:00')}", f"1:15:00  {self.time('10:15')}",
+                          f"3:10:00  {self.time('12:10')}, the end"])
         self.assertEqual(under, self.seen["under"])
 
     def test_a_job_without_a_download_says_one_sentence(self):
@@ -1127,7 +1143,7 @@ class Joined(Downloading):
 
     def test_the_other_lines_stay_with_what_is_open_and_with_the_keyboards_place(self):
         self.assertEqual([(one["stands"], len(one["pieces"])) for one in self.seen["list"]],
-                         [("waits", 0), ("48.1 MB", 1)])
+                         [("waits", 0), ("48.1 MB", 2)])
         self.assertEqual(self.seen["stays"], [True, True])
         self.assertEqual(self.seen["gone"], [1, "last"])
 
@@ -1251,7 +1267,7 @@ class TakenBack(Downloading):
     seen.done = [standing(), here()];
     lost = null;
     await builds({ number: 1, state: "ready", bytes: 48100000, files: [
-      { name: "1-1.mp4", bytes: 48100000, begins: at("8:10"), ends: at("8:30") }], pieces: [] });
+      { name: "1-1.mp4", bytes: 48100000, begins: at("8:10"), ends: at("8:30") }] });
     control(1, "Cancel").focus();
     control(1, "Cancel").click();
     await sleep(600);
@@ -1382,8 +1398,8 @@ class Saved(Downloading):
         super().records()
         files = [{"name": f"{name}.mp4", "bytes": 1_000_000, "begins": at("8:10"),
                   "ends": at("8:20")} for name in ("1-1", "2-1", "2-2")]
-        cls.built(state="ready", files=files[:1], pieces=[])
-        cls.built(state="ready", files=files[1:], pieces=[])
+        cls.built(state="ready", files=files[:1])
+        cls.built(state="ready", files=files[1:])
 
     def test_save_gets_a_pass_and_clicks_a_link_to_the_file(self):
         """One for each file. The link says that it leads to a file, so that a refusal does not

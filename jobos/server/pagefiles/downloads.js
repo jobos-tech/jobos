@@ -368,18 +368,28 @@ function size(bytes) {
   return bytes < 1e9 ? (bytes / 1e6).toFixed(1) + " MB" : (bytes / 1e9).toFixed(1) + " GB";
 }
 
-/* What is in a download: a line for each piece, with its place in the file, the moment that it
-   shows there, and what is missing before it. Where there are several files, the lines of each
-   stand under its number. */
+/* What is in a download: a line for each piece, with what is missing before it, and one for the end
+   of each file, with what of the stretch is missing behind that. What lies between two files is
+   said before the second one. Where there are several, the lines of each stand under its number. */
 function contents(one) {
-  return one.pieces.flatMap(function (piece, index) {
-    const first = !index || piece.file !== one.pieces[index - 1].file;
-    return (one.files.length > 1 && first ? [["File " + piece.file]] : []).concat([
-      [place(piece.second) + "  " + time(piece.moment) + piece.gap.map(function (gap) {
-        return ", not in it: " + missing(gap);
-      }).join("")]
-    ]);
+  return one.files.flatMap(function (file, index) {
+    const pieces = one.pieces.filter(function (piece) {
+      return piece.file === index + 1;
+    });
+    const last = pieces[pieces.length - 1];
+    return (one.files.length > 1 ? [["File " + (index + 1)]] : []).concat(
+      pieces.map(function (piece) {
+        return [inFile(piece.second, piece.moment, "", piece.gap)];
+      }),
+      [[inFile(last.second + (file.ends - last.moment), file.ends, ", the end", file.gap)]]);
   });
+}
+
+/* A place in a file, the moment that it shows there, and the times that are left out there. */
+function inFile(second, moment, more, gaps) {
+  return place(second) + "  " + time(moment) + more + gaps.map(function (gap) {
+    return ", not in it: " + missing(gap);
+  }).join("");
 }
 
 /* A place in a file as a player shows it, 0:05:05. */
