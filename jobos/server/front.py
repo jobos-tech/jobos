@@ -29,7 +29,8 @@ from typing import Collection, Iterable, NamedTuple
 from jobos import ring
 
 REACH = ring.PERIOD + ring.LATE_SECONDS
-"""No stretch, and so no row, is longer than this many seconds: as long as a recording can be."""
+"""No row is longer than this many seconds, because no stretch counts for more (`Front.take`): it is
+as long as a recording can be."""
 
 DAY = 24 * 3600
 
@@ -125,9 +126,10 @@ class Front:
         is within a file whose computer had its clock set back: from the moment on that a window
         names, what was noted before it does not count.
 
-        A stretch ends `LATE_SECONDS` after its period at the latest, as a recording does. A
-        computer that slept writes in the file that it had open once more when it wakes, and the
-        window that was in front as it fell asleep was not in front until then.
+        A stretch counts for `REACH` at the most. A computer that slept writes in the file that it
+        had open once more when it wakes, and the window that was in front as it fell asleep was
+        not in front until then. It is not cut by the end of the period in which it begins: a file
+        that was begun a moment before its period would lose nearly all that it says.
         """
         # That module imports the records, which import this one, so it is looked up when it is
         # needed.
@@ -136,7 +138,7 @@ class Front:
         with self._store.transaction() as db:
             passed = [(-math.inf, self._ago(keep_days)), *deletion.passed_over(self._store, client)]
             for first, last, rows in sorted(stretches, key=lambda stretch: stretch.first):
-                last = min(last, ring.period_end(first) + ring.LATE_SECONDS)
+                last = min(last, first + REACH)
                 for begins, ends in without(first, last, passed):
                     self.take_out(db, client, begins, ends)
                     for at, *window in reversed(rows):

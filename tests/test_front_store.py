@@ -84,13 +84,22 @@ class Taking(front_case.Case):
         self.take(self.log((10, SHEET), (60, MAIL), (10, NOTES)))
         self.assertEqual(self.kept(), [(10, 300, N)])
 
-    def test_a_stretch_reaches_no_further_than_a_recording_of_its_period_can(self):
+    def test_a_file_that_was_begun_right_before_its_period_is_kept_whole(self):
+        """The clock by which a program names its file can be a moment behind the one by which it
+        sees that a period is over. And a program can begin its files by a clock of its own."""
+        self.take(self.log((0, SHEET), end=299),
+                  self.log((299, SHEET), (450, MAIL), start=299, end=600.5),
+                  self.log((750, NOTES), start=750, end=1050))
+        self.assertEqual(self.kept(), [(0, 299, S), (299, 450, S), (450, 600.5, M),
+                                       (750, 1050, N)])
+
+    def test_a_stretch_is_no_longer_than_a_recording_can_be(self):
         """A computer that slept over the end of its file writes in it once more when it wakes.
         Nobody had the window in front for these hours."""
         reach = P + ring.LATE_SECONDS
         self.take(self.log((400, NOTES), start=400, end=500))
-        self.take(self.log((100, SHEET), (reach + 5, MAIL), start=60, end=9 * 3600))
-        self.assertEqual(self.kept(), [(100, reach, S), (400, 500, N)])
+        self.take(self.log((0, SHEET), (reach + 5, MAIL), end=9 * 3600))
+        self.assertEqual(self.kept(), [(0, reach, S), (400, 500, N)])
         self.take(self.log((0, SHEET), end=reach))
         self.assertEqual(self.kept()[0], (0, reach, S))
         self.take(self.log((reach - 1, MAIL), start=reach - 1, end=400))

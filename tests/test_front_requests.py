@@ -5,7 +5,7 @@ import math
 import sqlite3
 import unittest
 
-from jobos.server import front_api
+from jobos.server import front, front_api
 from jobos.server.text_search import LATEST
 from tests import front_case
 from tests import test_protocol as protocol
@@ -194,8 +194,9 @@ class Refused(Requests):
         self.assertEqual(self.post(sent(), None, sent()), (200, answer))
         said = " ".join(section.split())
         self.assertIn("up to 200 stretches", said)
+        self.assertIn("A stretch counts for 310 seconds at the most", said)
         self.assertIn("300 characters", said)
-        self.assertEqual((front_api.STRETCHES, front_api.LONGEST), (200, 300))
+        self.assertEqual((front_api.STRETCHES, front.REACH, front_api.LONGEST), (200, 310, 300))
         common = " ".join(protocol.sections()["What every request has in common"].split())
         self.assertIn("that of `front` is one of at most 256 KiB", common)
         self.assertEqual(front_api.BODY_BYTES, 256 * 1024)
