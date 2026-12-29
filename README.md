@@ -1481,12 +1481,13 @@ before a value takes the place of another and before a variable is removed. Wher
 another tab was faster, nothing is changed: the page shows what is there now, and you decide again.
 
 The field for a value hides what you type or paste, one line or several, and grows with the first
-line break. It is no field for passwords, because a browser offers to keep what stands in one. That
-has a price: Chrome hands what stands in it to a screen reader as it is, and not as dots, so a
-screen reader can read it out. A browser that cannot hide several lines gets a field for passwords
-all the same: when it offers to keep the value, answer no. Its field for several lines shows what
-you type, and says so before you begin. What you typed and did not save is gone when you leave the
-view.
+line break. The value is kept without the line break at its end, by the page and by `set --file`,
+so an Enter after a password is no part of it. It is no field for passwords, because a browser
+offers to keep what stands in one. That has a price: Chrome hands what stands in it to a screen
+reader as it is, and not as dots, so a screen reader can read it out. A browser that cannot hide
+several lines gets a field for passwords all the same: when it offers to keep the value, answer no.
+Its field for several lines shows what you type, and says so before you begin. What you typed and
+did not save is gone when you leave the view.
 
 These can read a value: every program that runs under your account, and so an agent that has a
 terminal or can read files; whoever holds the owner token of this server, which a pass of a package
@@ -1528,11 +1529,11 @@ The view was tried on Debian 13 in Chrome and in Firefox without a window, besid
 its commands: a variable was added, shown, copied, changed in one tab after another tab had changed
 it, and removed. In windows on macOS 27.2 a script typed into a copy of the view with the same
 field, in Safari 27.2, Chrome 159 and Firefox 162. What it typed or pasted was hidden from the
-first character on and arrived as it was, no browser offered to keep it, and nothing of it came
-back when the browser was started again. In Safari the second of two blanks changed places with the
-next letter in three of four runs in which the script typed without any pause, and in none of eight
-with 15 milliseconds or more between the keys. With a field for passwords all three offered to keep
-the value. No person has used the view yet.
+first character on, no browser offered to keep it, and nothing of it came back when the browser was
+started again. What it typed arrived as it was, but for one case: in Safari the second of two
+blanks changed places with the next letter in three of four runs in which the script typed without
+any pause, and in none of eight with 15 milliseconds or more between the keys. With a field for
+passwords all three offered to keep the value. No person has used the view yet.
 
 ## More computers
 

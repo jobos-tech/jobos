@@ -1666,16 +1666,17 @@ are opened, or the view is left. Copy hands the value from the server's answer t
 puts it into no element, also where the browser refuses.
 
 A new value is typed into a field of several lines that the style `-webkit-text-security` hides,
-one row high until it holds a line break. It is no field for passwords, because Safari, Chrome and
-Firefox offer to keep what stands in one, and what Chrome kept it typed into the fields of a new
-variable each time the page was loaded. Safari takes a text field that the style hides for one of
-these too, but not a field of several lines. The price is that the style hides from the eye alone:
-Chrome hands a screen reader the text of this field, and dots for one for passwords. Two blanks
-that are typed quickly reach Chrome and Firefox on macOS as one event, which would write a period
-and a blank. The view cancels it and puts the second blank to where the caret was at the key. A
-browser that does not know the style gets a field for passwords, which takes one line. Its field
-for several lines shows them, opens at a press of its own, and has a sentence above it that says
-so, with the command that reads the value from a file.
+one row high until it holds a line break. The view sends it without the line break at its end, as
+`jobos server env set --file` takes a value from a file. It is no field for passwords, because
+Safari, Chrome and Firefox offer to keep what stands in one, and what Chrome kept it typed into the
+fields of a new variable each time the page was loaded. Safari takes a text field that the style
+hides for one of these too, but not a field of several lines. The price is that the style hides
+from the eye alone: Chrome hands a screen reader the text of this field, and dots for one for
+passwords. Two blanks that are typed quickly reach Chrome and Firefox on macOS as one event, which
+would write a period and a blank. The view cancels it and puts the second blank to where the caret
+was at the key. A browser that does not know the style gets a field for passwords, which takes one
+line. Its field for several lines shows them, opens at a press of its own, and has a sentence above
+it that says so, with the command that reads the value from a file.
 
 Like the view of the settings this one has no bounds of its own. A change and a removal send the
 revision that the person was shown. Where the variable has another one by then, the server refuses,
