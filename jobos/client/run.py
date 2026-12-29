@@ -533,7 +533,8 @@ def _ffprobe() -> str:
     return programs.ffprobe_for(str(settings["ffmpeg"]))
 
 
-def deliver_the_rest(dirs: paths.Dirs, budget_seconds: float = LAST_PASS_BUDGET) -> Pass | None:
+def deliver_the_rest(dirs: paths.Dirs, budget_seconds: float = LAST_PASS_BUDGET,
+                     done: Pass | None = None) -> Pass | None:
     """One pass for a recorder that has ended, which also sends the files it wrote last.
 
     While a recorder runs, the newest file of each track is open, and a pass leaves it alone
@@ -541,7 +542,7 @@ def deliver_the_rest(dirs: paths.Dirs, budget_seconds: float = LAST_PASS_BUDGET)
     there is nothing to wait for. The server is then told how this computer stands: the loop
     reports once a minute, and its last report said that the recorder ran. None when this
     computer is not paired, or while the ring is kept as it is (`ring_kept`). Raises what a pass
-    raises; the files stay in the ring then.
+    raises; what was not delivered stays in the ring then. `done` is as in `Uploader.run_once`.
     """
     current = pairing.load(dirs)
     if current is None or ring_is_kept(dirs):
@@ -550,7 +551,7 @@ def deliver_the_rest(dirs: paths.Dirs, budget_seconds: float = LAST_PASS_BUDGET)
     try:
         uploader = uploader_for(dirs, api)
         try:
-            last = uploader.run_once(budget_seconds=budget_seconds, quiet=0.0)
+            last = uploader.run_once(budget_seconds=budget_seconds, quiet=0.0, done=done)
         except Unreachable:
             unanswered(dirs, current)
             raise

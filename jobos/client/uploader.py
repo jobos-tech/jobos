@@ -68,6 +68,8 @@ class Pass:
     unmoved: OSError | None = None
     """Why one of those could not be set aside, None where each was. It stays in the ring, is not
     sent, and the next pass tries it again."""
+    unnoted: OSError | None = None
+    """Why it could not be noted what the server has by now, None where it is noted."""
 
 
 class Uploader:
@@ -115,7 +117,7 @@ class Uploader:
         out, also one that had begun before. Without it the ring is not kept."""
 
     def run_once(self, budget_seconds: float | None = None,
-                 quiet: float = ring.QUIET) -> Pass:
+                 quiet: float = ring.QUIET, done: Pass | None = None) -> Pass:
         """Send what is finished and not yet delivered; remove what is delivered.
 
         The newest segment of a track counts as finished once it has not grown for `quiet`
@@ -132,23 +134,24 @@ class Uploader:
         through. The next pass asks the server again about what is still in the ring, and the
         answer is that it has it.
 
+        What the pass does it writes into `done`. A caller that has to know that also where the
+        pass raises something hands one in.
+
         A segment of an earlier pairing is neither sent nor said to wait (`since`). It is set
         aside in the time that is left. One that a deletion holds is left to that, and one that a
         recorder may have open is left where it is.
         """
-        done = Pass()
+        done = Pass() if done is None else done
         started = time.monotonic()
         since = self.since()
         delivered = self._delivered()
-        unnoted: OSError | None = None
 
         def remember() -> None:
-            nonlocal unnoted
             try:
                 self._remember(delivered)
-                unnoted = None          # everything is written anew each time
+                done.unnoted = None     # everything is written anew each time
             except OSError as error:
-                unnoted = error
+                done.unnoted = error
 
         # Asked before the listing, which then has every file that has ended as it was left.
         writing = being_written(self.ring_dir) if quiet else {}
@@ -214,8 +217,8 @@ class Uploader:
                 pass       # deleted by the person, or pruned
             except OSError as error:
                 done.unmoved = error
-        if unnoted is not None:
-            raise unnoted
+        if done.unnoted is not None:
+            raise done.unnoted
         return done
 
     def _send(self, segment: ring.Segment) -> bool:

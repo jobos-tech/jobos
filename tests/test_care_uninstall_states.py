@@ -53,8 +53,8 @@ from jobos.own_files import Class, Kind
 from jobos.server.store import Store
 from tests.care_uninstall_support import RECEIPT, T0, TOKEN, Computer, begins
 
-FURTHER, UNTOLD, ENTRIES, MACS, TOOLS, PLACED, LINKED, SHUT, OWN, SEEN = (
-    240, 360, 420, 480, 540, 600, 660, 720, 800, 860)
+FURTHER, UNTOLD, ENTRIES, MACS, TOOLS, PLACED, LINKED, SHUT, OWN, SEEN, ANSWERS = (
+    240, 360, 420, 480, 540, 600, 660, 720, 800, 860, 920)
 """The states with a higher number have more in them (`State.further`, `State.of_the_roles`,
 `State.at_login`, `State.of_a_mac`, `State.of_the_tool`), or are at a place that not every system
 gives: with one directory around the three, which JobOS has made and nobody has named, as a Mac and
@@ -63,14 +63,15 @@ the way to a Mac's temporary directory (`LINKED`). In those above `SHUT` a recor
 state directory cannot be used as it could when that one started (`State.shut_off`). In those above
 `OWN` the computer is paired with its own server, and something can keep it paired
 (`State.own_server`), and in those above `SEEN` agents have looked at pictures of the recorded
-screen (`State.looked_at`)."""
+screen (`State.looked_at`). In those above `ANSWERS` more waits for the server, and it does not take
+everything (`State.of_the_server`)."""
 
 SHOWED = {781: (500250, PLACED + 1), 782: (700213, SHUT + 1), 783: (700658, SHUT + 1),
           784: (700536, LINKED + 1)}
 """States that a longer run has found and that showed a fault, by the number that each has here: the
 number that makes it, and one of its kind."""
 
-SEEDS = (*range(1, min(SHOWED)), *SHOWED, *range(OWN + 1, SEEN + 61))
+SEEDS = (*range(1, min(SHOWED)), *SHOWED, *range(OWN + 1, ANSWERS + 61))
 """The states. A number that once showed a fault stays here."""
 
 POSIX = os.name == "posix"
@@ -91,6 +92,9 @@ ENTRY, STARTS, OTHERS = ("entry at login", "entry at login that can start a role
 APP, BUILD, PICTURE = "file of the application", "file of a build", "picture of the screen"
 TOOL, PLUGIN, ANOTHERS = ("file of the tool", "file of the plugin",
                           "file of a plugin that can be another JobOS's")
+
+TAKES, GONE, AWAY = "takes it", "has deleted the time", "goes away"
+"""What a server does with a recording that it is offered."""
 
 GOES = {"no": (), "yes, no": (WORKING, PAIRING, DELETED, LIST, ENTRY, APP, BUILD, PLUGIN, PICTURE),
         "yes, yes": (WORKING, PAIRING, DELETED, LIST, ENTRY, APP, BUILD, PLUGIN, PICTURE,
@@ -203,6 +207,8 @@ class State:
         self.heard = False      # and whether it was told, while it ran, that the computer leaves
         self.offered = []       # the names of the recordings that a server was offered
         self.by_itself = 0      # how many of them the recorder offered at its own end
+        self.answers = {}       # what the server says of one, where it does not take it
+        self.notes_none = False # whether the disk has no room for a note
         self.told_to_hermes = {}        # what `hermes` prints for whoever asks, by its words
         self.list_of_agents = None      # JobOS's, onto which it is put and from which it is taken
         self.untold = ""        # the role of which nobody can tell whether it runs
@@ -225,6 +231,11 @@ class State:
 
     def chance(self, share):
         return self.random.random() < share
+
+    def seldom(self, share):
+        """The chance of what keeps a computer paired, or nothing from being offered. In the states
+        about what the server answers that is rare."""
+        return self.chance(share / 6 if self.seed > ANSWERS else share)
 
     # Where the three directories are
 
@@ -441,7 +452,7 @@ class State:
         if POSIX:
             self.links(dirs)
         for name in ("config", "data", "state"):
-            if self.chance(0.06):
+            if self.seldom(0.06):
                 self.absent(name)
         self.runs = self.ring is not None and self.chance(0.9 if SHUT < self.seed <= SEEN else 0.5)
         if self.runs:
@@ -462,14 +473,16 @@ class State:
             self.of_hermes(dirs)
         if OWN < self.seed <= SEEN:
             self.own_server(dirs)
-        if SHUT < self.seed <= OWN or self.seed > OWN and self.chance(0.3):
+        if SHUT < self.seed <= OWN or self.seed > OWN and self.seldom(0.3):
             self.shut_off(dirs)
         if self.seed > LINKED:
             self.brought_back(dirs)
+        if self.seed > ANSWERS:
+            self.of_the_server(dirs)
         with contextlib.suppress(OSError):      # a link to something else in the place of its file
             self.is_paired = pairing.load(dirs) is not None and not self.is_away(dirs.config)
         if (self.seed > UNTOLD and self.runs
-                and self.chance(0.5 if OWN < self.seed <= SEEN else 0.2)):
+                and self.seldom(0.5 if OWN < self.seed <= SEEN else 0.2)):
             self.is_frozen = True
             self.told.append("which does not end")
 
@@ -482,21 +495,21 @@ class State:
                 self.file(dirs.state / "play" / "mine.mp4", MINE)
             path = dirs.state / "deletions.json"
             if not os.path.lexists(path) and self.can_have(dirs.state / "deletions"):
+                damaged = [self.damaged_list] * (2 if self.seed <= ANSWERS else 0)
                 self.random.choice((self.deleted_on_the_server, self.deleted_up_to_now,
-                                    self.damaged_list, self.damaged_list, lambda *_: None))(
-                                        dirs, path)
+                                    *damaged, lambda *_: None))(dirs, path)
         there = [path for path, what in self.what.items() if what in (RECORDING, DELETED)]
         if there and self.chance(0.2):
             self.in_use = set(self.random.sample(sorted(there), 1))
             self.told.append(f"{Path(*self.in_use).relative_to(self.at)} is in use")
-        if (self.ring_is_there() and not self.runs and self.chance(0.5) and not any(
+        if (self.ring_is_there() and not self.runs and self.seldom(0.5) and not any(
                 self.ring.is_relative_to(one) for one in (dirs.config, dirs.data, dirs.state))):
             self.detached.append(self.ring)
             self.told.append("the disk with the ring is not attached")
 
     def of_the_roles(self):
         """A role runs, does not run, or cannot be told."""
-        if self.chance(0.5):
+        if self.seldom(0.5):
             self.untold = self.random.choice(uninstall.ROLES)
             self.runs = self.runs and self.untold != "client"
             self.told.append(f"nobody can tell whether the {self.untold} runs")
@@ -629,6 +642,20 @@ class State:
             self.takes_none = dirs.config
             self.told.append("the settings directory takes no change")
 
+    def of_the_server(self, dirs):
+        """More recordings wait. Of some the server says that it has deleted their time itself, and
+        it can go away under the offer. On a full disk nothing of that can be noted."""
+        if self.ring_is_there():
+            for number in range(self.random.randrange(1, 5)):
+                path = self.recording(self.ring, T0 + 6000 + 300 * number)
+                answer = self.random.choice((TAKES, TAKES, GONE, AWAY))
+                if answer != TAKES:
+                    self.answers[path.name] = answer
+                    self.told.append(f"{path.name}, of which the server {answer}")
+        if self.chance(0.4):
+            self.notes_none = True
+            self.told.append("there is no room for a note")
+
     def is_away(self, path):
         return any(Path(os.path.realpath(path)).is_relative_to(os.path.realpath(one))
                    for one in self.detached)
@@ -636,8 +663,14 @@ class State:
     @contextlib.contextmanager
     def disk(self):
         """What the command meets of the disks: one that is not attached, a directory that takes no
-        file and lets none go, and a disk that locks no file. They are as they were afterward."""
-        lock = supervisor._lock
+        file and lets none go, a disk that locks no file, and one without room for a note. They are
+        as they were afterward."""
+        lock, write = supervisor._lock, files.write_json
+
+        def writes(path, *more, **how):
+            if self.notes_none and Path(path).is_relative_to(self.dirs.state):
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(path))
+            return write(path, *more, **how)
 
         def locks(runtime, held):
             if self.locks_none and Path(held.name).is_relative_to(self.locks_none):
@@ -649,7 +682,8 @@ class State:
         if self.takes_none:
             self.takes_none.chmod(0o500)
         try:
-            with mock.patch.object(supervisor, "_lock", locks):
+            with mock.patch.object(supervisor, "_lock", locks), \
+                    mock.patch.object(files, "write_json", writes):
                 yield
         finally:
             if self.takes_none:
@@ -686,7 +720,7 @@ class State:
         if self.ring_is_there() and self.can_have(dirs.state / "paused"):
             now = int(time.time())
             self.recording(self.ring, now - 1800, what=DELETED)
-            self.recording(self.ring, now - 20)
+            os.utime(self.recording(self.ring, now - 20), (now, now))   # and not in the future
             made = deletions.add(dirs, now - 3600, None, None)
             files.write_json(path, [{**asdict(made), "asked": now - 30}])
             self.noted(path)
@@ -715,7 +749,7 @@ class State:
         if self.chance(0.35):
             return
         path = dirs.config / "recorder.json"
-        if self.chance(0.15):
+        if self.seldom(0.15):
             self.file(path, SETTING, self.random.choice(("{", "[]", "7")))
             self.told.append("damaged settings")
             return
@@ -793,16 +827,16 @@ class State:
         self.recording(elsewhere, EARLIER, what=OUTSIDE)
         for name, below in MOVED.items():
             for path in below:
-                if self.chance(0.5 if path == DEEP else 0.08):
+                if self.seldom(0.5 if path == DEEP else 0.08):
                     self.move(getattr(dirs, name) / path, self.at / "disk" / path.replace("/", "-"))
         for name in ("config", "data", "state"):
-            if self.chance(0.08):
+            if self.seldom(0.08):
                 other = self.random.choice([one for one in ("config", "data", "state")
                                             if one != name])
                 away = self.random.choice((self.at / "disk" / name, self.at / "disk" / name,
                                            getattr(dirs, other) / f"moved {name}"))
                 self.move(getattr(dirs, name), away)
-        for _ in range(self.random.randrange(4)):
+        for _ in range(self.random.randrange(4 if self.seed <= ANSWERS else 2)):
             name = self.random.choice(sorted(LINKS))
             path = getattr(dirs, name) / self.random.choice(LINKS[name])
             target = self.random.choice((
@@ -903,8 +937,8 @@ class State:
 
 
 class Server:
-    """In the place of the requests to the server that the computer is paired with: it takes every
-    recording, and whatever else it is told."""
+    """In the place of the requests to the server that the computer is paired with: it takes
+    whatever it is told, and of the recordings those of which the state says nothing else."""
 
     CALLS = {"leave": lambda *_: api.TOLD, "status": lambda *_: {"time": time.time()},
              "delete": lambda *_: {"number": 1, "recordings": 1, "bytes": 1000, "meetings": 0,
@@ -1003,7 +1037,9 @@ class Promises(Computer):
 
         def stands(_, name, *more):
             state.offered.append(name)
-            return {"complete": True}
+            if state.answers.get(name) == AWAY:
+                raise api.Unreachable("the server does not answer")
+            return {"complete": True, **({"deleted": True} if name in state.answers else {})}
 
         with mock.patch.multiple(uninstall, _runs=is_there, _stop=stop), \
                 mock.patch.object(tempfile, "tempdir", str(state.temporary)), \
@@ -1274,16 +1310,7 @@ class Promises(Computer):
                 yield f"3: {path}, a {what}, is gone, and the summary does not say so"
         if state.tool and re.search("(?m)^JobOS is removed from this computer\\.$", out):
             yield "3: JobOS is said to be removed, and uv has not removed the tool yet"
-        # A server takes everything here that it is offered. Of this computer's own one nothing is
-        # said once its records are deleted. Where the lock that keeps a recorder from the ring
-        # cannot be made, it delivers by itself as it ends, and that is no offer of the command.
-        offers = len(state.offered) - state.by_itself
-        took = re.search(r"(?m)^  The server took (?:(\d+) of )?the last (?:(\d+) recordings|r.+)",
-                         out)
-        if (took and int(took[1] or took[2] or 1)) != (offers or None) and (
-                took or given != "yes, yes" or "What the server keeps of this computer:" in out):
-            yield (f"3: the server was offered {offers} recordings, and the summary "
-                   f"says {took and took[0].strip()}")
+        yield from self.is_taken(state, given, out)
         to_go = GOES[given]
         for path, what in there.items():
             if what == DELETED and given == "yes, no" and any(re.match(
@@ -1302,6 +1329,37 @@ class Promises(Computer):
                 continue
             if what in to_go and not self.is_told(state, path, left):
                 yield f"3: {path}, a {what}, is still there, and the summary does not say so"
+
+    def is_taken(self, state, given, out):
+        """What the summary says of the last recordings, held against what the server was asked and
+        has answered: how many it took, of how many it had deleted the time, and that of all of
+        them no more were asked for than there were. Of this computer's own server nothing is said
+        once its records are deleted. Where the lock that keeps a recorder from the ring cannot be
+        made, it delivers by itself as it ends, and that is no offer of the command."""
+        asked = [state.answers.get(name, TAKES) for name in state.offered[state.by_itself:]]
+        said = re.search(r"(?m)^  The server (took|took none of|took \d+ of|did not take) the "
+                         r"last (?:(\d+) recordings|recording), .+$", out)
+        if said is None:
+            if asked and (given != "yes, yes" or "What the server keeps of this computer:" in out):
+                yield f"3: the server was offered {len(asked)}, and nothing is said of that"
+            return
+        number, said = int(said[2] or 1), said[0].strip()
+        some = re.search(r" took (none|\d+) of ", said)
+        took = 0 if "did not take" in said or some and some[1] == "none" else (
+            int(some[1]) if some else number)
+        some = re.search(r" (?:The time of (\d+) of them|(?:Its|Their) time) was deleted there\.",
+                         said)
+        gone = 0 if some is None else int(some[1] or number)
+        # No server is asked where the lock cannot be made that keeps the recordings, or where
+        # nobody can tell for which pairing they were made.
+        ends_early = AWAY in asked or not asked and (
+            state.takes_none or state.locks_none or "no state" in state.told)
+        if (took, gone) != (asked.count(TAKES), asked.count(GONE)) or number < len(asked) or (
+                number != len(asked) and not ends_early):
+            yield f"3: the server {', '.join(asked) or 'was asked nothing'}: {said}"
+        if ("This could not be noted here" in said) != bool(
+                took and (state.notes_none or state.takes_none)):
+            yield f"3: whether that could be noted: {said}"
 
     def nearest(self, state, path, what, out):
         """The place for which a file counts: the nearest above it of the three directories and of

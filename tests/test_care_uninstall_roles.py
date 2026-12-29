@@ -91,9 +91,9 @@ class Leaving(Steps):
         self.paired()
         self.recording()
         with self.answers(api.TOLD), \
-                mock.patch.object(leaving, "deliver_the_last", return_value=False) as delivers:
+                mock.patch.object(client_run, "deliver_the_rest") as delivers:
             self.report()
-        delivers.assert_called_once_with(self.dirs)
+        delivers.assert_called_once_with(self.dirs, 30, uploader.Pass())
         self.assertEqual(self.said, ["Offering the last recordings to the server first, for at "
                                      "most 30 seconds."])
 
@@ -122,8 +122,10 @@ class Leaving(Steps):
                          (False, ["The server took the last recording, 2.0 KB."]))
 
     def test_what_came_of_the_offer_is_said(self):
-        """How many the server took of those that it did not have, and how many it did not."""
+        """How many the server took of those that it did not have, how many it did not, and of how
+        many of these it had deleted the time itself."""
         taken, away = {"complete": True}, api.Unreachable("away")
+        gone = {"complete": True, "deleted": True}
         for number, (delete, (answers, had, said)) in enumerate(itertools.product((True, False), (
                 ([taken, taken], 0, "The server took the last 2 recordings, 4.0 KB."),
                 ([taken], 1, "The server took the last recording, 2.0 KB."),
@@ -131,6 +133,14 @@ class Leaving(Steps):
                 ([away] * 3, 1, "The server did not take the last recording, 2.0 KB."),
                 ([taken, *[away] * 3], 0, "The server took 1 of the last 2 recordings, 2.0 KB of "
                                           "4.0 KB."),
+                ([gone, taken], 0, "The server took 1 of the last 2 recordings, 2.0 KB of 4.0 KB. "
+                                   "The time of 1 of them was deleted there."),
+                ([gone, gone], 0, "The server took none of the last 2 recordings, 4.0 KB. Their "
+                                  "time was deleted there."),
+                ([gone, *[away] * 3], 0, "The server took none of the last 2 recordings, 4.0 KB. "
+                                         "The time of 1 of them was deleted there."),
+                ([gone], 1, "The server did not take the last recording, 2.0 KB. Its time was "
+                            "deleted there."),
                 ([], 2, None)))):
             with self.subTest(said, delete=delete), self.copy(self.tmp / f"copy {number}"), \
                     self.answers(api.TOLD), \
@@ -144,6 +154,78 @@ class Leaving(Steps):
                         pairing.ring_dir(self.dirs))[:had]})
                 self.assertEqual(self.report(delete).server,
                                  [*([said] if said else []), self.KEEPS])
+
+    def test_what_the_server_took_and_the_ring_is_told_of_as_such_where_no_note_says_it(self):
+        """The note cannot be written, as on a full disk. All of them are offered all the same, and
+        none is said to be one that no server has."""
+        write = files.write_json
+
+        def writes(path, value, private=False):
+            if path == client_run.uploaded_file(self.dirs):
+                raise OSError(28, "No space left on device", str(path))
+            write(path, value, private)
+
+        for number, (delete, answers) in enumerate(itertools.product((True, False), (
+                [{"complete": True}] * 3, [{"complete": True}, *[api.Unreachable("away")] * 3]))):
+            with self.subTest(delete=delete, takes=len(answers)), \
+                    self.copy(self.tmp / f"copy {number}"), self.answers(api.TOLD), \
+                    mock.patch.object(api.Api, "status", return_value={"time": 0}), \
+                    mock.patch.object(api.Api, "upload_stands", side_effect=answers), \
+                    mock.patch.object(files, "write_json", writes):
+                self.paired()
+                for at in range(3):
+                    self.recording(start=T0 + 300 * at)
+                _, out, _ = self.uninstall("--yes", answers=["y" if delete else "n"])
+                took = ("the last 3 recordings, 6.0 KB" if len(answers) == 3
+                        else "1 of the last 3 recordings, 2.0 KB of 6.0 KB")
+                note = client_run.uploaded_file(self.dirs)
+                self.assertIn(f"  The server took {took}. This could not be noted here"
+                              f"{'' if delete else ', so JobOS can count it later among what no '}"
+                              f"{'' if delete else 'server has'}: {note} cannot be used: No space "
+                              "left on device.\n", out)
+                summary = out.partition("Offering the last recordings")[2]
+                self.assertEqual(re.findall(r"(\d+) recordings? that no server has", summary),
+                                 [] if len(answers) == 3 else ["2"], summary)
+
+    def test_a_note_that_cannot_be_written_is_no_matter_where_the_server_took_nothing(self):
+        """A pass also notes that a recording has left the ring since. Nobody has to know that."""
+        write, note = files.write_json, client_run.uploaded_file(self.dirs)
+
+        def writes(path, value, private=False):
+            if path == note:
+                raise OSError(28, "No space left on device", str(path))
+            write(path, value, private)
+
+        self.paired()
+        gone = self.recording(start=T0 - 300)
+        write(note, {one.name: uploader._mark(one)
+                     for one in ring.list_segments(pairing.ring_dir(self.dirs))})
+        gone.unlink()
+        self.recording()
+        with self.answers(api.TOLD), mock.patch.object(files, "write_json", writes), \
+                mock.patch.object(api.Api, "status", return_value={"time": 0}), \
+                mock.patch.object(api.Api, "upload_stands", side_effect=api.Unreachable("away")):
+            self.assertEqual(self.report(False).server, [
+                "The server did not take the last recording, 2.0 KB.", self.KEEPS])
+
+    @unittest.skipUnless(os.name == "posix" and os.getuid() != 0, "needs a directory that is shut")
+    def test_what_the_server_took_is_said_where_the_pairing_cannot_end_after_it(self):
+        """The state directory takes no file, so that neither the note is written nor the pairing
+        ended."""
+        with self.answers(api.TOLD), \
+                mock.patch.object(api.Api, "status", return_value={"time": 0}), \
+                mock.patch.object(api.Api, "upload_stands", return_value={"complete": True}):
+            self.paired()
+            self.recording()
+            self.dirs.state.chmod(0o500)
+            self.addCleanup(self.dirs.state.chmod, 0o700)
+            status, out, _ = self.uninstall("--yes", "--delete-data")
+        note = client_run.uploaded_file(self.dirs)
+        self.assertEqual(status, 1)
+        self.assertIn("  This computer is still paired: ", out)
+        self.assertIn("What the server keeps of this computer:\n  The server took the last "
+                      f"recording, 2.0 KB. This could not be noted here: {note} cannot be used: "
+                      "Permission denied.\n", out)
 
     def ring(self):
         """What is in the ring, each file with its contents."""
@@ -169,7 +251,7 @@ class Leaving(Steps):
                 before = self.ring()
                 with self.answers(api.TOLD) as told, mock.patch.object(
                         api.Api, "upload_stands", return_value=answer) as asked, \
-                        mock.patch.object(leaving, "deliver_the_last") as usual:
+                        mock.patch.object(client_run, "deliver_the_rest") as usual:
                     report = self.report(delete=False)
                 self.assertEqual([call.args[0] for call in asked.mock_calls], waiting)
                 self.assertEqual((self.ring(), usual.mock_calls), (before, []))
@@ -177,8 +259,9 @@ class Leaving(Steps):
                 self.assertEqual(report.removed, ["This computer no longer records for Acme Ltd."])
                 self.assertEqual(self.said, ["Offering the last recordings to the server first, "
                                              "for at most 30 seconds."])
-                self.assertEqual("The server took none of the last 2 recordings, 4.0 KB."
-                                 in report.server, "deleted" in answer, report.server)
+                self.assertEqual("The server took none of the last 2 recordings, 4.0 KB. Their "
+                                 "time was deleted there." in report.server,
+                                 "deleted" in answer, report.server)
 
     def test_a_recording_that_a_deletion_covers_is_not_delivered(self):
         """Something of the stretch is still here, and the server would take it. The person had it
@@ -223,7 +306,7 @@ class Leaving(Steps):
             for delete in (True, False):
                 with self.subTest(root=root, delete=delete), self.answers(api.TOLD), \
                         mock.patch.object(api.Api, "upload_stands") as asked, \
-                        mock.patch.object(leaving, "deliver_the_last") as usual:
+                        mock.patch.object(client_run, "deliver_the_rest") as usual:
                     self.paired()
                     files.write_json(self.dirs.config / "recorder.json", {"root": root})
                     self.report(delete)
@@ -847,7 +930,7 @@ class Unheld(Steps):
         """What the recorder takes out of the ring at its end was to go. It ends as before."""
         self.paired()
         self.recording()
-        with mock.patch.object(leaving, "deliver_the_last", return_value=False):
+        with mock.patch.object(client_run, "deliver_the_rest"):
             _, summary = self.refuses(OSError(errno.ENOLCK, "No locks available"), "--delete-data")
         self.assertEqual(len(self.stopped.mock_calls), 1)
         self.assertNotIn("The recorder is not ended", summary)

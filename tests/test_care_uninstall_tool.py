@@ -197,7 +197,7 @@ class Last(Ends):
                 mock.patch.object(uninstall, "_at_login", lambda role, *_: (
                     "", ("Mine starts it.",) if role in ended else ())), \
                 mock.patch.object(client_run, "delivered", return_value={one}), \
-                mock.patch.object(leaving, "deliver_the_last", return_value=False):
+                mock.patch.object(client_run, "deliver_the_rest"):
             lines = self.ends("--delete-data", status=1)
         size = uninstall.describe.size
         self.assertEqual(self.group(lines, "Removed:"), [
@@ -540,7 +540,7 @@ class AtLogin(Ends):
     def setUp(self):
         super().setUp()
         self.enterContext(self.copy(self.tmp / "a home"))
-        self.enterContext(mock.patch.object(leaving, "deliver_the_last", return_value=True))
+        self.enterContext(mock.patch.object(client_run, "deliver_the_rest"))
         self.fill()
 
     def fill(self):

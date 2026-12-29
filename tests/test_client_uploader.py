@@ -12,7 +12,7 @@ from unittest import mock
 from jobos import files, ring
 from jobos.client import uploader
 from jobos.client.api import Api, Refused, Unreachable
-from jobos.client.uploader import Uploader
+from jobos.client.uploader import Pass, Uploader
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
@@ -361,6 +361,23 @@ class EndToEnd(unittest.TestCase):
         with self.full_disk(), self.assertRaises(Unreachable):
             self.uploader(away).run_once()
         self.assertEqual(self.uploader().run_once().sent, [first, second])
+
+    def test_what_a_pass_did_is_written_down_also_where_it_ends_in_an_error(self):
+        sound, picture = self.segment("a", T0), self.segment("v", T0)
+        deleted = self.segment("a", T0 + 300)
+
+        class Mixed(Api):
+            def upload_stands(self, name, *args):
+                if name == picture:
+                    raise Unreachable("gone")
+                return {"complete": True, **({"deleted": True} if name == deleted else {})}
+
+        mixed, done = Mixed(self.url, self.api.token), Pass()
+        self.addCleanup(mixed.close)
+        with self.full_disk(), self.assertRaises(Unreachable):
+            self.uploader(mixed, delete=lambda name: True).run_once(done=done)
+        self.assertEqual((done.sent, done.deleted, done.waiting, done.unnoted.errno),
+                         ([sound], [deleted], 1, 28))
 
     def test_a_file_that_changed_after_delivery_is_sent_again(self):
         name = self.segment("v", T0)

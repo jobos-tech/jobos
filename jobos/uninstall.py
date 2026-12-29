@@ -54,7 +54,7 @@ import time
 import traceback
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Callable, Iterable, Iterator
+from typing import Iterable, Iterator
 from urllib.parse import urlsplit
 
 from jobos import autostart, files, hermes, own_files, paths, programs, ring
@@ -65,6 +65,7 @@ from jobos.client.api import Api, Refused as ServerRefused, Unreachable
 from jobos.client.reader import browser
 from jobos.client.reader import run as reader_run
 from jobos.client.recorder import macos, macos_build
+from jobos.client.uploader import Pass
 from jobos.own_files import Class, Entry, Kind
 from jobos.server import run as server_run
 from jobos.server import running
@@ -2433,6 +2434,9 @@ class Report:
     directory with all that is in it. It stays, whatever was answered."""
     unheld: Unheld | None = None
     """Why the recorder was not ended (`_end_recorder`)."""
+    taken: set[str] = field(default_factory=set)
+    """The names of the recordings that the server took from this command. The note that says so on
+    this computer cannot always be written."""
 
 
 def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> int:
@@ -2688,27 +2692,18 @@ def _leave(plan: Plan, delete: bool, report: Report, terminal: Terminal) -> bool
         return True
     of_the_server = report.own_server if plan.own_server else report.server
 
-    def offer(dirs: paths.Dirs, sends: Callable[[paths.Dirs], bool | None]) -> bool | None:
-        """Have the server offered what it does not have, and note how much of that it took."""
-        terminal.say("Offering the last recordings to the server first, for at most "
-                     f"{leaving.LEAVE_SECONDS} seconds.")
-        offered = client_run.unsent(dirs)
-        paused = sends(dirs)
-        with contextlib.suppress(OSError):
-            # By what still waits, and not by what is noted as delivered: a pass removes some of
-            # what it has delivered, and takes that off the note.
-            of_the_server.append(_took(offered, {one.name for one in client_run.unsent(dirs)}))
-        return paused
-
     try:
         delivers = plan.ring.place is not None and not plan.unused
-        if delete and delivers:
-            left = leaving.leave(plan.dirs,
-                                 deliver=lambda dirs: offer(dirs, leaving.deliver_the_last))
-        else:
-            if plan.known and delivers and client_run.unsent(plan.dirs):
-                offer(plan.dirs, lambda dirs: _send(dirs, plan.known))
-            left = leaving.leave(plan.dirs, keep_ring=True, keep_list=bool(plan.unused))
+        offered = client_run.unsent(plan.dirs) if plan.known and delivers else []
+        if offered:
+            terminal.say("Offering the last recordings to the server first, for at most "
+                         f"{leaving.LEAVE_SECONDS} seconds.")
+            done = _deliver(plan, delete)
+            report.taken.update(done.sent)
+            of_the_server.append(_took(offered, done, stay=not delete))
+        # What can be delivered is by now, so the leaving delivers nothing itself.
+        left = leaving.leave(plan.dirs, deliver=lambda _: False,
+                             keep_ring=not (delete and delivers), keep_list=bool(plan.unused))
     except OSError as error:
         if plan.known is None or _is_paired(plan.dirs):
             report.left.append(
@@ -2735,18 +2730,31 @@ def _leave(plan: Plan, delete: bool, report: Report, terminal: Terminal) -> bool
     return True
 
 
-def _took(offered: list[ring.Segment], left: set[str]) -> str:
-    """How many of these recordings the server took. `left` has the names of those that it did
-    not."""
-    took, number = [one for one in offered if one.name not in left], len(offered)
-    whole, last = _size_of(offered), "recording" if number == 1 else _recordings(number)
+def _took(offered: list[ring.Segment], done: Pass, stay: bool) -> str:
+    """What became of these recordings by the pass that offered them: how many the server took, and
+    of how many it had deleted the time and took none. `stay` is whether they stay here, where a
+    note says which of them it has."""
+    took = [one for one in offered if one.name in done.sent]
+    gone = [one for one in offered if one.name in (*done.deleted, *done.undeleted)]
+    number, whole = len(offered), _size_of(offered)
+    last = "recording" if number == 1 else _recordings(number)
     if len(took) == number:
-        return f"The server took the last {last}, {whole}."
-    if number == 1:
-        return f"The server did not take the last {last}, {whole}."
-    if not took:
-        return f"The server took none of the last {last}, {whole}."
-    return f"The server took {len(took)} of the last {last}, {_size_of(took)} of {whole}."
+        said = f"The server took the last {last}, {whole}."
+    elif number == 1:
+        said = f"The server did not take the last {last}, {whole}."
+    elif not took:
+        said = f"The server took none of the last {last}, {whole}."
+    else:
+        said = f"The server took {len(took)} of the last {last}, {_size_of(took)} of {whole}."
+    if gone:
+        whose = ("Its time" if number == 1 else "Their time" if len(gone) == number
+                 else f"The time of {len(gone)} of them")
+        said += f" {whose} was deleted there."
+    if took and done.unnoted is not None:
+        said += (" This could not be noted here"
+                 + (", so JobOS can count it later among what no server has" if stay else "")
+                 + f": {_why(done.unnoted)}.")
+    return said
 
 
 def _size_of(recordings: Iterable[ring.Segment]) -> str:
@@ -2774,16 +2782,25 @@ def _is_paired(dirs: paths.Dirs) -> bool:
         return True
 
 
-def _send(dirs: paths.Dirs, known: pairing.Pairing) -> None:
-    """Deliver the ring to the server of `known`, as a recorder does at its end, and leave it as it
-    is. What a deletion covers is not delivered. What the server does not have after that is said
-    with what is kept."""
+def _deliver(plan: Plan, delete: bool) -> Pass:
+    """Offer the ring to the server, as a recorder does at its end. With `delete` what the server
+    has then leaves the ring. Returns what the pass did, however it ended."""
+    done = Pass()
+    with contextlib.suppress(Unreachable, ServerRefused, OSError):
+        if delete:
+            client_run.deliver_the_rest(plan.dirs, leaving.LEAVE_SECONDS, done)
+        else:
+            _send(plan.dirs, plan.known, done)
+    return done
+
+
+def _send(dirs: paths.Dirs, known: pairing.Pairing, done: Pass) -> None:
+    """Deliver the ring to the server of `known` and leave it as it is. What a deletion covers is
+    not delivered. What the server does not have after that is said with what is kept."""
     api = Api(known.server, known.token)
     try:
         with client_run.ring_kept(dirs):
-            client_run.uploader_for(dirs, api).run_once(leaving.LEAVE_SECONDS, quiet=0.0)
-    except (Unreachable, ServerRefused, OSError):
-        pass
+            client_run.uploader_for(dirs, api).run_once(leaving.LEAVE_SECONDS, quiet=0.0, done=done)
     finally:
         api.close()
 
@@ -3214,8 +3231,10 @@ def _remove_files(plan: Plan, delete: bool, report: Report) -> None:
     dirs, goes = plan.dirs, (Class.WORKING, Class.PAIRING, *(DATA if delete else ()))
     if not delete:
         _finish_deletions(plan, report)
-    # As the state directory tells.
-    undelivered = _undelivered(dirs, plan.ring, *_unsent(dirs, plan.ring, plan.known))
+    # As the state directory tells, and the server itself of the last ones.
+    unsent, earlier = _unsent(dirs, plan.ring, plan.known)
+    undelivered = _undelivered(
+        dirs, plan.ring, [one for one in unsent if one.name not in report.taken], earlier)
     listed = hermes.agents_file(dirs)
     if delete and listed in report.needed and os.path.lexists(listed):
         why = _why_no_list(dirs, hermes.known_agents(dirs))
@@ -3480,12 +3499,19 @@ def _finish_deletions(plan: Plan, report: Report) -> None:
             + f" stays, because {why}."
             for one in _of_what_is_here(dirs, noted, plan.ring)]
         return
-    for one, _ in _unfinished(dirs, noted):
-        done = deletions.clear(dirs, one, closed=True)
-        if done.removed:
-            report.removed.append(f"{_recordings(len(done.removed))} {_whose(one, 'had had')}"
+    for one, held in _unfinished(dirs, noted):
+        try:
+            done = deletions.clear(dirs, one, closed=True)
+            gone, failed = done.removed, done.failed
+        except OSError as error:
+            # As on a full disk, where nothing can be noted. The recordings go before that, and the
+            # notes about them with the other files.
+            failed = [(each, error) for each in held if os.path.lexists(each.path)]
+            gone = [each for each in held if not os.path.lexists(each.path)]
+        if gone:
+            report.removed.append(f"{_recordings(len(gone))} {_whose(one, 'had had')}"
                                   f"{',' if one.names is None else ''} went now.")
-        for recording, error in done.failed:
+        for recording, error in failed:
             report.left.append(_refused(recording.path, error))
 
 

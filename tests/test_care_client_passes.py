@@ -89,6 +89,21 @@ class NothingOfTheStretchIsDelivered(support.Computer):
         done = client_run.deliver_the_rest(self.dirs, budget_seconds=0)
         self.assertEqual((done.sent, done.waiting), ([], len(self.beside)))
 
+    def test_what_the_last_pass_did_is_there_also_where_it_ends_in_an_error(self):
+        """For a command that says what the server took."""
+        write, done = files.write_json, client_run.Pass()
+
+        def writes(path, value):
+            if path == client_run.uploaded_file(self.dirs):
+                raise OSError(28, "No space left on device", str(path))
+            write(path, value)
+
+        with mock.patch.object(files, "write_json", writes), self.assertRaises(OSError):
+            client_run.deliver_the_rest(self.dirs, done=done)
+        self.assertEqual(sorted(done.sent), sorted([*self.beside, self.within]))
+        self.assertEqual(sorted(self.server.kept), sorted(done.sent))
+        self.assertEqual(done.unnoted.errno, 28)
+
     @unittest.skipIf(files.WINDOWS, "Windows removes no file that is open, and the uploader has "
                                     "a recording open while it sends it")
     def test_a_recording_that_is_deleted_while_it_is_sent_is_not_noted_as_delivered(self):

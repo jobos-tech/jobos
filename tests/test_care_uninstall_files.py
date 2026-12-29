@@ -1346,6 +1346,22 @@ class Data(Files):
         self.assertNotIn("list of what", out)
         self.assertFalse(self.dirs.state.exists())
 
+    def test_a_disk_without_room_for_a_note_keeps_nothing_from_going(self):
+        """What the person has had deleted goes first. What cannot be noted of it then is in files
+        that go as well."""
+        paths.prepare(self.dirs)
+        gone, kept = self.recording(start=T0), self.recording(start=T0 + 900)
+        entry = deletions.add(self.dirs, T0, T0 + 300, None)
+        files.write_json(client_run.uploaded_file(self.dirs), {gone.name: [1, 2]})
+        with mock.patch.object(files, "write_json",
+                               side_effect=OSError(errno.ENOSPC, "No space left on device")):
+            out = self.removed()
+        stretch = uninstall._stretch(entry, time.time())
+        self.assertIn(f"  1 recording {stretch}, which you had had deleted, went now.\n", out)
+        self.assertNotIn("Could not be removed", out)
+        self.assertEqual((gone.exists(), kept.exists()), (False, True))
+        self.assertFalse(self.dirs.state.exists())
+
     def test_nothing_is_asked_about_recordings_that_go_at_the_persons_earlier_word(self):
         """In the ring, outside JobOS's directories as well, and among what was set aside."""
         outside = self.tmp / "films"
@@ -1762,6 +1778,25 @@ class Covered(Files):
                                  "recordings is not known.\n" in out, stays)
                 self.assertEqual(deletions.deletions_file(self.dirs).exists(), stays)
 
+    def test_what_is_still_here_of_a_deletion_that_ends_in_an_error_is_named(self):
+        paths.prepare(self.dirs)
+        gone, stays = self.recording(start=T0), self.recording("a", start=T0)
+        entry = deletions.add(self.dirs, T0, T0 + 300, None)
+
+        def clear(*_, **__):
+            files.remove(gone)
+            raise OSError(errno.EIO, "Input/output error", "a list")
+
+        with mock.patch.object(deletions, "clear", clear):
+            status, out, _ = self.uninstall("--yes")
+        self.assertEqual((status, gone.exists(), stays.exists()), (1, False, True))
+        self.assertIn(f"  1 recording {uninstall._stretch(entry, time.time())}, which you had had "
+                      "deleted, went now.\n", out)
+        self.assertIn(f"Could not be removed:\n  {stays} cannot be used: Input/output error. "
+                      f"`{uninstall._by_hand(stays)}` removes it.\n", out)
+        self.assertIn(self.sentence()[1:], out)
+        self.assertEqual(self.a_later_jobos_delivers(), [])
+
     def test_what_a_disk_brings_back_after_a_deletion_goes_and_the_list_after_it(self):
         """No pass delivers it, so it is neither offered to the server nor said to be one that no
         server has."""
@@ -2171,7 +2206,8 @@ class Held(Files):
     def test_a_computer_that_could_not_leave_keeps_every_file(self):
         self.paired()
         refused = PermissionError(13, "Permission denied", str(self.dirs.config / "client.json"))
-        with mock.patch.object(uninstall.leaving, "leave", side_effect=refused):
+        with mock.patch.object(uninstall.leaving, "leave", side_effect=refused), \
+                mock.patch.object(client_run, "deliver_the_rest"):
             self.held("--delete-data")
 
 
