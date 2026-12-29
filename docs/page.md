@@ -69,6 +69,21 @@ a pointer it says how to choose a moment, and once you have chosen one, what tha
 chosen moment until the pointer moves again. It says `quiet` only where the sound was measured, and
 has other words for sound that is not measured and for a picture without sound.
 
+The server can have a log of the windows that were in front of a computer, and where it has one, the
+page shows which applications they belong to. No computer sends such a log yet: the client of this
+version does not write one. A row under the bar of the computer then shows the day in parts. A part
+has the name of the application that was in front for most of it, as far as there is room for the
+name, and a mark at its foot is a shorter look into another application. Where several alternate and
+none of them was in front for half of the time, the part has the names of several or none. Its shade
+of gray only tells it from the parts beside it. A hatched part is a time that was left out, in which
+something was open that is not recorded. Where the row is empty, nobody noted anything.
+
+While the pointer is on the row, the line under the bars says which window was in front there and
+from when to when, with the title of the window. A click chooses the moment under the pointer. On
+the row an arrow key leads to the next window or the one before, with Shift to the tenth from there,
+and Home and End lead to the first and the last one. When the log could not be read, a sentence
+under the bars says so, and all else on the page works without it.
+
 A computer that ended its pairing and was paired again has one bar, with what it recorded under
 each pairing. A recording that is played goes on from one pairing to the next where the next one
 began to record within ten seconds. Only its name says that it is the same computer. So two
@@ -84,6 +99,11 @@ Shift by ten, passing over what was not recorded. Home and End lead to the first
 picture on the bar, or to the first and the last second of a recording that has sound alone there.
 Page Up and Page Down scroll the page. A key that is pressed with Alt, Ctrl or the command key is
 the browser's, as Alt with an arrow key, which leads back and forward in most browsers.
+
+Above the player stands which computer and which moment you see. Where the server knows which window
+was in front of the computer then, its application and its title follow, as in
+`Firefox: Mail - user@example.com`. For a moment that was left out it says
+`Something was open here that is not recorded.`
 
 Beside the player stands the transcript of the meeting that holds the chosen moment. Its list goes
 to what was said at that moment, and on with the recording while it plays. Where you have scrolled
@@ -113,6 +133,11 @@ there is no picture its place says why, such as `no recording` or `no longer kep
 minutes it says `not here yet`, because what was recorded then can still be on its way to the
 server. The link Search this stretch leads to the view Search, which then looks for your words in
 that time and on that computer alone.
+
+Where the server has a log of the windows, the panel ends with the applications that were in front
+in the stretch: for how long, and how often each came there, the longest first and what was left out
+at the end. A click on one opens the list of its windows with their titles, and a click on the time
+of a window shows its first moment large.
 
 Watch plays the recordings of the stretch one after the other, from its first moment to its last,
 and the mark on the bar goes with them. A recording is five minutes long at the most, and at the end
@@ -357,16 +382,17 @@ the views and their addresses, the clock of a job, the views Settings, Environme
 usage, Memory and Read by agents, the sign-in that only reads, the last twelve hours and the picture
 with which they open, the high blocks, the keys `j` and `k`, a chosen stretch, which was dragged,
 typed, trimmed and watched to its end over a break, a file of a stretch, which was asked for,
-followed in the list, saved, canceled and deleted, and the view Computers, beside which a real
-recorder of a test picture was paused, resumed and stopped. The headings of the view Tasks, its
-buttons, what it says of the tasks that were set aside and of the looks of an agent, and the replies
-have run in Chrome without a window alone, with messages and replies that were made for the test: no
-agent wrote one, and none was pasted into a real chat. In Safari on macOS 27.2 the page signed in,
-and a script dismissed a task there with a button that the page had before these. Nobody has clicked
-one of them in a window yet, and none of this was tried on Windows. The page has not been tried
-through a forwarded port. The view Search has run without a window as well, in the same two browsers
-on Debian 13 and with recordings of made pages, whose words Tesseract had read. Nobody has searched
-the words of a real desktop with it yet.
+followed in the list, saved, canceled and deleted, the applications that were in front, with an
+invented day of 600 windows, and the view Computers, beside which a real recorder of a test picture
+was paused, resumed and stopped. The headings of the view Tasks, its buttons, what it says of the
+tasks that were set aside and of the looks of an agent, and the replies have run in Chrome without a
+window alone, with messages and replies that were made for the test: no agent wrote one, and none
+was pasted into a real chat. In Safari on macOS 27.2 the page signed in, and a script dismissed a
+task there with a button that the page had before these. Nobody has clicked one of them in a window
+yet, and none of this was tried on Windows. The page has not been tried through a forwarded port.
+The view Search has run without a window as well, in the same two browsers on Debian 13 and with
+recordings of made pages, whose words Tesseract had read. Nobody has searched the words of a real
+desktop with it yet.
 
 ## Saving a stretch with a command
 
