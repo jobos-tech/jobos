@@ -581,16 +581,28 @@ jobos server page
 ```
 
 prints an address that opens the server's page in a browser on the same computer, and `jobos
-server page --open` hands it to that computer's browser. The page shows one job in three views, and
-a link under its head leads to each. Timeline shows one day: a bar for each computer with the
-stretches that were recorded and a mark for each meeting, the screen at any moment, the recording
-played from there with its sound, and the transcript of a meeting beside the player ([Meetings and
-transcripts](#meetings-and-transcripts)). Tasks shows what awaits your answer. Settings shows what
-you have set for the job and lets you change it ([What you set for a job](#what-you-set-for-a-job)).
+server page --open` hands it to that computer's browser. The page shows one job in four views, and a
+link under its head leads to each. Timeline shows the last twelve hours or one day: a bar for each
+computer, on which you see what was recorded, where the computer played sound and which meetings
+there were, the screen at any moment, the recording played from there with its sound, and the
+transcript of a meeting beside the player ([Meetings and transcripts](#meetings-and-transcripts)).
+Tasks shows what awaits your answer. Settings shows what you have set for the job and lets you
+change it ([What you set for a job](#what-you-set-for-a-job)). Computers says what each computer
+does now.
+
+The page opens on the last twelve hours, so the call of an evening is still there after midnight.
+The first hour of a day has its date under it. From there the left arrow leads to yesterday and the
+right one to today. The field between them leads to any day, and the button Last 12 hours leads
+back. While the last hours are shown and the tab is in front, the page asks for them again once a
+minute. A recording comes to the server when its file is closed, every five minutes, so what is
+recorded now shows within about ten minutes. Where nothing was recorded in the last twelve hours,
+the page names the day of the job's newest recording, with a link to it.
 
 The address in the browser names the job, the view, the day, the moment and the task that is open.
 You can keep it and open it again in a tab that is signed in, and the browser's Back button leads to
-the view before. When you choose another job, the page stays on the day that you looked at.
+the view before. An address without a day shows the last twelve hours, or the day of its moment
+where that lies before them. When you choose another job, the page stays on the last hours or on the
+day that you looked at.
 
 Every time on the page is by the clock of the job ([What you set for a
 job](#what-you-set-for-a-job)), and so are the day and the hours under the bars. A line under the
@@ -598,6 +610,17 @@ title says so: `Times are acme's clock (UTC).` Where the job has no time zone, t
 clock of the computer on which your browser runs. The line says that instead and, unless the sign-in
 only reads, has a link to where you set one. When a command sets a time zone while the page is open,
 load the page again.
+
+On a bar, a low block is where the computer was recorded, and a high one is where it played sound:
+somebody spoke in a call, or a video played. The server judges each recording of five minutes as a
+whole, by how much sound the computer played in it. So it cannot tell a voice from a video, a high
+block can begin or end some minutes beside the voice, and what the microphone alone heard makes no
+block high. It takes for silence what the recordings of a computer hold most often. As long as a
+computer has recorded hardly anything but sound, as on its first morning, a call can therefore show
+as quiet. A mark above is a meeting. The line under the bars says what is under the pointer and,
+without a pointer, what the chosen moment is, such as `10:17, somebody spoke or a video played,
+meeting 10:10 to 11:05`. It says `quiet` only where the sound was measured, and has other words for
+sound that is not measured and for a picture without sound.
 
 A computer that ended its pairing and was paired again has one bar, with what it recorded under
 each pairing. A recording that is played goes on from one pairing to the next where the next one
@@ -610,10 +633,14 @@ about a minute, so where that moment was not recorded and the pixel shows a reco
 click chooses the nearest recorded moment of that pixel.
 
 After a click the bar has the focus, and its keys move the moment: an arrow key by a minute, or with
-Shift by ten, passing over what was not recorded. Home and End lead to where the recording of the
-day begins and ends. Page Up and Page Down scroll the page. A key that is pressed with Alt, Ctrl or
+Shift by ten, passing over what was not recorded. Home and End lead to where the recording on the
+bar begins and ends. Page Up and Page Down scroll the page. A key that is pressed with Alt, Ctrl or
 the command key is the browser's, as Alt with an arrow key, which leads back and forward in most
 browsers.
+
+Two keys need no bar with the focus: `j` chooses the next meeting and `k` the one before, and both
+choose the last one where none is chosen. In a field they are letters. The line Keys under the bars
+opens a table of the keys.
 
 On a recorded computer the sound that the page plays is recorded like any other sound, so about a
 minute of it is listed as a meeting. Turn the player's sound off where you do not want that.
@@ -635,6 +662,17 @@ What you typed and did not save stays while you look at another view, and is gon
 another job or load the page again. Where the settings were changed since the page read them, by a
 command or in another tab, Save changes nothing at first: the page shows what is set now, keeps what
 you typed, and saves it when you press again.
+
+Computers has a block for each computer that is paired for the job. It says what the computer does
+now, such as `It records.`, `Recording is paused there.` or `Its screen is locked, so nothing is
+recorded.`, when it reported last, and how many recordings wait there to be sent. A computer reports
+once a minute and the page asks once a minute, so a change shows after a minute or two. One that has
+not reported for three minutes is off, asleep or offline, or JobOS does not run there. While the
+last twelve hours are shown, a few words stand behind the name of a computer on its bar where it
+does not record, such as `studio · paused now`. They are about now and do not say why an earlier
+stretch was not recorded. Nothing can be changed in this view. It has commands to copy instead: one
+that pauses the recording or lets it go on, to be typed on that computer, one that ends its pairing,
+and one that pairs another computer.
 
 The address signs one browser in, once, within two minutes. The sign-in lasts twelve hours and
 ends when the server starts again; `jobos server page` then prints a new address. Opened in a tab
@@ -679,10 +717,12 @@ recording that plays on into the next one were tried as well, before the repair 
 with Alt, Ctrl or the command key to the browser. What the page has gained since has run without a
 window only, in Chrome and in Firefox on Debian 13 and against recordings and tasks that were made
 for the test: a recording that plays on over a new pairing, the views and their addresses, the clock
-of a job, the view Settings, the button Dismiss, and the sign-in that only reads. In Safari on macOS
-27.2 the page signed in, and the button as it was before its last change dismissed a task when a
-script pressed it. Nobody has clicked it in a window yet, and none of this was tried on Windows. The
-page has not been tried through a forwarded port.
+of a job, the view Settings, the button Dismiss, the sign-in that only reads, the last twelve hours,
+the high blocks, the keys `j` and `k`, and the view Computers, beside which a real recorder of a
+test picture was paused, resumed and stopped. In Safari on macOS 27.2 the page signed in, and the
+button as it was before its last change dismissed a task when a script pressed it. Nobody has
+clicked it in a window yet, and none of this was tried on Windows. The page has not been tried
+through a forwarded port.
 
 ## Meetings and transcripts
 
