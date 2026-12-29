@@ -5,6 +5,7 @@ No display is read. The X server is `x_stand_in`, and in the place of the ffmpeg
 stands a program that hands the words on to the real one, with a generated picture for the display.
 """
 
+import contextlib
 import io
 import itertools
 import json
@@ -430,7 +431,9 @@ class Recording(Recorder):
         """The numbers of the programs that the feeder has started."""
         found = []
         for thread in Path(f"/proc/{self.video.feeder.pid}/task").iterdir():
-            found += map(int, (thread / "children").read_text().split())
+            # One that has ended since it was listed has started nothing that is still here.
+            with contextlib.suppress(FileNotFoundError, ProcessLookupError):
+                found += map(int, (thread / "children").read_text().split())
         return found
 
     def test_the_program_that_grabs_ends_with_a_feeder_that_is_killed(self):
