@@ -1,0 +1,84 @@
+/* The view of what agents have read. The colors and the type are those of `page.css`. */
+
+#view-reads a {
+  color: inherit;
+}
+
+#view-reads .days {
+  margin-top: 1rem;
+}
+
+/* The period that is chosen has the two inks the other way around. */
+#view-reads .days [aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+
+/* The day has some room before it, because it asks another question than the periods. In a narrow
+   window it stands in a row of its own. */
+@media (min-width: 44rem) {
+  #view-reads .days label {
+    margin-left: 1rem;
+  }
+}
+
+#view-reads h2 {
+  margin-top: 1.5rem;
+}
+
+/* What each agent read of all that is shown, and of each day. */
+.readers {
+  max-width: 60rem;
+  margin-top: 0.375rem;
+}
+
+.readings {
+  max-width: 60rem;
+}
+
+.readings > li {
+  margin-top: 1.75rem;
+}
+
+.readings .readers {
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+/* A line has its time in a column of its own, so that the days are read down their left side. */
+.readings .lines {
+  margin-top: 0.5rem;
+}
+
+.readings .lines li {
+  display: grid;
+  grid-template-columns: minmax(5rem, max-content) 1fr;
+  gap: 0 1rem;
+  padding: 0.375rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.readings .at {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.readings .said-of,
+.readers li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#view-reads .who {
+  font-weight: 600;
+}
+
+.clearing {
+  max-width: 46rem;
+  margin-top: 1.5rem;
+}
+
+.clearing .controls {
+  margin-top: 0.75rem;
+}

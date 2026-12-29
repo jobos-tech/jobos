@@ -50,6 +50,8 @@ const VIEWS = [
     words: ["environment"], lasting: [] },
   { name: "usage", label: "AI usage", file: "./usage.js", words: ["days", "on", "what"],
     lasting: ["days", "on"] },
+  { name: "reads", label: "Read by agents", file: "./reads.js", words: ["within", "about"],
+    lasting: ["within", "about"] },
   { name: "computers", label: "Computers", file: "./computers.js", words: [], lasting: [] },
   { name: "settings", label: "Settings", file: "./settings.js", words: [], lasting: [] }
 ];
@@ -60,7 +62,8 @@ const VIEWS = [
    At `set` it adds or changes a variable, at `remove` it removes one, and at `value` it is given
    the value of one. At `build` it is told what a file of a stretch would hold, or has it built, at
    `cancel` it takes a download back, at `delete` it deletes one, and at `pass` it gets what opens
-   the address of a file once. A key reads all the others. */
+   the address of a file once. At `clear` it removes the list of what agents have read. A key reads
+   all the others. */
 const ADDRESSES = {
   session: "/v1/page/session",
   jobs: "/v1/owner/jobs",
@@ -87,6 +90,8 @@ const ADDRESSES = {
   set: "/v1/owner/jobs/{job}/variables",
   remove: "/v1/owner/jobs/{job}/variables/remove",
   usage: "/v1/owner/jobs/{job}/usage",
+  reads: "/v1/owner/jobs/{job}/reads",
+  clear: "/v1/owner/jobs/{job}/reads/clear",
   statements: "/v1/owner/jobs/{job}/statements",
   statement: "/v1/owner/jobs/{job}/statements/{statement}",
   passage: "/v1/owner/jobs/{job}/statements/{statement}/source",

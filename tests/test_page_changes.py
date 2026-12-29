@@ -551,8 +551,7 @@ class EveryAddress(PageCase):
         "variables", "usage",
         "pieces", "said",
         "activity", "statements", "statements/1", "statements/1/source", "downloads",
-        "activity", "statements", "statements/1", "statements/1/source",
-        "work", "work/hours", "work/piece",
+        "work", "work/hours", "work/piece", "reads",
     ))}
     CHANGES = {
         f"{TASKS}/1/close", "/v1/owner/jobs/acme/settings",
@@ -562,6 +561,7 @@ class EveryAddress(PageCase):
         *(f"/v1/owner/jobs/acme/downloads{what}"
           for what in ("", "/1/cancel", "/1/delete", "/1/pass")),
         *(f"/v1/owner/jobs/acme/work/{what}" for what in ("set", "join", "put")),
+        "/v1/owner/jobs/acme/reads/clear",
     }
     PROOF = "/v1/owner/proof"
     """What asks nobody for a token: a program learns by it whether to send one."""

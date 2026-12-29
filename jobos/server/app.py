@@ -170,12 +170,12 @@ A page key is a bearer token as the others are. It reads the jobs, the clients, 
 timeline, frame, play, meetings, transcripts, tasks, the state of its readers, the two searches,
 what stood on its screens in a stretch of time, how far they are read, what was changed of it, its
 settings, what the models of its agent took, the statements of its memory, its downloads, what its
-days went to and the list of its variables, which has no value. One that may change something closes
-a task as well, with `{"why": "dismissed"}` as the whole body, saves settings of a job, changes and
-removes a variable and is given its value, accepts, corrects, withdraws and brings back a statement,
-asks for a download, cancels it and deletes it, and changes the pieces of work and their time. All
-of these are taken from the server's own page alone, which `Origin` has to name. A page key opens
-nothing else.
+days went to, what agents have read, and the list of its variables, which has no value. One that may
+change something closes a task as well, with `{"why": "dismissed"}` as the whole body, saves
+settings of a job, changes and removes a variable and is given its value, accepts, corrects,
+withdraws and brings back a statement, asks for a download, cancels it and deletes it, changes the
+pieces of work and their time, and clears the list of what agents have read. All of these are taken
+from the server's own page alone, which `Origin` has to name. A page key opens nothing else.
 
 Every answer but a picture, a recording and the page's files is a JSON object. An error has
 `error`, a stable word, and `message`, a sentence.
