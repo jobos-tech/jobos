@@ -124,6 +124,11 @@ anywhere for that. The package `rapidocr` fetches a model of its own that is mis
 JobOS does not use it then. As JobOS runs it, it asked nobody on Debian 13, also with a model
 missing or damaged, and that has not been looked at on macOS or Windows.
 
+The list of a day with its stretches, its pieces of work and their hours ([What a day went
+to](work.md#what-a-day-went-to)) is made on the server's computer, from the recordings and from
+these words. JobOS sends neither that list nor the titles and sentences that you write there to
+anybody.
+
 The library with which `faster-whisper` finds the voices, and on which `rapidocr` runs, reports to
 its maker, Microsoft, unless it is told not to. JobOS turns that off before it loads or starts any
 recognizer (`ORT_DISABLE_TELEMETRY=1`). That a transcript asks nobody once the model is there was

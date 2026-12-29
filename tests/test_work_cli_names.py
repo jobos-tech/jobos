@@ -7,11 +7,12 @@ import io
 import json
 import unittest
 from datetime import date, timedelta
+from pathlib import Path
 from unittest import mock
 
 from jobos import ring
 from jobos.server import work
-from tests import work_case, work_records_case
+from tests import test_work_cli, work_case, work_records_case
 from tests.test_work_cli import CLOCK, CommandCase
 from tests.text_search_case import ENGINE, SIZE, line
 from tests.work_case import DAY, DESK, at
@@ -115,6 +116,14 @@ class Named(CommandCase, work_records_case.Tuesday):
                 lines = [line(title, top=20), line(f"Row {start} of the text")]
                 self.store.screen_text.write(begun, ENGINE, size=SIZE, read=[[0, lines]],
                                              chosen=[[0, 0, 1000 * (ends - start), 1]])
+
+
+class TheGuide(unittest.TestCase):
+    def test_what_it_shows_is_what_is_printed(self):
+        page = (Path(__file__).parent.parent / "docs" / "work.md").read_text(encoding="utf-8")
+        for printed in (test_work_cli.TUESDAY, TUESDAY, WEEK, BOOKING):
+            with self.subTest(printed.splitlines()[0]):
+                self.assertIn(f"```\n{printed}```\n", page)
 
 
 class ADay(Named):

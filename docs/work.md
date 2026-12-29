@@ -1,0 +1,206 @@
+# What a day went to
+
+[All pages of the guide](README.md)
+
+This page is for whoever has to say what his recorded time went to, in a time sheet or to himself,
+and for whoever wants to go on where he stopped. After it you can list the hours of a day and of a
+week, give time a name and put one right, and tell what is counted from what is not.
+
+```
+jobos server work acme --day 2026-03-10
+```
+
+lists the recorded time of a job on a day, by the clock of the job, and without `--day` that of
+today. While nothing of the day has a name, it is a list of stretches:
+
+```
+Tuesday 2026-03-10, acme: 6 h 19 min without a name.
+
+  09:02 to 10:09 (59 min)  booking-rules.md - Editor
+  10:09 to 10:25           Pull request 118: Exception for damaged goods - Browser
+  10:25 to 11:00           a meeting: Weekly planning
+  11:00 to 11:40           booking-rules.md - Editor
+  12:25 to 13:20           north-shelves.csv - Table
+  13:20 to 13:45           Photographs of the shelves - Files
+  13:45 to 13:54           Mail - user@example.com
+  14:10 to 15:05           booking-rules.md - Editor
+  15:05 to 15:48           user@testserver: ~ - Terminal
+  15:48 to 16:12           nightly-import.log - Terminal
+  16:12 to 16:30           Re: Delivery note of Tuesday - Mail
+
+Nobody has named this day yet.
+Not counted: 13:54 to 14:10, nothing changed on the screen
+Not recorded: 09:48 to 09:56, 11:40 to 12:25
+Times are acme's clock, Region/City.
+```
+
+JobOS cuts a day by itself, from the recordings: where a meeting begins or ends, where nothing is
+counted for fifteen minutes or more, and where the words on the screen become others. Behind a
+stretch stands the title that was on the screen for the longest time, or that of the record of the
+meeting. The length in parentheses is what counts of a stretch, where that is less than lies between
+its two times. Two things that you do in one program can have nearly the same words on the screen,
+and JobOS takes them for one stretch then. The cut is only a proposal: you can name any time of the
+day.
+
+## Giving time a name
+
+A name belongs to a *piece of work*. That is something you work on, over as many days as it takes.
+It has a number and a title, and for each day its time and a sentence on what was done.
+
+```
+jobos server piece put acme 11:00 11:40 --day 2026-03-10 --title "Booking rules for returns"
+jobos server piece put acme 14:10 15:05 --day 2026-03-10 --piece 14
+jobos server piece set acme 14 --day 2026-03-10 --sentence "Wrote the exception for damaged goods."
+```
+
+The first line begins a piece of work and prints its number, here 14. The second puts more time
+into it, and the third says what was done on that day. Without `--day` each of them is about today.
+A time that was not recorded in the middle of a stretch cannot be put anywhere, so give the parts
+before and after it one by one. A day that has its names is listed like this:
+
+```
+Tuesday 2026-03-10, acme: 6 h 10 min of work in 5 pieces.
+
+  14  Booking rules for returns         2 h 50 min   goes on from Monday 2026-03-09
+      09:02 to 10:25 (1 h 15 min), 11:00 to 11:40, 14:10 to 15:05
+      Wrote the exception for damaged goods into the rules and sent it to be reviewed.
+  16  Count of the north shelves        1 h 20 min   new
+      12:25 to 13:45
+      Entered the count into the ledger and sorted the photographs; two shelves are still open.
+  19  Update of the test server         1 h 07 min   new
+      15:05 to 16:12
+      Moved the test server to the new release; the nightly import still fails on one table.
+  11  Weekly planning                       35 min   goes on from Tuesday 2026-03-03
+      10:25 to 11:00
+      Agreed on who counts which shelves this week.
+   9  Mail and small requests               18 min   goes on from Monday 2026-03-09
+      16:12 to 16:30
+      Answered three requests about delivery notes.
+
+Without a name: 9 min
+      13:45 to 13:54  Mail - user@example.com
+Not counted: 13:54 to 14:10, nothing changed on the screen
+Not recorded: 09:48 to 09:56, 11:40 to 12:25
+Times are acme's clock, Region/City.
+```
+
+A piece of work is `new` on the day on which it has its first time. Otherwise the line names the
+last day before this one on which you worked on it. What has no name stands below, and what is not
+counted, with the reason.
+
+These put something right:
+
+- `jobos server piece set acme 14 --title "Rules for returns"` gives a piece another title.
+- `jobos server piece set acme 7 --no-work` says that a piece is no work, such as your private mail.
+  It is listed by itself then, and in no sum of work. `--work` takes that back.
+- `jobos server piece join acme 17 16` has piece 17 count to piece 16, on every day. `jobos server
+  piece part acme 17` takes the two apart again.
+- `jobos server piece put acme 13:45 13:54 --piece 9` takes time out of the piece that has it and
+  puts it into another one. With `--out` in the place of `--piece 9` it is in no piece and in no
+  sum, and with `--again` it has no name again.
+
+A piece whose last minute is put elsewhere is gone, with its title and its sentences. `jobos server
+changes` lists what was changed, with the number of the piece and never with a title.
+
+## A week, and a table for a spreadsheet
+
+```
+jobos server work acme --week 2026-03-13
+```
+
+prints the hours of the week in which that day lies, from Monday on, and without a day those of this
+week:
+
+```
+                                     Mon 9  Tue 10  Wed 11  Thu 12  Fri 13    Sum
+  14  Booking rules for returns       1:40    2:50    0:35       -    2:05   7:10
+  16  Count of the north shelves         -    1:20    2:25    1:00       -   4:45
+  12  Stock report for February       3:05       -    1:05       -       -   4:10
+  19  Update of the test server          -    1:07    0:48       -    1:30   3:25
+  21  Training for the new handsets      -       -       -    2:35       -   2:35
+   9  Mail and small requests         0:42    0:18    0:31    0:26    0:22   2:19
+  22  Delivery notes, no number          -       -       -    1:35       -   1:35
+  11  Weekly planning                    -    0:35       -       -       -   0:35
+      Work                            5:27    6:10    5:24    5:36    3:57  26:34
+      No work                         0:12       -    0:15       -       -   0:27
+      Without a name                  0:14    0:09    0:22       -    0:06   0:51
+Times are acme's clock, Region/City.
+```
+
+A Saturday or a Sunday has a column where it has time. `--from 2026-03-02 --to 2026-03-13` prints
+other days, 31 at the most. More than seven days are added up by weeks.
+
+With `--csv` a day, a week or other days are printed as a table, with a line for each piece of work
+and day. `jobos server work acme --week --csv` with `> week.csv` behind it makes a file that a
+spreadsheet opens:
+
+```
+day,piece,title,minutes,hours
+2026-03-10,14,Booking rules for returns,170,2.83
+```
+
+The minutes are exact, and nothing is rounded to quarters of an hour. What is no work, what has no
+name and what you took out of every piece is not in the table. The command says beside it how much
+that is. A title that begins with `=`, `+`, `-` or `@` gets a `'` in front of it, so that no
+spreadsheet takes it for a formula.
+
+## Where you stopped
+
+```
+jobos server work acme --piece "booking rules"
+```
+
+finds a piece of work by words of its title, by words of its sentences where no title has them, or
+by its number:
+
+```
+14  Booking rules for returns: 7 h 10 min on 4 days.
+
+You stopped on Friday 2026-03-13 at 16:48, after 1 h 05 min:
+      Took in the two remarks of the review; the paragraph on partial returns is still open.
+      On the screen then: booking-rules.md - Editor
+      The picture of that moment: jobos server frame acme --at 2026-03-13T16:47
+
+  Friday 2026-03-13      2 h 05 min   09:10 to 10:10, 15:43 to 16:48
+      Took in the two remarks of the review; the paragraph on partial returns is still open.
+  Wednesday 2026-03-11       35 min   16:20 to 16:55
+      Answered the questions of the review.
+  Tuesday 2026-03-10     2 h 50 min   09:02 to 10:25 (1 h 15 min), 11:00 to 11:40, 14:10 to 15:05
+      Wrote the exception for damaged goods into the rules and sent it to be reviewed.
+  Monday 2026-03-09      1 h 40 min   13:20 to 15:00
+      Collected how returns are booked today and where the rules are silent.
+Times are acme's clock, Region/City.
+```
+
+`jobos server frame` saves the picture of that moment. Where several pieces have the words, the
+command lists them with their numbers.
+
+## What is counted
+
+- **What was recorded, in whole minutes.** A minute counts where half of it or more was recorded,
+  and it counts once, however many computers recorded it. Hours without a recording cannot be added.
+- **Not what stood still.** Where no line on the screen became another one for ten minutes or more,
+  outside of a meeting, the time is not counted. JobOS cannot tell whether you read or were away. If
+  you read, put that time into its piece of work. It counts from then on, because you say so.
+- **A meeting from its first word to its last.** Without a transcript JobOS does not know these
+  moments exactly, and the list says `about`.
+- **Time that is not read, as a whole.** Whether something changed is seen in the words on the
+  screens. Where they are not read, all of the recorded time counts, and the list names it. Without
+  a recognizer ([The words on the screens](screen-words.md#the-words-on-the-screens)) that is so for
+  every day. The day is cut by the recordings and the meetings alone then, and no stretch has a
+  title but the meetings.
+
+A length says how long something stood on your screen. It says nothing about how well or how hard
+you worked.
+
+## Where the names are kept
+
+The pieces of work lie in the server's records, the file `server.db` under `data`. They stay when
+the pictures and the words are deleted for their age, and a deletion takes the hours of the
+recordings that it removes ([Deleting a stretch](privacy.md#deleting-a-stretch)). The stretches
+without a name are kept nowhere. They are cut anew each time that somebody asks for them, so the
+list of today can have other stretches once more of its words are read.
+
+The commands work on the records themselves, beside a server that runs and without one. `jobos
+server work` takes `--json` and prints the same for a program. The rules by which a day is cut stand
+in [How a day is cut](../ARCHITECTURE.md#how-a-day-is-cut).
