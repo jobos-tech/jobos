@@ -208,11 +208,11 @@ class SignIn(Signing):
             OPENS["chatgpt"],
             "",
             "Waiting for sign-in... (press Ctrl+C to cancel)",
-            f'Added openai-codex OAuth credential #1: "{WHO}"',
-            f"Signed in to ChatGPT as {WHO}, on the plan Plus. {QUESTION}",
+            'Added openai-codex OAuth credential #1: "openai-codex-oauth-1"',
+            f"Signed in to ChatGPT, on the plan Plus. {QUESTION}",
             f"The Hermes agent at {self.home} answers on your ChatGPT plan now, with the model "
             "gpt-6-sol. `hermes model` chooses another one. `jobos hermes account` says at any "
-            "time which account the agent runs on, and `jobos hermes sign-out` signs it out."])
+            "time what the agent runs on, and `jobos hermes sign-out` signs it out."])
 
     def test_what_is_said_of_grok(self):
         self.assertEqual(self.signs_in("grok"), [
@@ -221,16 +221,16 @@ class SignIn(Signing):
             SHOW,
             OPENS["grok"],
             "Waiting for approval (polling every 5s)...",
-            f'Added xai-oauth OAuth credential #1: "{WHO}"',
-            f"Signed in to Grok as {WHO}. xAI does not tell Hermes which plan this is. {QUESTION}",
+            'Added xai-oauth OAuth credential #1: "xai-oauth-oauth-1"',
+            f"Signed in to Grok. xAI does not tell Hermes which plan this is. {QUESTION}",
             f"The Hermes agent at {self.home} answers on your Grok plan now, with the model "
             "grok-4.6. `hermes model` chooses another one. `jobos hermes account` says at any "
-            "time which account the agent runs on, and `jobos hermes sign-out` signs it out."])
+            "time what the agent runs on, and `jobos hermes sign-out` signs it out."])
 
     def test_a_plan_whose_word_nobody_knows_is_named_by_it_in_quotes(self):
         self.world.play(plan="edu_plus")
         self.assertEqual(self.signs_in("chatgpt")[-2], (
-            f'Signed in to ChatGPT as {WHO}, on the plan "edu plus". {QUESTION}'))
+            f'Signed in to ChatGPT, on the plan "edu plus". {QUESTION}'))
 
     def test_the_code_is_passed_on_while_hermes_still_waits(self):
         (self.tmp / "go").unlink()
@@ -371,7 +371,7 @@ class SignIn(Signing):
     def test_another_account_is_not_signed_in_where_one_holds(self):
         self.world.set(logins=SIGNED_IN)
         said = self.signs_in("chatgpt")
-        self.assertEqual(said[1], f"Hermes is signed in to ChatGPT already, as {WHO}. {QUESTION}")
+        self.assertEqual(said[1], f"Hermes is signed in to ChatGPT already. {QUESTION}")
         self.assertEqual(len(said), 3)
         self.assertFalse([call for call in self.world.calls() if "auth add" in call])
         self.assertEqual(self.world.settings()["model.provider"], CHATGPT)
@@ -389,8 +389,8 @@ class SignIn(Signing):
         self.assertEqual(said[-1], (
             f"The Hermes agent at {home} answers on your ChatGPT plan now, with the model "
             "gpt-6-sol. `hermes -p second model` chooses another one. `jobos hermes account "
-            "--profile second` says at any time which account the agent runs on, and `jobos "
-            "hermes sign-out --profile second` signs it out."))
+            "--profile second` says at any time what the agent runs on, and `jobos hermes "
+            "sign-out --profile second` signs it out."))
         self.assertIn("-p default auth add openai-codex", self.world.calls())
         self.assertEqual((self.world.settings(), self.world.settings("second")), (
             {}, {"model.provider": CHATGPT, "model.default": "gpt-6-sol"}))
@@ -695,6 +695,12 @@ class Claude(Signing):
     def installs(self):
         return [call for call in self.world.calls() if "plugins install" in call]
 
+    def is_in_no_file(self, words):
+        """Hold that no file of JobOS or of the agent has these words."""
+        for path in [path for top in ("jobos", "tmp", "hermes")
+                     for path in (self.tmp / top).rglob("*") if path.is_file()]:
+            self.assertNotIn(words.encode(), path.read_bytes(), path)
+
     def test_what_is_said_from_the_beginning_to_the_end(self):
         self.world.approve()
         status, out, err = self.jobos("sign-in", "claude", "--yes")
@@ -713,7 +719,7 @@ class Claude(Signing):
             f"{QUESTION}\n"
             f"The Hermes agent at {self.home} answers on your Claude plan now, with the model "
             "sonnet. `hermes model` chooses another one. `jobos hermes account` says at any time "
-            "which account the agent runs on, and `jobos hermes sign-out` signs it out.\n"))
+            "what the agent runs on, and `jobos hermes sign-out` signs it out.\n"))
         self.assertEqual(self.changes(), [
             f"set {self.EXTRA} stop", f"set model.provider {CLAUDE}", "set model.default sonnet"])
         self.assertEqual(self.trials(), [f"{self.ASKED} -m sonnet"])
@@ -737,9 +743,15 @@ class Claude(Signing):
         self.assertEqual((started.returncode, err), (0, ""), out)
         self.assertIn(f"Signed in to Claude as {WHO}, on the plan Ultra.", out)
         self.assertNotIn("of-the-page", out)
-        for path in [path for top in ("jobos", "tmp", "hermes")
-                     for path in (self.tmp / top).rglob("*") if path.is_file()]:
-            self.assertNotIn(b"of-the-page", path.read_bytes(), path)
+        self.is_in_no_file("of-the-page")
+
+    def test_whose_account_it_is_is_said_at_the_command_and_kept_in_no_file(self):
+        self.world.approve()
+        for words in (("sign-in", "claude", "--yes"), ("account",)):
+            status, out, err = self.jobos(*words)
+            self.assertEqual((status, err), (0, ""), out)
+            self.assertIn(f"igned in {'to Claude ' if len(words) > 1 else ''}as {WHO}", out)
+        self.is_in_no_file(WHO)
 
     def test_a_code_that_claude_refuses_ends_it_with_claudes_own_words(self):
         started = self.command("sign-in", "claude", "--yes", stdin=subprocess.PIPE)
@@ -1015,6 +1027,15 @@ class ClaudeOnAPage(Signing):
         seen = [call["seen"].get("BROWSER") for call in self.world.noted()
                 if "login" in call["words"]]
         self.assertEqual(seen, ["true"])
+
+    def test_a_page_is_not_told_whose_account_it_is(self):
+        """Neither after a sign-in nor where Claude's program was signed in before."""
+        for says in ("Signed in to Claude, on the plan Ultra. ",
+                     "Claude's program on this computer is signed in already. "):
+            with self.subTest(says=says):
+                said = " ".join([self.sign_in("a-code#of-the-page"), *self.voice.said])
+                self.assertIn(says, said)
+                self.assertNotIn(WHO, said)
 
     def test_on_windows_the_sign_in_to_claude_needs_no_terminal(self):
         """Its code comes from the page, and what the program prints comes at once."""
@@ -1453,11 +1474,12 @@ class Listens(accounts.Voice):
     terminal = False
 
     def __init__(self, types=None, **answers):
-        self.types, self.answers, self.heard = types, answers, []
+        self.types, self.answers, self.heard, self.said = types, answers, [], []
         self.placed = None
 
     def say(self, text):
         self.heard.append("say")
+        self.said.append(text)
 
     def choose(self, asks, question):
         self.heard.append((asks, question))

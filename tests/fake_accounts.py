@@ -35,7 +35,7 @@ OTHER_NAMES = {"chatgpt": CHATGPT, "chatgpt-codex": CHATGPT, "codex": CHATGPT,
 Claude's."""
 
 PLAY = {
-    "who": "you@example.com",   # the account that a sign-in is made with
+    "who": "you@example.com",   # the account that Claude's program signs in with
     "plan": "plus",             # OpenAI's word for the plan, to which Hermes gives capitals
     "windows": [["Session", 3.0], ["Weekly", 12.0]],
     "details": [],              # its lines on credits and on extra usage
@@ -253,7 +253,7 @@ class Player:
 
     def auth_add(self, provider, *words):
         """At Ctrl-C it takes its leave from ChatGPT with a word, and from Grok with the errors of
-        Python."""
+        Python. It makes up a name for the sign-in, as Hermes 1.1.2 did for both plans."""
         print(self.play["shows"] or DEVICE[provider])
         self.start_another()
         try:
@@ -269,9 +269,11 @@ class Player:
         if decided == "refused":
             fail("Login failed: The sign-in was refused on the provider's page.")
         agent = self.agent()
-        agent["logins"].setdefault(provider, []).append({"who": self.play["who"]})
+        rows = agent["logins"].setdefault(provider, [])
+        number = len(rows) + 1
+        rows.append({"who": f"{provider}-oauth-{number}"})
         self.change(agent)
-        print(f'Added {provider} OAuth credential #1: "{self.play["who"]}"')
+        print(f'Added {provider} OAuth credential #{number}: "{rows[-1]["who"]}"')
 
     def auth_logout(self, provider):
         """The setting goes back where it has this very name, in whatever letters, and stays where

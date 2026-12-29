@@ -6,9 +6,12 @@ is easy to get wrong: Hermes takes an API key that it finds before a plan, and o
 for a Claude plan, on one of which the plan does not pay.
 
 JobOS starts the programs that know: Hermes's own command, and for Claude also the program of its
-makers. They sign in and say who is signed in. JobOS does not speak with a provider itself, opens
-no file in which a program keeps a sign-in, and has no password and no token at any time. What a
-program prints is passed on without the words that could be one (`_shown`).
+makers. They sign in and say whether somebody is signed in. JobOS does not speak with a provider
+itself, opens no file in which a program keeps a sign-in, and has no password and no token at any
+time. What a program prints is passed on without the words that could be one (`_shown`).
+
+Whose account it is, only Claude's program says. `sign-in` and `account` pass its e-mail address on
+to the person at the command. It is written to no file, and a page is not told (`look`, `_who`).
 
 A sign-in alone does not have the agent answer on the plan. So `sign_in` also names the provider
 in the agent's settings, asks the agent one question and reads which provider answered. An agent
@@ -230,7 +233,8 @@ def add_parsers(actions: argparse._SubParsersAction) -> None:
     _add_profile(sign_out, "the agent that `hermes` uses when none is named")
     sign_out.set_defaults(run=_sign_out)
 
-    account = actions.add_parser("account", help="show which account each Hermes agent runs on")
+    account = actions.add_parser(
+        "account", help="show what each Hermes agent runs on, and what is used of its plan")
     _add_profile(account, "every agent that JobOS was installed for")
     account.set_defaults(run=_account)
 
@@ -434,7 +438,7 @@ class _Held(NamedTuple):
     """What holds for one plan in one agent. The state is one of `signed_in`, `signed_out`,
     `by_use`, `no_program` and `not_told`."""
     state: str
-    who: str = ""               # the e-mail address of the account, where one is known
+    who: str = ""               # the e-mail address of a Claude account, where it is known
     plan: str = ""              # what the plan is called, where that is known (`_called`)
     why: str = ""               # why it is signed out or not told, or by what it is charged
     row: str = ""               # the number of a stored API key in Hermes's list
@@ -474,28 +478,28 @@ def _reason(said: str) -> str:
     return _shown(said.partition(". ")[0])[:LONGEST].rstrip(".")
 
 
-_ROW = re.compile(r"\s*#(?P<number>\d+)\s+(?P<who>.*?)\s+(?P<kind>\S+)\s+id=\S+ priority=.*?"
+_ROW = re.compile(r"\s*#(?P<number>\d+)\s+.*?\s+(?P<kind>\S+)\s+id=\S+ priority=.*?"
                   r"(?P<used>\u2190)?\s*")
 """A sign-in as `hermes auth list` shows it. An arrow marks the one that Hermes uses."""
 
 
 def _device_holds(asked: _Hermes, plan: Plan, said: str) -> _Held:
-    """What holds for a plan whose sign-in Hermes keeps itself."""
+    """What holds for a plan whose sign-in Hermes keeps itself. Hermes does not say whose account
+    it is. It names a sign-in after an e-mail address in the provider's token, and where it finds
+    none there, as with both of these plans, it makes up a name such as `openai-codex-oauth-1`."""
     if said != "logged in":
         return _Held("signed_out", why=_reason(said))
     rows = [row for line in asked.ask("auth", "list", plan.provider).splitlines()
             if (row := _ROW.fullmatch(line))]
     row = next((row for row in rows if row["used"]), rows[0] if rows else None)
-    if row is None:
-        return _Held("signed_in")
-    if row["kind"] == "api_key":
+    if row is not None and row["kind"] == "api_key":
         return _Held("by_use", why="an API key", row=row["number"])
-    return _Held("signed_in", who=_address(row["who"]))
+    return _Held("signed_in")
 
 
 def _address(name: str) -> str:
-    """The name of a sign-in where it is an e-mail address. Hermes makes one up where the provider
-    wrote none into the sign-in, and that tells nobody whose it is."""
+    """The name of a Claude sign-in where it is an e-mail address. In the plugin's list of several
+    accounts it can be another one, such as `main`, and that tells nobody whose it is."""
     return name if re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", name) else ""
 
 
@@ -824,7 +828,7 @@ def has_button(plan: str) -> bool:
 
 def look(agent: Agent) -> dict:
     """What a page shows of an agent: what it is set to, and for each plan whether it is signed in
-    and how much of it is used. Nothing is changed by it.
+    and how much of it is used. Whose account it is, is not in it. Nothing is changed by it.
 
     Raises `Stopped` where there is no `hermes` and `HermesFailed` where Hermes does not say what
     the agent is set to."""
@@ -833,8 +837,8 @@ def look(agent: Agent) -> dict:
         raise Stopped("no_hermes", NO_HERMES)
     asked = _Hermes(command, _name(agent), ASK_SECONDS)
     now = _now(asked)
-    held = dict(zip(PLANS.values(), _side_by_side(
-        asked, [partial(_holds_or_why, asked, plan) for plan in PLANS.values()])))
+    held = {plan: each._replace(who="") for plan, each in zip(PLANS.values(), _side_by_side(
+        asked, [partial(_holds_or_why, asked, plan) for plan in PLANS.values()]))}
     return {"profile": agent.profile, "name": agent.profile or "the default agent",
             "says": " ".join(_says("The agent", agent, now, held.get(_plan_of(now)))).rstrip(),
             "plans": [_block(agent, plan, now, each) for plan, each in held.items()]}
@@ -846,8 +850,7 @@ def _block(agent: Agent, plan: Plan, now: _Now, held: _Held) -> dict:
     if state == "signed_in":
         is_set = now.provider == plan.provider
         state = "answers" if is_set else state
-        text = (f"Signed in{f' as {held.who}' if held.who else ''}"
-                f"{f', on the plan {held.plan}' if held.plan else ''}. The agent is "
+        text = (f"Signed in{f', on the plan {held.plan}' if held.plan else ''}. The agent is "
                 f"{'' if is_set else 'not '}set to it.{_untold(held)}")
     elif state == "signed_out":
         text = "Not signed in."
@@ -895,8 +898,8 @@ class _TooLong(Exception):
 class _SignIn:
     """One sign-in, from what the agent is set to now to its first answer on the plan.
 
-    Nothing of the agent's settings is changed before it is known who is signed in. What is
-    written then is taken back where the agent gets no answer on the plan."""
+    Nothing of the agent's settings is changed before it is known that somebody is signed in. What
+    is written then is taken back where the agent gets no answer on the plan."""
 
     def __init__(self, agent: Agent, plan: Plan, voice: Voice, gone: Callable[[], bool],
                  page: bool = False, again: str = ""):
@@ -969,12 +972,12 @@ class _SignIn:
         profile = self.agent.profile
         return (f"The Hermes agent at {self.agent.home} answers on your {name} plan now, with the "
                 f"model {model}. `{hermes.by_hand(profile, 'model')}` chooses another one. "
-                f"`{_command('account', profile)}` says at any time which account the agent runs "
-                f"on, and `{_command('sign-out', profile)}` signs it out.{_steps_in(now)}")
+                f"`{_command('account', profile)}` says at any time what the agent runs on, and "
+                f"`{_command('sign-out', profile)}` signs it out.{_steps_in(now)}")
 
     def _holds(self) -> _Held:
-        """Who is signed in, by the word of Hermes. One that is charged by use ends the sign-in:
-        it would go before the plan."""
+        """Whether somebody is signed in, by the word of Hermes. An account that is charged by use
+        ends the sign-in: it would go before the plan."""
         held = _holds(self.asked, self.plan, limits=self.plan is not CLAUDE)
         if held.state == "by_use":
             raise self._by_use(held)
@@ -985,11 +988,12 @@ class _SignIn:
         return self._stopped("by_use", text, f"{to_do} {command}", command)
 
     def _who(self, held: _Held) -> str:
-        who = f", as {held.who}" if held.who else ""
+        """That somebody is signed in, and at the command also who, where it is known."""
+        who = f", as {held.who}" if held.who and not self.page else ""
         if not self.made:
             return (f"Claude's program on this computer is signed in already{who}."
                     if self.plan is CLAUDE else
-                    f"Hermes is signed in to {self.plan.name} already{who}.")
+                    f"Hermes is signed in to {self.plan.name} already.")
         plan = f", on the plan {held.plan}" if held.plan else ""
         without = f" {WITHOUT_PLAN[self.plan.word]}" if self.plan.word in WITHOUT_PLAN else ""
         return f"Signed in to {self.plan.name}{who.removeprefix(',')}{plan}.{without}"
