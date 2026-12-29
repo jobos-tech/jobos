@@ -1,8 +1,9 @@
 """The daily pass: one cron job of the agent, kept in line with the setting `evening`.
 
-Once a day, at the time the person set, the agent makes the records of the job's meetings
-and then the record of the day. Which meetings get a record, and how each record is written,
-is said in the skill that the plugin ships, `skills/evening/SKILL.md`. This module registers
+Once a day, at the time the person set, the agent makes the records of the job's meetings, gives
+the work of the day its names where the person has turned that on, and then makes the record of
+the day. Which meetings get a record, and how each record is written, is said in the skill that
+the plugin ships, `skills/evening/SKILL.md`. This module registers
 that skill and, each time Hermes loads the plugin, brings one cron job of Hermes in line
 with the settings: the job is made, given another time or prompt, paused or resumed, and where
 nothing differs nothing is written. More than one job of the name is brought back to one.
@@ -63,7 +64,7 @@ TOOLSETS = ("jobos", NO_MCP)
 Hermes tells such a one of no run, and `refusal` would take it for a chat."""
 
 ASKED = ("Make the records of this job as the skill above says: the records of the meetings first, "
-         "and then the record of the day.")
+         "then the names of the day's work, and then the record of the day.")
 NO_SKILL = ("If no skill stands above these words, the JobOS plugin was not loaded for this run: "
             "make no record, invent nothing, and answer with this alone: JobOS made no records in "
             "this run, because its plugin was not loaded in Hermes. Start Hermes's gateway again. "
@@ -79,8 +80,8 @@ They go by the skill and name no tool: a run that has the tools need not see the
 they name no command that restarts the gateway, because Hermes makes no job whose prompt
 holds one."""
 
-PROMPT_WITHOUT = (f"{ASKED} This pass does not ask what stood on the screens: the person has it "
-                  f"work without them. {NO_SKILL}")
+PROMPT_WITHOUT = (f"{ASKED} This pass does not ask what stood on the screens, and so it gives no "
+                  f"names: the person has it work without them. {NO_SKILL}")
 """What a run is asked that works without the screens. This spares it a question that would be
 refused. It is `refusal` that keeps the screens from the run, and no sentence here."""
 

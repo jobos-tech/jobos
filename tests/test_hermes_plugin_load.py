@@ -243,8 +243,12 @@ class Prompt(unittest.TestCase):
     skips a skill that it does not find, and the toolset of the job then has no tool."""
 
     ASKED = ("Make the records of this job as the skill above says: the records of the meetings "
-             "first, and then the record of the day.")
-    """What every run is asked, and the whole prompt of a job that an earlier version made."""
+             "first, then the names of the day's work, and then the record of the day.")
+    """What every run is asked."""
+
+    EARLIER = ("Make the records of this job as the skill above says: the records of the meetings "
+               "first, and then the record of the day.")
+    """The whole prompt of a job that an earlier version made."""
 
     def test_a_run_without_the_plugin_is_told_to_say_so_and_to_make_no_record(self):
         self.assertEqual(evening.PROMPT, self.ASKED + (
@@ -268,7 +272,7 @@ class Prompt(unittest.TestCase):
                 cron = Cron()
                 load(Context({"evening": "18:30"}, cron))
                 [job] = cron.jobs.values()
-                job |= {"prompt": self.ASKED, "deliver": "telegram"}
+                job |= {"prompt": self.EARLIER, "deliver": "telegram"}
                 if paused:
                     cron.pause(job["id"], reason="Away until the first.")
                 before = dict(job)

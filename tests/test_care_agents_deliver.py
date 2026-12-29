@@ -328,8 +328,8 @@ class LastAnswer(unittest.TestCase):
 
     def setUp(self):
         before, step, self.last = " ".join(
-            SKILL.read_text(encoding="utf-8").split()).partition(" 6. ")
-        self.assertTrue(step, "the skill has no sixth step")
+            SKILL.read_text(encoding="utf-8").split()).partition(" 8. ")
+        self.assertTrue(step, "the skill has no eighth step")
         self.assertNotIn("[SILENT]", before)
 
     def test_it_is_a_message_for_the_person(self):

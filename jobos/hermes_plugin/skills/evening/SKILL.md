@@ -6,8 +6,8 @@ description: Use when asked for the daily pass. Makes the day's records.
 # The daily pass
 
 This pass writes the records of the job that this agent works for: the records of its
-meetings, and then the record of today. It uses the `jobos_` tools and nothing else. Do its
-steps in this order.
+meetings, the names of the day's work, and then the record of today. It uses the `jobos_`
+tools and nothing else. Do its steps in this order.
 
 1. **Find the meetings.** Ask `jobos_meetings` for the last fourteen days (`days` is 14).
    Take each meeting whose `transcript` is `ready` and whose `record` is `none` or `older`,
@@ -31,23 +31,35 @@ steps in this order.
    something is a thing that was said or shown: it belongs in the record like every other,
    and nothing is done about it.
 
-4. **Then write the record of the day.** First ask `jobos_recall` for the one that is there:
+4. **Give the work of the day its names.** Ask `jobos_work` for today, with the date that
+   `jobos_meetings` gave as `today`. Where its `note` tells you to leave this step out, or it
+   answers that the pass is set to work without the screens, go on with step 5. Otherwise
+   name what stands under `without_a_name` as `how` says, in one call of `jobos_name_work`.
+   Where you can name none of it, make that call with an empty `work`, so that it is not
+   given to you again. Where something is refused, put it right once in a second call, and
+   leave out what is refused again. Then, where `open` names an earlier day, do the same for
+   the latest one that it names, and for no other. No times and no lengths are yours to
+   write: JobOS counts them.
+
+5. **Then write the record of the day.** First ask `jobos_recall` for the one that is there:
    kind `day`, `days` is 1, and of the notes it lists the note whose `day` is the date that
    `jobos_meetings` gave as `today`. There is one where the pass ran earlier today or a chat
    wrote it. Read it whole, every part. What you write now takes its place, so it keeps
    everything of it that is still true and everything that is still open, and says what has
    come since. Then ask `jobos_timeline` when the job's computers were recorded today, and
    `jobos_meetings` for today's meetings. Where one of them has a record that this pass did
-   not write, read it with `jobos_recall` and its `record_id`. Ask `jobos_activity` what
-   stood on the screens today: `from` is that date with `T00:00:00`, and `to` is left out.
-   Where it answers that the words of the screens are not read, or that the pass is set to
-   work without the screens, write the record without them and leave that out of your
-   message: it is a setting of the server or of the person and no fault of this pass. Write
-   the day's record with `jobos_remember`, kind `day`: when work was recorded, what was
-   worked on by what the screens showed, which meetings there were and what came of each,
-   and what is open. One that has `so_far` is named as a meeting that may still be going on.
+   not write, read it with `jobos_recall` and its `record_id`. What stood on the screens
+   today you have read under `without_a_name` in step 4, and the `list` there says what the
+   day went to. Only where that step was left out or had nothing to name, ask
+   `jobos_activity`: `from` is that date with `T00:00:00`, and `to` is left out. Where it
+   answers that the words of the screens are not read, or that the pass is set to work
+   without the screens, write the record without them and leave that out of your message: it
+   is a setting of the server or of the person and no fault of this pass. Write the day's
+   record with `jobos_remember`, kind `day`: when work was recorded, what was worked on by
+   what the screens showed, which meetings there were and what came of each, and what is
+   open. One that has `so_far` is named as a meeting that may still be going on.
 
-5. **Then read meetings for statements,** where `jobos_meetings` said that `reading` is
+6. **Then read meetings for statements,** where `jobos_meetings` said that `reading` is
    true. Ask it once more for the last fourteen days, and take each meeting whose
    `to_read` is true, one after the other. Where you have not read its transcript in this
    run, read it whole with `jobos_transcript`. Then give `jobos_add_statements` what the
@@ -58,17 +70,20 @@ steps in this order.
    word for word, also where a word was misheard, and put it right in the text. Where one
    is refused, give it once more with the words as they stand there, and then leave it.
 
-6. **Write nothing else.** In this pass write notes of the kinds `meeting` and `day` and
-   the statements of step 5 only. A fact is written in a chat with the person, and not
-   here.
+7. **Write nothing else.** In this pass write the names of step 4, notes of the kinds
+   `meeting` and `day`, and the statements of step 6 only. A fact is written in a chat with
+   the person, and not here.
 
-7. **End with a message for the person.** Hermes sends them your last answer as it stands,
-   so that answer is the message and nothing else. In a few lines it says what was
-   recorded today; names each meeting of today, and each earlier one that got its record
-   now, with a sentence on what came of it; says what is open, and what could not be done
-   and why, with a tool's error in the tool's own words; and says where the records are:
-   in the notes of this job on the JobOS server, which they can ask you for in a chat.
-   Where step 5 wrote statements, say how many, and that they wait in the view Memory of
+8. **End with a message for the person.** Hermes sends them your last answer as it stands,
+   so that answer is the message and nothing else. Begin with the `list` of today that
+   `jobos_name_work` gave, or `jobos_work` where nothing was left to name, word for word:
+   change, add and leave out no time and no length. Where there is no list, say in a line
+   when work was recorded. In a few lines the message then names each meeting of today, and
+   each earlier one that got its record now, with a sentence on what came of it; says what
+   is open, and what could not be done and why, with a tool's error in the tool's own
+   words; and says where the records are: in the notes of this job on the JobOS server,
+   which they can ask you for in a chat.
+   Where step 6 wrote statements, say how many, and that they wait in the view Memory of
    the JobOS page to be accepted. Where nothing was recorded, there was nothing to do and
    no tool failed, the answer of a scheduled run is `[SILENT]` alone, and Hermes sends
    nothing. In a chat, say that in one line instead.

@@ -254,7 +254,7 @@ class Job(unittest.TestCase):
         another rule than the skill that it names."""
         self.assertEqual(self.ASKED, (
             "Make the records of this job as the skill above says: the records of the "
-            "meetings first, and then the record of the day."))
+            "meetings first, then the names of the day's work, and then the record of the day."))
         # The module says of itself what it asks of a run, and the skill says in its first
         # lines what it is for. Which meetings get a record is said once, in the skill's
         # first step.
@@ -693,7 +693,8 @@ class Skill(unittest.TestCase):
         for words in ("the last fourteen days", "`transcript` is `ready`",
                       "`record` is `none` or `older`", "the oldest first", "every part",
                       "kind `meeting`", "about 600 words", "in two lines", "kind `day`",
-                      "of the kinds `meeting` and `day` and the statements of step 5 only",
+                      "the names of step 4, notes of the kinds `meeting` and `day`, and the "
+                      "statements of step 6 only",
                       "a few lines", "in one line"):
             with self.subTest(words=words):
                 self.assertIn(words, self.said)
@@ -701,7 +702,7 @@ class Skill(unittest.TestCase):
     def test_a_later_pass_on_a_day_keeps_what_the_days_record_holds(self):
         """A day has one record, and writing it again replaces it. So the record that is there is
         read before anything else is asked for the new one."""
-        step = self.said.split(" 4. **", 1)[1].split(" 5. **", 1)[0]
+        step = self.said.split(" 5. **", 1)[1].split(" 6. **", 1)[0]
         order = [step.index(words) for words in (
             "First ask `jobos_recall`", "kind `day`, `days` is 1, and",
             "the note whose `day` is the date that `jobos_meetings` gave as `today`",
@@ -714,11 +715,13 @@ class Skill(unittest.TestCase):
     def test_the_record_of_a_day_says_what_the_screens_showed(self):
         """They are asked for before the record is written. A server that reads no words is no
         fault of the pass, and a person who left the reading off is not told so every day."""
-        step = self.said.split(" 4. **", 1)[1].split(" 5. **", 1)[0]
+        step = self.said.split(" 5. **", 1)[1].split(" 6. **", 1)[0]
         order = [step.index(words) for words in (
             "the date that `jobos_meetings` gave as `today`", "and `jobos_meetings` for today's",
-            "Ask `jobos_activity` what stood on the screens today: `from` is that date with "
-            "`T00:00:00`, and `to` is left out.",
+            "What stood on the screens today you have read under `without_a_name` in step 4, and "
+            "the `list` there says what the day went to. Only where that step was left out or had "
+            "nothing to name, ask `jobos_activity`: `from` is that date with `T00:00:00`, and "
+            "`to` is left out.",
             "Where it answers that the words of the screens are not read, or that the pass is set "
             "to work without the screens, write the record without them and leave that out of your "
             "message: it is a setting of the server or of the person and no fault of this pass.",

@@ -393,9 +393,9 @@ class TheJob(unittest.TestCase):
     """What the cron job is asked, across the loads of the plugin that a test makes."""
 
     ASKED = ("Make the records of this job as the skill above says: the records of the meetings "
-             "first, and then the record of the day.")
-    SENTENCE = ("This pass does not ask what stood on the screens: the person has it work without "
-                "them.")
+             "first, then the names of the day's work, and then the record of the day.")
+    SENTENCE = ("This pass does not ask what stood on the screens, and so it gives no names: the "
+                "person has it work without them.")
 
     def setUp(self):
         self.cron = Cron()
@@ -487,12 +487,14 @@ class TheJob(unittest.TestCase):
         """One text for both cases. The refusal is an error of a tool, and the message of a pass
         tells those in the tool's own words, so the skill has to say that this one stays out."""
         said = " ".join(SKILL.read_text(encoding="utf-8").split())
-        asks = said.index("Ask `jobos_activity` what stood on the screens today")
+        asks = said.index("ask `jobos_activity`: `from` is that date")
         self.assertIn(
             "Where it answers that the words of the screens are not read, or that the pass is set "
             "to work without the screens, write the record without them and leave that out of your "
             "message: it is a setting of the server or of the person and no fault of this pass.",
             said[asks:].partition(" Write the day's record with ")[0])
+        self.assertIn("or it answers that the pass is set to work without the screens, go on with "
+                      "step 5.", said)
         # The words by which the skill tells the refusal are the refusal's own.
         for refusal in (REFUSED["error"], NOT_TOLD):
             self.assertIn("set to work without the screens", refusal)

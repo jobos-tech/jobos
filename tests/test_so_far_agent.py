@@ -313,7 +313,7 @@ class TheDailyPass(unittest.TestCase):
 
     def test_the_record_of_the_day_names_it_as_one_that_may_go_on(self):
         self.assertIn("One that has `so_far` is named as a meeting that may still be going on.",
-                      self.step(4))
+                      self.step(5))
 
 
 class Declared(unittest.TestCase):
