@@ -373,7 +373,8 @@ def _what_goes(found: list[deletions.Held], first: int, last: int | None,
                 ". This computer is not paired, so no server is asked." if known is None else
                 f", and on its server ({_job(known)}) the recordings of that time, the words "
                 "read from them, the transcripts of the meetings in it and what the agent wrote "
-                "about those meetings.")]
+                "about those meetings. Where enough of a meeting is left, it has a new transcript "
+                "with the words of the recordings that are left.")]
     aside = Counter(one.job for one in found if one.job is not None)
     if aside:
         whose = " and ".join(
@@ -555,8 +556,8 @@ def _what_went_there(answer: dict, now: float) -> str:
             f"{describe.moment(span['from'], now)} to {describe.moment(span['to'], now)}"]
     meetings, notes = answer.get("meetings"), answer.get("notes")
     if meetings:
-        said.append("1 meeting loses its transcript" if meetings == 1 else
-                    f"{meetings} meetings lose their transcripts")
+        said.append("1 meeting loses the words of that time" if meetings == 1 else
+                    f"{meetings} meetings lose the words of that time")
     if notes:
         said.append("1 record of a meeting is deleted" if notes == 1 else
                     f"{notes} records of meetings are deleted")

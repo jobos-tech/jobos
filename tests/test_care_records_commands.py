@@ -142,9 +142,9 @@ class ThePlan(CommandCase):
             "The transcripts of these meetings are deleted:",
             *table(
                 (self.longer["id"], span(T0 + 3 * P, T0 + 9 * P, True, "%H:%M"), "laptop",
-                 "made again from the sound that is left"),
+                 "has a new transcript with the words of the recordings that are left"),
                 (self.shorter["id"], span(T0 + 11 * P, T0 + 16 * P, True, "%H:%M"), "laptop",
-                 "not made again: what is left is no meeting")),
+                 "what is left of it is no meeting, or one with another beginning")),
             *records, *days,
             "These copies of the server's records keep what they hold of that time:",
             f"  {self.data / 'server.db.before-0.0.1'}",
@@ -199,8 +199,8 @@ class ThePlan(CommandCase):
                 self.assertEqual((status, err), (0, ""))
                 if typed == "y":
                     said = ("Deleted: 8 recordings (2.0 MB) and the words read from them, from "
-                            f"{span(T0 + 8 * P, T0 + 15 * P - 1)}; 2 meetings lose their "
-                            "transcripts; 1 record is deleted.\n")
+                            f"{span(T0 + 8 * P, T0 + 15 * P - 1)}; 2 meetings lose the words "
+                            "of that time; 1 record is deleted.\n")
                 else:
                     said = ("Deleted: the server had no recording of that time, and turns away "
                             "what comes of it later.\n")
@@ -237,7 +237,7 @@ class ThePlan(CommandCase):
         self.assertTrue(out.startswith(self.shown(
             records=["What was written about these meetings is kept."],
             days=self.days(self.KEPT))), out)
-        self.assertTrue(out.endswith("; 2 meetings lose their transcripts.\n"), out)
+        self.assertTrue(out.endswith("; 2 meetings lose the words of that time.\n"), out)
         self.assertEqual(len(self.store.notes.listed("acme")[0]), 2)
 
     def test_one_computer_is_named_by_its_name_or_its_identifier(self):

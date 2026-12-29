@@ -656,12 +656,14 @@ def _planned(answer: dict, args: argparse.Namespace, by: clock.Clock, first: int
     if plan["meetings"]:
         names = {client["id"]: client["name"] for client in plan["clients"]}
         lines.append("The transcripts of these meetings are deleted:")
+        # The server also says `removed` of a meeting whose beginning goes while enough of it is
+        # left. The rest is a meeting with another identifier then, and has the words that are left.
         lines += _columns([(meeting["id"],
                             by.span(meeting["start"], meeting["end"], "%H:%M", sure=True),
                             names[meeting["client"]],
-                            "made again from the sound that is left"
+                            "has a new transcript with the words of the recordings that are left"
                             if meeting["becomes"] == "changed" else
-                            "not made again: what is left is no meeting")
+                            "what is left of it is no meeting, or one with another beginning")
                            for meeting in plan["meetings"]])
         if args.keep_notes:
             lines.append("What was written about these meetings is kept.")
@@ -719,8 +721,8 @@ def _deleted(answer: dict, by: clock.Clock) -> str:
     said = [f"{begins}: {_with_words(answer['recordings'], answer['bytes'])}, from "
             f"{by.span(answer['removed']['from'], answer['removed']['to'])}"]
     if answer["meetings"]:
-        said.append("1 meeting loses its transcript" if answer["meetings"] == 1 else
-                    f"{answer['meetings']} meetings lose their transcripts")
+        said.append("1 meeting loses the words of that time" if answer["meetings"] == 1 else
+                    f"{answer['meetings']} meetings lose the words of that time")
     if answer["notes"]:
         said.append(f"{_counted(answer['notes'], 'record')} "
                     f"{'is' if answer['notes'] == 1 else 'are'} deleted")

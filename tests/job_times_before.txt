@@ -20,7 +20,7 @@ $ jobos server delete acme --last 14h
 This deletes what was recorded for acme from 2026-07-14 11:15:00 to 2026-07-15 00:03:20: 16 recordings (0.0 MB) and the words read from them.
   laptop (c_ab1200000001)  2026-07-14 11:15:00 to 2026-07-15 00:03:20  16 recordings (0.0 MB)
 The transcripts of these meetings are deleted:
-  20260714T1030-ab12  2026-07-14 11:30 to 12:00  laptop  not made again: what is left is no meeting
+  20260714T1030-ab12  2026-07-14 11:30 to 12:00  laptop  what is left of it is no meeting, or one with another beginning
 These records of the meetings are deleted:
   n_ab0000000002  The count
 ...
@@ -31,7 +31,7 @@ This deletes what was recorded for acme from 2026-07-14 11:30:00 to 11:44:59: 3 
 Whole recordings of five minutes are deleted, so it begins earlier and ends later than you asked.
   laptop (c_ab1200000001)  2026-07-14 11:30:00 to 11:44:59  3 recordings (0.0 MB)
 The transcripts of these meetings are deleted:
-  20260714T1030-ab12  2026-07-14 11:30 to 12:00  laptop  not made again: what is left is no meeting
+  20260714T1030-ab12  2026-07-14 11:30 to 12:00  laptop  what is left of it is no meeting, or one with another beginning
 These records of the meetings are deleted:
   n_ab0000000002  The count
 ...
@@ -41,7 +41,7 @@ $ jobos server delete acme --from 2026-07-14T06:00
 This deletes what was recorded for acme from 2026-07-14 11:15:00 to 2026-07-15 00:03:20: 16 recordings (0.0 MB) and the words read from them.
   laptop (c_ab1200000001)  2026-07-14 11:15:00 to 2026-07-15 00:03:20  16 recordings (0.0 MB)
 The transcripts of these meetings are deleted:
-  20260714T1030-ab12  2026-07-14 11:30 to 12:00  laptop  not made again: what is left is no meeting
+  20260714T1030-ab12  2026-07-14 11:30 to 12:00  laptop  what is left of it is no meeting, or one with another beginning
 These records of the meetings are deleted:
   n_ab0000000002  The count
 ...
@@ -220,9 +220,9 @@ This deletes what was recorded for acme from 2026-07-14 11:30:00 to 11:44:59: 3 
 Whole recordings of five minutes are deleted, so it begins earlier and ends later than you asked.
   laptop (c_ab1200000001)  2026-07-14 11:30:00 to 11:44:59  3 recordings (0.0 MB)
 The transcripts of these meetings are deleted:
-  20260714T1030-ab12  2026-07-14 11:30 to 12:00  laptop  not made again: what is left is no meeting
+  20260714T1030-ab12  2026-07-14 11:30 to 12:00  laptop  what is left of it is no meeting, or one with another beginning
 These records of the meetings are deleted:
   n_ab0000000002  The count
 ...
 It cannot be undone.
-Deleted: 3 recordings (0.0 MB) and the words read from them, from 2026-07-14 11:30:00 to 11:44:59; 1 meeting loses its transcript; 1 record is deleted.
+Deleted: 3 recordings (0.0 MB) and the words read from them, from 2026-07-14 11:30:00 to 11:44:59; 1 meeting loses the words of that time; 1 record is deleted.

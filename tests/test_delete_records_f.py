@@ -1,9 +1,10 @@
-"""What `jobos server delete` takes for the name of a computer, and what it says of a deletion that is
-not done and of one that took records alone."""
+"""What `jobos server delete` takes for the name of a computer, and what it says of a meeting, of a
+deletion that is not done and of one that took records alone."""
 
 import unittest
 from unittest import mock
 
+from jobos import ring
 from tests.care_records_case import NOW, P, T0
 from tests.test_care_records_commands import CommandCase, Keyboard, at, span
 
@@ -50,7 +51,7 @@ class WhatIsSaid(CommandCase):
             status, said, err = self.last_line(*self.stretch(gone[0], gone[0] + 60))
         self.assertEqual((status, said), (1, (
             "Removed from the records: 1 recording (0.0 MB) and the words read from it, from "
-            f"{span(*gone)}; 1 meeting loses its transcript; 1 record is deleted.")))
+            f"{span(*gone)}; 1 meeting loses the words of that time; 1 record is deleted.")))
         self.assertEqual(err, (
             "jobos: 2 things could not be removed yet, such as a file that another program has "
             "open. The server tries it again every hour and when it starts; `jobos server "
@@ -82,6 +83,77 @@ class WhatIsSaid(CommandCase):
         self.assertEqual((status, said),
                          (1, f"Removed from the records: 1 record; {NOTHING_WAS_THERE}"))
         self.assertTrue(err.startswith("jobos: 1 thing could not be removed yet, "), err)
+
+
+class WhatBecomesOfAMeeting(CommandCase):
+    """What the command says of a meeting of the periods 3 to 8, of which 4 to 7 have sound, held
+    against what is there when it has ended."""
+
+    HAS = "has a new transcript with the words of the recordings that are left"
+    IS_NONE = "what is left of it is no meeting, or one with another beginning"
+
+    def setUp(self):
+        super().setUp()
+        self.day(self.client, T0, "qqqqLLLLqqqq")
+        self.watch.once()
+        [self.meeting] = self.store.meetings("acme")
+
+    def hears(self) -> None:
+        """Have each recording of the meeting be heard, with its period for the words."""
+        for file in self.store.segments("acme", T0 + 3 * P, T0 + 9 * P, ring.AUDIO):
+            words = {"start": 1.0, "end": 2.0, "side": "them",
+                     "text": f"period {(file['start'] - T0) // P}"}
+            self.assertTrue(self.store.heard.write(file, {
+                "turns": [words], "seconds": 299.0, "engine": "example", "model": "small",
+                "language": "en"}))
+
+    def loses(self, first: int, last: int, becomes: str) -> None:
+        """Delete these periods, for which the plan says this of the meeting."""
+        status, out, err = self.deletes(
+            *self.stretch(T0 + first * P + 10, T0 + last * P + 20), "--yes")
+        self.assertEqual((status, err), (0, ""))
+        when = span(self.meeting["start"], self.meeting["end"], True, "%H:%M")
+        self.assertIn("The transcripts of these meetings are deleted:\n"
+                      f"  {self.meeting['id']}  {when}  laptop  {becomes}\n", out)
+        self.assertTrue(out.endswith(
+            f"{span(T0 + first * P, T0 + (last + 1) * P - 1)}; 1 meeting loses the words of that "
+            "time.\n"), out)
+
+    def left(self) -> list[tuple]:
+        """The meetings now: the periods of each, where its transcript stands, and the periods
+        whose words are in it."""
+        return [((one["start"] - T0) // P, (one["end"] - T0) // P, one["state"],
+                 [int(turn["text"].split()[1])
+                  for turn in (self.store.heard.transcript(one) or {"turns": []})["turns"]])
+                for one in self.store.meetings("acme")]
+
+    def test_one_that_was_heard_by_its_recordings_has_the_words_of_the_others_at_once(self):
+        self.hears()
+        self.loses(5, 5, self.HAS)
+        self.assertEqual(self.left(), [(3, 9, "ready", [3, 4, 6, 7, 8])])
+        self.assertEqual(self.store.meetings("acme")[0]["id"], self.meeting["id"])
+        self.assertIsNone(self.store.heard.due(), "none of them is heard again")
+
+    def test_one_whose_transcript_was_made_as_a_whole_has_them_once_the_others_were_heard(self):
+        """As an earlier JobOS made it. Nothing says which of its words were said when."""
+        self.transcribed(self.meeting)
+        self.loses(5, 5, self.HAS)
+        self.assertEqual(self.left(), [(3, 9, "waiting", [])])
+        self.hears()
+        self.assertEqual(self.left(), [(3, 9, "ready", [3, 4, 6, 7, 8])])
+
+    def test_one_of_which_too_little_is_left_is_no_meeting_any_more(self):
+        self.hears()
+        self.loses(4, 7, self.IS_NONE)
+        self.assertEqual(self.left(), [])
+
+    def test_one_that_loses_its_beginning_goes_on_as_another_one(self):
+        """With the words of the recordings that are left, so whoever wants all of it gone has to
+        be told that there may be a rest."""
+        self.hears()
+        self.loses(3, 4, self.IS_NONE)
+        self.assertEqual(self.left(), [(4, 9, "ready", [5, 6, 7, 8])])
+        self.assertNotEqual(self.store.meetings("acme")[0]["id"], self.meeting["id"])
 
 
 if __name__ == "__main__":

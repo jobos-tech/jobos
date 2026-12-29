@@ -48,7 +48,7 @@ class Deletes(support.Computer):
                 f"{self.at(first)} to {self.at(last)}.\n")
 
     def there(self, count=4, first=T0 + 300, last=T0 + 899, more=None):
-        more = ("; 1 meeting loses its transcript; 1 record of a meeting is deleted"
+        more = ("; 1 meeting loses the words of that time; 1 record of a meeting is deleted"
                 if more is None else more)
         return (f"Deleted on the server: {count} recording{'' if count == 1 else 's'} from "
                 f"{self.at(first)} to {self.at(last)}{more}.\n")
@@ -477,8 +477,8 @@ class TheServer(Deletes):
         self.server.counts.update(unfinished=3, meetings=2, notes=2)
         status, out, err = self.delete("--last", "10m")
         self.assertEqual(status, 1)
-        self.assertIn(self.there(more="; 2 meetings lose their transcripts; 2 records of meetings "
-                                      "are deleted"), out)
+        self.assertIn(self.there(more="; 2 meetings lose the words of that time; 2 records of "
+                                      "meetings are deleted"), out)
         self.assertEqual(err, ("jobos: the server has not removed everything of it yet: 3 things "
                                "are left, and it goes on with them by itself.\n"))
         self.server.counts.update(unfinished=1, meetings=0, notes=0)
@@ -504,7 +504,8 @@ class TheQuestion(Deletes):
             f"This deletes what this computer recorded from {self.at(FIRST)} to now: 6 "
             "recordings here (12.0 KB), and on its server (Acme Ltd) the recordings of that time, "
             "the words read from them, the transcripts of the meetings in it and what the agent "
-            f"wrote about those meetings. {WHOLE}"
+            "wrote about those meetings. Where enough of a meeting is left, it has a new "
+            f"transcript with the words of the recordings that are left. {WHOLE}"
             f"What is deleted here reaches from {self.at(T0 + 300)} to {self.at(NOW - 1)}, and "
             f"what is deleted on the server can reach from {self.at(T0 + 300)} to now. "
             "It cannot be undone. Go on? [y/N] "))

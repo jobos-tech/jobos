@@ -247,8 +247,9 @@ class _Plan:
 
     meetings: list[dict]
     """The meetings in whose sound one of them is, as the records have them, each with what
-    `becomes` of it: `changed`, or `removed` where the sound that is left shows none. One that may
-    still be going on is among them, and is judged again as any other."""
+    `becomes` of it: `changed`, or `removed` where the sound that is left shows none that begins
+    when it began. One that may still be going on is among them, and is judged again as any
+    other."""
 
     judged: dict[str, tuple[int, int]]
     """For each pairing with such a meeting the two moments between which its meetings are
