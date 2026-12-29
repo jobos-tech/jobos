@@ -556,8 +556,8 @@ class Listing(OwnerCase):
         for query in ("?state=done", "?state=", "?state=NEW", "?state=new,ready",
                       "?state=&state=new"):
             why = self.refused((400, "bad_request"), "GET", TASKS + query)
-            self.assertEqual(why, "state must be one of: open, new, working, ready, yours, "
-                                  "waiting, aside, closed")
+            self.assertEqual(why, "state must be one of: open, answered, new, working, "
+                                  "ready, yours, waiting, aside, closed")
 
     def test_one_task_is_answered_whole_or_as_not_found(self):
         self.deliver(read(said(3, "Good morning."), own(4, "Good morning to you."), said(5),

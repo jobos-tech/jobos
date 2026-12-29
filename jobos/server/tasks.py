@@ -107,6 +107,10 @@ NOTE_LIMIT = 1000
 """How many characters the note of a task may have. The list of tasks gives the note of
 every task whole."""
 
+LOOKED_AT = 24 * 3600
+"""For how many seconds a task that was set aside is among those of `answered`: the daily pass
+looks at each of them once."""
+
 CARD_LIMIT = 100
 """How many characters the id of a task's card may have. The list gives it with every task
 as well."""
@@ -1195,8 +1199,11 @@ class Tasks:
                  "error": row["error"], "detail": row["detail"]} for row in rows]
 
     def tasks(self, job: str, state: str | None = None) -> list[dict]:
-        """The job's tasks, newest first: all of them, those of one state, or with `open`
-        those that are neither `aside` nor `closed`.
+        """The job's tasks, newest first: all of them, those of one state, with `open` those
+        that are neither `aside` nor `closed`, or with `answered` the guesses of the last
+        `LOOKED_AT` seconds. Those are the tasks that were set aside because the person wrote
+        something after the message, or because it is short. Whoever can read both sees whether
+        the guess was right.
 
         Each is `{"id", "state", "why", "note", "card", "filed", "closed", "source",
         "conversation", "title", "message", "version", "author", "text", "draft"}`: `message`
@@ -1222,11 +1229,16 @@ class Tasks:
         query, values = _TASK, [job]
         if state == "open":
             query += " AND t.state NOT IN ('aside', 'closed')"
+        elif state == "answered":
+            query += (" AND t.state = 'aside' AND t.why IN ('own_words', 'short') "
+                      "AND t.aside_at > ?")
+            values.append(self.clock() - LOOKED_AT)
         elif isinstance(state, str) and state in STATES:
             query += " AND t.state = ?"
             values.append(state)
         elif state is not None:
-            raise TasksError("bad_request", "state must be one of: open, " + ", ".join(STATES))
+            raise TasksError("bad_request",
+                             "state must be one of: open, answered, " + ", ".join(STATES))
         # Of the tasks that one delivery filed, the one of the later message is the newer.
         order = " ORDER BY t.filed_at DESC, t.message DESC, t.id DESC"
         return [_task(row) for row in self._all(query + order, values)]
@@ -1236,6 +1248,39 @@ class Tasks:
         rows = self._all("SELECT why, COUNT(*) AS many FROM tasks WHERE job = ? "
                          "AND state = 'aside' GROUP BY why ORDER BY why", (job,))
         return {row["why"]: row["many"] for row in rows}
+
+    def counted(self, job: str, since: float) -> dict:
+        """How the chats of the job were read since the moment `since`, in numbers and without a
+        word of anybody. By them a person sees what the reader of a real account cannot do.
+
+        `messages` were sent since then and read, `own` of them by the person. `mentions` of
+        them mention somebody, and `named` of these the person. `gone` were found deleted.
+        `kinds` has how many of the conversations that had a turn are of two people, a group, of
+        a meeting, or of a kind that the reader could not tell (""). `read_after` has the
+        seconds from the sending of a message of somebody else to its task: half of them took
+        as long as the first number at the most, and nine in ten as long as the second. It is
+        empty where there was none.
+        """
+        with self._lock:
+            [said] = self._all(
+                "SELECT COUNT(*) AS messages, COALESCE(SUM(own), 0) AS own, "
+                "COUNT(named) AS mentions, COALESCE(SUM(named), 0) AS named FROM messages "
+                "WHERE job = ? AND waiting = 0 AND sent >= ?", (job, since * 1000))
+            [gone] = self._all("SELECT COUNT(*) AS gone FROM messages WHERE job = ? "
+                               "AND gone_at >= ?", (job, since))
+            kinds = self._all("SELECT kind, COUNT(*) AS many FROM conversations WHERE job = ? "
+                              "AND read_at >= ? GROUP BY kind", (job, since))
+            filed = self._all(
+                "SELECT t.filed_at - m.sent / 1000.0 AS after FROM tasks t JOIN messages m "
+                "ON m.job = t.job AND m.source = t.source AND m.conversation = t.conversation "
+                "AND m.id = t.message WHERE t.job = ? AND t.version = 1 AND m.sent >= ? "
+                "ORDER BY after", (job, since * 1000))
+        held = {row["kind"]: row["many"] for row in kinds}
+        # The server's clock can be behind that of the application.
+        after = [max(0.0, round(row["after"], 3)) for row in filed]
+        return {**dict(said), **dict(gone), "kinds": {kind: held.get(kind, 0) for kind in KINDS},
+                "read_after": [after[-(-len(after) * tenths // 10) - 1] for tenths in (5, 9)]
+                if after else []}
 
     def last(self, job: str) -> float | None:
         """When the messages of a conversation of the job were last read, or None where none
