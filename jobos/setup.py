@@ -28,7 +28,7 @@ import unicodedata
 from typing import Callable
 from urllib.parse import urlsplit
 
-from jobos import about, files, hermes, paths, ring
+from jobos import about, files, hermes, newer, paths, ring
 from jobos.client import cli as client_cli
 from jobos.client import describe, pairing
 from jobos.client.api import Api, Refused, Unreachable
@@ -437,6 +437,7 @@ class Setup:
             self.first_recording()
         self.agent(local)
         self.summary(local)
+        self.look_for_newer()
         return 0
 
     # The steps
@@ -446,8 +447,8 @@ class Setup:
         self.terminal.say("JobOS records the screen of this computer and both sides of its "
                           "sound, while somebody is logged in and the screen is not locked. In a "
                           "call, that includes what the other people say.")
-        self.terminal.say("The recordings are kept on a computer that you choose, and nothing "
-                          "is sent anywhere else.")
+        self.terminal.say("The recordings are kept on a computer that you choose, and are sent "
+                          "nowhere else.")
         self.terminal.say("To stop it later: `jobos client pause` stops the recording, and "
                           "`jobos client autostart off` keeps the recorder from starting at "
                           "login.")
@@ -956,6 +957,16 @@ class Setup:
             self.terminal.say(f"On the server, `jobos server timeline {slug}` shows when the "
                               "job was recorded, and `jobos server page` shows the recordings "
                               "of a day in a browser.")
+
+    def look_for_newer(self) -> None:
+        """Step 13: whether JobOS shall look for a newer one, which is asked once. It comes last,
+        because nobody needs it to begin. Where nobody is asked it is not switched on, unlike the
+        offers before it: the look asks somebody else's server. The command that switches it on is
+        named then."""
+        if self.asks:
+            newer.ask(self.dirs, self.terminal)
+        elif newer.unsaid(self.dirs):
+            self.terminal.say(newer.OFF)
 
     # What the steps share
 

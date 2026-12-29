@@ -15,7 +15,7 @@ from tests.test_about import installed
 from tests.test_care_update_finish import Finishing
 from tests.test_newer import DAY, MAIN, NEW, NOW, OLD, Looking, WhereItMeansSomething, answer
 from tests.test_newer_said import LINE
-from tests.test_setup import Person, Tty
+from tests.test_setup import Computer, Person, Tty
 
 QUESTION = "May JobOS ask GitHub daily for a newer one? It sends nothing about you. [Y/n]"
 ON = ("JobOS asks GitHub once a day whether there is a newer one, while its server or its recorder "
@@ -166,6 +166,64 @@ class AtTheEndOfAnUpdate(Finishing):
         with mock.patch.object(update, "_started", side_effect=OSError(13, "denied")):
             code, _, _, stood = self.at_a_terminal()
         self.assertEqual((code, stood), (1, []))
+
+
+class AtTheEndOfTheSetup(Computer):
+    """`jobos setup` of a JobOS that came with the install line."""
+
+    def setUp(self):
+        super().setUp()
+        self.of(MAIN)
+
+    def of(self, said):
+        there = installed(said, f"{OLD}\n")
+        there.__enter__()
+        self.addCleanup(there.__exit__, None, None, None)
+
+    def test_it_is_the_last_thing_of_a_first_run(self):
+        """After the commands that a person may need, so that whoever only wants to begin has all of
+        it before a word of GitHub."""
+        code, out, err = self.first_run([None, "Acme Ltd", "Yes", "Yes", ""], wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.person.questions[-1], QUESTION)
+        self.assertEqual(self.person.questions.count(QUESTION), 1)
+        before, after = out.split(QUESTION)
+        self.assertEqual(after, f"\n{ON}\n")
+        self.assertIn("What you may need afterward:", before)
+        self.assertNotIn("GitHub", before)
+        self.assertIs(newer.wanted(self.dirs), True)
+
+    def test_whoever_leaves_it_has_a_computer_that_is_set_up(self):
+        code, out, err = self.first_run(
+            [None, "Acme Ltd", "Yes", "Yes", leaves(KeyboardInterrupt)], wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertTrue(out.endswith(f"{QUESTION}\n\n"), out[-200:])
+        self.assertIsNone(newer.wanted(self.dirs))
+
+    def test_where_nobody_is_asked_it_stays_off_and_the_command_is_named(self):
+        """As where an agent runs the setup."""
+        for how in ({"yes": True}, {"terminal": False}):
+            with self.subTest(how):
+                files.remove(self.dirs.config / "client.json")
+                code, out, _ = self.first_run(job="Acme Ltd", wait=False, **how)
+                self.assertEqual((code, out.splitlines()[-1]), (0, OFF))
+                self.assertIsNone(newer.wanted(self.dirs))
+
+    def assert_not_a_word(self):
+        """Neither to a person nor, after that, where nobody is asked."""
+        _, out, _ = self.first_run([None, "Acme Ltd", "Yes", "Yes"], wait=False)
+        self.assertNotIn("GitHub", out)
+        files.remove(self.dirs.config / "client.json")
+        _, out, _ = self.first_run(job="Acme Ltd", wait=False, yes=True)
+        self.assertNotIn("GitHub", out)
+
+    def test_nothing_is_said_to_whoever_has_answered_before(self):
+        newer.want(self.dirs, False)
+        self.assert_not_a_word()
+
+    def test_nor_about_a_jobos_for_which_no_look_is_made(self):
+        self.of(WhereItMeansSomething.ELSEWHERE["a clone"])
+        self.assert_not_a_word()
 
 
 class TheCommand(Looking):

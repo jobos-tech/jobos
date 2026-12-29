@@ -403,7 +403,7 @@ class OnOneComputer(Computer):
         for part in ("records the screen", "both sides of its sound", "logged in", "not locked"):
             self.assertIn(part, first)
         self.assertIn("a computer that you choose", second)
-        self.assertIn("nothing is sent anywhere else", second)
+        self.assertIn("are sent nowhere else", second)
         self.assertIn("`jobos client pause`", third)
         self.assertIn("`jobos client autostart off`", third)
 
