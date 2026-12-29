@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from unittest import mock
 
-from jobos import hermes_plugin
+from jobos import files, hermes_plugin
 from jobos.hermes_plugin import evening, usage
 from tests.test_hermes_plugin_evening import SKILL, Context, load, settled
 
@@ -507,14 +507,15 @@ class Line(Case):
         self.assertLess(len(json.dumps(line).encode()), 1024)
 
 
-class Os:
-    """The module `os` with some of its functions replaced, for the module under test alone."""
+class Like:
+    """A module with some of its names replaced, to stand in its place in the module under test
+    alone: a function that is replaced in `os` itself is replaced for the whole program."""
 
-    def __init__(self, **replaced):
-        self.__dict__.update(replaced)
+    def __init__(self, module, **replaced):
+        self.__dict__.update(replaced, _module=module)
 
     def __getattr__(self, name):
-        return getattr(os, name)
+        return getattr(self._module, name)
 
 
 def forgotten() -> None:
@@ -549,7 +550,7 @@ class Disk(Case):
     def setUp(self):
         forgotten()
         tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
+        self.addCleanup(files.patiently, tmp.cleanup)
         self.addCleanup(forgotten)
         self.state = Path(tmp.name, "state")
         self.state.mkdir()
@@ -576,7 +577,13 @@ class Disk(Case):
         return sorted(os.listdir(self.usage))
 
     def lines(self) -> list:
-        return [json.loads(path.read_bytes()) for path in sorted(self.usage.glob("*.json"))]
+        return [json.loads(self.read(path)) for path in sorted(self.usage.glob("*.json"))]
+
+    @staticmethod
+    def read(path: Path) -> bytes:
+        """What a file holds that the thread has just moved into place. For a moment after that,
+        Windows can refuse to open it."""
+        return files.patiently(path.read_bytes)
 
     def sizes(self) -> dict:
         """The files of the directory whose size is a number, each with that number."""
@@ -610,7 +617,7 @@ class Writing(Disk):
         [made] = self.leave()
         name = made["id"] + ".json"
         self.assertEqual(self.names(), [name, "waiting"])
-        written = (self.usage / name).read_bytes()
+        written = self.read(self.usage / name)
         self.assertEqual(json.loads(written), made)
         self.assertEqual(written, written.decode("ascii").strip().encode())
         self.assertNotIn(b"\n", written)
@@ -632,7 +639,7 @@ class Writing(Disk):
             os.replace(source, target)
 
         made = self.made()
-        with mock.patch.object(usage, "os", Os(replace=replace)):
+        with mock.patch.object(usage, "os", Like(os, replace=replace)):
             usage.hand(self.directory, made)
         [(source, target, data, there)] = seen
         self.assertEqual((source, target, there),
@@ -644,8 +651,9 @@ class Writing(Disk):
         def refuses(source, target):
             raise PermissionError(errno.EACCES, REFUSED)
 
-        with self.assertLogs(LOG, "WARNING"), mock.patch.object(usage, "os", Os(replace=refuses)):
-            self.leave(2)
+        with self.assertLogs(LOG, "WARNING"):
+            with mock.patch.object(usage, "os", Like(os, replace=refuses)):
+                self.leave(2)
         self.assertEqual((self.names(), self.sizes()), (["dropped"], {"dropped": 2}))
 
     @unittest.skipUnless(os.name == "posix", "a file has no mode of this kind on this system")
@@ -657,7 +665,7 @@ class Writing(Disk):
             modes.append(stat.S_IMODE(os.stat(source).st_mode))
             os.replace(source, target)
 
-        with mock.patch.object(usage, "os", Os(replace=replace)):
+        with mock.patch.object(usage, "os", Like(os, replace=replace)):
             self.leave()
         usage.hand(self.directory, None)
         with mock.patch.object(usage, "BOUND", 1):
@@ -678,7 +686,7 @@ class Writing(Disk):
 
     def test_a_state_directory_that_is_gone_is_not_made_again(self):
         self.leave()
-        shutil.rmtree(self.state)
+        files.patiently(shutil.rmtree, self.state)
         with self.assertLogs(LOG, "DEBUG") as logged:
             self.leave(3)
             self.assertIsNone(usage.hand(self.directory, None))
@@ -728,7 +736,7 @@ class Writing(Disk):
         with mock.patch.object(usage, "LONGEST", len(json.dumps(second, separators=(",", ":")))):
             usage.hand(self.directory, second)
         self.assertEqual((self.lines(), self.sizes()), ([second], {"dropped": 1, "waiting": 1}))
-        self.assertEqual(len((self.usage / (second["id"] + ".json")).read_bytes()),
+        self.assertEqual(len(self.read(self.usage / (second["id"] + ".json"))),
                          len(json.dumps(second, separators=(",", ":"))))
 
     def test_a_request_of_no_job_leaves_no_line_and_is_counted(self):
@@ -808,7 +816,7 @@ class Writing(Disk):
             raise OSError(errno.ENOSPC, REFUSED)
 
         with self.assertLogs(LOG, "DEBUG") as logged:
-            with mock.patch.object(usage, "os", Os(open=full)):
+            with mock.patch.object(usage, "os", Like(os, open=full)):
                 self.leave(3)
                 self.assertIsNone(usage.hand(self.directory, None))
                 self.assertIsNone(usage.hand(self.directory, None))
@@ -835,7 +843,7 @@ class Writing(Disk):
         def full(path, flags, mode=0o777):
             raise OSError(errno.ENOSPC, REFUSED)
 
-        with self.assertLogs(LOG, "WARNING"), mock.patch.object(usage, "os", Os(open=full)):
+        with self.assertLogs(LOG, "WARNING"), mock.patch.object(usage, "os", Like(os, open=full)):
             self.leave(3)
         with mock.patch.object(usage, "_add", lambda directory, name, number:
                                add(directory, name, 1)):
@@ -890,7 +898,7 @@ class Writing(Disk):
             raise PermissionError(errno.EACCES, REFUSED, path)
 
         with self.assertLogs("jobos.hermes_plugin", "DEBUG") as logged:
-            with mock.patch.object(usage, "os", Os(mkdir=refuses)):
+            with mock.patch.object(usage, "os", Like(os, mkdir=refuses)):
                 self.leave(3)
                 self.assertIsNone(usage.hand(self.directory, None))
         [record] = logged.records       # one warning for a process, whatever comes after
@@ -958,8 +966,7 @@ class Writing(Disk):
             def start(self):
                 raise RuntimeError(REFUSED)
 
-        with mock.patch.object(usage, "threading", Os(Thread=Refused, Event=threading.Event,
-                                                      Lock=threading.Lock)):
+        with mock.patch.object(usage, "threading", Like(threading, Thread=Refused)):
             self.leave(2)
             self.assertIsNone(usage.hand(self.directory, None))
         self.assertFalse(self.usage.exists())
@@ -1016,7 +1023,7 @@ class Hooks(Disk):
         with self.assertNoLogs("jobos.hermes_plugin", "DEBUG"):
             hermes.call("post_api_request", **answered())
         [name] = [name for name in self.names() if name != "waiting"]
-        written = (self.usage / name).read_bytes()
+        written = self.read(self.usage / name)
         line = json.loads(written)
         self.assertInForm(line)
         self.assertEqual(name, line["id"] + ".json")
@@ -1046,7 +1053,7 @@ class Hooks(Disk):
              "c-5": ("answered", "vision", {"new": 412, "cached": 0, "written": 0,
                                             "output": 26})})
         for path in self.usage.glob("*.json"):
-            self.assertNoWord(path.read_text())
+            self.assertNoWord(self.read(path).decode("ascii"))
         self.assertEqual(self.sizes(), {"waiting": 5})
 
     def test_a_side_request_leaves_one_line_with_the_name_that_hermes_gives_it(self):
@@ -1105,7 +1112,7 @@ class Hooks(Disk):
         self.assertEqual((lines["the chat"], lines["unknown"]),
                          (("chat-1", "chats"), ("helper-9", "chats")))
         for path in self.usage.glob("*.json"):
-            self.assertNoWord(path.read_text())
+            self.assertNoWord(self.read(path).decode("ascii"))
 
     def test_a_helper_is_forgotten_when_it_ends_and_not_before(self):
         hermes = Hermes(self)
@@ -1194,7 +1201,7 @@ class Hooks(Disk):
         self.assertEqual({chat: line["job"] for chat, line in self.by_chat().items()},
                          {"first": "acme", "second": "007"})
         [third] = (other / "usage").glob("*.json")
-        self.assertEqual(json.loads(third.read_bytes())["job"], "globex")
+        self.assertEqual(json.loads(self.read(third))["job"], "globex")
 
     def test_a_request_that_cannot_be_told_to_a_job_leaves_no_line_and_is_counted(self):
         hermes = Hermes(self, job="")
@@ -1288,7 +1295,7 @@ class Hooks(Disk):
             forgotten()
             hermes = Hermes(self)
             with self.assertLogs("jobos.hermes_plugin", "DEBUG") as logged, \
-                    mock.patch.object(usage, "os", Os(open=full) if failure == "the disk"
+                    mock.patch.object(usage, "os", Like(os, open=full) if failure == "the disk"
                                       else os), \
                     mock.patch.object(usage, "_settle", refuses if failure == "the thread"
                                       else usage._settle):
@@ -1296,7 +1303,7 @@ class Hooks(Disk):
                 if failure == "the settings":
                     usage.register(hermes, refuses)
                 elif failure == "the directory":
-                    shutil.rmtree(self.state)
+                    files.patiently(shutil.rmtree, self.state)
                 elif failure == "no job":
                     hermes.settings["job"] = ASKED
                 elif failure == "no state file":
