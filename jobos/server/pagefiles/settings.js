@@ -30,6 +30,8 @@ const TEXTS = [
    place of the braces. */
 const CHANGED = {
   task_closed: "closed the task {}",
+  task_taken: "took the task {}",
+  task_chat: "set what counts in the chat of the task {}",
   setting_set: "set {}",
   setting_cleared: "cleared {}",
   variable_added: "added the variable {}",
