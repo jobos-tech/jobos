@@ -211,16 +211,21 @@ The program is `JobOS.app/Contents/MacOS/JobOS`.
 |---|---|
 | `JobOS` | asks for the permissions that are missing, as described above |
 | `JobOS agent PLIST` | prints whether macOS starts the launchd agent of that file at login: `on`, `off` where it is switched off under Login Items in System Settings, or `unknown` |
-| `JobOS state` | prints what macOS allows, for example `{"microphone":"granted","screen":true}` |
+| `JobOS state` | prints what macOS allows, for example `{"leaves_out":1,"microphone":"granted","screen":true}` |
 | `JobOS screen WIDTH HEIGHT FPS` | writes each changed picture of the main screen as raw NV12 |
 | `JobOS sound` | writes what the Mac plays and the microphone, as packets of 16-bit samples |
 | `JobOS run PROGRAM ARGUMENT...` | runs a program as its child and passes a request to stop on to it |
 | `JobOS face PROGRAM ARGUMENT...` | the same for the program of JobOS's icon, for which it shows the icon and gives the notifications |
+| `JobOS windows` | prints the windows on the screen, from front to back, with their titles |
+| `JobOS judge FILE` | answers the cases in a file, for the tests |
 
 `screen` and `sound` are for the capture module; the head of `main.swift` describes what they
-write and how they end. `run` is for a launchd agent that starts the recorder through the
-application, so that macOS counts everything the recorder starts as JobOS. `PROGRAM` is a path;
-the `PATH` is not searched.
+write and how they end. With `front DIRECTORY` as their last words they leave out the applications
+that `list.json` in that directory names, and `screen` writes into `now.json` beside it what it
+sees. A build whose `state` has no `leaves_out` does not know these words.
+
+`run` is for a launchd agent that starts the recorder through the application, so that macOS counts
+everything the recorder starts as JobOS. `PROGRAM` is a path; the `PATH` is not searched.
 
 `face` is for the launchd agent of the icon, because macOS shows the icons and the notifications of
 applications alone. The two programs exchange lines over their pipes, which the head of `Face.swift`
