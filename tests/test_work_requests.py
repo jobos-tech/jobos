@@ -21,7 +21,8 @@ DAY = 1773144000        # 2026-03-10 by the job's clock, which is twelve hours b
 HOUR, MINUTE = 3600, 60
 SETTINGS = {"screen_text": {"skip_jobs": []}}
 TITLE_KNOWN = Refused(409, "title_known", "Piece 14 has this title already: `Stock report`. Give "
-                                          "its number if this goes on with it, or another title.")
+                                          "its number if this goes on with it, or another title.",
+                      piece=14)
 
 
 def at(time, day=0):
@@ -219,7 +220,7 @@ class Changing(Asked):
             "where `into` is null")
     PUT = ("time is put with `times`, a list of [from, to] in the order of time, whole minutes in "
            "seconds since 1970, and one of `piece`, a number, `title`, `out` and `again`, which "
-           "are true")
+           "are true. It can have `sentence`, a text, beside them")
 
     def setUp(self):
         super().setUp()
@@ -264,13 +265,16 @@ class Changing(Asked):
         self.assertEqual(self.join.call_args.args[2], "chat")
 
     def test_time_is_put_into_a_piece_into_a_new_one_out_of_every_one_and_back(self):
-        """Of a stretch with a gap both parts, and also two that touch each other."""
+        """Of a stretch with a gap both parts, and also two that touch each other. Where it can have
+        no sentence is for the names to say."""
         parts = ([(at("13:45"), at("13:54"))],
                  [(at("9:02"), at("9:48")), (at("9:56"), at("10:25"))],
                  [(at("9:02"), at("9:48")), (at("9:48"), at("10:25"))])
         for times, more in ((times, more) for times in parts for more in (
                 {"piece": 9}, {"title": "Mail and small requests"}, {"out": True},
-                {"again": True})):
+                {"again": True}, {"piece": 9, "sentence": "Answered three requests."},
+                {"title": "Mail and small requests", "sentence": ""},
+                {"out": True, "sentence": "Answered three requests."})):
             with self.subTest(times=times, more=more):
                 self.assertEqual(self.post("put", {"times": times, **more}),
                                  {"piece": {"id": 16}}, "the piece that has it then")
@@ -316,6 +320,8 @@ class Changing(Asked):
                     {**times, "out": False}, {**times, "out": 1}, {**times, "again": False},
                     {**times, "again": "true"}, {**times, "out": True, "again": True},
                     {"piece": 9}, {**times, "piece": 9, "from": first},
+                    {**times, "sentence": "Answered three requests."},
+                    {**times, "piece": 9, "sentence": None}, {**times, "piece": 9, "sentence": 1},
                     {**times, "piece": 9, "day": "2026-03-10"}, {**times, "piece": -9},
                     {**times, "piece": 10 ** 11},
                     *({"times": given, "piece": 9} for given in (
@@ -343,15 +349,15 @@ class Changing(Asked):
         for change in (self.set_piece, self.join, self.put):
             change.assert_not_called()
 
-    def test_what_the_records_refuse_is_said_and_nothing_is_answered_beside_it(self):
+    def test_what_the_records_refuse_is_said_with_the_piece_that_has_the_title(self):
         for change, what, body in (
                 (self.set_piece, "set", {"piece": 14, "title": "Stock report"}),
                 (self.join, "join", {"piece": 17, "into": 16}),
                 (self.put, "put", {"times": [[at("13:45"), at("13:54")]], "out": True})):
             change.side_effect = TITLE_KNOWN
             with self.subTest(what=what):
-                self.assertEqual(self.refused((409, "title_known"), "POST", f"{WORK}/{what}", body),
-                                 str(TITLE_KNOWN))
+                self.assertEqual(self.ask("POST", f"{WORK}/{what}", body), (409, {
+                    "error": "title_known", "message": str(TITLE_KNOWN), "piece": 14}))
         self.piece.assert_not_called()
 
 
@@ -451,7 +457,7 @@ class WhoMayAsk(Asked):
                    if "/work/" in change.path.pattern}
         self.assertEqual({name: change.keys for name, change in entries.items()}, {
             "set": ("piece", "title", "counts", "day", "sentence"), "join": ("piece", "into"),
-            "put": ("times", "piece", "title", "out", "again")})
+            "put": ("times", "piece", "title", "out", "again", "sentence")})
 
 
 class OverAWeek(Asked):

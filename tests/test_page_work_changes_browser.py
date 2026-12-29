@@ -7,13 +7,15 @@ and by where the keyboard's place is then.
 """
 
 import unittest
+from datetime import timedelta
 
 from jobos.server import clock, work_names
 from tests import work_case
 from tests.test_page_browser import chrome
 from tests.test_page_tasks_browser import UNREACHABLE
-from tests.test_page_work_browser import Answered, Sized, Working, answer, loose, span, titled
-from tests.work_case import at
+from tests.test_page_work_browser import (
+    WHOLE_DAY, Answered, Sized, Working, answer, loose, span, titled)
+from tests.work_case import DESK, at
 
 HANDS = """
     /* What says of an element what it is for, beside its own words. */
@@ -99,7 +101,7 @@ BACK = ["That is taken back."]
 SENTENCE = "What was done on this day, in one sentence"
 JOINED = "What a piece that was joined says of it"
 RULES, PLANNING, COUNT, PHOTOS, UPDATE, MAIL = (title for title, _, _ in work_case.PIECES)
-WROTE = work_case.PIECES[0][1]
+WROTE, AGREED, ANSWERED = (work_case.PIECES[number][1] for number in (0, 1, 5))
 
 
 def put(*times, **where):
@@ -508,14 +510,113 @@ class TakenOut(Changed):
         self.assertIn("In no piece", self.seen["unnamed"]["all"])
 
     def test_a_piece_that_went_with_its_last_time_is_given_back_under_its_title(self):
-        """It has another number then."""
+        """It has another number then, and says of the day what it had said."""
         last, anew = self.seen["last"], self.seen["anew"]
         self.assertNotIn(MAIL, last["all"])
         self.assertEqual(last["place"], [self.written("16:12-16:30"), ""])
         self.assertEqual(anew["sent"], [
-            put("16:12-16:30", piece=6), put("16:12-16:30", title=MAIL), DAY])
+            put("16:12-16:30", piece=6, sentence=ANSWERED),
+            put("16:12-16:30", title=MAIL, sentence=ANSWERED), DAY])
         self.assertEqual((anew["done"], anew["said"]), (BACK, ""))
-        self.assertIn(MAIL, anew["all"])
+        for text in (MAIL, ANSWERED):
+            self.assertEqual((last["all"].count(text), anew["all"].count(text)), (0, 1))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Known(Changed):
+    """A title that another piece has or had. One of them is too old to be proposed, and since the
+    planning was joined to it, it has time on the Tuesday and that one's sentence."""
+
+    STEPS = """
+    const SENTENCE = "What was done on this day, in one sentence";
+    function saved() {
+      return presses("Save");
+    }
+    await presses("Change", "Photographs of the shelves");
+    types("Title", "count of the North shelves");
+    types(SENTENCE, "Sorted them.");
+    seen.two = await comes(saved);
+    seen.two.trouble = stands(".change .trouble");
+    seen.joined = await comes(function () { return presses("Join the two"); });
+    seen.apart = await comes(takesBack);
+    await presses("Change", "Photographs of the shelves");
+    types("Title", "Stock numbers");
+    await saved();
+    seen.old = await comes(function () { return presses("Join the two"); });
+    await takesBack();
+
+    await presses("Name it");
+    types("Piece of work", "Delivery notes");
+    seen.time = await comes(saved);
+    seen.time.trouble = stands(".change .trouble");
+    seen.put = await comes(function () { return presses("Put it there"); });
+    seen.again = await comes(takesBack);
+
+    await presses("Change", "Stock report");
+    seen.out = await comes(function () { return presses("Take out"); });
+    seen.back = await comes(takesBack);
+    seen.back.typed = field(SENTENCE).value;
+    """
+
+    @classmethod
+    def names(cls):
+        pieces = super().names()
+        for days, title, name in ((-60, "Stock numbers", "Stock report"),
+                                  (-50, "Delivery notes", None)):
+            cls.beside("09:00", "09:30", days)
+            [old] = cls.named(work_case.DAY + timedelta(days), {"title": title, "times": [
+                [DESK, *(at(one) + days * WHOLE_DAY for one in ("09:00", "09:30"))]]})
+            if name:
+                work_names.set_piece(cls.store, "acme", "person", old,
+                                     clock.of(cls.store, "acme"), cls.now, "command", title=name)
+                work_names.join(cls.store, "acme", "person", pieces[1], old, cls.now, "command")
+        return pieces
+
+    def test_two_pieces_with_one_title_can_be_joined_where_it_is_refused(self):
+        """The sentence that was typed with it is saved before that."""
+        two, joined = self.seen["two"], self.seen["joined"]
+        self.assertEqual((two["sent"], two["trouble"]), (
+            [["/set", {"piece": 4, "title": "count of the North shelves"}], DAY],
+            ["A piece with this title is there already. The two can be made one. Join the two"]))
+        said = {"piece": 4, "day": "2026-03-10", "sentence": "Sorted them."}
+        self.assertEqual(joined["sent"], [["/set", said], ["/join", {"piece": 4, "into": 3}], DAY])
+        self.assertEqual((joined["done"], joined["place"]), (self.says(
+            f"The sentence is saved. {PHOTOS} belongs to {COUNT} now, on every day."),
+            ["Change", COUNT]))
+        self.assertIn("Sorted them.", joined["all"])
+
+    def test_both_are_taken_back_together(self):
+        apart = self.seen["apart"]
+        said = {"piece": 4, "day": "2026-03-10", "sentence": work_case.PIECES[3][1]}
+        self.assertEqual(apart["sent"], [["/join", {"piece": 4, "into": None}], ["/set", said],
+                                         DAY])
+        self.assertEqual((apart["done"], apart["place"]), (BACK, ["Change", PHOTOS]))
+
+    def test_a_piece_is_named_as_it_is_called_now(self):
+        self.assertEqual(self.seen["old"]["done"], self.says(
+            f"{PHOTOS} belongs to Stock report now, on every day."))
+
+    def test_time_can_be_put_into_the_piece_that_has_the_typed_title(self):
+        time, there, again = (self.seen[step] for step in ("time", "put", "again"))
+        self.assertEqual((time["sent"], time["trouble"]), (
+            [put("13:45-13:54", title="Delivery notes"), DAY],
+            ["A piece with this title is there already. The time can be put into it. "
+             "Put it there"]))
+        self.assertEqual((there["sent"], again["sent"]), (
+            [put("13:45-13:54", piece=8), DAY], [put("13:45-13:54", again=True), DAY]))
+        self.assertEqual((there["done"], again["done"]),
+                         (self.says("13:45-13:54 is in Delivery notes now."), BACK))
+        self.assertIn("Delivery notes", there["all"])
+
+    def test_the_sentence_comes_back_with_the_only_time_of_its_day(self):
+        """The piece itself was there all the time, for it has another day. Its fields are open."""
+        out, back = self.seen["out"], self.seen["back"]
+        self.assertEqual((out["sent"], back["sent"]), (
+            [put("10:25-11:00", out=True), DAY],
+            [put("10:25-11:00", piece=7, sentence=AGREED), DAY]))
+        self.assertEqual((out["all"].count("Stock report"), back["all"].count("Stock report")),
+                         (0, 1))
+        self.assertEqual(back["typed"], AGREED)
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")

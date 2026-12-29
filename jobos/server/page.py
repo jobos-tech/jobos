@@ -156,7 +156,7 @@ CHANGES = (
            ("piece", "title", "counts", "day", "sentence")),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/work/join"), ("piece", "into")),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/work/put"),
-           ("times", "piece", "title", "out", "again")),
+           ("times", "piece", "title", "out", "again", "sentence")),
 )
 """What a page key that may change something can ask, each with `POST`: a task is dismissed,
 settings of a job are set or cleared, a variable of a job is set or removed, statements of its

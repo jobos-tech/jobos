@@ -263,14 +263,16 @@ function busy() {
 
 /* Send changes, one after the other, then ask for the day again and say what was done. Each of
    `steps` has the function that does it (`act`) with the `body` of its request, the body that takes
-   it `back`, and what it `says` (`worded`). `fields` is the identifier of the fields in which that
-   was typed: they go once everything was done, unless they `stay`. The keyboard's place goes to the
-   first element of `then` that is there, or of `undone` when it was taken back.
+   it `back`, and what it `says` (`worded`), or a function that says it of the piece in the answer.
+   `fields` is the identifier of the fields in which that was typed: they go once everything was
+   done, unless they `stay`. The keyboard's place goes to the first element of `then` that is there,
+   or of `undone` when it was taken back.
 
    What the server refuses stays typed, with its reason below it, and what was sent before that is
    done. The day is asked for again in that case too: the list was an old one, or the change was
-   made and its answer was lost. */
-async function change({ steps, fields, stay, then, undone }) {
+   made and its answer was lost. Where a typed title is that of another piece, a button behind the
+   reason has the words of `offer` and does with that piece what `offer` does. */
+async function change({ steps, fields, stay, then, undone, offer }) {
   if (sending) {
     return;
   }
@@ -280,9 +282,12 @@ async function change({ steps, fields, stay, then, undone }) {
   sending = true;
   page.say("");
   while (done.length < steps.length && !refused) {
+    const step = steps[done.length];
     try {
-      await sent(steps[done.length]);
-      done.push(steps[done.length]);
+      const { piece } = await sent(step);
+      done.push(Object.assign({}, step, {
+        says: typeof step.says === "function" ? step.says(piece) : step.says
+      }));
     } catch (trouble) {
       refused = trouble;
     }
@@ -302,7 +307,11 @@ async function change({ steps, fields, stay, then, undone }) {
     did(done, undone);
   }
   if (refused) {
-    denied(fields, refusal(refused, steps[done.length].body));
+    const reason = denied(fields, refusal(refused, steps[done.length].body));
+    const { error, piece } = refused.answer || {};
+    if (reason && offer && error === "title_known" && piece) {
+      reason.append(" ", pressed(offer.says, function () { return offer.act(piece); }));
+    }
   } else {
     page.say(lost ? sentence(lost) : "");
     page.focus(then.map(byId).find(Boolean) || byId("title"));
@@ -312,12 +321,12 @@ async function change({ steps, fields, stay, then, undone }) {
 /* Where a piece has gone in the meantime, a step can have another body `or` for that. */
 async function sent(step) {
   try {
-    await step.act(step.body);
+    return await step.act(step.body);
   } catch (trouble) {
     if (trouble.error !== "no_piece" || !step.or) {
       throw trouble;
     }
-    await step.act(step.or);
+    return step.act(step.or);
   }
 }
 
@@ -353,7 +362,7 @@ function did(steps, undone) {
 }
 
 /* Say why something was not done: below its fields, or where these are gone, in the line of
-   status. */
+   status. Gives the element below the fields. */
 function denied(fields, says) {
   const trouble = byId(fields + "-trouble");
   if (trouble) {
@@ -362,6 +371,7 @@ function denied(fields, says) {
   } else {
     page.say(says);
   }
+  return trouble;
 }
 
 /* Of two pieces that were to be joined the day shows which one is gone, because it was asked for
@@ -398,12 +408,12 @@ function close(id) {
   page.focus(byId(id + "-open"));
 }
 
-/* Give a time to the piece that has the typed title, or else to a new one. The keyboard's place
-   goes on to the next time that can be named. */
-function give(id, one) {
+/* Give a time to a piece, or without one to that which has the typed title, or else to a new one.
+   The keyboard's place goes on to the next time that can be named. */
+function give(id, one, piece) {
   const title = line(drafts.get(id).title || "");
   const same = title.toLowerCase();
-  const there = choices().find(function (each) {
+  const there = piece ? { id: piece } : choices().find(function (each) {
     return [each.title].concat(each.joined || []).some(function (name) {
       return line(name).toLowerCase() === same;
     });
@@ -415,41 +425,49 @@ function give(id, one) {
       act: putting,
       body: Object.assign({ times: one.times }, there ? { piece: there.id } : { title: title }),
       back: Object.assign({ times: one.times }, one.back),
-      says: [between(one.from, one.to) + " is in ", { quoted: there ? there.title : title },
-             " now."]
+      says: function (its) {
+        return [between(one.from, one.to) + " is in ", { quoted: its.title }, " now."];
+      }
     }],
     then: all.slice(all.indexOf(one.from) + 1).map(function (from) {
       return ofTime(from) + "-open";
     }).concat("work-" + one.from),
-    undone: [id + "-open"]
+    undone: [id + "-open"],
+    offer: { says: "Put it there", act: function (its) { return give(id, one, its); } }
   });
 }
 
-/* Save what was typed of a piece. What is as it was is not sent. */
-function save(id, one) {
+/* The step that saves what was typed under a name, and none where it is as it was. */
+function saving(id, name, was, body, says) {
   const typed = drafts.get(id);
-  const steps = [];
-  function step(name, was, body, says) {
-    const now = line(name in typed ? typed[name] : was);
-    if (now !== line(was)) {
-      steps.push({ act: setting, body: body(now), back: body(was), says: says(now) });
-    }
-  }
-  step("title", one.title, function (text) {
-    return { piece: one.id, title: text };
-  }, function (text) {
-    return [{ quoted: one.title }, " is called ", { quoted: text }, " now."];
-  });
-  sentences(one).forEach(function (said) {
-    step("said-" + said.piece, said.text, function (text) {
+  const now = line(name in typed ? typed[name] : was);
+  return now === line(was) ? []
+    : [{ act: setting, body: body(now), back: body(was), says: says(now) }];
+}
+
+/* The steps that save the sentences that were typed of a piece. */
+function sayings(id, one) {
+  return sentences(one).flatMap(function (said) {
+    return saving(id, "said-" + said.piece, said.text, function (text) {
       return { piece: said.piece, day: found.day, sentence: text };
     }, function (text) {
       return ["The sentence is " + (text ? "saved." : "taken out.")];
     });
   });
+}
+
+/* Save what was typed of a piece. */
+function save(id, one) {
+  const steps = saving(id, "title", one.title, function (text) {
+    return { piece: one.id, title: text };
+  }, function (text) {
+    return [{ quoted: one.title }, " is called ", { quoted: text }, " now."];
+  }).concat(sayings(id, one));
   const place = [id + "-open"];
-  return steps.length ? change({ fields: id, steps: steps, then: place, undone: place })
-    : close(id);
+  return !steps.length ? close(id) : change({
+    fields: id, steps: steps, then: place, undone: place,
+    offer: { says: "Join the two", act: function (its) { return join(id, one, its); } }
+  });
 }
 
 /* Say that a piece is no work, or that it is, on every day. What was typed of it and not saved
@@ -470,40 +488,42 @@ function rate(id, one) {
   });
 }
 
-/* Join a piece to the one that is chosen, on every day. */
-function join(id, one) {
-  const into = choices().find(function (each) {
-    return String(each.id) === drafts.get(id).into;
-  });
-  if (!into) {
-    return denied(id, "No piece is chosen.");
-  }
-  return change({
+/* Join a piece to another one, on every day. The sentences that were typed of it are saved before
+   that. A title that was typed is not: from then on that of the other piece is shown. */
+function join(id, one, into) {
+  return !into ? denied(id, "No piece is chosen.") : change({
     fields: id,
-    steps: [{
+    steps: sayings(id, one).concat({
       act: joining,
-      body: { piece: one.id, into: into.id },
+      body: { piece: one.id, into: into },
       back: { piece: one.id, into: null },
-      says: [{ quoted: one.title }, " belongs to ", { quoted: into.title }, " now, on every day."]
-    }],
-    then: [ofPiece(into.id) + "-open"],
+      says: function (its) {
+        return [{ quoted: one.title }, " belongs to ", { quoted: its.title },
+                " now, on every day."];
+      }
+    }),
+    then: [ofPiece(into) + "-open"],
     undone: [id + "-open"]
   });
 }
 
-/* Take a stretch out of a piece. What lies in its gaps was not in the piece. A piece goes with its
-   last time, so to take that back can need a new one with its title. */
+/* Take a stretch out of a piece. What lies in its gaps was not in the piece. A sentence goes with
+   the last time of its day, and a piece with its last time of all, so to take that back can need
+   the sentence and a new piece with the title. */
 function takeOut(id, one, each) {
   const times = parted(each);
   const place = "work-" + each.from;
+  const said = one.sentences.find(function (its) { return its.piece === one.id; }) ||
+    one.sentences[0];
+  const again = one.stretches.length === 1 && said ? { sentence: said.text } : {};
   return change({
     fields: id,
     stay: true,
     steps: [{
       act: putting,
       body: { times: times, out: true },
-      back: { times: times, piece: one.id },
-      or: { times: times, title: one.title },
+      back: Object.assign({ times: times, piece: one.id }, again),
+      or: Object.assign({ times: times, title: one.title }, again),
       says: [between(each.from, each.to) + " is in no piece now."]
     }],
     then: one.stretches.slice(one.stretches.indexOf(each) + 1).map(function (other) {
@@ -761,7 +781,9 @@ function fields(id, one) {
     }
   });
   block.append(times, joined(field(id, "into", "Join to another piece", others, ""),
-    [button(id + "-join", "Join", function () { return join(id, one); })]),
+    [button(id + "-join", "Join", function () {
+      return join(id, one, Number(drafts.get(id).into));
+    })]),
   joined(make("p", "controls"), [button(id + "-counts", one.counts ? "This was no work"
     : "This was work", function () { return rate(id, one); })]),
   make("p", "hint", "The sentence and the times are those of this day. The rest holds for every " +

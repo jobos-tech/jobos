@@ -23,7 +23,8 @@ What is here is how a query and a body are read, and what an answer is made of:
                                                        where `into` is null
     POST /v1/owner/jobs/<job>/work/put                 put `times`, each from one minute to another,
                                                        into a piece, into a new one, out of every
-                                                       one, or back to what has no name
+                                                       one, or back to what has no name. With a
+                                                       `sentence` the piece says that of the day
 
 A day is written `YYYY-MM-DD` and is one by the clock of the job. Without `day` the first request
 gives today. It takes `words` as well: how many characters the rows of the stretches may have
@@ -140,13 +141,15 @@ def _changed(handler, job: str, what: str, by: clock.Clock) -> dict:
         piece = piece if into is None else into
     else:
         times = _times(body.pop("times", None))
-        if not times or len(body) != 1 or not (
-                _whole(piece) or isinstance(body.get("title"), str)
-                or body.get("out") is True or body.get("again") is True):
+        if (not times or len(set(body) - {"sentence"}) != 1
+                or not isinstance(body.get("sentence", ""), str) or not (
+                    _whole(piece) or isinstance(body.get("title"), str)
+                    or body.get("out") is True or body.get("again") is True)):
             raise Refused(400, "bad_work", "time is put with `times`, a list of [from, to] in the "
                                            "order of time, whole minutes in seconds since 1970, "
                                            "and one of `piece`, a number, `title`, `out` and "
-                                           "`again`, which are true")
+                                           "`again`, which are true. It can have `sentence`, a "
+                                           "text, beside them")
         piece = work_names.put(store, job, writer, times, by, settings, now, way, **body)
     if piece is None:
         return {"piece": None}
