@@ -4,7 +4,8 @@
 
 This page is for whoever wants to know later what was decided in a job, who promised what, and what
 is still open. After it you can look through the sentences that the server keeps about this, read
-the words on which one rests, accept or correct what an agent wrote, and write your own.
+the words on which one rests, accept or correct what an agent wrote, and write your own. You can
+also have the job's agent read each new meeting for them.
 
 The server keeps single sentences about a job: what was decided, what somebody promised, what is
 still open. Each of them is a statement, and has a kind:
@@ -155,3 +156,37 @@ words from it, unless you keep them ([Deleting a stretch](privacy.md#deleting-a-
 The commands were tried on Debian 13 at a terminal at which a script typed, beside a real server and
 after it was stopped, with a meeting and a document that were made for the test and with statements
 that a script sent as an agent would. None of this has been tried on macOS or Windows.
+
+## What the job's agent writes and finds
+
+An agent that was given the tools of the job ([Giving an agent the recordings](agents.md)) can
+answer from the statements: "What did we decide about the pilot?", or "What do I owe Ada?". It is
+given those that you have accepted by themselves, and the unread ones under a sentence that says
+that nobody has checked them.
+
+It can also write some down: from a meeting or a document that it has read in the same chat, each
+with its quote, and what you ask it in a chat to keep. All of these are unread until you accept
+them. The agent has no tool that accepts, corrects, withdraws or removes a statement.
+
+```
+jobos server job set acme --read-meetings on
+```
+
+has a Hermes agent do so every day by itself: [the daily pass](agents.md#the-daily-pass) then reads
+each new meeting for statements after it has written its records. This is off until you turn it on.
+It takes more of your agent's model each day, and `jobos server usage` shows what the pass takes as
+a whole ([What the agent's models took](agents.md#what-the-agents-models-took)). `off` ends it, and
+the statements that are there stay.
+
+The pass reads a meeting that began after you turned this on, lasts two hours at most, and has a
+transcript and a record of it. It reads each one once. Where the server could take nothing of what
+the agent wrote, the meeting is read once more on another day. A run reads eight meetings at the
+most and no more than two hours of them together, the shortest first. The others wait for the next
+run, for as long as they are among those of the last fourteen days. A longer meeting, and one from
+before you turned this on, is read when you ask for it in a chat: "Read the meetings of this week
+for statements."
+
+The server holds each quote against the transcript. Whether the sentence says what was meant,
+whether something that was taken back later is still there as a decision, and what is missing, only
+you can tell. No model has written a statement for JobOS yet: a script went the steps of the pass,
+with statements that were made for the test.

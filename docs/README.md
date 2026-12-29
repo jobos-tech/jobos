@@ -35,19 +35,20 @@ It is built as an extension of [Hermes Agent](https://github.com/NousResearch/he
 agent, its models and its chats are Hermes's, and JobOS adds what a job needs around them.
 
 **Status: early development.** What exists today is the recording side and the first things made
-from it: a server, clients that record a computer and deliver the recordings to it, a first run
-that sets a computer up, commands that show when a job was recorded and cut a picture of the screen
-at any moment, a page of the server that shows a day of a job and plays it, meetings that the
-server finds in the recorded sound and writes transcripts of, the words that stood on the recorded
-screens, which the server reads where a recognizer for them is installed and finds again ([The
-words on the screens](screen-words.md#the-words-on-the-screens)), notes that the server keeps about each job, a
-plugin through which a Hermes agent asks for all of this and writes the records of meetings and
-days, a program that gives the same tools to an agent of another kind, and a command that signs a
-Hermes agent in to the ChatGPT, Claude or Grok plan that you pay for ([Signing the agent in to your
-plan](agents.md#signing-the-agent-in-to-your-plan)). Of a list of tasks the server's side, its place on the
-server's page and the reader of your chats that delivers to it are built, and nothing drafts a reply
-yet. Not everything that is built has been tried on a real computer: the table under
-[Status](../ARCHITECTURE.md#status) keeps the list and says of each part what was tried.
+from it: a server, clients that record a computer and deliver the recordings to it, a first run that
+sets a computer up, commands that show when a job was recorded and cut a picture of the screen at
+any moment, a page of the server that shows a day of a job and plays it, meetings that the server
+finds in the recorded sound and writes transcripts of, the words that stood on the recorded screens,
+which the server reads where a recognizer for them is installed and finds again ([The words on the
+screens](screen-words.md#the-words-on-the-screens)), notes that the server keeps about each job, a
+plugin through which a Hermes agent asks for all of this and writes the records of meetings and days
+and what was decided and promised in them, a program that gives the same tools to an agent of
+another kind, and a command that signs a Hermes agent in to the ChatGPT, Claude or Grok plan that
+you pay for ([Signing the agent in to your plan](agents.md#signing-the-agent-in-to-your-plan)). Of a
+list of tasks the server's side, its place on the server's page and the reader of your chats that
+delivers to it are built, and nothing drafts a reply yet. Not everything that is built has been
+tried on a real computer: the table under [Status](../ARCHITECTURE.md#status) keeps the list and
+says of each part what was tried.
 
 ## How it is built
 
