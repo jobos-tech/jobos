@@ -76,11 +76,11 @@ class OnAMac(stand_ins.Computer):
                                   (client_cli, "_allow", ALLOW),
                                   (client_cli, "_system", lambda: "darwin"),
                                   (macos, "ask", self.macos_asks),
-                                  (macos, "allowed", lambda app: {"screen": True,
+                                  (macos, "allowed", lambda app: {"screen": self.asked > 0,
                                                                   "microphone": "granted"})):
             self.enterContext(mock.patch.object(target, name, put))
 
-    def macos_asks(self, app):
+    def macos_asks(self, app, wait=True):
         """macOS shows its questions, and the person answers them with yes."""
         self.asked += 1
         self.recorder("recording")

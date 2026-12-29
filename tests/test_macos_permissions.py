@@ -464,6 +464,7 @@ class OnAMac(unittest.TestCase):
         self.home.mkdir()
         self.temporary.mkdir()
         self.mac = Mac(self.tmp)
+        self.terminal = True
         self.app = self.home / "Applications" / "JobOS.app"
         self.openssl_of_macos = macos_sign.OPENSSL
         for patch in (
@@ -472,6 +473,7 @@ class OnAMac(unittest.TestCase):
                                              "JOBOS_HOME": str(self.tmp / "jobos"),
                                              **self.mac.environment()}),
                 mock.patch.object(client_cli, "_system", lambda: "darwin"),
+                mock.patch.object(client_cli, "_at_a_terminal", lambda: self.terminal),
                 mock.patch.object(macos_build, "_system", lambda: "darwin"),
                 mock.patch.object(macos, "app_dirs", lambda: (
                     self.home / "Applications", self.tmp / "Applications")),
@@ -581,6 +583,48 @@ class Allow(OnAMac):
         asking = [words for words in self.mac.calls("open") if "state" not in words]
         self.assertEqual([words[-3:] for words in asking],
                          [["--args", "--for", str(os.getpid())]])
+
+    def test_without_a_terminal_macos_asks_and_nobody_is_waited_for(self):
+        """As an agent's tool runs the command. What it prints is what the agent passes on."""
+        self.terminal = False
+        code, out, err = self.client("allow")
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "macOS asks about the application JobOS now, on the screen of this "
+                              "Mac. This command has no terminal, so it does not wait for the "
+                              "answers.\n")
+        self.assertEqual(err, (
+            f"jobos: somebody at the Mac has to answer: {client_cli.MACOS_STEPS}. The recording "
+            "begins by itself a few seconds after the last answer. `jobos client status` says then "
+            "whether the recorder records.\n"))
+        self.assertEqual(self.mac.kept["asked"], [[APPLICATION, "microphone"],
+                                                  [APPLICATION, "screen"]])
+        [asking] = [words for words in self.mac.calls("open") if "state" not in words]
+        self.assertEqual(asking, ["-n", str(self.app)], "it does not end with this command")
+
+    def test_without_a_terminal_it_ends_well_where_there_is_nothing_left_to_ask(self):
+        for allows in (["microphone", "screen"], ["screen"]):
+            with self.subTest(allows):
+                self.mac.change(allows=allows, screen={}, microphone={}, noted=False)
+                self.terminal = True
+                said = self.client("allow")
+                self.terminal = False
+                self.mac.change(asked=[])
+                self.assertEqual(self.client("allow"), said)
+                self.assertEqual((said[0], self.mac.kept["asked"]), (0, []))
+
+    def test_without_a_terminal_a_microphone_that_was_never_asked_about_is_asked_about(self):
+        self.client("allow")
+        self.mac.change(asked=[], microphone={})
+        self.terminal = False
+        self.assertEqual(self.client("allow")[0], 1)
+        self.assertEqual(self.mac.kept["asked"], [[APPLICATION, "microphone"]])
+
+    def test_without_a_terminal_an_application_that_does_not_open_is_named_too(self):
+        self.terminal = False
+        self.mac.change(fails=["open"])
+        code, _, err = self.client("allow")
+        self.assertEqual(code, 1)
+        self.assertTrue(err.startswith("jobos: macOS did not open the helper application at "), err)
 
     def test_an_application_that_macos_does_not_open_is_named_with_what_macos_said(self):
         self.mac.change(fails=["open"])
@@ -878,11 +922,14 @@ class CtrlC(Building):
     def leaves(self, *words, at, **environment):
         """Run `jobos client ...` and press Ctrl-C once the program `at` stands."""
         self.mac.change(stands=[at])
+        ends = os.openpty()
+        for end in ends:
+            self.addCleanup(os.close, end)
         with subprocess.Popen(
                 [sys.executable, "-c", COMMAND, "client", *words], start_new_session=True,
                 env=dict(os.environ, PYTHONPATH=str(ROOT), TMPDIR=str(self.temporary),
                          **environment),
-                cwd=self.home, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                cwd=self.home, stdin=ends[1], stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE, text=True) as command:
             try:
                 deadline = time.monotonic() + 60

@@ -144,7 +144,8 @@ one that started the chain of programs. So there are two cases:
   ```
 
   It has macOS open the application, waits until the screen is allowed, and ends with what macOS
-  allows the application.
+  allows the application. Without a terminal, as where an agent runs it, it waits for nobody: the
+  application asks by itself, and the command ends with status 1 and what is to be answered.
 
 - **The recorder is started by hand in a terminal.** Then everything it starts counts as part of
   the terminal application, and that one needs the permissions. To be asked in its name, run the

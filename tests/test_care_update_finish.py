@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import autostart, files, hermes, hermes_plugin, update
+from jobos.client import cli as client_cli
 from jobos.client.recorder import macos, macos_build
 from jobos.server import run, store
 from tests.care_update_support import NEW, OLD, SYSTEMS, Computer
@@ -608,7 +609,7 @@ class Helper(Finishing):
         for patch in (mock.patch.object(macos_build, "_recorder_runs",
                                         lambda: "client" in self.roles),
                       mock.patch.object(macos_build, "_ask_anew", self.asks),
-                      mock.patch.object(update, "_at_a_terminal", lambda: True),
+                      mock.patch.object(client_cli, "_at_a_terminal", lambda: True),
                       mock.patch.object(macos, "ask", lambda app, wait: None),
                       mock.patch.object(macos, "allowed", lambda app: {
                           "screen": True, "microphone": "granted"})):

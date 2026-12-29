@@ -331,15 +331,21 @@ def _refused(error: OSError) -> str:
     return paths.refused(error) or error.strerror or str(error)
 
 
-NOTHING_RECORDED = (
-    "jobos: nothing is recorded: the recorder runs, and macOS does not let it record the screen. "
-    f"Somebody at the Mac has to answer macOS's questions about JobOS: {client_cli.MACOS_STEPS}. "
-    "The recording begins by itself a few seconds after the last answer. Where it does not, "
-    "`jobos client allow` at the Mac has macOS ask again.")
+_KEPT = ("jobos: nothing is recorded: the recorder runs, and macOS does not let it record the "
+         "screen. ")
+
+ANSWER_MACOS = (
+    f"{_KEPT}Somebody at the Mac has to answer macOS's questions about JobOS: "
+    f"{client_cli.MACOS_STEPS}. The recording begins by itself a few seconds after the last "
+    "answer. Where it does not, `jobos client allow` at the Mac has macOS ask again.")
+ASK_MACOS = (
+    f"{_KEPT}Run `jobos client allow` at the Mac and answer macOS's questions: "
+    f"{client_cli.MACOS_STEPS}. The recording begins by itself a few seconds after the last "
+    "answer.")
 """The last words where macOS keeps the recorder from the screen, for whoever reads them, who can be
-an agent away from the Mac. They do not go by whether a question stands on the screen: one that
-outlives the program that asked leads nowhere, because the answer about the microphone closes it and
-no question about the screen follows."""
+an agent away from the Mac: where this command has had macOS ask, and where it has not. A question
+that stands on the screen in the second case is one that an earlier command has left, and the answer
+to it can lead nowhere. So the first step there is the command that asks."""
 
 
 def _joined(words: list[str]) -> str:
@@ -644,12 +650,14 @@ class _Finish:
         status = self.close()
         # Last of all: whatever ends the command while it waits for the person finds both roles
         # running and every other step taken.
+        asked = False
         if self.questions:
-            refused = not self.has_macos_ask()
+            lets = self.has_macos_ask()
+            asked, refused = lets is not None, not lets
         if refused:
             sys.stdout.flush()
-            print(NOTHING_RECORDED if autostart.runs("client") else client_cli.MACOS_REFUSES,
-                  file=sys.stderr, flush=True)
+            print(client_cli.MACOS_REFUSES if not autostart.runs("client") else
+                  ANSWER_MACOS if asked else ASK_MACOS, file=sys.stderr, flush=True)
             return 1
         return status
 
@@ -702,7 +710,8 @@ class _Finish:
         print("The application JobOS, through which the recorder works, is built again now. "
               "Where it comes out different, macOS asks again whether JobOS may record, and "
               "nothing is recorded until somebody at this Mac has answered."
-              + (" So stay at the Mac until this command has ended." if _at_a_terminal() else "")
+              + (" So stay at the Mac until this command has ended."
+                 if client_cli._at_a_terminal() else "")
               + (" This is the last time that an update asks this of you: JobOS signs the "
                  "application with a certificate that it has made on this Mac, and from now on "
                  "macOS goes by the certificate and not by the one build." if certificate else ""))
@@ -873,25 +882,23 @@ class _Finish:
 
         return macos.allowed(str(self.helper)).get("screen") is False
 
-    def has_macos_ask(self) -> bool:
+    def has_macos_ask(self) -> bool | None:
         """Have macOS ask about the application that was built, wait for the answers, and return
-        whether it lets JobOS record the screen. A Ctrl-C ends the wait and nothing else.
+        whether it lets JobOS record the screen. None where macOS has not opened the application, so
+        that nothing was asked. A Ctrl-C ends the wait and nothing else.
 
         Without a terminal nothing is waited for. An agent's tool ends a command after a while, and
         the application would end with it, with its question still on the screen."""
         from jobos.client.recorder import macos
 
-        app, waits = self.questions[-1]["app"], _at_a_terminal()
-        print(client_cli.MACOS_ASKS if waits else
-              "macOS asks about the application JobOS now, on the screen of this Mac, for five "
-              "minutes. This command has no terminal, so it does not wait for the answers.",
-              flush=True)
+        app, waits = self.questions[-1]["app"], client_cli._at_a_terminal()
+        print(client_cli.MACOS_ASKS if waits else client_cli.MACOS_ASKS_ALONE, flush=True)
         try:
             macos.ask(app, waits)
         except OSError as error:
             print(f"jobos: macOS did not open the helper application at {macos.bundle(app)}: "
                   f"{error}", file=sys.stderr)
-            return False
+            return None
         except KeyboardInterrupt:
             print()     # below the sign that the terminal wrote for the Ctrl-C
         return waits and client_cli._macos_lets(app)
@@ -1074,12 +1081,6 @@ def _update(dirs: paths.Dirs, copy: bool) -> int:
     if autostart._system() == "win32":
         return _in_a_window(dirs, found, journal)
     return _upgrade(dirs, found, journal)
-
-
-def _at_a_terminal() -> bool:
-    """Whether somebody can be waited for: the input is a terminal. The tool with which an agent
-    runs a command gives it none as a rule, and ends it after a few minutes."""
-    return sys.stdin is not None and sys.stdin.isatty()
 
 
 @contextlib.contextmanager

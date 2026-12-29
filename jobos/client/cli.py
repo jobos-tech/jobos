@@ -918,9 +918,17 @@ def _system() -> str:
     return sys.platform
 
 
+def _at_a_terminal() -> bool:
+    """Whether somebody can be waited for: the input is a terminal. The tool with which an agent
+    runs a command gives it none as a rule, and ends it after a few minutes."""
+    return sys.stdin is not None and sys.stdin.isatty()
+
+
 def _allow_command(args: argparse.Namespace) -> int:
     """`jobos client allow`, which a Ctrl-C ends with one sentence. `jobos setup` asks through
-    `_allow` itself: it ends with that Ctrl-C too, and has a sentence of its own for it."""
+    `_allow` itself: it ends with that Ctrl-C too, and has a sentence of its own for it. Without a
+    terminal it waits for the answers all the same, because the steps after it need them."""
+    args.waits = _at_a_terminal()
     try:
         return _allow(args)
     except KeyboardInterrupt:
@@ -969,7 +977,7 @@ def _allow(args: argparse.Namespace) -> int:
               "recorder then records what they name without asking the system for anything.")
         return 0
     if system == "darwin":
-        return _allow_macos(cfg)
+        return _allow_macos(cfg, getattr(args, "waits", True))
 
     # Whether it runs, and the command that starts it, are what `jobos client status` says.
     status = _read(pairing.recorder_dir(dirs) / "status.json")
@@ -1055,7 +1063,18 @@ MACOS_REFUSES = (
     "it, press the minus sign under the list, and run `jobos client allow` once more.")
 
 
-def _allow_macos(cfg: dict) -> int:
+MACOS_ASKS_ALONE = ("macOS asks about the application JobOS now, on the screen of this Mac. This "
+                    "command has no terminal, so it does not wait for the answers.")
+
+MACOS_ANSWER = (f"jobos: somebody at the Mac has to answer: {MACOS_STEPS}. The recording begins by "
+                "itself a few seconds after the last answer. `jobos client status` says then "
+                "whether the recorder records.")
+
+
+def _allow_macos(cfg: dict, waits: bool = True) -> int:
+    """Have macOS ask about the helper application for the settings `cfg`, and wait for the answers.
+    Without `waits` nobody is waited for where there is something to ask, and the status says that
+    it is not allowed yet."""
     from jobos.client.recorder import macos
 
     app = macos.app_program(cfg)
@@ -1067,17 +1086,27 @@ def _allow_macos(cfg: dict) -> int:
         print(f"jobos: {app} is not in an application (a directory whose name ends in .app), "
               "and macOS asks about an application only.", file=sys.stderr)
         return 1
-    print(MACOS_ASKS, flush=True)
+    alone = not waits and _is_open(macos.allowed(app))
+    print(MACOS_ASKS_ALONE if alone else MACOS_ASKS, flush=True)
     try:
-        macos.ask(app)
+        macos.ask(app, wait=not alone)
     except OSError as error:
         print(f"jobos: macOS did not open the helper application at {macos.bundle(app)}: "
               f"{error}", file=sys.stderr)
+        return 1
+    if alone:
+        print(MACOS_ANSWER, file=sys.stderr)
         return 1
     if not _macos_lets(app):
         print(MACOS_REFUSES, file=sys.stderr)
         return 1
     return 0
+
+
+def _is_open(allowed: dict) -> bool:
+    """Whether macOS has something to ask about an application that says this of what it is allowed
+    (`macos.allowed`). A microphone that was refused is no question any more."""
+    return not allowed.get("screen") or allowed.get("microphone") == "unknown"
 
 
 def _macos_lets(app: str) -> bool:

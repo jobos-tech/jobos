@@ -39,6 +39,16 @@ NOTHING = (
     "the last answer. Where it does not, `jobos client allow` at the Mac has macOS ask again.\n")
 
 
+ASK = (
+    "jobos: nothing is recorded: the recorder runs, and macOS does not let it record the screen. "
+    "Run `jobos client allow` at the Mac and answer macOS's questions: for the microphone (choose "
+    "Allow), for the screen (choose Open System Settings, turn JobOS on in the list there and "
+    "give the password of the account), and then whether JobOS is to be quit and opened again "
+    "(Quit & Reopen and Later are both right). The recording begins by itself a few seconds after "
+    "the last answer.\n")
+"""Where the command itself has asked nothing."""
+
+
 class Killed(BaseException):
     """What the end of the command from outside is here, as by a tool that ends it."""
 
@@ -61,7 +71,7 @@ class OnAMac(Finishing):
         self.terminal = True
         for patch in (mock.patch.object(macos_build, "_recorder_runs",
                                         lambda: "client" in self.roles),
-                      mock.patch.object(update, "_at_a_terminal", lambda: self.terminal),
+                      mock.patch.object(client_cli, "_at_a_terminal", lambda: self.terminal),
                       mock.patch.object(client_cli, "_system", lambda: self.system)):
             patch.start()
             self.addCleanup(patch.stop)
@@ -147,7 +157,7 @@ class TheQuestion(OnAMac):
             code, _, err = self.run_command("--finish")
         self.assertEqual((code, err), (1, (
             f"jobos: macOS did not open the helper application at {self.app}: The file does not "
-            f"exist.\n{NOTHING}")))
+            f"exist.\n{ASK}")))
 
     def test_where_no_recorder_runs_that_is_not_said_of_one(self):
         self.ends("client")
@@ -183,8 +193,8 @@ class WithoutATerminal(OnAMac):
         self.assertEqual(self.asked_with(), [["-n", str(self.app)]])
         self.assertEqual(self.mac.kept["asked"], BOTH_ASKED)
         self.assertTrue(out.endswith(
-            "\nmacOS asks about the application JobOS now, on the screen of this Mac, for five "
-            "minutes. This command has no terminal, so it does not wait for the answers.\n"), out)
+            "\nmacOS asks about the application JobOS now, on the screen of this Mac. This "
+            "command has no terminal, so it does not wait for the answers.\n"), out)
         self.assertNotIn("stay at the Mac", out)
         self.assertIn("nothing is recorded until somebody at this Mac has answered.\n", out)
         self.assert_both_run_and_nothing_is_left()
@@ -196,20 +206,13 @@ class WithoutATerminal(OnAMac):
         self.assertEqual(self.asked_with(),
                          [["-n", "-W", str(self.app), "--args", "--for", str(os.getpid())]])
 
-    def test_an_application_that_macos_does_not_open_is_named(self):
-        with mock.patch.object(macos, "ask", side_effect=OSError("The file does not exist.")):
-            code, _, err = self.run_command("--finish")
-        self.assertEqual((code, err), (1, (
-            f"jobos: macOS did not open the helper application at {self.app}: The file does not "
-            f"exist.\n{NOTHING}")))
-
 
 class ATerminal(unittest.TestCase):
     def test_it_is_told_by_the_input(self):
         for stdin, there in ((None, False), (io.StringIO(), False),
                              (mock.Mock(isatty=lambda: True), True)):
             with self.subTest(stdin), mock.patch.object(sys, "stdin", stdin):
-                self.assertIs(update._at_a_terminal(), there)
+                self.assertIs(client_cli._at_a_terminal(), there)
 
 
 class ALaterUpdate(OnAMac):
@@ -227,7 +230,8 @@ class ALaterUpdate(OnAMac):
         for words in (["--finish"], ["--finish", "--copy-records"]):
             with self.subTest(words):
                 code, out, err = self.run_command(*words)
-                self.assertEqual((code, err, self.events), (1, NOTHING, []))
+                self.assertEqual((code, err, self.events), (1, ASK, []),
+                                 "a question that stands can be one that leads nowhere")
                 self.assertIn(f"\nUp to date already: the helper application at {self.app}, ", out)
                 self.assertTrue(out.endswith(" and the server.\n"), out)
                 self.assertEqual(self.mac.kept["asked"], [], "the question that stands is enough")

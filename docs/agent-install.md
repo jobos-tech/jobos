@@ -110,7 +110,8 @@ you run it, and leave the answer to them. GNOME's dialog says that an app wants 
 without naming JobOS. If the computer has one screen, it is chosen already, and Share is all it
 takes. macOS asks [for the microphone and for the screen](../helpers/macos/README.md#permissions).
 The command waits some minutes for the answer, so let it run for ten. After a no, or no answer,
-`jobos client allow` has the system ask again. Run it once the person wants that.
+`jobos client allow` has the system ask again. Run it once the person wants that. On macOS it does
+not wait for the answers when it has no terminal, and says what the person has to answer.
 
 For a server on another computer the person runs `jobos setup` in a terminal of their own instead.
 It asks for a line with a code that is not for you to read

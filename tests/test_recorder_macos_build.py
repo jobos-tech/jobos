@@ -318,6 +318,7 @@ class AMac(unittest.TestCase):
                                              "USERPROFILE": str(self.home),
                                              "JOBOS_HOME": str(self.tmp / "jobos")}),
                 mock.patch.object(client_cli, "_system", lambda: "darwin"),
+                mock.patch.object(client_cli, "_at_a_terminal", lambda: True),
                 mock.patch.object(macos, "app_dirs", lambda: (self.own, self.of_the_mac))):
             patch.start()
             self.addCleanup(patch.stop)
