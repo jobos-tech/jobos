@@ -2,9 +2,10 @@
 lead."""
 
 import re
+import struct
 import unittest
 
-from tests.documents import anchors, fenced, headings, read
+from tests.documents import ROOT, anchors, fenced, headings, read
 from tests.test_agent_install import codes, refused, section
 
 README, INSTALL = read("README.md"), read("docs/install.md")
@@ -44,6 +45,28 @@ class FirstScreen(unittest.TestCase):
         [sentence] = [line for line in fenced(section(INSTALL, "## Installing"))[0]
                       if "docs/agent-install.md" in line]
         self.assertIn(sentence, fenced(section(README, "## Installing"))[0])
+
+
+class Picture(unittest.TestCase):
+    def setUp(self):
+        [(self.words, path)] = re.findall(r"!\[([^\]]*)\]\(([^()\s]+)\)", README)
+        self.data = (ROOT / path).read_bytes()
+
+    def test_it_stands_above_the_install_lines_and_is_told_in_words_too(self):
+        self.assertLess(README.index("!["), README.index("\n## Installing\n"))
+        self.assertGreater(len(self.words.split()), 10)
+
+    def test_the_file_is_small_and_holds_nothing_beside_the_picture(self):
+        """A program that writes a picture can add the time, its own name and that of a file."""
+        self.assertLessEqual(len(self.data), 200_000)
+        self.assertEqual(self.data[:8], b"\x89PNG\r\n\x1a\n")
+        kinds, at = [], 8
+        while at < len(self.data):
+            length, kind = struct.unpack(">I4s", self.data[at:at + 8])
+            kinds.append(kind)
+            at += length + 12
+        self.assertEqual((kinds[0], kinds[-1]), (b"IHDR", b"IEND"))
+        self.assertLessEqual(set(kinds), {b"IHDR", b"PLTE", b"tRNS", b"IDAT", b"IEND"})
 
 
 class Claims(unittest.TestCase):

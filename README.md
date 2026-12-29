@@ -5,6 +5,9 @@ happened: what stood on the screen at a quarter past ten, what was said in a cal
 seen a number. The recordings stay on a computer that you choose. Each job or customer has
 recordings and notes of its own, and you can let an AI agent answer questions from them.
 
+![The page of JobOS in a browser with a made-up day: when two computers were recorded, the screen of
+one of them at 10:17 with notes and a call, and what was said in that call](docs/images/a-day.png)
+
 ## Installing
 
 On Linux and macOS:
