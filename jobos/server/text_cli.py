@@ -80,6 +80,9 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
                     "time, in the order of time. A row marked = stood there when a window came to "
                     "the front, and one marked + was first seen later.")
     activity.add_argument("job")
+    activity.add_argument("--app", metavar="NAME",
+                          help="only the times at which an application with NAME in its name was "
+                               "in front, whatever its case")
     _name_a_stretch(activity, "the last hour")
     activity.add_argument("--json", action="store_true")
     activity.set_defaults(run=guarded(_refused(_activity)), refuse=activity.error)
@@ -237,21 +240,25 @@ def _activity(args: argparse.Namespace) -> int:
         by = clock.of(store, args.job)
         first, last = _stretch(args, now, by)
         settings, clients = run.command_settings(paths.dirs()), _asked_for(store, args)
-        answer = _told(store, args.job, settings, first, last, now, by, clients)
-        stands = store.screen_text.state()
+        answer = _told(store, args.job, settings, first, last, now, by, clients, args.app)
+        names, stands = _names(store, args.job), store.screen_text.state()
     if args.json:
         return _print(answer)
+    unnoted = [_without_a_log(names[its["client"]], its["unnoted"], by)
+               for its in answer["reading"]["computers"] if its.get("unnoted")]
     if not answer["reading"]["computers"]:
         tasks_cli._say(_nobody(args.job))
-    elif not answer["text"]:
+    elif not answer["text"] and not unnoted:
         # Of a few seconds the digest does not say that nothing was recorded, and it never lists the
         # pictures that still wait for their reading.
         recorded = any(its["recorded"] for its in answer["reading"]["computers"])
         tasks_cli._say("What was recorded in that time is not read yet." if recorded
                        else "Nothing was recorded in that time.")
     else:
-        for row in answer["text"].split("\n"):
+        for row in filter(None, answer["text"].split("\n")):
             tasks_cli._say(tasks_cli._escaped(row))
+        for sentence in unnoted:
+            tasks_cli._say(sentence)
     if answer["reading"]["sentence"]:
         tasks_cli._say()
         tasks_cli._say(text_engines.standing(settings, stands, by))
@@ -316,7 +323,7 @@ def _paired(store: Store, job: str) -> list[Client]:
 
 
 def _told(store: Store, job: str, settings: dict, first: int, last: int, now: int,
-          by: clock.Clock, clients: list[str] | None) -> dict:
+          by: clock.Clock, clients: list[str] | None, app: str | None = None) -> dict:
     """What stood on the screens in a stretch, as the request `activity` answers it
     (`text_api.told`), with the text by the clock of the job.
 
@@ -324,14 +331,15 @@ def _told(store: Store, job: str, settings: dict, first: int, last: int, now: in
     which the clock changes is asked for in two, and the two texts stand under each other. A line
     above each says from when to when it goes, with the offset. A text in which a time comes twice
     has that line as well."""
-    whole = text_api.told(store, job, settings, first, last, now, by.offset(first) // 60, clients)
+    whole = text_api.told(store, job, settings, first, last, now, by.offset(first) // 60, clients,
+                          app)
     parts = list(pairwise([first, *by.turns(first, last), last]))
     if len(parts) == 1 and not by.twice(first) and not by.twice(last - 1):
         return whole
     told = []
     for begins, ends in parts:
         text = text_api.told(store, job, settings, begins, ends, now, by.offset(begins) // 60,
-                             clients)["text"]
+                             clients, app)["text"]
         if text:
             # With its last second and not its end, which can be the moment at which the clock
             # changes and shows another time already.
@@ -419,8 +427,8 @@ def _how_far(name: str, numbers: dict, its: dict, job: str, settings: dict, by: 
 
 
 def _without_a_log(name: str, unnoted: list[list[float]], by: clock.Clock) -> str:
-    """The sentence after a search in an application that says where the log of a computer does not
-    reach over what was recorded: the longest such time, and how many others there are."""
+    """The sentence that says, where one application was asked for, where the log of a computer does
+    not reach over what was recorded: the longest such time, and how many others there are."""
     begins, ends = max(unnoted, key=lambda one: one[1] - one[0])
     others = len(unnoted) - 1
     return (f"Nothing is noted of the windows of {name} from {by.span(begins, ends)}"

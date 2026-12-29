@@ -426,14 +426,43 @@ class Command(Log, test_text_cli.CommandCase):
         self.assertIn("In front: A\\x1b[2J 5 min\n", out)
         self.assertIn("A\\x1b[2J: t\\x07\n", out)
 
+    def told(self, *words) -> str:
+        status, out, _ = self.command("activity", "acme", "--from", str(T0), "--to", str(T0 + P),
+                                      *words)
+        self.assertEqual(status, 0)
+        return out
+
     def test_with_json_it_prints_the_answer_of_the_request(self):
         self.shown(T0, (0, "one"), ended=T0 + P)
         self.noted((0, SHEET), end=P)
-        status, out, _ = self.command("activity", "acme", "--from", str(T0), "--to", str(T0 + P),
-                                      "--json")
-        answer = json.loads(out)
-        self.assertEqual((status, answer["text"].split("\n")[0]),
-                         (0, "In front: LibreOffice Calc 5 min"))
+        self.assertEqual(json.loads(self.told("--json"))["text"].split("\n")[0],
+                         "In front: LibreOffice Calc 5 min")
+        answer = json.loads(self.told("--json", "--app", "mail"))
+        self.assertEqual((answer["application"], answer["text"]),
+                         ("mail", 'In front: nothing with "mail" in its name'))
+
+    def test_a_person_asks_for_one_application_as_the_agent_does(self):
+        self.shown(T0, (0, "one"), (60, "two"), ended=T0 + P)
+        self.noted((0, SHEET), (60, MAIL), end=200)
+        times = [test_text_cli.at(T0 + second, "%H:%M:%S") for second in (0, 60)]
+        out = self.told("--app", "calc")
+        self.assertTrue(out.startswith(
+            f"In front: LibreOffice Calc 1 min\n{times[0]} to {times[1]}  LibreOffice Calc: "
+            "north-shelves-count.ods\n  = one\nNothing is noted of the windows of studio from "
+            f"{test_text_cli.span(T0 + 200, T0 + P)}, so `--app` finds nothing there.\n"), out)
+        self.assertNotIn("noted", self.told())
+
+    def test_without_a_log_nothing_is_said_not_to_be_read(self):
+        self.shown(T0, (0, "one"), ended=T0 + P)
+        out = self.told("--app", "calc")
+        self.assertTrue(out.startswith(
+            "Nothing is noted of the windows of studio from "
+            f"{test_text_cli.span(T0, T0 + P)}, so `--app` finds nothing there.\n"), out)
+
+    def test_an_application_has_to_be_named(self):
+        status, out, err = self.command("activity", "acme", "--app", " ")
+        self.assertEqual((status, out, err), (
+            1, "", "jobos: an application is asked for by a part of its name\n"))
 
 
 if __name__ == "__main__":
