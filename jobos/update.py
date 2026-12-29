@@ -609,10 +609,7 @@ class _Finish:
         recorder = self.found.roles["client"]
         builds = self.can_build and (recorder.by_entry or not recorder.runs)
         if builds:
-            print("The application JobOS, through which the recorder works, is built again now. "
-                  "Where it comes out different, macOS asks again whether JobOS may record, and "
-                  "nothing is recorded until somebody at this Mac has answered. So stay at the "
-                  "Mac until this command has ended.")
+            self.announce_build()
         sys.stdout.flush()
         self.journal = _begin(self.dirs, self.found, ends, (earlier or {}).get("jobos"),
                               copy or bool((earlier or {}).get("copy_records")))
@@ -690,6 +687,24 @@ class _Finish:
                        + (" Its entry tries again at the next login." if later else ""))
 
     # The steps, in their order.
+
+    def announce_build(self) -> None:
+        """Say that macOS may ask about the application that is built again, so that the person
+        stays at the Mac. Nothing is said where one certificate signs this build and the one before,
+        because macOS then asks nothing. Where the application gets the certificate of this Mac now,
+        it is the last time that an update needs the person."""
+        from jobos.client.recorder import macos, macos_build
+
+        certificate, _ = macos_build.certificate()
+        if not macos_build.asks_about_next(macos.bundle(str(self.helper)), certificate):
+            return
+        print("The application JobOS, through which the recorder works, is built again now. "
+              "Where it comes out different, macOS asks again whether JobOS may record, and "
+              "nothing is recorded until somebody at this Mac has answered. So stay at the "
+              "Mac until this command has ended."
+              + (" This is the last time that an update asks this of you: JobOS signs the "
+                 "application with a certificate that it has made on this Mac, and from now on "
+                 "macOS goes by the certificate and not by the one build." if certificate else ""))
 
     def end(self, role: str) -> None:
         with self.trying(f"the {_NOUN[role]} could not be ended"):

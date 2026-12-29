@@ -5,7 +5,9 @@ scripts in a temporary directory, which is the whole `PATH` while a build runs, 
 to the few programs of the system that the build script uses. The script runs on a copy of
 the application's sources, so that nothing is written into the repository, and the command
 `jobos client helper build` runs for an account whose home is a temporary directory. So does
-the step of `jobos setup` that offers the build.
+the step of `jobos setup` that offers the build. The command signs ad hoc here, as
+`JOBOS_SIGN_IDENTITY` asks it to; the certificate of a Mac is the subject of
+`tests.test_macos_sign_build`.
 """
 
 import contextlib
@@ -119,13 +121,13 @@ def tree(root):
             for path in sorted(root.rglob("*")) if path.is_file()}
 
 
-def built(sources, app, identity="-"):
+def built(sources, app, identity="-", keychain=()):
     """The calls that build the application at `app` from `sources` and sign it."""
     return [
         call("swiftc", "-O", "-swift-version", "5", "-target", "arm64-apple-macos15.0",
              sources / "JobOS.swift", "-o", app / "Contents" / "MacOS" / "JobOS"),
         call("codesign", "--force", "--timestamp=none", "--options", "runtime",
-             "--entitlements", sources / "JobOS.entitlements", "-s", identity, app),
+             "--entitlements", sources / "JobOS.entitlements", *keychain, "-s", identity, app),
         call("codesign", "--verify", "--strict", app)]
 
 
@@ -219,6 +221,18 @@ class BuildScript(unittest.TestCase):
         code, _, err = self.build(str(named), JOBOS_SIGN_IDENTITY="JobOS signing")
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.tools.calls(), self.built(named / "JobOS.app", "JobOS signing"))
+
+    def test_the_keychain_file_that_the_identity_is_in_is_named_to_codesign(self):
+        named, sha1 = self.tmp / "out", "0123456789ABCDEF" * 2 + "01234567"
+        for name, shell in SHELLS:
+            for file in ("/a place/with \"two\"  blanks.keychain-db", ""):
+                with self.subTest(name, file=file):
+                    code, _, err = self.build(str(named), shell=shell, JOBOS_SIGN_IDENTITY=sha1,
+                                              JOBOS_SIGN_KEYCHAIN=file)
+                    self.assertEqual((code, err), (0, ""))
+                    self.assertEqual(self.tools.calls(), built(
+                        self.sources, named / "JobOS.app", sha1,
+                        ("--keychain", file) if file else ()))
 
     def test_an_identity_that_is_empty_means_the_ad_hoc_signature(self):
         named = self.tmp / "out"
@@ -406,9 +420,8 @@ class AMacWithTools(AMac):
     def setUp(self):
         super().setUp()
         self.tools = Tools(self.tmp)
-        os.environ.update(self.tools.environment())
-        for name in ("JOBOS_SIGN_IDENTITY", "STAND_IN_FAILS", "STAND_IN_BUILD",
-                     "STAND_IN_SYSTEM"):
+        os.environ.update(self.tools.environment(), JOBOS_SIGN_IDENTITY="-")
+        for name in ("STAND_IN_FAILS", "STAND_IN_BUILD", "STAND_IN_SYSTEM"):
             os.environ.pop(name, None)
         # The system's directory for temporary files is the test's too, so that it can be
         # seen that the build keeps out of it.
@@ -460,12 +473,12 @@ class Build(AMacWithTools):
 
     def test_a_second_build_replaces_the_first_and_has_macos_asked_about_it(self):
         self.build(STAND_IN_BUILD="the first build")
-        for number, identity in enumerate((None, "", "-")):
+        for number, identity in enumerate(("-", "JobOS signing")):
             with self.subTest(identity), \
                     mock.patch.object(macos_build, "_ask_anew") as asks_anew:
                 (self.app / "Contents" / "left by the build before").touch()
-                signing = {} if identity is None else {"JOBOS_SIGN_IDENTITY": identity}
-                code, out, err = self.build(STAND_IN_BUILD=f"build {number}", **signing)
+                code, out, err = self.build(STAND_IN_BUILD=f"build {number}",
+                                            JOBOS_SIGN_IDENTITY=identity)
                 self.assertEqual((code, err), (0, ""))
                 self.assertEqual(out, "".join(BUILT.format(app=self.app, more="")
                                               .splitlines(keepends=True)[:2]))
@@ -473,13 +486,10 @@ class Build(AMacWithTools):
                 self.assertEqual(tree(self.own), self.fresh(f"build {number}"))
                 self.assertEqual([path.name for path in self.own.iterdir()], ["JobOS.app"])
 
-    def test_an_identity_of_the_persons_own_signs_the_build_and_keeps_what_was_allowed(self):
-        for _ in range(2):
-            code, out, err = self.build(JOBOS_SIGN_IDENTITY="JobOS signing")
-            self.assertEqual((code, err), (0, ""))
-            self.assertIn("<-s> <JobOS signing> <", self.tools.calls()[1])
-        self.assertEqual(out, BUILT.format(app=self.app, more=""),
-                         "macOS keeps what was allowed for builds of one identity")
+    def test_an_identity_of_the_persons_own_signs_the_build(self):
+        code, out, err = self.build(JOBOS_SIGN_IDENTITY="JobOS signing")
+        self.assertEqual((code, out, err), (0, BUILT.format(app=self.app, more=""), ""))
+        self.assertIn("<-s> <JobOS signing> <", self.tools.calls()[1])
 
     def test_a_build_that_fails_shows_what_the_script_said_and_puts_nothing_in_place(self):
         for fails in ("swiftc", "codesign"):

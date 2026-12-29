@@ -594,7 +594,7 @@ class Records(Finishing):
 @with_a_shell
 class Helper(Finishing):
     """The Mac's helper application, built with the stand-ins of `tests.test_recorder_macos_build`
-    for the Mac's tools."""
+    for the Mac's tools, which know the ad hoc signature alone."""
 
     def setUp(self):
         super().setUp()
@@ -602,7 +602,7 @@ class Helper(Finishing):
         (self.tmp / "mac").mkdir()
         with mock.patch.dict(os.environ, {"PATH": PATH}):
             tools = Tools(self.tmp / "mac")
-        os.environ.update(tools.environment(), STAND_IN_BUILD="a build")
+        os.environ.update(tools.environment(), STAND_IN_BUILD="a build", JOBOS_SIGN_IDENTITY="-")
         self.app = self.home / "Applications" / "JobOS.app"
         self.program = self.app / macos.PROGRAM
         for patch in (mock.patch.object(macos_build, "_recorder_runs",

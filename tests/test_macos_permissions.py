@@ -6,9 +6,10 @@ behaves about permissions as macOS 27 does:
 - A question carries the name of the application that is responsible for the program that asks,
   and the answer is that application's alone. An application that macOS opened is responsible
   for itself. A program that a terminal started is the terminal's.
-- What a person allowed holds for one exact build of an ad hoc signed application. For another
-  build the entry stays in the list, switched on, and allows nothing: the screen is refused
-  without a question until the entry is gone. For the microphone macOS asks anew by itself.
+- What a person allowed holds for one exact build of an ad hoc signed application, and for every
+  build that is signed with one certificate. For another one the entry stays in the list, switched
+  on, and allows nothing: the screen is refused without a question until the entry is gone. For the
+  microphone macOS asks anew by itself.
 - An entry can be removed once macOS has opened the application, and not before.
 - `open -o` writes at the end of a file that is there.
 - A keychain is a file with a password. A program that wants something of a locked one has macOS ask
@@ -113,8 +114,11 @@ def end(status=0, said="", complaint=""):
 
 
 def code(program):
-    """The code hash of a program."""
-    return hashlib.sha1(Path(program).read_bytes()).hexdigest()
+    """What macOS goes by for an application: the certificate that has signed it, and of an ad hoc
+    signature the code hash of its program."""
+    signed = Path(program).parents[1] / "certificate"
+    return (signed.read_text() if signed.is_file() else
+            hashlib.sha1(Path(program).read_bytes()).hexdigest())
 
 
 def keychain(path):
@@ -360,13 +364,12 @@ if tool == "codesign" and words[0] == "--verify":
     end()
 if tool == "codesign" and words[:2] == ["-d", "-r-"]:
     # What a signature is held to: the certificate, or the one build that was signed ad hoc.
-    signed = Path(words[2], "Contents", "certificate")
     program = Path(words[2], "Contents", "MacOS", "JobOS")
     if not program.is_file():
         end(1, complaint=f"{words[2]}: code object is not signed at all")
-    end(0, f'designated => identifier "{IDENTIFIER}" and certificate leaf = H"{signed.read_text()}"'
-        if signed.is_file() else f'# designated => cdhash H"{code(program)}"',
-        f"Executable={program}")
+    end(0, f'designated => identifier "{IDENTIFIER}" and certificate leaf = H"{code(program)}"'
+        if Path(words[2], "Contents", "certificate").is_file()
+        else f'# designated => cdhash H"{code(program)}"', f"Executable={program}")
 if tool == "tccutil" and words[0] == "reset":
     # macOS knows the identifier of an application once it has opened it.
     if words[2] != IDENTIFIER or not mac["known"]:
@@ -682,7 +685,8 @@ class BesideARecorder(Building):
 
 @on_a_stand_in_mac
 class AnotherBuild(Building):
-    """What macOS keeps about the application once another build is in its place."""
+    """What macOS keeps about the application once another build is in its place. The builds are
+    signed ad hoc; those with the certificate of the Mac are in `tests.test_macos_sign_build`."""
 
     SAME = "It is the same as the one that was there, so what macOS allows it stays."
     FORGOTTEN = ("It is a different build from the one that was there, so macOS was told to "
@@ -690,6 +694,7 @@ class AnotherBuild(Building):
 
     def setUp(self):
         super().setUp()
+        os.environ["JOBOS_SIGN_IDENTITY"] = "-"
         self.assertEqual(self.client("allow")[0], 0)
         self.mac.change(asked=[], calls=[])
 
@@ -754,20 +759,19 @@ class AnotherBuild(Building):
         self.assertTrue(out.getvalue().endswith(f"{self.FORGOTTEN}\n"), out.getvalue())
         self.assertEqual((self.mac.kept["asked"], self.mac.kept["screen"]), ([], {}))
 
-    def test_one_that_is_signed_with_a_certificate_is_left_alone(self):
-        for build in ("the second build", "the third build"):
-            with self.subTest(build):
-                code, out, err = self.build(build=build, JOBOS_SIGN_IDENTITY="JobOS signing")
-                self.assertEqual((code, err), (0, ""))
-                self.assertEqual((self.mac.calls("tccutil"), self.mac.calls("open")), ([], []))
-                for sentence in (self.SAME, self.FORGOTTEN):
-                    self.assertNotIn(sentence, out)
-
-    def test_an_identity_that_stands_for_none_is_the_ad_hoc_signature(self):
-        for number, identity in enumerate(("", "-")):
-            with self.subTest(identity):
-                _, out, _ = self.build(build=f"build {number}", JOBOS_SIGN_IDENTITY=identity)
-                self.assertIn(self.FORGOTTEN, out)
+    def test_builds_that_are_signed_with_one_certificate_are_one_to_macos(self):
+        """Only the first of them is new to it, because the one before was signed ad hoc."""
+        code, out, err = self.build(JOBOS_SIGN_IDENTITY="JobOS signing")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn(self.FORGOTTEN, out)
+        self.assertEqual(self.mac.kept["asked"], [[APPLICATION, "microphone"],
+                                                  [APPLICATION, "screen"]])
+        self.mac.change(asked=[], calls=[])
+        code, out, err = self.build(build="the third build", JOBOS_SIGN_IDENTITY="JobOS signing")
+        self.assertEqual((code, err), (0, ""))
+        self.assertTrue(out.endswith("\nIt is signed with the same certificate as the one that was "
+                                     "there, so what macOS allows it stays.\n"), out)
+        self.assertEqual((self.mac.kept["asked"], self.mac.calls("tccutil")), ([], []))
 
     def test_where_none_was_there_nothing_is_forgotten_and_the_command_that_asks_is_named(self):
         shutil.rmtree(self.app)
@@ -854,8 +858,9 @@ import sys
 from pathlib import Path
 from jobos import cli
 from jobos.client import cli as client_cli
-from jobos.client.recorder import macos, macos_build
+from jobos.client.recorder import macos, macos_build, macos_sign
 client_cli._system = macos_build._system = lambda: "darwin"
+macos_sign.OPENSSL = "openssl"
 macos.app_dirs = lambda: (Path.home() / "Applications", Path.home() / "none")
 sys.exit(cli.main(sys.argv[1:]))
 """

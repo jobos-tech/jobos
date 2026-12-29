@@ -7,9 +7,11 @@
 # Xcode's command line tools installed. The application is written to DIRECTORY/JobOS.app, and
 # to build/JobOS.app beside this script where no directory is named.
 #
-# It is signed ad hoc, or with the code-signing identity of your keychain that
-# JOBOS_SIGN_IDENTITY names. macOS ties what a person has allowed to the signature. An ad hoc
-# signature stands for one exact build, so the permissions have to be given again after a
+# It is signed with the code-signing identity that JOBOS_SIGN_IDENTITY names, by its name or its
+# SHA-1, and ad hoc without one. JOBOS_SIGN_KEYCHAIN names the file of a keychain that is not in
+# your list of keychains and has the identity; `jobos client helper build` sets both to the
+# certificate that JobOS has made on the Mac. macOS ties what a person has allowed to the signature.
+# An ad hoc signature stands for one exact build, so the permissions have to be given again after a
 # build that differs; they stay for as long as every build is signed with one identity.
 set -eu
 
@@ -32,6 +34,6 @@ cp "$here/Info.plist" "$app/Contents/Info.plist"
 
 # The hardened runtime lets the application use the microphone only with the entitlement for it.
 codesign --force --timestamp=none --options runtime --entitlements "$here/JobOS.entitlements" \
-    -s "${JOBOS_SIGN_IDENTITY:--}" "$app"
+    ${JOBOS_SIGN_KEYCHAIN:+--keychain "$JOBOS_SIGN_KEYCHAIN"} -s "${JOBOS_SIGN_IDENTITY:--}" "$app"
 codesign --verify --strict "$app"
 echo "$app"

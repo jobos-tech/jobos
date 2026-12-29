@@ -3,7 +3,8 @@ macOS is asked about it, and a recorder that macOS keeps from the screen is neve
 
 The Mac is the stand-in of `tests.test_macos_permissions`, which keeps for each build of the
 application what a person allowed it, and the account with its roles is the one of
-`tests.care_update_support`.
+`tests.care_update_support`. The builds are signed ad hoc, so that macOS asks after each of them;
+those with the certificate of the Mac are in `tests.test_macos_sign_build`.
 """
 
 import contextlib
@@ -53,7 +54,8 @@ class OnAMac(Finishing):
         (self.tmp / "mac").mkdir()
         with mock.patch.dict(os.environ, {"PATH": PATH}):
             self.mac = Mac(self.tmp / "mac")
-        os.environ.update(self.mac.environment(), STAND_IN_BUILD="the second build")
+        os.environ.update(self.mac.environment(), STAND_IN_BUILD="the second build",
+                          JOBOS_SIGN_IDENTITY="-")
         self.app = self.home / "Applications" / "JobOS.app"
         self.program = self.mac.install(self.app)
         for patch in (mock.patch.object(macos_build, "_recorder_runs",

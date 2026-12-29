@@ -16,15 +16,20 @@ once another one is in its place, also one that is the same to the byte, macOS g
 one no picture any more. Where no application is, a build takes nothing from a recorder: it starts
 without the application too, and records once it is there.
 
-What a person allowed holds for one exact build of an application that is signed ad hoc. To
-another build macOS refuses the screen, and it asks nothing, because it still has an entry for
-the application: the switch in System Settings stands at on, and switching it off and on again
-changes nothing. So where a build has replaced one that differs from it, macOS is told to
-forget that entry, and is then asked about the new one as `jobos client allow` has it asked. The
-same is done where the build is the one that was there and macOS does not let it record the
-screen, as after a question that nobody has answered. An application that is signed with a
-certificate of the person's own is left alone: what macOS goes by is then the certificate, which
-is the same for every build.
+What a person allowed holds for what macOS goes by, and the signature says what that is. A build is
+signed with the certificate that JobOS has made on this Mac (`macos_sign`): macOS then goes by the
+certificate, whatever else changes from one build to the next. `JOBOS_SIGN_IDENTITY` names a
+certificate of the person's own instead, or with `-` the ad hoc signature, which stands for one
+exact build. A build is signed ad hoc as well where the Mac has no certificate and none can be made,
+so that no build fails for want of one.
+
+Where macOS goes by something else than before, it refuses the new application the screen. It asks
+nothing then, because it still has its entry for the one before: the switch in System Settings
+stands at on, and switching it off and on again changes nothing. So where a build has replaced one
+from which it differs in what macOS goes by, also where the kind of signature has changed, macOS is
+told to forget that entry, and is then asked about the new one as `jobos client allow` has it asked.
+The same is done where nothing differs for macOS and it does not let the application record the
+screen, as after a question that nobody has answered.
 """
 
 from __future__ import annotations
@@ -41,6 +46,9 @@ import time
 from importlib import resources
 from pathlib import Path
 from typing import Callable
+
+from jobos import paths
+from jobos.client.recorder import macos_sign
 
 SOURCES = ("JobOS.swift", "Info.plist", "JobOS.entitlements", "build.sh")
 """The files that the application is built from."""
@@ -103,12 +111,34 @@ def _has_tools() -> bool:
 
 def _recorder_runs() -> bool:
     """Whether a recorder runs for this computer, as `jobos client status` decides it."""
-    from jobos import paths
     from jobos.client import cli, describe, pairing
 
     dirs = paths.dirs()
     status = cli._read(pairing.recorder_dir(dirs) / "status.json")
     return describe.runs(status, time.time(), cli._held(dirs))
+
+
+def certificate() -> tuple[macos_sign.Identity | None, str]:
+    """The certificate of this Mac, with which a build is signed now. It is made where there is
+    none. Where that is not possible the answer is None, and why. It is None as well where
+    `JOBOS_SIGN_IDENTITY` says how the person wants a build signed: then nothing is made."""
+    if os.environ.get("JOBOS_SIGN_IDENTITY"):
+        return None, ""
+    try:
+        return macos_sign.identity(paths.dirs()), ""
+    except macos_sign.Unusable as error:
+        return None, str(error)
+
+
+def asks_about_next(app: Path, own: macos_sign.Identity | None) -> bool:
+    """Whether macOS can ask the person about a build that now takes the place of the application at
+    `app`. `own` is what `certificate` has given for the build. macOS asks nothing where one
+    certificate signs both: the one of this Mac, or one that the person names. Which certificate the
+    person had named for the application at `app` is not known, so any is taken for the same one."""
+    if own:
+        return not own.has_signed(app)
+    named = os.environ.get("JOBOS_SIGN_IDENTITY") or "-"
+    return named == "-" or "certificate" not in macos_sign.requirement(app)
 
 
 def build(to: str | None, system: str, ask: Callable[[dict], object] | None = None) -> int:
@@ -149,8 +179,15 @@ def build(to: str | None, system: str, ask: Callable[[dict], object] | None = No
               "client stop`. After the build, `jobos client autostart on` starts it again if "
               "it is the one that starts at login.", file=sys.stderr)
         return 1
-    ad_hoc = os.environ.get("JOBOS_SIGN_IDENTITY", "") in ("", "-")
-    before = _requirement(target) if ad_hoc and os.path.lexists(target) else ""
+    own, why = certificate()
+    signing = {} if own is None else {
+        "JOBOS_SIGN_IDENTITY": own.sha1, "JOBOS_SIGN_KEYCHAIN": str(own.keychain)}
+    if why:
+        print("jobos: the application gets a signature that stands for this one build, because "
+              f"JobOS has no certificate for it on this Mac ({why}), so macOS asks again whether "
+              "JobOS may record after every update that changes the application.",
+              file=sys.stderr, flush=True)
+    before = macos_sign.requirement(target) if os.path.lexists(target) else ""
     print("Building the JobOS helper application. This takes about a minute.", flush=True)
     try:
         directory.mkdir(parents=True, exist_ok=True)
@@ -161,7 +198,8 @@ def build(to: str | None, system: str, ask: Callable[[dict], object] | None = No
                 Path(work, name).write_bytes(source(name).read_bytes())
             done = subprocess.run(["sh", str(Path(work, "build.sh")), str(Path(work, "out"))],
                                   cwd=work, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                  stderr=subprocess.STDOUT, text=True, errors="replace")
+                                  stderr=subprocess.STDOUT, text=True, errors="replace",
+                                  env={**os.environ, **signing})
             if done.returncode != 0:
                 # What the script and the tools it started said: it names the fault.
                 print(done.stdout.rstrip("\n"), file=sys.stderr)
@@ -179,12 +217,12 @@ def build(to: str | None, system: str, ask: Callable[[dict], object] | None = No
         print("The recorder does not look there by itself. Its settings have to name the "
               f"application as `app`, in {supervisor.settings_path()}:")
         print(f"    {json.dumps({'app': str(target / macos.PROGRAM)})}")
-    same = bool(before) and _requirement(target) == before
-    if not replaced or not ad_hoc:
+    same = bool(before) and macos_sign.requirement(target) == before
+    if not replaced:
         print("`jobos client allow` has macOS ask whether it may use the screen and the "
               "microphone.")
     elif same and macos.allowed(str(target / macos.PROGRAM)).get("screen"):
-        print("It is the same as the one that was there, so what macOS allows it stays.")
+        print(f"It is {_alike(target)} the one that was there, so what macOS allows it stays.")
     else:
         try:
             _ask_anew(target / macos.PROGRAM, ask or cli._allow_macos, same)
@@ -194,20 +232,17 @@ def build(to: str | None, system: str, ask: Callable[[dict], object] | None = No
     return 0
 
 
-def _requirement(app: Path) -> str:
-    """What macOS goes by when it looks up what it allows the application at `app`, in the words
-    of `codesign`: of an ad hoc signature the hash of the one build that was signed. Empty where
-    the application has no signature that can be read."""
-    return subprocess.run(["codesign", "-d", "-r-", str(app)], stdin=subprocess.DEVNULL,
-                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
-                          errors="replace").stdout.strip()
+def _alike(app: Path) -> str:
+    """How the application at `app` is like the one before, where macOS goes by the same."""
+    return ("the same as" if "cdhash" in macos_sign.requirement(app)
+            else "signed with the same certificate as")
 
 
 def _ask_anew(program: Path, ask: Callable[[dict], object], same: bool) -> None:
     """Have macOS forget what it kept for the build that `program` has taken the place of, and
     have `ask` ask about the new one. Where macOS does not forget it, the steps by hand are named
-    and nothing is asked, because macOS would show no question. `same` says that the build is the
-    one that was there, which macOS does not let record the screen.
+    and nothing is asked, because macOS would show no question. `same` says that macOS goes by the
+    same for both, and does not let the application record the screen.
 
     Only the entry for the screen is in the way. The one for the microphone holds for the build
     before alone, and macOS asks about the new one by itself. The application notes for itself
@@ -239,8 +274,8 @@ def _ask_anew(program: Path, ask: Callable[[dict], object], same: bool) -> None:
               "Recording, select JobOS and press the minus sign under the list. Then `jobos "
               "client allow` has macOS ask again.", file=sys.stderr)
         return
-    print("It is the same as the one that was there, and macOS does not let it record the screen, "
-          "so macOS was told to forget what it kept of it." if same else
+    print(f"It is {_alike(macos.bundle(str(program)))} the one that was there, and macOS does not "
+          "let it record the screen, so macOS was told to forget what it kept of it." if same else
           "It is a different build from the one that was there, so macOS was told to forget what "
           "it allowed that one.")
     ask({"app": str(program)})
