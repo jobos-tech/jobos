@@ -32,8 +32,8 @@ and where its transcript stands. Where the job's notes hold a record of the meet
 ```
 
 `jobos server note show acme n_7d36482ebd81` prints that record. A record whose line goes on with
-`, written before the meeting's sound changed` was written from other sound than the meeting is
-made of now: a late part of a recording has arrived since. The agent's daily pass writes such a
+`, written before the meeting's words changed` was written from another transcript than the meeting
+has now, as when a late part of a recording has arrived since. The agent's daily pass writes such a
 record again ([The daily pass](agents.md#the-daily-pass)). With `--json` each meeting has `record`, which
 is `none`, `current` or `older`, and `note`.
 

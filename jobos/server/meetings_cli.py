@@ -125,13 +125,13 @@ def _standing(job: str, meeting: dict, by: clock.Clock) -> str:
 def _record(meeting: dict) -> str:
     """What follows where a meeting's transcript stands: the note that is the record of the
     meeting, which `jobos server note show` prints, and nothing where the job's notes hold
-    none. A record names the sound it was written from, and one that names other sound than
-    the meeting is made of now is said to be of the meeting as it was."""
+    none. A record names what it was written from, and one that names something else than the
+    meeting has now is said to be of the meeting as it was."""
     if meeting["record"] == "none":
         return ""
     said = f"  record {meeting['note']}"
     if meeting["record"] == "older":
-        said += ", written before the meeting's sound changed"
+        said += ", written before the meeting's words changed"
     return said
 
 

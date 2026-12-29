@@ -765,7 +765,7 @@ class Commands(Home):
         self.assertTrue(second.endswith(f"transcript ready  record {notes[current]}"), second)
         self.assertTrue(third.startswith(older), third)
         self.assertTrue(third.endswith(f"waiting for its transcript  record {notes[older]}, "
-                                       "written before the meeting's sound changed"), third)
+                                       "written before the meeting's words changed"), third)
         # The record of a long meeting follows what is said of its length.
         long = self.meeting(T0 + 40 * P, periods=20, sound=then)
         self.store.mark_meeting("acme", long, "ready")
