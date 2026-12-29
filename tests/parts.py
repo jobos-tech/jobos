@@ -18,13 +18,18 @@ import sys
 from pathlib import Path
 
 SECONDS = {
+    "test_care_uninstall_states": 256,
+    "test_care_uninstall_files": 217,
     "test_reader_chromeuse": 133,
+    "test_care_uninstall_roles": 123,
     "test_accounts": 93,
+    "test_care_uninstall_tool": 73,
     "test_macos_sign_build": 54,
     "test_macos_sign": 50,
     "test_page_search_browser": 49,
     "test_server_transcribe": 48,
     "test_install_scripts": 45,
+    "test_care_uninstall_plan": 45,
     "test_page_stretch_browser": 40,
     "test_recorder_ring_away": 40,
     "test_care_agents_remove": 36,
@@ -57,6 +62,7 @@ SECONDS = {
     "test_care_update_window": 21,
     "test_recorder_modules_document": 20,
     "test_repairs10_server_pairings": 20,
+    "test_care_uninstall_outside": 20,
     "test_repairs8_setup_small": 19,
     "test_care_records_crash": 18,
     "test_reader_redraw": 18,

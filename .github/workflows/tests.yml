@@ -12,9 +12,11 @@ on:
 permissions:
   contents: read
 
-# One after another the tests take a quarter of an hour on Linux and twice that on Windows, most of
-# it waiting. So the test modules are dealt out to several jobs, the `part` of each matrix, by the
-# time that they take (`tests/parts.py`).
+# One after another the tests take nearly half an hour on Linux and three quarters of an hour on
+# Windows, much of it waiting. So the test modules are dealt out to several jobs, the `part` of each
+# matrix, by the time that they take (`tests/parts.py`). A job then takes ten to twelve minutes, and
+# about sixteen on macOS. GitHub runs five Macs at once and has each job wait for one, so more parts
+# would not have a run end sooner.
 #
 # A job that hangs, or whose packages come slowly, ends at its limit and not after the six hours a
 # job may otherwise run. The slowest part is to stay well below it. The suite grows: raise the
@@ -53,6 +55,22 @@ jobs:
       - run: python -m pip install tzdata
       - run: python -B -m unittest -v $(python -B tests/parts.py ${{ matrix.part }} 3)
 
+  # `jobos uninstall` is tried in made-up states of a computer, more than a thousand. The parts take
+  # those that once showed a fault and some of the others. This job takes all of them.
+  states:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      # As in the Linux job: what an install brings beside JobOS.
+      - run: python -m pip install tzdata
+      - run: python -B -m unittest -v tests.test_care_uninstall_states
+        env:
+          JOBOS_TEST_STATES: all
+
   macos:
     # The newest macOS, with the Python of most installs, and the oldest that the guide allows. A
     # runner with the oldest is hard to get, and a job that finds none is dropped after a while.
@@ -64,7 +82,7 @@ jobs:
         # The Python that the install scripts install JobOS on, and the newest. The oldest
         # runs on Linux alone.
         python: ["3.13", "3.15"]
-        part: [1, 2]
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -76,7 +94,7 @@ jobs:
       - run: sh jobos/client/recorder/macos_app/build.sh
       # As in the Linux job: what an install brings beside JobOS.
       - run: python -m pip install tzdata
-      - run: python -B -m unittest -v $(python -B tests/parts.py ${{ matrix.part }} 2)
+      - run: python -B -m unittest -v $(python -B tests/parts.py ${{ matrix.part }} 3)
       # The command a person runs for the helper application, with the runner's own compiler.
       - run: python -B -m jobos client helper build
       # For the log: what the recorder finds of its needs where ffmpeg came from the package
@@ -91,7 +109,7 @@ jobs:
       matrix:
         # As on macOS.
         python: ["3.13", "3.15"]
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -100,7 +118,7 @@ jobs:
       - run: choco install ffmpeg -y --no-progress
       # As in the Linux job: what an install brings beside JobOS.
       - run: python -m pip install tzdata
-      - run: python -B -m unittest -v $(python -B tests/parts.py ${{ matrix.part }} 3)
+      - run: python -B -m unittest -v $(python -B tests/parts.py ${{ matrix.part }} 4)
       # As on macOS.
       - shell: bash
         run: python -B -m jobos client check || true

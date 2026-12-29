@@ -21,6 +21,17 @@ A state that breaks one of them prints its seed, the promise and what the state 
 
     python3 -m unittest tests.test_care_uninstall_states.States.test_state_017
 
+A run of the module does not take all of them, because that takes minutes. It takes each state that
+once showed a fault, those of the last two kinds, and every fourth of the others (`_in_a_run`). With
+`JOBOS_TEST_STATES=all` it takes all, and with `JOBOS_TEST_STATES=2` every second one of the others.
+A state that is named, as above, runs in any case, and so do all where `States` is named alone.
+
+The states that once showed a fault are kept by hand. A run of all of them that finds one adds its
+number to `FOUND`, also where the fault was in the test, and the number stays there for good. One
+that somebody draws beside these gets the next number here and stands in `SHOWED`, with the number
+that makes it. A state that fails only as long as the code for its kind is not written has shown no
+fault, because nearly all of its kind do then.
+
 Everything is in a temporary directory, and a line for the shell runs only where every path in it is
 below that. A state takes about a sixth of a second.
 """
@@ -38,6 +49,7 @@ import shlex
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -85,8 +97,33 @@ SHOWED = {781: (500250, PLACED + 1), 782: (700213, SHUT + 1), 783: (700658, SHUT
 """States that a longer run has found and that showed a fault, by the number that each has here: the
 number that makes it, and one of its kind."""
 
+FOUND = (
+    2, 5, 11, 15, 22, 34, 53, 54, 72, 73, 77, 83, 105, 109, 112, 114, 123, 125, 138, 150, 151,
+    154, 158, 164, 177, 180, 194, 197, 201, 202, 208, 213, 215, 221, 227, 245, 247, 254, 279,
+    310, 331, 350, 354, 362, 371, 384, 392, 397, 399, 405, 419, 427, 429, 430, 433, 449, 450,
+    455, 456, 459, 464, 467, 468, 471, 473, 475, 478, 480, 501, 503, 527, 552, 588, 590, 606,
+    610, 613, 615, 616, 629, 639, 646, 650, 661, 664, 670, 676, 680, 689, 690, 695, 699, 701,
+    713, 724, 743, 754, 762, 765, 771, 778, 820, 1080, 1095, 1111, 1141, 1144, 1180)
+"""The numbers of the other states that once showed a fault, by which each run takes them. The next
+one is added here."""
+
 SEEDS = (*range(1, min(SHOWED)), *SHOWED, *range(OWN + 1, CUT + 41))
 """The states. A number that once showed a fault stays here."""
+
+
+def _in_a_run(says):
+    """The states that a run of this module takes, by what `JOBOS_TEST_STATES` says: those that
+    showed a fault, the last two kinds, and every fourth of the others. With `all` it is every one
+    of them, and with a number every so manyth. The state's own number decides it, so each run takes
+    the same ones."""
+    if says != "all" and not (says or "4").isdecimal() or says == "0":
+        raise ValueError(f"JOBOS_TEST_STATES is {says}. It takes `all` or a number from 1.")
+    step = 1 if says == "all" else int(says or 4)
+    return frozenset(seed for seed in SEEDS if seed in SHOWED or seed in FOUND or seed > HELD
+                     or seed % step == 0)
+
+
+TAKEN = _in_a_run(os.environ.get("JOBOS_TEST_STATES", ""))
 
 POSIX = os.name == "posix"
 ONE_BY_ONE = (paths.dirs({"XDG_DATA_HOME": os.path.abspath("/x")}, home="/h").data.parent
@@ -1956,6 +1993,48 @@ class PlacedFaults(Broken):
         self.shows("3, 5", 815, "_serves_on", lambda *_: "x")
 
 
+class InARun(unittest.TestCase):
+    """Which states a run takes."""
+
+    def of(self, name="", pattern=None):
+        """The states among the tests that unittest finds in this module, by `name` in it or by a
+        `pattern` as `-k` has it."""
+        def each(tests):
+            for one in tests:
+                yield from each(one) if isinstance(one, unittest.TestSuite) else (one,)
+
+        loader, here = unittest.TestLoader(), sys.modules[__name__]
+        loader.testNamePatterns = pattern
+        found = (loader.loadTestsFromName(name, here) if name
+                 else loader.loadTestsFromModule(here))
+        return sorted(int(one._testMethodName.rpartition("_")[2]) for one in each(found)
+                      if isinstance(one, States))
+
+    def test_an_everyday_one_takes_what_showed_a_fault_and_a_fourth_of_the_others(self):
+        taken = _in_a_run("")
+        self.assertLess(len(taken), len(SEEDS) / 2)
+        self.assertLessEqual({*FOUND, *SHOWED, *range(HELD + 1, CUT + 41)}, taken)
+        others = {seed for seed in SEEDS if seed <= HELD} - {*FOUND, *SHOWED}
+        self.assertEqual(others & taken, {seed for seed in others if seed % 4 == 0})
+
+    def test_the_variable_says_how_many(self):
+        self.assertEqual(_in_a_run("all"), {*SEEDS})
+        self.assertEqual(_in_a_run("1"), {*SEEDS})
+        self.assertEqual({seed for seed in SEEDS if seed % 2 == 0} - _in_a_run("2"), set())
+        self.assertLess(len(_in_a_run("")), len(_in_a_run("2")))
+        for says in ("0", "-1", "some", "1.5"):
+            with self.subTest(says), self.assertRaisesRegex(
+                    ValueError, f"JOBOS_TEST_STATES is {re.escape(says)}. It takes `all` or a "):
+                _in_a_run(says)
+
+    def test_unittest_takes_those_and_each_that_is_named(self):
+        left_out = min({*SEEDS} - _in_a_run(""))
+        named = f"test_state_{left_out:03}"
+        self.assertEqual(self.of(), sorted(TAKEN))
+        self.assertEqual(self.of(f"States.{named}"), [left_out])
+        self.assertEqual(self.of(pattern=[f"*{named}"]), [left_out])
+
+
 class States(Promises):
     """One test for each state."""
 
@@ -1969,6 +2048,17 @@ def _state(seed):
 
 for _seed in SEEDS:
     setattr(States, f"test_state_{_seed:03}", _state(_seed))
+
+
+def load_tests(loader, tests, _pattern):
+    """The tests of this module, as unittest asks for them where the module is named and no test of
+    it: of the states those that such a run takes. With `-k` the person names some."""
+    if loader.testNamePatterns:
+        return tests
+    names = {f"test_state_{seed:03}" for seed in TAKEN}
+    return unittest.TestSuite(
+        one for of_a_class in tests for one in of_a_class
+        if not isinstance(one, States) or one._testMethodName in names)
 
 
 if __name__ == "__main__":

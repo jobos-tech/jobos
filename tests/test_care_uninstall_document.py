@@ -61,7 +61,8 @@ class Document(unittest.TestCase):
     def test_the_status_says_how_many_states_there_are(self):
         [row] = [line for line in (ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
                  .splitlines() if line.startswith("| Removing JobOS |")]
-        self.assertIn(f" {len(states.SEEDS):,} made-up states ", row)
+        self.assertIn(f" {len(states.SEEDS):,} made-up states of a computer from numbers, of which "
+                      f"an everyday run takes {len(states._in_a_run('')):,}; ", row)
 
 
 if __name__ == "__main__":

@@ -4,8 +4,8 @@ depends on.
 
 The file is read as text: JobOS has no reader for YAML, and what is held here are four kinds of
 line, the Pythons and the parts of a job's matrix, the system that the macOS jobs run on and the
-commands that a job runs. The step that installs packages on Linux is run, with stand-ins for the
-programs that it starts.
+commands that a job runs, and of one job what it gives its command. The step that installs packages
+on Linux is run, with stand-ins for the programs that it starts.
 """
 
 import os
@@ -121,8 +121,9 @@ class Parts(unittest.TestCase):
     def test_every_part_of_a_system_has_its_job(self):
         numbers = matrices(of="part")
         self.assertEqual(sorted(numbers), ["linux", "macos", "windows"])
-        for job, runs in commands().items():
+        for job in numbers:
             with self.subTest(job=job):
+                runs = commands()[job]
                 tests = [run for run in runs if "-m unittest" in run]
                 self.assertEqual(len(tests), 1, runs)
                 asked = re.fullmatch(r"python -B -m unittest -v \$\(python -B tests/parts\.py "
@@ -138,7 +139,7 @@ class Parts(unittest.TestCase):
             below[:] = [name for name in below if not name.startswith(".")]
             every += [Path(place, name).relative_to(ROOT).as_posix() for name in files
                       if name.startswith("test") and name.endswith(".py")]
-        for count in (1, 2, 3, 4):
+        for count in (1, *{len(numbers) for numbers in matrices(of="part").values()}):
             with self.subTest(parts=count):
                 dealt = [parts.modules(part, count) for part in range(1, count + 1)]
                 self.assertEqual(sorted(sum(dealt, [])), sorted(every))
@@ -178,13 +179,26 @@ class Parts(unittest.TestCase):
         self.assertEqual(done.stdout.splitlines(), parts.modules(2, 3))
 
 
+class States(unittest.TestCase):
+    """The parts take some of the states of a computer in which `jobos uninstall` is tried."""
+
+    def test_one_job_takes_all_of_them(self):
+        job = re.search(r"(?ms)^  states:\n(.*?)(?=^  \S|\Z)", WORKFLOW.read_text(encoding="utf-8"))
+        self.assertIsNotNone(job, "the workflow has no job `states`")
+        self.assertIn(f'python-version: "{engines.PYTHON}"\n', job[1])
+        module = "test_care_uninstall_states"
+        self.assertTrue((ROOT / "tests" / f"{module}.py").is_file())
+        self.assertIn(f"      - run: python -B -m unittest -v tests.{module}\n        env:\n"
+                      "          JOBOS_TEST_STATES: all\n", job[1])
+
+
 class Packages(unittest.TestCase):
     def test_each_job_installs_what_jobos_depends_on_before_it_runs_the_tests(self):
         # The tests run from the checkout, where nothing has brought what an install brings.
         with open(ROOT / "pyproject.toml", "rb") as file:
             depends = tomllib.load(file)["project"]["dependencies"]
         install = "python -m pip install " + " ".join(depends)
-        self.assertEqual(sorted(commands()), ["linux", "macos", "windows"])
+        self.assertEqual(sorted(commands()), ["linux", "macos", "states", "windows"])
         for job, run in commands().items():
             with self.subTest(job=job):
                 tests = [at for at, command in enumerate(run) if "-m unittest" in command]
