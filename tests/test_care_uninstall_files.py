@@ -1067,6 +1067,18 @@ class Since(Files):
                               f"  The recorder's recordings are removed from {place}, 2.0 KB in 1 "
                               "file.\n", out)
 
+    def test_only_what_is_in_the_place_for_it_counts_as_set_aside(self):
+        """Another file with the name of a recording outside came into JobOS's directories, where
+        the plan had seen none."""
+        shutil.rmtree(self.dirs.data)
+        files.write_json(self.dirs.config / "recorder.json", {"root": str(self.tmp / "films")})
+        made, came = self.recording(), []
+        with self.meanwhile(lambda: came.append(self.recording(where=self.dirs.data / "ring"))):
+            status, out, _ = self.uninstall("--yes", "--delete-data")
+        self.assertEqual((status, made.exists(), came[0].exists()), (1, False, True), out)
+        self.assertIn(f"  {came[0].name} in {came[0].parent} came after the plan was shown, and "
+                      "stays. `jobos uninstall --delete-data` goes on with it.\n", out)
+
     def test_of_a_kind_that_the_question_did_not_name_nothing_goes(self):
         shutil.rmtree(self.dirs.data)
         came = []
@@ -1375,6 +1387,15 @@ class Data(Files):
         self.assertIn("  Deleted with them: 2 recordings that no server has, 4.0 KB.\n"
                       "  Deleted with them: 3 recordings of an earlier pairing that no server has, "
                       "6.0 KB.\n", out)
+
+    def test_without_the_note_since_when_it_is_paired_they_count_as_this_pairings(self):
+        """Nothing tells then which of them an earlier pairing has left."""
+        self.paired("http://127.0.0.1:1")
+        for number in range(2):
+            self.recording(start=T0 + 300 * number)
+        pairing.recorded_for_file(self.dirs).unlink()
+        self.assertIn("  Deleted with them: 2 recordings that no server has, 4.0 KB.\n",
+                      self.removed("--delete-data"))
 
     def test_a_recording_that_the_system_refuses_is_not_said_to_be_deleted(self):
         paths.prepare(self.dirs)
@@ -2362,6 +2383,18 @@ class Covered(Files):
         self.assertEqual(held, [set()])
         self.assertFalse(self.dirs.data.exists())
 
+    def test_a_recorder_that_nothing_keeps_from_the_ring_is_not_ended_beside_such_a_list(self):
+        """At its end an older one would deliver what the list covers, also where all is to go."""
+        self.paired()
+        made = self.recording()
+        self.damaged("{")
+        with mock.patch.object(uninstall, "_hold", return_value=uninstall.Unheld("it is shut")), \
+                mock.patch.object(uninstall, "_runs", lambda role, *_: role == "client"), \
+                mock.patch.object(uninstall, "_stop") as asked:
+            status, out, _ = self.uninstall("--yes", "--delete-data")
+        self.assertEqual((status, asked.mock_calls, made.exists()), (1, [], True), out)
+        self.assertIsNotNone(pairing.load(self.dirs))
+
     def finished(self):
         """A deletion of the first of two recordings, after which nothing was here. The server has
         refused it for good a moment ago."""
@@ -3084,6 +3117,19 @@ class Shut(Files):
             self.assertEqual(cli.main(["client", "join", "http://192.0.2.10:8760", "ABCD-EFGH"]), 0)
         self.assertRegex(out.getvalue(), "\n2 recordings .+ moved to .+ A server has them\\. "
                                          "Nothing there is sent to this server\\.\n")
+
+    @SHUTS
+    def test_a_picture_in_the_temporary_directory_is_said_too(self):
+        """It is on no list of the three directories, and is removed by its name."""
+        self.server_is_here()
+        picture = self.put(self.temp / "jobos-screens" / "acme" / "screen-1773483300.jpg")
+        self.shut(picture.parent)
+        out = self.removed()
+        self.assertIn(f"{picture} stays, because the system does not let it be removed from its "
+                      "directory: Permission denied. Once that is put right, `jobos uninstall` "
+                      "goes on with it.", self.group(out, self.LEFT))
+        picture.parent.chmod(0o700)
+        self.assertEqual((self.goes_on(out), picture.exists()), (0, False))
 
     @SHUTS
     def test_a_yes_to_the_second_question_is_in_the_line(self):

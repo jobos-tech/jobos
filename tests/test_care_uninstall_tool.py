@@ -257,7 +257,7 @@ class Last(Ends):
             self.assertIn("JobOS is not set up on this computer: ", out)
             self.assertNotIn("The installed tool can be removed", out)
             self.assertEqual((status, out.splitlines()[-1], self.became), (0, said, []))
-            self.assertNotIn(said, self.uninstall("--yes", "--keep-tool")[1])
+            self.assertNotIn(said[:said.index(", and")], self.uninstall("--yes", "--keep-tool")[1])
         self.ends()
         self.assertEqual(self.became, self.GOES)
 
@@ -904,6 +904,13 @@ class Windows(Ends):
                  f"keeps a `python.exe` in {self.prefix} running. Then run:",
             f"    & '{sys.executable}' tool uninstall jobos"])
         self.assertNotIn("What the system keeps:", lines)
+
+    def test_what_windows_notes_of_an_entry_that_is_switched_off_goes_with_it(self):
+        self.server_is_here()
+        off, mine = b"\x03" + bytes(11), {"JobOS notes": b"\x02" + bytes(11)}
+        self.registry.keys[autostart.APPROVED_KEY] = {self.entry("client").name: off, **mine}
+        self.assertEqual(self.ends()[0], BY_HAND)
+        self.assertEqual(self.registry.keys, {RUN: {}, autostart.APPROVED_KEY: mine})
 
     def test_no_line_removes_a_directory_and_what_is_kept_is_told_by_its_names(self):
         """Nobody has seen yet what such a line does in PowerShell with a junction."""

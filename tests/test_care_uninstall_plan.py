@@ -1487,6 +1487,7 @@ class Processes(Plan):
                  ("server", "")),
                 (["python", "/x/bin/jobos", "client", "run"], ("client", "")),
                 (["/x/python3.14t", "-m", "jobos", "client", "run"], ("client", "")),
+                (["/x/python", "-P", "-m", "jobos", "client", "run"], ("client", "")),
                 (["C:\\x\\pythonw.exe", "-m", "jobos", "client", "run"], ("client", "")),
                 (["pypy3", "-m", "jobos", "client", "run"], ("client", "")),
                 (["/A/JobOS.app/Contents/MacOS/JobOS", "run", "/x/python", "-m", "jobos", "client",

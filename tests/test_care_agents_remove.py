@@ -264,7 +264,8 @@ class Remove(Stock):
         for name, noted, runs in (
                 ("gateway.pid", here, True), ("gateway.pid", {"pid": os.getpid()}, True),
                 ("gateway.pid", os.getpid(), True), ("gateway.pid", {"pid": ended.pid}, False),
-                ("gateway.pid", {"pid": 0}, False), ("gateway.pid", {}, False),
+                ("gateway.pid", {"pid": 0}, False), ("gateway.pid", {"pid": -1}, False),
+                ("gateway.pid", {}, False),
                 ("gateway.pid", {**here, "start_time": here["start_time"] - 1},
                  not sys.platform.startswith("linux")),
                 ("gateway_state.json", {**here, "gateway_state": "running"}, True),
