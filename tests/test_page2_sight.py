@@ -480,5 +480,88 @@ class Narrow(Sized):
                 self.in_sight(step, "play", "trouble")
 
 
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class LongNames(Sized):
+    """A job whose two names are long, in a window in which whose clock it is stands between the
+    title and the choice of the day. The title leaves the sentence the least room that it has
+    there, and no type sets a sentence with such a short name in two lines of that room."""
+
+    WINDOW = (1366, 768)
+    JOB = "a-job-whose-short-name-is-as-long-as-such-a-name-is-allowed-to"
+    NAME = "A job that somebody gave a rather long name"
+    START = f"job={JOB}&day=2026-03-14"
+    SAID = f"Times are {JOB}'s clock (UTC)."
+    UNSET = "Times are this browser's clock: globex has no time zone yet."
+
+    STEPS = RECT + """
+    const line = one("#clock");
+    /* How the sentence stands in the head, and where the bars begin under the head. Whether
+       something of it is under its second line is asked at the place of a third one. */
+    function head() {
+      const box = lies(line);
+      const high = parseFloat(getComputedStyle(line).lineHeight);
+      return { said: line.textContent, title: line.getAttribute("title"), box: box, line: high,
+               words: line.scrollHeight, room: line.clientHeight,
+               clamp: getComputedStyle(line).webkitLineClamp,
+               cuts: getComputedStyle(line).overflowY,
+               under: line.contains(document.elementFromPoint(box.left + 4,
+                                                              box.top + 2 * high + 1)),
+               name: rect("title"), day: rect("day"), bars: rect("bars").top };
+    }
+    seen.long = head();
+    /* The same head with a sentence of one line. */
+    line.textContent = "Times.";
+    seen.short = head();
+    /* A job without a time zone, whose sentence is followed by a link. Then the server takes
+       the sign-in for ended, and the page has no sentence. */
+    await go(link("globex", 0));
+    seen.unset = head();
+    window.fetch = async function () {
+      return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
+    };
+    one("#earlier").click();
+    await until("a page that is signed out", function () {
+      return one("#view-timeline").hidden;
+    });
+    seen.out = [line.textContent, line.hasAttribute("title")];
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.store.add_job(cls.JOB, cls.NAME)
+        cls.store.job_settings.change(cls.JOB, {"zone": "UTC"}, "command")
+        cls.paired("far", "far", "00e000", cls.JOB)
+        cls.recorded("far", "08:00", "12:00", cls.JOB)
+
+    def test_whose_clock_it_is_shows_two_lines_and_an_ellipsis_for_what_they_do_not_hold(self):
+        """Whatever the type is. Its words need a line more than that at the least, and nothing of
+        them stands under the second line. The element cuts what is outside it, for a browser
+        that sets the lines behind the ellipsis as well."""
+        long = self.seen["long"]
+        self.assertGreater(long["words"], long["room"] + long["line"])
+        self.assertAlmostEqual(long["box"]["height"], 2 * long["line"], delta=0.5)
+        self.assertEqual((long["clamp"], long["cuts"]), ("2", "hidden"))
+        self.assertFalse(long["under"])
+
+    def test_the_head_is_no_higher_than_with_a_sentence_of_one_line(self):
+        """And the sentence stands between the title and the choice of the day."""
+        long, short = self.seen["long"], self.seen["short"]
+        self.assertLess(short["box"]["height"], 1.5 * short["line"])
+        self.assertEqual(long["bars"], short["bars"])
+        self.assertLess(long["name"]["right"], long["box"]["left"])
+        self.assertLess(long["box"]["right"], long["day"]["left"])
+
+    def test_the_document_has_the_sentence_whole_and_so_has_its_title(self):
+        """A screen reader reads the one, and a pointer that rests on the sentence shows the other.
+        The link that follows a sentence is no part of the title."""
+        long, unset = self.seen["long"], self.seen["unset"]
+        self.assertEqual((long["said"], long["title"]), (self.SAID, self.SAID))
+        self.assertEqual((unset["said"], unset["title"]), (self.UNSET + " Set it", self.UNSET))
+
+    def test_a_page_without_the_sentence_has_no_title_for_it(self):
+        self.assertEqual(self.seen["out"], ["", False])
+
+
 if __name__ == "__main__":
     unittest.main()

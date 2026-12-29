@@ -286,6 +286,7 @@ function signedOut() {
   byId("reads").hidden = true;
   row.hidden = true;
   put(byId("clock"), "");
+  byId("clock").removeAttribute("title");
   put(byId("full"), "");
   say(SAYS.unauthorized);
 }
@@ -369,12 +370,14 @@ function named(slug) {
 const setting = make("a", "", "Set it");
 
 /* Go by the clock of the job that is shown, and say under the title whose clock that is. Where the
-   job has no time zone, and this sign-in may give it one, the line leads to where that is done. */
+   job has no time zone, and this sign-in may give it one, the line leads to where that is done.
+   The line has the sentence as its title too, because a window can show less than all of it. */
 function clocked() {
   const job = named(state.job);
   const line = byId("clock");
   chosen(job);
   put(line, whose());
+  line.title = whose();
   if (!job.zone && state.changes) {
     line.append(" ", setting);
   }
