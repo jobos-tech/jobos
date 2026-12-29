@@ -144,11 +144,12 @@ Do not rely on it. These stay among the words:
   page were made, with about 1,900 keys, passwords and numbers that could be read. With `rapidocr` 7
   of them stayed, in part or whole, and with Tesseract one in seven.
 
-**The picture still shows it,** in the recording and to an agent that looks at that moment. Pause
-the recording before you open such a thing, with `jobos client pause`. Where it was recorded all the
-same, delete that stretch ([Deleting a stretch](privacy.md#deleting-a-stretch)). No agent is given
-a picture while you [keep the pictures from your
-agents](agents.md#keeping-the-pictures-from-your-agents).
+**The picture still shows it,** in the recording and to an agent that looks at that moment. The
+agent's tools tell it not to look for it there, which is a request and no lock. Pause the recording
+before you open such a thing, with `jobos client pause`, or have JobOS leave the application out
+([What is left out of the recording](leave-out.md)). Where it was recorded all the same, delete that
+stretch ([Deleting a stretch](privacy.md#deleting-a-stretch)). No agent is given a picture while you
+[keep the pictures from your agents](agents.md#keeping-the-pictures-from-your-agents).
 
 Now and then JobOS takes something for a key or a password that is none. The mark shows where that
 was, and the picture shows what it was.
