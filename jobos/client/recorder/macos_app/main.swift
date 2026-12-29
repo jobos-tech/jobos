@@ -6,13 +6,13 @@
 //
 //   JobOS screen WIDTH HEIGHT FPS       each changed picture of the main screen, as raw NV12:
 //                                       WIDTH x HEIGHT bytes of Y, then half as many of CbCr.
-//                                       With `front DIRECTORY` behind them a plain gray picture
-//                                       stands in the place of each one that shows a window of
-//                                       the list in that directory (Front.swift)
+//                                       With `front DIRECTORY` behind them the applications of
+//                                       the list in that directory are left out (Front.swift)
 //   JobOS sound                         what the Mac plays and the microphone, as packets: one
 //                                       byte for the side (0 played, 1 microphone), the number
 //                                       of samples as 32 bits, little-endian, then that many
-//                                       16-bit mono samples at 48 kHz
+//                                       16-bit mono samples at 48 kHz. `front DIRECTORY` leaves
+//                                       out what the applications of the list play
 //   JobOS state                         what macOS allows this application, as one line of JSON:
 //                                       {"leaves_out":1,"microphone":"granted","screen":true}. The
 //                                       microphone is "granted", "denied" or "unknown", and the
@@ -125,10 +125,15 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     var leaving = false
     // Read and changed on `queue`.
     var quiet = false
-    // Set before the start: what decides which pictures are written, where anything is left out.
+    // Set before the start, where anything is left out (Front.swift): what knows the windows, and
+    // what decides which pictures are written.
+    var judge: Judge?
     var film: Film<CVPixelBuffer>?
     /// Single pictures that macOS was asked for on the main queue and has not brought yet.
     let singles = DispatchGroup()
+    // On the main queue: whether the filter is being changed, and has to be once more (`cut`).
+    var cutting = false
+    var cutAgain = false
 
     /// Write nothing more, stop the stream by macOS's own call, and end the program when that has
     /// returned. A start that is under way is finished first.
@@ -156,13 +161,14 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     /// Start a stream of the main screen that delivers `outputs`.
     func start(_ configuration: SCStreamConfiguration, _ outputs: [SCStreamOutputType]) {
         signal(SIGPIPE, SIG_IGN)        // `emit` finds out that the reader is gone
-        SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { content, error in
+        // An application of the list is to be named also while it has no window on the screen.
+        SCShareableContent.getExcludingDesktopWindows(
+            false, onScreenWindowsOnly: judge == nil) { content, error in
             guard let content else { self.refused(error) }
-            let main = CGMainDisplayID()
-            guard let display = content.displays.first(where: { $0.displayID == main }) else {
+            guard let (filter, processes) = self.leavingOut(content) else {
                 fail("The main screen cannot be recorded.")
             }
-            let filter = SCContentFilter(display: display, excludingWindows: [])
+            self.judge?.cuts(processes, since: -.infinity)
             let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
             do {
                 for output in outputs {
@@ -178,6 +184,7 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
                     DispatchQueue.main.async {
                         self.started = true
                         if self.leaving { self.stop() }
+                        self.cut()      // what has started since then
                     }
                 }
             }
@@ -294,7 +301,7 @@ func screen(_ width: Int, _ height: Int, _ fps: Int, front: String?) -> Never {
     c.scalesToFit = true
     let made = Capture()
     capture = made
-    if let front { made.leaveOut(front, c) }
+    if let front { made.leaveOut(front, pictures: c) }
     made.start(c, [.screen])
     // Another main screen, or another size of it, needs another stream: end, and the capture
     // module starts this program again with the new size.
@@ -315,7 +322,7 @@ func everySecond(_ check: @escaping () -> Void) -> Never {
     exit(0)
 }
 
-func sound() -> Never {
+func sound(front: String?) -> Never {
     let c = SCStreamConfiguration()
     // A stream always has a picture as well. The smallest one, once a second, which nobody reads.
     c.width = 2
@@ -329,6 +336,7 @@ func sound() -> Never {
     c.captureMicrophone = allowed && microphone != nil
     let made = Capture()
     capture = made
+    if let front { made.leaveOut(front, pictures: nil) }
     made.start(c, c.captureMicrophone ? [.audio, .microphone] : [.audio])
     // Another default microphone, or a changed permission for it, needs another stream: end,
     // and the capture module starts this program again. But macOS 27.2 does not tell a process
@@ -486,9 +494,9 @@ case "screen" where words.count == 4 || (words.count == 6 && words[4] == "front"
     else { fail("screen needs a width, a height and a rate") }
     endWithParent()
     screen(width, height, fps, front: words.count == 6 ? words[5] : nil)
-case "sound":
+case "sound" where words.count == 1 || (words.count == 3 && words[1] == "front"):
     endWithParent()
-    sound()
+    sound(front: words.count == 3 ? words[2] : nil)
 case "state":
     printJSON(state())
 case "windows" where words.count == 1:
@@ -510,5 +518,5 @@ default:
     // older JobOS adds `--for PID`.
     if words[0].hasPrefix("-") { ask() }
     fail("usage: JobOS [agent PLIST | face PROGRAM ARGUMENT... | judge FILE | run PROGRAM ARGUMENT... | "
-         + "screen WIDTH HEIGHT FPS [front DIRECTORY] | sound | state | windows]", 2)
+         + "screen WIDTH HEIGHT FPS [front DIRECTORY] | sound [front DIRECTORY] | state | windows]", 2)
 }

@@ -8,7 +8,6 @@ way to find their answers, and a stand-in takes the place of the application.
 
 from __future__ import annotations
 
-import io
 import json
 import os
 import shutil
@@ -121,7 +120,8 @@ IN_FRONT = {"app": EDITOR, "name": "Editor"}
 def story(says, steps, film, until, **told):
     """One story. `steps` are the moment and what happens then, `film` is the moment of each picture
     in the film and which one it is, and `until` is the end. `told` is what else the application
-    has to answer: the number of its looks (`looks`), or what `now.json` says (`now`)."""
+    has to answer: the number of its looks (`looks`), whether the stream needs another filter at
+    the end (`wants`), or what `now.json` says then (`now`)."""
     return {"case": says, "screen": SCREEN, "until": until, "film": film,
             "story": [{"at": at, **what} for at, what in sorted(steps, key=lambda one: one[0])],
             **told}
@@ -214,7 +214,7 @@ STORIES = [
     story("a look that fails while nothing of the list runs changes nothing",
           [begin(running=[EDITOR], windows=None), *stream(0.05, 12.05)],
           written(0.05, 12.05), 12.09,
-          now={"at": 12.09, "front": None, "left_out": [], "how": "plain", "since": None,
+          now={"at": 12.09, "front": None, "left_out": [], "how": "cut", "since": None,
                "seen": None, "error": ""}),
     story("without a list that can be read the film is plain",
           [(0.0, {"windows": WORK}), *stream(0.05, 12.05)], [[0.0, "plain"]], 12.09,
@@ -230,12 +230,69 @@ STORIES = [
                      "how": "plain", "since": 1.0, "seen": 3.0, "error": ""}),
     story("the last application in front stays for a minute while there is none",
           [begin(running=[]), (1.0, {"windows": []})], [], 60.5,
-          now={"at": 60.5, "front": IN_FRONT, "left_out": [], "how": "plain", "since": None,
+          now={"at": 60.5, "front": IN_FRONT, "left_out": [], "how": "cut", "since": None,
                "seen": None, "error": ""}),
     story("and no longer",
           [begin(running=[]), (1.0, {"windows": []})], [], 61.5,
-          now={"at": 61.5, "front": None, "left_out": [], "how": "plain", "since": None,
+          now={"at": 61.5, "front": None, "left_out": [], "how": "cut", "since": None,
                "seen": None, "error": ""}),
+    story("a single picture that the stream has overtaken is not written after its picture",
+          [begin(), (1.0, {"windows": OPEN}), (2.0, {"windows": WORK}), (2.63, {"picture": 2.62})],
+          [[1.0, "plain"], [2.63, 2.62]], 9.0),
+
+    # What the filter of the stream leaves out is in no picture that was taken since.
+    story("a window that the filter leaves out costs no picture and no look",
+          [begin(), (0.0, {"cut": [VAULT]}), *stream(0.05, 2.95), (1.0, {"windows": OPEN})],
+          written(0.05, 2.95), 2.99, looks=4, wants=False,
+          now={"at": 2.99, "front": {"app": VAULT, "name": "Vault"}, "left_out": ["Vault"],
+               "how": "cut", "since": 1.0, "seen": None, "error": ""}),
+    story("an application that is cut out before its first window is there costs nothing",
+          [begin(running=[EDITOR]), *stream(0.05, 3.05), (1.0, {"running": [EDITOR, VAULT]}),
+           (1.15, {"cut": [VAULT]}), (1.35, {"windows": OPEN})], written(0.05, 3.05), 3.09),
+    story("one that is cut out after its window has come is covered until then",
+          [begin(running=[EDITOR]), *stream(0.05, 3.05), (1.0, {"running": [EDITOR, VAULT]}),
+           (1.3, {"windows": OPEN}), (1.4, {"cut": [VAULT]})],
+          written(0.05, 1.25) + [[1.3, "plain"]] + written(2.05, 3.05), 3.09),
+    story("a picture that was taken before the filter came into force can still show the window",
+          [begin(), (1.02, {"windows": OPEN}), (1.04, {"cut": [VAULT]}), (1.05, {"picture": 1.03})],
+          [[1.05, "plain"], [1.85, "single"]], 9.0),
+    story("it can as well within a tenth of a second after that",
+          [begin(), (1.02, {"windows": OPEN}), (1.04, {"cut": [VAULT]}), (1.2, {"picture": 1.13})],
+          [[1.1, "plain"], [1.95, "single"]], 9.0),
+    story("after a change of the filter a picture is taken of a screen that stands still",
+          [begin(), (0.0, {"cut": [VAULT]}), (0.05, {"picture": 0.04}), (0.3, {"windows": OPEN}),
+           (2.0, {"list": {"apps": [], "titles": []}}), (2.12, {"cut": []})],
+          [[0.05, 0.04], [2.35, "single"]], 9.0, wants=False),
+    story("what is left out already stays so when the filter leaves out one more",
+          [begin(), (0.0, {"cut": [VAULT]}), *stream(0.05, 1.95), (1.0, {"windows": OPEN}),
+           (1.52, {"cut": [VAULT, BROWSER]})], written(0.05, 1.95), 1.99),
+    story("the picture that the stream brings by itself is enough",
+          [begin(), (1.0, {"cut": [VAULT]}), (1.08, {"picture": 1.07})], [[1.08, 1.07]], 9.0),
+    story("the filter does not leave out what a word of a title names",
+          [begin({"apps": [VAULT], "titles": ["example bank"]}, running=[VAULT, BROWSER]),
+           (0.0, {"cut": [VAULT]}), *stream(0.05, 1.55),
+           (1.0, {"windows": [window(BROWSER, [600, 0, 900, 900], title="Example Bank"), *OPEN]})],
+          written(0.05, 0.95) + [[1.0, "plain"]], 1.59, wants=False,
+          now={"at": 1.59, "front": {"app": VAULT, "name": "Vault"}, "how": "plain", "since": 1.0,
+               "left_out": ["Browser", "Vault"], "seen": 1.55, "error": ""}),
+    story("a look that fails changes nothing while the filter leaves out all that runs",
+          [begin(), (0.0, {"cut": [VAULT]}), *stream(0.05, 2.05), (0.3, {"windows": None})],
+          written(0.05, 2.05), 2.09),
+    story("another filter is wanted when an application of the list starts", [begin()], [], 1.0,
+          wants=True),
+    story("and when one is taken off the list",
+          [begin(), (0.0, {"cut": [VAULT]}), (1.0, {"list": {"apps": [], "titles": []}})],
+          [[0.25, "single"]], 2.0, wants=True),
+    story("and when a window shows whose application macOS did not tell of",
+          [begin(running=[], windows=OPEN)], [[0.0, "plain"]], 0.95, wants=True),
+    story("the last window of an application that has ended is still left out by the filter",
+          [begin(), (0.0, {"cut": [VAULT]}), *stream(0.05, 2.55), (1.0, {"windows": OPEN}),
+           (1.95, {"running": [EDITOR]}), (2.05, {"windows": WORK})], written(0.05, 2.55), 2.59,
+          wants=False),
+    story("another process with the number of one that has ended is not",
+          [begin(), (0.0, {"cut": [VAULT]}), (1.0, {"running": [EDITOR]}),
+           (2.0, {"running": [EDITOR, VAULT]}), (2.5, {"windows": OPEN})],
+          [[0.25, "single"], [2.5, "plain"]], 2.95, wants=True),
 ]
 
 
@@ -308,7 +365,7 @@ class TheHelperItself(unittest.TestCase):
         """The pictures, the looks and what is told, on a clock that nobody waits for."""
         for one, answer in zip(STORIES, self.judged(STORIES)):
             with self.subTest(one["case"]):
-                for name in ("film", "looks", "now"):
+                for name in ("film", "looks", "wants", "now"):
                     if name in one:
                         self.assertEqual(answer[name], one[name], name)
 
@@ -420,7 +477,8 @@ class Writer:
 
 class TheRecorder(unittest.TestCase):
     """What the capture module makes of an application that knows the list, and of one that was
-    built before. The test plays the supervisor. `answer` is what the application says to `state`."""
+    built before. The test plays the supervisor, and `answer` is what the application says to
+    `state`."""
 
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -465,25 +523,29 @@ class TheRecorder(unittest.TestCase):
 
     def test_an_application_that_knows_the_list_is_told_where_it_is(self):
         self.assertEqual(self.passes(), [["screen", self.app, *self.SCREEN, "front", self.front],
-                                         ["sound", self.app]])
+                                         ["sound", self.app, "front", self.front]])
 
     def test_one_that_was_built_before_gets_the_words_that_it_knows(self):
         """It ends at once where it is given one more."""
         self.answer = self.older
         self.assertEqual(self.passes(), [["screen", self.app, *self.SCREEN], ["sound", self.app]])
 
-    def test_once_it_is_built_anew_the_picture_starts_again_with_the_list(self):
-        """Where every build has one signature, macOS goes on allowing it, and nothing else would
-        end the stream of the old one."""
+    def test_the_streams_of_one_that_was_built_anew_get_the_list(self):
         self.answer = self.older
         self.passes()
-        sound = self.writers[1].feeder
         self.answer = {**self.older, "leaves_out": 1}
-        self.assertEqual(self.passes(59), [])
-        self.assertEqual(self.passes(1),
-                         [["screen", self.app, *self.SCREEN, "front", self.front]])
-        self.assertIs(self.writers[1].feeder, sound)
-        self.assertEqual(self.passes(60), [], "once is enough")
+        for writer in self.writers:
+            writer.stop()
+        self.assertEqual(self.passes(60), [["screen", self.app, *self.SCREEN, "front", self.front],
+                                           ["sound", self.app, "front", self.front]])
+
+    def test_no_stream_starts_before_the_application_has_answered(self):
+        """One that is started without the list would go on without it."""
+        for answer in (OSError("busy"), subprocess.TimeoutExpired("JobOS", 20), {}):
+            self.answer = answer
+            self.assertEqual(self.passes(60), [], answer)
+        self.answer = {**self.older, "leaves_out": 1}
+        self.assertEqual([words[-2:] for words in self.passes(60)], [["front", self.front]] * 2)
 
     def test_a_question_without_an_answer_changes_nothing(self):
         self.passes()
@@ -494,7 +556,7 @@ class TheRecorder(unittest.TestCase):
             self.assertIn("front", self.capture.feeder_command("video"))
 
     def test_what_is_left_out_is_promised_by_the_application_that_is_there(self):
-        for answer, how in (({**self.older, "leaves_out": 1}, "plain"), (self.older, "older"),
+        for answer, how in (({**self.older, "leaves_out": 1}, "cut"), (self.older, "older"),
                             ({}, "older"), (["leaves_out"], "older"), (7, "older"),
                             (OSError("broken"), "older")):
             with self.subTest(answer):
@@ -506,7 +568,7 @@ class TheRecorder(unittest.TestCase):
         nothing is recorded."""
         Path(self.app).unlink()
         with mock.patch.object(macos, "app_dirs", lambda: (self.root / "a", self.root / "b")):
-            self.assertEqual(macos.Capture.leaves_out(self.cfg), "plain")
+            self.assertEqual(macos.Capture.leaves_out(self.cfg), "cut")
         self.assertEqual(self.asked, 0)
 
 
@@ -514,20 +576,22 @@ class TheRecorder(unittest.TestCase):
 class TheFeeder(unittest.TestCase):
     """The module as the program that feeds a writer: it hands the words on to the application."""
 
-    def test_the_application_gets_the_words_behind_the_rate(self):
+    def test_the_application_gets_the_words_that_follow_its_own(self):
+        """Run as the recorder runs it. The application ends as one whose stream the person has
+        stopped, and the feeder with it."""
         with tempfile.TemporaryDirectory() as directory:
             program, noted = Path(directory, "JobOS"), Path(directory, "noted")
             program.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" >"{noted}"\nexit 5\n')
             program.chmod(0o755)
-            out = types.SimpleNamespace(buffer=io.BytesIO())
-            for words in ([], ["front", f"{directory}/a directory"]):
-                with self.subTest(words), mock.patch.object(macos.signal, "signal"), \
-                        mock.patch.object(macos.sys, "stdout", out), \
-                        mock.patch.object(macos.sys, "stderr", io.StringIO()):
-                    code = macos.main(["screen", str(program), "64", "48", "10", *words])
-                self.assertEqual(code, macos.STOPPED)
-                self.assertEqual(noted.read_text().splitlines(),
-                                 ["screen", "64", "48", "10", *words])
+            for own in (["screen", "64", "48", "10"], ["sound"]):
+                for words in ([], ["front", f"{directory}/a directory"]):
+                    with self.subTest(own=own, words=words):
+                        done = subprocess.run(
+                            [sys.executable, "-B", "-m", "jobos.client.recorder.macos", own[0],
+                             str(program), *own[1:], *words], cwd=ROOT, stdin=subprocess.DEVNULL,
+                            capture_output=True, timeout=60)
+                        self.assertEqual(done.returncode, macos.STOPPED, done.stderr)
+                        self.assertEqual(noted.read_text().splitlines(), [*own, *words])
 
 
 if __name__ == "__main__":

@@ -15,9 +15,9 @@ module is the rest:
       python -m jobos.client.recorder.macos screen APP WIDTH HEIGHT FPS    raw NV12 pictures
       python -m jobos.client.recorder.macos sound APP                      16-bit 48 kHz stereo
 
-  APP is the program inside the application's bundle. With `front DIRECTORY` behind the rate the
-  application leaves out of the pictures what the list in that directory names, and writes there
-  what it sees (`macos_app/Front.swift`).
+  APP is the program inside the application's bundle. With `front DIRECTORY` as the last words the
+  application leaves out of the pictures and of the sound what the list in that directory names,
+  and writes there what it sees (`macos_app/Front.swift`).
 
 The module can be imported on every system: nothing of macOS is loaded before a function needs
 it.
@@ -309,15 +309,15 @@ class Capture(shared.Capture):
         self.microphone = "unknown"
         self.ask_at = 0.0
         self.knows_the_list = False     # whether the application does, by its last answer
-        self.without_the_list: set[str] = set()     # the writers that were started before it did
 
     @classmethod
     def leaves_out(cls, cfg):
-        """How the application that is there leaves something out: "plain", with a plain picture in
-        the place of others, and "older" where it was built before it knew the list. Where there is
-        none, the one that this JobOS builds counts: nothing is recorded without one."""
+        """How the helper application that is there leaves something out: "cut", because macOS takes
+        an application out of the picture and its sound out of the sound for it, and "older" where
+        it was built before it knew the list. Where there is none, the one that this JobOS builds
+        counts: nothing is recorded without one."""
         app = app_program(cfg)
-        return "older" if os.path.exists(app) and "leaves_out" not in state(app) else "plain"
+        return "older" if os.path.exists(app) and "leaves_out" not in state(app) else "cut"
 
     def login(self):
         return session_state()
@@ -356,12 +356,6 @@ class Capture(shared.Capture):
         if (self.gate in ("recording", "paused")
                 and any(feeder.poll() == STOPPED for feeder in feeders)):
             self.feeder_exit(STOPPED)
-        # The application was built anew while a stream of the older one runs. Where macOS goes on
-        # allowing it, nothing else ends that stream, and what a person is told of the list would
-        # not be so. The recorder starts such a writer again in this pass.
-        for writer in (self.video, self.audio):
-            if self.knows_the_list and writer.feeder and writer.name in self.without_the_list:
-                writer.stop()
         return screen
 
     def ready(self):
@@ -395,13 +389,11 @@ class Capture(shared.Capture):
             *(word.format(gop=self.cfg["gop_seconds"]) for word in QUALITY)]
 
     def feeder_command(self, writer="video"):
-        if writer == "audio":
-            return helper("macos", "sound", self.app, python=self.cfg["python"])
         # Only for an application that knows the words: an older one ends at once with them.
         front = ["front", Path(self.cfg["state_dir"], "front")] if self.knows_the_list else []
-        (self.without_the_list.discard if front else self.without_the_list.add)(writer)
-        return helper("macos", "screen", self.app, *self.shape[1:], self.cfg["fps"], *front,
-                      python=self.cfg["python"])
+        words = ["sound", self.app] if writer == "audio" else [
+            "screen", self.app, *self.shape[1:], self.cfg["fps"]]
+        return helper("macos", *words, *front, python=self.cfg["python"])
 
     def feeder_exit(self, code, writer="video"):
         """A writer's feeder has ended: by itself, or as the recorder ended it, where it tells of
@@ -450,10 +442,11 @@ class Side(shared.Samples):
 
 
 class Sound:
-    """The application's `sound` program, whose packets a thread sorts by side."""
+    """The application's `sound` program, whose packets a thread sorts by side. `words` follow that
+    one, and say where the list of what is left out is."""
 
-    def __init__(self, program):
-        self.program = program
+    def __init__(self, program, *words):
+        self.command = [program, "sound", *words]
         self.sides = [Side(self), Side()]
         self.lock = threading.Lock()
         self.waiting = [array.array("h"), array.array("h")]
@@ -474,7 +467,7 @@ class Sound:
         if clock() < self.next_start:
             return
         self.next_start = clock() + 2
-        self.process = subprocess.Popen([self.program, "sound"], stdin=subprocess.DEVNULL,
+        self.process = subprocess.Popen(self.command, stdin=subprocess.DEVNULL,
                                         stdout=subprocess.PIPE)
         threading.Thread(target=self.sort, args=(self.process.stdout,), daemon=True).start()
 
@@ -519,7 +512,7 @@ def main(argv):
     # An interrupt from the terminal reaches this process together with the recorder that
     # started it, which is stopping it in that same moment. Where the person had stopped the sound
     # by then, this process is the only one that knows it, and tells the recorder by its end.
-    sound = Sound(argv[1]) if argv[0] == "sound" else None
+    sound = Sound(*argv[1:]) if argv[0] == "sound" else None
     for asked in (signal.SIGTERM, signal.SIGINT):
         signal.signal(asked, lambda *_: end(STOPPED if sound and sound.stopped() else 0))
     out = sys.stdout.buffer

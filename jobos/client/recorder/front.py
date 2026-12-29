@@ -96,8 +96,9 @@ PROMISE = {
              "call in an application on the list is recorded with the rest of the sound, so pause "
              "JobOS for it.",
     "sound_mac": "The sound of the application itself is left out too, and all other sound goes "
-                 "on, so that a call does not end because you look up a password; your own voice "
-                 "is recorded also while you talk in such an application, so pause JobOS for that.",
+                 "on, so that a call does not end because you look up a password; the microphone "
+                 "goes on as well, with your own voice and with what comes out of the "
+                 "loudspeakers, so pause JobOS while you talk in such an application.",
     "sound_silent": "The sound goes on, so that a call does not end because you look up a "
                     "password, and is silent only while the application itself plays or listens.",
     "window": "JobOS goes by the application's own window: what another program shows of it, such "
