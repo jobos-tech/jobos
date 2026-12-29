@@ -28,6 +28,7 @@ below that. A state takes about a sixth of a second.
 import contextlib
 import errno
 import hashlib
+import io
 import json
 import os
 import plistlib
@@ -46,7 +47,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from jobos import autostart, files, hermes, own_files, paths, ring, uninstall
+from jobos import autostart, cli, files, hermes, own_files, paths, ring, uninstall
 from jobos.client import api, deletions, pairing, uploader
 from jobos.client import run as client_run
 from jobos.client.recorder import macos, supervisor
@@ -54,8 +55,8 @@ from jobos.own_files import Class, Kind
 from jobos.server.store import Store
 from tests.care_uninstall_support import RECEIPT, T0, TOKEN, Computer, begins
 
-FURTHER, UNTOLD, ENTRIES, MACS, TOOLS, PLACED, LINKED, SHUT, OWN, SEEN, ANSWERS, AGAIN = (
-    240, 360, 420, 480, 540, 600, 660, 720, 800, 860, 920, 980)
+(FURTHER, UNTOLD, ENTRIES, MACS, TOOLS, PLACED, LINKED, SHUT, OWN, SEEN, ANSWERS, AGAIN, BEGUN,
+ WAITS, KEPT) = (240, 360, 420, 480, 540, 600, 660, 720, 800, 860, 920, 980, 1020, 1040, 1060)
 """The states with a higher number have more in them (`State.further`, `State.of_the_roles`,
 `State.at_login`, `State.of_a_mac`, `State.of_the_tool`), or are at a place that not every system
 gives: with one directory around the three, which JobOS has made and nobody has named, as a Mac and
@@ -66,14 +67,19 @@ state directory cannot be used as it could when that one started (`State.shut_of
 (`State.own_server`), and in those above `SEEN` agents have looked at pictures of the recorded
 screen (`State.looked_at`). In those above `ANSWERS` more waits for the server, and it does not take
 everything (`State.of_the_server`). In those above `AGAIN` somebody starts each role again that ran,
-while the plugin leaves the agents."""
+while the plugin leaves the agents. In those above `BEGUN` the pairing has begun after some of the
+recordings, in those above `WAITS` the recorder is at work in another ring than its settings name
+(`State.elsewhere`), and in those above `KEPT` JobOS is installed again afterward and the computer
+paired (`Promises.joined`)."""
 
 SHOWED = {781: (500250, PLACED + 1), 782: (700213, SHUT + 1), 783: (700658, SHUT + 1),
-          784: (700536, LINKED + 1)}
+          784: (700536, LINKED + 1), 785: (293000092, WAITS + 1), 786: (294000168, KEPT + 1),
+          787: (294000236, KEPT + 1), 788: (294000269, KEPT + 1), 789: (294000292, KEPT + 1),
+          790: (295000181, KEPT + 1)}
 """States that a longer run has found and that showed a fault, by the number that each has here: the
 number that makes it, and one of its kind."""
 
-SEEDS = (*range(1, min(SHOWED)), *SHOWED, *range(OWN + 1, AGAIN + 41))
+SEEDS = (*range(1, min(SHOWED)), *SHOWED, *range(OWN + 1, KEPT + 41))
 """The states. A number that once showed a fault stays here."""
 
 POSIX = os.name == "posix"
@@ -95,6 +101,9 @@ APP, BUILD, PICTURE = "file of the application", "file of a build", "picture of 
 NOTE = "note about the ring"
 TOOL, PLUGIN, ANOTHERS = ("file of the tool", "file of the plugin",
                           "file of a plugin that can be another JobOS's")
+
+PID = 4711
+"""The number of a process, where the list of the programs is one of the test."""
 
 TAKES, GONE, AWAY = "takes it", "has deleted the time", "goes away"
 """What a server does with a recording that it is offered."""
@@ -137,10 +146,12 @@ BESIDE = {
 ASKED = {"id": "0" * 32, "first": EARLIER, "last": EARLIER + 300, "asked": EARLIER + 900}
 """An entry of the list of deletions that JobOS could have written."""
 
-LEAVING = ("paired", "unanswered.json", "uploaded.json", "reader-status.json", "deletions.json")
+LEAVING = ("paired", "unanswered.json", "uploaded.json", "reader-status.json", "deletions.json",
+           "recorded-for.json")
 """What leaving a server changes in the state directory, also under a role that runs. The first is
-the pairing's own. The others are changed by the last pass of a recorder that is asked to end, or
-where a deletion that reached to the present is noted to have ended."""
+the pairing's own. The others are changed by the last pass of a recorder that is asked to end,
+where a deletion that reached to the present is noted to have ended, or where the person keeps the
+recordings of the ring."""
 
 NOT_WRITTEN = ("{", "7", {"deletions": [ASKED]}, [ASKED, "x"], [{**ASKED, "id": "x"}],
                [{"id": ASKED["id"], "first": EARLIER, "asked": EARLIER + 900}],
@@ -211,6 +222,9 @@ class State:
         self.heard = False      # and whether it was told, while it ran, that the computer leaves
         self.back = set()       # the roles that somebody has started again and that still run
         self.server_has = set()     # the names of the recordings that are noted as delivered
+        self.began = T0 - 86400 # when the pairing began
+        self.moved = {}         # where the recordings of an earlier one were moved, by their names
+        self.waits_at = None    # the ring in which the recorder is, where the settings name another
         self.offered = []       # the names of the recordings that a server was offered
         self.by_itself = 0      # how many of them the recorder offered at its own end
         self.answers = {}       # what the server says of one, where it does not take it
@@ -463,6 +477,8 @@ class State:
         self.runs = self.ring is not None and self.chance(0.9 if SHUT < self.seed <= SEEN else 0.5)
         if self.runs:
             self.told.append("a recorder runs")
+        if WAITS < self.seed <= KEPT:
+            self.elsewhere(dirs)
         if self.seed > FURTHER:
             self.further(dirs)
         if self.seed > UNTOLD:
@@ -479,7 +495,8 @@ class State:
             self.of_hermes(dirs)
         if OWN < self.seed <= SEEN:
             self.own_server(dirs)
-        if SHUT < self.seed <= OWN or self.seed > OWN and self.seldom(0.3):
+        if SHUT < self.seed <= OWN or (
+                self.seed > OWN and self.seldom(0.3) and not self.waits_at):
             self.shut_off(dirs)
         if self.seed > LINKED:
             self.brought_back(dirs)
@@ -491,6 +508,21 @@ class State:
                 and self.seldom(0.5 if OWN < self.seed <= SEEN else 0.2)):
             self.is_frozen = True
             self.told.append("which does not end")
+
+    def elsewhere(self, dirs):
+        """A recorder is at work in the default ring, and has noted that. The settings name another
+        one: it waits for the disk of that, or they were changed since it was started. The system
+        does not show for which home it runs, as on a Mac."""
+        there, note = dirs.data / "ring", pairing.ring_note(dirs)
+        if (self.ring == there or not (self.can_have(there) and self.can_have(dirs.state))
+                or LINK in map(self.what.get, map(str, (there / "status.json", note)))):
+            return
+        there.mkdir(parents=True, exist_ok=True)
+        for path, held in ((there / "status.json", {"pid": PID}), (note, {"ring": str(there)})):
+            files.write_json(path, held)
+            self.note(path, WORKING)
+        self.runs, self.waits_at = True, there
+        self.told.append("a recorder is at work in the default ring")
 
     def further(self, dirs):
         """What the later states have beside what the first ones can have."""
@@ -508,14 +540,15 @@ class State:
         if there and self.chance(0.2):
             self.in_use = set(self.random.sample(sorted(there), 1))
             self.told.append(f"{Path(*self.in_use).relative_to(self.at)} is in use")
-        if (self.ring_is_there() and not self.runs and self.seldom(0.5) and not any(
+        if (self.ring_is_there() and (not self.runs or self.waits_at) and self.seldom(
+                3 if self.waits_at else 0.5) and not any(
                 self.ring.is_relative_to(one) for one in (dirs.config, dirs.data, dirs.state))):
             self.detached.append(self.ring)
             self.told.append("the disk with the ring is not attached")
 
     def of_the_roles(self):
         """A role runs, does not run, or cannot be told."""
-        if self.seldom(0.5):
+        if self.seldom(0.5) and not self.waits_at:
             self.untold = self.random.choice(uninstall.ROLES)
             self.runs = self.runs and self.untold != "client"
             self.told.append(f"nobody can tell whether the {self.untold} runs")
@@ -661,6 +694,15 @@ class State:
         if self.chance(0.4):
             self.notes_none = True
             self.told.append("there is no room for a note")
+
+    def earlier(self):
+        """The names of the recordings in the ring that were made before this pairing began, which
+        are delivered under none. Without the note of that nobody can tell."""
+        if "no state" in self.told:
+            return set()
+        return {os.path.basename(path) for path, what in self.what.items() if what == RECORDING
+                and os.path.dirname(path) == str(self.ring)
+                and ring.parse_name(os.path.basename(path))[1] < self.began}
 
     @property
     def is_off(self):
@@ -820,11 +862,15 @@ class State:
         if self.chance(0.9 if self.seed > SHUT else 0.5):
             pairing.save(dirs, pairing.Pairing("http://192.0.2.10:8760", CLIENT, TOKEN,
                                                {"slug": "acme", "name": "Acme Ltd"}))
-            begins(dirs, T0 - 86400)
+            if BEGUN < self.seed <= WAITS:
+                self.began = T0 + self.random.choice((200, 500, 6200))
+                self.told.append(f"a pairing that began at {self.began - T0} seconds")
+            begins(dirs, self.began)
             self.note(dirs.config / "client.json", PAIRING)
             self.note(dirs.state / "paired", WORKING)
             there = ring.list_segments(self.ring) if self.ring else []
-            has = {one.name: uploader._mark(one) for one in there if self.chance(0.5)}
+            has = {one.name: uploader._mark(one) for one in there
+                   if self.chance(0.5) and one.start >= self.began}
             self.server_has = {*has}
             files.write_json(client_run.uploaded_file(dirs), has)
             for path in (pairing.recorded_for_file(dirs), client_run.uploaded_file(dirs)):
@@ -1021,7 +1067,9 @@ class Promises(Computer):
                 for held in (self.stays, self.goes_on, self.serves_on, self.is_said,
                              self.is_named):
                     broken += [f"{one} ({given})" for one in held(state, given, before, after, out)]
-                if given != "no" and POSIX:
+                if given == "yes, no" and state.seed > KEPT:
+                    broken += [f"{one} ({given}, joined)" for one in self.joined(state)]
+                elif given != "no" and POSIX:
                     broken += [f"{one} ({given})" for one in self.lines(state, after, out)]
         if broken:
             self.fail(f"seed {seed} breaks promise {', '.join(sorted({one[0] for one in broken}))}"
@@ -1037,22 +1085,27 @@ class Promises(Computer):
         only as long as it runs."""
         state.goes_on, state.serves_now = state.runs, state.serves
 
-        def stop(role, *_):
+        runs = uninstall._runs
+
+        def stop(role, *words):
             state.serves_now &= role != "server"
             if role == "client" and state.is_frozen:
                 return ["it did not"]
+            if role == "client" and state.waits_at and not uninstall._is_findable(*words):
+                return ["nobody finds it"]
             state.back.discard(role)
             if role == "client":
                 offered = len(state.offered)
-                with contextlib.suppress(OSError):
+                with contextlib.suppress(OSError, api.Unreachable, api.Refused):
                     client_run.deliver_the_rest(state.dirs)
                 if len(state.offered) > offered:
                     state.by_itself = len(state.offered)
                 state.goes_on = False
             return []
 
-        def is_there(role, *_):
+        def is_there(role, *words):
             return (None if role == state.untold else
+                    runs(role, *words) if role == "client" and state.waits_at else
                     state.goes_on if role == "client" else state.serves_now)
 
         def leave(*_):
@@ -1081,8 +1134,25 @@ class Promises(Computer):
                     ("server", state.serves, state.serves_now)) if ran and not runs}
                 state.goes_on, state.serves_now = state.runs, state.serves
 
-        with mock.patch.multiple(uninstall, _runs=is_there, _stop=stop,
+        is_claimed = supervisor.claimed
+
+        def claimed(root):
+            return state.goes_on if Path(root) == state.waits_at else is_claimed(root)
+
+        def processes():
+            return ([uninstall.Process(PID, 1, "client", None)]
+                    if state.waits_at and state.goes_on else [])
+
+        move = client_run._move_aside
+
+        def moves(path, where):
+            move(path, where)
+            state.moved[path.name] = str(where / path.name)
+
+        with mock.patch.multiple(uninstall, _runs=is_there, _stop=stop, _processes=processes,
                                  _leave_agents=leave_the_agents), \
+                mock.patch.object(client_run, "_move_aside", moves), \
+                mock.patch.object(supervisor, "claimed", claimed), \
                 mock.patch.object(tempfile, "tempdir", str(state.temporary)), \
                 mock.patch.multiple(api.Api, leave=leave, upload_stands=stands, delete=delete), \
                 mock.patch.object(autostart, "_system", lambda: state.system), \
@@ -1175,6 +1245,14 @@ class Promises(Computer):
         if row and state.is_own and ("the server is told" in row[0]) == state.is_off:
             yield f"5: the server {'does not run' if state.is_off else 'runs'}: {row[0].strip()}"
 
+    @staticmethod
+    def set_aside(state, before):
+        """The recordings of an earlier pairing that a last pass has moved out of the ring, each
+        with the place to which it was moved."""
+        return {path: state.moved[name] for path in before
+                if (name := os.path.basename(path)) in state.earlier() & state.moved.keys()
+                and os.path.dirname(path) == str(state.ring)}
+
     # The promises
 
     def stays(self, state, given, before, after, out):
@@ -1183,9 +1261,14 @@ class Promises(Computer):
                     for path, what in state.what.items()
                     if what == DELETED and os.path.basename(path) in state.offered)
         ringed = (str(state.ring) if state.ring == state.films else None)
+        yield from (f"1: {name}, which was made for an earlier pairing, is offered to the server"
+                    for name in state.earlier() & {*state.offered})
+        aside = self.set_aside(state, before)
         for path, was in before.items():
             what = state.what.get(path)
             if after.get(path) == was or path in after and path == state.list_of_agents:
+                continue
+            if after.get(aside.get(path)) == was:
                 continue
             if was[0] == "directory":
                 gone = path not in after
@@ -1207,7 +1290,8 @@ class Promises(Computer):
                 continue
             number = 1 if what in (RECORDING, RECORD, SETTING) else 2
             yield f"{number}: {path}, a {what}, is {'changed' if path in after else 'gone'}"
-        new = after.keys() - before.keys()
+        new = {path for path in after.keys() - before.keys()
+               if not any(Path(one).is_relative_to(path) for one in aside.values())}
         # Beside a recorder that may run the computer does not leave, and nothing is delivered but
         # by that recorder: where everything goes, it can have made its last pass.
         waits = state.untold == "client" and state.is_paired
@@ -1313,8 +1397,10 @@ class Promises(Computer):
         return found
 
     def places(self, state, words):
-        """The directories of the state that a sentence names after `in` or `from`."""
-        return [path for path in state.above if path in words
+        """The directories of the state that a sentence names after `in` or `from`. One of the three
+        can have been made on the way, for what a last pass sets aside."""
+        three = map(str, (state.dirs.config, state.dirs.data, state.dirs.state))
+        return [path for path in {*state.above, *three} if path in words
                 and re.search(rf"\b(?:in|from|and) {re.escape(path)}(?=[.,]| and |$)", words)]
 
     def is_said(self, state, given, before, after, out):
@@ -1325,8 +1411,10 @@ class Promises(Computer):
         removed, kept = said.get("Removed", []), said.get("Kept", [])
         left = [*said.get("Could not be removed", []), *said.get("Not JobOS's, and left", []),
                 *kept]
-        gone = {path: what for path, what in state.what.items() if path not in after}
-        there = {path: what for path, what in state.what.items() if path in after}
+        aside = self.set_aside(state, before)
+        now = {aside.get(path, path): what for path, what in state.what.items()}
+        gone = {path: what for path, what in now.items() if path not in after}
+        there = {path: what for path, what in now.items() if path in after}
 
         def of(words, those, places):
             return [path for path, what in those.items() if what in self.kinds(words)
@@ -1354,12 +1442,13 @@ class Promises(Computer):
                     yield f"3: {path} is there, and is said to be removed: {sentence}"
             number = re.match(r"(Deleted with them: )?(\d+) recordings?( of an earlier)?", sentence)
             if number and ("that no server has" in sentence or "went now" in sentence):
-                aside = str(state.dirs.data / "set-aside")
+                top, older = str(state.dirs.data / "set-aside"), state.earlier()
                 those = [path for path, what in gone.items() if what in (RECORDING, DELETED)
                          or what == OUTSIDE and ring.parse_name(os.path.basename(path))]
                 if number[1]:       # what is in the ring was not set aside, wherever that is
                     those = [path for path in those if bool(number[3]) == (
-                        path.startswith(aside) and os.path.dirname(path) != str(state.ring))]
+                        os.path.basename(path) in older if os.path.dirname(path) == str(state.ring)
+                        else path.startswith(top))]
                 if len(those) < int(number[2]):
                     yield f"3: {len(those)} are gone: {sentence}"
         for sentence in kept:
@@ -1451,6 +1540,52 @@ class Promises(Computer):
         if ("This could not be noted here" in said) != bool(
                 took and (state.notes_none or state.takes_none)):
             yield f"3: whether that could be noted: {said}"
+
+    def joined(self, state):
+        """The first, of a JobOS that is installed again: the computer is paired, for the same
+        server and job or for others, and a pass is made. Nothing that the person has kept in the
+        ring goes to that server, nothing of it is gone, and how many a server has is said. Where
+        the second question was not asked nothing is kept yet: JobOS is still on this computer."""
+        dirs, out, err = state.dirs, io.StringIO(), io.StringIO()
+        if len(self.asked) < 2 or pairing.load(dirs) is not None:
+            return
+        in_the_ring = {one.name for one in ring.list_segments(pairing.ring_dir(dirs))}
+        before, knows = seen(state.at), pairing.is_kept(dirs)
+        has = in_the_ring & client_run.delivered(pairing.ring_dir(dirs),
+                                                 client_run.uploaded_file(dirs))
+        server, job = state.random.choice((("http://192.0.2.10:8760", "acme"),
+                                           ("http://192.0.2.10:8760", "globex"),
+                                           ("http://192.0.2.20:8760", "acme")))
+        state.offered.clear()
+        with mock.patch.multiple(
+                api.Api, health=lambda _: {}, pair=lambda *_: {
+                    "client": "c_ba9876543210", "token": TOKEN,
+                    "job": {"slug": job, "name": job.title()}}), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                self.recorder_of(state), contextlib.chdir(state.work):
+            status = cli.main(["client", "join", server, "ABCD-EFGH"])
+            if status == 0:
+                with contextlib.suppress(OSError, api.Unreachable):
+                    client_run.deliver_the_rest(dirs)
+        after, out = seen(state.at), out.getvalue()
+        if status:
+            yield f"3: the computer is not paired: {err.getvalue().strip()}"
+        yield from (f"1: {name}, which the person has kept, is offered to the server of {job}"
+                    for name in state.offered)
+        there = {(os.path.basename(path), held) for path, held in after.items()}
+        yield from (f"1: {path}, which the person has kept, is gone"
+                    for path, held in before.items() if held[0] == "file"
+                    and ring.parse_name(os.path.basename(path))
+                    and (os.path.basename(path), held) not in there)
+        said = re.search(r"(?m)^(\d+) recordings? \(.+\) that .+ moved to .+?"
+                         r"(?:: (\d+) that a server has, and \d+ that (?:was|were) never sent"
+                         r"|\. A server has (?:it|them))?\. "
+                         r"Nothing there is sent to this server\.$", out)
+        if in_the_ring and not said:
+            yield f"3: that they are moved aside is not said: {out}"
+        elif said and knows and (int(said[1]), int(said[2] or (
+                0 if "never sent" in said[0] else said[1]))) != (len(in_the_ring), len(has)):
+            yield f"3: {len(in_the_ring)} were kept, and a server has {len(has)}: {said[0]}"
 
     def nearest(self, state, path, what, out):
         """The place for which a file counts: the nearest above it of the three directories and of

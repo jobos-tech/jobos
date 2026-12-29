@@ -2,6 +2,7 @@
 the account: the reader's side in Chrome, a Mac's application, and beside them the agents."""
 
 import contextlib
+import errno
 import io
 import itertools
 import json
@@ -12,6 +13,7 @@ import sys
 import tempfile
 import unittest
 from dataclasses import replace
+from pathlib import Path
 from unittest import mock
 
 from jobos import cli, files, hermes, paths, uninstall
@@ -681,6 +683,31 @@ class Agents(Shared):
         self.assertEqual([[agent["home"] for agent in listed] for listed in asked], [[str(home)]])
         report = self.step()
         self.assertEqual((report.left, self.state(home)), ([], self.GONE))
+
+    def test_an_agent_that_cannot_be_written_onto_it_is_left_as_it_is(self):
+        """As on a full disk. Nothing would tell of it once a step had failed. The command goes on
+        with the rest and says what stays."""
+        home, listed = self.agent(), hermes.agents_file(self.dirs)
+        listed.unlink()
+        before, write = self.state(home), files.write_json
+
+        def writes(path, *rest, **how):
+            if Path(path) == listed:
+                raise OSError(errno.ENOSPC, "No space left on device", str(path))
+            write(path, *rest, **how)
+
+        with mock.patch.object(files, "write_json", writes):
+            report = self.step()
+            status, out, _ = self.uninstall("--yes")
+        self.assertEqual((report.removed, self.state(home), status), ([], before, 1))
+        [said] = report.left
+        self.assertEqual(said, f"The plugin stays in the Hermes agent at {home}, because the agent "
+                               f"could not be written onto JobOS's list first: {listed} cannot be "
+                               "used: No space left on device. Once that is put right, `jobos "
+                               "uninstall` goes on with it.")
+        self.assertIn(f"  {said}\n", out)
+        self.assertNotIn("The command could not go on", out)
+        self.assertFalse(self.terminal.say.called, "nothing is taken out of it")
 
     def test_a_list_that_is_damaged_is_not_written_and_stays(self):
         home, path = self.agent(), hermes.agents_file(self.dirs)

@@ -1506,6 +1506,83 @@ class Notes(Files):
         self.assertEqual(self.asked[1:],
                          ["Delete the recordings as well? It cannot be undone. [y/N] "])
 
+    def for_acme_again(self):
+        """The same server and the same job, for which a ring that is not kept goes on."""
+        return pairing.Pairing("http://192.0.2.10:8760", "c_ab12cd34ef56", "tok",
+                               {"slug": "acme", "name": "Acme Ltd"})
+
+    def test_the_no_holds_also_where_the_files_stay_for_a_role_that_may_run(self):
+        """Of the server that cannot be told, and the pairing has ended. A later one deletes nothing
+        and sends nothing, whether a server has some of them or none."""
+        for takes in (3, 1, 0):
+            with self.subTest(takes), self.copy(self.tmp / f"copy {takes}"), mock.patch.object(
+                    uninstall, "_runs", lambda role, *_: None if role == "server" else False):
+                self.assertIn(", with everything else that is in them: ", self.kept(takes))
+                self.assertEqual((pairing.load(self.dirs), pairing.is_kept(self.dirs)),
+                                 (None, True))
+                moved, _ = client_run.set_aside(self.dirs, self.for_acme_again())
+                self.assertEqual([one.name for one in moved], [path.name for path in self.made])
+
+    def test_a_yes_that_cannot_be_carried_out_yet_has_none_sent_either(self):
+        """The recordings stay with the other files until the command goes on. A pairing in between
+        sends none of what the person wants to be deleted."""
+        with mock.patch.object(uninstall, "_runs",
+                               lambda role, *_: None if role == "server" else False):
+            self.assertIn(", with everything else that is in them: ",
+                          self.kept(1, answers=("y", "y")))
+        there = [one.name for one in ring.list_segments(pairing.ring_dir(self.dirs))]
+        self.assertEqual(there, [path.name for path in self.made[1:]], "the server has the first")
+        moved, _ = client_run.set_aside(self.dirs, self.for_acme_again())
+        self.assertEqual([one.name for one in moved], there)
+
+    def test_where_the_files_stay_and_the_no_cannot_be_noted_the_notes_go_too(self):
+        write = files.write_json
+
+        def writes(path, value, *more, **how):
+            if isinstance(value, dict) and "kept" in value:
+                raise OSError(errno.ENOSPC, "No space left on device", str(path))
+            write(path, value, *more, **how)
+
+        with mock.patch.object(files, "write_json", writes), mock.patch.object(
+                uninstall, "_runs", lambda role, *_: None if role == "server" else False):
+            self.assertIn(", with everything else that is in them: ", self.kept())
+        self.assertFalse(any(path.exists() for path in self.of_the_client))
+        moved, _ = client_run.set_aside(self.dirs, self.for_acme_again())
+        self.assertEqual([one.name for one in moved], [path.name for path in self.made])
+
+    def test_a_recorder_that_has_not_ended_keeps_its_note_as_it_is(self):
+        """It is on a computer that is paired no more. Nothing that it uses is changed, and the
+        command notes the no once it goes on."""
+        self.paired()
+        self.recording()
+        pairing.clear(self.dirs)
+        note = pairing.recorded_for_file(self.dirs)
+        before = note.read_bytes()
+        with mock.patch.object(uninstall, "_runs", lambda role, *_: role == "client"):
+            _, out, _ = self.uninstall(answers=["y", "n"])
+        self.assertIn("  The recorder still runs. ", out)
+        self.assertEqual((len(self.asked), note.read_bytes()), (2, before))
+        self.uninstall(answers=["y", "n"])
+        self.assertTrue(not note.exists() or pairing.is_kept(self.dirs))
+
+    def test_a_computer_that_was_never_paired_gets_no_note(self):
+        self.recording()
+        with mock.patch.object(uninstall, "_runs",
+                               lambda role, *_: None if role == "server" else False):
+            self.uninstall(answers=["y", "n"])
+        self.assertEqual(len(self.asked), 2)
+        self.assertFalse(any(path.exists() for path in self.of_the_client))
+
+    def test_and_none_was_given_where_nobody_was_asked(self):
+        """What starts the server has to go first. JobOS is still on this computer then, and a
+        pairing for the same job goes on with the ring."""
+        with mock.patch.object(uninstall, "_at_login", lambda role, _: (
+                "", ("It has to go first.",) if role == "server" else ())):
+            self.assertIn(", with everything else that is in them: ", self.kept(1))
+        self.assertEqual((len(self.asked), pairing.load(self.dirs)), (1, None))
+        self.assertFalse(pairing.is_kept(self.dirs))
+        self.assertEqual(client_run.set_aside(self.dirs, self.for_acme_again()), ([], None))
+
     def test_where_the_no_cannot_be_noted_they_go(self):
         """A later pairing would take a note without it for that of a job that the person has only
         left, and remove what a server has."""
@@ -1534,6 +1611,21 @@ class Notes(Files):
 
         out = self.kept(before=links)
         self.assertNotIn(uninstall._capital(self.NOTES), out)
+        self.assertEqual((os.readlink(place), mine.read_bytes()), (str(mine), self.noted))
+        self.assertFalse(client_run.uploaded_file(self.dirs).exists())
+
+    @unittest.skipUnless(os.name == "posix", "makes a link")
+    def test_and_where_the_files_stay(self):
+        place, mine = pairing.recorded_for_file(self.dirs), self.tmp / "mine.json"
+
+        def links():
+            place.rename(mine)
+            os.symlink(mine, place)
+            self.noted = mine.read_bytes()
+
+        with mock.patch.object(uninstall, "_runs",
+                               lambda role, *_: None if role == "server" else False):
+            self.assertIn(", with everything else that is in them: ", self.kept(before=links))
         self.assertEqual((os.readlink(place), mine.read_bytes()), (str(mine), self.noted))
         self.assertFalse(client_run.uploaded_file(self.dirs).exists())
 

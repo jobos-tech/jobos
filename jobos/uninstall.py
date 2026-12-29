@@ -1908,8 +1908,26 @@ def _keeps_notes(dirs: paths.Dirs, ring_: Ring) -> bool:
     """Have the notes of the ring stay with it, and note that the person keeps it. False where they
     go: no server has anything of it, or that cannot be noted. A later pairing would take them for
     those of a job that the person has only left then, and remove what a server has."""
-    if (_notes_that_stay(dirs, own_files.walk(dirs), ring_) is None
-            or _link_in_the_way(dirs, [pairing.recorded_for_file(dirs)])):
+    return (_notes_that_stay(dirs, own_files.walk(dirs), ring_) is not None
+            and _noted_as_kept(dirs))
+
+
+def _keep_the_ring(dirs: paths.Dirs) -> None:
+    """Have no later pairing send or remove what is in the ring, where the files stay for a role that
+    may run. The person has kept it, or has had it deleted and this command could not do that yet.
+    Where that cannot be noted the notes of the ring go, as they do with the files."""
+    notes = [path for path in (client_run.uploaded_file(dirs), pairing.recorded_for_file(dirs))
+             if os.path.lexists(path)]
+    if notes and not _noted_as_kept(dirs):
+        for path in notes:
+            if not _link_in_the_way(dirs, [path]):
+                with contextlib.suppress(OSError):
+                    files.remove(path)
+
+
+def _noted_as_kept(dirs: paths.Dirs) -> bool:
+    """Whether it could be noted that the person keeps the ring."""
+    if _link_in_the_way(dirs, [pairing.recorded_for_file(dirs)]):
         return False
     try:
         pairing.keep(dirs)
@@ -2508,6 +2526,9 @@ def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> in
             terminal.say("Removing the files.")
             _remove_files(plan, delete, report)
         else:
+            if (has_left and "client" not in still
+                    and any("recording" in what for what in plan.data)):
+                _keep_the_ring(plan.dirs)
             there = [str(one) for one in dict.fromkeys(_three(plan.dirs)) if one.exists()]
             went = _went_with_the_pairing(plan, delete)
             report.removed += went
@@ -3230,12 +3251,20 @@ def _leave_agents(plan: Plan, report: Report, terminal: Terminal) -> None:
     was_there = os.path.lexists(listed)
     missing = [one for one in listed.parents if not os.path.lexists(one)]
     for agent in plan.agents:
+        known = hermes.known_agents(plan.dirs)
+        if agent not in known and not _why_no_list(plan.dirs, known):
+            try:
+                files.write_json(listed, [*known, agent])
+            except OSError as error:
+                report.left.append(
+                    f"The plugin stays in the Hermes agent at {agent['home']}, because the agent "
+                    f"could not be written onto JobOS's list first: {_why(error)}. Once that is "
+                    f"put right, `{_jobos('uninstall')}` goes on with it.")
+                report.kept += _pictures_stay(agent)
+                continue
         another, _ = _whose_plugin(plan.dirs, agent)
         if not (another or hermes.shut(agent)) and os.path.isdir(agent["home"]):
             terminal.say(f"Taking the plugin out of the Hermes agent at {agent['home']}.")
-        known = hermes.known_agents(plan.dirs)
-        if agent not in known and not _why_no_list(plan.dirs, known):
-            files.write_json(listed, [*known, agent])
         behind = hermes.pictures_behind_a_link(agent)
         done, left = hermes.remove(plan.dirs, agent)
         (report.kept if another else report.removed).extend(
