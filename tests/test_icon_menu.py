@@ -198,9 +198,13 @@ class TheLastLook(Case):
         self.assertIn("Leave out Firefox from now on", self.texts())
 
     def test_settings_that_cannot_be_read_leave_it_at_its_usual_place(self):
-        """The recorder that runs has read them when it started."""
+        """Damaged ones, and ones that the system refuses. The recorder that runs has read them when
+        it started."""
         (self.dirs.config / "recorder.json").write_text("{", encoding="utf-8")
         self.assertEqual(self.menu.shown().state, "left_out")
+        with mock.patch.object(leave_out, "kept_in", side_effect=PermissionError(
+                13, "Permission denied", "recorder.json")):
+            self.assertEqual(self.menu.shown().state, "left_out")
 
 
 class InFront(Case):

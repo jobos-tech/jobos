@@ -5,6 +5,7 @@ do not, the recorder's status, its lock, the flag of a pause and what is said of
 clock is the test's, and every look of the watch moves it on by a quarter of a minute.
 """
 
+import contextlib
 import json
 import os
 import signal
@@ -15,7 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import files, paths, ring
-from jobos.client import describe, pairing, run, watch
+from jobos.client import describe, leave_out, pairing, run, watch
 from jobos.client.recorder import supervisor
 from tests import test_recorder_modules_recording as recording
 
@@ -444,8 +445,8 @@ class TheReason(Desk):
                 "out.")))
 
     def test_what_is_said_of_the_windows_is_where_the_recorders_settings_have_it(self):
-        """In the directory that they name as `state_dir`. Without settings that can be read no
-        recorder runs, and what was said there is of no moment."""
+        """In the directory that they name as `state_dir`. Once they can no longer be read, what is
+        said there is of no moment."""
         said, elsewhere = {"at": 0, "error": "macOS answers nothing"}, self.dirs.data / "elsewhere"
         settings = self.dirs.config / "recorder.json"
         files.write_json(settings, {"state_dir": str(elsewhere)})
@@ -458,6 +459,18 @@ class TheReason(Desk):
             with self.subTest(text):
                 files.write_atomic(settings, text)
                 self.assertEqual(self.passes(2 * HOUR), [])
+
+    def test_where_the_settings_cannot_be_read_it_is_looked_for_at_the_usual_place(self):
+        """Damaged ones, and ones that the system refuses. A recorder that runs has read them when
+        it started."""
+        files.write_atomic(self.dirs.config / "recorder.json", "{")
+        refused = PermissionError(13, "Permission denied", "recorder.json")
+        for settings in (contextlib.nullcontext(),
+                         mock.patch.object(leave_out, "kept_in", side_effect=refused)):
+            self.watch = watch.Watch(self.dirs, "darwin")
+            with settings:
+                found = self.said_after(picture=True, sound=True, front={"error": "no answer"})
+            self.assertEqual(found.title, "JobOS is not recording the picture")
 
     def test_such_an_error_that_is_older_than_thirty_seconds_says_nothing(self):
         self.passes(60)
