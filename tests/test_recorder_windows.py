@@ -151,8 +151,12 @@ class Recording(WithCapture):
             ("recording", "windows", "not_needed", "ddagrab"))
         self.assertEqual(shared.read(self.capture.status), report)
 
-    def test_every_segment_has_feeders_of_its_own(self):
-        self.assertEqual(self.capture.lasting, ())
+    def test_the_sounds_feeder_goes_on_from_file_to_file_and_the_pictures_does_not(self):
+        """Not every encoder of the picture marks the key frames that it is asked for, and ffmpeg
+        can cut a file only at a marked one."""
+        self.assertEqual(self.capture.lasting, ("audio",))
+        self.assertEqual(self.capture.audio_inputs()[:len(shared.UNSTUDIED)],
+                         list(shared.UNSTUDIED))
 
     def test_another_shape_of_the_screen_is_in_the_next_feeders_command(self):
         self.assertEqual(self.capture.signal(None), "1920x1080")

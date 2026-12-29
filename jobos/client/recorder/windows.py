@@ -251,6 +251,15 @@ class Capture(shared.Capture):
 
     kind = "windows"
 
+    lasting = ("audio",)
+    """The feeder of the sound goes on from one file to the next, and ffmpeg cuts the files under
+    it. A new one has to start Python and open the two devices before it can write anything, and
+    on a busy computer that takes long, because recording gives way to the person's own work.
+
+    The picture gets a writer for each file. ffmpeg can cut it only at a picture that the encoder
+    marks as a key frame, and of the encoders of the graphics chips none has been tried. Where one
+    came late, so would every file."""
+
     def __init__(self, cfg, writers, die_with_parent):
         super().__init__(cfg, writers, die_with_parent)
         self.mode = (0, 0, 0)       # the main screen: width, height, quarter turns
