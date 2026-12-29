@@ -90,6 +90,7 @@ const state = {
   offered: false,       /* whether the page chose the moment by itself (`newest`) */
   heard: null,          /* the meeting whose transcript is shown, and its turns */
   turns: [],
+  spoken: null,         /* the one of them that is marked: it is spoken at the chosen moment */
   played: null          /* the recording in the player: its pairing, start and end */
 };
 
@@ -1013,6 +1014,7 @@ function quiet() {
   byId("moment").textContent = SAYS.choose;
   state.heard = null;
   state.turns = [];
+  state.spoken = null;
   empty(byId("turns"));
   byId("heard").textContent = SAYS.heard;
 }
@@ -1020,13 +1022,13 @@ function quiet() {
 /* Show where the chosen moment lies: on the bars, in words, in the address, in the
    list of meetings and among the turns. A moment stays chosen when it is no longer one of the last
    hours, and is on no bar then. One behind the end of the range is a moment of a stretch that
-   reaches further, and stands at the edge. */
-function marked() {
+   reaches further, and stands at the edge. `chosen` is what `follow` takes. */
+function marked(chosen = false) {
   const client = barOf(state.client);
   state.rows.forEach(function (row) {
-    const chosen = row.client === client && state.at !== null && state.at >= state.start;
-    row.now.setAttribute("visibility", chosen ? "visible" : "hidden");
-    if (chosen) {
+    const here = row.client === client && state.at !== null && state.at >= state.start;
+    row.now.setAttribute("visibility", here ? "visible" : "hidden");
+    if (here) {
       const place = String(Math.min(state.at, state.end) - state.start);
       row.now.setAttribute("x1", place);
       row.now.setAttribute("x2", place);
@@ -1059,6 +1061,43 @@ function marked() {
   });
   if (spoken) {
     spoken.button.setAttribute("aria-current", "true");
+  }
+  follow(spoken, chosen);
+}
+
+/* Whether a part of a turn can be seen in the list of the words. Without one it is the beginning of
+   the list, which is what goes before the first turn. */
+function sighted(turn) {
+  const list = byId("turns");
+  if (!turn) {
+    return list.scrollTop < 1;
+  }
+  const view = list.getBoundingClientRect();
+  const box = turn.button.getBoundingClientRect();
+  return box.bottom > view.top && box.top < view.bottom;
+}
+
+/* Move the list of the words to the turn that is spoken now. A person has `chosen` the moment, or
+   the recording has come to it. In the second case the list goes on from turn to turn only while
+   the one before is in sight: who has scrolled away from it reads something else. A turn that is in
+   sight as a whole moves nothing, and any other one comes into the middle, or to the top where the
+   list is too low for it. The list alone is moved. The page stays, on which a person may be looking
+   at the picture. */
+function follow(spoken, chosen) {
+  const before = state.spoken;
+  state.spoken = spoken;
+  if (spoken === before ? !chosen || sighted(spoken) : !chosen && !sighted(before)) {
+    return;
+  }
+  const list = byId("turns");
+  if (!spoken) {
+    list.scrollTop = 0;
+    return;
+  }
+  const view = list.getBoundingClientRect();
+  const box = spoken.button.getBoundingClientRect();
+  if (box.top < view.top || box.bottom > view.bottom) {
+    list.scrollTop += box.top - view.top - Math.max(0, (view.height - box.height) / 2);
   }
 }
 
@@ -1093,7 +1132,7 @@ async function choose(named, at, held, back = 0, offered = false) {
     /* The line under the bars tells of this moment until the pointer moves again. */
     state.pointer = null;
   }
-  marked();
+  marked(true);
   if (there) {
     return;
   }
@@ -1134,12 +1173,16 @@ async function choose(named, at, held, back = 0, offered = false) {
   page.player.still(blob, "The screen of " + nameOf(client) + " at " + dated(at, time(at)));
 }
 
-/* Show the picture of the chosen moment in the place of what is watched. */
+/* Show the picture of the chosen moment in the place of what is watched. The moment is the one that
+   it was, so the list of the words stays where a person has it. */
 function still() {
   if (state.at === null) {
     turned();
   } else {
+    const list = byId("turns");
+    const top = list.scrollTop;
     choose(state.client, state.written, false, 0, state.offered);
+    list.scrollTop = top;
   }
 }
 
@@ -1225,6 +1268,9 @@ function moveTo(client, at) {
   if (stretch.watches(client, at)) {
     choose(client, at);
   } else if (!(played && played.client === client && at < played.end && page.player.seek(at))) {
+    /* The recording that is played would lead back to its own moment until the other one comes. */
+    state.played = null;
+    page.player.stop();
     chose(client, at);
     byId("play").disabled = false;
     marked();
@@ -1249,6 +1295,7 @@ async function hear(meeting) {
   const heard = byId("heard");
   state.heard = meeting ? meeting.id : null;
   state.turns = [];
+  state.spoken = null;
   empty(turns);
   if (!meeting) {
     heard.textContent = SAYS.heard;
@@ -1293,13 +1340,18 @@ async function hear(meeting) {
     button.appendChild(make("span", "who", said.side === "me" ? "me" : "them"));
     button.appendChild(document.createTextNode(" "));
     button.appendChild(make("span", "words", said.text));
+    const line = { start: said.start, button: button };
     button.addEventListener("click", function () {
+      /* The list does not move under a click. Only with a key a turn can be chosen that is out of
+         sight. */
+      state.spoken = line;
+      follow(line, true);
       moveTo(meeting.client, Math.floor(said.start));
     });
     const item = make("li");
     item.appendChild(button);
     turns.appendChild(item);
-    state.turns.push({ start: said.start, button: button });
+    state.turns.push(line);
   });
   reach(Infinity);
   if (state.at !== null) {

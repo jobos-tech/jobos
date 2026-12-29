@@ -78,6 +78,11 @@ picture on the bar, or to the first and the last second of a recording that has 
 Page Up and Page Down scroll the page. A key that is pressed with Alt, Ctrl or the command key is
 the browser's, as Alt with an arrow key, which leads back and forward in most browsers.
 
+Beside the player stands the transcript of the meeting that holds the chosen moment. Its list goes
+to what was said at that moment, and on with the recording while it plays. Where you have scrolled
+it away from the words that are spoken, it stays, until you choose another moment or have these
+words in sight again. A click on a line of it plays the recording from there.
+
 Drag over a bar to choose a stretch of it, or click a meeting, which chooses the stretch from its
 beginning to its end. You can also type the two ends into the fields above the bars, by the clock of
 the job. A time that comes twice, on a day on which that clock is put back, stands beside the field
