@@ -8,6 +8,11 @@
 /* For how many milliseconds a button says that it did what it is for. */
 const MOMENT = 2000;
 
+/* For how many milliseconds after a press no button that `pressed` made takes another one, and
+   whether these are not over yet. */
+const PAUSE = 500;
+let resting = false;
+
 /* The sentences of the page. Those that go by a word of the server are what `sentence` says of a
    refusal with that word. */
 export const SAYS = {
@@ -190,6 +195,34 @@ export function ordered(list, wanted) {
 export function reveal(last) {
   byId("screen-head").scrollIntoView({ block: "nearest" });
   last.scrollIntoView({ block: "nearest" });
+}
+
+/* Buttons */
+
+/* A button that changes something, or that opens or closes a part of the page. Another button can
+   come to where it was then, or it does the opposite itself, as Show and Hide do. The second half
+   of a double click is meant for neither, so none of these buttons takes a press in the half second
+   after another one. Enter clicks again and again while it is held down, and that is one press
+   too. */
+export function pressed(says, act, className = "quiet") {
+  const button = make("button", className, says);
+  button.type = "button";
+  button.addEventListener("keydown", function (event) {
+    if (event.repeat && event.key === "Enter") {
+      event.preventDefault();
+    }
+  });
+  button.addEventListener("click", function () {
+    if (resting) {
+      return null;
+    }
+    resting = true;
+    setTimeout(function () {
+      resting = false;
+    }, PAUSE);
+    return act();
+  });
+  return button;
 }
 
 /* Buttons that say what they did */

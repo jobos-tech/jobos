@@ -22,6 +22,7 @@ from jobos.server.statements import KINDS, wording_of
 from tests.clock_case import NOBODYS_ZONE
 from tests.test_page2_sight import Sized
 from tests.test_page_browser import chrome
+from tests.test_page_changes import PageCase
 from tests.test_page_clock_browser import BEHIND
 from tests.test_page_settings_browser import Settled
 from tests.test_page_tasks_browser import UNREACHABLE
@@ -168,6 +169,32 @@ class InMemory(Settled):
       document.activeElement.dispatchEvent(event);
       await sleep(300);
       return [event.defaultPrevented, words().view, document.activeElement.id];
+    }
+    /* Where the keyboard's place is: the text of the statement that has it, or the words of the
+       element, or its name. */
+    function current() {
+      const place = document.activeElement;
+      const statement = place.closest(".statement");
+      return statement ? stated(statement).text : place.id || place.textContent;
+    }
+    /* The buttons beside a statement. */
+    function controls(text) {
+      return sees(item(text), ".controls button");
+    }
+    /* Each heading of the list, with the button beside it and what is said below it. */
+    function heads() {
+      return Array.from(holder.querySelectorAll(".remembered .head")).filter(function (head) {
+        return head.innerText.trim();
+      }).map(function (head) {
+        return [sees(head, "h2, h3").join(), sees(head, "button").join(),
+                sees(head.parentNode, ":scope > .trouble").join()];
+      });
+    }
+    /* The heading that begins with these words. */
+    function head(says) {
+      return Array.from(holder.querySelectorAll(".remembered .head")).filter(function (one) {
+        return visible(one) && one.textContent.indexOf(says) === 0;
+      })[0];
     }
     /* What opens below a statement: "quote" or "before". */
     function below(text, what) {
@@ -380,6 +407,9 @@ class Listed(InMemory):
     await press("More");
     await press("More");
     seen.elsewhere = [document.activeElement.id, texts().length];
+    await press("All");
+    await press("Accept", item("gates 9"));
+    seen.kept = [memory().more, memory().kinds[1]];
     await press("Decisions");
     await job("globex");
     seen.other = memory();
@@ -423,6 +453,9 @@ class Listed(InMemory):
         self.assertTrue(self.seen["then"][2], "it stays on the button while that is there")
         self.assertEqual(self.seen["end"][2], "doors 5")
         self.assertEqual(self.seen["elsewhere"], ["title", 4])
+
+    def test_there_is_more_after_a_change_as_there_was_before(self):
+        self.assertEqual(self.seen["kept"], ["More", "Unread 51"])
 
     def test_the_list_is_asked_for_twenty_at_a_time_and_then_thirty_behind_the_last_one(self):
         self.assertEqual(self.seen["asked"], [{"limit": "20"}])
@@ -701,10 +734,6 @@ class LeftAndUnanswered(InMemory):
                 cls.store.statements.withdraw("acme", one["id"], "command")
 
     STEPS = """
-    function current() {
-      const statement = document.activeElement.closest(".statement");
-      return statement ? stated(statement).text : document.activeElement.id;
-    }
     function moment(text) {
       return item(text).querySelector(".about a");
     }
@@ -1053,6 +1082,547 @@ class Opened(InMemory):
                          [("frame", self.who["desk"], moment)])
 
 
+CHAT = "Written by the agent in a chat."
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Accepted(InMemory):
+    """Statements that nobody has read: four of a meeting, two of a document and two for that day,
+    beside one of the person's own; and two of a meeting the day before, one of them withdrawn."""
+
+    MOMENTS = tuple(at(text) for text in ("2026-03-14 12:00", "2026-03-13 12:00",
+                                          "2026-03-14 10:15", "2026-03-13 10:15"))
+
+    @classmethod
+    def remembers(cls):
+        cls.gates, single = (cls.meeting("desk", when, 5, (60, "them", "The gate opens at seven."))
+                             for when in ("2026-03-14 10:15", "2026-03-13 10:15"))
+        cls.write("gate", 1, 2, 3, 4)
+        yards = cls.document("Yards", "The gate opens at seven.", "2026-03-14 09:00")
+        cls.stated("2026-03-14 18:00", *({**OPENS, "text": f"yard {n}"} for n in (1, 2)),
+                   document=yards)
+        cls.stated("2026-03-14 18:00", says("fact", "own"), day="2026-03-14", writer=None)
+        cls.stated("2026-03-14 18:00", says("fact", "day 1"), says("fact", "day 2"),
+                   day="2026-03-14")
+        [_, gone] = cls.stated("2026-03-14 18:00", {**OPENS, "text": "single"},
+                               {**OPENS, "text": "withdrawn"}, meeting=single)
+        cls.done("2026-03-14 19:00", "withdraw", gone)
+
+    @classmethod
+    def write(cls, name, *numbers):
+        cls.stated("2026-03-14 18:00", *({**OPENS, "text": f"{name} {n}"} for n in numbers),
+                   meeting=cls.gates)
+
+    @classmethod
+    def beside(cls, what):
+        """Write another statement of the first meeting, or withdraw or accept one with a
+        command."""
+        if what == "write":
+            cls.write("gate", 5)
+        elif what == "gate 5":
+            cls.done("2026-03-14 20:00", "withdraw", cls.named(what))
+        else:
+            cls.done("2026-03-14 20:00", "accept", [cls.named(what)])
+
+    @classmethod
+    def named(cls, text):
+        """The identifier of the statement with this text."""
+        [one] = [one["id"] for one in cls.store.statements.every("acme", True)
+                 if one["text"] == text]
+        return one
+
+    STEPS = """
+    function did() {
+      return { sent: sent.splice(0), asked: questions(), heads: heads(), view: memory(),
+               place: current(), aloud: byId("copied").textContent };
+    }
+    asked.splice(0);
+    seen.first = did();
+    seen.controls = ["gate 1", "own", "single"].map(controls);
+    seen.described = Array.from(holder.querySelectorAll(".statement")).filter(function (one) {
+      return Array.from(one.querySelectorAll(".controls button")).some(function (button) {
+        return byId(button.getAttribute("aria-describedby")) !== one.querySelector(".text");
+      });
+    }).length;
+    await after(function () { box().click(); });
+    seen.withdrawn = [controls("withdrawn"), heads().slice(-1)];
+    await after(function () { box().click(); });
+    questions();
+    button("Accept", item("gate 1")).focus();
+    await press("Accept", item("gate 1"));
+    seen.one = did();
+    seen.after = [stated(item("gate 1")).about, controls("gate 1")];
+
+    /* What is chosen are the unread ones. */
+    await press("Unread");
+    questions();
+    await press("Accept", item("gate 2"));
+    seen.stays = did();
+    await press("All");
+    questions();
+
+    await beside("write");
+    await press("Accept all", head(sees(holder, "h3")[0]));
+    seen.source = did();
+    await beside("yard 1");
+    await press("Accept all", head(sees(holder, "h2")[0]));
+    seen.day = did();
+    await beside("gate 5");
+    gone = "/statements?";
+    await press("Accept", item("gate 5"));
+    seen.passed = [controls("gate 5"), did().aloud];
+    """
+
+    def asked_to_accept(self, name):
+        """What was sent with a press: the texts of the statements that it named."""
+        [body] = self.seen[name]["sent"]
+        self.assertEqual(list(body), ["ids"])
+        texts = {one["id"]: one["text"] for one in self.store.statements.every("acme", True)}
+        return [texts[one] for one in body["ids"]]
+
+    def offers(self, name):
+        """What the headings offer to accept, by their words."""
+        heads = self.seen[name]["heads"]
+        self.assertEqual([trouble for *_, trouble in heads], [""] * len(heads))
+        return [says for _, says, _ in heads]
+
+    def test_a_source_and_a_day_accept_what_stands_below_them_and_nothing_else(self):
+        """With the number that they accept. A single one has its own button, what is written down
+        for a day has no line, and what came after the list stays unread."""
+        first = self.seen["first"]["heads"]
+        self.assertEqual([says for says, *_ in first], [
+            self.day("2026-03-14"), f"{self.minute('2026-03-14 10:15')}, a meeting", "Yards",
+            self.day("2026-03-13"), f"{self.minute('2026-03-13 10:15')}, a meeting"])
+        self.assertEqual(self.offers("first"), ["Accept all 8", "Accept all 4", "Accept all 2",
+                                                "", ""])
+        self.assertEqual(self.offers("one")[:3], ["Accept all 7", "Accept all 3", "Accept all 2"])
+        self.assertEqual(self.asked_to_accept("source"), ["gate 4", "gate 3"])
+        self.assertEqual(self.offers("source")[:3], ["Accept all 4", "", "Accept all 2"])
+        self.assertEqual(self.asked_to_accept("day"), ["yard 2", "yard 1", "day 2", "day 1"])
+        self.assertEqual({one["text"] for one in self.store.statements.every("acme", True)
+                          if one["standing"] == "unread"}, {"gate 5", "single", "withdrawn"})
+
+    def test_accepting_one_changes_it_in_its_place_and_the_numbers_with_it(self):
+        self.assertEqual(self.seen["controls"], [["Accept", "Correct", "Withdraw"],
+                                                 ["Correct", "Withdraw"],
+                                                 ["Accept", "Correct", "Withdraw"]])
+        one, first = self.seen["one"], self.seen["first"]
+        self.assertEqual(self.asked_to_accept("one"), ["gate 1"])
+        about, controls = self.seen["after"]
+        self.assertTrue(about.startswith("Fact "), about)
+        self.assertEqual(controls, ["Correct", "Withdraw"])
+        self.assertEqual(one["asked"], [{"limit": "1"}])
+        self.assertEqual(one["view"]["statements"], first["view"]["statements"])
+        for seen, unread in ((first, 9), (one, 8)):
+            self.assertTrue(seen["view"]["tally"].endswith(f". {unread} are unread."))
+            self.assertEqual(seen["view"]["kinds"][1], f"Unread {unread}")
+
+    def test_each_button_is_described_by_its_statement(self):
+        """Its name alone does not tell a screen reader whose it is."""
+        self.assertEqual(self.seen["described"], 0)
+
+    def test_one_that_is_withdrawn_is_not_accepted(self):
+        """Neither with a button of its own nor by its heading, because the server passes it
+        over."""
+        controls, [(_, offer, _)] = self.seen["withdrawn"]
+        self.assertEqual((controls, offer), (["Correct", "Bring back"], ""))
+
+    def test_the_keyboards_place_goes_to_what_was_accepted(self):
+        """And a screen reader is told."""
+        self.assertEqual([(self.seen[name]["place"], self.seen[name]["aloud"])
+                          for name in ("one", "source")], [
+            ("gate 1", "The statement is accepted."),
+            (f"{self.minute('2026-03-14 10:15')}, a meeting", "2 statements are accepted.")])
+
+    def test_what_does_not_match_the_button_any_more_stays_until_the_list_is_asked_for(self):
+        """So nothing goes from under the hand."""
+        stays = self.seen["stays"]
+        self.assertEqual(stays["asked"], [{"limit": "1", "standing": "unread"}])
+        self.assertEqual(stays["view"]["statements"][:3], ["gate 4", "gate 3", "gate 2"])
+        self.assertEqual(stays["view"]["kinds"][1], "Unread 7")
+
+    def test_where_somebody_else_was_faster_the_list_is_asked_for_again(self):
+        """The server names what it accepted, which was one fewer. The new list has what came
+        meanwhile, too."""
+        day = self.seen["day"]
+        self.assertEqual(day["aloud"], "3 statements are accepted.")
+        self.assertIn({"limit": "10"}, day["asked"])
+        self.assertEqual(day["view"]["statements"][0], "gate 5")
+        self.assertEqual(day["place"], self.day("2026-03-14"))
+
+    def test_one_that_the_server_passed_over_is_not_shown_as_accepted(self):
+        """Also where the new list does not come."""
+        self.assertEqual(self.seen["passed"], [["Accept", "Correct", "Withdraw"],
+                                               "Nothing was left to accept."])
+
+    def test_each_press_leaves_a_line_with_the_way_of_the_page(self):
+        lines = [(one["what"], one["name"]) for one in self.store.changes.listed("acme")
+                 if one["way"] == "page"]
+        self.assertEqual(sorted(lines), sorted([
+            ("statement_accepted", self.named("gate 1")),
+            ("statement_accepted", self.named("gate 2")), ("statements_accepted", "2"),
+            ("statements_accepted", "3")]))
+
+
+TOO_LONG = "The server answered: the text has 501 characters and may have 500."
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Corrected(InMemory):
+    """Statements that a person withdraws, brings back and corrects."""
+
+    @classmethod
+    def remembers(cls):
+        gates = cls.meeting("desk", "2026-03-14 10:15", 5, (60, "them", "The gate opens at seven."))
+        cls.stated("2026-03-14 18:00", *({**OPENS, "text": f"gate {n}", "whose": "Ada"}
+                                         for n in range(1, 5)), meeting=gates)
+
+    FORM = """
+    /* The fields below a statement: the label of each and what stands in it. */
+    function form(text) {
+      return Array.from(item(text).querySelectorAll(".field")).filter(visible).map(function (one) {
+        return [sees(one, "label").join(), one.querySelector("textarea, input").value];
+      });
+    }
+    function sets(text, name, words) {
+      const into = item(text).querySelector(name === "Text" ? "textarea" : "input[type=text]");
+      into.value = words;
+      into.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    function did(text) {
+      const { about, marks, text: says } = stated(item(text));
+      return { sent: sent.splice(0), about: about, marks: marks, text: says,
+               form: form(text), controls: controls(text),
+               trouble: sees(item(text), ".trouble"), place: current(), view: memory(),
+               aloud: byId("copied").textContent };
+    }
+    """
+
+    STEPS = FORM + """
+    const MARKUP = /*MARKUP*/;
+    seen.first = did("gate 2");
+    button("Withdraw", item("gate 2")).focus();
+    await press("Withdraw", item("gate 2"));
+    seen.withdrawn = did("gate 2");
+    await press("Bring back", item("gate 2"));
+    seen.back = did("gate 2");
+    /* A double click is one press, and so is Enter that is held down. */
+    const twice = button("Withdraw", item("gate 1"));
+    await after(function () { twice.click(); twice.click(); });
+    seen.twice = did("gate 1");
+    const held = new KeyboardEvent("keydown", { key: "Enter", repeat: true, cancelable: true });
+    twice.dispatchEvent(held);
+    seen.held = held.defaultPrevented;
+
+    await unfold("gate 3", "quote");
+    await press("Correct", item("gate 3"));
+    seen.open = [did("gate 3"), document.activeElement.tagName, document.activeElement.rows,
+      Array.from(item("gate 3").querySelectorAll("textarea, input")).filter(function (one) {
+        return one.autocomplete !== "off";
+      }).length];
+    sets("gate 3", "Text", "x".repeat(501));
+    await press("Save", item("gate 3"));
+    seen.refused = did("gate 3");
+    sets("gate 3", "Text", "typed  here");
+    sets("gate 3", "Whose it is", "");
+    /* What is typed stays while the list grows, comes again and is not in sight. */
+    await press("Facts");
+    seen.again = form("gate 3");
+    await chosen("Tasks");
+    await chosen("Memory");
+    seen.left = did("gate 3");
+    await press("Leave it", item("gate 3"));
+    seen.untouched = did("gate 3");
+    await press("Correct", item("gate 3"));
+    sets("gate 3", "Text", MARKUP);
+    sets("gate 3", "Whose it is", MARKUP);
+    await press("Save", item("gate 3"));
+    seen.saved = did(MARKUP);
+    seen.wordings = await unfold(MARKUP, "before");
+    await press("Correct", item(MARKUP));
+    sets(MARKUP, "Text", "third");
+    await press("Save", item(MARKUP));
+    seen.closed = below("third", "before").open;
+    seen.tags = holder.querySelectorAll(".remembered b, .remembered i").length;
+    /* What the server refused is left. */
+    await press("Correct", item("gate 4"));
+    sets("gate 4", "Text", "x".repeat(501));
+    await press("Save", item("gate 4"));
+    const refused = sees(item("gate 4"), ".trouble").length;
+    await press("Leave it", item("gate 4"));
+    seen.gave = [refused, did("gate 4")];
+    /* One that is saved as it was is accepted. */
+    await press("Correct", item("gate 4"));
+    await press("Save", item("gate 4"));
+    seen.same = did("gate 4");
+
+    await press("Correct", item("gate 4"));
+    sets("gate 4", "Text", "for acme alone");
+    await job("globex");
+    await job("acme");
+    seen.other = did("gate 4");
+    """
+
+    @classmethod
+    def given(cls):
+        return {**super().given(), "MARKUP": MARKUP}
+
+    def test_a_withdrawn_statement_is_brought_back_in_its_place(self):
+        """The same button does it, and keeps the keyboard's place."""
+        first, gone, back = (self.seen[name] for name in ("first", "withdrawn", "back"))
+        self.assertEqual((first["controls"], gone["controls"], back["controls"]), (
+            ["Accept", "Correct", "Withdraw"], ["Correct", "Bring back"],
+            ["Accept", "Correct", "Withdraw"]))
+        self.assertEqual((gone["sent"], back["sent"]), ([{}], [{}]))
+        self.assertEqual([one["view"]["statements"] for one in (gone, back)],
+                         [first["view"]["statements"]] * 2)
+        self.assertEqual([one["view"]["kinds"][0] for one in (first, gone, back)],
+                         ["All 4", "All 3", "All 4"])
+        self.assertIn(f"{CHAT} Withdrawn on ", gone["marks"][0])
+        self.assertEqual(back["marks"], first["marks"])
+        self.assertEqual((gone["place"], back["place"]), ("gate 2", "gate 2"))
+        self.assertEqual((gone["aloud"], back["aloud"]),
+                         ("The statement is withdrawn.", "The statement is back."))
+
+    def test_the_second_half_of_a_double_click_does_not_bring_it_back(self):
+        self.assertEqual((self.seen["twice"]["sent"], self.seen["twice"]["controls"]),
+                         ([{}], ["Correct", "Bring back"]))
+        self.assertTrue(self.seen["held"])
+
+    def test_a_correction_has_two_fields_in_the_place_of_the_text_and_the_name(self):
+        opened, tag, rows, remembered = self.seen["open"]
+        self.assertEqual(opened["form"], [["Text", "gate 3"], ["Whose it is", "Ada"]])
+        self.assertEqual((opened["text"], opened["controls"]), ("", ["Save", "Leave it"]))
+        self.assertNotIn("whose", opened["about"])
+        self.assertEqual((tag, rows, remembered), ("TEXTAREA", 3, 0))
+
+    def test_a_correction_that_is_refused_keeps_what_was_typed(self):
+        """With what the server says of it."""
+        seen = self.seen["refused"]
+        self.assertEqual((seen["form"], seen["trouble"]),
+                         ([["Text", "x" * 501], ["Whose it is", "Ada"]], [TOO_LONG]))
+        self.assertEqual(seen["sent"], [{"text": "x" * 501, "whose": "Ada"}])
+
+    def test_what_is_typed_stays_until_it_is_saved_or_left(self):
+        """While another button of the list or another view is chosen, and not for another job."""
+        typed = [["Text", "typed  here"], ["Whose it is", ""]]
+        self.assertEqual((self.seen["again"], self.seen["left"]["form"]), (typed, typed))
+        untouched = self.seen["untouched"]
+        self.assertEqual((untouched["form"], untouched["text"], untouched["sent"],
+                          untouched["trouble"]), ([], "gate 3", [], []))
+        self.assertEqual(untouched["place"], "gate 3")
+
+    def test_what_was_refused_goes_with_the_fields(self):
+        refused, left = self.seen["gave"]
+        self.assertEqual((refused, left["trouble"], left["text"]), (1, [], "gate 4"))
+
+    def test_another_job_finds_no_draft_and_nothing_chosen_of_the_one_before(self):
+        self.assertEqual((self.seen["other"]["form"], self.seen["other"]["text"]), ([], "gate 4"))
+
+    def test_a_correction_that_is_saved_stands_there_and_is_accepted(self):
+        saved = self.seen["saved"]
+        self.assertEqual(saved["sent"], [{"text": MARKUP, "whose": MARKUP}])
+        self.assertEqual((saved["form"], saved["text"], saved["controls"]),
+                         ([], MARKUP, ["Correct", "Withdraw"]))
+        self.assertTrue(saved["about"].startswith(f"Fact whose: {MARKUP} "), saved["about"])
+        self.assertIn(f"{CHAT} Corrected on ", saved["marks"][0])
+        self.assertEqual((saved["place"], saved["aloud"]), (MARKUP, "The statement is saved."))
+        self.assertEqual(self.seen["tags"], 0)
+
+    def test_the_earlier_wordings_are_closed_by_a_correction(self):
+        """They are asked for when they are opened, so they would lack the newest."""
+        self.assertEqual([text for _, text in self.seen["wordings"]["was"]], ["gate 3"])
+        self.assertFalse(self.seen["closed"])
+
+    def test_one_that_is_saved_as_it_was_is_accepted(self):
+        same = self.seen["same"]
+        self.assertEqual((same["marks"], same["controls"]), ([CHAT], ["Correct", "Withdraw"]))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Refused(InMemory):
+    """Changes that the server refuses, to which no answer comes, or that somebody else makes while
+    the page has an older list."""
+
+    @classmethod
+    def remembers(cls):
+        gates = cls.meeting("desk", "2026-03-14 10:15", 5, (60, "them", "The gate opens at seven."))
+        cls.stated("2026-03-14 18:00", *({**OPENS, "text": f"gate {n}"} for n in range(1, 7)),
+                   meeting=gates)
+        cls.stated("2026-03-14 18:00", says("fact", "alone"), day="2026-03-12")
+
+    @classmethod
+    def beside(cls, what):
+        [one] = [one["id"] for one in cls.store.statements.every("acme") if one["text"] == what]
+        cls.store.statements.remove("acme", one)
+
+    STEPS = Corrected.FORM + """
+    questions();
+    gone = "/accept";
+    await press("Accept", item("gate 1"));
+    seen.one = [did("gate 1"), questions()];
+    await press("Accept all", head(sees(holder, "h2")[0]));
+    seen.all = [heads()[0], questions()];
+    gone = "/statements";
+    await press("Withdraw", item("gate 2"));
+    seen.none = did("gate 2");
+    gone = "/statements?";
+    await press("Withdraw", item("gate 2"));
+    seen.done = did("gate 2");
+    gone = "";
+    await press("Bring back", item("gate 2"));
+    seen.over = did("gate 2");
+
+    /* Removed with a command while it stood on the page. */
+    await beside("alone");
+    await press("Withdraw", item("alone"));
+    seen.removed = [memory(), current(), item("alone") === undefined];
+
+    /* A list that was asked for before a change and comes after it. */
+    let come = null;
+    waits = new Promise(function (resolve) { come = resolve; });
+    button("Facts").click();
+    waits = null;
+    await press("Accept", item("gate 3"));
+    questions();
+    come();
+    await sleep(500);
+    seen.late = [controls("gate 3"), questions(), memory().kinds[1]];
+    /* What is read out goes before the next change is answered, or nobody would hear it again. */
+    late = { accept: new Promise(function (resolve) { come = resolve; }) };
+    seen.aloud = [byId("copied").textContent];
+    await press("Accept", item("gate 6"));
+    seen.aloud.push(byId("copied").textContent);
+    late = {};
+    come();
+    await sleep(500);
+    seen.aloud.push(byId("copied").textContent);
+    /* The numbers after a change that come after those of the next one. */
+    late = { statements: new Promise(function (resolve) { come = resolve; }) };
+    await press("Accept", item("gate 4"));
+    late = {};
+    await press("Accept", item("gate 5"));
+    seen.numbers = [memory().kinds[1]];
+    come();
+    await sleep(500);
+    seen.numbers.push(memory().kinds[1]);
+    /* And those whose question is ended, because another list is asked for. */
+    button("Accept", item("gate 1")).click();
+    waits = new Promise(function (resolve) { come = resolve; });
+    await sleep(500);
+    waits = null;
+    await press("Decisions");
+    come();
+    await sleep(500);
+    seen.ended = memory();
+    """
+
+    def test_a_change_without_an_answer_says_so_where_it_was_pressed(self):
+        """And the list is asked for again, because the server can have made it."""
+        seen, asked = self.seen["one"]
+        self.assertEqual((seen["trouble"], seen["controls"], seen["view"]["said"]),
+                         ([UNREACHABLE], ["Accept", "Correct", "Withdraw"], ""))
+        self.assertEqual(asked, [{"limit": "7"}])
+        (_, offer, trouble), asked = self.seen["all"]
+        self.assertEqual((offer, trouble, asked),
+                         ("Accept all 6", UNREACHABLE, [{"limit": "7"}]))
+
+    def test_the_list_stays_where_no_answer_comes_to_that_either(self):
+        none = self.seen["none"]
+        self.assertEqual((none["trouble"], len(none["view"]["statements"]), none["view"]["said"]),
+                         ([UNREACHABLE], 7, ""))
+
+    def test_a_change_whose_numbers_do_not_come_is_shown_all_the_same(self):
+        done, over = self.seen["done"], self.seen["over"]
+        self.assertEqual((done["controls"], done["trouble"], done["view"]["said"]),
+                         (["Correct", "Bring back"], [], UNREACHABLE))
+        self.assertEqual((over["controls"][-1], over["trouble"]), ("Withdraw", []))
+
+    def test_what_is_said_of_a_statement_that_went_stands_above_the_list(self):
+        view, place, went = self.seen["removed"]
+        self.assertTrue(went)
+        self.assertRegex(view["said"], "The server answered: the job acme has no statement s_.*")
+        self.assertEqual(place, "title")
+
+    def test_a_list_from_before_a_change_is_asked_for_again(self):
+        controls, asked, unread = self.seen["late"]
+        self.assertEqual((controls, asked), (["Correct", "Withdraw"],
+                                             [{"limit": "20", "kind": "fact", "facts": "1"}]))
+        self.assertEqual(unread, "Unread 5")
+
+    def test_the_numbers_of_an_earlier_change_do_not_take_the_place_of_later_ones(self):
+        self.assertEqual(self.seen["numbers"], ["Unread 2"] * 2)
+
+    def test_the_question_for_the_numbers_ends_with_the_next_list(self):
+        ended = self.seen["ended"]
+        self.assertEqual((ended["said"], ended["kinds"][1], ended["pressed"]),
+                         ("", "Unread 1", ["Decisions 0"]))
+
+    def test_the_same_sentence_is_read_out_after_each_change(self):
+        accepted = "The statement is accepted."
+        self.assertEqual(self.seen["aloud"], [accepted, "", accepted])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Looked(InMemory):
+    """The same with a key that changes nothing."""
+
+    READ_ONLY = True
+
+    @classmethod
+    def remembers(cls):
+        gates = cls.meeting("desk", "2026-03-14 10:15", 5, (60, "them", "The gate opens at seven."))
+        cls.stated("2026-03-14 18:00", *({**OPENS, "text": f"gate {n}"} for n in (1, 2)),
+                   meeting=gates)
+
+    STEPS = """
+    seen.view = memory();
+    seen.buttons = sees(holder, ".remembered button");
+    seen.quote = await unfold("gate 1", "quote");
+    """
+
+    def test_a_key_that_changes_nothing_shows_no_button_that_changes_something(self):
+        self.assertEqual((self.seen["view"]["statements"], self.seen["buttons"]),
+                         (["gate 2", "gate 1"], []))
+        self.assertEqual(self.seen["quote"]["words"], "The gate opens at seven")
+
+
+class WhatThePageMaySend(PageCase):
+    """The requests of a page key, asked of a real listener without a browser."""
+
+    def setUp(self):
+        super().setUp()
+        by = clock.Clock("acme", NOBODYS_ZONE, True, lambda seconds: -BEHIND)
+        body = {"day": "2026-03-12", "statements": [says("fact", "The gate has a new code.")]}
+        [answer] = self.store.statements.write("acme", body, self.root, by, True)["answers"]
+        self.one = f"/v1/owner/jobs/acme/statements/{answer['written']['id']}"
+
+    def say(self, what, body, **more):
+        """One change of the statement, as the page sends it unless `more` says otherwise."""
+        status, answer = self.ask("POST", f"{self.one}/{what}", body, **{
+            "token": self.key, "headers": self.own, **more})
+        return status, answer.get("error")
+
+    def test_a_page_key_changes_a_statement_and_sends_nothing_else(self):
+        """Withdrawing and bringing back have an empty body."""
+        for what, body in (("correct", {"text": "Another.", "whose": "Ada", "kind": "action"}),
+                           ("withdraw", {}), ("restore", {})):
+            with self.subTest(what=what):
+                self.assertEqual(self.say(what, {**body, "quote": "x"}), (403, "page_sends"))
+                self.assertEqual(self.say(what, body, token=self.looking()), (403, "read_only"))
+                self.assertEqual(self.say(what, body), (200, None))
+        accept, identifier = "/v1/owner/jobs/acme/statements/accept", self.one.rpartition("/")[2]
+        for more, expected in (({"meeting": "x"}, 403), ({}, 200)):
+            self.assertEqual(self.ask("POST", accept, {"ids": [identifier], **more},
+                                      token=self.key, headers=self.own)[0], expected)
+
+    def test_a_page_key_adds_no_statement_and_removes_none(self):
+        for path in (self.one.rpartition("/")[0], f"{self.one}/remove", f"{self.one}/withdraw/x"):
+            with self.subTest(path=path):
+                self.refused((403, "page_reads"), "POST", path, {}, token=self.key,
+                             headers=self.own)
+
+
 NOTE = "A note, not a statement."
 
 
@@ -1333,7 +1903,12 @@ class Placed(InMemory, Sized):
         cls.points("desk", "2026-03-14 10:15", 60, "gates", range(60, 60 + 24 * 60, 60))
         cls.store.notes.write("acme", {"kind": "fact", "title": UNBROKEN, "text": UNBROKEN})
 
+    @classmethod
+    def given(cls):
+        return {**super().given(), "UNBROKEN": UNBROKEN}
+
     STEPS = """
+    const UNBROKEN = /*UNBROKEN*/;
     function lies(element) {
       const box = element.getBoundingClientRect();
       return [box.left, box.top, box.right, box.bottom];
@@ -1374,11 +1949,18 @@ class Placed(InMemory, Sized):
                 above < bottom - 1 && below > top + 1;
             }).map(says);
           }),
+        /* The buttons of one row have one height. */
+        uneven: all.filter(function (one) { return one.matches(".controls"); }).filter(
+          function (row) {
+            return new Set(Array.from(row.querySelectorAll("button")).filter(visible).map(
+              function (button) { return button.offsetHeight; })).size > 1;
+          }).map(says),
         controls: all.filter(function (one) { return one.matches("button, input"); }).length
       };
     }
     await after(function () { box().click(); });
     seen.list = placed();
+    seen.room = lies(holder.querySelector(".field"))[1] - lies(holder.querySelector(".reads"))[3];
     seen.holds = [holder.querySelectorAll(".statement").length, sees(holder, ".marks").length];
     await press("More");
     seen.more = placed();
@@ -1387,6 +1969,8 @@ class Placed(InMemory, Sized):
     });
     seen.opened = placed();
     seen.holds.push(sees(holder, ".words").length);
+    await press("Correct", item(UNBROKEN));
+    seen.form = placed();
     await types("break");
     await sleep(500);
     seen.facts = placed();
@@ -1397,12 +1981,14 @@ class Placed(InMemory, Sized):
 
     def test_nothing_is_cut_and_nothing_lies_outside_the_window_or_over_a_control(self):
         self.assertEqual(self.seen["holds"], [20, 20, 28, 1])
-        for name in ("list", "more", "opened", "facts", "begin"):
+        for name in ("list", "more", "opened", "form", "facts", "begin"):
             with self.subTest(step=name):
                 seen = self.seen[name]
                 self.assertFalse(seen["wide"], "the page cannot be moved to the side")
-                self.assertEqual((seen["cut"], seen["outside"], seen["over"]), ([], [], []))
+                self.assertEqual((seen["cut"], seen["outside"], seen["over"], seen["uneven"]),
+                                 ([], [], [], []))
         self.assertGreater(self.seen["list"]["controls"], 9)
+        self.assertGreater(self.seen["room"], 10, "the field for words stands by itself")
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")

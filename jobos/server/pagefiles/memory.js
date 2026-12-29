@@ -10,7 +10,8 @@
    nowhere else: a browser keeps addresses in its history, so it is in none. What stands here in the
    words of `jobos server statement` has these from the command. */
 
-import { byId, empty, joined, line, make, ordered, put, quoted, sentence } from "./common.js";
+import { byId, empty, joined, line, make, ordered, pressed, put, quoted,
+         sentence } from "./common.js";
 import { dayOf, daysBetween, longDay, minute, when } from "./clock.js";
 
 /* The buttons over the list, one of which is chosen: the word of each in the address, what it says,
@@ -87,8 +88,15 @@ let resting = null;
 let count = FIRST;
 let place = null;
 
+/* What is typed to correct a statement and not saved yet, by the identifier of the statement: its
+   text and whose it is. It stays while another view is shown. */
+let drafts = null;
+
 /* The question for the list that was asked last. The next one ends it. */
 let question = new AbortController();
+
+/* How many changes the server has made for this view. */
+let done = 0;
 
 /* The elements of the view that change after it was made. Null while the view is empty. */
 let parts = null;
@@ -102,6 +110,7 @@ let items = null;
 
 export function init(given) {
   page = given;
+  drafts = new Map();
 }
 
 export function show(words) {
@@ -124,6 +133,7 @@ export function leave(over) {
     count = FIRST;
     place = null;
     typed = "";
+    drafts.clear();
   }
 }
 
@@ -157,8 +167,11 @@ async function answer(more, signal) {
 
 /* Ask for the first statements of what is chosen, as many as `number` says, and show them. The
    keyboard's place goes to the one that `back` names. Where no answer comes, none is shown, because
-   what stood there was something else, and the buttons stay to be pressed again. */
-async function load(number, back) {
+   what stood there was something else, and the buttons stay to be pressed again. With `stays` it is
+   the same list that is asked for again, so what stands there stays then.
+
+   The answer can be from before a change that was made in the meantime, and is asked for again. */
+async function load(number, back, stays) {
   parts.buttons.forEach(function (button, index) {
     button.setAttribute("aria-pressed", String(BUTTONS[index].word === kind));
   });
@@ -167,15 +180,20 @@ async function load(number, back) {
   question.abort();
   question = new AbortController();
   const signal = question.signal;
+  const before = done;
   let found;
   try {
     found = await answer(Object.assign({ limit: Math.min(number, MOST) },
       noted() ? { facts: 1 } : {}), signal);
   } catch (trouble) {
-    if (!signal.aborted) {
+    if (!signal.aborted && !stays) {
       parts.shown.hidden = true;
       page.say(sentence(trouble));
     }
+    return;
+  }
+  if (done !== before) {
+    await load(number, back, stays);
     return;
   }
   page.say("");
@@ -216,6 +234,111 @@ async function further() {
   listed(found.more);
   if (within && !found.more) {
     page.focus(items.get((found.statements[0] || last).id).block);
+  }
+}
+
+/* Changing. A person does it with a button that a sign-in which only reads has not. */
+
+/* What the server answers to a change that was sent (`page.change`). Where it refuses, or no answer
+   comes, the view says so in `trouble` and asks for its list again: the change can have been made
+   all the same, or something else before it. Gives null then. */
+async function sent(change, trouble) {
+  page.aloud("");
+  trouble.textContent = "";
+  let found;
+  try {
+    found = await change;
+  } catch (refused) {
+    const says = sentence(refused);
+    trouble.textContent = says;
+    await load(held.length, null, true);
+    if (!trouble.isConnected) {
+      page.say(says);
+      page.focus(byId("title"));
+    }
+    return null;
+  }
+  done += 1;
+  return found;
+}
+
+/* Show these statements as they are now, and ask for the numbers anew. The list stays as it is,
+   also where one is not among what is chosen any more, so that nothing goes from under the hand. */
+async function changed(statements) {
+  const now = new Map(statements.map(function (one) { return [one.id, one]; }));
+  held = held.map(function (one) { return now.get(one.id) || one; });
+  listed(!parts.more.hidden);
+  const signal = question.signal;
+  const mine = done;
+  try {
+    const found = await answer({ limit: 1 }, signal);
+    if (mine === done) {
+      numbered(found);
+    }
+  } catch (trouble) {
+    if (!signal.aborted) {
+      page.say(sentence(trouble));
+    }
+  }
+}
+
+/* Accept the statements with these identifiers. The button that was pressed goes with that, and the
+   keyboard's place on to `next`. What the server passed over was accepted, withdrawn or removed by
+   somebody else, so the list is asked for again. */
+async function accept(identifiers, trouble, next) {
+  const found = await sent(page.change("accept", { job: page.job().slug },
+    { ids: identifiers }), trouble);
+  if (!found) {
+    return;
+  }
+  const many = found.accepted.length;
+  const shown = changed(held.filter(function (one) {
+    return found.accepted.indexOf(one.id) >= 0;
+  }).map(function (one) { return Object.assign({}, one, { standing: "accepted" }); }));
+  page.focus(next);
+  page.aloud(!many ? "Nothing was left to accept." : many === 1 ? "The statement is accepted."
+    : number(many) + " statements are accepted.");
+  await (many < identifiers.length ? load(held.length, null, true) : shown);
+}
+
+/* Withdraw a statement, or bring it back. It stays in its place, and so does the button, which does
+   the other of the two then. */
+async function keep(item) {
+  const back = item.one.withdrawn !== null;
+  const asked = { job: page.job().slug, statement: item.one.id,
+                  what: back ? "restore" : "withdraw" };
+  const found = await sent(page.change("keep", asked, {}), item.trouble);
+  if (found) {
+    page.aloud(back ? "The statement is back." : "The statement is withdrawn.");
+    await changed([found.statement]);
+  }
+}
+
+/* Correct a statement, in two fields in the place of its text and of whose it is. */
+function correct(item) {
+  drafts.set(item.one.id, { text: item.one.text, whose: item.one.whose });
+  filled(item, item.one);
+  page.focus(item.field);
+}
+
+/* Leave the fields, whether what stood there was saved or not. */
+function corrected(item) {
+  drafts.delete(item.one.id);
+  item.trouble.textContent = "";
+  filled(item, item.one);
+  page.focus(item.correct);
+}
+
+/* What was typed stays in the fields where the server refuses it. The earlier wordings are asked
+   for when they are opened, so they are closed. */
+async function save(item) {
+  const asked = { job: page.job().slug, statement: item.one.id };
+  const found = await sent(page.change("correct", asked, drafts.get(item.one.id)), item.trouble);
+  if (found) {
+    item.before.open = false;
+    corrected(item);
+    page.aloud("The statement is saved.");
+    await changed([found.statement]);
   }
 }
 
@@ -325,9 +448,11 @@ function listed(more) {
   ordered(parts.list, Array.from(days, function ([day, sources]) {
     const under = block(day, madeDay);
     put(under.head, longDay(day));
+    offered(under, [].concat(...sources.values()));
     ordered(under.list, Array.from(sources, function ([source, statements]) {
       const own = block(day + " " + source, madeSource);
       headed(own, statements[0]);
+      offered(own, statements);
       ordered(own.list, statements.map(function (one) { return items.get(one.id).block; }));
       return own.block;
     }));
@@ -356,19 +481,54 @@ function factual(facts) {
     ? "Nothing in the memory of " + job + " holds these words." : job + " has no such statement.");
 }
 
+/* A heading over statements, a day or a source, with the button that accepts the unread ones below
+   it. */
+function madeGroup(className, tag) {
+  const group = { block: make("li", className), head: make(tag), all: null, unread: [],
+                  trouble: troubled(), list: make("ul") };
+  const line = joined(make("div", "head"), [group.head]);
+  group.head.tabIndex = -1;
+  if (page.changes()) {
+    group.all = pressed("", function () {
+      return accept(group.unread, group.trouble, group.head);
+    });
+    joined(line, [group.all]);
+  }
+  group.block.append(line, group.trouble, group.list);
+  return group;
+}
+
 function madeDay() {
-  const day = { block: make("li"), head: make("h2"), list: make("ul") };
-  day.block.append(joined(make("div", "head"), [day.head]), day.list);
-  return day;
+  return madeGroup("", "h2");
 }
 
 function madeSource() {
-  const source = { block: make("li", "source"), head: make("h3"), link: make("a"),
-                   title: quoted(""), list: make("ul") };
+  const source = Object.assign(madeGroup("source", "h3"), { link: make("a"), title: quoted("") });
   source.head.append(source.link, source.title);
-  source.block.append(joined(make("div", "head"), [source.head]), source.list);
   source.link.addEventListener("click", function () { place = source.first; });
   return source;
+}
+
+/* Where the view says what went wrong with something that was pressed there. */
+function troubled() {
+  const trouble = make("p", "trouble");
+  trouble.setAttribute("role", "alert");
+  return trouble;
+}
+
+/* Whether a statement can be accepted. The server passes over one that is withdrawn. */
+function waits(one) {
+  return one.standing === UNREAD && one.withdrawn === null;
+}
+
+/* Have the button of a heading accept what is unread below it, and say how many these are. One
+   alone has a button of its own, and what was written down for a day has no line. */
+function offered(group, statements) {
+  group.unread = statements.filter(waits).map(function (one) { return one.id; });
+  if (group.all) {
+    put(group.all, "Accept all " + number(group.unread.length));
+    group.all.hidden = group.unread.length < 2 || group.head.hidden;
+  }
 }
 
 /* The line of a source: when a meeting began, as a link to its beginning, or the title of a
@@ -394,21 +554,39 @@ function watched(client, at) {
 }
 
 /* A statement: whether it is unread, its kind, whose it is and its moment, then its text, what is
-   said of it, and what opens below it. The names and the texts are what a person or a model wrote.
-   `one` is the statement as the server gave it last. */
+   said of it, and what opens below it. To the right of all this stand its buttons. The names and
+   the texts are what a person or a model wrote. `one` is the statement as the server gave it
+   last. */
 function madeItem(id) {
   const item = { block: make("li", "statement"), unread: make("strong", "unread", "Unread"),
                  kind: quoted("kind"), named: owner(""), at: make("a"), text: quoted("text"),
-                 marks: make("p", "hint marks"), one: null };
+                 marks: make("p", "hint marks"), form: make("div"), trouble: troubled(),
+                 field: null, controls: make("p", "controls"), one: null };
+  const said = make("div");
   item.whose = item.named.lastChild;
+  item.said = joined(make("p"), [item.text]);
   item.quote = opens("quote", "The quote", function (body) { return showWords(item, body); });
   item.before = opens("before", "The earlier wordings", function (body) {
     return showBefore(item, body);
   });
   item.block.tabIndex = -1;
-  item.block.append(joined(make("p", "about"), [item.unread, item.kind, item.named, item.at]),
-    joined(make("p"), [item.text]), item.marks, item.quote, item.before);
+  said.append(joined(make("p", "about"), [item.unread, item.kind, item.named, item.at]),
+    item.said, item.form, item.trouble, item.marks, item.quote, item.before);
+  item.block.append(said, item.controls);
   item.at.addEventListener("click", function () { place = id; });
+  if (page.changes()) {
+    item.accept = pressed("Accept", function () {
+      return accept([id], item.trouble, item.block);
+    });
+    item.correct = pressed("Correct", function () { return correct(item); });
+    item.keep = pressed("", function () { return keep(item); });
+    joined(item.controls, [item.accept, item.correct, item.keep]);
+    /* A list of buttons that are named alike would not say whose each is. */
+    item.text.id = "memory-said-" + id;
+    Array.from(item.controls.children).forEach(function (button) {
+      button.setAttribute("aria-describedby", item.text.id);
+    });
+  }
   return item;
 }
 
@@ -420,10 +598,11 @@ function owner(whose) {
 }
 
 function filled(item, one) {
+  const draft = drafts.get(one.id);
   item.one = one;
   item.unread.hidden = one.standing !== UNREAD;
   put(item.kind, called(one.kind));
-  item.named.hidden = !one.whose;
+  item.named.hidden = !one.whose || Boolean(draft);
   put(item.whose, one.whose);
   item.at.hidden = one.source !== "meeting";
   if (one.source === "meeting") {
@@ -434,6 +613,34 @@ function filled(item, one) {
   put(item.marks, marks(one));
   item.quote.hidden = one.quote === null;
   item.before.hidden = !one.corrected;
+  if (page.changes()) {
+    item.accept.hidden = !waits(one);
+    put(item.keep, one.withdrawn === null ? "Withdraw" : "Bring back");
+  }
+  item.said.hidden = item.controls.hidden = Boolean(draft);
+  if (!draft) {
+    empty(item.form);
+  } else if (!item.form.firstChild) {
+    fields(item, draft);
+  }
+}
+
+/* The two fields that a statement is corrected in, with what is typed there. */
+function fields(item, draft) {
+  const text = make("textarea");
+  const whose = make("input");
+  item.field = text;
+  text.rows = 3;
+  whose.type = "text";
+  whose.autocomplete = text.autocomplete = "off";
+  [["text", text], ["whose", whose]].forEach(function ([name, input]) {
+    input.value = draft[name];
+    input.addEventListener("input", function () { draft[name] = input.value; });
+  });
+  item.form.append(field("Text", text, "text-" + item.one.id),
+    field("Whose it is", whose, "whose-" + item.one.id),
+    joined(make("p", "controls"), [pressed("Save", function () { return save(item); }, "button"),
+                                   pressed("Leave it", function () { corrected(item); })]));
 }
 
 /* What opens below a statement */
@@ -443,8 +650,7 @@ function filled(item, one) {
 function opens(className, says, fill) {
   const block = make("details", className);
   const body = make("div");
-  const trouble = make("p", "trouble");
-  trouble.setAttribute("role", "alert");
+  const trouble = troubled();
   block.append(make("summary", "", says), body, trouble);
   block.addEventListener("toggle", async function () {
     trouble.textContent = "";
@@ -514,14 +720,19 @@ function chooser(one) {
   return button;
 }
 
+/* A field under its label. */
+function field(words, input, name) {
+  const label = make("label", "", words);
+  input.id = label.htmlFor = "memory-" + name;
+  return joined(make("div", "field"), [label, input]);
+}
+
 /* The field for words. It asks the browser neither to keep what is typed nor to check it. What an
    input method is still composing is no word yet. One browser says that this has ended and no more,
    and another one tells of a change behind that. */
 function finder() {
   const input = make("input");
-  const label = make("label", "", "Find words");
   input.type = "text";
-  input.id = label.htmlFor = "memory-words";
   input.autocomplete = "off";
   input.setAttribute("spellcheck", "false");
   input.value = typed;
@@ -540,7 +751,7 @@ function finder() {
       load(FIRST);
     }
   });
-  return joined(make("div", "field"), [label, input]);
+  return field("Find words", input, "words");
 }
 
 /* The box that has the withdrawn statements listed as well, with its label. */
@@ -572,16 +783,15 @@ function made() {
   held = [];
   items = new Map();
   parts = { tally: make("p", "said tally"), checked: make("p", "hint checked", CHECKED),
-            reads: make("span"), begin: begun(), seek: make("div"), shown: make("div"),
-            counts: [], blocks: new Map(), none: make("p", "none"), list: make("ol", "remembered"),
-            asking: null, more: make("button", "quiet more", "More"),
-            trouble: make("p", "trouble"), facts: make("div", "facts"), newest: make("p", "hint"),
+            reads: make("span"), begin: begun(), seek: make("div", "seek"), counts: [],
+            shown: make("div"), none: make("p", "none"), list: make("ol", "remembered"),
+            blocks: new Map(), asking: null, more: make("button", "quiet more", "More"),
+            trouble: troubled(), facts: make("div", "facts"), newest: make("p", "hint"),
             notes: make("ul") };
   settings.href = page.link("settings");
   joined(reads, [parts.reads, settings]);
   parts.buttons = BUTTONS.map(chooser);
   parts.none.setAttribute("role", "status");
-  parts.trouble.setAttribute("role", "alert");
   parts.more.type = "button";
   parts.more.addEventListener("click", further);
   parts.seek.append(finder(), joined(buttons, parts.buttons), box());

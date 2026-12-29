@@ -15,9 +15,12 @@
   font-variant-numeric: tabular-nums;
 }
 
-#view-memory .field {
-  max-width: 30rem;
+.seek {
   margin-top: 1rem;
+}
+
+.seek .field {
+  max-width: 30rem;
 }
 
 .ticked {
@@ -96,6 +99,42 @@
 
 .statement .marks {
   margin-top: 0.125rem;
+}
+
+/* The buttons of a statement stand below it, and to its right where there is room. The one of a
+   heading stands at the end of its line. */
+.statement .controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+
+.statement .controls:empty {
+  display: none;
+}
+
+.remembered .head {
+  max-width: none;
+}
+
+.statement .field {
+  margin-top: 0.75rem;
+}
+
+@media (min-width: 62rem) {
+  .statement {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 1.5rem;
+  }
+
+  .statement > .controls {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    margin-top: 0;
+  }
 }
 
 /* What opens below a statement: the words that it rests on, and what it said before. */

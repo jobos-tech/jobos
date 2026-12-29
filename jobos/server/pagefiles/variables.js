@@ -18,7 +18,7 @@
    (`jobos.server.variables`). So what was typed is sent as it was typed, and this file has no bound
    of its own. */
 
-import { byId, copier, copy, empty, joined, make, ordered, put, quoted, sentence,
+import { byId, copier, copy, empty, joined, make, ordered, pressed, put, quoted, sentence,
          teller } from "./common.js";
 import { dayOf, longDay, minute } from "./clock.js";
 
@@ -92,12 +92,6 @@ let shown = 0;
 
 /* The words of the server for a variable that is not what the person was shown any more. */
 const MEANWHILE = ["changed_since", "no_variable", "no_environment"];
-
-/* For how many milliseconds after a press no button of this view takes another one. */
-const PAUSE = 500;
-
-/* Whether these are not over yet. */
-let resting = false;
 
 /* How often Copy was pressed, on any line. */
 let copies = 0;
@@ -308,31 +302,6 @@ function pressable(line) {
   [line.value, line.form, line.asking, line.denied].forEach(function (one) {
     line.item.appendChild(one);
   });
-}
-
-/* A button of the view. What is pressed can open or close something, so that another button comes
-   to where it was, and Show and Hide are one button. The second half of a double click is meant for
-   neither, so no button takes a press in the half second after another one. Enter clicks again and
-   again while it is held down, and that is one press too. */
-function pressed(says, act, className = "quiet") {
-  const button = make("button", className, says);
-  button.type = "button";
-  button.addEventListener("keydown", function (event) {
-    if (event.repeat && event.key === "Enter") {
-      event.preventDefault();
-    }
-  });
-  button.addEventListener("click", function () {
-    if (resting) {
-      return null;
-    }
-    resting = true;
-    setTimeout(function () {
-      resting = false;
-    }, PAUSE);
-    return act();
-  });
-  return button;
 }
 
 /* A part in which the page asks whether something is meant. */

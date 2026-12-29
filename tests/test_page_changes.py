@@ -555,6 +555,8 @@ class EveryAddress(PageCase):
     CHANGES = {
         f"{TASKS}/1/close", "/v1/owner/jobs/acme/settings",
         *(f"/v1/owner/jobs/acme/variables{what}" for what in ("", "/remove", "/value")),
+        *(f"/v1/owner/jobs/acme/statements/{what}" for what in (
+            "accept", "1/correct", "1/withdraw", "1/restore")),
     }
     PROOF = "/v1/owner/proof"
     """What asks nobody for a token: a program learns by it whether to send one."""

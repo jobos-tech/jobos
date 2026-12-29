@@ -84,7 +84,10 @@ const ADDRESSES = {
   usage: "/v1/owner/jobs/{job}/usage",
   statements: "/v1/owner/jobs/{job}/statements",
   statement: "/v1/owner/jobs/{job}/statements/{statement}",
-  passage: "/v1/owner/jobs/{job}/statements/{statement}/source"
+  passage: "/v1/owner/jobs/{job}/statements/{statement}/source",
+  accept: "/v1/owner/jobs/{job}/statements/accept",
+  correct: "/v1/owner/jobs/{job}/statements/{statement}/correct",
+  keep: "/v1/owner/jobs/{job}/statements/{statement}/{what}"
 };
 
 /* The name under which the storage of this tab keeps the key. */

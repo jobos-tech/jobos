@@ -126,12 +126,17 @@ CHANGES = (
     Change(re.compile(r"/v1/owner/jobs/[^/]+/variables/remove"),
            ("environment", "name", "revision")),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/variables/value"), ("environment", "name")),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/statements/accept"), ("ids",)),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/statements/[^/]+/correct"),
+           ("text", "whose", "kind")),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/statements/[^/]+/(withdraw|restore)"), (), {}),
 )
 """What a page key that may change something can ask, each with `POST`: a task is dismissed,
-settings of a job are set or cleared, and a variable of a job is set or removed. The value of a
-variable is asked for here too, although that changes nothing: a key that only looks is given to a
-page which others see, and is given no value. This is the whole list, and the one place where it is
-held. An address or a body that is not here is refused."""
+settings of a job are set or cleared, a variable of a job is set or removed, and statements of its
+memory are accepted, corrected, withdrawn and brought back. None is added there and none removed.
+The value of a variable is asked for here too, although that changes nothing: a key that only looks
+is given to a page which others see, and is given no value. This is the whole list, and the one
+place where it is held. An address or a body that is not here is refused."""
 
 HEADERS = {
     # What the page shows is recorded screens and what was said. No browser and no program

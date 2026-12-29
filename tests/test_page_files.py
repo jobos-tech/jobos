@@ -32,15 +32,15 @@ FILES = ROOT / "jobos" / "server" / "pagefiles"
 # line has room in advance.
 SIZES = {
     "clock.js": 15_000,
-    "common.js": 11_000,
+    "common.js": 12_000,
     "index.html": 9_000,
     "page.css": 25_000,
     "page.js": 37_000,
-    "settings.js": 12_000,
+    "settings.js": 13_000,
     "tasks.js": 21_000,
     "timeline.js": 53_000,
     "memory.css": 3_000,
-    "memory.js": 23_000,
+    "memory.js": 31_000,
     "computers.js": 8_000,
     "computers.css": 1_000,
     "search.css": 5_000,
@@ -48,7 +48,7 @@ SIZES = {
     "usage.css": 5_000,
     "usage.js": 29_000,
     "variables.css": 4_000,
-    "variables.js": 34_000,
+    "variables.js": 33_000,
     "stretch.js": 29_000,
 }
 NAMES = sorted(SIZES)
@@ -56,7 +56,7 @@ SCRIPTS = [name for name in NAMES if name.endswith(".js")]
 
 # What stands for the parts of an address that the script fills in.
 PARTS = {"{job}": "acme", "{meeting}": "20260314T1015-ab12", "{task}": "12",
-         "{statement}": "s_4b1c09d2e7a3"}
+         "{statement}": "s_4b1c09d2e7a3", "{what}": "withdraw"}
 
 # Elements that have no end tag.
 VOID = frozenset("area base br col embed hr img input link meta source track wbr".split())

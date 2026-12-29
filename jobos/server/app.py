@@ -136,9 +136,10 @@ timeline, frame, play, meetings, transcripts, tasks, the state of its readers, t
 what stood on its screens in a stretch of time, how far they are read, what was changed of it, its
 settings, what the models of its agent took, the statements of its memory and the list of its
 variables, which has no value. One that may change something closes a task as well, with
-`{"why": "dismissed"}` as the whole body, saves settings of a job, and changes and removes a
-variable and is given its value. All of these are taken from the server's own page alone, which
-`Origin` has to name. A page key opens nothing else.
+`{"why": "dismissed"}` as the whole body, saves settings of a job, changes and removes a variable
+and is given its value, and accepts, corrects, withdraws and brings back a statement. All of these
+are taken from the server's own page alone, which `Origin` has to name. A page key opens nothing
+else.
 
 Every answer but a picture, a recording and the page's files is a JSON object. An error has
 `error`, a stable word, and `message`, a sentence.

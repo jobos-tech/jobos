@@ -26,14 +26,20 @@ const TEXTS = [
     about: "What colleagues call you beside your name, so that the agent knows you by it." }
 ];
 
-/* What was changed, in the words of `jobos server changes`. The name of the thing comes after. */
+/* What was changed, in the words of `jobos server changes`, which has the name of the thing in the
+   place of the braces. */
 const CHANGED = {
-  task_closed: "closed the task",
-  setting_set: "set",
-  setting_cleared: "cleared",
-  variable_added: "added the variable",
-  variable_changed: "changed the variable",
-  variable_removed: "removed the variable"
+  task_closed: "closed the task {}",
+  setting_set: "set {}",
+  setting_cleared: "cleared {}",
+  variable_added: "added the variable {}",
+  variable_changed: "changed the variable {}",
+  variable_removed: "removed the variable {}",
+  statement_accepted: "accepted the statement {}",
+  statements_accepted: "accepted {} statements",
+  statement_corrected: "corrected the statement {}",
+  statement_withdrawn: "withdrew the statement {}",
+  statement_restored: "brought back the statement {}"
 };
 
 /* What the entry module gives this view (`init`). */
@@ -203,8 +209,8 @@ async function save(told) {
    itself. */
 function listed(changes) {
   lines(parts.changed, "li", "", changes.length ? changes.map(function (one) {
-    return [when(one.at) + ", " + one.way + ": " + (CHANGED[one.what] || one.what) + " ",
-            { quoted: line(one.name) }];
+    const [before, after] = (CHANGED[one.what] || one.what + " {}").split("{}");
+    return [when(one.at) + ", " + one.way + ": " + before, { quoted: line(one.name) }, after];
   }) : [["Nothing was changed for " + page.job().slug + " yet."]]);
 }
 
@@ -224,7 +230,7 @@ function made(switches) {
   if (switches.length) {
     const boxes = part("What JobOS does by itself").appendChild(make(kind));
     switches.forEach(function (one) {
-      boxes.appendChild(changes ? box(one) : text(one.name, one.words, one.about));
+      boxes.appendChild(changes ? box(one) : text(one.name, capital(one.words), one.about));
     });
   }
   if (changes) {
@@ -330,7 +336,12 @@ function box(one) {
     read: function () { return input.checked; },
     write: function (on) { input.checked = on; }
   };
-  return labeled(one.name, one.words, one.about, input);
+  return labeled(one.name, capital(one.words), one.about, input);
+}
+
+/* The words of the server for a switch, which stand within a sentence there, as a label. */
+function capital(words) {
+  return words[0].toUpperCase() + words.slice(1);
 }
 
 /* A setting on a page that only reads. */
