@@ -406,9 +406,40 @@ class Table(Pressed):
         self.assertEqual(len(self.seen["taken"]), 10)
 
 
+# Steps that put a text under the pointer which no type sets in one line of a window, the page's own
+# many times over, and say how the line under the bars stands with it: where the sentences and the
+# line of the keys end, where the next section begins, how wide the words are and how wide their
+# room, and what stands for words that are cut. The page's own text is there again afterward.
+LONG = """
+    const under = byId("under");
+    const own = under.textContent;
+    under.textContent = Array(12).fill(own).join(" ");
+    seen.long = {
+      lines: ["under", "soon"].map(byId)
+        .concat(document.querySelector("#view-timeline summary")).map(function (line) {
+          return line.getBoundingClientRect().bottom;
+        }),
+      head: byId("screen-head").getBoundingClientRect().top,
+      words: under.scrollWidth, room: under.clientWidth,
+      high: under.getBoundingClientRect().height,
+      line: parseFloat(getComputedStyle(under).lineHeight),
+      ends: [under.getBoundingClientRect().right, byId("soon").getBoundingClientRect().left],
+      cut: getComputedStyle(under).textOverflow
+    };
+    under.textContent = own;
+"""
+
+
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class TableOnANarrowScreen(Table, Sized):
     WINDOW = (500, 900)
+
+    STEPS = Table.STEPS + LONG
+
+    def test_a_long_text_under_the_pointer_stands_whole_on_as_many_lines_as_it_needs(self):
+        long = self.seen["long"]
+        self.assertLessEqual(long["words"], long["room"])
+        self.assertGreater(long["high"], 2 * long["line"])
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -428,12 +459,25 @@ class TableInAWideWindow(Table, Sized):
       document.querySelector("#view-timeline details").hidden = without;
       return byId("screen-head").getBoundingClientRect().top;
     });
-    """ + Table.STEPS
+    """ + LONG + Table.STEPS
 
     def test_the_line_stands_beside_the_sentences_under_the_bars(self):
         """What is below stands where it stood without the line."""
         self.assertLess(max(self.seen["lines"]) - min(self.seen["lines"]), 4)
         self.assertEqual(self.seen["heads"], self.seen["heads"][:1] * 3)
+
+    def test_a_text_under_the_pointer_that_is_wider_than_its_room_gives_way(self):
+        """Whatever the type is. The three keep their one line and what is below stands where it
+        stood: the sentence under the pointer ends where its room does, before the next sentence
+        begins, with an ellipsis for the words that the line does not hold."""
+        long = self.seen["long"]
+        self.assertLess(max(long["lines"]) - min(long["lines"]), 4)
+        self.assertEqual(long["head"], self.seen["heads"][0])
+        self.assertGreater(long["words"], long["room"])
+        self.assertAlmostEqual(long["high"], long["line"], delta=1)
+        right, next_left = long["ends"]
+        self.assertLess(right, next_left)
+        self.assertEqual(long["cut"], "ellipsis")
 
 
 if __name__ == "__main__":

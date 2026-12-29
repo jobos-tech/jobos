@@ -1038,9 +1038,15 @@ main {
   }
 
   /* What is under the pointer, the sentence of the last hours and the line that opens the table of
-     the keys share a line where they fit. The table has one of its own. */
+     the keys share a line where they fit. The first has what the other two leave it and keeps its
+     one line, so that nothing below moves with the pointer: where its words are wider, as they are
+     with wider type, an ellipsis stands for those that the line does not hold. The table has a line
+     of its own. */
   .recorded .under {
     flex: 1 1 44rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   #soon {
