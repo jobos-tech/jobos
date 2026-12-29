@@ -4,9 +4,10 @@
 import json
 import sqlite3
 import unittest
+from unittest import mock
 
 from jobos import ring
-from jobos.server import deletion, work
+from jobos.server import deletion, work, work_cut, work_names
 from tests.care_records_case import P, T0
 from tests.clock_case import NOBODYS_ZONE
 from tests.test_care_client_command import Deletes
@@ -333,6 +334,28 @@ class WhatIsLeftInTheFiles(DeletionCase):
             self.store.settle()
             self.assertEqual(self.holding(f"<{which:02}>", f"Title {which:02}"), [])
             self.assertEqual(len(self.said()), len(self.LENGTHS) - number)
+
+    def test_no_copy_stays_of_a_name_that_was_taken_back_before(self):
+        """No row leads to it any more when the stretch is deleted, and SQLite moved rows here too.
+        The recordings are those of a day on which one computer spoke for all of the time."""
+        self.now += 0.123
+        for which, length in enumerate(self.LENGTHS):
+            span = f"{10 * which} {10 * which + 5}"
+            piece = self.piece(f"Title {which:02}", span)
+            self.sentence(piece, f"<{which:02}>".ljust(length, "x"), span)
+        spoken = [[self.client.id, at(0), at(400)]]
+        with mock.patch.object(work_cut, "spoken", return_value=spoken):
+            for which in self.ORDER:
+                work_names.put(self.store, "acme", "person",
+                               [(at(10 * which), at(10 * which + 5))], self.by, {}, self.now,
+                               "command", again=True)
+                self.store.settle()
+        self.now += 86400
+        self.recorded("390 395")
+        self.gone(390, 395)
+        self.assertEqual(self.holding(*(mark for which in self.ORDER
+                                        for mark in (f"<{which:02}>", f"Title {which:02}"))), [])
+        self.assertEqual(len(self.said()), len(self.LENGTHS) - len(self.ORDER))
 
 
 class TheCommands(CommandCase, DeletionCase):
