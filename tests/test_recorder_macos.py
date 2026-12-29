@@ -337,31 +337,56 @@ class Feeders(unittest.TestCase):
         return packet(0, 7, 3) + packet(1, 9, 2) + packet(0, 8, 1) + packet(1, 9, 5)[:-1]
 
     def test_the_packets_of_both_sides_come_out_in_order(self):
-        sound = macos.Sound(self.program('#!/bin/sh\ncat "$0.data"\nexit 5\n', self.sound()))
+        sound = macos.Sound(self.program('#!/bin/sh\ncat "$0.data"\nexec sleep 30\n',
+                                         self.sound()))
         far, near = sound.sides
-        far.follow()
-        sound.process.wait()
-        for _ in range(100):
+        far.read()
+        self.addCleanup(sound.process.wait)
+        self.addCleanup(sound.process.kill)
+        for _ in range(500):
             far.read()
             if len(near.samples) == 2 and len(far.samples) == 4:
                 break
             threading.Event().wait(0.02)
         self.assertEqual((list(far.take(9)), list(near.take(9))), ([7, 7, 7, 8], [9, 9]))
-        with mock.patch.object(sound, "end", side_effect=SystemExit) as end, \
-                self.assertRaises(SystemExit):
-            far.follow()
-        end.assert_called_once_with(macos.STOPPED)
+
+    def test_the_sound_feeder_learns_of_the_applications_end_in_its_next_turn(self):
+        """A turn takes 40 ms. A stop that is told later than that can miss a change of files."""
+        for code, ends in ((macos.STOPPED, True), (macos.REFUSED, True), (0, False), (1, False)):
+            with self.subTest(code):
+                sound = macos.Sound(self.program(f"#!/bin/sh\nexit {code}\n", b""))
+                with mock.patch.object(sound, "end", side_effect=SystemExit) as end:
+                    for side in sound.sides:
+                        side.read()
+                    sound.process.wait()
+                    with self.assertRaises(SystemExit) if ends else contextlib.nullcontext():
+                        sound.sides[0].read()
+                self.assertEqual(end.mock_calls, [mock.call(code)] * ends)
 
     def test_the_sound_feeder_is_a_program_that_ends_as_the_application_did(self):
-        program = self.program('#!/bin/sh\n[ "$*" = sound ] || exit 9\ncat "$0.data"\nexit 5\n',
+        # The feeder runs a tenth of a second behind, and ends with the application at once. So the
+        # application goes on until everything has been heard.
+        program = self.program('#!/bin/sh\n[ "$*" = sound ] || exit 9\ncat "$0.data"\n'
+                               'until [ -e "$0.heard" ]; do sleep 0.1; done\nexit 5\n',
                                self.sound())
-        with tempfile.TemporaryDirectory() as elsewhere:
-            done = subprocess.run(recorder.helper("macos", "sound", program), cwd=elsewhere,
-                                  env=recorder.helper_environment(dict(os.environ)),
-                                  capture_output=True, timeout=20)
-        self.assertEqual(done.returncode, macos.STOPPED, done.stderr)
-        self.assertEqual(len(done.stdout) % 4, 0)
-        stereo = array.array("h", done.stdout)
+        stereo = array.array("h")
+        with tempfile.TemporaryDirectory() as elsewhere, \
+                subprocess.Popen(recorder.helper("macos", "sound", program), cwd=elsewhere,
+                                 env=recorder.helper_environment(dict(os.environ)),
+                                 stdout=subprocess.PIPE) as feeder:
+            self.addCleanup(feeder.kill)
+            heard = 0
+            for _ in range(1000):               # twenty seconds of the stream
+                block = array.array("h", feeder.stdout.read(4096))
+                stereo.extend(block)
+                heard += sum(map(bool, block))
+                if heard == 6:
+                    break
+            Path(f"{program}.heard").touch()
+            rest = feeder.stdout.read()
+        self.assertEqual(feeder.returncode, macos.STOPPED)
+        self.assertEqual(len(rest) % 4, 0)
+        stereo.frombytes(rest)
         # Silence around them, on the clock: what the application sent is all there is to hear.
         self.assertEqual(([s for s in stereo[0::2] if s], [s for s in stereo[1::2] if s]),
                          ([7, 7, 7, 8], [9, 9]))

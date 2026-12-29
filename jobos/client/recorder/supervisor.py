@@ -816,6 +816,12 @@ class Writer:
         if self.name == "video":
             self.last_segment["encoder"] = self.encoder
 
+    def over(self) -> None:
+        """This writer has ended by itself, or one half of its pair has: note how, and end what is
+        left of it."""
+        self._note_exit()
+        self.stop()
+
     def _note_exit(self) -> None:
         """A writer ended by itself. Tell the capture module how its feeder ended, and count
         an early end of the VA-API encoder: three within 20 seconds of their start, in a row,
@@ -1103,9 +1109,7 @@ class Writer:
                 self.capture.feeder_exit(code, self.name)
         if not self.alive():
             if self.proc is not None:
-                # It ended by itself, or one half of a pair did.
-                self._note_exit()
-                self.stop()
+                self.over()
                 if self.stopped():      # that end was the person's word
                     return self._state("waiting")
             if t >= self.next_start_at:
@@ -1434,14 +1438,29 @@ class Ring:
         how their feeders end, and a stop that followed that pause is not lost."""
         return person_paused(self.cfg)
 
+    def hear(self) -> None:
+        """Tell the capture module of a feeder that has ended with the person's stop by now
+        (`stop_codes`), also one that has since the module looked. The module makes the pause then,
+        and no writer begins a file after a stop that was known. Nothing is waited for."""
+        codes = getattr(self.capture, "stop_codes", ())
+        for writer in self.writers:
+            if writer.feeder and writer.feeder.poll() in codes:
+                writer.over()
+
     def turns(self, sig: str, listing: Listing) -> list[dict]:
         """Let each writer have its turn (`Writer.tick`) with `sig`, the signal of this pass.
         Returns their parts of the status."""
         if sig != self.signal_text:
             log(self.logfh, f"signal: {sig or 'none'}")
         self.signal_text = sig
-        return [dict(writer.tick(bool(sig), listing), **writer.report())
-                for writer in self.writers]
+        per = []
+        for writer in self.writers:
+            if sig:
+                # Before each of the two turns: either feeder can tell of a stop, and in the pass
+                # that changes the files a turn takes as long as the old processes take to end.
+                self.hear()
+            per.append(dict(writer.tick(bool(sig), listing), **writer.report()))
+        return per
 
     def run(self) -> int:
         """Make passes until the process is told to end, then close the files and say so in

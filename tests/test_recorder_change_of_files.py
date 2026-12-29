@@ -32,11 +32,13 @@ class Program:
     def __init__(self, command):
         self.command, self.code, self.last = command, None, 0
         self.pid, self.stdout = 2 ** 22 + 7, mock.Mock()
+        self.told = lambda: None            # what happens as it is told to end
 
     def poll(self):
         return self.code
 
     def send_signal(self, _number):
+        self.told()
         self.code = self.last
 
     def kill(self):
@@ -168,6 +170,59 @@ class AtAChangeOfFiles(at_the_sign.MacOSInTheRecordersLoop):
             self.afresh()
             looks = self.made.capture.signal
             found.clear()
+
+    def known_when_the_files_change(self, code, writer):
+        """At a change of files the feeder of the writer with this number has ended by itself with
+        `code`, after the module's look and before either writer has its turn. Returns what stands
+        after that pass (`changes`), how many programs were started in all, and what the module was
+        told since that look, with the number of programs that had been started until then."""
+        looks, told = self.made.capture.signal, []
+
+        def signal_(desktop_signal):
+            screen = looks(desktop_signal)
+            if self.now == AFTER and self.feeders()[writer].code is None:
+                self.feeders()[writer].code = code
+                exits = self.made.capture.feeder_exit
+                self.enterContext(mock.patch.object(
+                    self.made.capture, "feeder_exit",
+                    lambda *said: (told.append((*said, len(self.programs))), exits(*said))))
+            return screen
+
+        with mock.patch.object(self.made.capture, "signal", signal_):
+            return self.changes(0), len(self.programs), told
+
+    def test_no_writer_begins_a_file_after_a_stop_that_is_known(self):
+        """Whichever feeder tells of it: that of the sound has its turn after the picture's."""
+        for writer, name in enumerate(("video", "audio")):
+            with self.subTest(name):
+                self.assertEqual(self.known_when_the_files_change(macos.STOPPED, writer), (
+                    ("paused", ["no_signal", "no_signal"], "", []), 4,
+                    [(macos.STOPPED, name, 4)]))
+            self.afresh()
+
+    def test_a_feeder_that_has_ended_otherwise_keeps_no_writer_from_the_next_files(self):
+        """And the module is told in the turn of that writer, as docs/capture.md says."""
+        for code in (0, macos.REFUSED, -15):
+            for writer, (name, started) in enumerate((("video", 4), ("audio", 6))):
+                with self.subTest(code=code, writer=name):
+                    self.assertEqual(self.known_when_the_files_change(code, writer),
+                                     (GOES_ON, 8, [(code, name, started)]))
+                self.afresh()
+
+    def test_the_next_files_begin_before_the_old_ones_end(self):
+        """So that nothing is missing between them where nobody has stopped the recording."""
+        happened = []
+
+        def starts():
+            number = len(self.programs) - 1
+            happened.append(("starts", number))
+            self.programs[number].told = lambda: happened.append(("ends", number))
+
+        self.starts = starts
+        self.assertEqual(self.changes(0), GOES_ON)
+        self.assertEqual(happened[4:12], [
+            ("starts", 4), ("starts", 5), ("ends", 1), ("ends", 0),
+            ("starts", 6), ("starts", 7), ("ends", 3), ("ends", 2)])
 
     def between_the_turns(self, happens):
         """`happens` while the writer of the picture has its turn at a change of files: the two

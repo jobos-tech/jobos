@@ -349,11 +349,15 @@ class Side(shared.Samples):
 
     def read(self):
         if self.sound:
+            # In every turn of the stream, which takes 40 ms, and not only where the devices are
+            # looked at, every two seconds: the recorder hears of a person's stop by the end of
+            # this feeder, and has to know it before it begins the next files.
+            self.sound.keep()
             self.sound.deliver()
 
     def follow(self):
-        if self.sound:
-            self.sound.keep()
+        """Nothing to do: the application ends by itself where the microphone is another one, and
+        `keep` starts it again."""
 
 
 class Sound:
@@ -369,7 +373,9 @@ class Sound:
     def keep(self):
         """Start the program, and start it again when it has ended, as it does by itself to go
         on with another microphone. If it ended because macOS does not allow the stream or the
-        person ended it, this feeder ends with the same exit code."""
+        person ended it, this feeder ends at once with the same exit code. It then drops what it
+        has not written yet, about a tenth of a second (`shared.interleave`), as it does wherever
+        it is told to end."""
         if self.process is not None:
             code = self.process.poll()
             if code is None:
@@ -385,7 +391,7 @@ class Sound:
 
     def stopped(self) -> bool:
         """Whether the person has ended the program's stream, as it is at this moment. `keep` looks
-        every two seconds."""
+        once in every turn of the stream, which can wait for a reader that does not read."""
         return self.process is not None and self.process.poll() == STOPPED
 
     def sort(self, pipe):
