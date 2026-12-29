@@ -171,9 +171,17 @@ class Starter:
     def installed(self, role: str) -> bool:
         """Whether the entry that starts `role` at login is installed. A system that cannot
         be asked reads as one without the entry."""
+        return self._status(role, "installed")
+
+    def starts_at_login(self, role: str) -> bool:
+        """Whether that entry starts `role` at login: it is installed, and the person has not
+        switched it off in the system's settings."""
+        return self._status(role, "starts")
+
+    def _status(self, role: str, what: str) -> bool:
         autostart = importlib.import_module("jobos.autostart")
         try:
-            return bool(autostart.status(role)["installed"])
+            return bool(autostart.status(role)[what])
         except (autostart.Unsupported, autostart.Failed, OSError):
             return False
 
@@ -655,9 +663,10 @@ class Setup:
 
     def record(self) -> None:
         """Step 7: start the recorder, or say how the person starts it. Where it runs and
-        the entry that starts it at login is installed, there is nothing to ask and nothing
-        to start, and that is said."""
-        if self.autostart and self.recorder_runs() and self.starter.installed("client"):
+        its entry starts it at login, there is nothing to ask and nothing to start, and that
+        is said. An entry that is switched off in the system's settings starts nothing, so the
+        person is asked, and a yes switches it on where a program can do that."""
+        if self.autostart and self.recorder_runs() and self.starter.starts_at_login("client"):
             self.started["client"] = "login"
             self.terminal.say("The recorder runs, and it starts at every login already.")
             return
@@ -905,7 +914,8 @@ class Setup:
             what = _ROLES[role]
             what = what[0].upper() + what[1:]
             how = self.started.get(role)
-            if how == "login":
+            # Of an entry that is switched off in the system's settings, `on` has said that.
+            if how == "login" and self.starter.starts_at_login(role):
                 self.terminal.say(f"{what} starts at every login.")
             elif how == "hand":
                 self.terminal.say(f"{what} runs for as long as `{command}` runs in its "

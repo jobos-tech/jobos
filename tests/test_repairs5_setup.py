@@ -132,7 +132,8 @@ class ARecorderThatStartsAtLoginAlready(stand_ins.Computer):
         code, out, err = self.first_run(job="Acme Ltd", wait=False)
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.person.questions, [])
-        self.assertEqual((self.starts.roles, self.starts.asked), ([], ["client"]))
+        self.assertEqual((self.starts.roles, self.starts.asked), ([], ["client", "client"]),
+                         "the system is asked for the sentence and for the one at the end")
         self.assertInOrder(out, ["This computer now records for Acme Ltd.", ALREADY,
                                  "The recorder is recording the screen and the sound.",
                                  "The recorder starts at every login."])
@@ -157,8 +158,9 @@ class ARecorderThatStartsAtLoginAlready(stand_ins.Computer):
         code, out, err = self.first_run([None], job="Acme Ltd", wait=False)
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.person.questions, [ASKS])
-        self.assertEqual((self.starts.roles, self.starts.asked), (["client"], []),
-                         "the system is asked about the entry only beside a recorder that runs")
+        self.assertEqual((self.starts.roles, self.starts.asked), (["client"], ["client"]),
+                         "the system is asked about the entry at the end, and before that only "
+                         "beside a recorder that runs")
         self.assertNotIn(ALREADY, out)
 
     def test_a_recorder_that_runs_without_the_entry_is_asked_about_as_before(self):
@@ -168,6 +170,30 @@ class ARecorderThatStartsAtLoginAlready(stand_ins.Computer):
         self.assertEqual(self.person.questions, [ASKS])
         self.assertInOrder(out, ["The recorder runs already.", "The recorder ran already"])
         self.assertNotIn(ALREADY, out)
+
+    def test_a_recorder_whose_entry_is_switched_off_is_asked_about(self):
+        self.recorder()
+        self.starts.entries.add("client")
+        self.starts.switched_off.add("client")
+        for options, questions in (({}, [ASKS]), ({"yes": True}, [])):
+            with self.subTest(options):
+                pairing.clear(self.dirs)
+                self.starts.roles.clear()
+                code, out, err = self.first_run([None] * len(questions), job="Acme Ltd",
+                                                wait=False, **options)
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(self.person.questions, questions)
+                self.assertEqual(self.starts.roles, ["client"])
+                self.assertNotIn(ALREADY, out)
+                self.assertNotIn("The recorder starts at every login.", out)
+
+    def test_an_entry_that_stays_switched_off_is_not_said_to_start_the_recorder(self):
+        """As on a Mac, where the person alone can switch it on, and `on` has said so."""
+        self.starts.switched_off.add("client")
+        code, out, err = self.first_run([None], job="Acme Ltd", wait=False)
+        self.assertEqual((code, err, self.starts.roles), (0, "", ["client"]))
+        self.assertInOrder(out, ["The client is started", "What you may need afterward:"])
+        self.assertNotIn("The recorder starts at every login.", out)
 
     def test_a_setup_that_is_to_install_no_entry_does_not_ask_the_system_about_one(self):
         self.recorder()
@@ -308,8 +334,8 @@ class TheStarter(unittest.TestCase):
         def status(role):
             if isinstance(self.answer, Exception):
                 raise self.answer
-            return {"installed": self.answer, "running": True, "how": f"the entry of {role}",
-                    "detail": "The stand-in says nothing."}
+            return {"installed": self.answer, "starts": self.starts, "running": True,
+                    "how": f"the entry of {role}", "detail": "The stand-in says nothing."}
 
         module.Unsupported, module.Failed, module.NotRunning = Unsupported, Failed, NotRunning
         module.on, module.status = on, status
@@ -332,13 +358,16 @@ class TheStarter(unittest.TestCase):
 
     def test_whether_the_entry_is_installed_is_what_the_status_says(self):
         for self.answer in (True, False):
+            self.starts = not self.answer
             self.assertIs(setup.Starter().installed("client"), self.answer)
+            self.assertIs(setup.Starter().starts_at_login("client"), self.starts)
 
     def test_a_system_that_cannot_be_asked_about_the_entry_reads_as_one_without_it(self):
         for self.answer in (self.module.Unsupported("No way."), self.module.Failed("No."),
                             PermissionError(13, "Permission denied")):
             with self.subTest(self.answer):
                 self.assertIs(setup.Starter().installed("client"), False)
+                self.assertIs(setup.Starter().starts_at_login("client"), False)
 
     def test_what_the_module_refuses_is_still_raised_as_a_refusal(self):
         for theirs, ours in ((self.module.Unsupported, setup.Unsupported),

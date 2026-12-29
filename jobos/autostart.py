@@ -77,6 +77,13 @@ then ends the program and does not start it at the next login, and leaves the ag
 is. `status` and `on` therefore ask macOS, through the helper application where it is there, and
 say that the entry is switched off in the place of saying that it starts the role.
 
+On Windows a person does the same under Apps, Startup in its settings, or in its Task Manager.
+Windows leaves the value in the `Run` key as it is, runs it no more, and notes the switch in a value
+of the same name under a key of its own. `status` reads that one. `on` is the person's newer word:
+it deletes what Windows has noted, which switches the entry on again, and says so, where on a Mac it
+says where the person does that. `refresh` leaves the switch as the person set it, and `off` deletes
+it with the entry.
+
 Other code calls `on`, `off`, `refresh` and `status`. The first three raise `Unsupported` or
 `Failed` when they cannot do what was asked, and `on` raises `NotRunning` where it has installed
 the entry and the role does not run. `refresh` gives an entry the text that this JobOS writes, and
@@ -86,6 +93,7 @@ changes nothing else.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import os
 import plistlib
@@ -125,6 +133,9 @@ SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 """The key of the account's registry whose values Windows runs at each login."""
+
+APPROVED_KEY = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
+"""The key in which Windows notes which values of `RUN_KEY` it runs, each under the value's name."""
 
 DETACHED = 0x00000008 | 0x00000200
 """DETACHED_PROCESS and CREATE_NEW_PROCESS_GROUP: a process without the console of the
@@ -238,10 +249,10 @@ def on(role: str, asks: bool = False) -> str:
         way.ready()
         there = runs(role)
         if there and way.current():
-            off = _switched_off(way)
-            return (f"{_capital(way.how)} is already installed, and the {noun} runs. Nothing "
-                    "was changed." + (f"\nThe {noun} does not start when you log in: {off}"
-                                      if off else ""))
+            changed, off = _switch_on(way), _switched_off(way)
+            return (f"{_capital(way.how)} is already installed, and the {noun} runs. "
+                    + (changed or "Nothing was changed.")
+                    + (f"\nThe {noun} does not start when you log in: {off}" if off else ""))
         active = way.active()
         by_hand = there and not active
         if isinstance(way, _Systemd):
@@ -257,6 +268,9 @@ def on(role: str, asks: bool = False) -> str:
                 f"This shell finds no ffmpeg, which the {noun} needs, so nothing was changed: "
                 f"run `jobos {role} autostart on` in a terminal in which `ffmpeg -version` "
                 "answers.")
+        # Before the entry is written and the role is started: where the system refuses this,
+        # nothing has been done.
+        changed = _switch_on(way)
         if refused:
             way.install(start=False, active=False)
         else:
@@ -266,7 +280,7 @@ def on(role: str, asks: bool = False) -> str:
     off = _switched_off(way)
     said = [f"{_capital(way.how)} is installed" + (
         f", but the {noun} does not start when you log in: {off}" if off else
-        f": the {noun} starts when you log in.")]
+        f": the {noun} starts when you log in.") + (f" {changed}" if changed else "")]
     if refused:
         # What is wrong is not always the file: it can be the package of a capture module.
         raise NotRunning(said[0], f"{refused}\nThe {noun} starts once that is corrected, at the "
@@ -352,6 +366,8 @@ def status(role: str) -> dict:
     """How things stand for `role`, without changing anything:
 
     `installed`  whether the entry is in place
+    `starts`     whether it starts the role at login: it is in place, and no person is known to
+                 have switched it off in the system's settings
     `running`    whether the role runs now, however it was started; None if that cannot be told
     `how`        the entry by its name in the system's own tools; empty where there is no way
     `detail`     the same in sentences, as `jobos ROLE autostart status` prints them, and
@@ -369,7 +385,8 @@ def status(role: str) -> dict:
     try:
         way = _way(role)
     except Unsupported as none:
-        return {"installed": False, "running": there, "how": "", "detail": f"{none}\n{now}"}
+        return {"installed": False, "starts": False, "running": there, "how": "",
+                "detail": f"{none}\n{now}"}
     try:
         installed = way.installed()
     except (Failed, OSError):
@@ -382,8 +399,8 @@ def status(role: str) -> dict:
     else:
         entry = (f"Nothing starts the {noun} when you log in: {way.how} is not installed. "
                  f"`jobos {role} autostart on` installs it.")
-    return {"installed": installed, "running": there, "how": way.how,
-            "detail": f"{entry}\n{now}"}
+    return {"installed": installed, "starts": installed and not off, "running": there,
+            "how": way.how, "detail": f"{entry}\n{now}"}
 
 
 def _of_another_jobos() -> str:
@@ -410,8 +427,16 @@ def _of_another_jobos() -> str:
 
 def _switched_off(way) -> str:
     """The end of a sentence that says why an installed entry does not start its role at
-    login; empty where nothing is known to keep it from that. Only macOS is asked."""
-    return way.switched_off() if isinstance(way, _Launchd) else ""
+    login; empty where nothing is known to keep it from that. macOS and Windows are asked, in
+    whose settings a person can switch an entry off."""
+    return way.switched_off() if isinstance(way, (_Launchd, _RunKey)) else ""
+
+
+def _switch_on(way) -> str:
+    """Switch an entry of Windows on again that a person has switched off in its settings.
+    Returns the sentence that says so, and nothing where it was not switched off. On a Mac the
+    person does that, and `_switched_off` says where."""
+    return way.switch_on() if isinstance(way, _RunKey) else ""
 
 
 def runs(role: str) -> bool:
@@ -987,6 +1012,50 @@ class _RunKey:
 
     installed = exists
 
+    def is_off(self) -> bool:
+        """Whether the person has switched the value off, so that Windows does not run it.
+
+        Windows notes that in a value of the same name, whose first byte is odd then. Where there
+        is none, or one of another form, nothing is known to keep the value from being run.
+        """
+        winreg = _winreg()
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, APPROVED_KEY) as key:
+                noted, kind = winreg.QueryValueEx(key, self.name)
+        except OSError:
+            return False
+        return kind == winreg.REG_BINARY and bool(noted) and noted[0] % 2 == 1
+
+    def switched_off(self) -> str:
+        """Where the person has switched the value off, the end of the sentence that says so,
+        and otherwise nothing."""
+        # Windows lists a value under the name that the program in it has, which is Python's.
+        return ("it is switched off in Windows' settings, under Apps, Startup, where Windows "
+                f"lists it as \"Python\". `jobos {self.role} autostart on` switches it on again."
+                if self.is_off() else "")
+
+    def switch_on(self) -> str:
+        """Delete what Windows has noted of a value that is switched off, which switches it on
+        again. Returns the sentence that says so, and nothing where it was not switched off.
+        Raises `Failed` where the system refuses it."""
+        if not self.is_off():
+            return ""
+        try:
+            self.delete(APPROVED_KEY)
+        except OSError as error:
+            raise Failed(f"{self.how} is switched off in Windows' settings and could not be "
+                         f"switched on: {error.strerror}. Switch it on there, under Apps, "
+                         "Startup, where Windows lists it as \"Python\".") from None
+        return ("Windows had it switched off in its settings, under Apps, Startup, and it is "
+                "switched on again.")
+
+    def delete(self, path: str) -> None:
+        """Delete the value of this entry's name under a key of the account, if it is there."""
+        winreg = _winreg()
+        with contextlib.suppress(FileNotFoundError), \
+                winreg.OpenKey(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_SET_VALUE) as key:
+            winreg.DeleteValue(key, self.name)
+
     def current(self) -> bool:
         return self.value() == _windows_line(self.words())
 
@@ -1027,13 +1096,11 @@ class _RunKey:
 
     def remove(self) -> None:
         mine = self.active()
-        winreg = _winreg()
-        try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0,
-                                winreg.KEY_SET_VALUE) as key:
-                winreg.DeleteValue(key, self.name)
-        except FileNotFoundError:
-            pass
+        self.delete(RUN_KEY)
+        with contextlib.suppress(OSError):
+            # Without the value above there is nothing left for this one to switch off, and `on`
+            # deletes it before it installs the entry again. So it keeps no role from its end.
+            self.delete(APPROVED_KEY)
         if mine:
             self.stop()
 

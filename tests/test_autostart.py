@@ -1067,10 +1067,12 @@ class Launchd(Fixture):
 
 
 class Registry:
-    """A stand-in for the `winreg` module: the values under one account's keys."""
+    """A stand-in for the `winreg` module: the values under one account's keys. A value that is
+    no text is kept with its type, as a pair of the two."""
 
     HKEY_CURRENT_USER = "HKEY_CURRENT_USER"
-    KEY_READ, KEY_SET_VALUE, REG_SZ = 0x20019, 0x0002, 1
+    KEY_READ, KEY_SET_VALUE = 0x20019, 0x0002
+    REG_NONE, REG_SZ, REG_BINARY, REG_DWORD = 0, 1, 3, 4
 
     def __init__(self):
         self.keys = {}
@@ -1096,9 +1098,12 @@ class Registry:
         yield path, self.KEY_SET_VALUE
 
     def QueryValueEx(self, key, name):
+        if key[1] != self.KEY_READ:
+            raise PermissionError(13, "Access is denied")
         if name not in self.keys[key[0]]:
             raise self.missing()
-        return self.keys[key[0]][name], self.REG_SZ
+        value = self.keys[key[0]][name]
+        return value if isinstance(value, tuple) else (value, self.REG_SZ)
 
     def SetValueEx(self, key, name, reserved, kind, value):
         if key[1] != self.KEY_SET_VALUE or kind != self.REG_SZ:

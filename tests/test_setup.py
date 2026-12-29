@@ -160,17 +160,24 @@ class Starts:
         self.roles = []
         self.refuses = {}       # role: the exception that `start` raises for it
         self.forgets = set()    # roles that are said to be started and are not
-        self.entries = set()    # roles whose entry was installed before this setup
+        self.entries = set()    # roles whose entry is installed, before this setup or by it
+        self.switched_off = set()       # those that a person has switched off, as on a Mac
         self.asked = []         # the roles whose entry the setup asked about
 
     def installed(self, role):
         self.asked.append(role)
         return role in self.entries
 
+    def starts_at_login(self, role):
+        return self.installed(role) and role not in self.switched_off
+
     def start(self, role):
         self.roles.append(role)
-        if role in self.refuses:
-            raise self.refuses[role]
+        refused = self.refuses.get(role)
+        if refused is None or isinstance(refused, setup.NotRunning):
+            self.entries.add(role)
+        if refused is not None:
+            raise refused
         if role not in self.forgets:
             {"server": self.computer.serve, "client": self.computer.recorder}[role]()
         return f"The {role} is started and starts at every login, says the stand-in."
