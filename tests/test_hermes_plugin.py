@@ -40,6 +40,9 @@ class Context:
     def register_tool(self, name, toolset, schema, handler):
         self.tools[name] = (toolset, schema, handler)
 
+    def register_hook(self, name, callback):
+        self.hooks = getattr(self, "hooks", {}) | {name: callback}
+
     def register_skill(self, name, path):
         self.skills = getattr(self, "skills", {}) | {name: path}
 

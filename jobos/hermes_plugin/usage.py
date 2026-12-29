@@ -24,6 +24,10 @@ What is not written is counted, in two files of the same directory whose size is
 line that the thread could not take, that came beyond the bound or that the disk refused, and
 a request whose job cannot be told.
 
+Not counted: a request that is broken off before its answer is whole, for which Hermes calls
+no hook; what an agent asks before the plugin is loaded; and what an agent asks that runs
+under another account than the server, which cannot write beside the server's state file.
+
 The names and types of what a hook is given are those of Hermes Agent 1.1.2.
 """
 
@@ -91,6 +95,13 @@ DIRECTORY, WAITS, DROPPED, UNATTRIBUTED = "usage", "waiting", "dropped", "unattr
 in bytes is a number: the lines that lie there, the lines that were not written, and the
 requests whose job could not be told. The server sets the size of the first after each look, and
 reads the two others, whose numbers are of all jobs together."""
+
+REQUESTS = ("post_api_request", "api_request_error", "post_auxiliary_call")
+HOOKS = ("subagent_start", "subagent_stop", *REQUESTS)
+"""The hooks of Hermes that count. Three are called for a request: when it was answered, when it
+failed, and for each attempt of a side request, which Hermes makes beside a chat and for which it
+calls neither of the other two. Two are called for a helper: when it is sent off, and when it has
+ended."""
 
 THREAD = "jobos-usage"
 KEPT = "_jobos_usage_1"
@@ -223,16 +234,21 @@ class Kept:
     """What one process keeps of the counting, for every load of this module.
 
     Hermes loads a plugin again in a process that runs on, and the module is then a new one
-    whose own names are empty. The thread, the lines that wait for it, and the numbers that
-    could not be written have to outlast that. So they are kept in one object, which every
-    load finds under `KEPT` in `sys`. A later load can be of another copy of this module: it
-    reads and writes these fields and calls nothing of this class.
+    whose own names are empty. The thread, the lines that wait for it, the helpers that are at
+    work and the numbers that could not be written have to outlast that. So they are kept in
+    one object, which every load finds under `KEPT` in `sys`. A later load can be of another
+    copy of this module: it reads and writes these fields and calls nothing of this class.
+
+    `helpers` has, for the session of each helper that is at work, the chat and the purpose
+    that its requests count to. `owed` has the bytes that still belong to a file of a
+    directory, by the two of them.
     """
 
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.lines: queue.Queue = queue.Queue(WAITING)
         self.thread: threading.Thread | None = None
+        self.helpers: dict = {}
         self.owed: dict = {}
         self.warned = False
 
@@ -377,3 +393,67 @@ def _add(directory: str, name: str, number: int) -> int:
         return os.write(opened, b"." * number)
     finally:
         os.close(opened)
+
+
+def register(ctx, settings) -> None:
+    """Have Hermes call this module for every request that the agent makes to a model.
+
+    `settings` gives the plugin's settings as a mapping, read anew at each call. A hook reads
+    them in its own call, while Hermes has the agent of the request at hand, and the thread is
+    handed plain values. The job is the setting `job`: Hermes calls for a request the hooks of
+    that agent's copy of the plugin alone, also where one gateway serves several agents.
+
+    A helper asks in a session of its own, and Hermes tells it of no run. So when a helper is
+    sent off, its session is noted with the chat and the purpose of whoever sent it, which for
+    the helper of a helper is what was noted for the first one. The entry goes when the helper
+    has ended, and none goes before that, however many there are.
+
+    A hook returns `None` and raises nothing, whatever it is given. This function raises what
+    Hermes raises where it refuses a hook. No hook counts before Hermes has taken them all: a
+    count of some of the requests would be read as the count of all.
+    """
+    held, taken = kept(), []
+
+    def hook(body):
+        def called(**given) -> None:
+            if not taken:
+                return
+            try:
+                body(given)
+            except Exception as error:
+                _warn(held, f"a hook failed ({type(error).__name__})")
+        return called
+
+    def request(name: str):
+        def body(given: dict) -> None:
+            read = settings()
+            directory = place(read.get("state_file"))
+            if not directory:
+                _warn(held, "its setting `state_file` names no file")
+                return
+            whose = job(read.get("job"))
+            if not whose:
+                _warn(held, "its setting `job` names no job")
+            chat = text(given.get("session_id"), CHAT)
+            with held.lock:
+                noted = held.helpers.get(chat)
+            chat, word = noted if noted is not None else (chat, what(ctx))
+            hand(directory, line(name, given, whose, word, chat))
+        return body
+
+    def sent(given: dict) -> None:
+        child = text(given.get("child_session_id"), CHAT)
+        if child:
+            parent, word = text(given.get("parent_session_id"), CHAT), what(ctx)
+            with held.lock:
+                held.helpers[child] = held.helpers.get(parent, (parent, word))
+
+    def back(given: dict) -> None:
+        with held.lock:
+            held.helpers.pop(text(given.get("child_session_id"), CHAT), None)
+
+    bodies = {"subagent_start": sent, "subagent_stop": back,
+              **{name: request(name) for name in REQUESTS}}
+    for name in HOOKS:
+        ctx.register_hook(name, hook(bodies[name]))
+    taken.append(True)

@@ -1,6 +1,7 @@
 """What the Hermes plugin leaves of each request that the agent makes to a model: the line, with
 what the request was for, how it ended and the numbers of its tokens, and the file that the line
-is written to beside the server's state file.
+is written to beside the server's state file, and the hooks that Hermes calls for a request and
+for a helper.
 
 What a hook is given here is what Hermes Agent 1.1.2 gave it when a stock Hermes asked a model
 through OpenAI's API: the keywords and their types are written down from that, and the values are
@@ -11,6 +12,7 @@ have their words, and nothing of them may reach a line.
 import errno
 import importlib.util
 import json
+import logging
 import math
 import os
 import re
@@ -26,7 +28,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from unittest import mock
 
+from jobos import hermes_plugin
 from jobos.hermes_plugin import evening, usage
+from tests.test_hermes_plugin_evening import SKILL, Context, load, settled
 
 LOG = "jobos.hermes_plugin.usage"
 CANNOT = "JobOS cannot count the requests of this agent"
@@ -35,10 +39,10 @@ WAIT = usage.WAIT
 
 ASKED = "Which supplier wrote about the harbor on Tuesday?"
 SAID = "The supplier asked for the signed contract before the weekend."
-REFUSED = "Incorrect key provided: example-0000. Look for the right one in the settings."
+REFUSED = "Incorrect key provided: example-0000. Look for the right one in the cupboard."
 WORDS = ("supplier", "harbor", "Tuesday", "contract", "weekend", "Incorrect", "provided",
-         "example-0000", "settings", "AuthenticationError", "NotFoundError", "RateLimitError",
-         "APITimeoutError", "BadRequestError")
+         "example-0000", "cupboard", "AuthenticationError", "RateLimitError", "APITimeoutError",
+         "BadRequestError")
 """What may be in no line: words of the three texts, and the names of the errors' classes."""
 
 CHAT = "20260312_101500_1f2e3d"
@@ -129,6 +133,30 @@ def beside(task="vision", kind=None, **other) -> dict:
 GIVEN = {"post_api_request": answered, "api_request_error": failed,
          "post_auxiliary_call": beside}
 """The three hooks that Hermes calls for a request, each with what it is given."""
+
+
+def sent(parent: str, child: str, **other) -> dict:
+    """What `subagent_start` is given when a chat, a run or a helper sends a helper off."""
+    return {"parent_session_id": parent, "child_session_id": child,
+            "child_subagent_id": "sa-0-0a1b2c3d", "parent_subagent_id": None,
+            "parent_turn_id": TURN, "child_role": "leaf", "child_goal": ASKED,
+            "telemetry_schema_version": "1"} | other
+
+
+def back(parent: str, child: str, **other) -> dict:
+    """What `subagent_stop` is given when that helper has ended."""
+    return {"parent_session_id": parent, "child_session_id": child, "child_status": "completed",
+            "child_role": "leaf", "duration_ms": 4210, "parent_turn_id": TURN,
+            "child_summary": SAID,
+            "tool_call_history": [{"tool_name": "jobos_computers", "status": "ok",
+                                   "input_bytes": 2, "output_bytes": 311,
+                                   "tool_input": {"argument_keys": [], "targets": []}}],
+            "telemetry_schema_version": "1"} | other
+
+
+HOOKS = GIVEN | {"subagent_start": lambda **other: sent("20260312_101500_1f2e3d", "h-1", **other),
+                 "subagent_stop": lambda **other: back("20260312_101500_1f2e3d", "h-1", **other)}
+"""Every hook that the plugin registers, each with what it is given."""
 
 
 @dataclass(frozen=True)
@@ -950,6 +978,440 @@ class Writing(Disk):
         self.assertEqual(self.sizes(), {"waiting": 200})
         self.assertEqual(len([thread for thread in threading.enumerate()
                               if thread.name == "jobos-usage"]), 1)
+
+
+class Hermes:
+    """What the counting uses of the context that Hermes gives a plugin: the hooks that it takes,
+    the run of a cron job that executes, and the plugin's settings. `call` calls a hook as Hermes
+    Agent 1.1.2 does, with keywords alone, and holds that the hook gives nothing back."""
+
+    def __init__(self, case, run=None, module=usage, **settings):
+        self.settings = {"job": "acme", "state_file": str(case.state / "server.json")} | settings
+        self.hooks, self.run = {}, run
+        module.register(self, self.read)
+
+    def read(self) -> dict:
+        return dict(self.settings)
+
+    def register_hook(self, name, callback):
+        self.hooks.setdefault(name, []).append(callback)
+
+    def current_cron_execution(self):
+        return self.run
+
+    def call(self, name: str, **given) -> None:
+        [callback] = self.hooks[name]
+        if callback(**given) is not None:
+            raise AssertionError(f"the hook {name} gave something back")
+
+
+class Hooks(Disk):
+    def by_chat(self) -> dict:
+        """The lines that were written, by their chat."""
+        return {line["chat"]: line for line in self.lines()}
+
+    def test_a_request_of_a_chat_leaves_one_file_with_these_keys_and_no_word_of_it(self):
+        hermes = Hermes(self)
+        self.assertEqual(sorted(hermes.hooks), sorted(HOOKS))
+        with self.assertNoLogs("jobos.hermes_plugin", "DEBUG"):
+            hermes.call("post_api_request", **answered())
+        [name] = [name for name in self.names() if name != "waiting"]
+        written = (self.usage / name).read_bytes()
+        line = json.loads(written)
+        self.assertInForm(line)
+        self.assertEqual(name, line["id"] + ".json")
+        self.assertEqual({key: line[key] for key in line if key not in ("id", "at")},
+                         {"job": "acme", "what": "chats", "task": "", "chat": CHAT,
+                          "provider": "openai-api", "model": "gpt-6.2-sol", "ended": "answered",
+                          "new": 3, "cached": 2130, "written": 183, "output": 26})
+        self.assertNoWord(written.decode("ascii"))
+        self.assertEqual(self.sizes(), {"waiting": 1})
+
+    def test_a_failed_request_and_each_attempt_of_a_side_request_leave_a_line_of_their_own(self):
+        hermes = Hermes(self)
+        hermes.call("api_request_error", **failed(429, "RateLimitError", session_id="c-1"))
+        hermes.call("api_request_error", **failed(429, "RateLimitError", session_id="c-2",
+                                                  retry_count=1))
+        hermes.call("post_api_request", **answered(session_id="c-3"))
+        hermes.call("post_auxiliary_call", **beside("vision", "BadRequestError",
+                                                    session_id="c-4"))
+        hermes.call("post_auxiliary_call", **beside("vision", session_id="c-5", retry_count=1))
+        nothing = dict.fromkeys(COUNTS)
+        self.assertEqual(
+            {chat: (line["ended"], line["task"], {key: line[key] for key in COUNTS})
+             for chat, line in self.by_chat().items()},
+            {"c-1": ("limit", "", nothing), "c-2": ("limit", "", nothing),
+             "c-3": ("answered", "", {"new": 3, "cached": 2130, "written": 183, "output": 26}),
+             "c-4": ("error", "vision", nothing),
+             "c-5": ("answered", "vision", {"new": 412, "cached": 0, "written": 0,
+                                            "output": 26})})
+        for path in self.usage.glob("*.json"):
+            self.assertNoWord(path.read_text())
+        self.assertEqual(self.sizes(), {"waiting": 5})
+
+    def test_a_side_request_leaves_one_line_with_the_name_that_hermes_gives_it(self):
+        hermes = Hermes(self)
+        tasks = ("vision", "title_generation", "compression", "prompt_suggestion", "approval")
+        for task in tasks:
+            hermes.call("post_auxiliary_call", **beside(task, session_id="chat-of-" + task))
+        self.assertEqual({chat: (line["task"], line["what"], line["ended"])
+                          for chat, line in self.by_chat().items()},
+                         {"chat-of-" + task: (task, "chats", "answered") for task in tasks})
+
+    def test_requests_of_a_chat_of_the_daily_pass_and_of_another_run_say_what_they_were_for(self):
+        hermes = Hermes(self)
+        for run, chat in ((None, "chat"), (Run(), "pass"), (Run(source="direct"), "by-hand"),
+                          (Run(job_name="weekly-report"), "report")):
+            hermes.run = run
+            for hook, given in GIVEN.items():
+                hermes.call(hook, **given(session_id=f"{chat}-{hook}"))
+        hermes.current_cron_execution = lambda: 1 / 0
+        hermes.call("post_api_request", **answered(session_id="nobody-knows"))
+        self.assertEqual(
+            {chat: line["what"] for chat, line in self.by_chat().items()},
+            {f"{chat}-{hook}": word for hook in GIVEN
+             for chat, word in (("chat", "chats"), ("pass", "daily_pass"),
+                                ("by-hand", "daily_pass"), ("report", "scheduled"))}
+            | {"nobody-knows": "scheduled"})
+
+    def test_a_helper_and_its_helper_count_to_the_chat_or_run_that_sent_them(self):
+        hermes = Hermes(self)
+        # A chat sends off a helper, and that helper one of its own. Hermes tells a helper of
+        # no run, and names the helper's own session in what the helper asks.
+        hermes.call("subagent_start", **sent("chat-1", "helper-1"))
+        hermes.call("subagent_start", **sent("helper-1", "helper-2",
+                                             parent_subagent_id="sa-0-0a1b2c3d"))
+        # A run of the daily pass sends one off as well: the run is bound where it does so.
+        hermes.run = Run()
+        hermes.call("subagent_start", **sent("run-1", "helper-3"))
+        hermes.run = Run(job_name="weekly-report")
+        hermes.call("subagent_start", **sent("run-2", "helper-4"))
+        hermes.call("subagent_start", **sent("helper-4", "helper-5"))
+        hermes.run = None
+        asked_by = {"helper-1": "chat-1", "helper-2": "chat-1", "helper-3": "run-1",
+                    "helper-4": "run-2", "helper-5": "run-2"}
+        for number, helper in enumerate(asked_by):
+            hook = list(GIVEN)[number % 3]
+            hermes.call(hook, **GIVEN[hook](session_id=helper, provider=helper))
+        self.assertEqual(
+            {line["provider"]: (line["chat"], line["what"]) for line in self.lines()},
+            {"helper-1": ("chat-1", "chats"), "helper-2": ("chat-1", "chats"),
+             "helper-3": ("run-1", "daily_pass"), "helper-4": ("run-2", "scheduled"),
+             "helper-5": ("run-2", "scheduled")})
+        # The chat itself, and a helper that nobody noted, count as what they are.
+        hermes.call("post_api_request", **answered(session_id="chat-1", provider="the chat"))
+        hermes.call("post_api_request", **answered(session_id="helper-9", provider="unknown"))
+        lines = {line["provider"]: (line["chat"], line["what"]) for line in self.lines()}
+        self.assertEqual((lines["the chat"], lines["unknown"]),
+                         (("chat-1", "chats"), ("helper-9", "chats")))
+        for path in self.usage.glob("*.json"):
+            self.assertNoWord(path.read_text())
+
+    def test_a_helper_is_forgotten_when_it_ends_and_not_before(self):
+        hermes = Hermes(self)
+        helpers = [f"helper-{number}" for number in range(1500)]
+        for helper in helpers:
+            hermes.call("subagent_start", **sent("chat-1", helper))
+        self.assertEqual(usage.kept().helpers, dict.fromkeys(helpers, ("chat-1", "chats")))
+        for helper in (helpers[0], helpers[749], helpers[-1]):
+            hermes.call("post_api_request", **answered(session_id=helper, provider=helper))
+        self.assertEqual({line["provider"]: line["chat"] for line in self.lines()},
+                         dict.fromkeys((helpers[0], helpers[749], helpers[-1]), "chat-1"))
+        # One that ends goes, and no other with it.
+        hermes.call("subagent_stop", **back("chat-1", helpers[749]))
+        self.assertEqual(len(usage.kept().helpers), 1499)
+        self.assertNotIn(helpers[749], usage.kept().helpers)
+        hermes.call("post_api_request", **answered(session_id=helpers[749], provider="after"))
+        hermes.call("post_api_request", **answered(session_id=helpers[750], provider="beside"))
+        lines = {line["provider"]: line["chat"] for line in self.lines()}
+        self.assertEqual((lines["after"], lines["beside"]), (helpers[749], "chat-1"))
+        for helper in helpers:
+            hermes.call("subagent_stop", **back("chat-1", helper))
+        self.assertEqual(usage.kept().helpers, {})
+
+    def test_a_helper_whose_identifier_has_another_form_is_not_noted(self):
+        hermes = Hermes(self)
+        with self.assertNoLogs("jobos.hermes_plugin", "WARNING"):
+            for child in ("", "two words", "x" * 101, None, 7, Raises()):
+                hermes.call("subagent_start", **sent("chat-1", child))
+            hermes.call("subagent_start")
+            self.assertEqual(usage.kept().helpers, {})
+            hermes.call("subagent_stop")
+            hermes.call("subagent_stop", **back("chat-1", Raises()))
+            hermes.call("subagent_stop", **back("chat-1", "helper-that-nobody-noted"))
+        self.assertEqual(usage.kept().helpers, {})
+        # A parent in another form is written as the empty text, as a chat of that form is.
+        hermes.call("subagent_start", **sent("two words", "helper-1"))
+        self.assertEqual(usage.kept().helpers, {"helper-1": ("", "chats")})
+
+    def test_a_later_load_of_the_plugin_finds_the_helpers_that_are_at_work(self):
+        first = Hermes(self)
+        first.call("subagent_start", **sent("chat-1", "helper-1"))
+        later = again()
+        self.replaced(later, "WAIT", 30)
+        second = Hermes(self, module=later)
+        second.call("post_api_request", **answered(session_id="helper-1"))
+        self.assertEqual([line["chat"] for line in self.lines()], ["chat-1"])
+        second.call("subagent_stop", **back("chat-1", "helper-1"))
+        self.assertEqual(usage.kept().helpers, {})
+
+    def test_requests_of_two_agents_at_once_go_to_their_own_jobs(self):
+        # One gateway serves two agents in one process, each with a copy of the plugin and a
+        # job of its own, and calls for a request the hooks of that agent's copy alone.
+        later = again()
+        self.replaced(later, "WAIT", 30)
+        agents = {"acme": Hermes(self), "globex": Hermes(self, module=later, job="globex",
+                                                         run=Run())}
+
+        def asks(job: str, number: int) -> None:
+            for request in range(25):
+                hook = list(GIVEN)[request % 3]
+                agents[job].call(hook, **GIVEN[hook](session_id=f"{job}-{number}-{request}"))
+
+        chats = [threading.Thread(target=asks, args=(job, number))
+                 for number in range(4) for job in agents]
+        for chat in chats:
+            chat.start()
+        for chat in chats:
+            chat.join(60)
+        self.assertEqual([chat.is_alive() for chat in chats], [False] * 8)
+        lines = self.lines()
+        self.assertEqual(len(lines), 200)
+        self.assertEqual({(line["job"], line["what"], line["chat"].split("-")[0])
+                          for line in lines},
+                         {("acme", "chats", "acme"), ("globex", "daily_pass", "globex")})
+        self.assertEqual(self.sizes(), {"waiting": 200})
+
+    def test_the_settings_are_read_at_each_request(self):
+        hermes = Hermes(self)
+        hermes.call("post_api_request", **answered(session_id="first"))
+        hermes.settings["job"] = '"007"'
+        hermes.call("post_api_request", **answered(session_id="second"))
+        other = self.state.parent / "other"
+        other.mkdir()
+        hermes.settings |= {"job": "globex", "state_file": str(other / "server.json")}
+        hermes.call("post_api_request", **answered(session_id="third"))
+        self.assertEqual({chat: line["job"] for chat, line in self.by_chat().items()},
+                         {"first": "acme", "second": "007"})
+        [third] = (other / "usage").glob("*.json")
+        self.assertEqual(json.loads(third.read_bytes())["job"], "globex")
+
+    def test_a_request_that_cannot_be_told_to_a_job_leaves_no_line_and_is_counted(self):
+        hermes = Hermes(self, job="")
+        with self.assertLogs("jobos.hermes_plugin", "DEBUG") as logged:
+            for setting in ("", "Acme Ltd", "   ", 7, None, True, ["acme"]):
+                hermes.settings["job"] = setting
+                for hook, given in GIVEN.items():
+                    hermes.call(hook, **given())
+        self.assertEqual((self.names(), self.sizes()), (["unattributed"], {"unattributed": 21}))
+        [record] = logged.records
+        self.assertEqual((record.name, record.levelname), (LOG, "WARNING"))
+        self.assertEqual(record.getMessage(), CANNOT + ": its setting `job` names no job.")
+        # A helper that such an agent sends off has no job either.
+        hermes.call("subagent_start", **sent(CHAT, "helper-1"))
+        hermes.call("post_api_request", **answered(session_id="helper-1"))
+        self.assertEqual(self.sizes(), {"unattributed": 22})
+
+    def test_without_a_state_file_nothing_is_counted_and_the_log_says_so_once(self):
+        hermes = Hermes(self, state_file="")
+        with self.assertLogs("jobos.hermes_plugin", "DEBUG") as logged:
+            for setting in ("", "server.json", None, 7):
+                hermes.settings["state_file"] = setting
+                for hook, given in GIVEN.items():
+                    hermes.call(hook, **given())
+            hermes.settings["job"] = ""
+            hermes.call("post_api_request", **answered())
+        [record] = logged.records
+        self.assertEqual(record.getMessage(),
+                         CANNOT + ": its setting `state_file` names no file.")
+        self.assertFalse(self.usage.exists())
+        self.assertEqual(usage.kept().owed, {})
+        self.assertIsNone(usage.kept().thread)
+
+    def test_a_hook_returns_nothing_and_raises_nothing_whatever_it_is_given(self):
+        hermes = Hermes(self)
+        calls = 0
+        with mock.patch.object(usage, "BOUND", 10 ** 9):
+            for hook, given in HOOKS.items():
+                whole = given()
+                hermes.call(hook)
+                hermes.call(hook, **whole)
+                hermes.call(hook, **dict.fromkeys(whole, Raises()))
+                hermes.call(hook, **whole, something_new=Raises(), another="text")
+                calls += 4
+                for keyword in whole:
+                    for other in OTHER:
+                        with self.subTest(hook=hook, keyword=keyword, other=other):
+                            hermes.call(hook, **(whole | {keyword: other}))
+                        calls += 1
+        requests = sum(4 + len(given()) * len(OTHER) for given in GIVEN.values())
+        self.assertEqual(calls, requests + 2 * (4 + 8 * len(OTHER)) + len(OTHER))
+        lines = self.lines()
+        self.assertEqual((len(lines), self.sizes()), (requests, {"waiting": requests}))
+        for line in lines:
+            self.assertInForm(line)
+        self.assertEqual({line["job"] for line in lines}, {"acme"})
+
+    def test_a_hermes_that_fails_where_a_hook_asks_it_leaves_the_chat_as_it_was(self):
+        def refuses(*given, **named):
+            raise RuntimeError(REFUSED)
+
+        with self.assertLogs("jobos.hermes_plugin", "DEBUG") as logged:
+            hermes = Hermes(self)
+            hermes.read = refuses           # what `register` was given still reads
+            for hook, given in HOOKS.items():
+                hermes.call(hook, **given())
+            broken = Hermes(self)
+            broken.hooks = {}
+            usage.register(broken, refuses)         # the settings cannot be read
+            usage.register(broken, lambda: None)    # or are no mapping
+            usage.register(broken, lambda: Raises())
+            for hook, given in GIVEN.items():
+                for callback in broken.hooks[hook]:
+                    self.assertIsNone(callback(**given()))
+        self.assertEqual(len(self.lines()), 3)
+        [record] = logged.records
+        self.assertEqual((record.name, record.levelname), (LOG, "WARNING"))
+        self.assertEqual(record.getMessage(), CANNOT + ": a hook failed (RuntimeError).")
+        self.assertIsNone(record.exc_info)
+
+    def test_nothing_that_the_module_logs_holds_a_word_of_a_request_an_answer_or_an_error(self):
+        def refuses(*given, **named):
+            raise RuntimeError(REFUSED)
+
+        def full(path, flags, mode=0o777):
+            raise OSError(errno.ENOSPC, REFUSED, path)
+
+        records = []
+        for failure in ("the settings", "the disk", "the directory", "the thread", "no job",
+                        "no state file", "the run"):
+            forgotten()
+            hermes = Hermes(self)
+            with self.assertLogs("jobos.hermes_plugin", "DEBUG") as logged, \
+                    mock.patch.object(usage, "os", Os(open=full) if failure == "the disk"
+                                      else os), \
+                    mock.patch.object(usage, "_settle", refuses if failure == "the thread"
+                                      else usage._settle):
+                logging.getLogger(LOG).debug("the test begins")
+                if failure == "the settings":
+                    usage.register(hermes, refuses)
+                elif failure == "the directory":
+                    shutil.rmtree(self.state)
+                elif failure == "no job":
+                    hermes.settings["job"] = ASKED
+                elif failure == "no state file":
+                    hermes.settings["state_file"] = "relative/" + ASKED
+                elif failure == "the run":
+                    hermes.current_cron_execution = refuses
+                for hook, given in HOOKS.items():
+                    for callback in hermes.hooks[hook]:
+                        self.assertIsNone(callback(**given()))
+                        self.assertIsNone(callback(**dict.fromkeys(given(), Raises())))
+            self.state.mkdir(exist_ok=True)
+            records += [(failure, record) for record in logged.records[1:]]
+        self.assertEqual([failure for failure, record in records],
+                         ["the settings", "the disk", "the directory", "the thread", "no job",
+                          "no state file"])
+        for failure, record in records:
+            with self.subTest(failure=failure):
+                self.assertTrue(record.getMessage().startswith(CANNOT + ": "))
+                self.assertNoWord(record.getMessage())
+                self.assertNotIn(str(self.state), record.getMessage())
+                self.assertEqual((record.args, record.exc_info, record.stack_info),
+                                 ((), None, None))
+                self.assertNoWord(repr(vars(record)))
+
+
+class Registering(Disk):
+    """The plugin as Hermes loads it, with a context that takes hooks or does not."""
+
+    class Taking(Context):
+        """The context of the plugin's own tests, with the hooks of Hermes Agent 1.1.2."""
+
+        def __init__(self, settings, refused=()):
+            super().__init__(settings)
+            self.hooks, self.refused, self.sections, self.before = {}, refused, {}, None
+
+        def register_hook(self, name, callback):
+            if self.before is None:     # what was registered before the first hook
+                self.before = (len(self.tools), list(self.sections), list(self.skills))
+            if name in self.refused:
+                raise ValueError(REFUSED)
+            self.hooks[name] = callback
+
+        def current_cron_execution(self):
+            return None
+
+        def register_system_prompt_section(self, id, content, *, position, max_chars=None):
+            self.sections[id] = content
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(settled)
+        self.settings = {"job": "acme", "state_file": str(self.state / "server.json"),
+                         "evening": "18:30"}
+
+    def assertTheRest(self, context) -> None:
+        """The tools, the section, the skill and the cron job of the daily pass are there."""
+        self.assertEqual(sorted(context.tools),
+                         sorted(schema["name"] for schema, handler in hermes_plugin.TOOLS))
+        self.assertEqual((list(context.sections), context.skills),
+                         (["jobos-job"], {"jobos:evening": SKILL}))
+        [job] = context.cron.jobs.values()
+        self.assertEqual((job["name"], job["schedule"]), ("jobos-evening", "30 18 * * *"))
+
+    def test_the_plugin_registers_its_hooks_last_and_a_request_then_leaves_a_line(self):
+        context = self.Taking(self.settings)
+        with self.assertNoLogs("jobos.hermes_plugin", "WARNING"):
+            load(context)
+            self.assertTheRest(context)
+            self.assertEqual(context.before, (len(hermes_plugin.TOOLS), ["jobos-job"],
+                                              ["jobos:evening"]))
+            self.assertEqual(list(context.hooks), list(usage.HOOKS))
+            self.assertEqual(sorted(context.hooks), sorted(HOOKS))
+            self.assertIsNone(context.hooks["post_api_request"](**answered()))
+        [line] = self.lines()
+        self.assertEqual((line["job"], line["what"], line["chat"]), ("acme", "chats", CHAT))
+        # The settings are the plugin's own, read through Hermes at each request.
+        context.settings["job"] = "globex"
+        context.hooks["post_api_request"](**answered(session_id="later"))
+        self.assertEqual(sorted(line["job"] for line in self.lines()), ["acme", "globex"])
+
+    def test_hooks_that_cannot_be_registered_leave_the_tools_and_the_daily_pass_as_they_were(self):
+        for name, refused in (("no hook is taken", tuple(HOOKS)),
+                              ("the first is refused", (usage.HOOKS[0],)),
+                              ("the last is refused", (usage.HOOKS[-1],))):
+            with self.subTest(name):
+                context = self.Taking(self.settings, refused)
+                with self.assertLogs("jobos.hermes_plugin", "WARNING") as logged:
+                    load(context)
+                self.assertTheRest(context)
+                [record] = logged.records
+                self.assertEqual(record.name, "jobos.hermes_plugin")
+                self.assertEqual(record.getMessage(),
+                                 CANNOT + ": Hermes did not take the hooks of the plugin "
+                                 "(ValueError). Its tools work all the same.")
+                self.assertNoWord(record.getMessage())
+                # What Hermes did take counts nothing: a count of some requests would be
+                # read as the count of all.
+                for hook, callback in context.hooks.items():
+                    self.assertIsNone(callback(**HOOKS[hook]()))
+                self.assertFalse(self.usage.exists())
+                self.assertEqual(usage.kept().helpers, {})
+        self.assertEqual(sorted(usage.HOOKS), sorted(HOOKS))
+
+    def test_a_hermes_without_hooks_has_the_tools_and_the_daily_pass_and_one_warning(self):
+        class Without(self.Taking):
+            register_hook = property(lambda self: getattr(self, "there is no such thing"))
+
+        context = Without(self.settings)
+        with self.assertLogs("jobos.hermes_plugin", "WARNING") as logged:
+            load(context)
+        self.assertTheRest(context)
+        [record] = logged.records
+        self.assertEqual(record.getMessage(),
+                         CANNOT + ": Hermes did not take the hooks of the plugin "
+                         "(AttributeError). Its tools work all the same.")
 
 
 if __name__ == "__main__":

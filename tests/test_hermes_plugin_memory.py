@@ -311,6 +311,9 @@ class Context:
     def register_tool(self, name, toolset, schema, handler):
         self.tools[name] = (toolset, schema, handler)
 
+    def register_hook(self, name, callback):
+        self.hooks = getattr(self, "hooks", {}) | {name: callback}
+
     def register_skill(self, name, path):
         self.skills = getattr(self, "skills", {}) | {name: path}
 
@@ -1525,6 +1528,7 @@ class Section(Memory):
             register_tool=lambda name, toolset, schema, handler: tools_of.update(
                 {name: handler}),
             register_skill=lambda name, path: None,
+            register_hook=lambda name, callback: None,
             cron=types.SimpleNamespace(list_jobs=lambda: []))
         try:
             with self.assertNoLogs("jobos.hermes_plugin", "WARNING"):

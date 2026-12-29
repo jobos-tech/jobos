@@ -1,6 +1,7 @@
 """The JobOS plugin for Hermes Agent: tools that look into one job's recordings and keep
 its notes, the section of the system prompt that tells the agent which job it works for,
-and the daily pass in which the agent makes the records of the job's meetings and days.
+the daily pass in which the agent makes the records of the job's meetings and days, and the
+count of what the agent asks of a model.
 
 Hermes loads this directory as a plugin once it has been copied into an agent's `plugins`
 directory, which `jobos hermes install` does. It is written to stand alone there: it imports
@@ -16,7 +17,7 @@ from __future__ import annotations
 import json
 import logging
 
-from . import evening, memory, schemas, section, tools, words
+from . import evening, memory, schemas, section, tools, usage, words
 
 log = logging.getLogger(__name__)
 
@@ -36,9 +37,10 @@ given the settings, with `scheduled` beside them, and the arguments, and returns
 
 
 def register(ctx) -> None:
-    """Register the tools, the section of the system prompt and the daily pass. Hermes calls this
-    when it loads the plugin, and goes on without a plugin that is not back in time. So nothing
-    here waits for Hermes: what has to ask it something does so later (see `evening`)."""
+    """Register the tools, the section of the system prompt, the daily pass and the hooks that
+    count the agent's requests to a model. Hermes calls this when it loads the plugin, and goes on
+    without a plugin that is not back in time. So nothing here waits for Hermes: what has to ask
+    it something does so later (see `evening`)."""
     def settings() -> dict:
         # Read at every call, so that a change of the settings needs no restart.
         return {key: ctx.get_config(key, default=default) for key, default in SETTINGS.items()}
@@ -82,5 +84,13 @@ def register(ctx) -> None:
                         "prompt (%s: %s). Its tools work all the same.",
                         type(error).__name__, error)
 
-    # Last, so that whatever comes of it the tools and the section are registered.
+    # After the tools and the section, so that whatever comes of it both are registered.
     evening.arrange(ctx)
+
+    # Last, and guarded by itself: a Hermes that takes no hook has all of the above.
+    try:
+        usage.register(ctx, settings)
+    except Exception as error:
+        log.warning("JobOS cannot count the requests of this agent: Hermes did not take the "
+                    "hooks of the plugin (%s). Its tools work all the same.",
+                    type(error).__name__)

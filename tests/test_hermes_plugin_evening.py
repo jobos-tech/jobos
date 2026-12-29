@@ -150,6 +150,9 @@ class Context:
     def register_tool(self, name, toolset, schema, handler):
         self.tools[name] = (toolset, schema, handler)
 
+    def register_hook(self, name, callback):
+        self.hooks = getattr(self, "hooks", {}) | {name: callback}
+
     def register_skill(self, name, path, description="", frontmatter=None):
         if not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
             raise ValueError(f"Invalid skill name '{name}'. Must match [a-zA-Z0-9_-]+.")
