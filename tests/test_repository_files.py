@@ -107,9 +107,10 @@ class Security(unittest.TestCase):
 
 class Contributing(unittest.TestCase):
     def test_the_command_for_the_tests_is_the_one_that_the_workflow_runs(self):
-        """Without `-v`, which has the log of the workflow name every test."""
-        runs = re.findall(r"^ *- run: python (-.*unittest.*)$", read(".github/workflows/tests.yml"),
-                          re.MULTILINE)
+        """Without `-v`, which has the log of the workflow name every test, and without the
+        modules of the part that a job runs."""
+        runs = re.findall(r"^ *(?:- )?run: python (-.*unittest.*?)(?: \$\(.*)?$",
+                          read(".github/workflows/tests.yml"), re.MULTILINE)
         self.assertTrue(runs)
         self.assertEqual({f"python3 {words.removesuffix(' -v')}" for words in runs},
                          {line.strip() for line in fenced(read("CONTRIBUTING.md"))[0]})

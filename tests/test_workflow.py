@@ -2,24 +2,28 @@
 what the package and the install scripts say about Pythons, and against what the package
 depends on.
 
-The file is read as text: JobOS has no reader for YAML, and what is held here are two kinds
-of line, the list of Pythons of a job's matrix and the commands that a job runs.
+The file is read as text: JobOS has no reader for YAML, and what is held here are three kinds
+of line, the Pythons and the parts of a job's matrix and the commands that a job runs.
 """
 
+import os
 import re
+import subprocess
+import sys
 import tomllib
 import unittest
 from pathlib import Path
 
 from jobos.server import engines
+from tests import parts
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / ".github" / "workflows" / "tests.yml"
 
 
-def matrices(text: str | None = None) -> dict:
-    """The Pythons of each job's matrix, by the job's name, in the order the workflow lists
-    them."""
+def matrices(text: str | None = None, of: str = "python") -> dict:
+    """The Pythons of each job's matrix, or its parts, by the job's name, in the order the
+    workflow lists them."""
     if text is None:
         text = WORKFLOW.read_text(encoding="utf-8")
     found, job = {}, None
@@ -27,9 +31,9 @@ def matrices(text: str | None = None) -> dict:
         named = re.fullmatch(r"  ([a-z][a-z0-9-]*):", line)
         if named:
             job = named[1]
-        listed = re.fullmatch(r"\s+python: \[(.*)\]", line)
+        listed = re.fullmatch(rf"\s+{of}: \[(.*)\]", line)
         if listed and job:
-            found[job] = re.findall(r'"([0-9.]+)"', listed[1])
+            found[job] = re.findall(r"[0-9.]+", listed[1])
     return found
 
 
@@ -56,9 +60,10 @@ def commands(text: str | None = None) -> dict:
 class Reading(unittest.TestCase):
     def test_a_matrix_is_read_by_its_job(self):
         text = ('jobs:\n  one:\n    strategy:\n      matrix:\n        python: ["3.11", "3.13"]\n'
-                '  two-more:\n    strategy:\n      matrix:\n        os: [a, b]\n'
-                '        python: ["3.15"]\n')
+                '        part: [1, 2]\n  two-more:\n    strategy:\n      matrix:\n'
+                '        os: [a, b]\n        python: ["3.15"]\n')
         self.assertEqual(matrices(text), {"one": ["3.11", "3.13"], "two-more": ["3.15"]})
+        self.assertEqual(matrices(text, "part"), {"one": ["1", "2"]})
 
     def test_the_commands_are_read_by_their_job_and_in_their_order(self):
         text = ("jobs:\n  one:\n    steps:\n      - uses: some/action@v1\n      - run: >\n"
@@ -70,8 +75,8 @@ class Reading(unittest.TestCase):
 
 
 class Pythons(unittest.TestCase):
-    def test_both_jobs_have_a_matrix_of_pythons(self):
-        self.assertEqual(sorted(matrices()), ["linux", "macos-and-windows"])
+    def test_each_system_has_a_matrix_of_pythons(self):
+        self.assertEqual(sorted(matrices()), ["linux", "macos", "windows"])
 
     def test_every_system_runs_the_python_that_the_install_scripts_install(self):
         # A person who follows the README gets JobOS on this Python on each of the three
@@ -91,13 +96,55 @@ class Pythons(unittest.TestCase):
                 self.assertEqual(pythons, sorted(set(pythons), key=number))
 
 
+class Parts(unittest.TestCase):
+    """A job runs one part of the test modules. A part that no job runs would be missed by nobody,
+    because the other jobs pass."""
+
+    def test_every_part_of_a_system_has_its_job(self):
+        numbers = matrices(of="part")
+        self.assertEqual(sorted(numbers), ["linux", "macos", "windows"])
+        for job, runs in commands().items():
+            with self.subTest(job=job):
+                tests = [run for run in runs if "-m unittest" in run]
+                self.assertEqual(len(tests), 1, runs)
+                asked = re.fullmatch(r"python -B -m unittest -v \$\(python -B tests/parts\.py "
+                                     r"\$\{\{ matrix\.part \}\} (\d+)\)", tests[0])
+                self.assertIsNotNone(asked, tests[0])
+                self.assertEqual(numbers[job],
+                                 [str(part) for part in range(1, int(asked[1]) + 1)])
+
+    def test_the_parts_have_every_test_module_once_and_as_many_each(self):
+        # What unittest finds by itself from the root: a file named `test*.py`, wherever it is.
+        every = []
+        for place, below, files in os.walk(ROOT):
+            below[:] = [name for name in below if not name.startswith(".")]
+            every += [Path(place, name).relative_to(ROOT).as_posix() for name in files
+                      if name.startswith("test") and name.endswith(".py")]
+        for count in (1, 2, 3, 4):
+            with self.subTest(parts=count):
+                dealt = [parts.modules(part, count) for part in range(1, count + 1)]
+                self.assertEqual(sorted(sum(dealt, [])), sorted(every))
+                self.assertLessEqual(max(map(len, dealt)) - min(map(len, dealt)), 1)
+
+    def test_a_part_that_there_is_not_is_refused(self):
+        for part, count in ((0, 3), (4, 3)):
+            with self.subTest(part=part), self.assertRaises(ValueError):
+                parts.modules(part, count)
+
+    def test_the_program_prints_a_module_on_each_line(self):
+        done = subprocess.run([sys.executable, "-B", str(ROOT / "tests" / "parts.py"), "2", "3"],
+                              cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertEqual(done.stdout.splitlines(), parts.modules(2, 3))
+
+
 class Packages(unittest.TestCase):
     def test_each_job_installs_what_jobos_depends_on_before_it_runs_the_tests(self):
         # The tests run from the checkout, where nothing has brought what an install brings.
         with open(ROOT / "pyproject.toml", "rb") as file:
             depends = tomllib.load(file)["project"]["dependencies"]
         install = "python -m pip install " + " ".join(depends)
-        self.assertEqual(sorted(commands()), ["linux", "macos-and-windows"])
+        self.assertEqual(sorted(commands()), ["linux", "macos", "windows"])
         for job, run in commands().items():
             with self.subTest(job=job):
                 tests = [at for at, command in enumerate(run) if "-m unittest" in command]

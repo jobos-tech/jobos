@@ -46,7 +46,9 @@ A weakness, through which somebody could see what is not theirs, is reported in 
    round.
 6. Write the commit message in plain sentences that say what changes for a person who uses JobOS,
    and why.
-7. Open a pull request, and say in it how you would like to be credited.
+7. Open a pull request against `main`, and say in it how you would like to be credited. The tests
+   then run on Linux, macOS and Windows. The branch `next` holds commits while their tests run;
+   they become `main` unchanged once these have passed.
 
 A change is offered under the license of the repository, which is [MIT](LICENSE).
 

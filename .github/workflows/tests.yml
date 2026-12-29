@@ -1,31 +1,35 @@
 name: tests
 
-# Linux runs for every push and pull request. macOS and Windows runners cost a multiple of a
-# Linux one, so they run when asked for: from the Actions page, or `gh workflow run tests`.
+# A commit is tested on the branch `next` before it becomes `main`, which takes it unchanged. So
+# a push to `main` starts nothing: the commit has its runs already. Every run is on all three
+# systems.
 on:
   push:
-    branches: [main]
+    branches: [next]
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# One after another the tests take a quarter of an hour on Linux and twice that on Windows, most of
+# it waiting. So the test modules are dealt out to several jobs, the `part` of each matrix.
+#
+# A job that hangs, or whose packages come slowly, ends at its limit and not after the six hours a
+# job may otherwise run. The slowest part is to stay well below it. The suite grows: raise the
+# number of parts, or the limit, before a job reaches it, because a job that is cut off shows as a
+# failed run although no test has failed.
 jobs:
   linux:
     runs-on: ubuntu-latest
-    # A job that hangs, or whose packages come slowly, ends here and not after the six hours
-    # a job may otherwise run. The slowest job took twenty-two minutes when this limit was
-    # set, nineteen of them for 6,400 tests, and the suite grows: raise the limit before a
-    # job reaches it, because a job that is cut off here shows as a failed run although no
-    # test has failed.
-    timeout-minutes: 45
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         # The oldest Python that the package allows, the one that the install scripts
         # install JobOS on, and the newest.
         python: ["3.11", "3.13", "3.15"]
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -42,41 +46,54 @@ jobs:
       # has brought it. Without it the tests that ask for a real time zone are skipped on
       # Windows, which has no database of zones that Python reads.
       - run: python -m pip install tzdata
-      - run: python -B -m unittest -v
+      - run: python -B -m unittest -v $(python -B tests/parts.py ${{ matrix.part }} 3)
 
-  macos-and-windows:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ${{ matrix.os }}
-    # About twenty minutes on Windows and thirteen on macOS when this limit was set, at 4,800
-    # tests, with what they install.
-    timeout-minutes: 40
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
         # The Python that the install scripts install JobOS on, and the newest. The oldest
         # runs on Linux alone.
         python: ["3.13", "3.15"]
+        part: [1, 2]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
-      - if: runner.os == 'macOS'
-        run: brew install ffmpeg
-      - if: runner.os == 'Windows'
-        run: choco install ffmpeg -y --no-progress
+      - run: brew install ffmpeg
       # Compiles the helper application, so that an error in its Swift shows here, and lets
       # the test run that asks the built application what macOS allows.
-      - if: runner.os == 'macOS'
-        run: sh jobos/client/recorder/macos_app/build.sh
+      - run: sh jobos/client/recorder/macos_app/build.sh
       # As in the Linux job: what an install brings beside JobOS.
       - run: python -m pip install tzdata
-      - run: python -B -m unittest -v
+      - run: python -B -m unittest -v $(python -B tests/parts.py ${{ matrix.part }} 2)
       # The command a person runs for the helper application, with the runner's own compiler.
-      - if: runner.os == 'macOS'
-        run: python -B -m jobos client helper build
+      - run: python -B -m jobos client helper build
       # For the log: what the recorder finds of its needs where ffmpeg came from the package
       # manager the README names. A runner lacks some of them, which is no failure here.
+      - run: python -B -m jobos client check || true
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        # As on macOS.
+        python: ["3.13", "3.15"]
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: choco install ffmpeg -y --no-progress
+      # As in the Linux job: what an install brings beside JobOS.
+      - run: python -m pip install tzdata
+      - run: python -B -m unittest -v $(python -B tests/parts.py ${{ matrix.part }} 3)
+      # As on macOS.
       - shell: bash
         run: python -B -m jobos client check || true
