@@ -4,7 +4,7 @@ import re
 import unittest
 from pathlib import Path
 
-from jobos.client import icon_menu, pairing
+from jobos.client import icon_menu, leave_out, pairing
 from tests import icon_case as case
 from tests.icon_case import FIREFOX, NOW
 
@@ -35,7 +35,7 @@ class TheMenu(case.Computer):
             return " ".join(item.text if item.text.endswith(".") else item.text + "."
                             for item in items if item.text)
 
-        self.leave_out.added.append(case.Listed(case.SIGNAL, "Signal"))
+        leave_out.add(self.dirs, case.SIGNAL, "Signal")
         recording = self.menu.shown().menu
         self.assertEqual(described("icon-recording.png"), read(recording))
         [listed] = [item.items for item in recording if item.text == "What is left out"]
@@ -46,7 +46,7 @@ class TheMenu(case.Computer):
 
     def test_every_item_that_the_page_names_is_in_the_menu_of_some_state(self):
         texts = set(self.texts())
-        self.leave_out.added.append(case.Listed(FIREFOX, "Firefox"))
+        leave_out.add(self.dirs, FIREFOX, "Firefox")
         texts |= set(self.texts())
         pairing.pause(self.flag)
         texts |= set(self.texts())

@@ -11,9 +11,9 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import cli, files
-from jobos.client import icon_menu, pairing
+from jobos.client import icon_menu, leave_out, pairing
 from tests import icon_case as case
-from tests.icon_case import FIREFOX, NOW, SIGNAL, Listed, drawn
+from tests.icon_case import FIREFOX, NOW, SIGNAL, drawn
 
 PAUSE = """\
 Pause
@@ -52,7 +52,7 @@ def whole(first, *does, last=PAGE):
 class Case(case.Computer):
     def setUp(self):
         super().setUp()
-        self.leave_out.added.append(Listed(SIGNAL, "Signal"))
+        leave_out.add(self.dirs, SIGNAL, "Signal")
         self.menu = icon_menu.Menu(self.dirs, self.fail, clock=lambda: self.now,
                                    system=self.system)
 
@@ -170,13 +170,12 @@ class Anew(Case):
     def test_what_the_recorder_can_leave_out_is_asked_once_for_each_recorder(self):
         for _ in range(3):
             self.menu.shown()
-        self.assertEqual(self.leave_out.asked, 1)
-        self.leave_out.means = ""
-        self.leave_out.says = [case.NO_WINDOWS]
+        self.assertEqual(self.asked, 1)
+        self.means, self.says = "", [case.NO_WINDOWS]
         self.assertIn("Leave out Firefox from now on", self.texts())
         self.recorder_says(started="another start")
         self.assertNotIn("Leave out Firefox from now on", self.texts())
-        self.assertEqual(self.leave_out.asked, 2)
+        self.assertEqual(self.asked, 2)
 
 
 class TheLastLook(Case):
@@ -216,18 +215,18 @@ class InFront(Case):
 
     def test_it_reads_record_again_once_the_application_is_left_out(self):
         self.assertEqual(self.item(), ("Leave out Firefox from now on", f"leave-out {FIREFOX}"))
-        self.leave_out.added.append(Listed(FIREFOX, "Firefox"))
+        leave_out.add(self.dirs, FIREFOX, "Firefox")
         self.assertEqual(self.item(), ("Record Firefox again", f"record {FIREFOX}"))
 
     def test_an_application_is_known_whatever_the_case_of_its_letters(self):
         self.front_is("Org.Whispersystems.Signal-Desktop", "Signal")
         self.assertEqual(self.item(), ("Record Signal again", f"record {SIGNAL}"))
-        self.front_is("KeePassXC", "KeePassXC")
+        self.front_is("org.keepassxc.KeePassXC", "KeePassXC")
         self.assertIsNone(self.item())
 
     def test_one_of_jobos_own_list_has_no_item(self):
         """A single click would have a password manager recorded. The command does that."""
-        self.front_is("keepassxc", "KeePassXC")
+        self.front_is("org.keepassxc.keepassxc", "KeePassXC")
         self.assertIsNone(self.item())
 
     def test_it_is_missing_where_nobody_knows_the_application(self):
@@ -271,7 +270,7 @@ class InFront(Case):
 
     def test_it_is_missing_where_the_list_cannot_be_read(self):
         """Nobody can tell then whether the application is on it."""
-        self.leave_out.refuses = ValueError("the list is damaged")
+        leave_out.settings_file(self.dirs).write_text("{", encoding="utf-8")
         self.assertIsNone(self.item())
 
 
@@ -279,8 +278,7 @@ class LeftOut(Case):
     """The menu behind "What is left out"."""
 
     def names(self, *names):
-        self.leave_out.added = []
-        self.leave_out.brought = [Listed(name.lower(), name) for name in names]
+        self.brings({name: [name.lower()] for name in names})
         return self.below("What is left out").splitlines()[0]
 
     def test_jobos_own_are_one_line_with_two_names_and_the_number_of_the_others(self):
@@ -294,29 +292,28 @@ class LeftOut(Case):
                 self.assertEqual(self.names(*names), line)
 
     def test_a_program_with_two_identifiers_counts_once(self):
-        self.leave_out.added = []
-        self.leave_out.brought = [Listed("com.1password.1password", "1Password"),
-                                  Listed("com.agilebits.onepassword7", "1Password"),
-                                  Listed("org.keepassxc.keepassxc", "KeePassXC")]
+        self.brings({"1Password": ["com.1password.1password", "com.agilebits.onepassword7"],
+                     "KeePassXC": ["org.keepassxc.keepassxc"]})
         self.assertEqual(self.below("What is left out"), "\n".join([
             "1Password and KeePassXC, which JobOS brings", "--------",
             case.PICTURE, case.SOUND, case.WINDOW]))
 
     def test_a_list_with_nothing_on_it_begins_with_the_sentences(self):
-        self.leave_out.added, self.leave_out.brought = [], []
+        self.brings({})
         self.assertEqual(self.below("What is left out"),
                          "\n".join([case.PICTURE, case.SOUND, case.WINDOW]))
 
     def test_a_list_that_cannot_be_read_shows_the_sentences_alone(self):
-        for error in (ValueError("damaged"), PermissionError(13, "Permission denied", "a file")):
-            with self.subTest(error=error):
-                self.leave_out.refuses = error
-                self.assertEqual(self.below("What is left out"),
-                                 "\n".join([case.PICTURE, case.SOUND, case.WINDOW]))
+        sentences = "\n".join([case.PICTURE, case.SOUND, case.WINDOW])
+        with mock.patch.object(leave_out, "current", side_effect=PermissionError(
+                13, "Permission denied", "a file")):
+            self.assertEqual(self.below("What is left out"), sentences)
+        leave_out.settings_file(self.dirs).write_text("{", encoding="utf-8")
+        self.assertEqual(self.below("What is left out"), sentences)
 
     def test_a_desktop_that_tells_no_windows_promises_nothing(self):
         """The list is kept there, and leaves nothing out."""
-        self.leave_out.means, self.leave_out.says = "", [case.NO_WINDOWS]
+        self.means, self.says = "", [case.NO_WINDOWS]
         self.assertMenu("recording", whole(
             RECORDS, PAUSE, f"What is left out\n    {case.NO_WINDOWS}", DELETE))
 
@@ -411,7 +408,7 @@ class Refused(Case):
         for error in (ValueError("recorder.json does not hold a JSON object"),
                       PermissionError(13, "Permission denied", "recorder.json")):
             with self.subTest(error=error), \
-                    mock.patch.object(self.leave_out, "how", side_effect=error):
+                    mock.patch.object(leave_out, "how", side_effect=error):
                 self.assertMenu("recording", whole(RECORDS, PAUSE, DELETE))
         self.assertIn("What is left out", self.texts())
 

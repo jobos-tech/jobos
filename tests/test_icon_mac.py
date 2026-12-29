@@ -16,9 +16,9 @@ import unittest
 from pathlib import Path
 
 from jobos import files
-from jobos.client import icon_menu, pairing
+from jobos.client import icon_menu, leave_out, pairing
 from tests import icon_case as case
-from tests.icon_case import FIREFOX, NOW, SIGNAL, Listed
+from tests.icon_case import FIREFOX, NOW, SIGNAL
 
 LINES = Path(__file__).with_name("face_lines.json")
 MENU = Path(icon_menu.__file__).parent / "recorder" / "macos_app" / "Menu.swift"
@@ -39,8 +39,8 @@ def keys(items):
 class ThePythonProgram(case.Computer):
     def setUp(self):
         super().setUp()
-        self.leave_out.added.append(Listed(SIGNAL, "Signal"))
-        self.leave_out.says = ["What is on this list is in no picture.", "The sound goes on."]
+        leave_out.add(self.dirs, SIGNAL, "Signal")
+        self.says = ["What is on this list is in no picture.", "The sound goes on."]
         self.menu = icon_menu.Menu(self.dirs, self.fail, clock=lambda: self.now,
                                    system=self.system)
 

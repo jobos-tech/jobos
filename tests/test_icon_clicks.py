@@ -15,13 +15,14 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import files
-from jobos.client import icon_menu, pairing
+from jobos.client import icon_menu, leave_out, pairing
 from jobos.server import page, running
 from jobos.server.run import store_path
 from jobos.server.store import Store, StoreError
 from tests import care_client_support as support
 from tests import icon_case as case
-from tests.icon_case import FIREFOX, NOW, SIGNAL, Listed
+from tests.icon_case import FIREFOX, NOW, SIGNAL
+from tests.test_icon_watch import Clock
 
 T0 = support.T0
 
@@ -91,9 +92,9 @@ class AtOnce(Case):
 
     def test_the_application_in_front_is_left_out_and_recorded_again(self):
         self.click("Leave out Firefox from now on")
-        self.assertEqual(self.leave_out.added, [Listed(FIREFOX, "Firefox")])
+        self.assertEqual(self.added(), [(FIREFOX, "Firefox")])
         self.click("Record Firefox again")
-        self.assertEqual(self.leave_out.added, [])
+        self.assertEqual(self.added(), [])
         self.assertIn("Leave out Firefox from now on", self.keys())
 
     def test_the_application_is_the_one_that_the_menu_named(self):
@@ -102,18 +103,18 @@ class AtOnce(Case):
         self.front_is("org.example.notes", "Notes")
         self.menu.shown()
         self.menu.choose(key)
-        self.assertEqual(self.leave_out.added, [Listed(FIREFOX, "Firefox")])
+        self.assertEqual(self.added(), [(FIREFOX, "Firefox")])
 
     def test_what_cannot_be_done_is_said(self):
-        self.leave_out.added.append(Listed(SIGNAL, "Signal"))
+        leave_out.add(self.dirs, SIGNAL, "Signal")
         self.menu.shown()
         damaged = ValueError("the list is damaged")
         for key, module, function, error, title, text in (
                 ("pause 300", pairing, "pause", DENIED, "JobOS is not paused", REFUSED),
                 ("resume", files, "remove", DENIED, "JobOS is still paused", REFUSED),
-                (f"leave-out {FIREFOX}", self.leave_out, "add", damaged,
+                (f"leave-out {FIREFOX}", leave_out, "add", damaged,
                  "JobOS still records Firefox", "the list is damaged"),
-                (f"record {SIGNAL}", self.leave_out, "remove", DENIED,
+                (f"record {SIGNAL}", leave_out, "remove", DENIED,
                  "JobOS still leaves out Signal", REFUSED)):
             with self.subTest(key), mock.patch.object(module, function, side_effect=error):
                 self.said.clear()
@@ -132,22 +133,24 @@ class TheList(Case):
     """It has an entry for each identifier of an application, and a name is taken off as a whole."""
 
     def test_an_application_with_two_identifiers_has_one_item_that_takes_off_both(self):
-        self.leave_out.added += [Listed(SIGNAL, "Signal"), Listed("org.example.notes", "Notes"),
-                                 Listed("signal", "signal")]
+        for app, name in ((SIGNAL, "Signal"), ("org.example.notes", "Notes"), ("signal", "signal")):
+            leave_out.add(self.dirs, app, name)
         [listed] = [item for item in self.menu.shown().menu if item.text == "What is left out"]
         self.assertEqual([item.text for item in listed.items if item.key],
                          ["Record signal again", "Record Notes again"])
         self.click("Record Notes again")
-        self.assertEqual([one.app for one in self.leave_out.added], [SIGNAL, "signal"])
+        self.assertEqual([app for app, _name in self.added()], [SIGNAL, "signal"])
         self.click("Record signal again")
-        self.assertEqual(self.leave_out.added, [])
+        self.assertEqual(self.added(), [])
 
     def test_one_that_a_command_has_taken_off_meanwhile_is_no_trouble(self):
-        self.leave_out.added.append(Listed(SIGNAL, "Signal"))
+        leave_out.add(self.dirs, SIGNAL, "Signal")
         key = self.keys()["Record Signal again"]
-        self.leave_out.added.clear()
+        leave_out.remove(self.dirs, "Signal")
         self.menu.choose(key)
-        self.assertEqual((self.said, len(self.leave_out.brought)), ([], len(case.BROUGHT)))
+        self.assertEqual((self.said, self.added()), ([], []))
+        self.assertEqual({one.name for one in leave_out.current(self.dirs).brought},
+                         set(case.BROUGHT))
 
 
 class ThePasswordManagers(Case):
@@ -156,7 +159,7 @@ class ThePasswordManagers(Case):
     def test_no_click_records_one_that_has_another_identifier_by_now(self):
         self.front_is("com.1password.another", "1Password")
         self.click("Leave out 1Password from now on")
-        self.assertEqual(self.leave_out.added, [Listed("com.1password.another", "1Password")])
+        self.assertEqual(self.added(), [("com.1password.another", "1Password")])
         self.assertFalse([text for text in self.keys() if text.startswith("Record ")])
         self.assertNotIn("Leave out 1Password from now on", self.keys())
 
@@ -410,7 +413,7 @@ class ThePage(case.Computer):
 
     def opens(self, status=0):
         err = io.StringIO()
-        with mock.patch.object(icon_menu, "time", case.Clock(self)), \
+        with mock.patch.object(icon_menu, "time", Clock(time=lambda: self.now)), \
                 contextlib.redirect_stderr(err):
             self.assertEqual(icon_menu.open_the_page(self.dirs), status)
         return err.getvalue()

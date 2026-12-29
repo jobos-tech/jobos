@@ -8,7 +8,6 @@ clock is the test's, and every look of the watch moves it on by a quarter of a m
 import json
 import os
 import signal
-import sys
 import tempfile
 import time
 import unittest
@@ -29,19 +28,6 @@ DELETION = "0123456789abcdef" * 2
 
 RING_AWAY = ("The directory that `root` in recorder.json names is not there: /a/volume. Attach the "
              "volume that it is on, or correct the setting.")
-
-
-def word(status, front, now, held, paused, system=sys.platform):
-    """A stand-in for `describe.word` in the form in which the part with the list of what is left
-    out brings it. The watch asks it for one sentence: why the picture is plain although no window
-    of the list can be seen."""
-    if not describe.runs(status, now, held):
-        return "stopped", "JobOS has stopped. Nothing is recorded."
-    if front.get("error"):
-        return "cannot", (f"JobOS cannot tell which windows are open ({front['error']}), so no "
-                          "picture is recorded. The sound goes on. `jobos client leave-out` says "
-                          "what is left out.")
-    return "recording", "JobOS records the screen and the sound."
 
 
 def clock(at):
@@ -75,12 +61,10 @@ class Desk(unittest.TestCase):
         self.flag = pairing.paused_flag(self.dirs)
         files.write_atomic(pairing.paired_flag(self.dirs), "acme\n")
         for change in (mock.patch.dict(os.environ, {"JOBOS_HOME": tmp.name}),
-                       # Whether a pause is over is told by the clock of `pairing` once that knows
-                       # one with an end.
+                       # Whether a pause is over is told by the clock of `pairing`.
                        mock.patch.object(pairing, "time", Clock(time=lambda: self.now)),
                        mock.patch.object(supervisor, "LOCK_PAUSE", 0),
-                       mock.patch.object(files.os, "fsync"),        # there are many small files
-                       mock.patch.object(describe, "word", word, create=True)):
+                       mock.patch.object(files.os, "fsync")):       # there are many small files
             change.start()
             self.addCleanup(change.stop)
         self.now, self.said, self.lock = T0, [], None
