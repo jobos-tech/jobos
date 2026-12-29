@@ -151,12 +151,12 @@ class ADay(CommandCase):
         """Seven minutes in three places, each of them alone."""
         self.only_until("11:40", ("12:25", "12:28"), ("13:00", "13:01"), ("14:00", "14:03"))
         rows = self.rows()
-        self.assertIn("7 min in 3 places of less than 5 minutes", rows)
+        self.assertIn("  7 min in 3 places of less than 5 minutes", rows)
         self.assertEqual(rows[0], "Tuesday 2026-03-10, acme: 2 h 37 min without a name.")
 
     def test_one_place_is_one(self):
         self.only_until("11:40", ("12:00", "12:02"))
-        self.assertIn("2 min in 1 place of less than 5 minutes", self.rows())
+        self.assertIn("  2 min in 1 place of less than 5 minutes", self.rows())
 
     def only_until(self, end: str, *times: tuple[str, str]) -> None:
         """Have the screen recorded until a time of the day and then for these times alone."""
