@@ -438,12 +438,15 @@ def _out_of_hermes(hermes: Hermes, agent: dict) -> tuple[list[str], list[str], b
     """
     home, job = Path(agent["home"]), hermes_plugin.evening.NAME
     settings_file = home / "config.yaml"
+    restarts = " and ".join(f"`{by_hand(name, 'gateway restart')}`" for name in _gateways(agent))
     steps = (
         (("plugins", "disable", PLUGIN), "No plugin named",
          f"The JobOS plugin is switched off in the Hermes agent at {home}, which Hermes notes "
-         f"under `plugins.disabled` in {settings_file}. A gateway that is running drops the JobOS "
-         "tools at once, and a session that is started from now on has none. A gateway that still "
-         f"answers with them has none after {gateway_restart(agent)}.",
+         f"under `plugins.disabled` in {settings_file}. "
+         + ("A gateway that is running drops the JobOS tools at once, and a session that is "
+            "started from now on has none. A gateway that still answers with them has none after "
+            f"{restarts}." if restarts else
+            "A session or a gateway that is started from now on has none of the JobOS tools."),
          f"The JobOS plugin is still switched on in the Hermes agent at {home}, and its files "
          "stay until it is off"),
         (("config", "unset", ENTRY), NOT_SET,
@@ -463,6 +466,39 @@ def _out_of_hermes(hermes: Hermes, agent: dict) -> tuple[list[str], list[str], b
             left.append(f"{still}: {error}")
             is_off = is_off and words[0] != "plugins"
     return done, left, is_off
+
+
+def _gateways(agent: dict) -> list[str]:
+    """The names of the agents whose gateway runs and can have the plugin of this one loaded: the
+    agent itself, and the one without a name, which Hermes runs one for all agents as. The command
+    that restarts a gateway starts one where none runs, and goes on as that one."""
+    home = Path(agent["home"])
+    root = home.parent.parent if home.parent.name == "profiles" else home
+    return [name for name, at in {"default": root, _name(agent): home}.items() if _has_gateway(at)]
+
+
+def _has_gateway(home: Path) -> bool:
+    """Whether a gateway runs in the name of the agent with this home. Hermes is not asked for it.
+
+    A gateway has its number in `gateway.pid`, and removes that file when it ends. One that the
+    system's service manager runs can have it in `gateway_state.json` alone, which stays and says
+    then how the gateway ended. With the number Hermes notes when the process started, on Linux as
+    the system counts it: the number can be another program's by now."""
+    from jobos.client.recorder import supervisor
+
+    for name, ended in (("gateway.pid", ()),
+                        ("gateway_state.json", (None, "stopped", "startup_failed"))):
+        try:
+            noted = files.read_json(home / name)
+        except OSError:
+            continue
+        noted = noted if isinstance(noted, dict) else {"pid": noted}    # as an older Hermes has it
+        pid, start = noted.get("pid"), noted.get("start_time")
+        if (noted.get("gateway_state") not in ended and isinstance(pid, int) and pid > 0
+                and running.alive(pid) and (start is None or not sys.platform.startswith("linux")
+                                            or str(start) == supervisor.process_start(pid))):
+            return True
+    return False
 
 
 def _gone(home: Path) -> str:

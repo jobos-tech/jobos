@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import files, hermes
+from jobos.client.recorder import supervisor
 from tests import test_hermes_install as their
 
 STOCK = '''"""A stand-in for `hermes` that answers `jobos hermes` in the words that the source of
@@ -202,23 +203,22 @@ for _name in dir(their.Install):
 
 
 class Remove(Stock):
+    NO_GATEWAY = ("A session or a gateway that is started from now on has none of the JobOS "
+                  "tools.")
+    GATEWAY = ("A gateway that is running drops the JobOS tools at once, and a session that is "
+               "started from now on has none. A gateway that still answers with them has none "
+               "after {}.")
+
     def said(self, home):
-        """What the command prints of an agent that it took everything out of. Hermes has a
-        gateway that is running unload what is switched off, which that gateway can refuse, and
-        keeps the name of it."""
-        own = (", or, where this agent has a gateway of its own, after `hermes -p acme-agent "
-               "gateway restart`" if home == self.named else "")
+        """What the command prints of an agent that it took everything out of, while no gateway
+        runs. Hermes keeps the name of what is switched off."""
         return (f"The JobOS plugin is switched off in the Hermes agent at {home}, which Hermes "
-                f"notes under `plugins.disabled` in {home / 'config.yaml'}. A gateway that is "
-                "running drops the JobOS tools at once, and a session that is started from now on "
-                "has none. A gateway that still answers with them has none after `hermes -p "
-                f"default gateway restart`{own}.\n"
+                f"notes under `plugins.disabled` in {home / 'config.yaml'}. {self.NO_GATEWAY}\n"
                 f"The plugin's settings are out of {home / 'config.yaml'}.\n"
                 f"The daily job `jobos-evening` of the Hermes agent at {home} is removed, and "
                 "with it the answers that Hermes had saved of its runs. This changes none of the "
                 "records that it made.\n"
                 f"The plugin's files are removed from {home / 'plugins' / 'jobos'}.\n")
-
 
     def test_everything_of_jobos_is_taken_out_of_the_agent_and_nothing_else(self):
         home = self.install()
@@ -249,6 +249,42 @@ class Remove(Stock):
         # The agent is named in every call, also the one that has no name of its own.
         self.assertEqual({tuple(call[:2]) for call in self.calls()}, {("-p", "default")})
         self.assertEqual(self.read(home, "cron.json"), [MINE])
+
+    def test_the_line_that_restarts_a_gateway_is_given_where_one_runs(self):
+        """Typed where none runs, it starts one. Hermes is not asked: a gateway notes its number
+        in the home of its agent, and the one without a name serves every agent."""
+        own, default = ("`hermes -p acme-agent gateway restart`",
+                        "`hermes -p default gateway restart`")
+        here = {"pid": os.getpid(), "start_time": int(supervisor.process_start(os.getpid()) or 0)
+                if sys.platform.startswith("linux") else 1}
+        ended = subprocess.Popen([sys.executable, "-c", ""])
+        ended.wait()
+        for name, noted, runs in (
+                ("gateway.pid", here, True), ("gateway.pid", {"pid": os.getpid()}, True),
+                ("gateway.pid", os.getpid(), True), ("gateway.pid", {"pid": ended.pid}, False),
+                ("gateway.pid", {"pid": 0}, False), ("gateway.pid", {}, False),
+                ("gateway.pid", {**here, "start_time": here["start_time"] - 1},
+                 not sys.platform.startswith("linux")),
+                ("gateway_state.json", {**here, "gateway_state": "running"}, True),
+                ("gateway_state.json", {**here, "gateway_state": "stopped"}, False),
+                ("gateway_state.json", {**here, "gateway_state": "startup_failed"}, False),
+                ("gateway_state.json", here, False)):
+            for at, line in ((self.root, default), (self.named, own)):
+                with self.subTest(name, noted=noted, at=at):
+                    home = self.install("--profile", "acme-agent")
+                    self.write(at, name, noted)
+                    status, out, _ = self.remove("--profile", "acme-agent")
+                    (at / name).unlink()
+                    self.assertEqual((status, home), (0, self.named))
+                    self.assertIn(self.GATEWAY.format(line) if runs else self.NO_GATEWAY, out)
+                    self.assertEqual("gateway restart" in out, runs)
+        for at in (self.root, self.named):
+            self.write(at, "gateway.pid", here)
+        self.install("--profile", "acme-agent")
+        self.assertIn(self.GATEWAY.format(f"{default} and {own}"),
+                      self.remove("--profile", "acme-agent")[1])
+        self.install()
+        self.assertIn(self.GATEWAY.format(default), self.remove()[1])
 
     def test_a_named_agent_is_the_only_one_that_is_touched(self):
         home, default = self.install("--profile", "acme-agent"), self.install()
