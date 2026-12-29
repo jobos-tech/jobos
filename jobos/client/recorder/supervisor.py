@@ -46,10 +46,12 @@ import sys
 import time
 import traceback
 from pathlib import Path
+from typing import Callable
 
 from jobos import about, files, paths, programs, ring
 from jobos.client import pairing
 from jobos.client.recorder import AlreadyRunning, helper_environment, modules, needs
+from jobos.client.recorder.listening import Listening
 
 VERSION = "1"
 """The number of the status file's form, which the file and the log state. The JobOS that
@@ -778,6 +780,9 @@ class Writer:
         # Whether the next pass is to give this writer new programs and with them a new file,
         # although the present one is not over: the capture module asks for it here.
         self.renew = False
+        # The same for a new file alone. The recorder asks for it where the others in a call have
+        # fallen silent (`Ring.listen`), and a feeder that can go on does.
+        self.cut = False
         # Video only: the encoder this run has settled on (None until the first start), and
         # how many times in a row it ended soon after starting.
         self.encoder: str | None = None
@@ -882,6 +887,12 @@ class Writer:
         """Whether this writer's programs go on from file to file, so that ffmpeg cuts them."""
         return bool(self.capture) and self.name in self.capture.lasting
 
+    def feeder_goes_on(self) -> bool:
+        """Whether this writer's feeder can go on with another encoder, which takes the end of its
+        pipe over: the sound's where it lasts. On Windows an encoder is ended by the end of its
+        feeder, and by nothing else (`_stop_pair`)."""
+        return self.name == "audio" and self.cut_by_ffmpeg() and not WINDOWS
+
     def feeder_command(self) -> list[str] | None:
         """The process whose output the encoder reads, or None where ffmpeg reads the source
         itself."""
@@ -953,13 +964,14 @@ class Writer:
 
     # -- processes -------------------------------------------------------------------------
 
-    def start(self) -> None:
-        """Start the encoder on a new file, and before it the feeder if this writer has one."""
-        self.renew = False
+    def start(self, feeder: subprocess.Popen | None = None) -> None:
+        """Start the encoder on a new file, and before it the feeder if this writer has one, or
+        with the `feeder` of the encoder before it, which goes on."""
+        self.renew = self.cut = False
         target = self.target()
         command = self.video_command(target) if self.name == "video" else self.audio_command(target)
-        feed = self.feeder_command()
-        self.feeder = None
+        feed = None if feeder else self.feeder_command()
+        self.feeder = feeder
         if feed:
             self.feeder = subprocess.Popen(
                 feed, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=self.logfh,
@@ -970,9 +982,10 @@ class Writer:
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=self._env(), **CHILD)
             self.encoders.append((self.proc, os.path.basename(target)))
         finally:
-            if self.feeder:
+            if self.feeder and not self.feeder_goes_on():
                 # The pipe is the encoder's now. Without a copy here, a feeder whose encoder
-                # has died fails at its next write and ends as well.
+                # has died fails at its next write and ends as well. With one it waits at that
+                # write until the next pass ends it.
                 self.feeder.stdout.close()
         self.segment_started_at = now()
         if self.grabs_display:
@@ -1027,15 +1040,17 @@ class Writer:
                     process.wait(timeout=3)
                 except (OSError, subprocess.TimeoutExpired):
                     pass
+        if feeder is not None and feeder.stdout is not None and not feeder.stdout.closed:
+            feeder.stdout.close()       # it was kept for the next encoder (`start`)
 
     def roll_due(self, listing: Listing | None = None) -> bool:
-        """Whether this writer is to begin a file with new programs: `renew` asks for it, or the
-        wall clock has passed a period's boundary since the file was opened. ffmpeg cuts the files
-        of a writer that lasts on the same boundaries, so there it is only where that cut has not
-        been made."""
+        """Whether this writer is to begin a file with new programs: `renew` or `cut` asks for it,
+        or the wall clock has passed a period's boundary since the file was opened. ffmpeg cuts the
+        files of a writer that lasts on the same boundaries, so there it is only where that cut has
+        not been made."""
         if not self.alive():
             return False
-        if self.renew:
+        if self.renew or self.cut:
             return True
         if self.cut_by_ffmpeg():
             return self.name == "audio" and self.cut_missed(listing)
@@ -1124,6 +1139,17 @@ class Writer:
                         and all(one < next_name for _encoder, next_name in later)), default=None)
         return name
 
+    def begun(self) -> bool:
+        """Whether the encoder that was started last has a file in the ring by now."""
+        if not self.encoders:
+            return False
+        _encoder, name = self.encoders[-1]
+        try:
+            return any(one >= name for one in os.listdir(self.cfg["root"])
+                       if one.startswith(f"{self.prefix}-"))
+        except OSError:
+            return False
+
     # -- supervision -----------------------------------------------------------------------
 
     def _state(self, state: str, alive: bool | None = None) -> dict:
@@ -1131,6 +1157,45 @@ class Writer:
                 "restarts": self.restarts, "started_at": self.started_at,
                 "idle_since": self.idle_since, "last_growth_at": self.last_growth_at,
                 "newest_bytes": self.last_seen_bytes}
+
+    def _next_file(self, listing: Listing | None) -> None:
+        """Begin a new file, and end what writes the present one.
+
+        The next file is opened before this one is closed: closing first would lose all of the time
+        that a new writer takes to start. Where that takes longer than the end of the old one, the
+        rest of it is lost all the same, and a module whose source is like that names its writers in
+        `lasting`, as macOS's does for the picture, and Linux's for the sound. Where it does not,
+        the two files overlap by less than a second, and a reader joins them there anyway.
+        """
+        proc, feeder = self.proc, self.feeder
+        self._account_segment(proc)
+        self.encoder_failures = 0       # this one ran until now
+        if self.cut_by_ffmpeg() and not self.cut:
+            log(self.logfh, f"{self.name}: a new file with new programs, because "
+                            + ("they are asked for" if self.renew else
+                               "ffmpeg has not begun one for this period"))
+        if feeder and self.cut and not self.renew and self.feeder_goes_on():
+            # Two encoders that read one pipe would each get a part of what comes, so this one ends
+            # first. What the feeder delivers meanwhile waits in the pipe. Where the feeder has
+            # ended by then, this writer is over, which `tick` finds.
+            self._stop_pair(proc, None)
+            if feeder.poll() is None:
+                self.start(feeder)
+                self.restarts -= 1      # a new file is not a restart
+            return
+        overlap = self.may_overlap(listing)
+        if not overlap:
+            self._stop_pair(proc, feeder)
+        self.start()
+        self.restarts -= 1
+        if overlap:
+            self._stop_pair(proc, feeder)
+        # The old feeder can tell only now that the person has stopped the recording, where the
+        # module names codes for that (`stop_codes`). No module is told of any other end here. A
+        # feeder that was killed because it did not end has said nothing.
+        code = feeder.poll() if feeder else None
+        if code in getattr(self.capture, "stop_codes", ()):
+            self.capture.feeder_exit(code, self.name)
 
     def tick(self, have_signal: bool, listing: Listing | None = None) -> dict:
         """One pass over this writer; returns its part of the status file.
@@ -1154,32 +1219,7 @@ class Writer:
         if self.stopped():
             return self._state("waiting")
         if self.roll_due(listing):
-            # The next file is opened before this one is closed: closing first would lose all of
-            # the time that a new writer takes to start. Where that takes longer than the end of
-            # the old one, the rest of it is lost all the same, and a module whose source is like
-            # that names its writers in `lasting`, as macOS's does for the picture, and Linux's for
-            # the sound. Where it does not, the two files overlap by less than a second, and a
-            # reader joins them there anyway.
-            old_proc, old_feeder = self.proc, self.feeder
-            self._account_segment(old_proc)
-            self.encoder_failures = 0       # this one ran a whole period
-            if self.cut_by_ffmpeg():
-                log(self.logfh, f"{self.name}: a new file with new programs, because "
-                                + ("they are asked for" if self.renew else
-                                   "ffmpeg has not begun one for this period"))
-            overlap = self.may_overlap(listing)
-            if not overlap:
-                self._stop_pair(old_proc, old_feeder)
-            self.start()
-            self.restarts -= 1              # a new file is not a restart
-            if overlap:
-                self._stop_pair(old_proc, old_feeder)
-            # The old feeder can tell only now that the person has stopped the recording, where the
-            # module names codes for that (`stop_codes`). No module is told of any other end here.
-            # A feeder that was killed because it did not end has said nothing.
-            code = old_feeder.poll() if old_feeder else None
-            if code in getattr(self.capture, "stop_codes", ()):
-                self.capture.feeder_exit(code, self.name)
+            self._next_file(listing)
         if not self.alive():
             if self.proc is not None:
                 self.over()
@@ -1264,6 +1304,9 @@ class Ring:
 
     def __init__(self, cfg: dict) -> None:
         self.cfg = cfg
+        # Has the uploader make its next pass now (`ask`). `jobos client run`, which runs one
+        # beside the recorder, sets it.
+        self.wake: Callable[[], None] = lambda: None
         self.at = self.place()
         if self.away() and Path(os.path.abspath(cfg["log_path"])).is_relative_to(
                 os.path.abspath(cfg["root"])):
@@ -1308,6 +1351,8 @@ class Ring:
         self.jobos = about.version()
         self.deleted = 0
         self.deleted_bytes = 0
+        self.listening = Listening(cfg["segment_seconds"])
+        self.sound: str | None = None       # the last file of the sound that was begun
 
     def place(self) -> str:
         """The directory for the lock and the status at this moment, which is where
@@ -1439,7 +1484,8 @@ class Ring:
             "uptime_seconds": int(now() - self.started_at),
             "signal": self.signal_text,
             "video": per_writer[0],
-            "audio": per_writer[1],
+            "audio": dict(per_writer[1], **(
+                self.listening.report(now()) if per_writer[1].get("alive") else {})),
             # Looked at after every writer's pass, in which an encoder that was replaced ends.
             "writing": {writer.prefix: writer.writing(listing) for writer in self.writers},
             "segments": {"video": len(video), "audio": len(audio),
@@ -1555,6 +1601,36 @@ class Ring:
             per.append(dict(writer.tick(bool(sig), listing), **writer.report()))
         return per
 
+    def listen(self, listing: Listing) -> None:
+        """Read what the sound's writer has added to its file, and have it begin a new one where the
+        others in a call have fallen silent (`listening`)."""
+        sound = self.writers[1]
+        self.listening.hear(path for path, *_ in listing.segments(sound.prefix))
+        if sound.alive() and self.listening.close_now(now()):
+            log(self.logfh, "audio: a new file, because the far side is quiet")
+            sound.cut = True
+
+    def ask(self, status: dict) -> None:
+        """Have the uploader look for a file of the sound that is closed. It takes one for finished
+        when the next one is there and the status, which has just been written, names that as the
+        open one (`jobos.ring.closed`)."""
+        name = status["writing"][ring.AUDIO]
+        if name and name != self.sound and os.path.exists(os.path.join(self.cfg["root"], name)):
+            if self.sound:
+                self.wake()
+            self.sound = name
+
+    def rest(self, seconds: float) -> None:
+        """Wait for the next pass, or until the process is told to end. While the sound's writer has
+        not begun its file, the next pass comes as soon as it has, so that the file before it is
+        sent soon (`ask`)."""
+        sound = self.writers[1]
+        awaited = sound.alive() and not sound.begun()
+        for _ in range(int(seconds * 4)):
+            if self.stop_flag or awaited and sound.begun():
+                return
+            time.sleep(0.25)
+
     def run(self) -> int:
         """Make passes until the process is told to end, then close the files and say so in
         the status file."""
@@ -1580,18 +1656,18 @@ class Ring:
                 # One read of the directory serves the whole pass. Pruning is part of every
                 # pass, because the limits are a promise about the disk.
                 listing = self.listing()
+                if sig:
+                    self.listen(listing)
                 per = self.turns(sig, listing)
                 if sig and self.capture and self.stopped_since():
                     # What a writer has started in its turn ends in this pass as well.
                     sig = self.allowed(sig)
                     per = self.turns(sig, listing)
                 self.prune(listing)
-                self.write_status(self.status(per, listing))
-                pause = PASS_SECONDS if sig else self.cfg["signal_poll_seconds"]
-                for _ in range(int(pause * 4)):
-                    if self.stop_flag:
-                        break
-                    time.sleep(0.25)
+                status = self.status(per, listing)
+                self.write_status(status)
+                self.ask(status)
+                self.rest(PASS_SECONDS if sig else self.cfg["signal_poll_seconds"])
         finally:
             for writer in self.writers:
                 writer.stop()

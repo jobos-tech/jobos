@@ -782,6 +782,7 @@ def _run(args: argparse.Namespace) -> int:
         print(f"jobos: {supervisor.failure(cfg, 'the recorder could not start', error)}",
               file=sys.stderr)
         return 1
+    recorder.wake = lambda: run.ask_for_a_pass(dirs)
     stop, broken = threading.Event(), []
 
     def deliver() -> None:

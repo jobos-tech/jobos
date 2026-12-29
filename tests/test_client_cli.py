@@ -882,6 +882,17 @@ class TwoComputers(unittest.TestCase):
         self.assertIn("was not told", logged.output[-1])
         self.assertNotIn("stay in the ring", " ".join(logged.output))
 
+    def test_run_gives_the_recorder_the_door_of_the_upload_loop(self):
+        """By it a file of the sound that was closed is sent at once (`supervisor.Ring.ask`)."""
+        from jobos.client.recorder import supervisor
+        with mock.patch.object(supervisor, "Ring", self.recorder_that_ends(lambda: True)), \
+                mock.patch.object(supervisor, "cannot_start", lambda cfg: None):
+            self.assertEqual(self.client("run")[0], 0)
+        request = client_run.request_file(self.client_dirs)
+        self.assertFalse(request.exists())
+        self.recorder.wake()
+        self.assertTrue(request.exists())
+
     def test_run_ends_as_the_recorder_did_on_a_computer_that_is_not_paired(self):
         from jobos.client.recorder import supervisor
         with mock.patch.object(supervisor, "Ring", self.recorder_that_ends(lambda: True)), \

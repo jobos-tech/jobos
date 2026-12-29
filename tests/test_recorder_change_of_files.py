@@ -37,7 +37,8 @@ class Program:
 
     def __init__(self, command):
         self.command, self.code, self.last = command, None, 0
-        self.pid, self.stdout = 2 ** 22 + 7, mock.Mock()
+        self.pid, self.stdout = 2 ** 22 + 7, mock.Mock(closed=False)
+        self.reads = None                   # its standard input
         self.told = lambda: None            # what happens as it is told to end
 
     def poll(self):
@@ -65,8 +66,9 @@ class InTheLoop(at_the_sign.MacOSInTheRecordersLoop):
                             ("process_cpu_seconds", lambda _pid: None)):
             self.enterContext(mock.patch.object(S, name, value))
 
-    def popen(self, command, **_options):
+    def popen(self, command, **options):
         self.programs.append(Program(command))
+        self.programs[-1].reads = options.get("stdin")
         self.starts()
         return self.programs[-1]
 
@@ -426,6 +428,48 @@ class WhereBothStreamsLast(InTheLoop):
         self.assertIn("1280x720", encoder)
         self.assertIn("1920x1080", self.programs[1].command)
 
+    def quiet(self):
+        """The others in a call have fallen silent, and the recorder closes the sound's file."""
+        self.made.writers[1].cut = True
+
+    def test_a_file_of_the_sound_that_is_closed_early_ends_no_stream(self):
+        """So nothing changes in the menu bar, and no click there falls into a moment without a
+        stream. The next ffmpeg takes over the pipe, once the one before has ended: two that read
+        one pipe would share out what comes."""
+        happened = []
+
+        def starts():
+            number = len(self.programs) - 1
+            happened.append(("starts", number))
+            self.programs[number].told = lambda: happened.append(("ends", number))
+
+        self.starts = starts
+        stands, started = self.after(lambda: (happened.clear(), self.quiet()))
+        self.assertEqual(stands, ("recording", ["running"] * 2, None, [0, 1, 2, 4]))
+        self.assertEqual(started, [self.programs[3].command])
+        self.assertEqual(happened[:2], [("ends", 3), ("starts", 4)])
+        self.assertIs(self.programs[4].reads, self.programs[2].stdout)
+
+    def test_the_pipe_of_the_sound_alone_stays_open_for_the_next_ffmpeg(self):
+        """The recorder closes that of the picture once its ffmpeg has it, as that of every feeder
+        that does not go on: a feeder whose ffmpeg has died ends by itself then."""
+        closed = []
+
+        def look():
+            closed.append([one.stdout.close.called for one in self.feeders()])
+
+        self.passes(lambda: (look(), self.quiet()), look)
+        look()
+        self.assertEqual(closed, [[True, False], [True, False], [True, True]])
+
+    def test_a_stop_while_the_sounds_file_is_closed_early_is_heard(self):
+        """The person ends the stream while the old ffmpeg ends. No file is begun after that."""
+        def stops():
+            self.quiet()
+            self.programs[3].told = self.ends(1, macos.STOPPED)
+
+        self.assertEqual(self.after(stops), (PAUSED, []))
+
     def test_a_mac_that_has_slept_begins_new_files_at_once(self):
         """Both feeders end by themselves then (`shared.SLEPT_SECONDS`), so that the name of a file
         says when its content began."""
@@ -455,6 +499,9 @@ class OnMacOS(WhereBothStreamsLast):
     LASTING = macos.Capture.lasting
 
     test_a_change_of_files_ends_and_starts_nothing = None
+    test_a_file_of_the_sound_that_is_closed_early_ends_no_stream = None
+    test_the_pipe_of_the_sound_alone_stays_open_for_the_next_ffmpeg = None
+    test_a_stop_while_the_sounds_file_is_closed_early_is_heard = None
 
     def test_a_change_of_files_leaves_the_picture_and_begins_the_sound_anew(self):
         """The new pair before the old one ends, and the file is named by the second in which it

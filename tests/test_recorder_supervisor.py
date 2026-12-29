@@ -1332,8 +1332,8 @@ class CaptureSeam(Case):
         audio.tick(True)
         put(self.root, "a", T0 + second, 100, mtime=clock[0])
         start, end = audio.start, audio._stop_pair
-        self.enterContext(mock.patch.object(audio, "start", lambda: (
-            done.append("start"), start())))
+        self.enterContext(mock.patch.object(audio, "start", lambda *feeder: (
+            done.append("start"), start(*feeder))))
         self.enterContext(mock.patch.object(audio, "_stop_pair", lambda *pair: (
             done.append("end"), end(*pair))))
         return audio, clock, done
@@ -1393,6 +1393,33 @@ class CaptureSeam(Case):
         audio.tick(True)
         self.assertEqual(done, ["start", "end"])
         self.assertEqual(os.path.basename(audio.proc.args[-1]), ring.segment_name("a", T0 + 299))
+
+    def test_a_file_that_is_to_be_closed_early_is_closed_by_the_next_one(self):
+        """With new programs, as at the end of a period, where the module's writer does not last,
+        and on Windows, where an encoder ends with its feeder alone. Elsewhere a feeder that lasts
+        goes on, but not where new programs are asked for as well."""
+        for lasting, windows, renew, goes_on in (((), False, False, False),
+                                                 (("audio",), True, False, False),
+                                                 (("audio",), False, True, False),
+                                                 (("audio",), False, False, True)):
+            with self.subTest(lasting=lasting, windows=windows, renew=renew), \
+                    mock.patch.object(S, "WINDOWS", windows):
+                audio, clock, done = self.writing_sound(100, lasting=lasting)
+                feeder, encoder = audio.feeder, audio.proc
+                audio.cut, audio.renew = True, renew
+                clock[0] += 50
+                state = audio.tick(True)
+                self.assertEqual((state["state"], state["restarts"]), ("running", 1))
+                self.assertEqual(done, ["end", "start"] if goes_on else ["start", "end"])
+                self.assertIsNot(audio.proc, encoder)
+                self.assertEqual(audio.feeder is feeder, goes_on)
+                self.assertEqual(feeder.send_signal.called, not goes_on)
+                self.assertIs(audio.proc.kwargs["stdin"], audio.feeder.stdout)
+                clock[0] += 5
+                audio.tick(True)
+                self.assertEqual(len(done), 2, "it was asked for once")
+                self.doCleanups()
+                self.setUp()
 
     def test_a_cut_of_the_sound_that_ffmpeg_does_not_make_is_made_with_new_programs(self):
         """It cuts by the packets of its first input, and none come where that has ended. And

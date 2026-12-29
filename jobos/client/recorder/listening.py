@@ -1,0 +1,273 @@
+"""Whether the others in a call have fallen silent, as the open file of the sound tells it.
+
+The last words of a call lie in a file that stays open until its period ends, up to five minutes
+later. The recorder closes that file early instead, once the far side has been quiet for a while
+after talk, and has it sent.
+
+It judges by the size of what the encoder has written. The far side is what the computer plays:
+when a call was left and nothing else plays, that is digital silence, on which Opus spends next to
+nothing. No program is started and nothing is decoded. On each pass of the recorder `SoundFile`
+walks through what was added to the file since the pass before, and `Listening` keeps the bytes that
+the far side took in each second.
+
+Nothing here judges whether something was a meeting. That is for the server to say. A quiet that was
+no end costs one or two files more, and nobody sees them.
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Iterable
+
+from jobos import ring
+
+LOUD_BYTES = 900
+"""A second in which the far side took more than this is loud."""
+
+QUIET_SECONDS = 45
+"""The far side is quiet when at most `CHIME_SECONDS` of the last so many seconds were loud, and
+each of them is known."""
+
+CHIME_SECONDS = 3
+"""As many loud seconds do not end a quiet: a chime, or the tone with which a call ends."""
+
+TALK_SECONDS = 15
+"""The file is closed for a quiet that follows talk: at least so many of the `TALK_WITHIN_SECONDS`
+before it were loud. So a video of ten seconds closes nothing."""
+
+TALK_WITHIN_SECONDS = 300
+
+AGAIN_SECONDS = 60
+"""How long after that close the file is closed once more, where the far side has been quiet since.
+The person may have spoken on, or have said goodbye just before the first close."""
+
+EDGE_SECONDS = 10
+"""No file is closed early within so many seconds of its beginning, because two files that begin in
+one second have one name. Nor is one closed within so many seconds of its period's end, which closes
+it anyway."""
+
+CHANGE_SECONDS = 5
+"""Up to so many seconds that are in neither of two files in a row are taken for quiet ones: the
+encoder of the next file can take a while to start. Longer ones are not known."""
+
+STALE_SECONDS = 10
+"""Where the newest second in the file is further from the clock than this, nothing is known of the
+present."""
+
+SEGMENT, INFO, TIMESTAMP_SCALE = 0x18538067, 0x1549A966, 0x2AD7B1
+TRACKS, TRACK_ENTRY, TRACK_NUMBER, NAME = 0x1654AE6B, 0xAE, 0xD7, 0x536E
+CLUSTER, TIMESTAMP = 0x1F43B675, 0xE7
+SIMPLE_BLOCK, BLOCK_GROUP, BLOCK = 0xA3, 0xA0, 0xA1
+"""The identifiers of the elements of a Matroska file that matter here (RFC 9559)."""
+
+LACING = 0x06
+"""The bits in the flags of a block that say that it holds several packets."""
+
+
+def _number(data: bytes, at: int, longest: int = 8) -> tuple[int, int, int] | None:
+    """The number of variable length at this place of `data`: as it is written, its value, and the
+    place after it. None where `data` ends inside it. Raises ValueError where there is none.
+
+    The zero bits in front of the first one say how many bytes it has. An identifier is known as it
+    is written, and a size is what follows that first one.
+    """
+    if at >= len(data):
+        return None
+    length = 9 - data[at].bit_length()
+    if length > longest:
+        raise ValueError(f"no number at {at}")
+    after = at + length
+    if after > len(data):
+        return None
+    written = int.from_bytes(data[at:after], "big")
+    return written, written & ((1 << 7 * length) - 1), after
+
+
+class SoundFile:
+    """One file of the sound, read as it grows."""
+
+    def __init__(self, path: str) -> None:
+        self.path, self.name = path, os.path.basename(path)
+        self.start = ring.parse_name(self.name)[1]
+        self.at = 0             # how much of it was read
+        self.lost = False       # whether it has something that cannot be followed
+        self.scale = 1_000_000  # the nanoseconds in one unit of its times
+        self.tracks: list[dict] = []
+        self.cluster = 0        # the time of the cluster that is being read
+        self.first: int | None = None       # the time of its first packet
+
+    def more(self) -> list[tuple[int, int]]:
+        """The second and the size of each packet of the far side that was added since the last
+        call. A second is one since the epoch, by the file's name and the packet's time in it.
+
+        The file is a row of elements: an identifier, a size, and that many bytes. The row is
+        followed into those that hold the tracks and the packets, and every other element is passed
+        over. One that is not all there yet is taken up by the next call. After something that
+        cannot be followed the file is not read any more.
+        """
+        if self.lost:
+            return []
+        with open(self.path, "rb") as file:
+            file.seek(self.at)
+            data = file.read()
+        found: list[tuple[int, int]] = []
+        at = 0
+        try:
+            while (after := self._element(data, at, found)) is not None:
+                at = after
+        except (ValueError, LookupError, TypeError):
+            self.lost = True
+        self.at += at
+        return found
+
+    def _element(self, data: bytes, at: int, found: list[tuple[int, int]]) -> int | None:
+        """Read the element at this place of `data`. Returns the place of the next one, None where
+        this one is not all there."""
+        identifier = _number(data, at, longest=4)
+        size = identifier and _number(data, identifier[2])
+        if not size:
+            return None
+        identifier = identifier[0]
+        written, size, body = size
+        unknown = written == (1 << written.bit_length()) - 1        # the bits are all set
+        if unknown and identifier not in (SEGMENT, CLUSTER):
+            raise ValueError("an element of unknown size")
+        if identifier == TRACK_ENTRY:
+            self.tracks.append({})
+        if identifier in (SEGMENT, INFO, TRACKS, TRACK_ENTRY, CLUSTER, BLOCK_GROUP):
+            return body
+        if body + size > len(data):
+            return None
+        content = data[body:body + size]
+        if identifier == TIMESTAMP_SCALE:
+            self.scale = int.from_bytes(content, "big")
+        elif identifier in (TRACK_NUMBER, NAME):
+            self.tracks[-1][identifier] = content
+        elif identifier == TIMESTAMP:
+            self.cluster = int.from_bytes(content, "big")
+        elif identifier in (SIMPLE_BLOCK, BLOCK):
+            self._block(content, found)
+        return body + size
+
+    def _block(self, content: bytes, found: list[tuple[int, int]]) -> None:
+        """Take one packet: the number of its track, its time against the cluster's in two bytes,
+        one byte of flags, and the packet itself. The sides are told apart by the titles that the
+        writer gives the tracks, not by their order."""
+        _written, number, at = _number(content, 0)
+        titles = {int.from_bytes(track[TRACK_NUMBER], "big"): track[NAME] for track in self.tracks}
+        side = titles[number]
+        if side not in (b"far", b"near") or content[at + 2] & LACING:
+            raise ValueError("a block that is not one packet of the far or the near side")
+        time = self.cluster + int.from_bytes(content[at:at + 2], "big", signed=True)
+        if self.first is None:
+            self.first = time
+        if side == b"far":
+            second = self.start + (time - self.first) * self.scale // 1_000_000_000
+            found.append((second, len(content) - at - 3))
+
+
+class Listening:
+    """How loud the far side was in the last minutes, and whether the file of the sound is to be
+    closed for its silence. `period` is the length of a file in seconds."""
+
+    def __init__(self, period: int) -> None:
+        self.period = period
+        self.file: SoundFile | None = None
+        self.taken: dict[int, int] = {}     # the bytes of the far side, by the second
+        self.end = 0                        # the newest second, which may not be over
+        self.quiet_since: int | None = None
+        self.closed_at = 0                  # when a file was closed for a quiet after talk
+        self.again = False                  # whether the second close of that quiet is to come
+
+    def hear(self, paths: Iterable[str]) -> None:
+        """Read what the files of the sound have got since the last call, over a change of files as
+        well. `paths` are the files of the sound in the ring. Of those that were there before the
+        first call only the newest is read."""
+        paths = sorted(paths)
+        for path in paths if self.file else paths[-1:]:
+            name = os.path.basename(path)
+            if self.file and name < self.file.name:
+                continue
+            if self.file is None or name > self.file.name:
+                self._change(SoundFile(path))
+            try:
+                packets = self.file.more()
+            except OSError:
+                continue
+            for second, size in packets:
+                self.taken[second] = self.taken.get(second, 0) + size
+                self.end = max(self.end, second)
+        kept = self.end - QUIET_SECONDS - TALK_WITHIN_SECONDS
+        self.taken = {second: size for second, size in self.taken.items() if second >= kept}
+        if not self._quiet(self.end):
+            self.quiet_since, self.again = None, False
+        elif self.quiet_since is None:
+            self.quiet_since = self._beginning(self.end - QUIET_SECONDS)
+
+    def _change(self, file: SoundFile) -> None:
+        """Go on with the next file. One that was closed in a quiet for which it was to be closed is
+        as good as closed early, so that no file of silence alone is made at the end of a period."""
+        if self.end < file.start <= self.end + 1 + CHANGE_SECONDS:
+            for second in range(self.end + 1, file.start):
+                self.taken[second] = 0
+        self._note(self._due(file.start), file.start)
+        self.file = file
+
+    def _loud(self, second: int) -> bool:
+        return self.taken.get(second, 0) > LOUD_BYTES
+
+    def _quiet(self, at: int) -> bool:
+        """Whether the far side was quiet in the `QUIET_SECONDS` before this second."""
+        before = range(at - QUIET_SECONDS, at)
+        return (all(second in self.taken for second in before)
+                and sum(map(self._loud, before)) <= CHIME_SECONDS)
+
+    def _beginning(self, second: int) -> int:
+        """When the quiet began of which this second is one of the first."""
+        while self._loud(second):
+            second += 1
+        while second - 1 in self.taken and not self._loud(second - 1):
+            second -= 1
+        return second
+
+    def _due(self, at: int) -> str:
+        """Which close of the file is due at this second: the `first` one of a quiet after talk, the
+        `second` one, or none. The talk is counted from the last first close on."""
+        if not self._quiet(at):
+            return ""
+        if self.again:
+            return "second" if at >= self.closed_at + AGAIN_SECONDS else ""
+        quiet = at - QUIET_SECONDS
+        talk = range(max(quiet - TALK_WITHIN_SECONDS, self.closed_at), quiet)
+        return "first" if sum(map(self._loud, talk)) >= TALK_SECONDS else ""
+
+    def _note(self, close: str, at: int) -> None:
+        """Note that the file was closed at this second, and for which close."""
+        if close:
+            self.again = close == "first"
+            if self.again:
+                self.closed_at = at
+
+    def _current(self, t: float) -> bool:
+        """Whether the file has the sound of the present moment."""
+        return self.file is not None and abs(t - self.end) <= STALE_SECONDS
+
+    def close_now(self, t: float) -> bool:
+        """Whether the file is to be closed early at this moment. It is taken for closed then, so
+        the caller does it, or ends the writer altogether."""
+        if (not self._current(t) or t - self.file.start < EDGE_SECONDS
+                or self.period - t % self.period <= EDGE_SECONDS):
+            return False
+        close = self._due(self.end)
+        self._note(close, int(t))
+        return bool(close)
+
+    def report(self, t: float) -> dict:
+        """What the status says of the far side: `quiet_since`, the second since which it has been
+        quiet, and None while it is not. The key is missing where that is not known."""
+        if not self._current(t):
+            return {}
+        last = range(self.end - QUIET_SECONDS, self.end)
+        if self.quiet_since is None and sum(map(self._loud, last)) <= CHIME_SECONDS:
+            return {}
+        return {"quiet_since": self.quiet_since}
