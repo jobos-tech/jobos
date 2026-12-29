@@ -103,6 +103,7 @@ const ADDRESSES = {
   usage: "/v1/owner/jobs/{job}/usage",
   reads: "/v1/owner/jobs/{job}/reads",
   clear: "/v1/owner/jobs/{job}/reads/clear",
+  front: "/v1/owner/jobs/{job}/front",
   statements: "/v1/owner/jobs/{job}/statements",
   statement: "/v1/owner/jobs/{job}/statements/{statement}",
   passage: "/v1/owner/jobs/{job}/statements/{statement}/source",

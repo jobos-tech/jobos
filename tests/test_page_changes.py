@@ -549,7 +549,7 @@ class EveryAddress(PageCase):
     READS = {"/v1/owner/jobs", "/v1/owner/clients", *(f"/v1/owner/jobs/acme/{kind}" for kind in (
         "timeline", "frame", "play", "meetings", "meetings/1", "tasks", "tasks/1", "reader",
         "search", "text", "changes", "settings",
-        "variables", "usage",
+        "variables", "usage", "front",
         "pieces", "said",
         "activity", "statements", "statements/1", "statements/1/source", "downloads",
         "work", "work/hours", "work/piece", "reads",

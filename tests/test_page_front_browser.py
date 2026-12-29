@@ -1,0 +1,893 @@
+"""The applications that were in front, on the server's page in a headless Chrome: the row under the
+bar of each computer that has a log of its windows, what it says of a place and of a key, and when
+the page asks the server for it.
+
+The page is driven as in `tests/test_page_stretch_browser.py`, whose computers and clocks these
+tests have as well. A row is drawn in pixels and its names are measured, and the browser of another
+machine has other type. So a test holds where a block lies to the pixel, and of a name that it is
+one of those that the block can have and lies in it.
+
+Where no Chrome is found, or the one found does not start, the tests are skipped.
+"""
+
+import math
+import re
+import unittest
+
+from tests import front_day
+from tests.front_day import BROWSER, CODE, FILES, HOUR, MAIL, OUT, SHEET
+from tests.test_page2_bars import DAY, Driven
+from tests.test_page2_sight import Sized
+from tests.test_page_browser import chrome
+from tests.test_page_clock_browser import BACK, CASE, MADE_UP
+from tests.test_page_files import contrast, read
+from tests.test_page_stretch_browser import Stretched, at
+
+UNKNOWN = "no application is known"
+UNREAD = ("Which applications were in front could not be read. Load the page again to try it once "
+          "more.")
+INBOX, ANSWER = MAIL[2]
+
+
+def window(first, after, app, title=0):
+    """A window as `front_day.windows` gives one, by two times of the 14th, with one of the titles
+    of the application or with a title of its own."""
+    return at(first), at(after), *app[:2], app[2][title] if isinstance(title, int) else title
+
+
+def turns(first, *stays):
+    """Windows that follow one another from a time of the 14th on, each for so many minutes."""
+    found, start = [], at(first)
+    for app, minutes in stays:
+        found.append((start, start + minutes * 60, *app[:2], app[2][0]))
+        start += minutes * 60
+    return found
+
+
+FRONTS = """
+    /* What stands under each bar: null where it has no row, and else where the row lies, its blocks
+       with their marks and the name in each, and the moment that it shows. A block and a mark are
+       given by their class and by the moments at which they begin and end. */
+    function fronts() {
+      return Array.from(document.querySelectorAll("#bars .row")).map(function (row) {
+        const one = row.querySelector(".front");
+        if (!one) {
+          return null;
+        }
+        const bar = row.querySelector(".bar");
+        const [svg, above] = [one, bar].map(function (part) {
+          return part.querySelector("svg").getBoundingClientRect();
+        });
+        const first = Number(bar.getAttribute("aria-valuemin"));
+        const pixel = (Number(bar.getAttribute("aria-valuemax")) + 1 - first) / svg.width;
+        const parts = Array.from(one.querySelectorAll("svg > rect")).map(function (rect) {
+          const [x, wide, high] = ["x", "width", "height"].map(function (name) {
+            return Number(rect.getAttribute(name));
+          });
+          return { is: rect.getAttribute("class"), from: first + x * pixel, high: high,
+                   to: first + (x + wide) * pixel, x: x, wide: wide,
+                   fill: rect.getAttribute("fill") };
+        });
+        const blocks = parts.filter(function (part) { return part.high > 10; });
+        Array.from(one.querySelectorAll("text")).forEach(function (text) {
+          const x = Number(text.getAttribute("x"));
+          const block = blocks.filter(function (part) {
+            return part.x <= x && x < part.x + part.wide;
+          })[0];
+          block.name = text.textContent;
+          block.within = x + text.getComputedTextLength() <= block.x + block.wide;
+        });
+        const now = one.querySelector(".front-now");
+        return {
+          pixel: pixel, blocks: blocks, box: [svg.left, svg.right, svg.top], below: above.bottom,
+          above: [above.left, above.right],
+          marks: parts.filter(function (part) { return part.high <= 10; }),
+          now: now.getAttribute("visibility") === "visible"
+            ? first + parseFloat(now.getAttribute("x1")) / 100 * svg.width * pixel : null,
+          aria: ["role", "aria-label", "aria-valuemin", "aria-valuemax", "aria-valuenow",
+                 "aria-valuetext"].map(function (name) { return one.getAttribute(name); })
+        };
+      });
+    }
+    function front(number) {
+      return document.querySelectorAll("#bars .row")[number].querySelector(".front");
+    }
+    /* A pointer over the row at a moment, and what the line under the bars says then. */
+    function rests(number, moment) {
+      const one = front(number);
+      pointer(one, "pointermove", place(one, moment), { buttons: 0 });
+      return byId("under").textContent;
+    }
+    function under() {
+      return [byId("under").textContent, byId("under").title];
+    }
+    /* What the browser writes for these times of the 14th by UTC. */
+    function times() {
+      return Object.fromEntries(Array.from(arguments).map(function (text) {
+        return [text, writes(at(text), ZONE)];
+      }));
+    }
+    const DAWN = at("0:00");
+    function questioned() {
+      return asked.splice(0).filter(function (one) { return one[0] === "front"; });
+    }
+    let refuse = false;
+    const answers = window.fetch;
+    window.fetch = async function (address, more) {
+      const answer = await answers.call(window, address, more);
+      return refuse && String(address).indexOf("/front?") > 0
+        ? new Response("{}", { status: 500 }) : answer;
+    };
+    """
+
+
+class Noted(Stretched):
+    """The computers of `Stretched`, and the logs that `LOGS` has for some of them."""
+
+    BEGIN = Stretched.BEGIN + FRONTS
+    LOGS = {}
+
+    @classmethod
+    def records(cls):
+        super().records()
+        for key, windows in cls.LOGS.items():
+            cls.noted(key, windows)
+
+    @classmethod
+    def noted(cls, key, windows):
+        cls.store.front.take(cls.who[key], front_day.files(windows))
+
+    def near(self, row, found, *wanted):
+        """That these parts of a row begin and end at these moments, to the pixel."""
+        self.assertEqual(len(found), len(wanted), found)
+        for one, (first, after) in zip(found, wanted):
+            self.assertAlmostEqual(one["from"], first, delta=row["pixel"])
+            # A pixel of the ground stands between two blocks.
+            self.assertAlmostEqual(one["to"], after, delta=2 * row["pixel"])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Rows(Noted):
+    """The last hours. An hour of a row is wider than fifty pixels here, and a pixel is a minute."""
+
+    LOGS = {
+        "laptop": [
+            window("1:00", "2:30", SHEET), window("2:30", "4:00", SHEET, 1),
+            window("4:00", "5:00", CODE), window("5:00", "5:15", MAIL), window("5:15", "6:15", OUT),
+            # Nothing is noted until 7:00.
+            window("7:00", "7:10", OUT),
+            window("7:10", "7:20", MAIL), window("7:20", "7:20:50", BROWSER),
+            window("7:20:50", "7:30", MAIL, 1), window("7:30", "7:38", FILES),
+            window("7:38", "7:43:45", MAIL),
+            # Two windows of one application, of which neither can be seen alone. The one is in the
+            # last file of a period and the other in the next one.
+            window("7:43:45", "7:44:55", FILES), window("7:45:05", "7:46:15", FILES, 1),
+            window("7:46:15", "8:00", MAIL), window("8:00", "8:00:40", OUT),
+            window("8:00:40", "8:20", MAIL), window("8:20", "8:40", SHEET),
+            # As between two files of the log.
+            window("8:40:10", "9:00", SHEET, 1),
+            window("9:30", "9:50", SHEET),
+            window("9:50", "9:52:30", OUT),
+            # Three alternate. Mail has the most of the first half and not the half of it, and so
+            # has another one of the second.
+            *turns("10:00", *((MAIL, 5), (CODE, 3), (SHEET, 4)) * 4,
+                   *((CODE, 5), (MAIL, 3), (SHEET, 4)) * 4),
+            # Less than a pixel with nothing beside it.
+            window("12:30", "12:30:40", MAIL),
+        ],
+        "before": [window("11:00", "12:00:08", BROWSER)],
+        "studio": [window("12:00", "12:30", MAIL), window("12:40", "12:50", MAIL)],
+        "other": [window("6:00", "7:00", MAIL)],
+    }
+
+    STEPS = """
+    await begun();
+    await sleep(500);
+    seen.rows = fronts();
+    seen.names = all("#bars .computer");
+    seen.order = Array.from(bar(LAPTOP).parentNode.children).map(function (one) {
+      return one.className;
+    });
+    seen.keys = shows(byId("front-keys")) || !byId("front-keys").hidden;
+    seen.times = times("2:30", "4:00", "5:15", "6:15", "6:40", "12:30", "12:30:40");
+
+    seen.first = under();
+    seen.pointer = { sheet: rests(LAPTOP, at("3:00")), full: under(),
+                     out: rests(LAPTOP, at("5:40")), nothing: rests(LAPTOP, at("6:40")) };
+    pointer(front(LAPTOP), "pointerleave", 0);
+    seen.left = under();
+    /* From the row to a bar without leaving the page, and back. */
+    pointer(bar(LAPTOP), "pointermove", place(bar(LAPTOP), at("8:15")), { buttons: 0 });
+    seen.bar = under();
+    pointer(bar(LAPTOP), "pointerleave", 0);
+    seen.back = rests(LAPTOP, at("3:00"));
+    pointer(front(LAPTOP), "pointerleave", 0);
+
+    async function clicks(number, moment) {
+      const one = front(number);
+      await after(function () { click(one, place(one, moment)); });
+      return Object.assign(stretch(), { row: fronts()[number] });
+    }
+    seen.click = await clicks(LAPTOP, at("8:30"));
+    seen.empty = await clicks(LAPTOP, at("6:40"));
+    /* A pixel shows two windows where one begins. What is chosen is a moment of the one that the
+       line names, wherever in the pixel the pointer is. */
+    seen.edges = [];
+    for (const text of ["2:30", "4:00", "5:00", "7:10", "7:30", "7:38", "8:20", "9:50"]) {
+      const one = front(LAPTOP);
+      const left = one.querySelector("svg").getBoundingClientRect().left;
+      const pixel = left + Math.floor(place(one, at(text)) - left);
+      for (const x of [pixel + 0.02, pixel + 0.98]) {
+        pointer(one, "pointermove", x, { buttons: 0 });
+        const says = byId("under").textContent;
+        click(one, x);
+        const long = fronts()[LAPTOP].pixel;
+        const from = DAWN + Math.floor(x - left) * long;
+        seen.edges.push([says, Number(words().at), from, from + long]);
+      }
+    }
+    pointer(front(LAPTOP), "pointerleave", 0);
+    await opened("job=acme&view=timeline&client=" + WHO.laptop + "&at=" + at("6:40"));
+
+    async function press(sign, held) {
+      const taken = key(sign, held);
+      await sleep(400);
+      return { taken: taken, at: Number(words().at), under: byId("under").textContent,
+               client: words().client, place: document.activeElement === front(LAPTOP),
+               now: fronts()[LAPTOP].now, value: front(LAPTOP).getAttribute("aria-valuetext") };
+    }
+    front(LAPTOP).focus();
+    seen.pressed = {};
+    seen.pressed.gap = await press("ArrowLeft");
+    for (const [name, sign, held] of [["home", "Home"], ["still", "ArrowLeft"],
+                                      ["next", "ArrowRight"], ["up", "ArrowUp"],
+                                      ["down", "ArrowDown"],
+                                      ["ten", "ArrowRight", { shiftKey: true }],
+                                      ["end", "End"], ["over", "ArrowRight"],
+                                      ["anew", "Enter"], ["space", " "],
+                                      ["alt", "ArrowLeft", { altKey: true }],
+                                      ["ctrl", "Home", { ctrlKey: true }],
+                                      ["meta", "ArrowLeft", { metaKey: true }],
+                                      ["other", "PageUp"]]) {
+      asked.length = 0;
+      seen.pressed[name] = await press(sign, held);
+      seen.pressed[name].asked = asked.filter(function (one) { return one[0] === "frame"; }).length;
+    }
+    /* While the keyboard is there the pointer on a bar has the line. */
+    pointer(bar(LAPTOP), "pointermove", place(bar(LAPTOP), at("8:15")), { buttons: 0 });
+    seen["bar meanwhile"] = under();
+    pointer(bar(LAPTOP), "pointerleave", 0);
+    seen["keyboard again"] = under();
+    document.activeElement.blur();
+    await sleep(50);
+    seen.blurred = under();
+    front(STUDIO).focus();
+    seen.elsewhere = await press("ArrowRight");
+    /* The pairings of this computer overlap by eight seconds. */
+    seen.overlap = [];
+    for (const text of ["11:59:58", "12:00:04"]) {
+      await opened("job=acme&view=timeline&client=" + WHO.studio + "&at=" + at(text));
+      seen.overlap.push(front(STUDIO).getAttribute("aria-valuetext").split(", ").pop());
+    }
+
+    byId("bars").style.width = "300px";
+    window.dispatchEvent(new Event("resize"));
+    seen.narrow = fronts()[LAPTOP];
+    byId("bars").style.width = "";
+
+    /* The day before, about which no answer comes. It ends with the noon of the 14th. */
+    late.front = new Promise(function () { });
+    await opened("job=acme&view=timeline&day=2026-03-13");
+    seen.before = fronts()[STUDIO];
+    """
+
+    def test_a_computer_that_has_a_log_has_a_row_under_its_bar_and_no_other_has_one(self):
+        """The bar of a computer that was paired anew has the windows of both pairings, and of two
+        computers of one name each has its own."""
+        rows = self.seen["rows"]
+        for name, wanted in zip(self.seen["names"], ("laptop", "studio", "twin", "twin")):
+            self.assertTrue(name.startswith(wanted), name)
+        self.assertEqual([row is not None for row in rows], [True, True, False, True])
+        self.assertEqual(self.seen["order"], ["computer", "bar", "front-label", "front"])
+        for row in filter(None, rows):
+            self.assertEqual(row["box"][:2], row["above"], "as wide as the bar, and where it is")
+            self.assertGreaterEqual(row["box"][2], row["below"])
+        self.near(rows[1], rows[1]["blocks"], (at("11:00"), at("12:00")),
+                  (at("12:00"), at("12:30")), (at("12:40"), at("12:50")))
+        self.near(rows[3], rows[3]["blocks"], (at("6:00"), at("7:00")))
+        self.assertTrue(self.seen["keys"], "the table of the keys has theirs")
+
+    def test_each_run_of_one_application_is_a_block_whichever_of_its_windows_it_was(self):
+        """A time that was left out is hatched where it can be seen, and one without a log is empty.
+        The windows of two files of the log follow each other, although some seconds lie between
+        them."""
+        row = self.seen["rows"][0]
+        self.near(row, row["blocks"], (at("1:00"), at("4:00")), (at("4:00"), at("5:00")),
+                  (at("5:00"), at("5:15")), (at("5:15"), at("6:15")), (at("7:00"), at("7:10")),
+                  (at("7:10"), at("8:20")), (at("8:20"), at("9:00")), (at("9:30"), at("9:50")),
+                  (at("9:50"), at("9:52:30")), (at("10:00"), at("11:36")),
+                  (at("12:30"), at("12:30:40")))
+        self.assertEqual(row["blocks"][-1]["wide"], 2, "it is drawn as wide as it takes to see it")
+        for one, other in ((0, 1), (1, 2), (2, 3), (4, 5), (5, 6)):
+            one, other = row["blocks"][one], row["blocks"][other]
+            self.assertEqual(other["x"] - one["x"] - one["wide"], 1, "the ground is between")
+        kinds = [one["is"] for one in row["blocks"]]
+        self.assertEqual([number for number, kind in enumerate(kinds) if kind == "out"], [3, 4, 8])
+        for one in row["blocks"][:9]:
+            self.assertRegex(one["is"], "^(out|shade[0-5])$")
+            self.assertEqual(one["fill"], "url(#left-out-0)" if one["is"] == "out" else None)
+
+    def test_a_time_in_which_several_alternate_has_no_name_of_one_of_them(self):
+        """It is one block, whichever of them has the most of a part of it. There is no room for two
+        names here."""
+        several = self.seen["rows"][0]["blocks"][9]
+        self.assertEqual(several["is"], "several")
+        self.assertNotIn("name", several)
+
+    def test_an_application_has_one_shade_on_every_computer(self):
+        laptop, studio, _, twin = self.seen["rows"]
+        sheet, code, mail, _, _, again, last = [one["is"] for one in laptop["blocks"][:7]]
+        self.assertEqual((mail, sheet), (again, last))
+        self.assertEqual({mail}, {studio["blocks"][1]["is"], twin["blocks"][0]["is"]})
+        self.assertEqual(len({mail, sheet, code, studio["blocks"][0]["is"]}), 4,
+                         "these four have not the same")
+
+    def test_the_name_stands_in_its_block_where_it_has_room_or_else_its_last_words(self):
+        sheet, code, mail, out, small, again = self.seen["rows"][0]["blocks"][:6]
+        self.assertEqual(sheet["name"], "LibreOffice Calc")
+        self.assertEqual(code["name"], "… Code")
+        self.assertEqual(out["name"], "left out")
+        self.assertEqual(again["name"], "Mail")
+        for one in (mail, small):
+            self.assertNotIn("name", one)
+        for one in (sheet, code, out, again):
+            self.assertTrue(one["within"], one)
+
+    def test_a_look_into_another_application_is_a_mark_where_it_can_be_seen(self):
+        """Eight minutes are, and fifty seconds are not two pixels wide. Two windows of one
+        application that follow each other are one mark. Where several alternate each has its
+        own."""
+        row = self.seen["rows"][0]
+        self.near(row, row["marks"][:2], (at("7:30"), at("7:38")), (at("7:43:45"), at("7:46:15")))
+        self.assertEqual(len(row["marks"]), 2 + 24)
+
+    def test_the_line_under_the_bars_says_name_title_and_times_of_what_is_under_the_pointer(self):
+        seen, times = self.seen["pointer"], self.seen["times"]
+        self.assertEqual(seen["sheet"], f"{times['2:30']['time']} to {times['4:00']['time']}, "
+                                        "LibreOffice Calc: orders-march.ods")
+        self.assertEqual(seen["full"], [seen["sheet"]] * 2, "and whole in the title of the line")
+        self.assertEqual(seen["out"], f"{times['5:15']['time']} to {times['6:15']['time']}, "
+                                      "left out")
+        self.assertRegex(seen["nothing"], f"^{times['6:40']['minute'][:4]}.*, {UNKNOWN}$")
+
+    def test_without_the_pointer_the_line_is_the_timelines_again(self):
+        self.assertEqual(self.seen["left"], self.seen["first"])
+        self.assertIn("meeting", self.seen["bar"][0])
+        self.assertEqual(self.seen["back"], self.seen["pointer"]["sheet"])
+
+    def test_a_click_chooses_the_moment_under_the_pointer(self):
+        """Whose picture is shown then. In a time of which nothing is noted it is the moment too."""
+        seen = self.seen["click"]
+        self.assertAlmostEqual(int(seen["words"]["at"]), at("8:30"), delta=seen["row"]["pixel"])
+        self.assertEqual(seen["words"]["client"], self.who["laptop"])
+        self.assertAlmostEqual(seen["row"]["now"], int(seen["words"]["at"]), delta=1)
+        empty = self.seen["empty"]
+        self.assertAlmostEqual(int(empty["words"]["at"]), at("6:40"), delta=empty["row"]["pixel"])
+
+    def test_the_line_names_the_window_that_has_most_of_the_pixel_and_a_click_chooses_it(self):
+        """The moment that is chosen lies in that window, wherever in the pixel the pointer is."""
+        windows = [(start, until, "left out" if name is None else f"{name}: {title}")
+                   for start, until, _, name, title in self.LOGS["laptop"]]
+        self.assertEqual(len(self.seen["edges"]), 16)
+        for says, chosen, first, after in self.seen["edges"]:
+            with self.subTest(line=says):
+                start, until, most = max(windows, key=lambda one: min(one[1], after)
+                                         - max(one[0], first))
+                self.assertEqual(says.partition(", ")[2], most)
+                self.assertTrue(start <= chosen < until, (start, chosen, until))
+
+    def test_the_arrow_keys_go_from_window_to_window(self):
+        """Also over a time of which nothing is noted, from which the one before is the one that
+        lies before it. With Shift it is the tenth, or the last one there is."""
+        pressed = self.seen["pressed"]
+        for name, wanted in (("gap", "5:15"), ("home", "1:00"), ("still", "1:00"), ("next", "2:30"),
+                             ("up", "4:00"), ("down", "2:30"), ("ten", "7:43:45"), ("end", "12:30"),
+                             ("over", "12:30"), ("anew", "12:30"), ("space", "12:30")):
+            with self.subTest(key=name):
+                seen = pressed[name]
+                self.assertEqual((seen["at"], seen["taken"], seen["place"]),
+                                 (at(wanted), True, True))
+                self.assertAlmostEqual(seen["now"], at(wanted), delta=1)
+        self.assertEqual([pressed[name]["asked"] for name in ("still", "over", "anew", "space")],
+                         [0, 0, 1, 1], "a picture is asked for where the moment is another one or "
+                                       "is to be shown anew")
+
+    def test_a_key_with_alt_ctrl_or_the_command_key_and_every_other_one_is_the_browsers(self):
+        for name in ("alt", "ctrl", "meta", "other"):
+            with self.subTest(key=name):
+                seen = self.seen["pressed"][name]
+                self.assertEqual((seen["at"], seen["taken"]), (at("12:30"), False))
+
+    def test_the_line_and_a_reader_of_the_screen_tell_of_the_window_that_a_key_chose(self):
+        times = self.seen["times"]
+        says = (f"{times['2:30']['time']} to {times['4:00']['time']}, LibreOffice Calc: "
+                "orders-march.ods")
+        for name in ("next", "down"):
+            self.assertEqual((self.seen["pressed"][name]["under"],
+                              self.seen["pressed"][name]["value"]), (says, says))
+        last = self.seen["pressed"]["space"]["under"]
+        self.assertEqual(last, f"{times['12:30']['time']} to {times['12:30:40']['time']}, "
+                               f"Mail: {INBOX}")
+        self.assertEqual(self.seen["keyboard again"][0], last)
+        self.assertIn("meeting", self.seen["bar meanwhile"][0])
+        self.assertNotIn("Mail", self.seen["blurred"][0])
+        role, label, first, end, now, says = self.seen["rows"][0]["aria"]
+        self.assertEqual((role, label), ("slider", "The applications in front of laptop"))
+        self.assertEqual((first, end), (str(DAY), str(DAY + 13 * HOUR - 1)))
+        self.assertEqual((now, says), (first, "No moment is chosen."))
+
+    def test_a_key_on_the_row_of_another_computer_begins_there(self):
+        """With the first window, of the pairing that recorded it."""
+        seen = self.seen["elsewhere"]
+        self.assertEqual((seen["at"], seen["client"]), (at("11:00"), self.who["before"]))
+
+    def test_where_two_pairings_of_a_computer_overlap_the_later_one_counts(self):
+        self.assertEqual(self.seen["overlap"], [f"Firefox: {BROWSER[2][0]}", f"Mail: {INBOX}"])
+
+    def test_a_row_is_drawn_anew_where_its_width_changes(self):
+        """What had a name in the wide row may have none, and what is narrower than two pixels now
+        is drawn no more."""
+        row, before = self.seen["narrow"], self.seen["rows"][0]
+        self.assertGreater(row["pixel"], 2 * before["pixel"])
+        self.assertLess(len(row["marks"]), len(before["marks"]))
+        self.assertEqual(row["blocks"][0].get("name"), "… Calc")
+        self.near(row, row["blocks"][:1], (at("1:00"), at("4:00")))
+
+
+    def test_until_the_answer_for_a_day_comes_it_has_no_window_of_another_day(self):
+        """Of the last hours, which go on behind it, the row has those windows that lie in the
+        day."""
+        self.near(self.seen["before"], self.seen["before"]["blocks"], (at("11:00"), at("12:00")))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class RowsForWhoReadsOnly(Rows):
+    READ_ONLY = True
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class ADayAtWork(Noted, Sized):
+    """Six hundred windows in nine hours, a third of them shorter than ten seconds, on the bar of
+    the whole day."""
+
+    WINDOW = (1440, 900)
+    COUNT = 600
+    SET = {}
+    START = "job=acme&day=2026-03-14"
+
+    STEPS = """
+    await begun();
+    await sleep(500);
+    seen.row = fronts()[LAPTOP];
+    seen.wide = [document.documentElement.scrollWidth, document.documentElement.clientWidth];
+    seen.said = byId("unread").textContent;
+    front(LAPTOP).focus();
+    key("Home");
+    seen.steps = [Number(words().at)];
+    for (let number = 0; number < 40; number += 1) {
+      key("ArrowRight");
+      seen.steps.push(Number(words().at));
+    }
+    for (let number = 0; number < 40; number += 1) {
+      key("ArrowLeft");
+    }
+    seen.steps.push(Number(words().at));
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.windows = front_day.windows(DAY, cls.COUNT)
+        cls.noted("laptop", cls.windows)
+
+    def shares(self, block):
+        """How much of the time of a block each application had, the most first."""
+        found = {}
+        for start, until, _, name, _ in self.windows:
+            seconds = min(until, block["to"]) - max(start, block["from"])
+            if seconds > 0:
+                found[name] = found.get(name, 0) + seconds / (block["to"] - block["from"])
+        return dict(sorted(found.items(), key=lambda one: -one[1]))
+
+    def test_nothing_is_drawn_that_is_narrower_than_two_pixels(self):
+        for one in self.seen["row"]["blocks"] + self.seen["row"]["marks"]:
+            self.assertGreaterEqual(one["wide"], 2, one)
+
+    def test_the_day_is_drawn_in_its_parts_and_not_in_its_windows(self):
+        """It has nine of them, and a few more blocks where somebody stayed longer with something
+        else."""
+        blocks = self.seen["row"]["blocks"]
+        self.assertTrue(9 <= len(blocks) <= 16, len(blocks))
+        for one, other in zip(blocks, blocks[1:]):
+            self.assertLessEqual(one["x"] + one["wide"], other["x"], "they lie beside each other")
+        for first, after, names, _ in front_day.PARTS[1:]:
+            middle = DAY + (first + after) / 2 * HOUR
+            (one,) = [block for block in blocks if block["from"] <= middle < block["to"]]
+            self.assertGreater(min(one["to"], DAY + after * HOUR) - max(one["from"], DAY + first
+                                                                        * HOUR),
+                               (after - first) * HOUR / 2, "it has most of the part")
+            with self.subTest(part=names[0][1], block=one):
+                if names == (OUT,):
+                    self.assertEqual(one["is"], "out")
+                elif len(set(names)) == len(names):
+                    self.assertEqual(one["is"], "several")
+                else:
+                    self.assertEqual(next(iter(self.shares(one))), names[0][1])
+                    self.assertRegex(one["is"], "^shade")
+
+    def test_a_name_stands_only_over_a_time_of_which_its_application_had_the_half(self):
+        """The names over a time in which several alternate are of those with the most time in it,
+        and never one alone."""
+        named = 0
+        for one in self.seen["row"]["blocks"]:
+            shares = self.shares(one)
+            with self.subTest(block=one):
+                if one["is"].startswith("shade"):
+                    name, share = next(iter(shares.items()))
+                    self.assertGreater(share, 0.48)     # the ends are known to the pixel alone
+                    if "name" in one:
+                        self.assertTrue(name.endswith(one["name"].removeprefix("… ")))
+                        named += 1
+                elif "name" in one and one["is"] == "several":
+                    names = one["name"].split(", ")
+                    self.assertGreater(len(names), 1)
+                    self.assertLess(max(share for name, share in shares.items()), 0.52)
+                    self.assertLessEqual(set(names), set(shares))
+                self.assertTrue(one.get("within", True))
+        self.assertGreaterEqual(named, self.NAMED)
+
+    NAMED = 3
+
+    def test_the_keys_go_through_the_windows_one_by_one_and_back(self):
+        """A moment is a full second, and a window comes to the front between two of them."""
+        came = [start for start, _, *app in self.windows[:41]]
+        wanted = [math.ceil(start) for start, one, before in
+                  zip(came, self.windows, [None, *self.windows]) if
+                  before is None or one[2:] != before[2:]]
+        self.assertGreater(len(wanted), 20)
+        self.assertEqual(self.seen["steps"][:len(wanted)], wanted)
+        self.assertEqual(self.seen["steps"][-1], wanted[0])
+
+    def test_the_page_is_no_wider_than_its_window(self):
+        self.assertEqual(*self.seen["wide"])
+        self.assertEqual(self.seen["said"], "")
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class ARestlessDay(ADayAtWork):
+    COUNT = 3000
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class ADayOnANarrowScreen(ADayAtWork):
+    """A pixel is four minutes here, and no part of the day has room for its name."""
+
+    WINDOW = (500, 900)
+    NAMED = 0
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Asks(Noted):
+    """When the page asks for the windows. The 13th by the clock of the job, which goes on until
+    noon of the 14th by UTC, has a log. On the 14th a computer recorded and has none, and on the
+    12th none recorded."""
+
+    BUDGET = 300_000
+    LOGS = {"laptop": [window("0:10", "0:40", SHEET), window("0:50", "1:20", SHEET),
+                       window("8:00", "8:30", MAIL),
+                       window("8:30", "9:00", SHEET)]}
+
+    STEPS = """
+    function on(day) {
+      return opened("job=acme&view=timeline&day=" + day);
+    }
+    /* Have the next answer about the windows wait until the function that this gives is called. */
+    function waits() {
+      let answer = null;
+      late.front = new Promise(function (resolve) { answer = resolve; });
+      return function () {
+        answer();
+        return sleep(300);
+      };
+    }
+    await begun();
+    await sleep(500);
+    seen.opened = questioned();
+    seen.shown = fronts()[LAPTOP].blocks.length;
+    /* The bars of the last hours are drawn anew when a recording came in. */
+    front(LAPTOP).focus();
+    rests(LAPTOP, at("8:15"));
+    await record("9:00", "9:20");
+    await sleep(60000);
+    seen.again = questioned();
+    seen.kept = [fronts()[LAPTOP].blocks.length, document.activeElement === front(LAPTOP),
+                 document.querySelectorAll(".front").length];
+    seen.under = byId("under").textContent;
+    /* The keyboard has left the row. */
+    document.activeElement.blur();
+    await record("9:20", "9:30");
+    await sleep(60000);
+    seen["let go"] = [questioned().length, document.activeElement === document.body];
+    /* An hour later the last hours begin an hour later. Until the answer comes the row has what is
+       known of them. The moment that was chosen in the hour before is on it no more. */
+    await opened("job=acme&view=timeline&client=" + WHO.laptop + "&at=" + at("0:20"));
+    seen.early = fronts()[LAPTOP].now;
+    now(at("13:05"));
+    let answer = waits();
+    await sleep(60000);
+    seen.moved = [fronts()[LAPTOP], questioned()];
+    late = {};
+    await answer();
+    seen.moved.push(fronts()[LAPTOP].blocks.length);
+    /* A day without a log, one with a log, the first again, and one without a recording. */
+    seen.days = [];
+    for (const day of ["2026-03-14", "2026-03-13", "2026-03-14", "2026-03-12"]) {
+      await on(day);
+      seen.days.push([questioned(), fronts().filter(Boolean).length, byId("unread").textContent]);
+    }
+    /* The answer for a day that is no longer shown comes last. Before it does, the day has none of
+       another day's windows. */
+    await on("2026-03-13");
+    answer = waits();
+    await on("2026-03-14");
+    seen.meanwhile = fronts().filter(Boolean).length;
+    late = {};
+    await on("2026-03-13");
+    await answer();
+    seen.late = fronts().filter(Boolean).length;
+    /* One that comes once the view was left, and the way back. */
+    await on("2026-03-14");
+    answer = waits();
+    await on("2026-03-13");
+    await chosen("Tasks");
+    late = {};
+    await answer();
+    questioned();
+    await chosen("Timeline");
+    seen.back = [questioned().length, fronts()[0].blocks.length, byId("unread").textContent];
+
+    /* A request that fails. */
+    await on("2026-03-14");
+    refuse = true;
+    seen.refused = await on("2026-03-13");
+    seen.refused.unread = [byId("unread").textContent, shows(byId("unread"))];
+    seen.refused.rows = fronts().map(Boolean);
+    seen.refused.stretches = day().stretches.length;
+    seen.refused.moment = byId("moment").textContent;
+    refuse = false;
+    await on("2026-03-12");
+    await on("2026-03-13");
+    seen.after = [byId("unread").textContent, fronts().filter(Boolean).length];
+
+    /* Another job, which has no log. */
+    questioned();
+    await job("globex");
+    seen.other = [questioned(), document.querySelectorAll(".front").length];
+    """
+
+    def range(self, first, last):
+        return ["front", {"start": str(first), "end": str(last)}]
+
+    def test_the_windows_are_asked_for_once_with_the_range_that_is_shown(self):
+        self.assertEqual(self.seen["opened"], [self.range(DAY, DAY + 13 * HOUR)])
+        self.assertEqual(self.seen["shown"], 4)
+
+    def test_the_last_hours_ask_again_when_their_bars_are_drawn_anew(self):
+        """The row stays meanwhile, and the keyboard's place on it. What was under the pointer goes
+        with the drawing."""
+        self.assertEqual(self.seen["again"], self.seen["opened"])
+        self.assertEqual(self.seen["kept"], [4, True, 1])
+        self.assertNotIn("Mail", self.seen["under"])
+        self.assertEqual(self.seen["let go"], [1, True], "it does not take the place back")
+
+    def test_the_last_hours_go_on_with_what_is_known_of_them_until_the_answer_comes(self):
+        row, asked, then = self.seen["moved"]
+        self.assertAlmostEqual(self.seen["early"], at("0:20"), delta=1)
+        self.assertEqual(asked, [self.range(DAY + HOUR, DAY + 14 * HOUR)])
+        self.near(row, row["blocks"], (at("1:00"), at("1:20")), (at("8:00"), at("8:30")),
+                  (at("8:30"), at("9:00")))
+        self.assertIsNone(row["now"], "the chosen moment lies before the first one")
+        self.assertEqual(then, 3)
+
+    def test_each_day_that_is_opened_asks_once_also_where_it_has_no_log(self):
+        """A day without a bar has no place for a row, and is not asked about."""
+        noon = DAY + 12 * HOUR      # midnight of the job
+        with_none = [[self.range(noon, noon + 24 * HOUR)], 0, ""]
+        self.assertEqual(self.seen["days"], [
+            with_none, [[self.range(noon - 24 * HOUR, noon)], 1, ""], with_none, [[], 0, ""]])
+
+    def test_an_answer_for_a_day_that_is_no_longer_shown_is_dropped(self):
+        self.assertEqual((self.seen["meanwhile"], self.seen["late"]), (0, 1))
+
+    def test_a_view_that_was_left_before_the_answer_came_asks_again(self):
+        self.assertEqual(self.seen["back"], [1, 4, ""])
+
+    def test_where_the_request_fails_one_sentence_says_so_and_the_timeline_is_whole(self):
+        seen = self.seen["refused"]
+        self.assertEqual(seen["unread"], [UNREAD, True])
+        self.assertEqual((seen["said"], set(seen["rows"])), ("", {False}))
+        self.assertGreater(seen["stretches"], 0)
+        self.assertTrue(seen["moment"].startswith("laptop, ") or
+                        seen["moment"].startswith("studio, "), seen["moment"])
+        self.assertEqual(self.seen["after"], ["", 1])
+
+    def test_another_job_has_no_row_of_this_one(self):
+        self.assertEqual(self.seen["other"][1], 0)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class WithoutALog(Stretched):
+    """A server that has no log of any computer, as every one is until a computer sends one."""
+
+    BEGIN = Noted.BEGIN
+    BUDGET = 300_000
+    STEPS = """
+    await begun();
+    await sleep(500);
+    seen.opened = questioned();
+    for (const [from, to] of [["9:00", "9:20"], ["9:20", "9:40"]]) {
+      await record(from, to);
+      await sleep(60000);
+    }
+    seen.stretches = day().stretches[0];
+    seen.meanwhile = questioned();
+    await after(function () { byId("earlier").click(); });
+    seen.before = questioned().length;
+    await pressed("last");
+    seen.last = questioned().length;
+    await chosen("Tasks");
+    await chosen("Timeline");
+    seen.back = questioned().length;
+    now(at("13:05"));
+    await sleep(60000);
+    seen.later = questioned().length;
+    seen.page = [document.querySelectorAll(".front, .front-label").length,
+                 byId("front-keys").hidden, shows(byId("unread"))];
+    pointer(bar(LAPTOP), "pointermove", place(bar(LAPTOP), at("8:15")), { buttons: 0 });
+    seen.under = byId("under").textContent;
+    """
+
+    def test_it_is_asked_once_for_each_range_that_is_opened_and_nothing_is_shown_of_it(self):
+        self.assertEqual(len(self.seen["opened"]), 1)
+        self.assertEqual(self.seen["stretches"][1], 100 * 60, "the bars were drawn anew meanwhile")
+        self.assertEqual(self.seen["meanwhile"], [])
+        self.assertEqual([self.seen[name] for name in ("before", "last", "back", "later")], [1] * 4,
+                         "another day, the last hours again, the view again, and an hour later")
+        self.assertEqual(self.seen["page"], [0, True, False])
+        self.assertIn("meeting", self.seen["under"])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class ADayThatTheClockCuts(Noted):
+    """A day on which the clock is put back at 3:00, by which a window was in front that whole time.
+    The day has 25 hours, and the hour from 2:00 to 3:00 comes twice."""
+
+    NOW = BACK.begins + 30 * HOUR
+    BEGIN = Noted.BEGIN.replace("    let refuse", MADE_UP + "    let refuse", 1)
+    STEPS = """
+    made = function (moment) {
+      return moment < /*CHANGE*/ ? /*BEFORE*/ : /*AFTER*/;
+    };
+    await begun();
+    await opened("job=acme&view=timeline&day=" + /*ON*/);
+    seen.row = fronts()[0];
+    seen.asked = questioned().slice(-1);
+    seen.under = rests(0, /*CHANGE*/);
+    """
+
+    @classmethod
+    def given(cls):
+        return {**super().given(), "CHANGE": BACK.change, "BEFORE": BACK.before,
+                "AFTER": BACK.after, "ON": BACK.day}
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.paired("night", "a night", "0d0d0d")
+        begins = cls.first = BACK.change - 1800
+        cls.last = BACK.change + 1800
+        cls.recorded("night", *(f"{(moment - DAY) // HOUR}:{(moment - DAY) % HOUR // 60:02}"
+                                for moment in (begins, cls.last)))
+        cls.noted("night", [(cls.first, cls.last, *SHEET[:2], SHEET[2][0]),
+                            (cls.last, BACK.ends + 600, *MAIL[:2], INBOX)])
+
+    def test_the_row_goes_by_the_seconds_of_the_day_as_the_bar_does(self):
+        row = self.seen["row"]
+        self.assertEqual(BACK.ends - BACK.begins, 25 * HOUR)
+        self.assertEqual(self.seen["asked"], [["front", {"start": str(BACK.begins),
+                                                         "end": str(BACK.ends)}]])
+        self.near(row, row["blocks"], (self.first, self.last), (self.last, BACK.ends))
+
+    def test_a_time_that_comes_twice_has_its_offset_behind_it(self):
+        moment = r"\S+( [AP]M)? \+\d\d:\d\d"
+        self.assertRegex(self.seen["under"], f"^{moment} to {moment}, LibreOffice Calc")
+
+
+LONG = ("<b>\"bold\"</b> & 'quoted' <img src=x onerror=\"document.title=1\"> "
+        + "abcdefghij" * 40)[:300]
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class LongTitles(Noted, Sized):
+    """A title of 300 characters with signs that markup has, in which a line can end nowhere."""
+
+    WINDOW = (500, 900)
+    CUT = False
+    LOGS = {"laptop": [window("8:00", "9:00", ("app", LONG, (LONG,)), LONG),
+                       window("9:00", "12:00", ("app", "<i>Mail</i>", (LONG,)), LONG),
+                       window("12:00", "12:10", ("nameless", " ", (LONG,)), None),
+                       window("12:10", "12:20", ("calls", "Zoom", (LONG,)), "Zoom")]}
+    STEPS = """
+    function wide() {
+      return document.documentElement.scrollWidth - document.documentElement.clientWidth;
+    }
+    await begun();
+    await sleep(500);
+    seen.before = byId("under").getBoundingClientRect().height;
+    seen.under = rests(LAPTOP, at("8:30"));
+    seen.high = byId("under").getBoundingClientRect().height;
+    seen.cut = byId("under").scrollWidth - byId("under").clientWidth;
+    seen.wide = [wide()];
+    front(LAPTOP).focus();
+    key("Home");
+    await sleep(400);
+    seen.wide.push(wide());
+    seen.names = fronts()[LAPTOP].blocks.map(function (one) { return one.name || null; });
+    seen.others = [rests(LAPTOP, at("12:05")), rests(LAPTOP, at("12:15"))];
+    seen.tags = Array.from(byId("shown").querySelectorAll("b, i, img:not(#picture)")).length;
+    seen.title = document.title;
+    """
+
+    def test_it_is_text_and_makes_the_page_no_wider_and_the_line_no_higher(self):
+        self.assertTrue(self.seen["under"].endswith(f"{LONG}"), self.seen["under"])
+        self.assertEqual((self.seen["tags"], self.seen["title"]),
+                         (0, "JobOS: Acme Ltd, Last 12 hours"))
+        self.assertEqual(self.seen["names"][:2], [None, "<i>Mail</i>"])
+        self.assertEqual(self.seen["wide"], [0, 0])
+        self.assertLessEqual(self.seen["high"], self.seen["before"] + 0.5)
+        self.assertEqual(self.seen["cut"] > 0, self.CUT, "a wide window has it in one line")
+
+    def test_an_application_without_a_name_and_a_title_that_says_nothing_more_than_the_name(self):
+        self.assertEqual([says.partition(", ")[2] for says in self.seen["others"]],
+                         ["not named", "Zoom"])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class LongTitlesInAWideWindow(LongTitles):
+    WINDOW = (1440, 900)
+    CUT = True
+
+
+class Shades(unittest.TestCase):
+    """The colors of the row, as its style sheet has them."""
+
+    def test_a_name_stands_out_from_every_shade_in_the_light_and_in_the_dark(self):
+        light, dark = (dict(re.findall(r"--([a-z]+):\s*(#[0-9a-f]{6})\b", part))
+                       for part in read("page.css").split("prefers-color-scheme: dark"))
+        steps = {name: int(share) for name, share in re.findall(
+            r"\.front \.(\w+) \{\n  fill: var\(--line\);\n  fill: color-mix\(in srgb, "
+            r"var\(--ink\) (\d+)%, var\(--surface\)\);", read("front.css"))}
+        self.assertEqual(list(steps), ["several", *(f"shade{number}" for number in range(6))])
+        self.assertEqual(sorted(set(steps.values())), list(steps.values()), "from light to dark")
+        for colors in (light, dark):
+            ink, surface = ([int(colors[name][at:at + 2], 16) for at in (1, 3, 5)]
+                            for name in ("ink", "surface"))
+            for name, share in steps.items():
+                ground = "#" + "".join(f"{round((a * share + b * (100 - share)) / 100):02x}"
+                                       for a, b in zip(ink, surface))
+                with self.subTest(shade=name, ground=ground):
+                    self.assertGreaterEqual(contrast(colors["ink"], ground), 4.5)
+
+
+if __name__ == "__main__":
+    unittest.main()

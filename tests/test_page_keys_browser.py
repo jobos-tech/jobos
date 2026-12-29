@@ -378,7 +378,8 @@ class Table(Pressed):
     line.click();
     await sleep(100);
     seen.open = [table.checkVisibility(), document.documentElement.scrollWidth <= innerWidth];
-    seen.rows = Array.from(table.querySelectorAll("tbody tr")).map(function (row) {
+    /* The keys of the applications have a row where a computer has a log of its windows. */
+    seen.rows = Array.from(table.querySelectorAll("tbody tr:not([hidden])")).map(function (row) {
       return [Array.from(row.querySelectorAll("th kbd")).map(function (one) {
         return one.textContent;
       }), row.querySelector("td").textContent];

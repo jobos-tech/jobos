@@ -12,6 +12,7 @@ import {
   dayOf, lastHours, longDay, marks, minute, moved, shortDay, startOf, time, whose
 } from "./clock.js";
 import * as downloads from "./downloads.js";
+import * as front from "./front.js";
 import * as stretch from "./stretch.js";
 
 /* A key that is held down moves the moment many times a second, and each picture is cut
@@ -791,6 +792,8 @@ function under() {
     : row ? dated(place.at, minute(place.at)) + ", " + holds(row, place.at)
     : state.rows.length ? SAYS.how : "";
   line.title = line.textContent;
+  front.shown({ page: page, bars: state.rows, bar: rowOf, name: nameOf, range: range,
+                client: state.client, at: state.at, over: state.pointer !== null, look: choose });
 }
 
 /* The hours under the bars, as the clock shows them. Each begins where it does on the bars, because

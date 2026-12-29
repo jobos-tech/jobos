@@ -131,7 +131,6 @@ class Refused(Asked):
         self.assertEqual((status, answer["error"]), (404, "no_job"))
 
     def test_nobody_but_the_owner_on_this_computer_may_ask(self):
-        """The page gets the address with the part that shows it."""
         path = f"{FRONT}?{self.STRETCH}"
         self.assertEqual(self.ask("GET", path, OWNER)[0], 200)
         for token in (None, "wrong", self.tokens["laptop"]):
@@ -139,9 +138,25 @@ class Refused(Asked):
             self.assertEqual((status, answer["error"]), (401, "unauthorized"))
         status, answer = self.ask("GET", path, OWNER, headers={"X-Forwarded-For": "192.0.2.7"})
         self.assertEqual((status, answer["error"]), (403, "owner_is_local"))
-        key = self.service.page.exchange(self.service.page.ticket())
-        status, answer = self.ask("GET", path, key)
-        self.assertEqual((status, answer["error"]), (403, "page_reads"))
+
+    def test_a_page_key_reads_the_windows_and_changes_nothing_of_them(self):
+        """Be it one that may change something of the job or one that only reads. No request of the
+        page brings a log, and none takes one away."""
+        self.take(self.log((0, SHEET), (20, OUT), (40, MAIL)))
+        path = f"{FRONT}?{self.STRETCH}"
+        wanted = self.ask("GET", path, OWNER)
+        self.assertEqual(len(wanted[1]["windows"]), 3)
+        kept = self.kept()
+        for read_only in (False, True):
+            key = self.service.page.exchange(self.service.page.ticket(read_only))
+            with self.subTest(read_only=read_only):
+                self.assertEqual(self.ask("GET", path, key), wanted)
+                for method, address in (("POST", FRONT), ("PUT", FRONT), ("POST", path),
+                                        ("POST", "/v1/front")):
+                    status, _ = self.ask(method, address, key, {"stretches": []},
+                                         headers={"Origin": f"http://127.0.0.1:{self.port}"})
+                    self.assertGreaterEqual(status, 400, (method, address))
+                self.assertEqual(self.kept(), kept)
 
     def test_no_other_address_and_no_other_method_is_answered(self):
         for method, path in (("POST", FRONT), ("PUT", FRONT), ("GET", f"{FRONT}/"),

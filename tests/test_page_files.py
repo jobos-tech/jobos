@@ -35,12 +35,12 @@ SIZES = {
     "common.js": 12_000,
     "downloads.css": 2_000,
     "downloads.js": 19_000,
-    "index.html": 10_000,
+    "index.html": 11_000,
     "page.css": 31_000,
     "page.js": 40_000,
     "settings.js": 15_000,
     "tasks.js": 71_000,
-    "timeline.js": 58_000,
+    "timeline.js": 59_000,
     "memory.css": 5_000,
     "memory.js": 36_000,
     "reads.css": 2_000,
@@ -56,6 +56,8 @@ SIZES = {
     "stretch.js": 31_000,
     "work.css": 7_000,
     "work.js": 54_000,
+    "front.css": 3_000,
+    "front.js": 23_000,
 }
 NAMES = sorted(SIZES)
 SCRIPTS = [name for name in NAMES if name.endswith(".js")]

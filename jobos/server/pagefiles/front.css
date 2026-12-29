@@ -1,0 +1,123 @@
+/* The applications that were in front (`front.js`): a row under the bar of a computer, as wide as
+   the bar. It is drawn in pixels, and the names in it are text. */
+
+.front {
+  height: calc(1.25rem + 2px);
+  margin-top: 0.1875rem;
+  border: 1px solid var(--line);
+  border-radius: 0.25rem;
+  background: var(--surface);
+  cursor: pointer;
+  overflow: hidden;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.front:hover {
+  border-color: var(--ink);
+}
+
+.front svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* The shades are steps from the ground to the ink, the same in the light and in the dark, and the
+   darkest leaves the names on it as clear as text has to be. The first one is that of a time in
+   which several applications alternate. */
+.front .several {
+  fill: var(--line);
+  fill: color-mix(in srgb, var(--ink) 5%, var(--surface));
+}
+
+.front .shade0 {
+  fill: var(--line);
+  fill: color-mix(in srgb, var(--ink) 10%, var(--surface));
+}
+
+.front .shade1 {
+  fill: var(--line);
+  fill: color-mix(in srgb, var(--ink) 15%, var(--surface));
+}
+
+.front .shade2 {
+  fill: var(--line);
+  fill: color-mix(in srgb, var(--ink) 20%, var(--surface));
+}
+
+.front .shade3 {
+  fill: var(--line);
+  fill: color-mix(in srgb, var(--ink) 25%, var(--surface));
+}
+
+.front .shade4 {
+  fill: var(--line);
+  fill: color-mix(in srgb, var(--ink) 30%, var(--surface));
+}
+
+.front .shade5 {
+  fill: var(--line);
+  fill: color-mix(in srgb, var(--ink) 35%, var(--surface));
+}
+
+/* What was left out is hatched. */
+.front .ground {
+  fill: var(--surface);
+}
+
+.front .stripe {
+  fill: var(--muted);
+}
+
+.front .called {
+  fill: var(--ink);
+  font: 0.6875rem var(--sans);
+  dominant-baseline: central;
+}
+
+/* A border of the ground lets the words be read on the hatching. */
+.front .called.out {
+  stroke: var(--surface);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+
+.front-now {
+  stroke: var(--ink);
+  stroke-width: 2px;
+}
+
+/* What the row is stands beside it where the name of the computer stands beside its bar, and is
+   otherwise what the words in it say. */
+.front-label {
+  display: none;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+/* A title can be long, and can have no place at which a line may end. The line under the bars keeps
+   its height with it. */
+.under.in-front {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+@media (min-width: 62rem) and (max-height: 79.99rem) {
+  .front {
+    margin-top: -0.1875rem;
+  }
+
+  .front-label {
+    display: block;
+    margin-top: -0.1875rem;
+  }
+
+  .under.in-front {
+    display: block;
+  }
+}
