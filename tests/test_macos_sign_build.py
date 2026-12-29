@@ -11,11 +11,13 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import unittest
 from unittest import mock
 
 from jobos import paths, setup, update
 from jobos.client.recorder import macos, macos_build, macos_sign, needs
+from tests import forked
 from tests.test_care_update_finish import GOES_ON
 from tests.test_care_update_macos import ALLOWED, NOTHING, STAYS
 from tests.test_care_update_macos import OnAMac as AnUpdate
@@ -327,6 +329,7 @@ class TheUpdate(AnUpdate):
     changed with each update here."""
 
     def setUp(self):
+        self.enterContext(mock.patch.object(subprocess, "Popen", forked.popen("mac.py")))
         super().setUp()
         openssl = mock.patch.object(macos_sign, "OPENSSL", "openssl")
         openssl.start()

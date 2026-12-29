@@ -9,19 +9,19 @@ out alike on every system. The workflow for GitHub has a job for each part; a pe
 tests at once.
 
 `SECONDS` has the modules that take long. The seconds are those of a run of the workflow on
-December 29, 2026, on the slowest of its three systems. They need not be exact, and a module that
-has become much slower or much faster gets its new ones.
+December 29, 2026, on the slowest of its three systems, or an estimate where a module has become
+much faster since. They need not be exact, and a module that has become much slower or much faster
+gets its new ones.
 """
 
 import sys
 from pathlib import Path
 
 SECONDS = {
-    "test_macos_sign": 200,
     "test_reader_chromeuse": 146,
     "test_accounts": 93,
-    "test_macos_sign_build": 87,
-    "test_macos_permissions": 50,
+    "test_macos_sign_build": 54,
+    "test_macos_sign": 50,
     "test_page_search_browser": 49,
     "test_server_transcribe": 48,
     "test_install_scripts": 45,
@@ -51,6 +51,7 @@ SECONDS = {
     "test_hermes_plugin_memory": 23,
     "test_recorder_supervisor": 23,
     "test_hermes_install": 22,
+    "test_macos_permissions": 22,
     "test_server_meetings": 22,
     "test_text_pass": 22,
     "test_care_update_window": 21,

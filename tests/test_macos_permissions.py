@@ -40,7 +40,7 @@ from jobos import cli, paths
 from jobos.client import cli as client_cli
 from jobos.client import describe, pairing
 from jobos.client.recorder import macos, macos_build, macos_sign
-from tests import reader_chrome, test_page_browser
+from tests import forked, reader_chrome, test_page_browser
 from tests import test_client_describe as described
 from tests import test_setup as first_runs
 
@@ -53,9 +53,9 @@ the person types a command."""
 LINKED = ("sh", "dirname", "rm", "mkdir", "cp", "env")
 """The programs of the system that the build script uses besides the Mac's tools."""
 
-PROGRAMS = ("open", "tccutil", "defaults", "codesign", "xcode-select", "swiftc", "uname",
-            "security", "openssl")
-"""The programs of macOS that the stand-in takes the place of."""
+PROGRAMS = ("open", "tccutil", "defaults", "codesign", "xcode-select", "swiftc", "security",
+            "openssl")
+"""The programs of macOS that the stand-in takes the place of. `uname` is one more."""
 
 MICROPHONE_REFUSED = (
     "macOS lets JobOS record the screen and the sound the Mac plays. The microphone is not "
@@ -101,16 +101,16 @@ STAND_IN_MAC names:
     sessions    the sessions of the programs that work with keychains
     made        how many certificates were made
 """
-import hashlib
 import json
 import os
 import re
-import shlex
 import signal
-import subprocess
 import sys
 import time
 from pathlib import Path
+
+# What only some of the programs need is imported by them: the build script starts three of these,
+# each as a Python of its own.
 
 FILE = Path(os.environ["STAND_IN_MAC"])
 tool, words = sys.argv[1], sys.argv[2:]
@@ -132,6 +132,7 @@ def end(status=0, said="", complaint=""):
 def code(program):
     """What macOS goes by for an application: the certificate that has signed it, and of an ad hoc
     signature the code hash of its program."""
+    import hashlib
     signed = Path(program).parents[1] / "certificate"
     return (signed.read_text() if signed.is_file() else
             hashlib.sha1(Path(program).read_bytes()).hexdigest())
@@ -327,6 +328,7 @@ if tool == "open":
                          "is given no word and asks by itself")
     mac["known"] = True
     FILE.write_text(json.dumps(mac))
+    import subprocess
     with open(answer or os.devnull, "a") as out:
         subprocess.run([str(program), *words], env=dict(os.environ, STAND_IN_OPENED="JobOS"),
                        stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.DEVNULL)
@@ -354,6 +356,7 @@ if tool == "swiftc":
 if tool == "security" and words == ["-i"]:
     if "security -i" in mac["fails"]:
         end(1)
+    import shlex
     status = 0
     for line in sys.stdin:
         mac["told"].append(line)
@@ -374,6 +377,7 @@ if tool == "openssl":
         return Path(words[words.index(option) + 1].removeprefix("file:"))
 
     if words[0] == "req":
+        import hashlib
         mac["made"] += 1
         wanted = after("-config").read_text()
         after("-keyout").write_text(f"the key of certificate {mac['made']}")
@@ -426,8 +430,6 @@ if tool == "defaults" and words == ["delete", IDENTIFIER, "asked"]:
         end(1, complaint=f"Could not find key 'asked' in domain '{IDENTIFIER}'.")
     mac["noted"] = False
     end()
-if tool == "uname":
-    end(0, {"-s": "Darwin", "-m": "arm64"}[words[0]])
 end(2, complaint=f"no stand-in for {tool} {words}")
 '''
 
@@ -452,6 +454,11 @@ class Mac:
                   "refuses": [], "sessions": [], "made": 0})
         for name in PROGRAMS:
             self.script(self.bin / name, name)
+        # The build script asks this one twice, and it needs nothing of the Mac.
+        (self.bin / "uname").write_text(
+            '#!/bin/sh\ncase "$*" in -s) echo Darwin ;; -m) echo arm64 ;; *) exit 2 ;; esac\n',
+            encoding="utf-8")
+        (self.bin / "uname").chmod(0o755)
         for name in LINKED:
             os.symlink(shutil.which(name), self.bin / name)
 
@@ -490,19 +497,35 @@ class Mac:
 
     @contextlib.contextmanager
     def standing(self, name):
-        """The program `name` does not end where JobOS gives it a time. That is made short here, and
-        the time of the others is not: a slow computer needs it. The build script gives none, and
-        the program ends there: the moment is over by then. One command of `security`, such as
-        `security import`, has done its work by the time that it stands still."""
-        run, (program, _, command) = subprocess.run, name.partition(" ")
+        """The program `name` does not end where JobOS gives it a time. That is over here as soon as
+        the program has begun, and the time of the others is as JobOS gives it: a slow computer
+        needs it. The build script gives none, and the program ends there: the moment is over by
+        then. One command of `security`, such as `security import`, has done its work by the time
+        that it stands still, so it is told what JobOS tells it."""
+        run, begun = subprocess.run, self.file.with_name("begun")
+        program, _, command = name.partition(" ")
 
         def hurries(words, **options):
+            told = options.get("input") or ""
             if words[0] != program or "timeout" not in options or \
-                    not (command in words or options["input"].startswith(command)):
+                    not (command in words or told.startswith(command)):
                 return run(words, **options)
+            seconds, told = options.pop("timeout"), options.pop("input", None)
+            if options.pop("capture_output", False):
+                options.update(stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            if told is not None:
+                options["stdin"] = subprocess.PIPE
+            begun.unlink(missing_ok=True)
             self.change(stands=[name])
             try:
-                return run(words, **{**options, "timeout": 1})
+                with subprocess.Popen(words, **options) as standing:
+                    if told is not None:
+                        standing.stdin.write(told)
+                        standing.stdin.close()
+                    while not begun.exists() and standing.poll() is None:
+                        time.sleep(0.002)
+                    standing.kill()
+                raise subprocess.TimeoutExpired(words, seconds)
             finally:
                 self.change(stands=[])
 
@@ -544,6 +567,7 @@ class OnAMac(unittest.TestCase):
                 mock.patch.object(macos_build, "_system", lambda: "darwin"),
                 mock.patch.object(macos, "app_dirs", lambda: (
                     self.home / "Applications", self.tmp / "Applications")),
+                mock.patch.object(subprocess, "Popen", forked.popen("mac.py")),
                 # The system's place for temporary files is the test's, so that it can be seen
                 # that nothing is left in it.
                 mock.patch.object(tempfile, "tempdir", str(self.temporary))):
