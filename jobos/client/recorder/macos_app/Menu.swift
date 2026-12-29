@@ -102,13 +102,13 @@ final class StatusItem: NSObject, NSMenuDelegate {
     private func draw() {
         guard let button = item.button else { return }
         let sentence = (items.first as? [Any])?.first as? String ?? ""
+        // VoiceOver takes the name of the icon from this description, also where the title stands
+        // beside the image.
         button.image = NSImage(systemSymbolName: StatusItem.symbols[state] ?? "circle",
                                accessibilityDescription: sentence)
         button.imagePosition = .imageLeading
         button.title = word?.once == false ? "not recording" : ""
         button.toolTip = sentence
-        // VoiceOver reads this in the place of the text above, which says less.
-        button.setAccessibilityLabel(sentence)
     }
 
     // MARK: - the menu

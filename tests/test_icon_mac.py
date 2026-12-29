@@ -234,17 +234,21 @@ func tried(_ word: Word, before: [String: Any], after: [String: Any],
     answer = before
     status.show(before)
     say(word, isRefused: isRefused)
+    // The two lines come one after the other, and the main queue works in between.
+    wait(0.1)
     answer = after
     status.show(after)
     wait(1.5)
     let (stood, bubble) = (bar(), stands())
+    let button = status.item.button!
+    let spoken = [button.accessibilityLabel(), button.image?.accessibilityDescription]
     let held = status.bubble!.contentViewController!.view
     let read = texts(held).map { $0.stringValue }, whole = isWhole(held)
     let first = clicked(), gone = isGone(), second = opened()
     let more = (after["menu"] as! [Any]).count
     return ["bar": stood, "bubble": bubble, "read": read, "whole": whole, "gone": gone,
             "first": first.count - more, "second": second.count - more,
-            "text": Array(first.prefix(3))]
+            "text": Array(first.prefix(3)), "spoken": spoken.map { $0 ?? "" }]
 }
 
 let whileRecording = tried(ofTheWatch, before: recording, after: recording)
@@ -359,6 +363,15 @@ class OnAMac(unittest.TestCase):
         word = lines("say")[1]
         self.is_said(word, "ofADeletion", bar="", first=3, second=0)
         self.is_said(word, "besideAWord", bar="not recording", first=6, second=3)
+
+    def test_voiceover_reads_the_whole_sentence_where_the_bar_says_less(self):
+        """From the label of the button. Its picture has the same sentence."""
+        sentence = lines("show")[4]["menu"][0][0]
+        for case_ in ("stopped", "besideAWord"):
+            with self.subTest(case_):
+                found = self.found[case_]
+                self.assertEqual((found["bar"], found["spoken"]),
+                                 ("not recording", [sentence, sentence]))
 
     def test_the_bubble_goes_with_the_icon(self):
         """When a deletion has ended, macOS puts its sign for a recording beside the icon, which
