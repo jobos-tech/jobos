@@ -296,8 +296,8 @@ LINGER_SECONDS = 10.0
 """How long the rest of a request that was answered early is still taken."""
 
 _RANGE = re.compile(r"^bytes (?:(\d+)-(\d+)|\*)/(\d+)$")
-_KEPT_OUT = re.compile(r"(/(?:search|notes|said|statements|piece|front)\?|" + page.DOWNLOAD
-                       + ").*")
+_KEPT_OUT = re.compile(r"(/(?:search|notes|said|statements|piece|front)\?"
+                       r"|/activity\?(?=.*(?:app|%))|" + page.DOWNLOAD + ").*")
 
 # How refusals of the records and of the archive are answered.
 _STATUS = {
@@ -719,11 +719,12 @@ def _number(query: dict[str, list[str]], key: str) -> int | None:
 
 def _logged(text: str) -> str:
     """An address, or a line that has one, as the log gets it. What follows the `?` of an address
-    that ends in `/search`, `/said`, `/notes`, `/statements`, `/piece` or `/front` is left out: these
-    are words that somebody looks for on recorded screens, in what was said, in the notes of a job,
-    in its statements, among its pieces of work or among the applications that were in front. So is
-    the pass in the address of a file that a browser saves. It is left out up to the end, because an
-    address that was not written right can hold blanks."""
+    that ends in `/search`, `/said`, `/notes`, `/statements`, `/piece` or `/front` is left out:
+    these are words that somebody looks for on recorded screens, in what was said, in the notes of a
+    job, in its statements, among its pieces of work or among the applications that were in front.
+    So it is of `/activity` where that names an application, or has something encoded that could be
+    the key for one. So is the pass in the address of a file that a browser saves. It is left out up
+    to the end, because an address that was not written right can hold blanks."""
     return _KEPT_OUT.sub(r"\1", text)
 
 

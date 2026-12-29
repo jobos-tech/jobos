@@ -6,6 +6,7 @@ import copy
 import json
 import random
 import unittest
+from unittest import mock
 
 from jobos.server import digest, text_search
 from tests import test_text_api, test_text_cli, test_text_digest_room
@@ -409,6 +410,26 @@ class OfOneApplication(Listener):
             status, answer, _ = self.ask(
                 f"{test_text_api.JOB}/activity?start={T0}&end={T0 + P}&app={app}")
             self.assertEqual((status, answer["error"]), (400, "bad_query"), app)
+
+
+class TheLog(Listener):
+    """The name of an application is what somebody asks about. The server's log has nothing of it,
+    also of a request that is refused or that fails."""
+
+    WORDS, QUERY = test_text_api.TheLog.WORDS, test_text_api.TheLog.QUERY
+    logged, assertKept = test_text_api.TheLog.logged, test_text_api.TheLog.assertKept
+    ADDRESS = f"{test_text_api.JOB}/activity"
+
+    def test_a_question_about_an_application_is_not_in_it(self):
+        asked = f"start={T0}&end={T0 + P}&app={self.QUERY}"
+        for query, status in ((asked, 200), (f"app={self.QUERY}", 400), (f"{asked}&client=", 400),
+                              (asked.replace("app=", "%61pp="), 200)):
+            with self.subTest(status=status):
+                self.assertKept(self.logged(self.ask, f"{self.ADDRESS}?{query}"),
+                                f'"GET {self.ADDRESS}?" {status} -')
+        with mock.patch.object(digest, "tell", side_effect=RuntimeError("no such thing")):
+            self.assertKept(self.logged(self.ask, f"{self.ADDRESS}?{asked}"),
+                            f"GET {self.ADDRESS}? failed", "RuntimeError")
 
 
 class Command(Log, test_text_cli.CommandCase):
