@@ -121,10 +121,9 @@ KINDS = {
         "counts.", switch=True),
     "name_work": Kind(
         "the naming of each day's work", "--name-work", False, bool,
-        "Allows the daily pass to say which pieces of work the day went to. It would read the words "
-        "of your screens for that, as it does for the record of the day, and take a little more of "
-        "your agent's model. In this version no pass does it yet: name your work in the view Work.",
-        switch=True),
+        "The daily pass then says which pieces of work the day went to, and the view Work and your "
+        "agent have their hours. It reads the words of your screens for that, as it does for the "
+        "record of the day, and takes a little more of your agent's model.", switch=True),
     "agent_pictures": Kind(
         "the picture tool for agents", "--agent-pictures", True, bool,
         "An agent of this job can then ask for a picture of a screen at any moment. While it is "

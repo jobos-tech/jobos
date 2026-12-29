@@ -92,24 +92,27 @@ server starts again: a file that a server was making or sending when it was kill
 Windows did not let it remove because a program still had it open.
 
 What an agent looks at does leave the server's computer, as everything does that an agent reads: a
-picture of the screen, the words that stood on the screens, a transcript, a note, a statement or a
-list of computers that a tool returns goes to the AI provider that you set up in Hermes, or in the
-other agent that you gave the tools. Where JobOS knows a key, the number of a card or a password for
-what it is, it leaves it out of the words, and a picture shows it all the same ([What is left out of
-the words](screen-words.md#what-is-left-out-of-the-words)). Where the job has a time zone, an answer
-that holds a time names it. With every chat of the job's agent goes what the chat begins with: the
-job's name, the first 2,000 characters of the brief and, where you have set them, the description,
-your name and up to five other names ([What you set for a job](job.md#what-you-set-for-a-job)). What
-you clear there is not in the chats that begin in Hermes afterward. Another agent can keep it longer
-([Giving another agent the recordings](agents.md#giving-another-agent-the-recordings)). With the
-daily pass switched on, the words of the day's screens go there every day without anybody asking for
-them, as one text of at most 12,000 characters, or of about twice that on a day on which the clock
-is put forward or back, unless you keep the pass from the screens with `--evening-screens off` ([The
-daily pass](agents.md#the-daily-pass)). With the records of meetings switched on, the transcript of
-a meeting goes there a few minutes after its end, without anybody asking for it ([The record of each
-meeting](agents.md#the-record-of-each-meeting)). With `--deliver TARGET` the day's record and a
-message about each meeting also go through the service that you named, as every message of your
-agent does there.
+picture of the screen, the words that stood on the screens, a transcript, a note, a statement, what
+a day went to or a list of computers that a tool returns goes to the AI provider that you set up in
+Hermes, or in the other agent that you gave the tools. Where JobOS knows a key, the number of a card
+or a password for what it is, it leaves it out of the words, and a picture shows it all the same
+([What is left out of the words](screen-words.md#what-is-left-out-of-the-words)). Where the job has
+a time zone, an answer that holds a time names it. With every chat of the job's agent goes what the
+chat begins with: the job's name, the first 2,000 characters of the brief and, where you have set
+them, the description, your name and up to five other names ([What you set for a
+job](job.md#what-you-set-for-a-job)). What you clear there is not in the chats that begin in Hermes
+afterward. Another agent can keep it longer ([Giving another agent the
+recordings](agents.md#giving-another-agent-the-recordings)). With the daily pass switched on, the
+words of the day's screens go there every day without anybody asking for them, as one text of at
+most 12,000 characters, or of about twice that on a day on which the clock is put forward or back,
+unless you keep the pass from the screens with `--evening-screens off` ([The daily
+pass](agents.md#the-daily-pass)). Where you have the pass name the work with `--name-work on`, they
+go there by the stretches of the day, with the titles of your pieces of work, in an answer of at
+most 17,000 characters, and those of one earlier day with something to name in another. With the
+records of meetings switched on, the transcript of a meeting goes there a few minutes after its end,
+without anybody asking for it ([The record of each meeting](agents.md#the-record-of-each-meeting)).
+With `--deliver TARGET` the day's record and a message about each meeting also go through the
+service that you named, as every message of your agent does there.
 
 `jobos server reads acme` lists what the agents of a job were given and when, and so does the view
 Read by agents of the server's page. That is a record and no fence: an agent that can use a terminal

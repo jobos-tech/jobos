@@ -25,10 +25,6 @@ import {
    of every minute, so it is every five minutes. */
 const OLD = 270;
 
-/* Whether the job's agent has the tools that name the work of a day. The view says that it does so
-   once it has them. */
-const AGENT = false;
-
 /* Who gave a piece of work its title, by the word of the server. Nothing is said of a title that
    the person gave. */
 const NAMED = {
@@ -928,9 +924,9 @@ function nameless() {
     block.append(crumbs(found.small));
   }
   if (!found.pieces.length) {
-    block.append(make("p", "hint", "Nobody has named this day yet." + (!AGENT ? ""
-      : " Your agent does when you ask it, and its daily pass " + (found.naming
-        ? "does by itself." : "once you turn that on under Settings."))));
+    block.append(make("p", "hint", "Nobody has named this day yet. Your agent does when you ask "
+      + "it, and its daily pass " + (found.naming ? "does by itself."
+        : "once you turn that on under Settings.")));
   }
   return block;
 }

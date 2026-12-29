@@ -318,6 +318,15 @@ has to read it again first. If the agent writes none then, the next daily pass d
 of a meeting that is over have changed since the first part of a long transcript was read, no later
 part is given: the agent is told to read it again from part 1.
 
+`jobos_work` says what the days went to, and `jobos_name_work` gives time that has no name to pieces
+of work ([Having your agent name it](work.md#having-your-agent-name-it)). The lengths and the times
+in their answers come from the server: the agent calls a stretch by the time at which it begins, and
+is told to hand the list on as it stands. What you have named without an agent the server lets no
+agent change. Of the scheduled jobs of the agent only the daily pass can name anything, and only
+where you have set that. Every other run gets the list of a day without the words of its screens,
+and the server refuses its names. A chat where Hermes cannot say whether a job is running counts as
+such a run.
+
 ### The record of each meeting
 
 ```
@@ -419,6 +428,17 @@ it takes more of your agent's model each day. With it the message at the end of 
 statements wait to be accepted.
 
 ```
+jobos server job set acme --name-work on
+```
+
+has the pass give the time of the day its names, before it writes the record of the day ([Having
+your agent name it](work.md#having-your-agent-name-it)). This too is off until you turn it on. The
+pass then reads the words of the screens by the stretches of the day, in an answer of at most 17,000
+characters, and is told not to ask for the text above as well. It does the same for one earlier day
+of the last week that still has something to name. Its message is to begin with the list of the day,
+with the lengths as JobOS counted them.
+
+```
 jobos hermes install acme --evening 18:30 --evening-screens off
 ```
 
@@ -464,13 +484,13 @@ jobos hermes install acme --evening 18:30 --deliver telegram
 ```
 
 has the day's record sent to you when the pass is done: a message in a few lines, with the day's
-meetings, what came of each and what is open. [The record of each
-meeting](#the-record-of-each-meeting) goes to the same target, unless you have turned those records
-off. That section says how a target is written and what the command looks for. In a terminal nothing
-tells you that a message for `inbox` is there; `hermes sessions list --source cron` lists it.
-`hermes cron runs ID`, with the job's identifier from `hermes cron list`, shows what became of each
-message. A day that holds nothing to record brings none. Without a delivery the answer of a run is
-written to a file under `cron/output` in the agent's home.
+meetings, what came of each and what is open, and before them the list of the day's work where the
+pass gives names. [The record of each meeting](#the-record-of-each-meeting) goes to the same target,
+unless you have turned those records off. That section says how a target is written and what the
+command looks for. In a terminal nothing tells you that a message for `inbox` is there; `hermes
+sessions list --source cron` lists it. `hermes cron runs ID`, with the job's identifier from `hermes
+cron list`, shows what became of each message. A day that holds nothing to record brings none.
+Without a delivery the answer of a run is written to a file under `cron/output` in the agent's home.
 
 `--deliver` can be given without a time, and an install without it leaves the delivery as it was.
 `--deliver off` ends the messages: the pass goes on, and its answer is only written to the file. The
@@ -916,6 +936,9 @@ what the answer was:
 
 - **Pictures, the words on the screen and what was said in a meeting** have the time that they are
   of. Where that has no day, it is of the day in the heading.
+- **What the time went to** has the days that the answer was about. It was their pieces of work,
+  with titles, sentences and hours, and for a single day also what stood on the screens in time that
+  has no name.
 - **The times of the recordings** and **the times of the meetings** say when there were any, and not
   what was on the screen or was said.
 - **Notes of the job** are its records, its facts and its documents, and **the memory of the job**

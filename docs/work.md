@@ -6,6 +6,13 @@ This page is for whoever has to say what his recorded time went to, in a time sh
 and for whoever wants to go on where he stopped. After it you can list the hours of a day and of a
 week, give time a name and put one right, and tell what is counted from what is not.
 
+- [Giving time a name](#giving-time-a-name)
+- [Having your agent name it](#having-your-agent-name-it)
+- [A week, and a table for a spreadsheet](#a-week-and-a-table-for-a-spreadsheet)
+- [Where you stopped](#where-you-stopped)
+- [What is counted](#what-is-counted)
+- [Where the names are kept](#where-the-names-are-kept)
+
 ```
 jobos server work acme --day 2026-03-10
 ```
@@ -105,6 +112,39 @@ These put something right:
 
 A piece whose last minute is put elsewhere is gone, with its title and its sentences. `jobos server
 changes` lists what was changed, with the number of the piece and never with a title.
+
+## Having your agent name it
+
+Where the job has an agent with the tools of JobOS ([Giving an agent the recordings](agents.md)),
+you can ask it in a chat what you have done today. One tool gives it the stretches without a name,
+with what stood on the screens, and the pieces that are there. With another it gives the stretches
+to pieces of work, and gets the list above for its answer. The numbers in that list are JobOS's: an
+agent says of a stretch when it begins and what it was, and JobOS counts how long it took. The agent
+is told to hand the lengths and times on as they stand there. That is an instruction to the model
+and no more, and the list of `jobos server work` is the one to go by.
+
+You can also ask it to put something right: to give a stretch to another piece or to none, to give a
+piece another title, to join two pieces, or to say that one is no work. It can change what an agent
+has named and nothing that you have named without one: JobOS refuses that, and tells the agent that
+you can do it yourself, with `jobos server piece` or on the page.
+
+```
+jobos server job set acme --name-work on
+```
+
+has the daily pass give each day its names, where the agent has one ([The daily
+pass](agents.md#the-daily-pass)). This is off until you turn it on. The pass names only time that
+has no name yet, also what a chat did not name. It goes back to one earlier day of the last week
+that still has something to name, because work goes on after a pass and a computer can deliver late.
+What it cannot tell it leaves out, and it is not shown that time again. The list then says `the
+daily pass did not say what this was`, and you can still name it, or have it named in a chat. The
+message at the end of a pass is to begin with the list of the day. No other scheduled job of the
+agent can name anything.
+
+For all of this the words that stood on your screens go to the agent's AI provider ([What is
+recorded, and where it goes](privacy.md)). Of time whose words are not read the agent learns only
+when it was, and it is told to say so. No model has named a day through these tools yet: they have
+run with an invented day in the tests alone.
 
 ## A week, and a table for a spreadsheet
 

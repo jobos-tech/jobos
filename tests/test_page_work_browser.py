@@ -412,8 +412,8 @@ class Nameless(Working):
     """
 
     def test_a_day_that_nobody_has_named_is_its_stretches_with_what_stood_on_the_screen(self):
-        """Without a date in the address it is today by the clock of the job. The agent's half is
-        not promised before it is there."""
+        """Without a date in the address it is today by the clock of the job. The view says how the
+        day gets its names."""
         day = self.seen["today"]
         self.assertEqual(day["all"], self.lines("""
             6 h 19 min without a name.
@@ -442,7 +442,8 @@ class Nameless(Working):
             nightly-import.log - Terminal
             16:12-16:30
             Re: Delivery note of Tuesday - Mail
-            Nobody has named this day yet.
+            Nobody has named this day yet. Your agent does when you ask it, and its daily pass \
+does by itself.
             Not counted
             13:54-14:10
             nothing changed on the screen
@@ -684,7 +685,8 @@ class States(Answered):
             recorded, not read yet
             09:00-11:00, 11:00-12:00 count whole, because their words were not read.
             08:00-09:00 counts whole, because its words were read only in part.
-            Nobody has named this day yet.""")
+            Nobody has named this day yet. Your agent does when you ask it, and its daily pass \
+once you turn that on under Settings.""")
 
     def test_where_nothing_reads_the_words_the_view_says_so_once(self):
         self.day_is("2026-03-02", f"""
@@ -696,7 +698,8 @@ class States(Answered):
             08:00-09:00
             09:00-09:30
             a meeting
-            Nobody has named this day yet.""")
+            Nobody has named this day yet. Your agent does when you ask it, and its daily pass \
+once you turn that on under Settings.""")
         self.assertNotIn("not read", " ".join(self.seen["2026-03-03"]["all"]),
                          "the words of this day were read before that came up")
 
@@ -768,7 +771,8 @@ class States(Answered):
             Without a name
             51 min
             51 min in 23 places of less than 5 minutes
-            Nobody has named this day yet.""")
+            Nobody has named this day yet. Your agent does when you ask it, and its daily pass \
+once you turn that on under Settings.""")
         self.assertEqual(len(self.seen["leads"]), 23)
         self.assertTrue(self.seen["places"][0].startswith(self.written("08:00-08:03 · 08:20")))
         self.assertEqual(self.seen["leads"][0][1], {

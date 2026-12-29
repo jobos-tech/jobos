@@ -421,10 +421,9 @@ class TheWordsOfASetting(unittest.TestCase):
     def test_the_sentence_about_the_naming_of_work_says_what_it_reads_and_costs(self):
         self.assertEqual((KINDS["name_work"].words, KINDS["name_work"].about), (
             NAMING,
-            "Allows the daily pass to say which pieces of work the day went to. It would read the "
-            "words of your screens for that, as it does for the record of the day, and take a "
-            "little more of your agent's model. In this version no pass does it yet: name your "
-            "work in the view Work."))
+            "The daily pass then says which pieces of work the day went to, and the view Work and "
+            "your agent have their hours. It reads the words of your screens for that, as it does "
+            "for the record of the day, and takes a little more of your agent's model."))
 
     def test_the_sentence_about_the_pictures_says_what_an_agent_still_gets(self):
         self.assertEqual((KINDS["agent_pictures"].words, KINDS["agent_pictures"].about), (
