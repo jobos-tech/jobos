@@ -1178,7 +1178,7 @@ class Others(Plan):
 
     def test_an_entry_that_cannot_be_read_counts_by_its_name(self):
         self.put(self.home / ".config" / "systemd" / "user" / "jobos-0123abcd-client.service")
-        self.assertEqual(self.look().sharing, "the JobOS that has no `--home` (the systemd user "
+        self.assertEqual(self.look().sharing, "a JobOS whose home cannot be told (the systemd user "
                                               "unit jobos-0123abcd-client.service)")
         self.assertEqual(self.look().roles, (), "it holds nothing of this home")
 
@@ -1199,8 +1199,42 @@ class Others(Plan):
                        uninstall.Process(4711, 1, "server", None),
                        uninstall.Process(4712, 4711, "server", None)]
         self.assertEqual(self.look().sharing, "", "a command is the parent of its program")
-        self.listed.append(uninstall.Process(4713, 1, "server", None))
-        self.assertEqual(self.look().sharing, "the JobOS that has no `--home` (its server runs)")
+        self.listed += [uninstall.Process(4713, 1, "server", None),
+                        uninstall.Process(4714, 4713, "server", None)]
+        self.assertEqual(self.look().sharing, "a JobOS whose home cannot be told (its server runs "
+                                              "as process 4713)")
+
+    def test_a_role_counts_for_the_home_without_a_name_only_where_something_tells_it(self):
+        """The system does, or the role has written its number down there. On Windows and on a Mac
+        the three directories of that home have one around them, as here."""
+        plain = {name: str(self.tmp / "around") for name in (
+            "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME")}
+        with mock.patch.dict(os.environ, plain):
+            theirs = paths.prepare(paths.dirs())
+            files.write_json(theirs.state / "server.json", {"pid": 4712, "port": 1})
+            with self.copy(self.other):
+                for listed, said in (
+                        ([uninstall.Process(4711, 1, "server", None),
+                          uninstall.Process(4712, 4711, "server", None)], self.PLAIN),
+                        ([uninstall.Process(4715, 1, "server", theirs)], self.PLAIN),
+                        ([uninstall.Process(4715, 1, "server", None)],
+                         "a JobOS whose home cannot be told (its server runs as process 4715)"),
+                        ([uninstall.Process(4712, 1, "server", None),
+                          uninstall.Process(4715, 1, "client", None)],
+                         f"{self.PLAIN} and a JobOS whose home cannot be told (its recorder runs "
+                         "as process 4715)")):
+                    with self.subTest(listed):
+                        self.listed = listed
+                        self.assertEqual(self.look().sharing, said)
+
+    PLAIN = "the JobOS that has no `--home` (its server runs)"
+
+    def test_where_the_files_of_that_home_cannot_be_read_nothing_tells_it(self):
+        with self.copy(self.other):
+            self.listed = [uninstall.Process(4712, 1, "server", None)]
+            with mock.patch.object(pairing, "ring_dir", side_effect=PermissionError(13, "no")):
+                self.assertEqual(uninstall._written_down(uninstall._without_home(), self.listed),
+                                 frozenset())
 
     def test_every_process_in_the_line_that_leads_to_a_role_is_that_of_the_role(self):
         """On Windows a command starts the Python of the tool's environment, and that one starts
@@ -1332,7 +1366,13 @@ class Processes(Plan):
 
         def ask(program, *words):
             *words, last = words
-            if program == "ps":
+            if program == "ps" and last.isdecimal():
+                # One program with its environment. The `ps` of Linux has another word for that.
+                self.assertIn(int(last), numbers)
+                if sys.platform != "darwin":
+                    words[0] = words[0].replace("-xwwE", "eww")
+                words.append(last)
+            elif program == "ps":
                 # With `-x` the one of Linux tells of every program of the account all the same.
                 words = [word for word in words if word != "-xww" or sys.platform == "darwin"]
                 words += [last, "-ww", "-p", ",".join(map(str, numbers))]
@@ -1391,7 +1431,8 @@ class Processes(Plan):
     @unittest.skipUnless(sys.platform == "win32" or shutil.which("ps"), "there is no `ps`")
     def test_the_systems_own_tool_tells_the_role_and_the_home_of_a_process(self):
         """In the forms in which a person, an entry at login or the tool's own command starts one.
-        The list of a Mac marks no blank in a word, and the `ps` of Linux gives the same one."""
+        The list of a Mac marks no blank in a word, and the `ps` of Linux gives the same one. Both
+        show the environment of one program, and nothing on Windows does."""
         one, two, python = self.tmp / "one  home", self.tmp / "two", sys.executable
         for home in (one, two):
             home.mkdir()
@@ -1401,15 +1442,25 @@ class Processes(Plan):
             os.symlink(sys.executable, python)
         command = str(self.stand_in() / "jobos")
         expected = {
-            self.started(*words, python=python, cwd=cwd): (
+            # `--home` counts and not the variable, as for JobOS itself.
+            self.started(*words, python=python, cwd=cwd, JOBOS_HOME=str(self.tmp)): (
                 role, home and paths.dirs({"JOBOS_HOME": str(home)}))
             for role, home, cwd, words in (
                 ("client", one, None, ("-m", "jobos", "--home", str(one), "client", "run")),
                 ("server", one, None, ("-m", "jobos", f"--home={one}", "server", "run")),
                 ("server", two, None, ("-B", "-X", "utf8", command, "--home", str(two), "server",
                                        "run", "--listen", "a:1")),
-                ("client", None, None, ("-m", "jobos", "client", "run")),
                 ("client", None, self.tmp, ("-m", "jobos", "--home", "two", "client", "run")))}
+        plain, named = (self.started(*words, "run", python=python, **more) for words, more in (
+            (("-m", "jobos", "client"), {}),
+            ((command, "server"), {"JOBOS_HOME": str(one), "ANOTHER": "a b=c", "LAST": "z"})))
+        # A Mac may keep the environment of a program to itself, and then it is not told.
+        shown = sys.platform.startswith("linux") or sys.platform == "darwin" and (
+            "LAST=z" in subprocess.run(["ps", "-xwwE", "-o", "command=", "-p", str(named)],
+                                       capture_output=True, text=True, env={"PATH": PATH}).stdout)
+        account = {name: value for name, value in os.environ.items() if name != "JOBOS_HOME"}
+        expected |= {plain: ("client", paths.dirs(account) if shown else None),
+                     named: ("server", paths.dirs({"JOBOS_HOME": str(one)}) if shown else None)}
         others = [self.started(*words) for words in (
             (command, "client", "status"),
             (str(self.stand_in() / "server"), "-m", "jobos", "server", "run"))]
@@ -1417,10 +1468,11 @@ class Processes(Plan):
         self.assertEqual({one.pid: (one.role, one.dirs) for one in found}, expected)
         self.assertEqual({one.parent for one in found}, {os.getpid()})
 
-    def listed_as(self, system, text):
+    def listed_as(self, system, text, environments=None):
         self.programs = {"ps", "powershell"}
         with mock.patch.object(autostart, "_system", lambda: system), \
-                mock.patch.dict(os.environ, {"FAKE_LISTS": text}):
+                mock.patch.dict(os.environ, {
+                    "FAKE_LISTS": text, "FAKE_ENVIRONMENTS": json.dumps(environments or {})}):
             return PROCESSES()
 
     LINES = {
@@ -1464,19 +1516,52 @@ class Processes(Plan):
             with self.subTest(system=system):
                 if system == "darwin" and os.name != "posix":
                     self.skipTest("the paths in a Mac's list are those of a Mac")
-                found = self.listed_as(system, self.LINES[system].replace("{root}", str(root)))
+                before = len(self.calls(program))
+                found = self.listed_as(system, self.LINES[system].replace("{root}", str(root)),
+                                       {"504": f" A=b JOBOS_HOME={root} C=d"})
                 self.assertEqual([one for one in found if one.role], [
                     uninstall.Process(501, 1, "client", None),
                     uninstall.Process(502, 501, "server", there),
                     uninstall.Process(503, 501, "client", there),
-                    uninstall.Process(504, 501, "server", None),
+                    uninstall.Process(504, 501, "server", there if system == "darwin" else None),
                     uninstall.Process(508, 501, "client", None)])
                 self.assertEqual([one.pid for one in found if not one.role],
                                  [510] if system == "darwin" else [4, 510])
-                asked = self.calls(program)[-1]
+                asked, *more = self.calls(program)[before:]
+                self.assertEqual([each[-1] for each in more],
+                                 ["501", "504", "508"] if system == "darwin" else [],
+                                 "each role without `--home` is asked for, and no other program")
                 self.assertEqual(asked[1:len(words) + 1], words)
                 self.assertEqual("GetOwnerSid" in asked[-1], system == "win32",
                                  "the list of Windows has the programs of every account")
+
+    @unittest.skipUnless(os.name == "posix", "the paths in a Mac's list are those of a Mac")
+    def test_a_mac_shows_the_environment_of_one_role_and_the_home_in_it(self):
+        """With a blank before each variable, and no sign where a value has one in it."""
+        root, line = self.tmp / "two of them", "/x/python -P -m jobos server run"
+        for directory in (root, self.tmp / "two", self.tmp / "third"):
+            directory.mkdir()
+        own, there = f" HOME={self.home}", paths.dirs({"JOBOS_HOME": str(root)})
+        for shown, found in (
+                ("", None), (" PATH=/usr/bin", None), (" and more words", None),
+                (f" PATH=/usr/bin{own} SHELL=/bin/zsh", self.dirs),
+                (f"{own} JOBOS_HOME=", self.dirs),
+                (" HOME=/another/account PATH=/usr/bin", None),
+                (f"{own} JOBOS_HOME={root}", there), (f" JOBOS_HOME={root} PATH=/usr/bin", there),
+                (f" JOBOS_HOME={root} BASH_FUNC_x%%=() {{ :; }}{own}", there),
+                (f"{own} NOT_JOBOS_HOME={self.tmp / 'two'} A=b=c d JOBOS_HOME={root}", there),
+                (f"{own} JOBOS_HOME={self.tmp / 'gone'}", None), (f"{own} JOBOS_HOME=two", None),
+                (f"{own} A=cd x JOBOS_HOME={self.tmp / 'third'} B=c JOBOS_HOME={root}", None)):
+            with self.subTest(shown), contextlib.chdir(self.tmp):
+                told = self.listed_as("darwin", f"  501     1 {line}\n", {"501": shown})
+                self.assertEqual(told, [uninstall.Process(501, 1, "server", found)])
+                self.assertEqual(self.calls("ps")[-1][1:],
+                                 ["-xwwE", "-o", "command=", "-p", "501"])
+        ask = uninstall._ask
+        with mock.patch.object(uninstall, "_ask", lambda *words: (
+                f"vi letter{own}" if "-p" in words else ask(*words))):
+            self.assertIsNone(self.listed_as("darwin", f"  501     1 {line}\n")[0].dirs,
+                              "the number is another program's by now")
 
     def test_the_form_of_a_command_that_runs_a_role(self):
         for words, told in (

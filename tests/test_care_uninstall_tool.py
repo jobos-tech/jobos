@@ -1,6 +1,7 @@
 """`jobos uninstall` to its end: the tool goes last, any step can fail, and what a person reads."""
 
 import contextlib
+import json
 import os
 import plistlib
 import shlex
@@ -23,7 +24,7 @@ from tests.care_uninstall_support import (
     POWERSHELLS, PYTHON, T0, Computer, RunKeys, in_powershell, listing)
 from tests.test_autostart import RUN
 
-BECOMES = uninstall._become
+BECOMES, PROCESSES = uninstall._become, uninstall._processes
 BUT_THE_TOOL = "JobOS is removed from this computer, but for its tool, which uv removes now."
 BY_HAND = "JobOS is removed from this computer, but for its tool, which the last line removes."
 THE_TOOL_STAYS = "JobOS is removed from this computer, but for its tool, which stays."
@@ -1056,13 +1057,35 @@ class Mac(Ends):
             f"The tool stays for {whom}."])
         self.assertEqual(self.calls("tccutil", "defaults"), [])
 
+    def test_a_home_that_only_the_environment_names_is_told_and_nothing_else_of_it(self):
+        """A server that was started with `JOBOS_HOME` in a terminal. An environment can have
+        secrets in it."""
+        self.everything()
+        third, others = self.tmp / "a third", ("for-no-line", "a b=c", "/x/of the person")
+        third.mkdir()
+        self.programs.add("ps")
+        self.enterContext(mock.patch.object(uninstall, "_processes", PROCESSES))
+        self.enterContext(mock.patch.dict(os.environ, {
+            "FAKE_LISTS": "  501     1 /x/python -P -m jobos server run\n",
+            "FAKE_ENVIRONMENTS": json.dumps({"501": (
+                f" KEY={others[0]} JOBOS_HOME={third} NOTE={others[1]} HOME={others[2]}")})}))
+        _, out, err = self.uninstall(answers=["y", "n"])
+        whom = f"the JobOS in {third} (its server runs)"
+        self.assertIn(f"\nThis stays for {whom}:\n", out)
+        self.assertIn(f"\n  The tool stays for {whom}.\n", out)
+        self.assertNotIn("that has no `--home`", out)
+        written = [path.read_bytes().decode("utf-8", "replace")
+                   for path in self.tmp.rglob("*") if path.is_file()]
+        for other in others:
+            self.assertNotIn(other, "\n".join((out, err, *self.asked, *written)))
+
     def test_an_agents_file_that_cannot_be_read_counts_by_its_name(self):
         self.server_is_here()
         for held in (b"", plistlib.dumps({"Label": "x"}), plistlib.dumps(["x"])):
             with self.subTest(held=held):
                 self.put(self.agents_of / "tech.jobos.client.0123abcd.plist").write_bytes(held)
                 self.assertEqual(uninstall.look(self.dirs).sharing,
-                                 "the JobOS that has no `--home` (the launchd agent "
+                                 "a JobOS whose home cannot be told (the launchd agent "
                                  "tech.jobos.client.0123abcd)")
 
 
@@ -1189,8 +1212,8 @@ class Windows(Ends):
     def test_a_value_that_cannot_be_taken_apart_counts_by_its_name(self):
         self.registry.keys[RUN] = {"JobOS client 0123abcd": '"no end', "JobOS client 0123": "x"}
         self.assertEqual(uninstall.look(self.dirs).sharing,
-                         "the JobOS that has no `--home` (the value \"JobOS client 0123abcd\" of "
-                         f"the registry key HKCU\\{RUN})")
+                         "a JobOS whose home cannot be told (the value \"JobOS client 0123abcd\" "
+                         f"of the registry key HKCU\\{RUN})")
 
 
 if __name__ == "__main__":

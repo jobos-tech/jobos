@@ -798,6 +798,43 @@ def _words_of_a_mac(line: str) -> list[str]:
     return words
 
 
+def _directory_at(text: str) -> str:
+    """The longest beginning of `text` that is the whole path of a directory and has a blank or
+    nothing behind it. Empty where there is none."""
+    while text and not (os.path.isabs(text) and os.path.isdir(text)):
+        text = text.rpartition(" ")[0]
+    return text
+
+
+def _home_on_a_mac(pid: int, line: str) -> paths.Dirs | None:
+    """The home of the role that runs under the number `pid` with the command line `line`, which
+    names none. It is in the environment that the role was started with. A Mac shows that of one
+    program behind its command line, with a blank before each variable and no sign where a value
+    has one in it. None where it shows none of it or not all, where the number is another program's
+    by now, and where it can be read in two ways.
+
+    There can be secrets in an environment. So no other program is asked for, and nothing of what
+    is shown is kept, said or written but this home."""
+    shown = (_ask("ps", "-xwwE", "-o", "command=", "-p", str(pid)) or "").rstrip("\n")
+    if not shown.startswith(line):
+        return None
+    homes, accounts = (
+        {_directory_at(value) for value in re.findall(
+            rf" {name}=(.*?)(?= [A-Za-z_]\w*=|$)", shown.removeprefix(line), re.DOTALL) if value}
+        for name in ("JOBOS_HOME", "HOME"))
+    if len(homes) > 1 or "" in homes:
+        return None
+    if homes:
+        return paths.dirs({"JOBOS_HOME": homes.pop()})
+    return _without_home() if len(accounts) == 1 and paths.is_one_place(
+        Path(accounts.pop()), Path.home()) else None
+
+
+def _without_home() -> paths.Dirs:
+    """The three directories of the JobOS of this account that has no `--home`."""
+    return paths.dirs({name: value for name, value in os.environ.items() if name != "JOBOS_HOME"})
+
+
 def _processes() -> list[Process] | None:
     """The programs of this account that run a role of JobOS, of whichever home, and those whose
     command lines the system does not show. None where it does not tell what runs."""
@@ -826,8 +863,10 @@ def _processes() -> list[Process] | None:
         role, home = _role_of(words) or ("", "")
         if role or numbers and not words:
             # Without `--home` the home is in the environment of the process, which neither of
-            # these two lists shows.
+            # these two lists shows. Nothing on Windows shows it.
             of = paths.dirs({"JOBOS_HOME": home}) if Path(home).is_absolute() else None
+            if role and not home and system == "darwin":
+                of = _home_on_a_mac(int(numbers[1]), numbers[3])
             found.append(Process(int(numbers[1]), int(numbers[2]), role, of))
     return found
 
@@ -894,6 +933,14 @@ def _is_findable(dirs: paths.Dirs, ring_: Ring) -> bool:
     that has not, the settings have to give a whole path."""
     noted = pairing.noted(pairing.ring_note(dirs)).get("ring")
     return ring_.whole or noted is not None and pairing.is_claimed(noted)
+
+
+def _written_down(dirs: paths.Dirs, listed: list[Process] | None) -> frozenset[int]:
+    """`_own_pids` for the home `dirs`, which is not the one that is being removed."""
+    try:
+        return _own_pids(dirs, Ring(None, whole=pairing.ring_dir(dirs).is_absolute()), listed)
+    except OSError:
+        return frozenset()
 
 
 def _is_ours(process: Process, dirs: paths.Dirs, pids: frozenset[int]) -> bool:
@@ -999,23 +1046,31 @@ def _sharing(dirs: paths.Dirs, pids: frozenset[int], listed: list[Process] | Non
 
     Where it cannot be told what runs or what has an entry, one is taken to be there. What the
     copies share is then left for the person to remove, and not taken from under a program that
-    uses it.
+    uses it. Where nothing tells the home of a role or of an entry, that is said, and it is not
+    taken for the JobOS without `--home`, which can be the one that is being removed.
     """
-    found: dict[str, list[str]] = {}
+    found: dict[str | None, list[str]] = {}     # by the home, None where nothing tells it
     starts = _starts()
     for one in starts or []:
         if not one.is_for(dirs) and not (one.own and one.home is None):
-            found.setdefault(one.home or "", []).append(one.how)
-    for one in listed or []:
-        if one.role and not _is_ours(one, dirs, pids):
-            root = None if one.dirs is None else _common_parent(one.dirs)
-            why = found.setdefault(str(root or ""), [])
-            said = f"its {_NOUN[one.role]} runs"
-            if said not in why:
-                why.append(said)
+            found.setdefault(one.home, []).append(one.how)
+    plain, theirs = _without_home(), [one for one in listed or []
+                                      if one.role and not _is_ours(one, dirs, pids)]
+    wrote = _written_down(plain, listed) if any(one.dirs is None for one in theirs) else ()
+    for one in theirs:
+        home, said = "", f"its {_NOUN[one.role]} runs"
+        if one.dirs is None and one.pid not in wrote:
+            if one.parent in [other.pid for other in theirs if other.role == one.role]:
+                continue        # the number of the one that started it is told
+            home, said = None, f"{said} as process {one.pid}"
+        elif one.dirs is not None and not _is_one_home(one.dirs, plain):
+            home = str(_common_parent(one.dirs) or "")
+        if said not in found.setdefault(home, []):
+            found[home].append(said)
     if found:
-        return _and(f"the JobOS {f'in {home}' if home else 'that has no `--home`'} "
-                    f"({', '.join(why)})" for home, why in found.items())
+        whose = {None: "a JobOS whose home cannot be told", "": "the JobOS that has no `--home`"}
+        return _and(f"{whose.get(home, f'the JobOS in {home}')} ({', '.join(why)})"
+                    for home, why in found.items())
     untold = [what for what, told in (("what starts at login", starts),
                                       ("which programs run", listed)) if told is None]
     if untold:

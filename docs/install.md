@@ -208,7 +208,9 @@ can meet:
 - **A second copy of JobOS** on the account ([`--home DIR`](privacy.md#what-is-recorded-and-where-it-goes)) is
   removed with `jobos --home DIR uninstall`. The directory `DIR` itself stays. As long as another
   copy starts at login or runs, the tool stays, also where that copy was installed as a tool of its
-  own, and on macOS the helper application with its permissions. Where the `hermes` command is
+  own, and on macOS the helper application with its permissions. The command names that copy by its
+  directory. Where the system does not tell that, as Windows of a copy that was started with
+  `JOBOS_HOME` alone, it gives the number of the process that runs. Where the `hermes` command is
   missing too, the plugin stays in the agents, because nothing then tells whose it is.
 - **Installed again,** JobOS finds what you have kept: the records, the jobs, the archive and the
   settings. What the recorder still had on this computer is moved aside when the computer is paired,

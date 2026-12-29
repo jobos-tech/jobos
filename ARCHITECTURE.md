@@ -2760,11 +2760,15 @@ every pass of the recorder and for each command that asks for the list (`deletio
 Several copies of JobOS on one account share the tool, on macOS the helper application, the
 temporary directory and the reader's session in the browser. Before each of these is removed, the
 command looks for another copy's entries and for its programs: in `/proc` on Linux, with `ps` on
-macOS and through PowerShell on Windows. The lists of the last two do not show the environment of a
-process, so a role whose command line names no home counts as another copy's unless this one wrote
-its number down and the list shows a role of JobOS under that number. Where the system gives no
-list, another copy is taken to be there. A copy can have been installed as a tool of its own, in
-other directories of uv. The command does not look that up, and the tool stays for such a copy too.
+macOS and through PowerShell on Windows. Where the command line of a role names no home, the
+environment that it was started with tells it. macOS shows that of one program at a time, so `ps` is
+asked again for the number of each such role. An environment can have secrets in it: nothing of the
+answer is used but the home, and no other program is asked for. Windows shows none. A role whose
+home the system does not tell counts as another copy's unless this one wrote its number down and the
+list shows a role of JobOS under that number. The plan then names it by that number, and not as the
+copy without `--home`, unless that one wrote it down. Where the system gives no list, another copy
+is taken to be there. A copy can have been installed as a tool of its own, in other directories of
+uv. The command does not look that up, and the tool stays for such a copy too.
 
 A program cannot remove the environment that it runs from and then say so. On Linux and macOS the
 command prints its summary and goes on as `uv tool uninstall jobos`. On Windows it leaves that line

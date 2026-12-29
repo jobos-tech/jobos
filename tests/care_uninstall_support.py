@@ -39,7 +39,8 @@ TOOLS = r'''"""A stand-in for `uv`, `tccutil`, `defaults`, `ps` and `powershell`
 says which. Every call is added to `tools.json` in the directory that FAKE_ROOT names, with whether
 the helper application was there at that moment. FAKE_REFUSES holds the beginning of a call that
 ends with an error, FAKE_REFUSAL what it says then, and FAKE_LISTS what a list of the programs that
-run holds.
+run holds. FAKE_ENVIRONMENTS has, by the number of a program, what `ps` shows behind its line when
+it is asked for that one alone.
 """
 import json
 import os
@@ -64,6 +65,10 @@ if tuple(words) in answers:
     print(answers[tuple(words)])
 elif words == ["uv", "tool", "uninstall", "jobos"]:
     shutil.rmtree(tools / "jobos")
+elif words[0] == "ps" and "-p" in words:
+    lines = [line.split(None, 2) for line in os.environ.get("FAKE_LISTS", "").splitlines()]
+    behind = json.loads(os.environ.get("FAKE_ENVIRONMENTS", "{}")).get(words[-1], "")
+    print("".join(line[2] + behind for line in lines if line[0] == words[-1]))
 elif words[0] in ("ps", "powershell"):
     sys.stdout.buffer.write(os.environ.get("FAKE_LISTS", "").encode("utf-8"))
 elif words[0] not in ("tccutil", "defaults", "chrome-use"):
