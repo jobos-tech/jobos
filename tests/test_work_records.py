@@ -25,22 +25,22 @@ class Rows(Case):
             return self.store.work.rows(db, job, at(first), at(last))
 
     def test_the_rows_that_hold_a_minute_of_a_stretch_come_whole_and_the_oldest_first(self):
-        count = self.piece("Count of the north shelves", (30, 90))
-        rules = self.piece("Booking rules for returns", (100, 110), (0, 20))
+        count = self.piece("Count of the north shelves", "30 90")
+        rules = self.piece("Booking rules for returns", "100 110", "0 20")
         self.assertEqual([(row["start"], row["until"], row["work"]) for row in self.rows(10, 101)],
                          [(at(0), at(20), rules), (at(30), at(90), count),
                           (at(100), at(110), rules)])
 
     def test_a_row_that_only_touches_the_stretch_is_none_of_them(self):
-        self.piece("Booking rules for returns", (0, 20), (30, 40))
+        self.piece("Booking rules for returns", "0 20", "30 40")
         self.assertEqual(self.rows(20, 30), [])
         self.assertEqual([row["start"] for row in self.rows(19, 30)], [at(0)])
         self.assertEqual([row["start"] for row in self.rows(20, 31)], [at(30)])
 
     def test_a_row_has_its_time_its_computer_and_who_wrote_it(self):
-        tower = self.paired("tower")
-        number = self.piece("Booking rules for returns", (0, 20, tower), writer="chat")
-        self.timed(None, (20, 25), writer="person", was=number)
+        tower = self.computer("tower")
+        number = self.piece("Booking rules for returns", "0 20 tower", writer="chat")
+        self.timed(None, "20 25", writer="person", was=number)
         self.assertEqual(self.rows(0, 60), [
             {"start": at(0), "until": at(20), "client": tower.id, "work": number,
              "writer": "chat", "was": None, "counts_to": number},
@@ -48,9 +48,9 @@ class Rows(Case):
              "writer": "person", "was": number, "counts_to": None}])
 
     def test_joined_time_counts_to_the_last_piece_in_the_row_and_keeps_its_own(self):
-        count = self.piece("Count of the north shelves", (0, 10))
-        photographs = self.piece("Photographs of the shelves", (10, 20))
-        labels = self.piece("Labels of the shelves", (20, 30))
+        count = self.piece("Count of the north shelves", "0 10")
+        photographs = self.piece("Photographs of the shelves", "10 20")
+        labels = self.piece("Labels of the shelves", "20 30")
         self.join(labels, photographs)
         self.join(photographs, count)
         self.assertEqual([(row["work"], row["counts_to"]) for row in self.rows(0, 30)],
@@ -58,8 +58,8 @@ class Rows(Case):
 
     def test_another_job_has_rows_of_its_own_at_the_same_time(self):
         self.store.add_job("globex")
-        ours = self.piece("Booking rules for returns", (0, 20))
-        theirs = self.piece("Training for the new handsets", (0, 20), job="globex")
+        ours = self.piece("Booking rules for returns", "0 20")
+        theirs = self.piece("Training for the new handsets", "0 20", job="globex")
         self.assertEqual([[row["work"] for row in self.rows(0, 20, job)]
                           for job in ("acme", "globex")], [[ours], [theirs]])
 
@@ -70,7 +70,7 @@ class One(Case):
             return self.store.work.one(db, job, number)
 
     def test_a_piece_is_given_as_its_row(self):
-        number = self.piece("Rules for returns", (0, 20), writer="person", was="Booking rules")
+        number = self.piece("Rules for returns", "0 20", writer="person", was="Booking rules")
         self.assertEqual(self.one(number), {
             "id": number, "job": "acme", "title": "Rules for returns", "was": "Booking rules",
             "writer": "person", "rests": f'[["{self.client.id}", {at(0)}, {at(20)}]]',
@@ -81,7 +81,7 @@ class One(Case):
         """Also that of a piece of another job, and one that is larger than any that the records
         can hold."""
         self.store.add_job("globex")
-        theirs = self.piece("Training for the new handsets", (0, 20), job="globex")
+        theirs = self.piece("Training for the new handsets", "0 20", job="globex")
         for number in (theirs, theirs + 1, 0, -1, 2 ** 63, 10 ** 30):
             with self.subTest(number=number), self.assertRaises(Refused) as refused:
                 self.one(number)
@@ -93,10 +93,10 @@ class One(Case):
 
     def test_the_number_of_a_piece_that_is_gone_is_given_to_no_other(self):
         """A person and an agent say the number, also a day later."""
-        gone = self.piece("Mail and small requests", (0, 5))
+        gone = self.piece("Mail and small requests", "0 5")
         with self.store.transaction() as db:
             db.execute("DELETE FROM work")
-        self.assertGreater(self.piece("Booking rules for returns", (10, 20)), gone)
+        self.assertGreater(self.piece("Booking rules for returns", "10 20"), gone)
 
 
 class TheRecordsForm(unittest.TestCase):

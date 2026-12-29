@@ -27,7 +27,6 @@ from jobos.server import variables
 from jobos.server import usage
 from jobos.server import statements
 from jobos.server import records
-from jobos.server import work
 
 PAIRING_SECONDS = 15 * 60
 """How long a pairing code can be used."""
@@ -333,6 +332,14 @@ class Client:
         return min(ends) if ends else None
 
 
+def _work():
+    """The module of the names of the work. It is not imported above: its answers are made of what
+    other modules say of the recordings, and these import this one."""
+    from jobos.server import work
+
+    return work
+
+
 def unusable(path: Path | str, error: sqlite3.Error) -> StoreError:
     """The refusal for records that SQLite fails on: the code `records`, and a sentence
     with the file at `path` and SQLite's own words."""
@@ -440,7 +447,7 @@ class Store:
         self.usage = usage.Usage(self._connection, self._lock, clock)
         self.statements = statements.Statements(self)
         self.records = records.Records(self)
-        self.work = work.Work(self)
+        self.work = _work().Work(self)
 
     def _prepare(self) -> None:
         """Create what a new file lacks and bring an older file up to date.
@@ -487,7 +494,7 @@ class Store:
             usage.install(db)
             statements.install(db)
             records.install(db)
-            work.install(db)
+            _work().install(db)
             db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?)",
                        (str(SCHEMA),))
             db.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (str(SCHEMA),))
