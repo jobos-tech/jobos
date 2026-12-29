@@ -67,6 +67,10 @@ The recipe is the shell script among the sources. In a clone of the repository i
 itself: `sh jobos/client/recorder/macos_app/build.sh` writes `build/JobOS.app` beside the script,
 and with a directory as its argument it writes `JobOS.app` into that directory.
 
+The application's picture is `JobOS.icns` among the sources. macOS shows it in its questions and in
+its lists. The drawing is code, in [`jobos/client/mark.py`](../../jobos/client/mark.py), and after a
+change of it `python3 -m jobos.client.mark` writes the file anew.
+
 ### The signature
 
 macOS ties what a person has allowed to the signature of the application.
@@ -235,7 +239,6 @@ ffmpeg -hide_banner -encoders | grep -E 'h264_videotoolbox|libopus'
   through a download.
 - Nothing says that the application is older than the sources of the JobOS that is installed.
 - A recorder that is started from a terminal runs with the terminal's permissions.
-- The application has no icon.
 
 ## Removing it
 

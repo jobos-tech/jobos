@@ -14,6 +14,7 @@ import contextlib
 import fnmatch
 import io
 import os
+import plistlib
 import re
 import shutil
 import subprocess
@@ -30,7 +31,7 @@ from jobos.client.recorder import macos, macos_build, needs, supervisor
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ROOT / "jobos" / "client" / "recorder" / "macos_app"
-FILES = ("main.swift", "Info.plist", "JobOS.entitlements", "build.sh")
+FILES = ("main.swift", "Info.plist", "JobOS.entitlements", "JobOS.icns", "build.sh")
 
 SH = shutil.which("sh")
 LINKED = ("sh", "dirname", "rm", "mkdir", "cp", "env")
@@ -195,6 +196,7 @@ class BuildScript(unittest.TestCase):
         self.assertEqual(out, f"{app}\n", "the script names what it built")
         self.assertEqual(tree(app), {
             "Contents/Info.plist": (SOURCES / "Info.plist").read_bytes(),
+            "Contents/Resources/JobOS.icns": (SOURCES / "JobOS.icns").read_bytes(),
             "Contents/MacOS/JobOS": b"compiled by the stand-in\n"})
         self.assertEqual(self.tools.calls(), self.built(app))
 
@@ -205,7 +207,8 @@ class BuildScript(unittest.TestCase):
         app = named / "JobOS.app"
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(out, f"{app}\n")
-        self.assertEqual(sorted(tree(app)), ["Contents/Info.plist", "Contents/MacOS/JobOS"])
+        self.assertEqual(sorted(tree(app)), ["Contents/Info.plist", "Contents/MacOS/JobOS",
+                                             "Contents/Resources/JobOS.icns"])
         self.assertEqual(self.tools.calls(), self.built(app))
         self.assertEqual(sorted(path.name for path in self.sources.iterdir()), sorted(FILES),
                          "nothing is written beside the script then")
@@ -277,7 +280,17 @@ class BuildScript(unittest.TestCase):
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(tree(named / "JobOS.app"), {
             "Contents/Info.plist": (SOURCES / "Info.plist").read_bytes(),
+            "Contents/Resources/JobOS.icns": (SOURCES / "JobOS.icns").read_bytes(),
             "Contents/MacOS/JobOS": b"the second build\n"})
+
+    def test_the_picture_is_in_the_application_before_it_is_signed(self):
+        """macOS refuses an application to which something was added behind its signature."""
+        named = self.tmp / "out"
+        code, _, _ = self.build(str(named), STAND_IN_FAILS="codesign")
+        self.assertNotEqual(code, 0)
+        self.assertIn("Contents/Resources/JobOS.icns", tree(named / "JobOS.app"))
+        name = plistlib.loads((SOURCES / "Info.plist").read_bytes())["CFBundleIconFile"]
+        self.assertTrue((named / "JobOS.app" / "Contents" / "Resources" / f"{name}.icns").exists())
 
     def test_on_another_system_it_refuses_and_writes_nothing(self):
         named = self.tmp / "out"
@@ -474,6 +487,7 @@ class AMacWithTools(AMac):
     def fresh(self, program="compiled by the stand-in"):
         """What a directory holds in which the application was built, and nothing else."""
         return {"JobOS.app/Contents/Info.plist": (SOURCES / "Info.plist").read_bytes(),
+                "JobOS.app/Contents/Resources/JobOS.icns": (SOURCES / "JobOS.icns").read_bytes(),
                 "JobOS.app/Contents/MacOS/JobOS": f"{program}\n".encode()}
 
 

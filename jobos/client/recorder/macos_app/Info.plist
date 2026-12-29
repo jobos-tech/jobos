@@ -8,6 +8,8 @@
 	<string>JobOS</string>
 	<key>CFBundleExecutable</key>
 	<string>JobOS</string>
+	<key>CFBundleIconFile</key>
+	<string>JobOS</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

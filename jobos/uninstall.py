@@ -2209,10 +2209,10 @@ def _application() -> Path | None:
 _OUT = r"out/JobOS\.app/Contents"
 _FILE_OF_A_BUILD = re.compile("|".join([
     *map(re.escape, (*macos_build.SOURCES, *macos_build.EARLIER_SOURCES)),
-    rf"{_OUT}/Info\.plist",
+    rf"{_OUT}/Info\.plist", rf"{_OUT}/Resources/JobOS\.icns",
     rf"{_OUT}/MacOS/JobOS(?:\.\w+)?", rf"{_OUT}/_CodeSignature/CodeResources"]))
 _DIRECTORY_OF_A_BUILD = re.compile(
-    rf"out|out/JobOS\.app|{_OUT}|{_OUT}/MacOS|{_OUT}/_CodeSignature")
+    rf"out|out/JobOS\.app|{_OUT}|{_OUT}/MacOS|{_OUT}/Resources|{_OUT}/_CodeSignature")
 """What `macos_build.build` and its script make in the directory of a build, up to the moment in
 which the application is taken out of it."""
 

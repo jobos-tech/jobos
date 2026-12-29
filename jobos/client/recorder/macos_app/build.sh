@@ -31,10 +31,11 @@ if [ "$(uname -s)" != Darwin ]; then
 fi
 
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos$TARGET" \
     "$here"/*.swift -o "$app/Contents/MacOS/JobOS"
 cp "$here/Info.plist" "$app/Contents/Info.plist"
+cp "$here/JobOS.icns" "$app/Contents/Resources/JobOS.icns"
 
 # The hardened runtime lets the application use the microphone only with the entitlement for it.
 env ${JOBOS_SIGN_HOME:+"HOME=$JOBOS_SIGN_HOME"} \

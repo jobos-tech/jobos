@@ -517,9 +517,11 @@ class Application(Shared):
                 ("00000001", "replaced/Contents/Info.plist",
                  "`replaced` in it is the application that was there before"),
                 ("00000002", "mine.txt", "no build makes mine.txt in it"),
-                ("00000003", "out/JobOS.app/Contents/Resources/x",
-                 "no build makes out/JobOS.app/Contents/Resources in it"),
-                ("00000004", "out/JobOS.app/Contents/MacOS/JobOS/x",
+                ("00000003", "out/JobOS.app/Contents/Frameworks/x",
+                 "no build makes out/JobOS.app/Contents/Frameworks in it"),
+                ("00000004", "out/JobOS.app/Contents/Resources/x",
+                 "no build makes out/JobOS.app/Contents/Resources/x in it"),
+                ("00000005", "out/JobOS.app/Contents/MacOS/JobOS/x",
                  "no build makes out/JobOS.app/Contents/MacOS/JobOS in it")):
             with self.subTest(more):
                 build = builds / f".jobos-build-{name}"
@@ -553,7 +555,7 @@ class Application(Shared):
 
     def test_everything_that_a_build_makes_goes(self):
         build = self.place.parent / ".jobos-build-ab_9xy01"
-        for name in ("Info.plist", "MacOS/JobOS", "MacOS/JobOS.cstemp",
+        for name in ("Info.plist", "Resources/JobOS.icns", "MacOS/JobOS", "MacOS/JobOS.cstemp",
                      "_CodeSignature/CodeResources"):
             self.put(build / "out" / "JobOS.app" / "Contents" / name)
         for name in (*macos_build.SOURCES, *macos_build.EARLIER_SOURCES):
