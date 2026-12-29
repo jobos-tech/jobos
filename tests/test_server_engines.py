@@ -2,6 +2,7 @@
 how each is called. No recognizer runs here: a stand-in module takes the place of the
 `faster-whisper` package, and a stand-in program that of a recognizer of the person's own."""
 
+import concurrent.futures
 import json
 import os
 import platform
@@ -223,6 +224,27 @@ class Choosing(unittest.TestCase):
         # A stand-in module has no specification, which the search for one refuses.
         with mock.patch.dict(sys.modules, {"faster_whisper": types.ModuleType("stand_in")}):
             self.assertTrue(engines._importable("faster_whisper"))
+
+    def test_two_threads_can_look_for_a_package_at_the_same_moment(self):
+        """Python forgets the places without a package as each search begins, in two steps: it lists
+        them and takes one after the other out of its table. Where a second thread has listed the
+        same place in between, taking it out fails."""
+        both = threading.Barrier(2)
+
+        class Places(dict):
+            def items(self):
+                listed = list(super().items())
+                try:
+                    both.wait(0.3)      # until the other thread has listed them as well
+                except threading.BrokenBarrierError:
+                    pass
+                return listed
+
+        places = Places({**sys.path_importer_cache, str(ROOT / "no such place"): None})
+        with mock.patch.object(sys, "path_importer_cache", places), \
+                concurrent.futures.ThreadPoolExecutor(2) as threads:
+            found = list(threads.map(engines._importable, ["no_such_package_of_jobos"] * 2))
+        self.assertEqual(found, [False, False])
 
     def test_recognition_can_be_turned_off(self):
         engine, missing = self.choose(engine="off", command=[sys.executable])

@@ -231,10 +231,16 @@ def turn_reports_off() -> None:
     os.environ.update(NO_REPORTS)
 
 
+_looking = threading.Lock()
+"""Held by the one thread that has Python forget where it has found packages. Two that do so at the
+same moment can take the same entry out of Python's table, and the second one fails."""
+
+
 def _importable(name: str) -> bool:
     if name in sys.modules:
         return True
-    importlib.invalidate_caches()      # a package may have been installed a moment ago
+    with _looking:
+        importlib.invalidate_caches()      # a package may have been installed a moment ago
     try:
         return importlib.util.find_spec(name) is not None
     except (ImportError, ValueError):
