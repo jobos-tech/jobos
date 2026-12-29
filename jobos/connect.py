@@ -566,6 +566,7 @@ def take_out(dirs: paths.Dirs, entry: Entry) -> Taken:
     nothing."""
     agent = AGENTS[entry.agent]
     where = _settings(entry)
+    listed = [one.job for one in entries(dirs) if one.agent == entry.agent]
     try:
         before = stand(dirs, entry)
         if before is Stand.OTHER:
@@ -577,8 +578,12 @@ def take_out(dirs: paths.Dirs, entry: Entry) -> Taken:
         _forget(dirs, entry)
     except (NotDone, Unexpected, OSError) as error:
         return Taken([], [], [_not_out(entry, "could not", _why(entry, error))])
-    if before is Stand.NONE:
+    if before is Stand.NONE and entry.job in listed:
         return Taken([f"There was no entry `{entry.name}` any more in {where}."], [], [])
+    if before is Stand.NONE:
+        # A slip in the name: the agent goes on with what is entered, and the person has to know.
+        others = f" JobOS has entered {_in_a_row(listed, 'and')} there." if listed else ""
+        return Taken([f"There is no entry `{entry.name}` in {where}.{others}"], [], [])
     return Taken([f"The entry `{entry.name}` is out of {where}. {_capital(agent.name)} has the "
                   "tools of JobOS until it is started anew."], [], [])
 

@@ -604,6 +604,22 @@ class TakingOut(Account):
                          2)
         self.assertEqual((self.noted(), self.calls()), ([], calls))
 
+    def test_a_job_that_is_not_entered_there_is_no_reason_to_think_that_all_is_out(self):
+        """The full name in the place of the short one, or a slip: the agent goes on with the job
+        that is entered, and the person thinks that they have taken it out."""
+        self.has("cursor", "codex")
+        self.connected("cursor")
+        self.connected("cursor", "globex")
+        before = self.noted(), self.text("cursor")
+        self.assertEqual(self.jobos("disconnect", "Acme Ltd", "cursor"),
+                         (0, "There is no entry `jobos-Acme Ltd` in the settings of Cursor (Grok "
+                             f"Build), {self.file('cursor')}. JobOS has entered acme and globex "
+                             "there.\n", ""))
+        self.assertEqual(self.jobos("disconnect", "acme", "codex"),
+                         (0, "There is no entry `jobos-acme` in the settings of Codex, "
+                             f"{self.file('codex')}.\n", ""))
+        self.assertEqual((self.noted(), self.text("cursor")), before)
+
     def test_one_that_jobos_no_longer_knows_of_goes_where_it_is_as_jobos_makes_it(self):
         self.has("cursor", "gemini")
         for agent in ("cursor", "gemini"):
