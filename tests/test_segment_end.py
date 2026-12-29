@@ -355,8 +355,8 @@ class FilesThatFfmpegCuts(Recording):
 
 
 class ASoundThatFfmpegCuts(Recording):
-    """Both encoders go on from file to file, as a module can have it: what the status says of the
-    files of the sound, and what the uploader then takes for finished."""
+    """Both encoders go on from file to file, as on macOS: what the status says of the files
+    of the sound, and what the uploader then takes for finished."""
 
     def setUp(self):
         super().setUp()

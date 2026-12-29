@@ -237,16 +237,16 @@ def recorded_size(wide, high, scale) -> tuple[int, int]:
 class Capture(shared.Capture):
     kind = "macos"
 
-    lasting = ("video",)
-    """The stream of the picture goes on from one file to the next, and ffmpeg cuts the files under
-    it. macOS takes longer to begin a stream than the one before it takes to end, so with a stream
-    for each file some of the picture would be in neither at every change of files.
+    lasting = ("video", "audio")
+    """Both streams go on from one file to the next, and ffmpeg cuts the files under them. macOS
+    takes longer to begin a stream than the one before it takes to end. With a stream for each file,
+    some of the sound and of the picture would be in neither at every change of files, and a click
+    on Stop Sharing in that moment could meet no stream that still tells of it.
 
-    The sound pays that price, about a third of a second at each change. An Opus encoder that has
-    had speech stays in its mode for speech, and there it spends 42 bytes and more on a packet of
-    silence, and not three. One that lasted over a call would put fourteen times as many bytes of
-    sound into every silent file after it. The server finds meetings by these bytes
-    (`jobos.server.meetings`), and it found none in a day that was encoded so."""
+    An encoder of the sound that lasts stays in its mode for speech after a call, and would spend
+    about fourteen times as many bytes on every silent file from then on. The server finds meetings
+    by these bytes and would find none. So the recorder replaces such an encoder in a silence
+    (`listening`), and the stream goes on meanwhile."""
 
     stop_codes = (STOPPED,)
     """The exit codes by which a feeder tells that the person has stopped the recording, also where

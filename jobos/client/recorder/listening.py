@@ -4,11 +4,20 @@ The last words of a call lie in a file that stays open until its period ends, up
 later. The recorder closes that file early instead, once the far side has been quiet for a while
 after talk, and has it sent.
 
-It judges by the size of what the encoder has written. The far side is what the computer plays:
-when a call was left and nothing else plays, that is digital silence, on which Opus spends next to
-nothing. No program is started and nothing is decoded. On each pass of the recorder `SoundFile`
-walks through what was added to the file since the pass before, and `Listening` keeps the bytes that
-the far side took in each second.
+It judges by the packets that the encoder has written. The far side is what the computer plays:
+when a call was left and nothing else plays, that is digital silence, of which Opus makes packets of
+one size. No program is started and nothing is decoded. On each pass of the recorder `SoundFile`
+walks through what was added to the file since the pass before, and `Listening` keeps what the far
+side took in each second.
+
+What silence costs depends on what the encoder had before it. One that has begun in silence spends 3
+bytes on a packet. After speech, noise and most chimes it stays in its mode for speech and spends 42
+or 45, for as long as the silence lasts, also in the files after this one where the writer goes on
+from file to file (`Capture.lasting`). The server finds a meeting by the bytes of the far side: a
+period with six times those of a silent one has sound (`jobos.server.meetings`). Hours of such a
+silence would be a meeting that does not end, and would then be taken for what silence costs, so
+that no meeting is found at all. So the file is also closed for a silence that still costs, because
+the next file has a new encoder.
 
 Nothing here judges whether something was a meeting. That is for the server to say. A quiet that was
 no end costs one or two files more, and nobody sees them.
@@ -22,7 +31,8 @@ from typing import Iterable
 from jobos import ring
 
 LOUD_BYTES = 900
-"""A second in which the far side took more than this is loud."""
+"""A second in which the far side took more than this is loud, unless all its packets have one size:
+then it was silent, and the encoder in its mode for speech."""
 
 QUIET_SECONDS = 45
 """The far side is quiet when at most `CHIME_SECONDS` of the last so many seconds were loud, and
@@ -41,6 +51,11 @@ AGAIN_SECONDS = 60
 """How long after that close the file is closed once more, where the far side has been quiet since.
 The person may have spoken on, or have said goodbye just before the first close."""
 
+NO_HELP_SECONDS = 3600
+"""How long no other new encoder is asked for where silence did not cost less with the last one. So
+it is on a device whose silence is constant and not quite zero, and with a steady tone: Opus makes
+packets of one size of these too, and spends as much on them with any encoder."""
+
 EDGE_SECONDS = 10
 """No file is closed early within so many seconds of its beginning, because two files that begin in
 one second have one name. Nor is one closed within so many seconds of its period's end, which closes
@@ -57,6 +72,9 @@ present."""
 ENDED_SECONDS = 10
 """A side that got nothing in the last so many seconds of a file, while the other one did, has lost
 its input."""
+
+NEW_ENCODER = "new encoder"
+"""The close of a file for the sake of its encoder (`Listening._due`)."""
 
 SEGMENT, INFO, TIMESTAMP_SCALE = 0x18538067, 0x1549A966, 0x2AD7B1
 TRACKS, TRACK_ENTRY, TRACK_NUMBER, NAME = 0x1654AE6B, 0xAE, 0xD7, 0x536E
@@ -186,10 +204,12 @@ class Listening:
     def __init__(self, period: int) -> None:
         self.period = period
         self.file: SoundFile | None = None
-        self.taken: dict[int, int] = {}     # the bytes of the far side, by the second
+        # What the far side took, by the second: its bytes, its smallest and its largest packet.
+        self.taken: dict[int, tuple[int, int, int]] = {}
         self.end = 0                        # the newest second, which may not be over
         self.quiet_since: int | None = None
-        self.closed_at = 0                  # when a file was closed for a quiet after talk
+        self.closed_at = 0                  # when a file was last closed for a quiet
+        self.helped = True                  # whether silence has cost little since the new encoder
         self.again = False                  # whether the second close of that quiet is to come
         self.ended = ""                     # the file before this one, where it was one-sided
 
@@ -209,10 +229,13 @@ class Listening:
             except OSError:
                 continue
             for second, size in packets:
-                self.taken[second] = self.taken.get(second, 0) + size
+                took, least, most = self.taken.get(second, (0, size, size))
+                self.taken[second] = took + size, min(least, size), max(most, size)
                 self.end = max(self.end, second)
         kept = self.end - QUIET_SECONDS - TALK_WITHIN_SECONDS
-        self.taken = {second: size for second, size in self.taken.items() if second >= kept}
+        self.taken = {second: took for second, took in self.taken.items() if second >= kept}
+        if 0 < self.taken.get(self.end - 1, (0,))[0] <= LOUD_BYTES:
+            self.helped = True
         if not self._quiet(self.end):
             self.quiet_since, self.again = None, False
         elif self.quiet_since is None:
@@ -220,16 +243,23 @@ class Listening:
 
     def _change(self, file: SoundFile) -> None:
         """Go on with the next file. One that was closed in a quiet for which it was to be closed is
-        as good as closed early, so that no file of silence alone is made at the end of a period."""
+        as good as closed early, so that no file of silence alone is made at the end of a period.
+        But the end of a period gives a writer that lasts no new encoder."""
         if self.end < file.start <= self.end + 1 + CHANGE_SECONDS:
             for second in range(self.end + 1, file.start):
-                self.taken[second] = 0
-        self._note(self._due(file.start), file.start)
+                self.taken[second] = 0, 0, 0
+        if (close := self._due(file.start)) != NEW_ENCODER:
+            self._note(close, file.start)
         self.ended = self.file.name if self.file and self.file.one_sided() else ""
         self.file = file
 
     def _loud(self, second: int) -> bool:
-        return self.taken.get(second, 0) > LOUD_BYTES
+        took, least, most = self.taken.get(second, (0, 0, 0))
+        return took > LOUD_BYTES and least < most
+
+    def _costs(self, second: int) -> bool:
+        """Whether this second was silent and took as much as a loud one all the same."""
+        return self.taken[second][0] > LOUD_BYTES and not self._loud(second)
 
     def _quiet(self, at: int) -> bool:
         """Whether the far side was quiet in the `QUIET_SECONDS` before this second."""
@@ -247,21 +277,25 @@ class Listening:
 
     def _due(self, at: int) -> str:
         """Which close of the file is due at this second: the `first` one of a quiet after talk, the
-        `second` one, or none. The talk is counted from the last first close on."""
+        `second` one, `NEW_ENCODER` where the quiet still costs, whatever was heard before it, or
+        none. The talk is counted from the last close on."""
         if not self._quiet(at):
             return ""
         if self.again:
             return "second" if at >= self.closed_at + AGAIN_SECONDS else ""
         quiet = at - QUIET_SECONDS
         talk = range(max(quiet - TALK_WITHIN_SECONDS, self.closed_at), quiet)
-        return "first" if sum(map(self._loud, talk)) >= TALK_SECONDS else ""
+        if sum(map(self._loud, talk)) >= TALK_SECONDS:
+            return "first"
+        costs = self._costs(at - 1) and not any(map(self._loud, range(quiet, at)))
+        can_help = self.helped or at >= self.closed_at + NO_HELP_SECONDS
+        return NEW_ENCODER if costs and can_help else ""
 
     def _note(self, close: str, at: int) -> None:
         """Note that the file was closed at this second, and for which close."""
         if close:
-            self.again = close == "first"
-            if self.again:
-                self.closed_at = at
+            self.again, self.closed_at = close == "first", at
+            self.helped = close != NEW_ENCODER
 
     def _current(self, t: float) -> bool:
         """Whether the file has the sound of the present moment."""

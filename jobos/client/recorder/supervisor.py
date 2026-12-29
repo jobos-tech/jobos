@@ -1616,7 +1616,7 @@ class Ring:
 
     def listen(self, listing: Listing) -> None:
         """Read what the sound's writer has added to its file, and have it begin a new one where the
-        others in a call have fallen silent (`listening`)."""
+        others in a call have fallen silent, or where silence costs too much (`listening`)."""
         sound = self.writers[1]
         self.listening.hear(path for path, *_ in listing.segments(sound.prefix))
         ended, self.listening.ended = self.listening.ended, ""

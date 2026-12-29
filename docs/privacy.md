@@ -40,15 +40,13 @@ Stop Sharing ends the one whose page is on show, and that pauses the whole recor
 ends the other within some seconds, and nothing is recorded until `jobos client resume`. A second
 click does no harm.
 
-Every five minutes the recorder begins new files. The picture goes on meanwhile. The sound is ended
-and begun again, and about a third of a second of it is missing there each time. JobOS also ends a
-stream by itself where it stops recording, as for a locked or a dark screen, a pause or a deletion,
-and where it has to begin a new one: both after the Mac has slept, that of the picture when the
-screen gets another size, and that of the sound when the Mac gets another microphone. The open menu
-can close by itself at such a moment, and a click that falls into it can be lost. So if the purple
-sign is still there ten seconds after your click, the recording goes on: open the menu again and
-click once more. `jobos client status` says whether the computer records, and `jobos client pause`
-stops the recording whatever the menu shows.
+Every five minutes the recorder begins new files. Both streams go on meanwhile, so nothing is
+missing between two files, and Stop Sharing works at that moment as at any other. JobOS still ends
+a stream by itself where it stops recording, as for a locked or a dark screen, a pause or a
+deletion, and where it has to begin a new one: both after the Mac has slept, that of the picture
+when the screen gets another size, and that of the sound when the Mac gets another microphone. The
+open menu can close then, and a click in that moment can be lost. `jobos client status` says whether
+the computer records, and `jobos client pause` stops the recording whatever the menu shows.
 
 macOS can go on showing its sign, or a dot beside the clock, for a recording that is over. It does
 so where a program that records crashes, or is ended by force, in the first moments of its
@@ -58,9 +56,8 @@ to remove the entry.
 
 When this was tried on macOS 27.2, in a virtual machine, each of 39 clicks on Stop Sharing stopped
 the recording, and nothing stayed in the menu bar after any of them. Twenty of the 39 came within
-0.3 seconds before or after a change of files. Both streams went on over it then. The sound begins
-anew with each file since, and no click has been tried with that. In an hour with thirteen changes
-of files the picture went on over them as it does within a file.
+0.3 seconds before or after a change of files. In an hour with thirteen changes of files nothing of
+the sound was missing, and the picture went on over them as it does within a file.
 
 The server's page is served to a browser on the server's own computer and loads nothing from
 anywhere else. To play a recording, the server makes a file of it in the directory `play` under

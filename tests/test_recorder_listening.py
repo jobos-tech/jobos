@@ -3,6 +3,7 @@
 
 import array
 import collections
+import functools
 import json
 import os
 import random
@@ -26,8 +27,9 @@ from tests import test_server_meetings as measured
 from tests import test_server_play as played
 
 T0 = recorders.T0       # the beginning of a period
-SILENCE, TALK = 150, 4000
-"""Bytes that a second of digital silence and one of speech take on one side."""
+SILENCE, COSTS, TALK = 150, 2100, 4000
+"""Bytes that a second takes on one side: digital silence, the same while the encoder is in its mode
+for speech, and speech. `TheEncoder` measures the first two."""
 
 
 def size(value):
@@ -62,12 +64,19 @@ def packet(track, at, content, flags=0x80):
     return bytes([0x80 | track]) + at.to_bytes(2, "big", signed=True) + bytes([flags]) + content
 
 
-def cluster(second, far, near, each=50):
-    """One second of both sides, each in fifty packets that take so many bytes in all."""
+@functools.cache
+def packets(far, near):
+    """The packets of one second: fifty for each side that is there, which take so many bytes in
+    all. Those of silence have one size, and those of sound have three."""
+    return b"".join(
+        element(listening.SIMPLE_BLOCK, packet(
+            track, 20 * n, bytes(took // 50 + (took > COSTS and (0, 10, -10, 0, 0)[n % 5]))))
+        for n in range(50) for track, took in ((1, far), (2, near)) if took is not None)
+
+
+def cluster(second, far, near):
     return element(listening.CLUSTER, element(
-        listening.TIMESTAMP, (1000 * second).to_bytes(4, "big")) + b"".join(
-            element(listening.SIMPLE_BLOCK, packet(track, 1000 // each * n, bytes(took // each)))
-            for n in range(each) for track, took in ((1, far), (2, near)) if took is not None))
+        listening.TIMESTAMP, (1000 * second).to_bytes(4, "big")) + packets(far, near))
 
 
 class Ring(unittest.TestCase):
@@ -166,6 +175,16 @@ class WhenTheFileIsClosed(Ring):
         self.play(190, near=TALK)
         self.assertEqual(self.closes, [145, 210])
 
+    def test_a_click_makes_no_second_loud(self):
+        for _ in range(50):
+            self.add(element(listening.CLUSTER, element(
+                listening.TIMESTAMP, (1000 * (self.t - T0)).to_bytes(4, "big")) + b"".join(
+                    element(listening.SIMPLE_BLOCK, packet(1, 20 * n, bytes(3 if n else 100)))
+                    for n in range(50))))
+            self.t += 1
+        self.look()
+        self.assertEqual(self.says(), {"quiet_since": 0})
+
     def test_a_person_who_speaks_alone_closes_nothing(self):
         self.play(280, near=TALK)
         self.assertEqual(self.closes, [])
@@ -225,6 +244,91 @@ class WhenTheFileIsClosed(Ring):
         self.play(100, far=TALK)
         self.play(100, far=None)
         self.assertEqual((self.closes, self.says()), ([], {}))
+
+
+class WhenSilenceCosts(Ring):
+    """The encoder stays in its mode for speech after most sounds, until another one takes over."""
+
+    lasting = True
+
+    def setUp(self):
+        super().setUp()
+        self.speech = False
+
+    def begin(self, content=None):
+        super().begin(content)
+        if not self.lasting or self.t % self.period:
+            self.speech = False         # it was closed early, by new programs
+
+    def play(self, seconds, far=None, near=SILENCE):
+        """Without a `far` there is silence, at the price that it has."""
+        self.speech = self.speech or far == TALK
+        for _ in range(seconds):
+            super().play(1, far or (COSTS if self.speech else SILENCE), near)
+
+    def test_it_is_quiet_all_the_same(self):
+        self.play(100, far=TALK)
+        self.play(190)
+        self.assertEqual((self.closes, self.says()), ([145, 210], {"quiet_since": 100}))
+
+    def test_a_chime_is_enough_for_a_new_encoder_which_is_asked_for_once(self):
+        self.play(100)
+        self.play(2, far=TALK)
+        self.play(600)
+        self.assertEqual(self.closes, [150])
+        self.play(2, far=TALK)
+        self.play(20)
+        self.play(2, far=TALK)
+        self.play(100)
+        self.assertEqual(self.closes, [150, 775])
+
+    def test_the_encoder_of_a_writer_that_lasts_goes_on_over_the_end_of_a_period(self):
+        for lasting, closes in ((True, [310]), (False, [])):
+            with self.subTest(lasting=lasting):
+                self.lasting = lasting
+                self.setUp()
+                self.play(247)
+                self.play(2, far=TALK)      # at 295 the period is about to end
+                self.play(300)
+                self.assertEqual(self.closes, closes)
+
+    def test_an_encoder_that_takes_long_to_begin_is_not_asked_for_again(self):
+        self.play(2, far=TALK)
+        with mock.patch.object(self, "begin"):
+            self.play(80)
+        self.assertEqual(self.closes, [50])
+
+    def test_where_a_new_encoder_does_not_help_the_next_one_is_tried_after_an_hour(self):
+        """With a device whose silence is constant and not zero, and with a steady tone."""
+        for _ in range(3750):
+            Ring.play(self, 1, COSTS)
+        self.assertEqual(self.closes, [50, 3655])
+
+    def test_the_server_finds_the_meetings_of_a_day(self):
+        """At every moment of it. The server takes the commonest size of the far side in a period
+        for silence, and asks for six times as much. With one encoder for this whole day it would
+        find nothing in it."""
+        moments, held = [], []
+        for minutes, talk in ((60, False), (30, True), (120, False), (15, True), (75, False)):
+            if talk:
+                held.append((self.t, self.t + 60 * minutes))
+            for minute in range(minutes):
+                self.play(30, far=TALK if talk else None, near=None)
+                chimes = minute % 25 == 7
+                self.play(2, far=TALK if talk or chimes else None, near=None)
+                self.play(28, far=TALK if talk else None, near=None)
+            moments.append((self.t, list(held)))
+        rows = []
+        for name in sorted(os.listdir(self.root)):
+            file = listening.SoundFile(os.path.join(self.root, name))
+            if found := file.more():
+                rows.append({"start": file.start, "far": sum(size for _second, size in found),
+                             "seconds": found[-1][0] + 1 - file.start})
+        for moment, held in moments:
+            so_far = [row for row in rows if row["start"] < moment]
+            loud = meetings.sounding(so_far, moment)
+            self.assertEqual([(first * 300, last * 300 + 300)
+                              for first, last in meetings.runs(loud)], held)
 
 
 class WhatTheStatusSays(Ring):
@@ -302,7 +406,7 @@ class WhatCannotBeFollowed(Ring):
             self.begin()
             self.add(cluster(0, TALK, TALK))
         self.listening.hear(os.path.join(self.root, name) for name in os.listdir(self.root))
-        self.assertEqual(self.listening.taken, {T0 + 400: TALK})
+        self.assertEqual(self.listening.taken, {T0 + 400: (TALK, 70, 90)})
 
 
 class WhenASideHasLostItsInput(Ring):
@@ -410,16 +514,41 @@ class WhatIsRead(unittest.TestCase):
                 self.assertEqual(heard, took)
                 self.assertGreater(min(heard[T0 + n] for n in range(8)), listening.LOUD_BYTES)
 
-    @unittest.skipUnless(recorders.TOOLS, "needs ffmpeg and ffprobe")
-    def test_digital_silence_is_quiet(self):
-        path = os.path.join(self.enterContext(recorders.tempfile.TemporaryDirectory()),
-                            ring.segment_name("a", T0))
-        recorders.sound(path, False, True, seconds=8)
-        took = collections.Counter()
-        for second, count in listening.SoundFile(path).more():
-            took[second] += count
-        self.assertLessEqual(set(range(T0, T0 + 8)), set(took))
-        self.assertLess(max(took.values()), listening.LOUD_BYTES / 3)
+
+@unittest.skipUnless(recorders.TOOLS, "needs ffmpeg and ffprobe")
+class TheEncoder(recorders.Case):
+    """What silence costs with the encoder of the recorder, on the ffmpeg of this computer."""
+
+    def heard(self, *sounds):
+        """What is heard in a file of these sounds, one after the other, on both sides."""
+        path = os.path.join(self.root, ring.segment_name("a", T0))
+        command = self.new_ring().writers[1].audio_command(path)
+        joined = "".join(f"{sound}[{n}];" for n, sound in enumerate(sounds))
+        joined += "".join(f"[{n}]" for n in range(len(sounds)))
+        subprocess.run([self.cfg["ffmpeg"], "-v", "error", "-nostdin", "-filter_complex",
+                        f"{joined}concat=n={len(sounds)}:v=0:a=1,asplit[far][near]",
+                        "-map", "[far]", "-map", "[near]", *command[command.index("-c:a"):]],
+                       check=True, capture_output=True, timeout=60)
+        heard = listening.Listening(300)
+        heard.hear([path])
+        return heard
+
+    NOISE = "anoisesrc=color=white:amplitude=0.3:sample_rate=48000:seed=1:duration=2"
+    SILENCE = "anullsrc=r=48000:cl=mono:duration=60"
+
+    def test_silence_after_a_sound_costs_as_much_as_sound_and_is_known_as_quiet(self):
+        heard = self.heard(self.NOISE, self.SILENCE)
+        since = heard.report(T0 + 62)["quiet_since"] - T0
+        self.assertIn(since, range(2, 10), "the encoder needs a moment to come to one size")
+        self.assertGreater(min(heard.taken[T0 + second][0] for second in range(since, 60)),
+                           meetings.FACTOR * SILENCE, "a period of it has sound for the server")
+        self.assertTrue(heard.close_now(T0 + 62))
+
+    def test_silence_costs_next_to_nothing_with_a_new_encoder(self):
+        heard = self.heard(self.SILENCE)
+        self.assertLess(max(took for took, _least, _most in heard.taken.values()), 1.2 * SILENCE)
+        self.assertEqual((heard.report(T0 + 60), heard.close_now(T0 + 60)),
+                         ({"quiet_since": T0}, False))
 
 
 class WhatTheRecorderDoes(recorders.Case):

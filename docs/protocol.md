@@ -498,7 +498,11 @@ Both tracks are Matroska files. The server reads them with `ffmpeg` and `ffprobe
 
 Meetings are found from how many bytes the far side of a period holds, against what the same
 client's silent periods hold. That presumes a codec that spends next to nothing on silence,
-as Opus does.
+as Opus does with an encoder that has had nothing but silence. After speech, noise or a chime the
+same encoder spends about fourteen times as much on silence, for as long as it runs. So a client
+begins a new encoder in a silence that lasts, or at least with each file. JobOS's recorder does so
+after 45 seconds of silence. In a day that one encoder had written, the server found neither of two
+meetings.
 
 The server does not look into a file when it takes it; it checks the size and the digest.
 What a file holds shows when it is used. A file that cannot be read still stands in the

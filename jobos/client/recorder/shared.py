@@ -157,6 +157,9 @@ class Capture:
     picture each at the first key frame after the boundary, those of the sound right after the
     boundary.
 
+    The encoder of a sound that lasts keeps its state too, and can come to spend as much on silence
+    as on sound. The supervisor gives the writer another one then (`listening`).
+
     ffmpeg names a file by the second in which it opens it, and it opens the first file of a
     writer once it has studied the input. So a raw input of a writer that lasts has `UNSTUDIED`
     in front of it, as the one of `audio_inputs` has here, or the name of the first file is
