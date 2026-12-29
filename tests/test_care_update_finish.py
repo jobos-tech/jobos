@@ -372,9 +372,7 @@ class Fails(Finishing):
 
         with mock.patch.object(update, "_write_journal", full):
             _, err = self.fails()
-        self.assertEqual(err, "jobos: the server could not be ended: "
-                              f"{update.journal_file(self.dirs)} cannot be used: No space left on "
-                              "device.\n")
+        self.assertEqual(err, "jobos: the server could not be ended: the disk is full.\n")
         self.assertEqual(self.events, ["end client", "start client"])
         self.assert_second_completes(["end server", "start server"])
 

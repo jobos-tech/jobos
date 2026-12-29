@@ -6,6 +6,7 @@ person's screen, those about the application and those for the password of a key
 """
 
 import contextlib
+import errno
 import io
 import json
 import os
@@ -13,7 +14,7 @@ import shutil
 import unittest
 from unittest import mock
 
-from jobos import paths, setup
+from jobos import paths, setup, update
 from jobos.client.recorder import macos, macos_build, macos_sign, needs
 from tests.test_care_update_macos import ALLOWED, NOTHING, STAYS
 from tests.test_care_update_macos import OnAMac as AnUpdate
@@ -287,6 +288,19 @@ class TheUpdate(AnUpdate):
         with mock.patch.object(macos_sign, "_run", noted):
             self.finish()
         self.assertEqual(roles, [{"server": "entry", "client": "entry"}] * 2)
+
+    def test_a_full_disk_ends_the_update_before_the_certificate_is_looked_up(self):
+        """Nothing was changed, as the command says, and the next update asks nothing either."""
+        self.finish()
+        self.next_update("the third build")
+        full = OSError(errno.ENOSPC, "No space left on device")
+        with mock.patch.object(update, "_write_journal", side_effect=full), \
+                mock.patch.object(macos_sign, "identity", side_effect=AssertionError("looked up")):
+            code, _, err = self.run_command("--finish")
+        self.assertEqual((code, self.events), (1, []))
+        self.assertIn("the disk is full. Nothing was changed, and what runs goes on.", err)
+        self.assertIn(KEPT, self.finish())
+        self.assertEqual(self.mac.kept["asked"], [])
 
     def test_where_the_certificate_is_lost_the_person_is_told_to_stay_once_more(self):
         self.finish()

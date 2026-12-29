@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import errno
 import hashlib
 import os
 import re
@@ -327,7 +328,9 @@ def _begin(dirs: paths.Dirs, found: Found, ends: list[str], jobos: str | None = 
 
 def _refused(error: OSError) -> str:
     """What the system refused, by the path as it is written and in the system's own words. Not
-    every error names a path."""
+    every error names a path. A full disk is called that, whatever file it was."""
+    if error.errno == errno.ENOSPC:
+        return "the disk is full"
     return paths.refused(error) or error.strerror or str(error)
 
 
@@ -664,11 +667,16 @@ class _Finish:
             print(_again(ends, "now"))
         recorder = self.found.roles["client"]
         builds = self.can_build and (recorder.by_entry or not recorder.runs)
-        if builds:
-            self.announce_build()
         sys.stdout.flush()
-        self.journal = _begin(self.dirs, self.found, ends, (earlier or {}).get("jobos"),
-                              copy or bool((earlier or {}).get("copy_records")))
+        try:
+            self.journal = _begin(self.dirs, self.found, ends, (earlier or {}).get("jobos"),
+                                  copy or bool((earlier or {}).get("copy_records")))
+        except OSError as error:
+            return _not_begun(self.dirs, error, "`jobos update --finish`")
+        if builds:
+            # Behind the journal: a disk without room for that has none for the certificate either.
+            self.announce_build()
+            sys.stdout.flush()
         for role in ends:
             self.end(role)
         withheld = self.copy_records() or self.open_records()
@@ -720,7 +728,10 @@ class _Finish:
         if self.whole:
             files.remove(journal_file(self.dirs))
             return 0
-        _write_journal(self.dirs, self.journal)
+        # On a disk that is full the journal stays as it is. It names every role that was ended, and
+        # one that runs again by now is passed over.
+        with contextlib.suppress(OSError):
+            _write_journal(self.dirs, self.journal)
         self.fails("the update is not finished. Once that is put right, `jobos update --finish` "
                    "goes on from here.")
         return 1
@@ -990,6 +1001,15 @@ def _become(words: list[str]) -> None:
     os.execv(words[0], words)
 
 
+def _not_begun(dirs: paths.Dirs, error: OSError, command: str) -> int:
+    """Say that an update has done nothing, because it could not write down what it was about to do.
+    `command` is what the person runs again. Returns the status of the command."""
+    print("\n".join([f"jobos: the update did not begin: {_refused(error)}. Nothing was changed, "
+                     f"and what runs goes on. Once that is put right, {command} goes on from here.",
+                     *_idle(dirs)]), file=sys.stderr)
+    return 1
+
+
 def _not_done(dirs: paths.Dirs, journal: dict, why: str) -> int:
     """Say why an update came to nothing, and how JobOS is brought up to date without it. Returns
     the status of the command."""
@@ -1139,7 +1159,10 @@ def _update(dirs: paths.Dirs, copy: bool) -> int:
         print("\n".join([f"jobos: {hindrance}", *_idle(dirs)]), file=sys.stderr)
         return 1
     print(_plan(found), flush=True)
-    journal = _begin(paths.prepare(dirs), found, found.by_entry, copy=copy)
+    try:
+        journal = _begin(paths.prepare(dirs), found, found.by_entry, copy=copy)
+    except OSError as error:
+        return _not_begun(dirs, error, _again_with(copy))
     if autostart._system() == "win32":
         return _in_a_window(dirs, found, journal)
     return _upgrade(dirs, found, journal)
