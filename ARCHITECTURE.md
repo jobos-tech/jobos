@@ -1014,13 +1014,21 @@ POST /v1/owner/jobs/<job>/records/next    hand out the meeting whose record is t
                                           next, to one asker alone, or take one back
 GET  /v1/owner/jobs/<job>/brief           what the job is about: the note of that kind, the
                                           description and what the person is called there
-GET  /v1/owner/jobs/<job>/tasks           the tasks made of the messages a reader delivered
+GET  /v1/owner/jobs/<job>/tasks           the tasks made of the messages a reader delivered,
+                                          how many are set aside for each reason, and when
+                                          messages were last read
 GET  /v1/owner/jobs/<job>/tasks/<id>      one task: its message, what was said before and after
                                           it, and its drafts
 POST /v1/owner/jobs/<job>/tasks/<id>/draft
                                           store the reply that the person is to send
 POST /v1/owner/jobs/<job>/tasks/<id>/close
-                                          close a task that needs no reply
+                                          close a task that needs no reply or is done
+POST /v1/owner/jobs/<job>/tasks/<id>/mine
+                                          make a task the person's own, also one that was set
+                                          aside or closed
+POST /v1/owner/jobs/<job>/tasks/<id>/chat
+                                          say which messages of its conversation are meant for
+                                          the person
 POST /v1/owner/jobs/<job>/tasks/<id>/card
                                           report the card on which an agent works on it
 GET  /v1/owner/jobs/<job>/reader          how the reading of chats goes on each computer
@@ -1100,7 +1108,8 @@ delivering, and for deleting what its own pairing delivered of the last 24 hours
 stretch](#deleting-a-stretch)), not for reading. Of what other computers delivered it is told one
 thing, the plan of a reader. That says of each conversation of the client's job how its reading
 stands, such as when it was read last and the identifier of its newest message, and which
-conversations have a task that is being worked on or has a draft. It holds no word of what was said.
+conversations have a task that is being worked on, has a draft or is the person's own. It holds no
+word of what was said.
 What is under `/v1/owner/` is answered only for a request whose connection comes from a loopback
 address and that has neither a `Forwarded` nor an `X-Forwarded-For` header, and only for one that
 carries the owner token, with two exceptions: a page key opens some of it ([The page](#the-page)),
@@ -1518,8 +1527,12 @@ the order they are being built:
    the person and the job's agent write ([Notes](#notes)). The server derives none of them, so
    this one is no function of the archive.
 4. **Tasks**: what the person owes whom, as a queue an agent can work on. Each message that somebody
-   else sent in the chats that a reader delivered is one task ([The reader](#the-reader)). Nothing
-   is made of a meeting, and nothing drafts a reply yet.
+   else sent in the chats that a reader delivered is one task ([The reader](#the-reader)). One that
+   is not meant for the person (`jobos/server/addressing.py`), asks nothing or may have been
+   answered is set aside with one word for the reason. It is counted beside the list, the person can
+   bring it back, and it is closed after two days. Where no rule can tell, a task stays on the list.
+   One is closed at once where it is certain: the person sent its draft or quoted its message, or
+   its author deleted the message. Nothing is made of a meeting, and nothing drafts a reply yet.
 5. **The words on the screens**: the text that the recorded pictures show, with its place on the
    screen and the time for which it stood there ([The words on the
    screens](#the-words-on-the-screens)), and what is asked of it ([Asking for the
@@ -3098,16 +3111,18 @@ cookie, because a cookie belongs to a host and not to a port: every other progra
 page on the same computer would be sent it. The server holds tickets and keys in memory alone, as
 their SHA-256, so none outlives the server's process.
 
-`CHANGES` has thirteen entries: a task is dismissed, a job's settings are set or cleared, a variable
-of a job is set, one is removed, the value of one is asked for, statements are accepted, one is
-corrected, one is withdrawn or brought back, a download is asked for, canceled, deleted and saved,
-and the list of what agents have read is cleared. The value of a variable and the pass with which a
-file is saved change nothing. They stand
-there because a key that only looks is for a screen that others see. An entry names the words that
-the body may have, and for the dismissal the one body that is taken, because the address alone would
-grant more than the page offers: the request that closes a task also takes a note and another reason
-from a program with the owner token. A statement is withdrawn and brought back with an empty body,
-and the list is cleared with one.
+`CHANGES` has eighteen entries: a task is dismissed or done, one is made the person's own, the
+person says which messages of a chat are meant for them, a job's settings are set or cleared, a
+variable of a job is set, one is removed, the value of one is asked for, statements are accepted,
+one is corrected, one is withdrawn or brought back, a download is asked for, canceled, deleted and
+saved, a piece of work is changed, one is joined to another or taken apart, time is put into one or
+out of it, and the list of what agents have read is cleared. The value of a variable and the pass
+with which a file is saved change nothing. They stand there because a key that only looks is for a
+screen that others see. An entry names the words that the body may have, and for the closing of a
+task the two bodies that are taken, because the address alone would grant more than the page offers:
+the request that closes a task also takes a note and another reason from a program with the owner
+token. A task is made the person's own, a statement is withdrawn and brought back, and the list is
+cleared, with an empty body.
 A change from the page has to come from this computer, to an address of that list, with a key that
 may change something, and from the server's own page, which the browser names in `Origin`. Its body
 is held against the list last. `jobos server page --read-only` gives a key that opens nothing of
@@ -3121,10 +3136,11 @@ piece of work are named by their numbers, a setting or a variable by its name, a
 its identifier; no text, no value, no title and no description stands in a line. Statements that are
 accepted together leave one line with their number, and names that an agent gives at once leave one
 with their day. The server leaves a line as well when it has built a download. A program that closes
-a task because it needs no reply leaves a line too. A task that is closed because its draft was read
-in the chat, or because an agent's card for it has ended, leaves none, and a deletion has a list of
-its own ([Deleting a stretch](#deleting-a-stretch)). `jobos server changes` prints the lines. An
-older JobOS leaves the table alone, and what is changed with that one is missing from it.
+a task because it needs no reply leaves a line too. A task that is closed or set aside because of
+what was read in the chat, or closed because an agent's card for it has ended, leaves none, and a
+deletion has a list of its own ([Deleting a stretch](#deleting-a-stretch)). `jobos server changes`
+prints the lines. An older JobOS leaves the table alone, and what is changed with that one is
+missing from it.
 
 The page is served, a ticket is exchanged and a key is honored only for a browser on the server's
 own computer: the connection comes from a loopback address, no proxy says that it passed the
@@ -4157,7 +4173,7 @@ Speech recognition, which is heavy, then runs only on the stretches that were fo
 | Signing an agent in to a plan | built: `jobos hermes sign-in`, `account` and `sign-out` for ChatGPT, Claude and Grok; tried on Debian 13 with Xfce, with a stock Hermes Agent 1.1.2 and one account of each plan, each sign-in approved in a browser on another computer: for ChatGPT and Grok without a terminal, as a program runs the command, after which the agent answered on the plan with `gpt-6-sol` and with `grok-4.6`; for Claude with its program installed by the line that the command names, the plugin installed by the command and the code of Claude's page typed into it, after which the agent answered with the model sonnet; for ChatGPT and Claude `account` named the plan, the model and what was used of the limit of the week, and for Grok the model; `sign-out` left the agent without an account; an older sign-in with the same ChatGPT and the same Grok account, in the Hermes of another computer, still answered seven hours later; in an earlier trial, with Hermes Agent 1.1.1 and without an account, a sign-in that was canceled left the settings and the sign-ins of every agent as they were, and one that nobody approved ended after fifteen minutes; changed since the trial with accounts, and tested with stand-ins for Hermes and for Claude's program alone: the names of the plans, what is said of whose account it is, and the reason where the limits could not be asked; not yet tried: an approved sign-in in a person's own terminal, an approval on a phone, a gateway that runs while its agent is signed in, a sign-in over SSH, and anything on macOS or Windows |
 | Counting what the agent's models take | built: the plugin's hooks leave a line for each request in the directory `usage` of the state directory, the server and the command `jobos server usage` take the lines into the table `usage`, and `GET /v1/owner/jobs/<job>/usage` answers with the sums; tried on Debian 13 with Xfce, with Hermes Agent 1.1.2 and a model of OpenAI's API, with a server beside the agent: in each of 14 chats and runs the answered requests and their four numbers of tokens were those that Hermes keeps, in a gateway that ran as a service and in one that Hermes had started for the chat, with a helper, in the daily pass at its time and by `hermes cron run`, in another scheduled job, and for two agents in one gateway at the same moment; the server took in what waited at its start and an hour after it, and what an agent had left while the server was stopped; not yet tried: another provider or a plan that a person signed in to, a server that runs for days beside an agent, and macOS or Windows |
 | Other agents | `jobos mcp JOB`: the plugin's tools for an agent that speaks the Model Context Protocol over standard input and output, in five of its revisions from 2024-11-05 to 2026-07-28, with the picture of the screen in the answer, and with the job's name, its description, the person's names and the brief at the opening or in `server/discover`; built, and tested on Linux by a program that speaks with it through pipes beside a real server; tried on Debian 13 with Xfce with Hermes Agent 1.1.1 as the agent, which speaks 2026-07-28: its model used the seven tools that there were then through the program, and none has used the four newer ones through it, `jobos_activity`, `jobos_search`, `jobos_said` and `jobos_add_statements`, and the answers did not differ in substance from those by the plugin; that only a failure of JobOS is marked as an error, that the tools go by the clock of the job, and that the opening has the description and the names came after that and have not been tried with an agent; no other agent has used it, an older revision has been spoken by the tests alone, and nothing of it has been tried on macOS or Windows |
-| Tasks | the server's side is built and tested: the records, the server's two addresses for a reader and six for the owner's side, and the commands `jobos server tasks`, `task`, `dismiss` and `reader`; the server's page lists a job's open tasks, shows a ready draft with a button that copies it, opens a task in place and dismisses it; the client's reader of Teams, a pass once a minute while it is switched on, and the commands `jobos client reader on`, `off`, `status` and `check` are built and tested with stand-ins for the browser and for the page; its scripts were tested in a real Chrome with a page written by hand, and its way into the browser was tried with the real `chrome-use` 1.7.4 on Debian 13 with Xfce; the reader as a whole has not yet run in a real browser or with a real account; nothing drafts a reply |
+| Tasks | the server's side is built and tested: the records, the server's two addresses for a reader and eight for the owner's side, and the commands `jobos server tasks`, `task`, `dismiss` and `reader`; what is not meant for the person, what asks nothing and what they may have answered is set aside with its reason, by rules that were tested with written messages and not yet with those of a real account; the server's page lists a job's open tasks, shows a ready draft with a button that copies it, opens a task in place and dismisses it; the client's reader of Teams, a pass once a minute while it is switched on, and the commands `jobos client reader on`, `off`, `status` and `check` are built and tested with stand-ins for the browser and for the page; its scripts were tested in a real Chrome with a page written by hand, and its way into the browser was tried with the real `chrome-use` 1.7.4 on Debian 13 with Xfce; the reader as a whole has not yet run in a real browser or with a real account; nothing drafts a reply |
 | Changes on the page | built: a list of what the page may change, with the checks of each change; a sign-in that changes nothing, whose page has no control that would; the record of what was changed, with `jobos server changes`; the page dismisses a task, sets a job's settings, and adds, changes and removes its variables; tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, with a real server and its commands: a task dismissed with the mouse and with the keyboard, its line in the record, settings saved with the mouse and with the keyboard, and in one tab after they were changed in another, a variable added, changed and removed with the mouse, and changed in one tab after it was changed in another, and the address of `jobos server page --read-only` opened in the same tab; in Safari on macOS 27.2 the page signed in and dismissed a task when a script pressed the button as it was before a double click stopped confirming, and after the sign-in that only reads the same script sent no request and the task stayed open; not yet clicked by a person in a window, and not yet tried on Windows or through a forwarded port |
 | A job's settings and its clock | built: the time zone, the description and the names of a job are set, shown and cleared by `jobos server job` and in a view of the server's page, and the server answers requests for them and for the job's clock; the page, the commands of a job and the agent's tools go by that clock, and a chat of the agent begins with the description and the names; the commands were tried on Debian 13 beside a real server, with records made for the test, for a zone of the system's database whose clock never changes and for one around the two days of a year on which its clock changes; the page was tried there in Chrome 159 and Firefox ESR 153 without a window; the tools were asked by scripts there, beside a real server and through `jobos mcp`; not yet tried: Hermes or a model with any of that, Safari and Edge, an installation that brings `tzdata`, and anything on Windows or macOS |
 | Environment variables | built: the server keeps them for each environment of a job, with four requests, the commands of `jobos server env` and a view of the server's page; tried on Debian 13 by scripts, with a real server and without one, and at a terminal at which a script typed: a value that was typed was not shown, and one of more than 512 bytes was refused, also where the terminal had cut it; a program that `run` started found the values as they were set, ended with a status of its own and by Ctrl-C; and a value stood readable in the files of the records, which were closed to other accounts by then, and was in none of them once it was replaced or removed; on macOS 27.2 on Apple silicon the tests of the commands pass, in which `run` starts programs and a script types at a terminal; on Windows 11, in a virtual machine, the tests of the commands pass too, and `run` starts programs in them, but the tests at a terminal do not run there; the view was tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, beside a real server and its commands: a value that was typed there was shown, copied and pasted as it was typed, was changed in one tab after another tab had changed it, was removed, and stood in no line of the server's log; a copy of the view with the same field for a value was used by a script in windows on macOS 27.2, in Safari 27.2, Chrome 159 and Firefox 162: what was typed or pasted was hidden from the first character on, none of them offered to keep it, nothing of it came back when the browser was started again, and runs of two to six blanks arrived as they were typed, in Safari not always when no time lay between the keys; with a field for passwords each of the three offered to keep the value; not yet tried: a command that a person types at a terminal window on macOS or at a console on Windows, Ctrl-C in a console on Windows while `run` waits, an agent that uses them, and the view in the hands of a person, on Windows and in a browser that does not know the style; no tool of an agent reads a value |
