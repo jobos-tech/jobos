@@ -172,7 +172,7 @@ class Install(unittest.TestCase):
         source = Path(hermes_plugin.__file__).parent
         self.assertEqual(self.tree(target), [
             "__init__.py", "clock.py", "evening.py", "memory.py", "plugin.yaml", "schemas.py",
-            "section.py", "skills/evening/SKILL.md", "tools.py", "words.py"])
+            "section.py", "skills/evening/SKILL.md", "tools.py", "usage.py", "words.py"])
         for name in self.tree(target):
             self.assertEqual((target / name).read_bytes(), (source / name).read_bytes(), name)
         self.assertEqual(json.loads((self.root / "enabled.json").read_text()), ["jobos"])
