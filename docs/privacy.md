@@ -119,8 +119,8 @@ pass and a capture module do what their programs do.
 `jobos paths` prints the three directories that JobOS keeps its files in: `config` for settings and
 credentials, `data` for the recordings and the records, and `state` for logs and for what JobOS
 notes about what runs. On the server, `jobs/<job>/recordings` under `data` holds the recordings of
-a job, `jobs/<job>/meetings` the transcripts as files, `passes/<pass>` what a pass of a package
-keeps, and
+a job, `jobs/<job>/meetings` the transcripts as files, `jobs/<job>/downloads` the video files that
+were built of a stretch, `passes/<pass>` what a pass of a package keeps, and
 the file `server.db` the records: the jobs and what was set for each, the pairings, the index of the
 recordings, the meetings, the words that were said in them, those that were read on the screens, the
 notes and the statements, the messages of your
@@ -220,6 +220,20 @@ there is, but reads no more screens while there is less than 0.2 gigabytes besid
 other programs write on the disk as well. With `0` the server takes recordings until the disk is
 full. The server reads the setting when it starts.
 
+The video files that you have built of a stretch ([Saving a stretch with a
+command](page.md#saving-a-stretch-with-a-command)) take 10 gigabytes together at the most, for all
+jobs, or as many as `downloads_gb` in `server.json` says, a whole number:
+
+```
+{"downloads_gb": 30}
+```
+
+With `0` the server builds none. A file counts from the moment at which you ask for it. Until it is
+ready it counts with all that its building needs, a little more than twice what its recordings
+take. Where there is no room for another one, the server says so and you delete one first. It never
+deletes one to make room, and neither a lower setting nor `keep_video_days` takes one away. What
+`min_free_gb` keeps free for recordings stays free beside them.
+
 A `server.json` that cannot be read as settings keeps the server from starting too: a file that
 is not JSON, for which the line names the file and the line and column at which reading stopped,
 a file that is JSON and not an object, and a file that is not text in UTF-8. The line says to
@@ -234,8 +248,9 @@ a list of texts, and `command` is a list of texts that begins with the program. 
 object, and in it `engine`, `program` and `language` are text, `share` is a whole number from 5 to
 100, `back_days` one from 1 on and `keep_days` one from 0 on, and `skip_jobs` and `skip_computers`
 are lists of texts. `passes` is an object, and so is the value of every key in it.
-`client_delete_hours` and `min_free_gb` are whole numbers, from 0 on. The line names the setting
-and shows how it is written. For a port that was written as a number, `{"listen": 8760}`, it reads:
+`client_delete_hours`, `min_free_gb` and `downloads_gb` are whole numbers, from 0 on. The line names
+the setting and shows how it is written. For a port that was written as a number,
+`{"listen": 8760}`, it reads:
 
 ```
 jobos: the settings file /home/you/.config/jobos/server.json holds 8760 as the setting listen, which is written as text in double quotes, such as "127.0.0.1:8760"; correct the file or remove the setting
@@ -350,6 +365,10 @@ these, and `jobos server note remove` takes one away. The facts, the documents, 
 day or from a document and the brief of the job are kept, and so are what was set for it, its
 variables, and what was read of its chats.
 
+A video file that you had built of a stretch goes whole where one of the deleted recordings is in
+it, because nothing can be cut out of it. The command names these downloads by their numbers before
+it asks. A copy that you saved of such a file stays where you put it.
+
 What was deleted stays deleted. A computer that was away and delivers that time later is turned
 away, also when it has left since and was paired anew under the same name. It then deletes its own
 copy. Until its recorder runs again that copy stays, and `jobos client delete` on that computer
@@ -377,10 +396,11 @@ jobos client delete --day 2026-03-14
 
 This deletes what the computer recorded, on the computer and on its server, with the words of the
 screens and the transcripts, the records and the statements of the meetings, and shows and asks in
-the same way. The file that is being written goes as well: recording pauses for some seconds until
-the recorder has closed it, and then goes on. A pause of your own stays. Recordings that were set
-aside because the computer was paired anew go too, and the question names their job where it is
-known.
+the same way. A video file that the server had built of one of these recordings goes too, and the
+answer has their number. The file that is being written goes as well: recording pauses for some
+seconds until the recorder has closed it, and then goes on. A pause of your own stays. Recordings
+that were set aside because the computer was paired anew go too, and the question names their job
+where it is known.
 
 The question names the time that you asked for, and then how far the recordings reach that hold
 some of it, because each of those is deleted as a whole. A computer does not know which recordings
@@ -469,8 +489,9 @@ to the owner of the server:
 
 A deletion does not reach everything. These can stay:
 
-- **What has left JobOS:** what an agent or an AI provider has kept of an answer, a picture or a
-  copy that a person saved, and what a package keeps for itself, such as a recognizer or a pass.
+- **What has left JobOS:** what an agent or an AI provider has kept of an answer, a picture, a
+  video file or a copy that a person saved, and what a package keeps for itself, such as a
+  recognizer or a pass.
 - **A picture that a Hermes agent looked at.** It lies under `jobos-screens/acme/` in the temporary
   directory that Hermes gives its tools, `~/.hermes/cache/scratch` for the default agent, and the
   server does not look there. It goes when the agent next uses one of its JobOS tools, when JobOS is

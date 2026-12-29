@@ -252,3 +252,51 @@ a window yet, and none of this was tried on Windows. The page has not been tried
 port. The view Search has run without a window as well, in the same two browsers on Debian 13 and
 with recordings of made pages, whose words Tesseract had read. Nobody has searched the words of a
 real desktop with it yet.
+
+## Saving a stretch with a command
+
+A command keeps a part of a day as a video file with its sound, such as a meeting that you want to
+give to somebody. On the server's computer:
+
+```
+jobos server download add acme --from 2026-03-14T10:15 --to 2026-03-14T10:35
+jobos server download list acme
+jobos server download save acme 3
+```
+
+`add` first says when the file begins and ends, about how much room it takes, and which times of the
+stretch are not in it and why, as where nothing was recorded or where there is sound and no picture.
+It has nothing built before you answer `y`; `--yes` leaves the question out. In place of two moments
+you can give `--last 15m` for the last fifteen minutes, or `--meeting` with the identifier that
+`jobos server meetings acme` shows. Where several computers recorded at that time, `--client` says
+which of them you mean. A file holds 20 seconds at the least and four hours at the most. A recorded
+picture can be cut only every few seconds, so the file can begin some seconds before the stretch. It
+shows nothing from after its end, and its last picture can therefore stand longer than it did, by
+three seconds at the most.
+
+The running server builds the files, one after the other, and keeps them until you delete them.
+`list` shows the downloads of the job with their numbers, the newest first, and how each stands.
+`save` copies the files of one into the current directory, or into the one that you name with
+`--into`, where only your account can read them. A file of the same name that is there already is
+not replaced. Where the picture changed its form within the stretch, as with another size of the
+screen, a download has several files. Beside each file lies a text that says which moment every part
+of it shows:
+
+```
+0:00:00  2026-03-14 10:14:57
+0:00:02  2026-03-14 10:15:00
+0:05:02  2026-03-14 10:20:00
+0:10:02  2026-03-14 10:27:00, not in it: 10:25:00 to 10:27:00, where there is sound and no picture
+0:13:02  2026-03-14 10:30:00
+0:18:02  2026-03-14 10:35:00, the end
+Times are acme's clock, UTC.
+```
+
+`jobos server download cancel acme 3` takes back one that is not finished, and `jobos server
+download delete acme 3` deletes one with its files. The recordings stay. When you delete a recording
+that a file was made from, the file goes too ([Deleting a
+stretch](privacy.md#deleting-a-stretch)). How much room all of them may take together is a setting
+([What is recorded, and where it goes](privacy.md#what-is-recorded-and-where-it-goes)).
+
+These commands were tried on Debian 13, with a real server and with an hour that a Mac had recorded.
+None of them has been tried with a server on macOS or Windows.

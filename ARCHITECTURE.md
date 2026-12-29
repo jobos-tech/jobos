@@ -773,7 +773,7 @@ The server listens on `127.0.0.1:8760` unless told otherwise. Three kinds of cal
 |---|---|---|
 | A client | its own token, issued when it is paired | report its status, upload segments, ask what the server already holds of its own uploads, have what it delivered of a stretch deleted, end its own pairing, ask for the plan of a reader of the person's chats and deliver what one read |
 | The owner | the owner token, a file in the server's configuration directory that only the owner's account can read | everything; accepted only on the server's own computer |
-| A browser on the server's computer | a page key: 32 random bytes that the page's script gets for a ticket from `jobos server page`, held by the server in memory for twelve hours | read the jobs, the paired computers, and a job's timeline, pictures, recordings, meetings, tasks, the state of its readers, when words stood on its screens, how far these are read, when words were said in its meetings, what stood on its screens in a stretch of time, what was changed, its settings, what the models of its agent took, its statements with the passages that they quote and the facts among its notes, and its variables without their values; and from the server's own page, unless the browser was signed in to look only, dismiss a task, set the job's settings, set and remove a variable and be given its value, and accept, correct, withdraw and bring back a statement; nothing else |
+| A browser on the server's computer | a page key: 32 random bytes that the page's script gets for a ticket from `jobos server page`, held by the server in memory for twelve hours | read the jobs, the paired computers, and a job's timeline, pictures, recordings, meetings, tasks, the state of its readers, when words stood on its screens, how far these are read, when words were said in its meetings, what stood on its screens in a stretch of time, what was changed, its settings, what the models of its agent took, its statements with the passages that they quote and the facts among its notes, its downloads without their files, and its variables without their values; and from the server's own page, unless the browser was signed in to look only, dismiss a task, set the job's settings, set and remove a variable and be given its value, accept, correct, withdraw and bring back a statement, and ask for a download, cancel it, delete it and be given its files; nothing else |
 
 ```
 GET  /v1/health                           whether a JobOS server answers here (no token)
@@ -843,6 +843,16 @@ GET  /v1/owner/jobs/<job>/play?at=...     the recording that holds a moment, wit
 GET  /v1/owner/jobs/<job>/pieces?start=...&end=...&client=...
                                           what a computer has to play of a stretch: its picture
                                           files in order, and why there is none in between
+GET  /v1/owner/jobs/<job>/downloads       the downloads of a job, how each of them stands, and
+                                          how much room those of all jobs take
+POST /v1/owner/jobs/<job>/downloads       ask for a stretch as video files; with {"dry": true}
+                                          only for what they would hold
+POST /v1/owner/jobs/<job>/downloads/<number>/cancel
+                                          take back one that is not finished
+POST /v1/owner/jobs/<job>/downloads/<number>/delete
+                                          delete one with its files
+POST /v1/owner/jobs/<job>/downloads/<number>/pass
+                                          a pass, with which a browser gets one of its files
 GET  /v1/owner/jobs/<job>/deletions       POST /v1/owner/jobs/<job>/deletions
 POST /v1/owner/page-ticket                a ticket that signs a browser in to the page; with
                                           {"read_only": true} one whose key changes nothing
@@ -851,14 +861,15 @@ POST /v1/owner/stop                       end the server
 GET  /                                    the page, and under /page/ its style sheets and scripts
 POST /v1/page/session                     exchange a ticket for a page key; the answer says
                                           whether that key may change something
+GET  /v1/page/download/<pass>             the file of a download that the pass is for
 ```
 
-Every answer but a picture, a recording and the page's files is a JSON object. An error has `error`,
-a stable word, and `message`, a sentence. Each pairing in the answer of `/v1/owner/clients` has the
-key `computer`, the identifier of the pairing that stands for its computer, and the key `state`, a
-word for what the computer does now ([The page](#the-page)). Beside the pairings that answer has
-`no_room`: null, or the free room and the reserve in bytes (`free`, `reserve`) while the server
-takes no segments ([Archive](#archive)). A client has eight requests.
+Every answer but a picture, a recording, a file of a download and the page's files is a JSON object.
+An error has `error`, a stable word, and `message`, a sentence. Each pairing in the answer of
+`/v1/owner/clients` has the key `computer`, the identifier of the pairing that stands for its
+computer, and the key `state`, a word for what the computer does now ([The page](#the-page)). Beside
+the pairings that answer has `no_room`: null, or the free room and the reserve in bytes (`free`,
+`reserve`) while the server takes no segments ([Archive](#archive)). A client has eight requests.
 [`docs/protocol.md`](docs/protocol.md) describes six of them one by one, for whoever writes a client
 of their own. The other two are those of the reader ([The reader](#the-reader)), which the document
 does not describe yet.
@@ -998,11 +1009,11 @@ Uploaded segments go to `jobs/<job>/recordings/<client>/<day>/` in the server's 
 a row per segment goes into a SQLite index. Raw recordings are the source of truth for what was
 recorded: every transcript and derived view can be rebuilt from them. The index also holds what
 no recording says: the jobs, the pairings, the order in which the segments arrived, which pictures
-were deleted for their age, what a person had deleted, the notes, and what a reader delivered of the
-person's chats. It holds the words that were heard in the sound, and those that were read on the
-screens as well. The latter come from the
-pictures, and cannot be read again once these are deleted. It does not stand in for a file: a
-segment whose file is gone from the archive is taken again when its client offers it.
+were deleted for their age, what a person had deleted, the downloads that somebody asked for, the
+notes, and what a reader delivered of the person's chats. It holds the words that were heard in the
+sound, and those that were read on the screens as well. The latter come from the pictures, and
+cannot be read again once these are deleted. It does not stand in for a file: a segment whose file
+is gone from the archive is taken again when its client offers it.
 
 The order of arrival is a number in the segment's row, its arrival, which is larger than every
 number that was given before. A segment that is delivered again replaces its row and gets a new
@@ -1039,7 +1050,8 @@ Pieces that are being written at that moment count with all of their bytes, so t
 fit and do not fit together are not both taken. What had arrived of the segment stays, the delivery
 goes on from there, and nothing is deleted to make room. The reserve holds back segments, and where
 less than 0.2 gigabytes are free beside it the screens are not read either ([The words on the
-screens](#the-words-on-the-screens)). The index, the transcripts and the notes are written as
+screens](#the-words-on-the-screens)). No download is built that would take from it ([A stretch as a
+file](#a-stretch-as-a-file)). The index, the transcripts and the notes are written as
 before, and other programs write on the disk too, so it can still fill, and a piece that cannot be
 written then is refused with `storage`.
 
@@ -1207,6 +1219,14 @@ ends every deletion that does not say how many statements it took. That is the f
 deletion writes, and nothing is removed then. `jobos server delete` says that the server has to be
 started again. The request of a recorded computer waits there until a newer server runs.
 
+A download that is made from a removed recording goes whole, with all of its files, because no file
+can lose a part of itself ([A stretch as a file](#a-stretch-as-a-file)). The names of the recordings
+decide that and not the times, so a download of another computer stays. The plan of the deletion
+names the downloads. One that was asked for since then goes too and is named in the answer. Where
+one is being built, the deletion waits for the end of its build, ten seconds at most, before it
+removes the recordings. A recorded computer that has its own recordings deleted takes the downloads
+with them in the same way, and is told how many went.
+
 SQLite overwrites a row that is deleted from the records file, and the log that it keeps beside that
 file is emptied. Where another program reads the records for longer than half a minute the log stays
 as it is, and the deletion counts as done all the same. The server notes that, and tries again after
@@ -1249,7 +1269,7 @@ A pipeline is a function of the archive that writes derived data for a job. The 
 the order they are being built:
 
 1. **Timeline**: what happened when, from the segment index; a picture of the screen at any moment;
-   a clip of any stretch ([A stretch as a file](#a-stretch-as-a-file)).
+   any stretch as video files ([A stretch as a file](#a-stretch-as-a-file)).
 2. **Meetings**: stretches in which a computer played sound are meetings, whatever its microphone
    heard; each gets a transcript with the two sides kept apart.
 3. **Memory**: what is known about the job. It is built as notes that the server keeps and that
@@ -2529,29 +2549,30 @@ cookie, because a cookie belongs to a host and not to a port: every other progra
 page on the same computer would be sent it. The server holds tickets and keys in memory alone, as
 their SHA-256, so none outlives the server's process.
 
-`CHANGES` has eight entries: a task is dismissed, a job's settings are set or cleared, a variable of
-a job is set, one is removed, the value of one is asked for, statements are accepted, one is
-corrected, and one is withdrawn or brought back. The question for a value changes nothing. It stands
+`CHANGES` has twelve entries: a task is dismissed, a job's settings are set or cleared, a variable
+of a job is set, one is removed, the value of one is asked for, statements are accepted, one is
+corrected, one is withdrawn or brought back, and a download is asked for, canceled, deleted and
+saved. The value of a variable and the pass with which a file is saved change nothing. They stand
 there because a key that only looks is for a screen that others see. An entry names the words that
 the body may have, and for the dismissal the one body that is taken, because the address alone would
 grant more than the page offers: the request that closes a task also takes a note and another reason
 from a program with the owner token. A statement is withdrawn and brought back with an empty body.
-A change from the page has to come from this computer, to an
-address of that list, with a key that may change something, and from the server's own page, which
-the browser names in `Origin`. Its body is held against the list last. `jobos server page
---read-only` gives a key that opens nothing of this list. The page then says beside its name that it
-reads only, and makes no control that would change something.
+A change from the page has to come from this computer, to an address of that list, with a key that
+may change something, and from the server's own page, which the browser names in `Origin`. Its body
+is held against the list last. `jobos server page --read-only` gives a key that opens nothing of
+this list. The page then says beside its name that it reads only, and makes no control that would
+change something.
 
 Each change that the page can make leaves a line in the records, whichever way it was made
 (`jobos/server/changes.py`): the moment, the way, the job, a word for what was changed and the name
-of the thing. The line is written in the transaction that makes the change. A task is named by its
-number, a setting or a variable by its name, and a statement by its identifier; no text, no value
-and no description stands in a line. Statements that are accepted together leave one line with their
-number. A program that closes a task because it needs no reply leaves a line too. A task that is
-closed because its draft was read in the chat, or because an agent's card for it has ended, leaves
-none, and a deletion has a list of its own ([Deleting a stretch](#deleting-a-stretch)). `jobos
-server changes` prints the lines. An older JobOS leaves the table alone, and what is changed with
-that one is missing from it.
+of the thing. The line is written in the transaction that makes the change. A task and a download
+are named by their numbers, a setting or a variable by its name, and a statement by its identifier;
+no text, no value and no description stands in a line. Statements that are accepted together leave
+one line with their number. The server leaves a line as well when it has built a download. A program
+that closes a task because it needs no reply leaves a line too. A task that is closed because its
+draft was read in the chat, or because an agent's card for it has ended, leaves none, and a deletion
+has a list of its own ([Deleting a stretch](#deleting-a-stretch)). `jobos server changes` prints the
+lines. An older JobOS leaves the table alone, and what is changed with that one is missing from it.
 
 The page is served, a ticket is exchanged and a key is honored only for a browser on the server's
 own computer: the connection comes from a loopback address, no proxy says that it passed the
@@ -2579,9 +2600,10 @@ from it.
 
 ### A stretch as a file
 
-`jobos/server/building.py` makes video files of a stretch of a recorded day. Nothing asks it for one
-yet: the list of what a person asked for, the limits on it, the commands and the buttons of the page
-are planned. It is given recordings of one computer and an empty directory, and all that it writes
+A person can keep a stretch of a recorded day as video files. Such a download is asked for with
+`jobos server download` or by a request that the page may make. `jobos/server/downloads.py` keeps
+what was asked for and has it built, one download after the other. `jobos/server/building.py` makes
+the files. It is given recordings of one computer and an empty directory, and all that it writes
 lies there.
 
 A file holds what the page plays. Of each picture recording of the stretch the same MP4 file is made
@@ -2613,6 +2635,45 @@ piece and before each join whoever asked for the files is told how many bytes ar
 can refuse them. Every program of a build is ended with it: once nobody waits for the files any
 more, once a piece takes longer than two minutes or a join longer than half an hour, once the files
 take more room than they were given, and where JobOS itself fails.
+
+A download is a row in the index that says where it stands: it waits, is being built, is ready, has
+failed, was canceled, or is being removed. Beside it stand the names of the recordings that it is
+made from, by which a deletion finds it ([Deleting a stretch](#deleting-a-stretch)). They are looked
+up when it is asked for and anew when its build begins, and no other recording is read. Before a
+person asks for one he is told what its files would hold: when they begin and end, how much room
+they take, and what of the stretch is in none of them, with the reason. What the asking would refuse
+is refused there with the same sentence: a stretch of less than 20 seconds or more than four hours,
+one that several computers recorded, one without a picture, and one that cannot be cut near its
+beginning.
+
+All downloads take 10 gigabytes together at most, or as many as `downloads_gb` says. With `0` none
+is built. A row counts with all that its build can take, a little more than twice what its
+recordings take, until it is ready, and with its files from then on. The sum is taken in the
+transaction that adds the row, so two that ask at the same moment cannot both have the last room.
+The reserve for recordings (`min_free_gb`) stays free beside that ([Archive](#archive)): the server
+looks at the disk when a download is asked for, before each piece and before each join, and a build
+that would take from the reserve ends. A lower limit deletes nothing, and neither does the limit of
+days for video, because somebody asked for this copy.
+
+The finished files lie in `jobs/<job>/downloads/` in the data directory, and each build has a
+directory of its own beside them. The files are written to the disk and moved to their place before
+the row says that they are ready. That a download goes is written down before the first of its files
+is removed, and its row goes last. So a server that is killed at any moment leaves no copy that
+nobody knows of. One that starts removes the directories of builds and every file that no finished
+download names, before it answers anybody, and builds again what was being built. In that directory
+it leaves alone what does not have the name of such a file. A file that Windows does not let go of
+is tried again every minute, and its bytes count until it is gone. A server that ends does not wait
+for a build: it ends its program, and the next server begins that download anew.
+
+A browser sends no key with a link. So it gets a file with a pass: 32 random bytes that are good
+once, for a minute and for this one file. They stand in the address, and the server keeps their
+SHA-256 in memory beside those of the tickets. The address takes nothing else, and is answered only
+for a browser on the server's own computer. A pass that was used, is too old or was never given, a
+download that was deleted since and a file that cannot be opened are all refused with one sentence,
+which tells nobody what is there. The server's log is written without the pass.
+
+`jobos server download save` copies the files for the account alone, because they are recordings of
+a screen. It writes a text beside each that says which moment every piece shows.
 
 ## Install and upgrade
 
@@ -3474,7 +3535,8 @@ Speech recognition, which is heavy, then runs only on the stretches that were fo
 | Installing through a person's own agent | built: `docs/agent-install.md`, which a coding agent follows and which the README names in one sentence to say to it; tests hold that the guide gives every command in it and that it says what is recorded before the command that starts the recording; not yet tried: that an agent follows it |
 | Updating | built: `jobos update`, with `--copy-records`, and `jobos update --finish`; tried on 29 December 2026 with real programs on Debian 13 with GNOME 48 on Wayland, on Windows 11 and on macOS 27, the update itself from the archive of the main branch: a server and a recorder that start at login were ended and started again from the newer JobOS, and every recording was there afterward; `--copy-records` with the way back, an update that found nothing newer, one without a network, one with a recorder that was paused, and one beside a server or a recorder that was started by hand did what [the guide](docs/update.md) says, which has the rest of what was tried and for how long nothing was recorded; on Debian a Hermes agent with a running gateway was beside them; not yet tried: an update beside a Hermes agent on Windows or macOS, on a disk that is full, and on Windows from a JobOS that was installed from a clone, and three things that were changed after the trials: the last words of both install scripts, an update on Windows from an archive that finds nothing newer, and one that is broken off while uv works |
 | Removing JobOS | built: `jobos uninstall` shows what is on the computer, asks twice and removes it, the tool last; its tests have stand-ins for the systems' own tools, for uv and for Hermes, and build 1,297 made-up states of a computer from numbers, of which an everyday run takes 514; tried on Debian 13 with Xfce, with uv, systemd, Hermes Agent 1.1.2 and a real server and recorder, by scripts and at the desktop's own terminal: after a no to the second question the recordings, the records and the settings were there, two small files of notes with the recordings (`recorded-for.json` and `uploaded.json`), and nothing else of JobOS's, and with `--delete-data` only the person's own files; the last recordings reached the server before the pairing ended, and none that had been deleted did; a command that was ended with Ctrl-C went on when it was run again; the picture that an agent had looked at went with the plugin; a second copy of JobOS stayed whole while the first was removed; and after a restart nothing of JobOS started; changed since then and not tried again there: what stays noted of a deletion while the disk with the recordings is away, the counts of an agent's requests, and the notes that stay with a recording which could not be removed; tried on macOS 27.2, typed in Terminal: what the plan named went, the recordings that were to stay were unchanged, System Settings listed JobOS no longer, and a second copy of JobOS ran on; not yet tried: Windows, where only the tests have run, a Hermes agent on macOS, a Wayland desktop, a disk that is really away, a server on another computer, the reader's session in a browser, and a package that keeps files of its own |
-| Timeline | stretches of recording to the second they ended and a picture at any moment, from the command line and the owner API, tried with the files of real recorders on Debian 13, on macOS 27.2 and on Windows 11; a page of the server whose timeline shows the last twelve hours or one day of a job and plays a recording with its sound (`jobos server page`), tried with the recordings of a real recorder in Firefox ESR on Debian 13 with GNOME 48, in Safari and in Chrome on macOS 27.2 and in Microsoft Edge on Windows 11: the day and its bars, the picture at a clicked moment, the recording played from there and, in each of them but Chrome, a meeting's transcript beside the player; changed since then, and tried in Firefox 153 on Debian 13 with GNOME 48, in a window of three sizes down to 1024 by 600, with the recordings of a real recorder over two days: one bar for a computer that was paired seven times in a day, a click and a key that land on a recorded moment, the picture and the button below it in sight together, a link from before the change, and a recording that plays on into the next file with a break of less than a second; built since then, run in Chrome and in Firefox without a window against recordings made for the test, and not yet tried on a real desktop: a recording that plays on over a new pairing, a key with Alt, Ctrl or the command key that is left to the browser, views with a link and an address for each, and an address that begins a clean page in a tab that was signed in; built since then as well, run in Chrome 159 and in Firefox ESR 153 on Debian 13 without a window, with a real server, and not yet tried on a real desktop, in Safari or in Edge: the last twelve hours, with which the page opens, over a midnight, with recordings that ffmpeg made, on whose bars the ones with sound stood high; the keys `j` and `k`, which went through their four meetings; a chosen stretch, which was dragged with the mouse, typed into the two fields and trimmed with the keys, with its six pictures, and of which an hour and five minutes were watched at double speed, over a break and ten minutes with sound alone, to the last moment, in files that ffmpeg made in the size and at the rate of a recorder's; and the view of the computers beside a real recorder with the example's test picture, which was paused, resumed and stopped, and each time the page said so within two minutes; in Chrome that recorder's files came into the last hours by themselves, each within a minute after it was closed; not yet tried: a locked or a dark screen in that view, the sound of a real day on the bars, and a finger that drags over one; built and not yet tried on a real system: the picture where one pairing of a computer follows another, and the page of a server under which an update has replaced the installed files; the page as it was before it had views was used in Firefox with GNOME 48 on a computer's first day: after two and a half minutes of recording the recorded time was one or two pixels wide in the bar, a click chose a moment before it, the arrow keys led to recorded ones, the times and the pictures were right and the recording played to its end, but the keys go by whole minutes and gave no way to choose a second, and the transcript beside the player showed the first nine of its 37 lines whatever moment of the meeting was chosen; not yet tried through a forwarded port; clips: the part of the server that makes video files of a stretch ([A stretch as a file](#a-stretch-as-a-file)) is built, and nothing asks it for one yet; tried on Debian 13 with ffmpeg 7.1.6 and the files of real recorders on Linux, macOS and Windows 11: every picture was at its place and the sound stayed with it, a change of the screen's size gave a second file, and in Chrome 159 and in Firefox ESR 153 without a window a file played over its borders and ended with its stretch; not yet tried with another ffmpeg, in Safari or in the players of the systems |
+| Timeline | stretches of recording to the second they ended and a picture at any moment, from the command line and the owner API, tried with the files of real recorders on Debian 13, on macOS 27.2 and on Windows 11; a page of the server whose timeline shows the last twelve hours or one day of a job and plays a recording with its sound (`jobos server page`), tried with the recordings of a real recorder in Firefox ESR on Debian 13 with GNOME 48, in Safari and in Chrome on macOS 27.2 and in Microsoft Edge on Windows 11: the day and its bars, the picture at a clicked moment, the recording played from there and, in each of them but Chrome, a meeting's transcript beside the player; changed since then, and tried in Firefox 153 on Debian 13 with GNOME 48, in a window of three sizes down to 1024 by 600, with the recordings of a real recorder over two days: one bar for a computer that was paired seven times in a day, a click and a key that land on a recorded moment, the picture and the button below it in sight together, a link from before the change, and a recording that plays on into the next file with a break of less than a second; built since then, run in Chrome and in Firefox without a window against recordings made for the test, and not yet tried on a real desktop: a recording that plays on over a new pairing, a key with Alt, Ctrl or the command key that is left to the browser, views with a link and an address for each, and an address that begins a clean page in a tab that was signed in; built since then as well, run in Chrome 159 and in Firefox ESR 153 on Debian 13 without a window, with a real server, and not yet tried on a real desktop, in Safari or in Edge: the last twelve hours, with which the page opens, over a midnight, with recordings that ffmpeg made, on whose bars the ones with sound stood high; the keys `j` and `k`, which went through their four meetings; a chosen stretch, which was dragged with the mouse, typed into the two fields and trimmed with the keys, with its six pictures, and of which an hour and five minutes were watched at double speed, over a break and ten minutes with sound alone, to the last moment, in files that ffmpeg made in the size and at the rate of a recorder's; and the view of the computers beside a real recorder with the example's test picture, which was paused, resumed and stopped, and each time the page said so within two minutes; in Chrome that recorder's files came into the last hours by themselves, each within a minute after it was closed; not yet tried: a locked or a dark screen in that view, the sound of a real day on the bars, and a finger that drags over one; built and not yet tried on a real system: the picture where one pairing of a computer follows another, and the page of a server under which an update has replaced the installed files; the page as it was before it had views was used in Firefox with GNOME 48 on a computer's first day: after two and a half minutes of recording the recorded time was one or two pixels wide in the bar, a click chose a moment before it, the arrow keys led to recorded ones, the times and the pictures were right and the recording played to its end, but the keys go by whole minutes and gave no way to choose a second, and the transcript beside the player showed the first nine of its 37 lines whatever moment of the meeting was chosen; not yet tried through a forwarded port |
+| Downloads | a stretch of a day as video files ([A stretch as a file](#a-stretch-as-a-file)): asked for, listed, saved, canceled and deleted with `jobos server download` or by a request of the page, built one after the other while the server runs, and deleted with a recording that they are made from; tried on Debian 13 with ffmpeg 7.1.6 and the files of real recorders on Linux, macOS and Windows 11: every picture was at its place and the sound stayed with it, a change of the screen's size gave a second file, and in Chrome 159 and in Firefox ESR 153 without a window a file played over its borders and ended with its stretch; tried there with a real server and an hour that a Mac had recorded: a file was asked for by a command, built, saved, and fetched with a pass, one was canceled while it was built, and two were deleted with a minute that was in them; a server that was killed at nine places of a build left nothing that the next one did not remove, and the file was built again; a build ended with a sentence where the disk had filled up; of two commands that asked for the last room at the same moment one had it, each of 25 times; four hours, which were that hour four times over, were built in 99 seconds beside a program that recorded 1920 by 1080 pixels, which lost no picture; not yet tried with another ffmpeg, in Safari, in the players of the systems, or with a server on macOS or Windows |
 | Meetings and transcripts | built: the server finds meetings from the sound a computer played and makes a transcript of each, with the two sides kept apart; from the command line, the owner API, the plugin and the page; tried with synthetic voices on Debian 13 with Xfce and with GNOME 48, on macOS 27.2 and on Windows 11, with the built-in recognizer installed by uv beside JobOS: what was played to the computer, and on Debian 13 also what was played into a stand-in for its microphone, was found as one meeting, and the transcript held each sentence as one turn of the right side, in the order said; on Windows 11 the recognizer needed Microsoft's Visual C++ runtime, which JobOS named with the line that installs it, and no process of a transcript outlived its server, before `taskkill` was started by its path; a recognizer as `command` was tried on Debian 13 with a program that prints a fixed list; the line that JobOS prints to install the recognizer was run there as printed, for a JobOS from a Git repository with three other packages beside it, and kept all three; with GNOME 48 a talk of three and a half minutes was listed as one meeting a quarter of an hour after its end, that line installed the recognizer for a JobOS from a clone while the server and the recorder ran, and a minute and a half later the transcript was there: 37 lines, all of them of the other side, as they should be, with four wrong words, one of which turned a sentence into its opposite; over two transcripts the server's unit took 1.7 GB of memory at its peak; that each recording of a call is heard while the call goes on was tried on Debian 13 in real time, with the built-in recognizer and 21 minutes of read speech that a program delivered in the place of a recorder, on a computer that was busy with other work: the words of a recording were there 39 to 67 seconds after it had arrived, and the last ones 278 seconds after they were said; of 2,679 words 48 were wrong or added, and 35 were wrong, added or missing where the same sound was heard as a whole; six of the 48 stood within five seconds of a border between two recordings, which had cut a word or a sentence in two; not yet tried with a call in a meeting program, with people's voices or, on macOS and Windows, with anything said at the computer; what the server holds back during a call was not tried in one, and no recorder says yet whether the far side is quiet; built and not yet tried on a real system: the lines of the server's log about a transcript, the line that installs the recognizer for a JobOS from a packed archive, and a recognizer of the person's own that is found among winget's links; that a transcript asks nobody once the model is there was tried on Debian 13, in a place without a network where every name and every connection that the process asked for was written down, and has not been tried on macOS or Windows; the search in what was said, with `jobos server search`, a request of the owner and the agent's tool `jobos_said`: tried on Debian 13 with a real server and transcripts written for the trial, where the command, the request and the tool, which a script asked through `jobos mcp`, gave the same place, a page key that only reads was answered too, and the server's log had none of the words; timed there over made-up transcripts of 1,250 meetings of an hour; not yet tried: with the transcripts of real meetings, by a model, and on macOS or Windows |
 | Statements | built: the records, the check of a quote against a transcript or a document, what the person can do with a statement, what a deletion takes, the requests about all of this, the commands of `jobos server statement`, and what an agent does with them: `jobos_recall` gives them beside the notes, `jobos_add_statements` writes them from a meeting or a document that the same chat has read, or for a day, and the daily pass reads the new meetings for them where the job's setting `read_meetings` is on, which it is not as shipped; tried on Debian 13 at a terminal at which a script typed, beside a real server and after it was stopped, with a meeting, a document and a fact that were made for the test and with statements that a script sent over HTTP as an agent would: they were listed, found, shown, accepted, corrected, withdrawn, brought back and removed, two of them were made into a text for a chat, a quote that nobody had said was refused, accepting, correcting, withdrawing and bringing back each left a line in `jobos server changes`, and no word that was looked for stood in the server's log; tried with Hermes Agent 1.1.1 and OpenAI's `gpt-6.2-sol` on one meeting of 25 minutes that a machine spoke from a script with ten things worth keeping: the daily pass read it in four runs from the same records, each time after it had written the records of the meeting and of the day, and wrote 11 or 12 statements, whose 47 quotes the server found at the first try; nine or ten of the ten things were among them, and nothing that was taken back, only named or only asked for in the meeting stood there as settled; chats found them with `jobos_recall` and, since its description asks for it, said while they were unread that nobody has checked them; with the setting off the pass wrote its records and no statement; not yet tried: statements that an agent wrote of a real meeting, a document or a day, the commands in the hands of a person, another model, and anything on macOS or Windows |
 | The words of the screens | built: where a recognizer is installed, the package `rapidocr` or the program Tesseract, the server reads the words on the recorded screens by itself and keeps them; `jobos server search`, `activity` and `text` and three requests of the owner answer from them, and so do the agent's tools `jobos_activity` and `jobos_search`, with which no model has been tried; the view Search of the server's page shows each place with its picture, and beside it what was said in the meetings; an exact moment gives the picture that was read; tried on Debian 13 with Tesseract 5.5.0 and a server that was given recordings of made pages, each of five minutes in 1920 by 1080 pixels with nine pages: the first words were there 31 seconds after the delivery and those of all nine pages after 134, for 28 seconds of one processor, and on a busier computer after 264; a server that was ended in the middle of a picture left none behind, one that was killed there left four until the next start, and the next server read what was missing; a recording that was deleted while it was read was gone half a second later, with its words and its pictures; the two recognizers read pictures made for the test, with RapidOCR 3.10.1 and Tesseract 5.5.0, and with a model of the package missing or damaged nothing was fetched; the search and the text of a stretch were tried with words written for the test, among them an invented hour, and each place led to the picture that was read, in recordings that ffmpeg made; the first search in the records of a made-up year, with nothing of them in the computer's memory, took between 4 and 29 seconds, and mostly less than one second when it was asked again; the view Search was tried in Chrome 159 and in Firefox ESR 153 on Debian 13 without a window, with a real server, recordings of made pages that Tesseract had read and a transcript that was written for it: from the key `/` to a place and to its moment on the timeline with the keyboard alone, and back to that place, with the first places after less than a tenth of a second and the first picture after 0.2 to 2 seconds, on a computer that was busy with other programs; in the records of a made-up month the first places came after 0.1 to 0.2 seconds, after up to 1.4 where the records were not in the computer's memory yet, and after 0.8 to 1.6 for a word that stood on nearly every screen; and it showed the recordings of a real recorder, of a test pattern in which Tesseract saw letters; not yet tried: that view on a real desktop, in Safari and in Edge, the words of a real screen and a day of them, what the reading costs of the processor and the disk over a day, `rapidocr` in the server's own reading, the line that installs it, and anything on macOS or Windows |

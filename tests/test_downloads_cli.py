@@ -9,10 +9,11 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import files, ring
-from jobos.server import building, clock, downloads_cli, pieces, running
+from jobos.server import building, clock, downloads, downloads_cli, pieces, running
 from jobos.server.building import Made
 from jobos.server.downloads import GIGABYTE
 from tests.care_records_case import P, T0
+from tests.documents import flat, read
 from tests.test_care_records_commands import CommandCase, Keyboard
 from tests.test_downloads_deletion import Builds
 
@@ -428,6 +429,29 @@ class TakingBack(Case):
 
     def refuses_to_remove(self):
         return Builds.refuses(self)
+
+
+class TheGuide(unittest.TestCase):
+    def test_the_text_beside_a_file_is_the_one_that_is_written(self):
+        gap = {"from": T0 + 600, "to": T0 + 720, "why": "sound"}
+        made = {"files": [{"ends": T0 + 1200, "gap": []}], "pieces": [
+            {"file": 1, "second": second, "moment": moment, "gap": gaps}
+            for second, moment, gaps in (
+                (0.0, T0 - 2.7, []), (2.72, T0, []), (302.74, T0 + 300, []),
+                (602.76, T0 + 720, [gap]), (782.78, T0 + 900, []))]}
+        lines = downloads_cli._within(made, 1, clock.by_zone("acme", "UTC"))
+        self.assertIn("\n```\n" + "\n".join(lines) + "\n```\n", read("docs/page.md"))
+
+    def test_the_numbers_are_those_of_the_code(self):
+        self.assertEqual((downloads.LIMIT_GB, downloads.SHORTEST_SECONDS, building.LONGEST_SECONDS),
+                         (10, 20, 4 * 3600))
+        self.assertIn("A file holds 20 seconds at the least and four hours at the most",
+                      flat("docs/page.md"))
+        self.assertIn("a stretch of less than 20 seconds or more than four hours",
+                      flat("ARCHITECTURE.md"))
+        self.assertIn("All downloads take 10 gigabytes together at most", flat("ARCHITECTURE.md"))
+        self.assertIn("take 10 gigabytes together at the most, for all jobs, or as many as "
+                      "`downloads_gb` in `server.json` says", flat("docs/privacy.md"))
 
 
 if __name__ == "__main__":
