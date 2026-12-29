@@ -141,6 +141,27 @@ _MENTIONS = r"""
   };
 """
 
+# The id of the one message of the pane that was deleted, or '' where the page does not tell.
+# What the application leaves in the place of a deleted message was not seen on the page of a
+# real account yet. It is expected to be a row that keeps its id and shows nothing in the
+# elements of its words and its files: no text, no file's card and no picture of any kind.
+#
+# A page that is still drawing has such rows as well. So nothing is said while the pane shows
+# a busy mark, nor unless every other message of it shows something and there is another one.
+# Where two rows are without anything, neither is said to be deleted.
+_GONE = r"""
+  const goneIn = (pane, mids) => {
+    if (pane.querySelector('[role=progressbar]')) return '';
+    const empty = mids.filter((mid) => {
+      const parts = pane.querySelectorAll(
+        '[id="content-' + mid + '"], [id="attachments-' + mid + '"]');
+      return ![...parts].some((part) => (part.innerText || '').trim()
+        || part.querySelector('img, [role=group][aria-label]'));
+    });
+    return empty.length === 1 && mids.length > 1 ? empty[0] : '';
+  };
+"""
+
 # The chat list as the page shows it now, and what tells a page of the application from any
 # other page: whether it is shown, its title and its host.
 #
@@ -261,14 +282,15 @@ UP = r"""() => {""" + _PANE + r"""
 # card (`[role=group][aria-label]`) that shows a picture and no name adds its label to the
 # files, after the lines that are shown, which stay as they are: a later change of them is
 # how an edited message is known. Pictures in the words (`img` whose `itemtype` names an
-# `AMSImage`) are counted. The names that a message mentions are its `mentions`, a key that
-# is left out where there is none.
+# `AMSImage`) are counted. The names that a message mentions are its `mentions`, and a
+# message that was deleted has `gone`, which is true, and no author, whatever its row shows.
+# Both keys are left out where there is nothing to say.
 #
 # Instead of messages the answer is `{error: 'wrong_chat'}` while the header does not carry
 # the conversation's id, `{error: 'no_pane'}` without a message pane, and
 # `{error: 'panes'}` with more than one.
 MESSAGES = r"""({id, after, overlap}) => {""" + (
-    _CUT + _IS_MESSAGE + _PANE + _QUIETLY + _MENTIONS) + r"""
+    _CUT + _IS_MESSAGE + _PANE + _QUIETLY + _MENTIONS + _GONE) + r"""
   if (!document.getElementById('chat-header-' + id)) return {error: 'wrong_chat'};
   if (!panes.length) return {error: 'no_pane'};
   if (!pane) return {error: 'panes'};
@@ -282,6 +304,7 @@ MESSAGES = r"""({id, after, overlap}) => {""" + (
   const held = mids.filter((mid) => Number(mid) <= floor)
     .sort((one, other) => Number(one) - Number(other));
   const again = new Set(held.slice(Math.max(0, held.length - count)));
+  const gone = quietly(() => goneIn(pane, mids), '');
   const rows = [];
   let oldest = '';
   for (const mid of mids) {
@@ -312,6 +335,7 @@ MESSAGES = r"""({id, after, overlap}) => {""" + (
       files: files.slice(0, 10),
       images: body ? body.querySelectorAll('img[itemtype*="AMSImage"]').length : 0,
       ...(mentions.length ? {mentions} : {}),
+      ...(mid === gone ? {author: '', gone: true} : {}),
     });
   }
   const title = shown(document.querySelector('[data-tid=chat-title]')).trim();

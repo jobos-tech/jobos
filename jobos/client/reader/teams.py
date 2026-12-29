@@ -125,7 +125,7 @@ else."""
 
 MESSAGE_ID = re.compile(scripts.MESSAGE_ID)
 
-MARKED = ("mentions",)
+MARKED = ("mentions", "gone")
 """What the page says of some messages and not of others. A message has such a key only where
 the page says it, so that a page without the mark gives the message as if nobody had looked."""
 
@@ -222,7 +222,8 @@ def read(browser, tab, listed: list, plan: dict, since: int, clock=time) -> dict
       mark stands, and empty otherwise. A message has `id`, `author`, `sent` (the id as a
       number), `text`, `quote`, `files`, `images` and `context`, which is true for a
       message that is not newer than `since`. One that mentions somebody has `mentions` as
-      well, the names as the page shows them. The first read of a chat gives every message
+      well, the names as the page shows them, and one that was deleted has `gone`, which is
+      true, with an empty `author` and `text`. The first read of a chat gives every message
       after `since` and the newest older ones, at most `CONTEXT` of them. A later read
       gives every message newer than the newest one the server holds, and with them the
       newest ones it holds already, at most `OVERLAP` and as far as they stand at the end

@@ -22,6 +22,8 @@ How it behaves, which is what the reader's waits and retries are for:
   to its end it shows the newest again.
 - A message with `mentions` has a mark around each of these names in its words. The mark names
   its kind in its `itemtype`, as a picture's does.
+- A message with `deleted` is a row with its id and its time and nothing beside them. That is
+  what the reader expects of a deleted message, and no such row of the application was seen.
 - With `side_pane` the page holds a second message pane from its first frame on, beside
   the chat, with one message in it. With `pinned` an open chat shows its newest message
   once more above the pane, in other words and under the same ids as in the pane.
@@ -121,6 +123,8 @@ def chats() -> list:
         message(0, "Ben Sample"),
         message(1, "Ben Sample", "Ada Example and User Name, who of you has the notes?",
                 mentions=["Ada Example", "User Name"]),
+        message(2, "Ben Sample", deleted=True),
+        message(3, text="I have them."),
     ]
     return [
         chat(RELEASE, "Release planning", release, unread=True, badge=2),
@@ -303,6 +307,12 @@ function drawMessage(message) {
     return row;
   }
   row.setAttribute('data-mid', message.id);
+  const sent = new Date(Number(message.id.slice(0, 13))).toISOString();
+  const time = make('time', {id: 'timestamp-' + message.id, datetime: sent}, sent.slice(11, 16));
+  if (message.deleted) {
+    row.append(time);
+    return row;
+  }
   const body = make('div', {id: 'content-' + message.id});
   if (message.quote) {
     body.append(make('div', {'data-tid': 'quoted-reply-card'},
@@ -317,10 +327,7 @@ function drawMessage(message) {
     body.append(make('img', {itemtype: 'https://example.com/schema/AMSImage', alt: '',
                              width: '32', height: '24'}));
   }
-  const sent = new Date(Number(message.id.slice(0, 13))).toISOString();
-  row.append(make('span', {id: 'author-' + message.id}, message.author),
-             make('time', {id: 'timestamp-' + message.id, datetime: sent}, sent.slice(11, 16)),
-             body);
+  row.append(make('span', {id: 'author-' + message.id}, message.author), time, body);
   if (message.files || message.lines) {
     const box = make('div', {id: 'attachments-' + message.id});
     for (const file of message.files || []) {

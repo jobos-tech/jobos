@@ -1,5 +1,5 @@
 """What the reader says of a chat and of a message beside the words: what kind a chat is and
-where it opens, and whom a message mentions.
+where it opens, whom a message mentions, and that one was deleted.
 
 The server goes by it to tell which message is meant for the person. The forms that the reader
 expects were not seen on the page of a real account, so the tests hold two things: that a form
@@ -16,6 +16,7 @@ from tests import reader_chrome
 from tests import reader_teams_page as fixture
 from tests.test_reader_teams import (A, B, SINCE, TAB, Case, Clock, at, chat, message,
                                      row)
+from tests.test_server_tasks import TasksCase, delivery, listed, read, said
 
 HEX = "0a1b2c3d" * 4
 """The part of a group's id before its ending: 32 hexadecimal digits."""
@@ -98,9 +99,10 @@ class InADelivery(Case):
     def test_what_the_page_says_of_a_message_beside_its_words_is_delivered(self):
         page = self.page(chat(A))
         page.answers["messages"] = [{"title": "Chat a", "oldest": at(0), "rows": [
-            row(0), {**row(1), "mentions": ["Ben Sample"]}]}]
-        self.assertEqual(self.one(A, last={A: at(4)})["messages"],
-                         [message(0), {**message(1), "mentions": ["Ben Sample"]}])
+            row(0), {**row(1), "mentions": ["Ben Sample"]}, {**row(2), "gone": True}]}]
+        self.assertEqual(self.one(A, last={A: at(4)})["messages"], [
+            message(0), {**message(1), "mentions": ["Ben Sample"]},
+            {**message(2), "gone": True}])
 
 
 class OnThePage(unittest.TestCase):
@@ -112,9 +114,9 @@ class OnThePage(unittest.TestCase):
         cls.chrome = reader_chrome.Chrome(program)
         cls.addClassCleanup(cls.chrome.close)
 
-    def rows(self, *messages, change=None):
-        """What the reader's script gives of an open chat with these messages. `change` is a
-        script that runs in the page before."""
+    def rows(self, *messages, change=None, after=""):
+        """What the reader's script gives of an open chat with these messages, or of those
+        that came `after` one. `change` is a script that runs in the page before."""
         self.chrome.show(fixture.page([fixture.chat(fixture.RELEASE, "Release", messages)]))
         self.chrome.frame(TAB)
         self.chrome.evaluate(TAB, scripts.OPEN, fixture.RELEASE)
@@ -122,10 +124,8 @@ class OnThePage(unittest.TestCase):
         self.chrome.frame(TAB)
         if change:
             self.chrome.evaluate(TAB, change)
-        found = self.chrome.evaluate(TAB, scripts.MESSAGES, {"id": fixture.RELEASE, "after": "",
-                                                             "overlap": 0})
-        self.assertEqual([row["id"] for row in found["rows"]], [row["id"] for row in messages])
-        return found["rows"]
+        return self.chrome.evaluate(TAB, scripts.MESSAGES, {
+            "id": fixture.RELEASE, "after": after, "overlap": 0})["rows"]
 
 
 class WhomAMessageMentions(OnThePage):
@@ -195,16 +195,125 @@ class WhomAMessageMentions(OnThePage):
         self.assertEqual(found, {"id": fixture.at(0), "author": "Ada Example",
                                  "text": self.TEXT, "quote": "", "files": [], "images": 0})
 
-    def test_a_whole_read_delivers_the_names(self):
+
+class AMessageThatWasDeleted(OnThePage):
+    DELETED = fixture.message(1, deleted=True)
+    GONE = {"id": fixture.at(1), "author": "", "text": "", "quote": "", "files": [], "images": 0,
+            "gone": True}
+
+    def test_a_row_without_words_is_gone_only_where_the_others_have_theirs(self):
+        first, second, third = self.rows(fixture.message(0), self.DELETED, fixture.message(2))
+        self.assertEqual(second, self.GONE)
+        self.assertEqual(["gone" in first, "gone" in third], [False, False])
+        # On a page that is still drawing, rows have no words that will have some.
+        for name, messages in (
+                ("the one before it", [fixture.message(0, text=""), self.DELETED,
+                                       fixture.message(2)]),
+                ("the one after it", [fixture.message(0), self.DELETED,
+                                      fixture.message(2, deleted=True)]),
+                ("no other message", [self.DELETED])):
+            with self.subTest(name):
+                self.assertEqual(["gone" in row for row in self.rows(*messages)],
+                                 [False] * len(messages))
+
+    def test_only_messages_are_among_the_others(self):
+        line = {"id": "", "author": "", "text": ""}
+        sending = {"id": fixture.SENDING, "author": "User Name", "text": ""}
+        self.assertEqual(self.rows(fixture.message(0), self.DELETED, line, sending)[1], self.GONE)
+        self.assertEqual(["gone" in row for row in self.rows(self.DELETED, line, sending)],
+                         [False], "a line of the application says nothing of the messages")
+
+    def test_a_message_that_is_held_and_not_given_is_among_them(self):
+        for text, gone in (("The notes.", True), ("", False)):
+            with self.subTest(text):
+                [found] = self.rows(fixture.message(0, text=text), self.DELETED,
+                                    after=fixture.at(0))
+                self.assertEqual("gone" in found, gone)
+
+    def test_a_quote_a_file_or_a_picture_is_something_that_a_message_shows(self):
+        for more in ({"quote": {"author": "Ada Example", "text": "Who has the notes?"}},
+                     {"files": [{"name": "plan.pdf", "shown": True}]},
+                     {"files": [{"name": "diagram.png", "shown": False}]},
+                     {"images": 1}):
+            with self.subTest(more):
+                bare = fixture.message(0, text="", **more)
+                [first, second] = self.rows(bare, self.DELETED)
+                self.assertEqual(("gone" in first, second), (False, self.GONE))
+                self.assertNotIn("gone", self.rows(bare, fixture.message(1))[0])
+
+    def test_so_is_a_picture_that_is_none_of_those_the_reader_counts(self):
+        """An emoji can be a picture, and a message can be an emoji and nothing else."""
+        first, second = self.rows(
+            fixture.message(0, text=""), self.DELETED, change="""() => {
+                document.querySelector('[id^=content-]').append(document.createElement('img'));
+            }""")
+        self.assertEqual((first["images"], "gone" in first, second), (0, False, self.GONE))
+
+    def test_an_author_that_the_row_still_shows_is_not_given(self):
+        _, second = self.rows(fixture.message(0), fixture.message(1, text="\u00a0"))
+        self.assertEqual(second, self.GONE)
+
+    def test_while_the_pane_loads_no_message_is_said_to_be_deleted(self):
+        for place, gone in (("[data-tid=message-pane-list-viewport]", False), ("#list", True)):
+            with self.subTest(place):
+                found = self.rows(fixture.message(0), self.DELETED, change="""() => {
+                    const mark = document.createElement('div');
+                    mark.setAttribute('role', 'progressbar');
+                    document.querySelector('%s').append(mark);
+                }""" % place)
+                self.assertEqual("gone" in found[1], gone)
+
+    def test_a_look_that_fails_costs_the_mark_and_not_the_messages(self):
+        first, second = self.rows(fixture.message(0), self.DELETED, change="""() => {
+            const pane = document.querySelector('[data-tid=message-pane-list-viewport]');
+            const find = pane.querySelector.bind(pane);
+            pane.querySelector = (selector) => {
+                if (selector.includes('progressbar')) throw new Error('another build');
+                return find(selector);
+            };
+        }""")
+        self.assertEqual((first["text"], second["id"]), ("Message 0", fixture.at(1)))
+        self.assertNotIn("gone", second)
+
+
+class AWholeRead(OnThePage):
+    def test_it_delivers_the_names_and_the_message_that_was_deleted(self):
         self.chrome.show(fixture.page())
-        listed = teams.look(self.chrome, TAB)["rows"]
-        plan = {"known": {}, "force": [fixture.SYNC],
-                "limits": {"reads": 1, "rotation": 0, "seconds": 40}}
-        plan["known"] = {entry["id"]: {**entry, "age": 10, "last": ""} for entry in listed}
-        [found] = teams.read(self.chrome, TAB, listed, plan, SINCE, Clock())["reads"]
+        there = teams.look(self.chrome, TAB)["rows"]
+        plan = {"known": {entry["id"]: {**entry, "age": 10, "last": ""} for entry in there},
+                "force": [fixture.SYNC], "limits": {"reads": 1, "rotation": 0, "seconds": 40}}
+        [found] = teams.read(self.chrome, TAB, there, plan, SINCE, Clock())["reads"]
         self.assertEqual((found["id"], found["kind"]), (fixture.SYNC, "meeting"))
-        self.assertEqual([entry.get("mentions") for entry in found["messages"]],
-                         [None, ["Ada Example", "User Name"]])
+        self.assertEqual([(entry["text"], entry.get("mentions"), entry.get("gone"))
+                          for entry in found["messages"]], [
+            ("Message 0", None, None),
+            ("Ada Example and User Name, who of you has the notes?",
+             ["Ada Example", "User Name"], None),
+            ("", None, True), ("I have them.", None, None)])
+
+
+class AServerThatDoesNotKnowTheKeys(TasksCase):
+    def records(self, *deliveries):
+        """Every row that a new server holds once it has taken these deliveries."""
+        self.setUp()
+        for made in deliveries:
+            self.tasks.file("acme", "c_1", made)
+        return {table: [tuple(row) for row in self.connection.execute(f"SELECT * FROM {table}")]
+                for table in self.tables()}
+
+    def test_a_server_of_today_files_the_new_delivery_as_before(self):
+        told = {"kind": "group", "link": "https://teams.microsoft.com/l/chat/1/0"}
+        asks, thanks = said(5, "User Name, when does it move?"), said(6, "Thank you both.")
+        without = {**thanks, "author": "", "text": ""}
+        before = self.records(delivery(read(asks, thanks), list=[listed()]),
+                              delivery(read(asks, without), list=[listed()]))
+        self.assertEqual(self.records(
+            delivery(read({**asks, "mentions": ["User Name"]}, thanks, **told),
+                     list=[listed(**told)]),
+            delivery(read({**asks, "mentions": ["User Name"]}, {**without, "gone": True}, **told),
+                     list=[listed(**told)])), before)
+        self.assertEqual([(task["text"], task["state"]) for task in self.tasks.tasks("acme")],
+                         [("Thank you both.", "new"), ("User Name, when does it move?", "new")])
 
 
 if __name__ == "__main__":
