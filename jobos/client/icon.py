@@ -242,9 +242,10 @@ def has_face() -> bool:
 
 
 def _menu(dirs: paths.Dirs, say: Callable[[str, str], None]):
-    """What gives the state with its menu (`shown`) and does what was chosen in it (`choose`). None
-    as long as there is no menu: the icon is the notifications alone then."""
-    return None
+    """What gives the state with its menu (`shown`) and does what was chosen in it (`choose`)."""
+    from jobos.client import icon_menu      # which takes the types of the menu from this module
+
+    return icon_menu.Menu(dirs, say)
 
 
 class Icon:
@@ -268,11 +269,10 @@ class Icon:
         """Show what has changed, say what there is to say, and wait a moment for a click. Raises
         `Gone` once the face has ended."""
         self.note()
-        if self.menu is not None:
-            now = self.tried(self.menu.shown)
-            if now is not None and (self.opens or now != self.shown):
-                self.face.show(now)
-                self.shown = now
+        now = self.tried(self.menu.shown)
+        if now is not None and (self.opens or now != self.shown):
+            self.face.show(now)
+            self.shown = now
         if time.monotonic() >= self.look_at:
             self.look_at = time.monotonic() + watch.LOOK_SECONDS
             word = self.tried(self.look)
@@ -280,7 +280,7 @@ class Icon:
                 self.face.say(*word)
         key = self.face.chosen(max(0.0, min(PASS_SECONDS, self.look_at - time.monotonic())))
         self.opens = key == "open"
-        if key is not None and self.menu is not None:
+        if key is not None:
             self.tried(self.menu.choose, key)
 
     def look(self) -> watch.Word | None:

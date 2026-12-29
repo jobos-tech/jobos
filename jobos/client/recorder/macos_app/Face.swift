@@ -5,6 +5,8 @@
 // object each with it:
 //
 //   {"say": {"title": "...", "text": "..."}}    to this program: give a notification
+//   {"show": {...}}                             to it: the icon and its menu (Menu.swift, where the
+//                                               line that answers it is, too)
 //   {"idle": 3.2}                               from it, every fifteen seconds: those since the last
 //                                               key or movement of the mouse
 //   {"place": true}                             from it, once: the menu bar has a place for an icon
@@ -29,6 +31,8 @@ final class Face: NSObject, NSApplicationDelegate, UNUserNotificationCenterDeleg
     private var notifications = ""
     /// Whether the question of macOS waits for the person, nil until that is known.
     private var asks: Bool?
+    /// The icon in the menu bar. It is there once the first line tells what it shows.
+    private lazy var icon = StatusItem { [self] line in send(line) }
 
     /// The ends of the two pipes to the program of the icon.
     init(_ reads: Int32, _ writes: Int32) {
@@ -99,6 +103,7 @@ final class Face: NSObject, NSApplicationDelegate, UNUserNotificationCenterDeleg
 
     private func take(_ line: Data) {
         guard let line = try? JSONSerialization.jsonObject(with: line) as? [String: Any] else { return }
+        if let shown = line["show"] as? [String: Any] { icon.show(shown) }
         if let said = line["say"] as? [String: Any],
            let title = said["title"] as? String, let text = said["text"] as? String {
             say(title, text)
@@ -109,7 +114,13 @@ final class Face: NSObject, NSApplicationDelegate, UNUserNotificationCenterDeleg
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = text
-        center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+        // The icon says what macOS does not show. While the screen is recorded that is everything:
+        // macOS keeps the notifications back then, and tells nobody (seen on macOS 27.2).
+        center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)) { error in
+            DispatchQueue.main.async { [self] in
+                if error != nil || notifications != "allowed" || icon.records { icon.refused(title, text) }
+            }
+        }
     }
 
     private func send(_ line: [String: Any]) {

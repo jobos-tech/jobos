@@ -19,7 +19,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import about, autostart, files, paths
-from jobos.client import icon, watch
+from jobos.client import icon, pairing, watch
 from jobos.client import recorder as recorder_package
 from jobos.client.recorder import linux, macos, windows
 from tests.test_icon_watch import Clock
@@ -195,7 +195,9 @@ class ThePasses(unittest.TestCase):
         return self.word() if callable(self.word) else self.word
 
     def made(self, menu=None):
-        with mock.patch.object(icon, "_menu", menu or (lambda dirs, say: None)):
+        """An icon with a menu of this class, and without one with a menu that shows nothing."""
+        with mock.patch.object(icon, "_menu", menu or (
+                lambda dirs, say: mock.Mock(**{"shown.return_value": None}))):
             return icon.Icon(self.dirs, self.face)
 
     def passes(self, made, seconds):
@@ -322,11 +324,18 @@ class ThePasses(unittest.TestCase):
         with mock.patch.object(Menu, "shown", speaks), self.assertRaises(icon.Gone):
             made.step()
 
-    def test_without_a_menu_nothing_is_shown_and_a_click_does_nothing(self):
-        made = self.made()
-        self.face.keys = ["open", "pause"]
-        self.passes(made, 30)
-        self.assertEqual(self.face.given, [])
+    def test_the_menu_is_the_one_of_icon_menu(self):
+        """On a computer that is not paired. A pause is a file there too."""
+        made = icon.Icon(self.dirs, self.face)
+        made.step()
+        [first] = self.face.given
+        self.assertEqual((first.state, first.menu[0].text),
+                         ("stopped", "JobOS has stopped. Nothing is recorded."))
+        self.face.keys = ["pause 300"]
+        made.step()
+        self.assertRegex(pairing.whose_pause(self.dirs), r"\Auntil \d+ since \d+\Z")
+        made.menu.say("The page does not open", "Try it again.")
+        self.assertIn(("The page does not open", "Try it again."), self.face.given)
 
     def test_it_says_in_a_file_what_it_is(self):
         made = self.made()
