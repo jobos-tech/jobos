@@ -30,9 +30,7 @@
     function Find-Program($name, $dirs) {
         $path = $env:PATH
         try {
-            if ($dirs) {
-                $env:PATH = @($dirs | Where-Object { $_ }) -join [IO.Path]::PathSeparator
-            }
+            if ($dirs) { $env:PATH = @($dirs | Where-Object { $_ }) -join [IO.Path]::PathSeparator }
             $found = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue |
                 Select-Object -First 1
             if ($found) { return $found.Source }
@@ -54,11 +52,25 @@
         }
     }
 
+    # The last line that $program answers to the words after it; nothing where it fails. uv and
+    # jobos write UTF-8. PowerShell takes that for the encoding of its console, on most computers
+    # an older one, and a home with an accent in its name comes out as a path that is not there.
+    # A PowerShell without a console has no encoding to change.
+    function Read-Answer($program) {
+        $was = [Console]::OutputEncoding
+        try {
+            try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch { }
+            $said = & $program @args | Select-Object -Last 1
+            if ($LASTEXITCODE -eq 0) { $said }
+        } finally {
+            try { [Console]::OutputEncoding = $was } catch { }
+        }
+    }
+
     # The version that the `jobos` in the directory $bin gives; nothing where it does not run.
     function Read-Version($bin) {
         $jobos = Find-Program "jobos" @($bin)
-        try { if ($jobos) { $said = & $jobos --version 2>$null | Select-Object -Last 1 } } catch { }
-        if ($jobos -and $LASTEXITCODE -eq 0) { $said }
+        try { if ($jobos) { Read-Answer $jobos --version 2>$null } } catch { }
     }
 
     try {
@@ -74,9 +86,8 @@
 
         $uv = Find-Program "uv"
         if (-not $uv) {
-            # Where uv's installer puts uv. An earlier run may have put it there: the
-            # directory is on the PATH of terminals that were opened afterward, and of no
-            # other.
+            # Where uv's installer puts uv. An earlier run may have put it there: the directory
+            # is on the PATH of terminals that were opened afterward, and of no other.
             $uvDirs = @($env:XDG_BIN_HOME, (Join-Path (Join-Path $HOME ".local") "bin"))
             $uv = Find-Program "uv" $uvDirs
         }
@@ -96,21 +107,16 @@
 
         # uv keeps a tool in a directory of the tool's name. Whether JobOS is installed is
         # read there, and not from a `jobos` on the PATH, which can be another program's.
-        $tools = & $uv tool dir | Select-Object -Last 1
-        if ($LASTEXITCODE -ne 0 -or -not $tools) {
-            throw "uv did not say where it keeps its tools"
-        }
-        $bin = & $uv tool dir --bin | Select-Object -Last 1
-        if ($LASTEXITCODE -ne 0 -or -not $bin) {
-            throw "uv did not say where it puts the commands of its tools"
-        }
+        $tools = Read-Answer $uv tool dir
+        if (-not $tools) { throw "uv did not say where it keeps its tools" }
+        $bin = Read-Answer $uv tool dir --bin
+        if (-not $bin) { throw "uv did not say where it puts the commands of its tools" }
         $tool = Join-Path $tools "jobos"
         $had = Test-Path -LiteralPath $tool -PathType Container
 
-        # Windows cannot replace a program that runs: uv would remove the installed JobOS in
-        # part and stop, and no `jobos` command would be left. The server and the recorder
-        # are started from the tool's directory, so nothing is changed while a program runs
-        # from there.
+        # Windows cannot replace a program that runs: uv would remove the installed JobOS in part
+        # and stop, and no `jobos` command would be left. The server and the recorder are started
+        # from the tool's directory, so nothing is changed while a program runs from there.
         if ($had -and (Find-Running $tool)) {
             Write-Host "JobOS runs on this computer, and Windows cannot replace a program that"
             Write-Host "runs. Nothing was changed. The steps that work:"
@@ -153,10 +159,8 @@
 
         $jobos = Find-Program "jobos" @($bin)
         if (-not $jobos) { throw "uv installed JobOS, but there is no jobos command in $bin" }
-        $version = & $jobos --version | Select-Object -Last 1
-        if ($LASTEXITCODE -ne 0) {
-            throw "the installed JobOS does not run: $jobos --version failed"
-        }
+        $version = Read-Answer $jobos --version
+        if (-not $version) { throw "the installed JobOS does not run: $jobos --version failed" }
 
         Write-Host ""
         # A version that names no commit is that of every state of a directory or a clone.
@@ -176,19 +180,15 @@
         if ($had) { return }
         Write-Host "Set this computer up with:"
         Write-Host ""
-        $named = (Find-Program "jobos") -eq $jobos
-        if ($named) {
-            Write-Host "    jobos setup"
-        } else {
-            Write-Host ('    & "{0}" setup' -f $jobos)
-            Write-Host ""
-        }
+        if ((Find-Program "jobos") -eq $jobos) { Write-Host "    jobos setup"; return }
+        Write-Host ('    & "{0}" setup' -f $jobos)
+        Write-Host ""
         # `uv tool update-shell` helps a PowerShell that finds uv by its name. One that does
         # not, as the one that uv's installer has just run in, cannot run that command either.
-        if (-not $named -and (Find-Program "uv")) {
+        if (Find-Program "uv") {
             Write-Host 'PowerShell does not find the jobos command by its name yet.'
             Write-Host '`uv tool update-shell` puts it on the PATH of terminals opened afterward.'
-        } elseif (-not $named) {
+        } else {
             Write-Host "PowerShell finds neither jobos nor uv by its name yet. Open a new terminal:"
             Write-Host "uv's installer has put both on the PATH of terminals opened afterward."
         }

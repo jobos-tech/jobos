@@ -24,6 +24,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos.server import engines
+from tests.account_names import NAMES
 from tests.documents import flat, guide, read
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -116,7 +117,8 @@ installed, what fetches uv's installer, and that installer. Each is a small scri
 program's name that starts this one with the name in front.
 
 Every call is noted in the file STAND_IN_CALLS, a line each. A call that begins with
-STAND_IN_FAILS fails. Where a program sees the variable DEVELOPER_DIR, that stands in front of
+STAND_IN_FAILS fails, and one whose answer a script reads has written a line by then, which
+counts for nothing. Where a program sees the variable DEVELOPER_DIR, that stands in front of
 its call, as a shell would have it.
 
 As uv does, the stand-in keeps a tool in a directory of the tool's name, `jobos` in
@@ -134,12 +136,16 @@ to force the install.
 
 `uname` names the system STAND_IN_SYSTEM. `xcode-select` answers as on a Mac that has the
 command line tools, unless it is the call that fails.
+
+Every answer is written in UTF-8, whatever the encoding of the console is, as uv writes its own
+on every system. STAND_IN_NOTICE is what stands before the name of a directory in uv's answer.
 """
 import os
 import shutil
 import sys
 from pathlib import Path
 
+sys.stdout.reconfigure(encoding="utf-8")
 name, words = sys.argv[1], sys.argv[2:]
 call = " ".join([name] + words)
 directory = os.environ.get("DEVELOPER_DIR")
@@ -150,6 +156,8 @@ if os.environ.get("STAND_IN_READS_INPUT"):
     sys.stdin.read()
 fails = os.environ.get("STAND_IN_FAILS")
 if fails and call.startswith(fails):
+    if call.startswith(("uv tool dir", "jobos")):
+        print("a line from before the failure")
     print(f"the stand-in for {name} fails", file=sys.stderr)
     sys.exit(3)
 tool = Path(os.environ["STAND_IN_TOOLS"]) / "jobos"
@@ -168,7 +176,8 @@ elif name == "installer":
         for program in Path(os.environ["STAND_IN_STAGED"]).iterdir():
             shutil.copy2(program, Path(target) / program.name)
 elif words[:2] == ["tool", "dir"]:
-    print(os.environ["STAND_IN_TOOL_BIN" if "--bin" in words else "STAND_IN_TOOLS"])
+    print(os.environ.get("STAND_IN_NOTICE", "")
+          + os.environ["STAND_IN_TOOL_BIN" if "--bin" in words else "STAND_IN_TOOLS"])
 elif words[:2] == ["tool", "upgrade"]:
     if damaged or not tool.is_dir():
         sys.exit("error: Failed to upgrade jobos")
@@ -207,25 +216,33 @@ class Stage(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         # As the system names it: a program that runs is told by the path of its file.
         self.tmp = Path(tmp.name).resolve()
-        self.home = self.tmp / "home"
         self.bin = self.tmp / "bin"                 # all that is on the PATH
         self.staged = self.tmp / "staged"           # what uv's installer brings
-        self.tools = self.home / ".local" / "bin"   # where uv puts the commands of its tools
-        self.kept = self.home / ".local" / "share" / "uv" / "tools"     # where it keeps them
         self.source = self.tmp / "source"
-        for directory in (self.bin, self.staged, self.tools, self.source):
+        for directory in (self.bin, self.staged, self.source):
             directory.mkdir(parents=True)
         self.noted = self.tmp / "calls.txt"
         self.program = self.tmp / "stand_in.py"
         self.program.write_text(STAND_IN, encoding="utf-8")
         self.env = {
-            "PATH": str(self.bin), "HOME": str(self.home), "JOBOS_SOURCE": str(self.source),
+            "PATH": str(self.bin), "JOBOS_SOURCE": str(self.source),
             "STAND_IN_CALLS": str(self.noted), "STAND_IN_PYTHON": sys.executable,
-            "STAND_IN_PROGRAM": str(self.program), "STAND_IN_STAGED": str(self.staged),
-            "STAND_IN_TOOL_BIN": str(self.tools), "STAND_IN_TOOLS": str(self.kept)}
-        self.stand_in("jobos", self.tools)
+            "STAND_IN_PROGRAM": str(self.program), "STAND_IN_STAGED": str(self.staged)}
+        self.live_in("home")
         self.install = INSTALL + str(self.source)
         self.installed = ASKED + [self.install, "jobos --version"]
+
+    def live_in(self, name):
+        """Give the computer an account called `name`, whose home has that name. What uv keeps
+        and the commands of its tools lie in the home, as they do by uv's own choice."""
+        self.home = self.tmp / name
+        self.tools = self.home / ".local" / "bin"   # where uv puts the commands of its tools
+        self.kept = self.home / ".local" / "share" / "uv" / "tools"     # where it keeps them
+        self.tools.mkdir(parents=True)
+        self.noted.unlink(missing_ok=True)          # nothing was asked for this account yet
+        self.env.update(HOME=str(self.home), STAND_IN_TOOL_BIN=str(self.tools),
+                        STAND_IN_TOOLS=str(self.kept))
+        self.stand_in("jobos", self.tools)
 
     def install_before(self, damaged=False, holds=None):
         """As after an earlier run: uv keeps a JobOS among its tools, of the commit `holds`
@@ -418,6 +435,7 @@ class SecondRun:
             code, out, err = self.run_script(JOBOS_SOURCE=None)
             self.assertEqual(code, 0, err)
             self.assertNotIn("jobos: ", err)
+            self.assertNotIn("damaged environment", err, "what the old jobos said is no news")
             self.assertEqual(self.calls(), HAD + [UPGRADE, "jobos --version",
                                                   forced + REPOSITORY, "jobos --version"])
             self.assertTrue(out.startswith(UP_TO_DATE + FAILED.format(REPOSITORY)), out)
@@ -835,24 +853,31 @@ class InstallPs1(SecondRun, Stage):
                 "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")
         env = {key: value for key, value in os.environ.items() if key.upper() not in ours}
         env.update(self.env)
-        env.update(USERPROFILE=str(self.home), NO_PROXY="127.0.0.1")
+        env.update(NO_PROXY="127.0.0.1")
         if WINDOWS:
             # What starts a `.cmd` file is found in the system's own directory.
             env["PATH"] = os.pathsep.join(
                 [str(self.bin), os.path.join(os.environ["SystemRoot"], "System32")])
-            env["HOMEDRIVE"], env["HOMEPATH"] = os.path.splitdrive(str(self.home))
         self.env = env
+
+    def live_in(self, name):
+        super().live_in(name)
+        self.env.update(USERPROFILE=str(self.home))
+        if WINDOWS:
+            drive, path = os.path.splitdrive(str(self.home))
+            self.env.update(HOMEDRIVE=drive, HOMEPATH=path)
         self.jobos = str(self.tools / ("jobos.cmd" if WINDOWS else "jobos"))
 
-    def run_script(self, pasted=False, then="", **changes):
+    def run_script(self, pasted=False, first="", then="", **changes):
         """Run the script as a file, or `pasted`: as `irm ... | iex` evaluates its text in
-        the PowerShell a person typed that into, with `then` as what they type next."""
+        the PowerShell a person typed that into, with `first` as what stands before it there
+        and `then` as what they type next."""
         flags = ["-NoProfile", "-NonInteractive"]
         if WINDOWS:
             flags += ["-ExecutionPolicy", "Bypass"]
         if pasted:
-            words = ["-Command", f"Get-Content -Raw -LiteralPath '{ROOT / self.script}' | "
-                                 f"Invoke-Expression{then}"]
+            words = ["-Command", f"{first}Get-Content -Raw -LiteralPath '{ROOT / self.script}' "
+                                 f"| Invoke-Expression{then}"]
         else:
             words = ["-File", str(ROOT / self.script)]
         done = subprocess.run([POWERSHELL, *flags, *words], stdin=subprocess.DEVNULL,
@@ -860,6 +885,23 @@ class InstallPs1(SecondRun, Stage):
                               capture_output=True, timeout=300)
         return (done.returncode, done.stdout.decode(errors="replace").replace("\r\n", "\n"),
                 done.stderr.decode(errors="replace").replace("\r\n", "\n"))
+
+    def run_on_a_console_of_437(self, first="", **changes):
+        """Run the pasted script in a PowerShell whose console has the code page 437, as one of
+        an English Windows has it. Every PowerShell reads by that what a program writes, also
+        away from Windows. Returns the code page of the console afterward, what the script has
+        said to the person, and the standard error."""
+        said = self.tmp / "said.txt"
+        said.unlink(missing_ok=True)
+        code, out, err = self.run_script(
+            pasted=True,
+            first=f"[Console]::OutputEncoding = [Text.Encoding]::GetEncoding(437); {first}"
+                  "$said = ",
+            # Written down as text: the console of this code page lacks some of the letters.
+            then=f" 6>&1; [IO.File]::WriteAllLines('{said}', [string[]]@($said)); "
+                 "[Console]::OutputEncoding.CodePage", **changes)
+        self.assertEqual(code, 0, err)
+        return out.strip(), said.read_text(encoding="utf-8"), err
 
     def installer(self):
         """Serve a stand-in for uv's installer on this computer. Returns its address; what
@@ -993,6 +1035,82 @@ class InstallPs1(SecondRun, Stage):
         self.assertEqual(code, 0, err)
         self.assertEqual(self.calls(), HAD + [UPGRADE, "jobos --version"])
         self.assertTrue(out.endswith(UNKNOWN + OLDER), out)
+
+    def test_a_person_with_any_name_gets_to_the_end_of_a_first_run(self):
+        """uv names its directories in UTF-8, and PowerShell reads what a program writes by the
+        encoding of its console. Where that is an older one, a letter outside ASCII comes out as
+        two others, and the path with the name in it names nothing that is there: the person
+        then read that there is no `jobos` command, and never how to go on."""
+        self.stand_in("uv", self.bin)
+        for name in NAMES:
+            with self.subTest(name):
+                self.live_in(name)
+                _, said, err = self.run_on_a_console_of_437()
+                self.assertNotIn("jobos: ", err)
+                self.assertEqual(self.calls(), self.installed)
+                self.assertIn(f'Set this computer up with:\n\n    & "{self.jobos}" setup\n',
+                              said.replace("\r\n", "\n"))
+
+    def test_a_second_run_finds_the_jobos_of_a_person_with_any_name(self):
+        """It is told by uv's directory for its tools, which lies in the home. Where the path
+        was read wrongly, a second run installed JobOS anew and lost what was beside it."""
+        self.stand_in("uv", self.bin)
+        for name in NAMES:
+            with self.subTest(name):
+                self.live_in(name)
+                self.install_before(holds=COMMIT)
+                _, said, err = self.run_on_a_console_of_437(JOBOS_SOURCE=None,
+                                                            STAND_IN_SOURCE_HOLDS=COMMIT)
+                self.assertNotIn("jobos: ", err)
+                self.assertEqual(self.calls(), HAD + [UPGRADE, "jobos --version"])
+                self.assertTrue(said.replace("\r\n", "\n").endswith(SAME), said)
+
+    def test_a_program_that_runs_is_seen_in_the_home_of_a_person_with_any_name(self):
+        """The look goes by the path of uv's directory for JobOS as well. Where that was read
+        wrongly, uv replaced JobOS under the recorder and the server that ran."""
+        self.stand_in("uv", self.bin)
+        self.live_in(NAMES[0])
+        self.program_of_the_tool()
+        _, said, err = self.run_on_a_console_of_437(JOBOS_SOURCE=None)
+        self.assertIn("jobos: a program of JobOS runs from ", err)
+        self.assertIn("Nothing was changed. The steps that work:", said)
+        self.assertEqual(self.calls(), ASKED)
+
+    def test_a_notice_before_the_name_of_a_directory_is_not_taken_for_it(self):
+        self.stand_in("uv", self.bin)
+        code, _, err = self.run_script(STAND_IN_NOTICE="There is a newer uv.\n")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.calls(), self.installed)
+
+    def test_the_console_has_its_encoding_back_however_the_script_ends(self):
+        """It is the person's own PowerShell, in which other programs run afterward."""
+        with self.subTest("uv cannot be started"):
+            broken = self.bin / ("uv.exe" if WINDOWS else "uv")
+            broken.write_bytes(b"no program")
+            broken.chmod(0o755)
+            after, _, err = self.run_on_a_console_of_437()
+            self.assertIn("jobos: ", err)
+            self.assertEqual((after, self.calls()), ("437", []))
+            broken.unlink()
+        self.stand_in("uv", self.bin)
+        for fails, calls in (("uv tool dir", 1), ("uv tool dir --bin", 2),
+                             ("uv tool install", 3), ("jobos", 4), (None, 4)):
+            with self.subTest(fails=fails):
+                self.forget()
+                after, _, err = self.run_on_a_console_of_437(STAND_IN_FAILS=fails)
+                self.assertEqual("jobos: " in err, fails is not None, err)
+                self.assertEqual((after, self.calls()), ("437", self.installed[:calls]))
+
+    def test_a_powershell_that_cannot_change_the_encoding_installs_all_the_same(self):
+        """One without a console has none to change, as the ISE before it has run its first
+        program: Windows refuses it there with "The handle is invalid". Away from Windows
+        nothing refuses it, so what the script makes the encoding with does so here."""
+        self.stand_in("uv", self.bin)
+        _, said, err = self.run_on_a_console_of_437(
+            first="function New-Object { throw 'The handle is invalid.' }; ")
+        self.assertNotIn("jobos: ", err)
+        self.assertEqual(self.calls(), self.installed)
+        self.assertIn(f'    & "{self.jobos}" setup', said)
 
     def test_the_copy_of_a_program_needs_nothing_of_its_file_but_what_runs_it(self):
         """macOS keeps a mark on its own shells that no account may give to another file,
@@ -1350,6 +1468,19 @@ class WhatTheScriptsAre(unittest.TestCase):
                 self.assertEqual(code.count(fetch), 1)
                 self.assertLess(code.index(look), code.index(fetch))
                 self.assertGreater(code.rindex(look), code.index(fetch))
+
+    def test_the_powershell_script_reads_the_answer_of_a_program_in_one_place(self):
+        """In the function that has the answer read as UTF-8 and puts the encoding of the console
+        back. The output of every other program that the script starts goes to the person's
+        terminal and is not read. Where there is no console, Windows refuses the change and the
+        way back alike, and neither stops the script."""
+        code = self.code("install.ps1")
+        self.assertEqual(re.findall(r"& \$(\w+) (\S+ \S+)", code), [
+            ("program", "@args |"), ("shell", "-NoProfile -ExecutionPolicy"),
+            ("uv", "tool upgrade"), ("uv", "tool install")])
+        self.assertEqual(code.count("[Console]::OutputEncoding = "), 2)
+        self.assertEqual(len(re.findall(r"try \{ \[Console\]::OutputEncoding = .* \} catch \{ \}",
+                                        code)), 2)
 
     def test_the_powershell_script_never_ends_the_powershell_it_is_pasted_into(self):
         """`exit` in text that `iex` evaluates closes the person's window. The script may
