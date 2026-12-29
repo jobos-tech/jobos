@@ -1146,10 +1146,11 @@ def _answered(answer: dict) -> int:
     return 1
 
 
-MACOS_STEPS = ("for the microphone (choose Allow), for the screen (choose Open System Settings, "
-               "turn JobOS on in the list there and give the password of the account), and then "
-               "whether JobOS is to be quit and opened again (Quit & Reopen and Later are both "
-               "right)")
+MACOS_MICROPHONE = "for the microphone (choose Allow)"
+MACOS_SCREEN = ("for the screen (choose Open System Settings, turn JobOS on in the list there and "
+                "give the password of the account), and then whether JobOS is to be quit and "
+                "opened again (Quit & Reopen and Later are both right)")
+MACOS_STEPS = f"{MACOS_MICROPHONE}, {MACOS_SCREEN}"
 """The questions of macOS about the application, in the order in which it asks them, each with its
 answer. The password is that of the account at the Mac."""
 
@@ -1171,7 +1172,7 @@ MACOS_REFUSES = (
 MACOS_ASKS_ALONE = ("macOS asks about the application JobOS now, on the screen of this Mac. This "
                     "command has no terminal, so it does not wait for the answers.")
 
-MACOS_ANSWER = (f"jobos: somebody at the Mac has to answer: {MACOS_STEPS}. The recording begins by "
+MACOS_ANSWER = ("jobos: somebody at the Mac has to answer: {}. The recording begins by "
                 "itself a few seconds after the last answer. `jobos client status` says then "
                 "whether the recorder records.")
 
@@ -1202,7 +1203,8 @@ def _allow_macos(cfg: dict, waits: bool = True) -> int:
         print(f"jobos: {app} is not in an application (a directory whose name ends in .app), "
               "and macOS asks about an application only.", file=sys.stderr)
         return 1
-    if _is_open(macos.allowed(app)):
+    allowed = macos.allowed(app)
+    if _is_open(allowed):
         print(MACOS_ASKS if waits else MACOS_ASKS_ALONE, flush=True)
         try:
             macos.ask(app, waits)
@@ -1211,7 +1213,7 @@ def _allow_macos(cfg: dict, waits: bool = True) -> int:
                   f"{error}", file=sys.stderr)
             return 1
         if not waits:
-            print(MACOS_ANSWER, file=sys.stderr)
+            print(MACOS_ANSWER.format(_open_questions(allowed)), file=sys.stderr)
             return 1
     if not _macos_lets(app):
         print(MACOS_REFUSES, file=sys.stderr)
@@ -1223,6 +1225,13 @@ def _is_open(allowed: dict) -> bool:
     """Whether macOS has something to ask about an application that says this of what it is allowed
     (`macos.allowed`). A microphone that was refused is no question any more."""
     return not allowed.get("screen") or allowed.get("microphone") == "unknown"
+
+
+def _open_questions(allowed: dict) -> str:
+    """Those of `MACOS_STEPS` that macOS has to ask about such an application. Nobody is told of a
+    question that does not come."""
+    return ", ".join([MACOS_MICROPHONE] * (allowed.get("microphone", "unknown") == "unknown")
+                     + [MACOS_SCREEN] * (not allowed.get("screen")))
 
 
 def _macos_lets(app: str) -> bool:

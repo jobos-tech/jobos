@@ -38,7 +38,7 @@ from unittest import mock
 
 from jobos import cli, paths
 from jobos.client import cli as client_cli
-from jobos.client import describe, pairing
+from jobos.client import describe, icon_menu, pairing
 from jobos.client.recorder import macos, macos_build, macos_sign
 from tests import forked, reader_chrome, test_page_browser
 from tests import test_client_describe as described
@@ -724,6 +724,29 @@ class Allow(OnAMac):
                                                   [APPLICATION, "screen"]])
         [asking] = [words for words in self.mac.calls("open") if "state" not in words]
         self.assertEqual(asking, ["-n", str(self.app)], "it does not end with this command")
+
+    def test_only_the_questions_that_come_are_named_and_the_icon_has_their_answers(self):
+        """The command speaks to whoever passes its words on, as an agent does. The icon runs it
+        for a click, and speaks to the person who has clicked."""
+        microphone, screen = "Choose Allow for the microphone.", (
+            "Choose Open System Settings, turn JobOS on in the list there and give the password of "
+            "your account. Quit & Reopen and Later are both right. JobOS records a few seconds "
+            "after your last answer.")
+        for missing, steps, answers in (
+                (("microphone", "screen"), client_cli.MACOS_STEPS, f"{microphone} {screen}"),
+                (("screen",), client_cli.MACOS_SCREEN, screen),
+                (("microphone",), client_cli.MACOS_MICROPHONE, microphone)):
+            with self.subTest(missing):
+                self.terminal = True
+                self.assertEqual(self.client("allow")[0], 0)
+                self.mac.change(asked=[], noted=False, **{what: {} for what in missing})
+                self.terminal = False
+                code, out, err = self.client("allow")
+                self.assertEqual(self.mac.kept["asked"],
+                                 [[APPLICATION, what] for what in missing])
+                self.assertIn(f" has to answer: {steps}. The recording begins by itself ", err)
+                self.assertEqual(icon_menu._word("allow", code, out, err),
+                                 ("macOS asks you now", answers))
 
     def test_no_question_is_announced_where_macos_has_none(self):
         """An agent would tell its person of questions that never come."""

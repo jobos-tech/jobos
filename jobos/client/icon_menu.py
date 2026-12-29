@@ -412,7 +412,27 @@ def _word(key: str, status: int, out: str, err: str) -> tuple[str, str] | None:
         trouble = " ".join(filter(None, [*came, trouble]))
     elif status == 0:
         return None
+    elif what == "allow" and err.startswith(_MACOS_ASKS):
+        # This title needs no name: on a Mac the notification and the bubble are JobOS's own.
+        return "macOS asks you now", _answers(err)
     return FAILED[what], trouble or f"It ended with the status {status} and did not say why."
+
+
+_MACOS_ASKS = "jobos: somebody at the Mac has to answer: "
+"""How `jobos client allow` begins while questions of macOS stand on the screen."""
+
+
+def _answers(err: str) -> str:
+    """What the person answers macOS, by the questions that `jobos client allow` has named. The
+    command speaks to whoever passes its words on, and the icon to the person who has clicked."""
+    from jobos.client import cli
+
+    return " ".join(answer for question, answer in (
+        (cli.MACOS_MICROPHONE, "Choose Allow for the microphone."),
+        (cli.MACOS_SCREEN, "Choose Open System Settings, turn JobOS on in the list there and give "
+                           "the password of your account. Quit & Reopen and Later are both right. "
+                           "JobOS records a few seconds after your last answer."))
+        if question in err)
 
 
 _CAME_OF_IT = "Deleted ", "Nothing of that time ", "The server had nothing "
