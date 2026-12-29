@@ -185,23 +185,31 @@ class Meetings:
 
     def settle(self, terminal: Terminal | None) -> str:
         """Decide what is written, and ask the person at `terminal` where nobody has said anything.
-        Returns why the place that was given is refused, and the empty text where it is not."""
-        if self.deliver not in (None, hermes.SENDS_NONE):
+        Returns why the place that the records are to go to is refused, and the empty text where it
+        is not."""
+        to = self.deliver
+        if to is None and self.records == "on":
+            if not self.had.get("deliver"):
+                self.deliver = hermes.SENDS_NONE
+            # The place from before, for which nobody may have looked.
+            to = following.place(self.had.get("deliver"))
+        if to and to != hermes.SENDS_NONE:
             self.listed = chats(self.asked)
-            missing, _ = held_against(self.deliver, self.listed)
+            missing, _ = held_against(to, self.listed)
             if missing:
                 return self._refusal(missing[0])
             if self.records is None and self._never():
                 self.records = "on"
-        elif self.records is None and self.deliver is None and self._never() and terminal:
+        elif to is None and self.records is None and self._never() and terminal:
             self._ask(terminal)
-        elif self.records == "on" and self.deliver is None and not self.had.get("deliver"):
-            self.deliver = hermes.SENDS_NONE
         return ""
 
     def _refusal(self, name: str) -> str:
         said = (f"Hermes lists no `{name}` for this agent, and nobody would be told of a record "
                 "that did not arrive there. So nothing was changed.")
+        if self.deliver is None:
+            said += (" The setting `deliver` names that place from before, and "
+                     f"`{self.again} --records on --deliver TARGET` names another.")
         places = _places(self.listed or {})
         others = "`inbox` and `off` are taken as well."
         if not places:
@@ -304,8 +312,8 @@ class Meetings:
         lines = []
         changed = bool(self.values())
         if changed:
-            lines.append(self._where(to, since))
             _, unsure = held_against(to, self.listed)
+            lines.append(self._where(to, since, not unsure))
             if unsure:
                 names = " and ".join(f"`{name}`" for name in unsure)
                 lines.append(
@@ -320,7 +328,9 @@ class Meetings:
                          f"`{by_hand(self.profile, 'cron status')}` says whether it does.")
         return lines
 
-    def _where(self, to: str, since: str) -> str:
+    def _where(self, to: str, since: str, sure: bool) -> str:
+        """Where the records go. `sure` is whether Hermes lists that place: it can send elsewhere
+        what is for a place that it does not list."""
         off = f"`{self.again} --records off` ends it."
         costs = "" if self.was_asked else (" Each record is one run of this agent's model, which "
                                            "reads the whole transcript.")
@@ -328,8 +338,9 @@ class Meetings:
             return (f"The record of each meeting is written a few minutes after its end, {since}, "
                     f"and sent to nobody. `{self.again} --deliver TARGET` names a place, and {off}"
                     f"{costs}")
+        alone = ", and to no other place" if sure else ""
         return (f"The record of each meeting is sent to {described(to, self.listed)} a few minutes "
-                f"after its end, and to no other place, {since}. {off}{costs}")
+                f"after its end{alone}, {since}. {off}{costs}")
 
 
 def refused(target: str) -> str:

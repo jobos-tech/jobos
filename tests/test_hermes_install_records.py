@@ -325,6 +325,38 @@ class Place(Direct):
                               self.said(None, "slack:C0B0", chats=chats))
                 self.assertNotIn("could check", " ".join(self.said(None, "inbox", chats=chats)))
 
+    def test_a_place_from_before_is_looked_for_when_the_records_are_turned_on(self):
+        """It can be there for the day's record alone, from a time when nobody looked."""
+        made = hermes_records.Meetings(Asked(CHATS, {"deliver": "telegram:12345"}),
+                                       "jobos hermes install acme", None, "on", None)
+        self.assertEqual(made.settle(None).splitlines()[0], (
+            "Hermes lists no `telegram:12345` for this agent, and nobody would be told of a record "
+            "that did not arrive there. So nothing was changed. The setting `deliver` names that "
+            "place from before, and `jobos hermes install acme --records on --deliver TARGET` "
+            "names another. It lists:"))
+        for deliver, chats, says in (
+                ("telegram:123456", CHATS, "is sent to Ana (dm) on telegram a few minutes after"),
+                ("ntfy:records", CHATS, "Hermes lists no chat of `ntfy:records`, so nobody"),
+                ("slack:C0B0", None, "Hermes did not say which chats it knows, so nobody")):
+            with self.subTest(deliver=deliver):
+                said = " ".join(self.said("on", had={"deliver": deliver}, chats=chats))
+                self.assertIn(says, said)
+                self.assertEqual("could check" in said, deliver != "telegram:123456")
+
+    def test_a_place_that_is_gone_keeps_nobody_from_turning_the_records_off(self):
+        gone = {"records": True, "deliver": "telegram:12345"}
+        self.assertEqual(self.said("off", had=gone), [NOWHERE])
+        self.assertEqual(self.meetings(had=gone).listed, None, "an install without a word asks")
+
+    def test_nothing_is_promised_of_a_place_that_nobody_could_check(self):
+        """Hermes can send elsewhere than the target says: its gateway sends what is for ntfy to the
+        one topic that it is set up with."""
+        for target, chats, sure in (("telegram", CHATS, True), ("inbox", None, True),
+                                    ("ntfy:records", CHATS, False), ("telegram", None, False)):
+            with self.subTest(target=target, sure=sure):
+                said = " ".join(self.said(None, target, chats=chats))
+                self.assertEqual("and to no other place" in said, sure)
+
     def test_a_hermes_without_a_platform_says_how_one_is_set_up(self):
         self.assertEqual(self.refused("telegram", chats={})[1:], [
             "It lists none: `hermes gateway setup` sets one up. `inbox` and `off` are taken as "
@@ -470,8 +502,9 @@ class Question(Direct):
             "itself. Name the place, such as telegram, telegram:123456 or inbox."])
         self.assertEqual(self.made.values(), {"deliver": "slack:C0B0", "records": "on"})
         self.assertEqual(self.made.said(SINCE, self.home), [
-            SENT.format(where="`slack:C0B0`"), "Hermes did not say which chats it knows, so nobody "
-            "could check whether a message arrives at `slack:C0B0`.", NOBODY])
+            SENT.format(where="`slack:C0B0`").replace(", and to no other place", ""),
+            "Hermes did not say which chats it knows, so nobody could check whether a message "
+            "arrives at `slack:C0B0`.", NOBODY])
         for answer in ("", "off", "Nowhere"):
             with self.subTest(answer=answer):
                 self.question(answer, chats=None)
