@@ -34,10 +34,10 @@ SIZES = {
     "clock.js": 16_000,
     "common.js": 12_000,
     "downloads.css": 2_000,
-    "downloads.js": 15_000,
+    "downloads.js": 18_000,
     "index.html": 10_000,
     "page.css": 25_000,
-    "page.js": 37_000,
+    "page.js": 38_000,
     "settings.js": 13_000,
     "tasks.js": 21_000,
     "timeline.js": 53_000,
@@ -291,12 +291,13 @@ class Files(unittest.TestCase):
         (block,) = re.findall(r"const ADDRESSES = \{(.*?)\n\};", read("page.js"), re.DOTALL)
         named = dict(re.findall(r'(\w+): "([^"]*)"', block))
         self.assertEqual(named.pop("session"), "/v1/page/session")
+        # The browser itself asks for a file, by a link and without the key.
+        self.assertEqual(named.pop("file"), "/v1/page/download/{pass}")
         # The server answers these for the page, and nothing on the page asks for them yet.
         later = (
         )
         # The page may send these changes, and nothing on it does yet.
         sent_later = (
-            "/v1/owner/jobs/acme/downloads/3/pass",
         )
         self.assertTrue(all(page.reads("GET", address) for address in later))
         lists = {"ask": list(page.READS), "change": [change.path for change in page.CHANGES]}

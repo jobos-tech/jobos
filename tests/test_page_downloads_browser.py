@@ -1,11 +1,12 @@
 """The downloads of a job on the server's page, in a headless Chrome: the question that the page
 puts before a file of a stretch is built, and the list of the downloads, where each says how it
-stands and what is in it, and where it is canceled or deleted.
+stands and what is in it, and where it is saved, canceled or deleted.
 
 The page is driven as in `tests/test_page_stretch_browser.py`, with the clocks of those tests: the
 browser is on UTC, and midnight of the job is noon of the browser. The recordings are rows of the
 records and no files, so where a picture can be cut the tests say themselves (`LEAD`), and nothing
-is built here.
+is built here. Nor does the browser save anything: it would put a file into the folder of whoever
+runs the tests. The steps take the click on a link to a file and fetch its address (`CLICKED`).
 
 Where no Chrome is found, or the one found does not start, the tests are skipped.
 """
@@ -92,11 +93,9 @@ class Downloading(Watched):
     /* The question in the panel: its sentences, its buttons, what went wrong, and where the
        keyboard's place is. */
     function question() {
-      const place = document.activeElement;
       return { lines: texts(byId("question"), "p:not(.controls):not(.trouble)"),
                buttons: texts(byId("question"), "button"),
-               trouble: texts(byId("question"), ".trouble").filter(Boolean),
-               place: place === document.body ? null : place.id || place.textContent };
+               trouble: texts(byId("question"), ".trouble").filter(Boolean), place: here() };
     }
     /* Press a button of the question. */
     async function press(label) {
@@ -125,6 +124,7 @@ class Downloading(Watched):
                  pieces: Array.from(line.querySelectorAll("li")).filter(function (one) {
                    return one.checkVisibility();
                  }).map(function (one) { return one.textContent; }),
+                 saving: texts(line, ".saving").join(),
                  trouble: texts(line, ".trouble").filter(Boolean) };
       });
     }
@@ -136,6 +136,11 @@ class Downloading(Watched):
     function control(line, label) {
       return Array.from(byId("downloads").children[line].querySelectorAll("button")).filter(
         function (one) { return one.textContent === label; })[0];
+    }
+    /* Where the keyboard's place is: the element's own name, or its words. */
+    function here() {
+      const place = document.activeElement;
+      return place === document.body ? null : place.id || place.textContent;
     }
     /* How often the list was asked for since the last call. */
     function looks() {
@@ -158,7 +163,12 @@ class Downloading(Watched):
 
     @classmethod
     def built(cls, number=None, **now):
-        """Write a download into the records, or how far one has come (`number`)."""
+        """Write a download into the records, or how far one has come (`number`). Its files have
+        their names in them."""
+        for file in now.get("files", ()):
+            kept = cls.root / "jobs" / now.get("job", "acme") / "downloads" / file["name"]
+            kept.parent.mkdir(parents=True, exist_ok=True)
+            kept.write_text(file["name"], encoding="utf-8")
         now = {name: json.dumps(value) if isinstance(value, list) else value
                for name, value in now.items()}
         with cls.store.transaction() as db:
@@ -923,7 +933,9 @@ class List(Downloading):
 
     def test_a_download_has_the_buttons_for_how_it_stands(self):
         self.assertEqual([one["buttons"] for one in self.seen["list"]],
-                         [["Cancel"]] * 2 + [["Delete"]] * 4)
+                         [["Cancel"]] * 2 + [
+                             ["Save file 1", "Save file 2", "Save file 3", "Delete"],
+                             ["Save", "Delete"]] + [["Delete"]] * 2)
 
     def test_what_is_in_it_names_the_moment_of_each_piece_and_what_is_missing(self):
         """For a download that is ready, and only once somebody opens it."""
@@ -987,11 +999,31 @@ class ListOfWhoReadsOnly(Downloading):
                          (["48.1 MB of 10 GB.", ""], ["No file was asked for yet.", ""]))
 
 
+CLICKED = """
+    /* The links to a file that were clicked, by the script or by the person: the address of each,
+       and what its attribute `download` says. */
+    const clicked = [];
+    function clicks(link) {
+      clicked.push([link.getAttribute("href"), link.getAttribute("download")]);
+    }
+    const follow = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      (this.hasAttribute("download") ? clicks : follow.call.bind(follow))(this);
+    };
+    document.addEventListener("click", function (event) {
+      if (event.target.tagName === "A" && event.target.hasAttribute("download")) {
+        event.preventDefault();
+        clicks(event.target);
+      }
+    });
+"""
+
+
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Built(Downloading):
     """A download from the question to its end."""
 
-    STEPS = """
+    STEPS = CLICKED + """
     /* Whether a tab is in front, which a browser without a window always says. */
     let front = "visible";
     Object.defineProperty(document, "visibilityState", { get: function () { return front; } });
@@ -1025,6 +1057,9 @@ class Built(Downloading):
     looks();
     await sleep(60000);
     seen.done = looks();
+    control(0, "Save").click();
+    await sleep(600);
+    seen.saved = clicked.length;
     /* The person looks at another view. */
     await chosen("Tasks");
     seen.kept = byId("downloads").childNodes.length;
@@ -1036,7 +1071,7 @@ class Built(Downloading):
     seen.back = [list().length, looks()];
     """
 
-    def test_a_download_is_asked_for_built_and_shown_when_it_is_ready(self):
+    def test_a_download_is_asked_for_built_and_saved(self):
         self.assertEqual(self.seen["before"], [[], [NONE, ""]])
         for name, says, buttons in (("asked", "waits", ["Cancel"]),
                                     ("runs", "is being built, 3 of 5", ["Cancel"])):
@@ -1046,8 +1081,9 @@ class Built(Downloading):
                                  (says, buttons, []))
         (line,), under = self.seen["ready"]
         self.assertEqual((line["stands"], line["buttons"], line["more"]),
-                         ("48.1 MB", ["Delete"], ["What is in it"]))
+                         ("48.1 MB", ["Save", "Delete"], ["What is in it"]))
         self.assertEqual(under, [f"48.1 MB of 10 GB. {LASTS}", ""])
+        self.assertEqual(self.seen["saved"], 1)
 
     def test_the_list_is_asked_for_every_two_seconds_while_something_is_built(self):
         """And every fifteen otherwise."""
@@ -1160,10 +1196,6 @@ class TakenBack(Downloading):
     function standing() {
       return list().map(function (one) { return [one.stands].concat(one.buttons, one.trouble); });
     }
-    function here() {
-      const place = document.activeElement;
-      return place === document.body ? null : place.id || place.textContent;
-    }
     await begun();
     await sleep(500);
     seen.described = byId(control(0, "Cancel").getAttribute("aria-describedby")).textContent;
@@ -1218,7 +1250,8 @@ class TakenBack(Downloading):
     await sleep(600);
     seen.done = [standing(), here()];
     lost = null;
-    await builds({ number: 1, state: "ready", bytes: 48100000, files: [], pieces: [] });
+    await builds({ number: 1, state: "ready", bytes: 48100000, files: [
+      { name: "1-1.mp4", bytes: 48100000, begins: at("8:10"), ends: at("8:30") }], pieces: [] });
     control(1, "Cancel").focus();
     control(1, "Cancel").click();
     await sleep(600);
@@ -1263,8 +1296,151 @@ class TakenBack(Downloading):
     def test_a_refusal_stands_with_its_download(self):
         """The list has the button by then that the server asks for."""
         self.assertEqual(self.seen["refused"], [
-            ["48.1 MB", "Delete", "The server answered: download 1 is finished: delete it."],
-            "Delete"])
+            ["48.1 MB", "Save", "Delete",
+             "The server answered: download 1 is finished: delete it."], "Save"])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Saved(Downloading):
+    """The files of a download that is ready. The first of the two downloads has two."""
+
+    SAVES = "Your browser saves it. If it does not, get it by a link."
+    LINK = "Save the file by this link. It is good once, and for a minute."
+
+    STEPS = CLICKED + """
+    /* What came of a press on a line whose buttons stand at the end of the window: what the line
+       says and whether that is in sight, the links that were clicked, what the page asked for, and
+       the keyboard's place. */
+    async function pressing(line, label) {
+      const item = byId("downloads").children[line];
+      const button = label ? control(line, label)
+        : item.querySelector(".saving a, .saving button");
+      item.querySelector(".controls").scrollIntoView({ block: "end" });
+      button.focus({ preventScroll: true });
+      button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      await sleep(600);
+      const one = list()[line];
+      return { says: one.saving, trouble: one.trouble, clicked: clicked.splice(0),
+               posted: posted.splice(0), place: here(),
+               sight: Array.from(item.querySelectorAll(".saving, .trouble")).filter(shows).map(
+                 function (part) {
+                   return part.getBoundingClientRect().bottom <= innerHeight + 0.5;
+                 }) };
+    }
+    await begun();
+    await sleep(500);
+    seen.saves = await pressing(1, "Save");
+    await sleep(59000);
+    seen.says = [list()[1].saving];
+    await sleep(500);
+    seen.says.push(list()[1].saving);
+    seen.second = await pressing(0, "Save file 2");
+    await sleep(30000);
+    seen.asks = await pressing(0);
+    seen.tag = document.activeElement.tagName;
+    seen.colors = [document.activeElement, document.activeElement.parentElement].map(
+      function (one) { return getComputedStyle(one).color; });
+    await sleep(58000);
+    seen.link = await pressing(0);
+    seen.stays = list()[0].saving;
+    await sleep(1000);
+    seen.gone = [list()[0].saving, here()];
+
+    /* Each address has its file, once. */
+    seen.got = [];
+    for (const step of ["saves", "second", "link", "link"]) {
+      const answer = await real.call(window, seen[step].clicked[0][0]);
+      seen.got.push([answer.status, answer.ok ? await answer.text() : null]);
+    }
+    seen.kept = JSON.stringify([location.href, Object.assign({}, sessionStorage, localStorage)]);
+
+    /* The person goes on while the pass for a link is on its way. */
+    await pressing(0, "Save file 1");
+    let answer = null;
+    late.pass = new Promise(function (resolve) { answer = resolve; });
+    byId("downloads").firstChild.querySelector(".saving button").click();
+    await sleep(300);
+    byId("last").focus();
+    late = {};
+    answer();
+    await sleep(300);
+    seen.elsewhere = [list()[0].saving, here()];
+    await sleep(60000);
+    seen.elsewhere.push(list()[0].saving, here());
+
+    lost = "before";
+    seen.lost = await pressing(1, "Save");
+    lost = null;
+    seen.answered = await pressing(1, "Save");
+    await sleep(60000);
+    await builds({ number: 1, state: "removing" });
+    seen.refused = await pressing(1, "Save");
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        files = [{"name": f"{name}.mp4", "bytes": 1_000_000, "begins": at("8:10"),
+                  "ends": at("8:20")} for name in ("1-1", "2-1", "2-2")]
+        cls.built(state="ready", files=files[:1], pieces=[])
+        cls.built(state="ready", files=files[1:], pieces=[])
+
+    def test_save_gets_a_pass_and_clicks_a_link_to_the_file(self):
+        """One for each file. The link says that it leads to a file, so that a refusal does not
+        take the page away."""
+        for step, asked in (("saves", ["/1/pass", {"file": 1}]),
+                            ("second", ["/2/pass", {"file": 2}])):
+            with self.subTest(step=step):
+                seen = self.seen[step]
+                ((address, download),) = seen["clicked"]
+                self.assertRegex(address, r"\A/v1/page/download/[\w-]{43}\Z")
+                self.assertEqual((download, seen["posted"], seen["says"], seen["trouble"]),
+                                 ("", [asked], self.SAVES, []))
+        self.assertEqual(self.seen["saves"]["place"], "Save")
+
+    def test_the_line_says_for_a_minute_that_the_browser_saves_the_file(self):
+        self.assertEqual(self.seen["says"], [self.SAVES, ""])
+
+    def test_a_link_takes_the_place_of_the_words_that_ask_for_it(self):
+        """It has a pass of its own and the color of its sentence, stands there for as long as the
+        pass is good, and nothing but a click of the person follows it."""
+        seen = self.seen["asks"]
+        self.assertEqual((seen["posted"], seen["clicked"], seen["says"]),
+                         ([["/2/pass", {"file": 2}]], [], self.LINK))
+        ((address, download),) = self.seen["link"]["clicked"]
+        self.assertNotEqual(address, self.seen["second"]["clicked"][0][0])
+        self.assertEqual((download, self.seen["link"]["posted"]), ("", []))
+        self.assertEqual(self.seen["stays"], self.LINK)
+        self.assertEqual(*self.seen["colors"])
+
+    def test_the_keyboards_place_goes_with_the_words_and_the_link(self):
+        """To the link from the words that ask for it, and from the link to the button for the same
+        file. It stays where it is when it is elsewhere."""
+        self.assertEqual((self.seen["tag"], self.seen["asks"]["place"]), ("A", "Save the file"))
+        self.assertEqual(self.seen["gone"], ["", "Save file 2"])
+        self.assertEqual(self.seen["elsewhere"], [self.LINK, "last", "", "last"])
+
+    def test_the_address_has_the_file_once(self):
+        self.assertEqual(self.seen["got"], [[200, "1-1.mp4"], [200, "2-2.mp4"], [200, "2-2.mp4"],
+                                            [403, None]])
+
+    def test_a_pass_stays_in_no_address_and_in_no_storage(self):
+        for step in ("saves", "second", "link"):
+            address = self.seen[step]["clicked"][0][0]
+            self.assertNotIn(address.rpartition("/")[2], self.seen["kept"])
+
+    def test_what_the_server_does_not_give_is_said_and_no_link_is_clicked(self):
+        for step, says in (("lost", UNREACHABLE),
+                           ("refused", "The server answered: acme has no download 1.")):
+            with self.subTest(step=step):
+                self.assertEqual((self.seen[step]["trouble"], self.seen[step]["clicked"],
+                                  self.seen[step]["says"]), ([says], [], ""))
+        seen = self.seen["answered"]
+        self.assertEqual((seen["trouble"], len(seen["clicked"])), ([], 1), "the next press")
+
+    def test_what_a_line_says_after_a_press_comes_into_sight(self):
+        for step in ("saves", "asks", "lost"):
+            self.assertEqual(self.seen[step]["sight"], [True], step)
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -1273,7 +1449,7 @@ class ListInSight(Downloading, Sized):
 
     WINDOW = (1366, 768)
 
-    STEPS = LIES + """
+    STEPS = LIES + CLICKED + """
     await begun();
     await sleep(500);
     document.querySelectorAll("#downloads summary").forEach(function (one) {
@@ -1282,8 +1458,10 @@ class ListInSight(Downloading, Sized):
       }
     });
     control(1, "Delete").click();
-    lost = "before";
     await sleep(600);
+    control(2, "Save file 1").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await sleep(600);
+    lost = "before";
     control(1, "Delete?").click();
     await sleep(600);
     byId("downloads").scrollIntoView();
@@ -1292,8 +1470,9 @@ class ListInSight(Downloading, Sized):
     seen.fits = document.documentElement.scrollWidth <= innerWidth;
     seen.lines = Array.from(byId("downloads").children).map(function (line) {
       return { line: lies(line), parts: Array.from(
-        line.querySelectorAll(".which, .stands, button, summary, .pieces li, .trouble")).filter(
-        shows).map(function (one) { return [one.textContent.slice(0, 30), lies(one)]; }) };
+        line.querySelectorAll(".which, .stands, .controls button, .saving, summary, " +
+          ".pieces li, .trouble")).filter(shows).map(
+        function (one) { return [one.textContent.slice(0, 30), lies(one)]; }) };
     });
     seen.under = lies(byId("takes"));
     """

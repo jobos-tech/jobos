@@ -18,6 +18,10 @@ const LATER = 15000;
 /* For how many milliseconds the button that deletes asks whether it is meant. */
 const ASKS = 3000;
 
+/* For how many milliseconds the page says of a file that the browser saves it. A pass is good for
+   as long. */
+const SAVES = 60000;
+
 /* What is said under the list of how long a download lasts. */
 const LASTS = "A download is a copy: it is kept until you delete it here, also when the " +
   "recording is deleted for its age. It goes when you delete a recording that it is made from.";
@@ -54,6 +58,16 @@ let turn = 0;
 
 export function init(given) {
   view = given;
+}
+
+/* Change what stands in an element. Where the keyboard's place is in there, it goes to the element
+   that `act` gives. */
+function replaced(holder, act) {
+  const within = holder.contains(document.activeElement);
+  const next = act();
+  if (within) {
+    next.focus({ preventScroll: true });
+  }
 }
 
 /* The question */
@@ -208,15 +222,14 @@ function gone() {
   view.page.player.fit();
 }
 
-/* Change what stands in the panel. Where the keyboard's place is in there, it goes back to the
-   button that led to the question. */
+/* Change what stands in the panel. The keyboard's place goes back from there to the button that led
+   to the question. */
 function returned(act) {
   const back = question.back;
-  const within = byId("question").contains(document.activeElement);
-  act();
-  if (within) {
-    back.focus({ preventScroll: true });
-  }
+  replaced(byId("question"), function () {
+    act();
+    return back;
+  });
 }
 
 /* Another stretch is chosen, or none. What stands there about the one before goes with it. */
@@ -311,13 +324,15 @@ function shown({ downloads, taken, most }) {
 function made(number) {
   const row = {
     number: number, state: null, item: make("li", "download"), which: make("p", "which"),
-    stands: make("p", "stands"), controls: make("p", "controls"), within: make("details"),
-    pieces: make("ol", "pieces"), trouble: make("p", "trouble")
+    stands: make("p", "stands"), controls: make("p", "controls"), saving: make("p", "saving"),
+    within: make("details"), pieces: make("ol", "pieces"), trouble: make("p", "trouble"),
+    saves: null
   };
   row.which.id = "download-" + number;
+  row.saving.setAttribute("role", "status");
   row.trouble.setAttribute("role", "alert");
   joined(row.within, [make("summary", "", "What is in it"), row.pieces]);
-  joined(row.item, [row.which, row.stands, row.controls, row.within, row.trouble]);
+  joined(row.item, [row.which, row.stands, row.controls, row.saving, row.within, row.trouble]);
   return row;
 }
 
@@ -330,7 +345,7 @@ function written(row, one) {
   lines(row.pieces, "li", "", one.pieces ? contents(one) : []);
   if (row.state !== one.state) {
     row.state = one.state;
-    controlled(row);
+    controlled(row, one.files || []);
   }
 }
 
@@ -376,23 +391,29 @@ function place(second) {
     }).join(":");
 }
 
-/* The buttons of a download, by how it stands. A page that only reads has none. Where the
-   keyboard's place was on one that goes, it is on the first of the new ones. */
-function controlled(row) {
-  const within = row.controls.contains(document.activeElement);
-  empty(row.controls);
-  if (view.page.changes()) {
-    const busy = row.state === "waiting" || row.state === "running";
-    joined(row.controls, [busy ? pressed("Cancel", function () {
-      return changed(row, view.page.change("cancel", which(row), {}));
-    }) : deleter(row)]);
-    Array.from(row.controls.children).forEach(function (button) {
-      button.setAttribute("aria-describedby", row.which.id);
+/* The buttons of a download, by how it stands: one that is ready has one to save each of its files.
+   A page that only reads has none. The keyboard's place goes from one that was there to the first
+   of the new ones. */
+function controlled(row, files) {
+  if (!view.page.changes()) {
+    return;
+  }
+  const unfinished = row.state === "waiting" || row.state === "running";
+  const buttons = files.map(function (file, index) {
+    return pressed(files.length > 1 ? "Save file " + (index + 1) : "Save", function () {
+      return save(row, index + 1);
     });
-  }
-  if (within) {
-    row.controls.firstChild.focus({ preventScroll: true });
-  }
+  }).concat(unfinished ? pressed("Cancel", function () {
+    return changed(row, view.page.change("cancel", which(row), {}));
+  }) : deleter(row));
+  buttons.forEach(function (button) {
+    button.setAttribute("aria-describedby", row.which.id);
+  });
+  replaced(row.controls, function () {
+    empty(row.controls);
+    joined(row.controls, buttons);
+    return buttons[0];
+  });
 }
 
 /* The button that deletes a download. A press makes it ask, and another one while it asks
@@ -416,6 +437,66 @@ function deleter(row) {
   return button;
 }
 
+/* A browser sends no key with a link, and a script that got the file itself would have all of it in
+   the memory of the browser. So the server gives a pass for one file, and a link to its address
+   has the browser save it. Null where the server gives none, and the line says why. */
+async function linked(row, number, text) {
+  row.trouble.textContent = "";
+  try {
+    const link = make("a", "", text);
+    link.href = view.page.file((await view.page.change("pass", which(row), { file: number })).pass);
+    link.download = "";
+    return link;
+  } catch (found) {
+    failed(row, found);
+    return null;
+  }
+}
+
+/* Have the browser save a file. Some do not let a script begin that, and nothing tells the script
+   so. The person can have a link in its place, and click that. */
+async function save(row, number) {
+  const link = await linked(row, number);
+  if (link) {
+    link.click();
+    says(row, number, ["Your browser saves it. If it does not, get it ",
+                       pressed("by a link", function () {
+                         return led(row, number);
+                       }, ""), "."]);
+  }
+}
+
+/* Put a link to a file into the place of the button that asked for it. */
+async function led(row, number) {
+  const link = await linked(row, number, "Save the file");
+  if (link) {
+    replaced(row.saving, function () {
+      says(row, number, [link, " by this link. It is good once, and for a minute."]);
+      return link;
+    });
+  }
+}
+
+/* Say something of the saving of a file, for a minute. The keyboard's place goes from there to the
+   button that saves the file. The line can stand at the end of the window. */
+function says(row, number, parts) {
+  clearTimeout(row.saves);
+  row.saving.replaceChildren(...parts);
+  row.saving.scrollIntoView({ block: "nearest" });
+  row.saves = setTimeout(function () {
+    replaced(row.saving, function () {
+      empty(row.saving);
+      return row.controls.children[number - 1];
+    });
+  }, SAVES);
+}
+
+/* Say what went wrong with a press on a button of the line. */
+function failed(row, found) {
+  row.trouble.textContent = refusal(found);
+  row.trouble.scrollIntoView({ block: "nearest" });
+}
+
 /* The download of a line in an address of the server. */
 function which(row) {
   return { job: view.page.job().slug, download: row.number };
@@ -428,7 +509,7 @@ async function changed(row, answer) {
   try {
     await answer;
   } catch (found) {
-    row.trouble.textContent = refusal(found);
+    failed(row, found);
   }
   await listed();
 }

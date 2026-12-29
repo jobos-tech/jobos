@@ -52,11 +52,13 @@ const VIEWS = [
   { name: "settings", label: "Settings", file: "./settings.js", words: [], lasting: [] }
 ];
 
-/* Every address this script asks the server for. At the first a ticket is exchanged for a key. At
+/* Every address this script asks the server for, and the one of a file, which the browser asks for
+   by a link (`file`). At the first a ticket is exchanged for a key. At
    `close` a key that may change something closes a task, and at `save` it saves settings of a job.
    At `set` it adds or changes a variable, at `remove` it removes one, and at `value` it is given
    the value of one. At `build` it is told what a file of a stretch would hold, or has it built, at
-   `cancel` it takes a download back, and at `delete` it deletes one. A key reads all the others. */
+   `cancel` it takes a download back, at `delete` it deletes one, and at `pass` it gets what opens
+   the address of a file once. A key reads all the others. */
 const ADDRESSES = {
   session: "/v1/page/session",
   jobs: "/v1/owner/jobs",
@@ -92,7 +94,9 @@ const ADDRESSES = {
   downloads: "/v1/owner/jobs/{job}/downloads",
   build: "/v1/owner/jobs/{job}/downloads",
   cancel: "/v1/owner/jobs/{job}/downloads/{download}/cancel",
-  delete: "/v1/owner/jobs/{job}/downloads/{download}/delete"
+  delete: "/v1/owner/jobs/{job}/downloads/{download}/delete",
+  pass: "/v1/owner/jobs/{job}/downloads/{download}/pass",
+  file: "/v1/page/download/{pass}"
 };
 
 /* The name under which the storage of this tab keeps the key. */
@@ -596,6 +600,12 @@ function given(view) {
     link: function (name, words, job) {
       const other = viewOf(name);
       return other ? written(job || state.job, other, words || {}) : null;
+    },
+
+    /* The address of a file of a download, for the `href` of a link. It is good once, as the pass
+       is that stands in it. */
+    file: function (pass) {
+      return address("file", { pass: pass });
     },
 
     title: title,
