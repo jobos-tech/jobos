@@ -150,7 +150,9 @@ def private_dir(path: Path | str) -> Path:
         except FileExistsError:
             pass   # made by another process in the meantime
     if not path.is_dir():
-        raise NotADirectoryError(str(path))
+        # The system has refused nothing. A command says what is in the way by the path and the
+        # words of the error (`paths.refused`).
+        raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), str(path))
     return path
 
 

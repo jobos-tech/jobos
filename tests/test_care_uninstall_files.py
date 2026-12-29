@@ -1817,6 +1817,32 @@ class Covered(Files):
                 disk.rename(self.dirs.config)
                 self.assertEqual(self.a_later_jobos_delivers(root=films), [other.name])
 
+    @placed_one_by_one
+    def test_a_list_on_a_disk_that_is_away_is_not_an_empty_one(self):
+        """Nobody can tell which recordings it covers, so none is offered to the server. A link
+        above the state directory leads to that disk, and the pairing ends all the same."""
+        above, disk = self.dirs.state.parent, self.tmp / "disk"
+        for words in (("--delete-data",), ()):
+            with self.subTest(words):
+                known = self.paired()
+                recorded = [self.recording(start=T0 + 600 * number) for number in range(2)]
+                deletions.add(self.dirs, T0, T0 + 300, known)
+                above.rename(disk)
+                os.symlink(self.tmp / "away", above)
+                with mock.patch.object(api.Api, "leave", return_value=api.TOLD), \
+                        mock.patch.object(api.Api, "upload_stands") as asked:
+                    out = self.removed(*words)
+                self.assertEqual((asked.mock_calls, pairing.load(self.dirs)), ([], None))
+                self.assertEqual([one.exists() for one in recorded], [not words] * 2)
+                said = ("Nothing on the list of what you asked to be deleted goes on, because "
+                        f"{deletions.deletions_file(self.dirs)} cannot be used: {above} is a link "
+                        f"to {os.path.realpath(self.tmp / 'away')}, and nothing is found there. ")
+                for part in out.split("Removing the files."):
+                    self.assertIn(said, part)
+                    self.assertNotIn("offered to it first", part)
+                above.unlink()
+                disk.rename(above)
+
     def test_the_newest_recording_before_a_finished_deletion_is_one_that_no_server_has(self):
         """It has its end, because that deletion had found no recording open, and is delivered.
         Under one that is not finished it can reach into the stretch as far as anybody knows."""
@@ -1828,6 +1854,79 @@ class Covered(Files):
                 self.assertEqual(len(client_run.unsent(self.dirs)), unsent)
                 ring_ = uninstall.look(self.dirs).ring
                 self.assertEqual(len(uninstall._unsent(self.dirs, ring_, None)[0]), unsent)
+
+
+@unittest.skipUnless(os.name == "posix", "makes links")
+class OutOfReach(Files):
+    """The list of deletions is on a disk that was taken away, with a link to it in its place or
+    above it. Nobody can tell what the person has had deleted. So no command and no pass takes the
+    list for an empty one: nothing is delivered and nothing removed, and the pairing stays."""
+
+    def away(self, name="", there=False):
+        """This computer is paired and has a deletion of the first of two recordings. A link is in
+        the place of the state directory, of the file `name` in it, or of the directory `above` it.
+        `there` is whether the disk is. Returns the link and where it leads."""
+        known = self.paired("http://127.0.0.1:9")
+        self.recorded = [self.recording(start=T0 + 900 * number) for number in range(2)]
+        deletions.add(self.dirs, T0, T0 + 300, known)
+        link = self.dirs.state.parent if name == "above" else self.dirs.state / name
+        disk = self.tmp / f"disk {len(os.listdir(self.tmp))}"
+        link.rename(disk)
+        os.symlink(disk, link)
+        if not there:
+            disk.rename(f"{disk}, away")
+        return link, disk
+
+    def test_a_list_that_is_not_found_behind_a_link_is_no_empty_one(self):
+        self.assertEqual(deletions.entries(self.dirs), [], "nothing was ever set up")
+        for number, name in enumerate(("", "deletions.json", "above")):
+            home = self.tmp / f"copy {number}"
+            place = contextlib.nullcontext() if name == "above" else self.copy(home)
+            with self.subTest(name), place:
+                link, disk = self.away(name)
+                with self.assertRaises(deletions.Unreadable) as raised:
+                    deletions.entries(self.dirs)
+                self.assertEqual((raised.exception.strerror, raised.exception.filename), (
+                    f"{link} is a link to {os.path.realpath(disk)}, and nothing is found there",
+                    str(deletions.deletions_file(self.dirs))))
+                Path(f"{disk}, away").rename(disk)
+                self.assertEqual(len(deletions.entries(self.dirs)), 1)
+                if name != "deletions.json":
+                    files.remove(deletions.deletions_file(self.dirs))
+                    self.assertEqual(deletions.entries(self.dirs), [], "the disk has no list")
+
+    def test_nothing_is_delivered_or_removed_and_the_computer_stays_paired(self):
+        """By any command, by a pass of the recorder and by its last one."""
+        def goes_round():
+            client_run._Loop(self.dirs, 60, 60).step()
+
+        def ends():
+            client_run.deliver_the_rest(self.dirs)
+
+        for number, (name, step) in enumerate(itertools.product(("", "deletions.json"), (
+                ("client", "leave"), ("client", "leave", "--delete-recordings"),
+                ("client", "delete", "--last", "10m", "--yes"), ("client", "status"),
+                ("client", "status", "--json"), ("client", "upload", "--once"),
+                goes_round, ends))):
+            words = getattr(step, "__name__", step)
+            with self.subTest(words, name=name), self.copy(self.tmp / f"copy {number}"), \
+                    mock.patch.object(api.Api, "leave", return_value=api.TOLD) as told, \
+                    mock.patch.object(api.Api, "status", return_value={"time": 0}), \
+                    mock.patch.object(api.Api, "delete") as asked, mock.patch.object(
+                        api.Api, "upload_stands", return_value={"complete": True}) as offered:
+                self.away(name)
+                if callable(step):
+                    with self.assertRaises(OSError), self.assertLogs("jobos.client") if (
+                            step is goes_round) else contextlib.nullcontext():
+                        step()
+                else:
+                    status, _, err = self.run_command(*step)
+                    self.assertEqual(status, 1)
+                    self.assertTrue(err.startswith("jobos: "), err)
+                self.assertEqual((offered.mock_calls, told.mock_calls, asked.mock_calls),
+                                 ([], [], []))
+                self.assertIsNotNone(pairing.load(self.dirs))
+                self.assertEqual([one.exists() for one in self.recorded], [True] * 2)
 
 
 class Said(Files):

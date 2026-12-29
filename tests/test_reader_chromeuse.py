@@ -9,6 +9,7 @@ where it finds one.
 
 import base64
 import contextlib
+import errno
 import hashlib
 import inspect
 import json
@@ -1586,14 +1587,20 @@ class Starts(Tool):
             self.fail(f"the check got {error!r}")
         self.assertEqual(found["error"], "failed")
         self.assertIn(str(made.directory), found["message"])
-        # A refusal that comes without a reason of the system's is named by its kind.
+        # A file in its place is told of in the system's words, and a refusal that comes without a
+        # reason of the system's is named by its kind.
         (self.dirs.state / "reader").unlink()
         made.directory.parent.mkdir()
         made.directory.write_text("", encoding="utf-8")
-        error = self.failed(made.open, "about:blank")
-        self.assertEqual((error.code, error.message), (
-            "failed", f"The reader's directory {made.directory} could not be made: "
-                      "NotADirectoryError."))
+        for refuses, reason in (
+                (contextlib.nullcontext(), os.strerror(errno.ENOTDIR)),
+                (mock.patch.object(browser.files, "private_dir",
+                                   side_effect=NotADirectoryError("x")), "NotADirectoryError")):
+            with self.subTest(reason), refuses:
+                error = self.failed(made.open, "about:blank")
+                self.assertEqual((error.code, error.message), (
+                    "failed", f"The reader's directory {made.directory} could not be made: "
+                              f"{reason}."))
 
     def test_no_window_is_opened_for_a_start_on_windows(self):
         self.assertEqual(browser.quiet("posix"), {})

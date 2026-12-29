@@ -70,9 +70,12 @@ class AtomicFiles(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(shared.stat().st_mode), 0o755)
 
     def test_a_file_in_the_way_of_a_directory_is_an_error(self):
+        """It has a number and names the path, so that a command can say what is in the way."""
         (self.dir / "taken").write_text("x", encoding="utf-8")
-        with self.assertRaises(NotADirectoryError):
+        with self.assertRaises(NotADirectoryError) as raised:
             files.private_dir(self.dir / "taken")
+        self.assertEqual((raised.exception.errno, raised.exception.filename),
+                         (errno.ENOTDIR, str(self.dir / "taken")))
 
     def test_read_json_gives_the_default_for_a_missing_or_broken_file(self):
         self.assertEqual(files.read_json(self.dir / "absent.json", default={}), {})

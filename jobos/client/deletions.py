@@ -166,12 +166,19 @@ _KINDS = {name: get_args(kind) or (kind,) for name, kind in get_type_hints(Delet
 def entries(dirs: paths.Dirs) -> list[Deletion]:
     """The deletions that are kept, in the order in which they were asked for. Without a file there
     are none. Raises `Unreadable` where there is one that cannot be read or that does not hold a
-    list of whole entries. A field that this JobOS does not know is passed over."""
+    list of whole entries, and where a link on the way to it leads to nothing, as one to a disk that
+    is not attached: nobody can tell then what is on the list. A field that this JobOS does not know
+    is passed over."""
     path, nothing = deletions_file(dirs), object()
     try:
         found = files.read_json(path, default=nothing)
         if found is nothing:
             if not os.path.exists(path):
+                there = next(one for one in (path, *path.parents) if os.path.lexists(one))
+                if not os.path.exists(there):
+                    raise FileNotFoundError(
+                        errno.ENOENT, f"{there} is a link to {os.path.realpath(there)}, and "
+                                      "nothing is found there")
                 return []
             # It is no JSON, or another program has written the first one since.
             found = files.read_json(path)

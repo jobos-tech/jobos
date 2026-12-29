@@ -280,6 +280,17 @@ class Leaving(Steps):
                     self.assertNotIn(untrue, plan)
                 self.assertNotIn("Removing the files.", out)
 
+    @unittest.skipUnless(os.name == "posix", "makes a link")
+    def test_everything_that_has_to_be_so_before_the_pairing_can_end_is_named(self):
+        """The recorder can end without either. The computer cannot leave without both."""
+        known, away = self.paired(), os.path.realpath(self.tmp / "away")
+        os.symlink(away, deletions.deletions_file(self.dirs))
+        said = uninstall._stuck(self.dirs, known, uninstall.Unheld("x", self.dirs.state))
+        self.assertTrue(said.endswith(
+            f"`jobos client stop` ends the recorder. Once files can be made in {self.dirs.state} "
+            f"and {away} is there again, `jobos client leave` ends the pairing, and `jobos "
+            "uninstall` then goes on."), said)
+
     @unittest.skipUnless(os.name == "posix", "makes links")
     def test_an_error_once_the_pairing_is_forgotten_is_not_said_as_still_paired(self):
         """The files stay, and the next run removes what is left of it."""

@@ -497,9 +497,9 @@ def _stretch(one: deletions.Deletion, now: float) -> str:
 
 def _deletions(dirs: paths.Dirs) -> tuple[list[deletions.Deletion], str]:
     """The deletions that are not finished, each with the end of its stretch, and why nothing on
-    their list goes on, where nothing does. That is where it cannot be read, or where an entry has
-    values that JobOS does not write: by such a one more would be removed than anybody has asked
-    for, and what else the list was to say cannot be told.
+    their list goes on, where nothing does. That is where it cannot be read, also because its disk
+    is away, or where an entry has values that JobOS does not write: by such a one more would be
+    removed than anybody has asked for, and what else the list was to say cannot be told.
 
     A stretch that reached to the present ends when it was asked for, as the recorder has it end.
     What was recorded since then nobody asked to have deleted, whoever has paused recording."""
@@ -1441,19 +1441,30 @@ def _stuck(dirs: paths.Dirs, known: pairing.Pairing | None, unheld: Unheld | Non
     stop, leave, again = (f"`{_jobos(*words)}`" for words in (
         ("client", "stop"), ("client", "leave"), ("uninstall",)))
     stays, then = "JobOS's directories and the recordings stay as they are", f"{again} goes on."
-    once = (f"Once files can be made in {unheld.refuses}, " if unheld and unheld.refuses
-            else "")
+    lost = link and _lost(dirs)
+    needs = [*([f"files can be made in {unheld.refuses}"] if unheld and unheld.refuses else []),
+             *([f"{lost} is there again"] if lost else [])]
+    once = f"Once {_and(needs)}, " if needs else ""
     if link:
         said = (f", because {link} is a link, and this command changes nothing at a link or behind "
                 f"one. {stays} until the pairing has ended.")
         if not unheld:
-            then = f"{leave} ends it, and {again} then goes on."
+            then = f"{once}{leave} ends it, and {again} then goes on."
             return f"This computer stays paired with {_job(known)}{said} {then}"
         then = f"{leave} ends the pairing, and {again} then goes on."
     else:
         said = f", and {stays}{'' if unheld.refuses else ' until the recorder has ended'}."
     return (f"This computer stays paired with {_job(known)}{said} {stop} ends the recorder. "
             f"{once or 'After that '}{then}")
+
+
+def _lost(dirs: paths.Dirs) -> str:
+    """Where the list of the deletions, or the lock that it is written under, is to be and is not
+    now: a link on the way leads there, as to a disk that was taken away. Empty where none does.
+    Until it is there again no leaving goes on, because nobody can tell what may be delivered."""
+    return next((os.path.realpath(_nearest(one)) for one in (
+        deletions.deletions_file(dirs), dirs.state / "deletions" / "recorder.lock")
+        if _out_of_reach(one)), "")
 
 
 def _not_used(dirs: paths.Dirs, unused: str) -> str:
@@ -3189,7 +3200,7 @@ def _remove_files(plan: Plan, delete: bool, report: Report) -> None:
         # list of the deletions.
         if not delete or thing.path == _passes(dirs) or lasting and group is lasting:
             report.kept.append(f"{_capital(str(thing))}.{_how_to_find(dirs, now, group)}")
-    if plan.unused and lasting:
+    if plan.unused and (lasting or _out_of_reach(deletions.deletions_file(dirs))):
         report.kept.append(_not_used(dirs, plan.unused))
     report.kept += [*_ring_stays(plan.ring), *_moved_files(plan.settings, dirs)]
     for one in now:

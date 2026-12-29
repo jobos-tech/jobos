@@ -78,11 +78,7 @@ def prepare(found: Dirs) -> Dirs:
                 raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT))
             files.private_dir(directory)
         except OSError as error:
-            # What is there and is no directory is refused by `private_dir` and not by the
-            # system, so that error has no number and no words of the system.
-            number = error.errno or errno.ENOTDIR
-            raise OSError(number, error.strerror or os.strerror(number),
-                          str(directory)) from error
+            raise OSError(error.errno, error.strerror, str(directory)) from error
     return found
 
 
