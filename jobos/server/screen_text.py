@@ -32,9 +32,9 @@ Which pictures are read is decided once for a delivery, with the first go at it,
 the first thing that is written of it. Every later go reads what is left of that choice.
 
 `Texts.write` is the only thing that writes a row of what was read. `Texts.renew` leaves out of the
-rows that are there what is secret by forms that were not known yet when they were written. How the
-reading stands as a whole is no matter of one recording: `meta` holds it, under the key
-`screen_text`, without any word that was read.
+rows that are there what is secret by forms, or as the value of a variable, that were not known yet
+when they were written. How the reading stands as a whole is no matter of one recording: `meta`
+holds it, under the key `screen_text`, without any word that was read.
 """
 
 from __future__ import annotations
@@ -44,7 +44,6 @@ import json
 import math
 import sqlite3
 import threading
-import time
 import zlib
 from typing import Any, Callable, Collection, Iterable, Iterator
 
@@ -230,16 +229,16 @@ class Texts:
     every delivery needs it as well.
 
     A recording is given with its times in seconds since 1970. Whether a job exists is for the
-    caller to know. `secret` gives the values that are left out of the words of a pairing.
+    caller to know. `variables` are those of the jobs (`variables.Variables`), of which the secret
+    ones are left out of the words.
     """
 
     def __init__(self, connection: sqlite3.Connection, lock: threading.RLock,
-                 clock: Callable[[], float] = time.time,
-                 secret: Callable[[str], Collection[str]] = lambda client: ()):
+                 clock: Callable[[], float], variables):
         self._connection = connection
         self._lock = lock
         self.clock = clock
-        self._secret = secret
+        self._variables = variables
 
     @contextlib.contextmanager
     def _write(self):
@@ -472,7 +471,7 @@ class Texts:
         each time.
         """
         # Every delivery waits for the lock of the records, so the lines are looked at before it.
-        secret = self._secret(begun["client"])
+        secret = self._variables.secret(begun["client"])
         read = [[at, _cleaned(what, secret) if isinstance(what, list) else what]
                 for at, what in read]
         with self._write() as db:
@@ -509,29 +508,34 @@ class Texts:
                            f"VALUES ({_marks(now)})", list(now.values()))
         return True
 
-    def renew(self) -> tuple[int, bool]:
+    def renew(self) -> int:
         """Go over the next `RENEWED` recordings whose words were kept before the present forms
-        (`scrub.FORMS`), the newest first, and leave out what is secret by these. Returns how many
-        rows that changed, and whether there are others to go over.
+        (`scrub.FORMS`) or before the last change to a secret variable, the newest first, and leave
+        out what is secret now. Returns how many rows that changed.
 
         How far it is stands in `meta`, so a server that ended goes on from there. What a row had
         before can be read in the log of the records until that is emptied (`Store.settle`).
         """
+        revision = self._variables.secret_revision()
         row = self._one("SELECT value FROM meta WHERE key = ?", (_FORMS,))
         noted = json.loads(row["value"]) if row is not None else {}
-        before = noted["before"] if noted.get("forms") == scrub.FORMS else [math.inf, "", ""]
+        # A variable that was removed takes its revision with it, and brings no word back.
+        goes_on = noted.get("forms") == scrub.FORMS and noted.get("variables", 0) >= revision
+        before = noted["before"] if goes_on else [math.inf, "", ""]
         if before is None:
-            return 0, False
+            return 0
         rows = self._all(
             "SELECT start, client, name, seen FROM screen_text WHERE (start, client, name) < "
             "(?, ?, ?) ORDER BY start DESC, client DESC, name DESC LIMIT ?", (*before, RENEWED))
-        secret = {client: self._secret(client) for client in {row["client"] for row in rows}}
+        secret = {client: self._variables.secret(client)
+                  for client in {row["client"] for row in rows}}
         changed = sum(self._renewed(row, secret[row["client"]]) for row in rows)
         before = [*rows[-1]][:3] if len(rows) == RENEWED else None
         with self._write() as db:
             db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
-                       (_FORMS, json.dumps({"forms": scrub.FORMS, "before": before})))
-        return changed, before is not None
+                       (_FORMS, json.dumps({"forms": scrub.FORMS, "variables": revision,
+                                            "before": before})))
+        return changed
 
     def _renewed(self, row: sqlite3.Row, secret: Collection[str]) -> bool:
         """Leave out of one row what is secret in it. Returns whether that changed it."""

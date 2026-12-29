@@ -306,6 +306,13 @@ class Variables:
             "WHERE c.id = ? AND length(v.value) >= ?", (client, scrub.SHORT))
                 if _SECRET.fullmatch(row["name"])]
 
+    def secret_revision(self) -> int:
+        """The revision of the last change to any variable that `secret` gives, whatever its job,
+        and 0 where there is none. It says when a value came that was not left out before."""
+        return max((row["revision"] for row in self._store._all(
+            "SELECT name, revision FROM variables WHERE length(value) >= ?", (scrub.SHORT,))
+                    if _SECRET.fullmatch(row["name"])), default=0)
+
     def _given(self, job: str, environment: str) -> list[sqlite3.Row]:
         """What a tool gets which asks for this environment: the variables of `default` and its own,
         and where both have a name its own. They are in the order of their names. An environment

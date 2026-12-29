@@ -2,16 +2,18 @@
 words on the screens of that job: which variables these are (`variables.Variables.secret`), and that
 their values go nowhere else."""
 
+import contextlib
 import itertools
 import random
 import unittest
 from unittest import mock
 
-from jobos.server import scrub, text_pass
+from jobos.server import screen_text, scrub, text_pass
+from jobos.server.store import Store
 from tests import secret_examples as made
 from tests import test_text_store, text_pass_case
 from tests.test_text_renewed import by_an_older_jobos
-from tests.test_text_store import line
+from tests.test_text_store import P, T0, line
 
 LEFT_OUT = "[variable left out]"
 
@@ -88,12 +90,114 @@ class WhatIsLeftOut(test_text_store.Case):
             ours, others = self.recorded(), self.recorded(client=theirs)
             for begun in (ours, others):
                 self.read(begun, [line(f"it is {self.value}")])
-        self.assertEqual(self.texts.renew(), (1, False))
+        self.assertEqual(self.texts.renew(), 1)
         self.assertEqual(self.texts_of(ours), [f"it is {LEFT_OUT}"])
         self.assertEqual(self.texts_of(others), [f"it is {self.value}"])
 
 
+class WhenTheyChange(test_text_store.Case):
+    """The words that are there are gone over again when a value comes that was not left out."""
+
+    def setUp(self):
+        super().setUp()
+        self.first, self.second = (made.run(random.Random(self.id() + at), 14) for at in "ab")
+        some = mock.patch.object(screen_text, "RENEWED", 2)
+        some.start()
+        self.addCleanup(some.stop)
+        self.recordings = []
+        for place in range(3):
+            begun = self.recorded(T0 + place * P)
+            self.read(begun, [line(f"it is {self.first}"), line(f"or {self.second}", top=300)])
+            self.recordings.append(begun)
+
+    def renew(self, steps: int = 3) -> int:
+        return sum(self.texts.renew() for _ in range(steps))
+
+    def shown(self) -> list[list[str]]:
+        return [[one["text"] for one in self.lines(begun)[0]] for begun in self.recordings]
+
+    def revision(self, name: str) -> int:
+        return self.store.variables.value("acme", "default", name)[1]
+
+    def nothing_is_opened(self) -> None:
+        with mock.patch.object(screen_text, "_opened", side_effect=AssertionError("opened")):
+            self.renew()
+
+    def test_one_that_is_added_or_gets_another_value(self):
+        self.assertEqual(self.renew(), 0)
+        added(self.store, "SHOP_PASSWORD", self.first)
+        self.assertEqual(self.renew(), 3)
+        self.assertEqual(self.shown(), [[f"it is {LEFT_OUT}", f"or {self.second}"]] * 3)
+        self.nothing_is_opened()
+        self.store.variables.set("acme", "default", "SHOP_PASSWORD", "page",
+                                 self.revision("SHOP_PASSWORD"), self.second)
+        self.assertEqual(self.renew(), 3)
+        self.assertEqual(self.shown(), [[f"it is {LEFT_OUT}", f"or {LEFT_OUT}"]] * 3)
+
+    def test_one_that_comes_while_the_rows_are_gone_over(self):
+        added(self.store, "SHOP_PASSWORD", self.first)
+        self.assertEqual(self.renew(1), 2)
+        added(self.store, "MAIL_TOKEN", self.second)
+        self.assertEqual(self.renew(1), 2, "the newest again")
+        self.renew(1)
+        self.assertEqual(self.shown(), [[f"it is {LEFT_OUT}", f"or {LEFT_OUT}"]] * 3)
+
+    def test_one_that_comes_in_the_middle_of_a_step(self):
+        added(self.store, "SHOP_PASSWORD", self.first)
+        cleaned = scrub.cleaned
+
+        def meanwhile(*given):
+            if len(self.store.variables.listed("acme")[0]["variables"]) == 1:
+                added(self.store, "MAIL_TOKEN", self.second)
+            return cleaned(*given)
+
+        with mock.patch.object(scrub, "cleaned", side_effect=meanwhile):
+            self.renew(1)
+        self.renew(3)
+        self.assertEqual(self.shown(), [[f"it is {LEFT_OUT}", f"or {LEFT_OUT}"]] * 3)
+
+    def test_one_that_is_not_secret_makes_no_difference(self):
+        self.renew()
+        added(self.store, "SHOP_HOST", self.first)
+        added(self.store, "SHOP_PASSWORD", self.first[:7])
+        self.nothing_is_opened()
+
+    def test_one_that_goes_or_is_secret_no_longer_brings_no_word_back(self):
+        added(self.store, "SHOP_PASSWORD", self.first)
+        added(self.store, "MAIL_TOKEN", self.second)
+        self.renew()
+        self.store.variables.remove("acme", "default", "MAIL_TOKEN", "page",
+                                    self.revision("MAIL_TOKEN"))
+        self.store.variables.set("acme", "default", "SHOP_PASSWORD", "page",
+                                 self.revision("SHOP_PASSWORD"), "short")
+        self.nothing_is_opened()
+        self.assertEqual(self.shown(), [[f"it is {LEFT_OUT}", f"or {LEFT_OUT}"]] * 3)
+
+    def test_one_that_comes_after_another_went(self):
+        added(self.store, "MAIL_TOKEN", self.second)
+        self.renew()
+        self.store.variables.remove("acme", "default", "MAIL_TOKEN", "page",
+                                    self.revision("MAIL_TOKEN"))
+        self.renew()
+        added(self.store, "SHOP_PASSWORD", self.first)
+        self.assertEqual(self.renew(), 3)
+        self.assertEqual(self.shown(), [[f"it is {LEFT_OUT}", f"or {LEFT_OUT}"]] * 3)
+
+
 class WhereItGoes(text_pass_case.Reading):
+    def test_the_server_leaves_out_what_a_command_adds_beside_it(self):
+        value = made.run(random.Random(self.id()), 14)
+        name = self.recorded()
+        self.looks()
+        self.child.reads((0, value), (10000, "Notes"))
+        self.child.is_done()
+        self.looks(2)
+        self.assertEqual(self.read(name), {0: value, 10000: "Notes"})
+        with contextlib.closing(Store(self.store.path)) as command:
+            added(command, "SHOP_ADMIN_PASSWORD", value)
+        self.looks()
+        self.assertEqual(self.read(name), {0: LEFT_OUT, 10000: "Notes"})
+
     def test_no_value_is_in_the_log_where_a_look_fails(self):
         value = made.run(random.Random(self.id()), 14)
         added(self.store, "SHOP_ADMIN_PASSWORD", value)

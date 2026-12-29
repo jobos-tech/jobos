@@ -42,10 +42,17 @@ class Case(test_text_store.Case):
         """Of each whether the key has gone out of its words."""
         return [self.lines(begun) == [[line(f"new: {KEY}")]] for begun in recordings]
 
+    def noted(self) -> dict:
+        """What the records say of how far it is."""
+        [value] = self.store._connection.execute(
+            "SELECT value FROM meta WHERE key = 'screen_text_forms'").fetchone()
+        return json.loads(value)
+
     def renewed(self) -> int:
         """Have all rows gone over. In how many steps that was."""
         for steps in range(1, 20):
-            if not self.texts.renew()[1]:
+            self.texts.renew()
+            if self.noted()["before"] is None:
                 return steps
         self.fail("it comes to no end")
 
@@ -57,7 +64,7 @@ class OneRow(Case):
         was = self.row(begun)
         self.assertIn(self.key.lower(), was["words"])
         self.now += 60
-        self.assertEqual(self.texts.renew(), (1, False))
+        self.assertEqual(self.texts.renew(), 1)
         row = self.row(begun)
         self.assertEqual(self.lines(begun), [
             [line("Notes", top=20), line(f"new: {KEY}")], [line("Other")],
@@ -74,7 +81,7 @@ class OneRow(Case):
             self.texts.write(begun, "example 1.0", size=[1920, 1080], chosen=[
                 [0, 0, 5000, 1], [5000, 5000, 10000, 2], [10000, 10000, 15000, 1]],
                 read=[[0, [line(f"new: {self.key}")]], [10000, None]])
-        self.assertEqual(self.texts.renew(), (1, False))
+        self.assertEqual(self.texts.renew(), 1)
         self.assertEqual(self.seen(begun)["pictures"],
                          [[0, 0, 5000, [0]], [5000, 5000, 10000, 2], [10000, 10000, 15000, None]])
 
@@ -89,7 +96,7 @@ class OneRow(Case):
         begun = self.old(0, [line("Notes"), line("password: required", top=300)], [line("Other")])
         was = self.row(begun)
         with mock.patch.object(screen_text, "_packed", side_effect=AssertionError("written")):
-            self.assertEqual(self.texts.renew(), (0, False))
+            self.assertEqual(self.texts.renew(), 0)
         self.assertEqual(self.row(begun), was)
 
     def test_it_has_then_what_a_reading_would_have_given_now(self):
@@ -129,7 +136,7 @@ class OneRow(Case):
             return cleaned(*given)
 
         with mock.patch.object(screen_text.scrub, "cleaned", side_effect=gone):
-            self.assertEqual(self.texts.renew(), (0, False))
+            self.assertEqual(self.texts.renew(), 0)
         self.assertIsNone(self.row(begun))
 
     def test_one_that_cannot_be_opened_keeps_nothing_from_going_on(self):
@@ -138,7 +145,7 @@ class OneRow(Case):
         for begun, broken in zip(recordings[1:3], damaged):
             self.store._connection.execute("UPDATE screen_text SET seen = ? WHERE name = ?",
                                            (broken, begun["name"]))
-        self.assertEqual(self.texts.renew(), (2, False))
+        self.assertEqual(self.texts.renew(), 2)
         self.assertEqual(self.clean([recordings[0], recordings[3]]), [True, True])
 
 
@@ -152,9 +159,10 @@ class HowFarItIs(Case):
     def test_the_newest_come_first_and_some_at_a_time(self):
         recordings = self.with_a_key(5)
         for changed, clean in ((2, 2), (2, 4), (1, 5)):
-            self.assertEqual(self.texts.renew(), (changed, clean < 5))
+            self.assertEqual(self.texts.renew(), changed)
             self.assertEqual(self.clean(recordings), [False] * (5 - clean) + [True] * clean)
-        self.assertEqual(self.texts.renew(), (0, False))
+            self.assertEqual(self.noted()["before"] is None, clean == 5)
+        self.assertEqual(self.texts.renew(), 0)
 
     def test_recordings_that_began_at_the_same_moment_are_all_gone_over(self):
         others = [self.paired(name) for name in ("laptop", "tower", "mini", "spare")]
@@ -180,7 +188,7 @@ class HowFarItIs(Case):
         self.renewed()
         after = self.old(9, [line(f"new: {self.key}")])
         with mock.patch.object(screen_text, "_opened", side_effect=AssertionError("opened")):
-            self.assertEqual(self.texts.renew(), (0, False))
+            self.assertEqual(self.texts.renew(), 0)
         self.assertEqual(self.clean([after]), [False])
 
     def test_other_forms_begin_with_the_newest_again(self):
@@ -190,7 +198,6 @@ class HowFarItIs(Case):
         with mock.patch.object(scrub, "FORMS", scrub.FORMS + 1):
             self.assertEqual(self.renewed(), 4, "the last of them finds none")
             self.assertEqual(self.clean([*recordings, later]), [True] * 6)
-            self.assertEqual(self.texts.renew(), (0, False))
 
     def test_a_number_of_rows_that_has_no_rest_ends_too(self):
         recordings = self.with_a_key(4)
@@ -198,10 +205,8 @@ class HowFarItIs(Case):
         self.assertEqual(self.clean(recordings), [True] * 4)
 
     def test_a_new_server_has_nothing_to_go_over_and_does_not_ask_again(self):
-        self.assertEqual(self.texts.renew(), (0, False))
-        [noted] = self.store._connection.execute(
-            "SELECT value FROM meta WHERE key = 'screen_text_forms'").fetchone()
-        self.assertEqual(json.loads(noted), {"forms": scrub.FORMS, "before": None})
+        self.assertEqual(self.texts.renew(), 0)
+        self.assertEqual(self.noted(), {"forms": scrub.FORMS, "variables": 0, "before": None})
 
 
 class BetweenTwoRecordings(text_pass_case.Reading):
@@ -271,17 +276,14 @@ class BetweenTwoRecordings(text_pass_case.Reading):
         self.assertEqual(settle.call_args_list, [mock.call(text_pass.SETTLE_SECONDS)] * 2)
         self.assertLessEqual(text_pass.SETTLE_SECONDS, 5)
 
-    def test_it_is_not_asked_for_again_once_all_are_gone_over(self):
+    def test_no_row_is_opened_again_once_all_are_gone_over(self):
         self.old(0)
         self.looks()
-        with mock.patch.object(self.texts, "renew", side_effect=AssertionError("asked")), \
-                mock.patch.object(self.store, "settle", side_effect=AssertionError("emptied")):
+        opened = mock.patch.object(screen_text, "_opened", side_effect=AssertionError("opened"))
+        with opened, mock.patch.object(self.store, "settle", side_effect=AssertionError("emptied")):
             self.looks(5)
-        # Another server looks once.
-        self.reading = self.server()
-        with mock.patch.object(self.texts, "renew", return_value=(0, False)) as asked:
+            self.reading = self.server()        # nor by the next server
             self.looks(5)
-        self.assertEqual(asked.call_count, 1)
 
 
 if __name__ == "__main__":
