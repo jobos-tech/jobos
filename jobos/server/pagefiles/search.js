@@ -50,6 +50,11 @@ const MEETINGS = {
    as several. */
 const LETTER = /[^][\p{M}\u1160-\u11ff]*/gu;
 
+/* How many letters of a line or of a turn are shown at the most: about what somebody says in half a
+   minute, and more than a line of a screen has. A recognizer of the person's own can give a whole
+   meeting as one turn. */
+const PART = 500;
+
 /* How wide a picture is asked for, in pixels. It is shown smaller than that, and a display that
    has two pixels for each one of the page shows all of them. */
 const WIDTH = 640;
@@ -724,7 +729,8 @@ function letters(text) {
   });
 }
 
-/* A text that somebody else wrote, with the words marked in it that are looked for. */
+/* A text that somebody else wrote, with the words marked in it that are looked for. Of a long one
+   the part around the first of them is shown, or its beginning where none is marked. */
 function marked(text) {
   const holder = quoted("");
   const written = text.match(LETTER) || [];
@@ -744,12 +750,16 @@ function marked(text) {
       at = whole.indexOf(word.compared, at + 1);
     }
   });
-  written.forEach(function (letter, number) {
-    if (!number || within[number] !== within[number - 1]) {
-      holder.appendChild(within[number] ? make("mark", "", "") : document.createTextNode(""));
+  const first = Math.max(0, Math.min(within.indexOf(true) - PART / 4, written.length - PART));
+  written.slice(first, first + PART).forEach(function (letter, number) {
+    const at = first + number;
+    if (!number || within[at] !== within[at - 1]) {
+      holder.appendChild(within[at] ? make("mark", "", "") : document.createTextNode(""));
     }
     holder.lastChild.textContent += letter;
   });
+  holder.prepend(first ? "…" : "");
+  holder.append(first + PART < written.length ? "…" : "");
   return holder;
 }
 

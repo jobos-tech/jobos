@@ -1866,6 +1866,7 @@ class Said(Several):
     seen.none = await asks("nowhere");
     seen.apart = await asks("budget nowhere");
     seen.one = await asks("one");
+    seen.long = await asks("harbor");
     seen.lasts = [lasts(/*AT*/ + 605.2, /*AT*/ + 659, "UTC"), writes(/*AT*/ + 100.9, "UTC").when];
     seen.inside = every("b, script, .words img").length;
     /* A place in a meeting that is the only one: there and back. */
@@ -1879,6 +1880,7 @@ class Said(Several):
     seen.back = await rested();
     """
     AT = DAY + 8 * HOUR
+    BEFORE, AFTER = "said before " * 100, " said after" * 100
 
     @classmethod
     def words(cls):
@@ -1887,6 +1889,10 @@ class Said(Several):
     @classmethod
     def said(cls):
         return [
+            met(cls.who["laptop"], (cls.AT + 900, "them", f"{cls.BEFORE}the harbor{cls.AFTER}"),
+                (cls.AT + 910, "me", f"{cls.BEFORE}harbor"),
+                (cls.AT + 920, "them", f"harbor{cls.AFTER}")),
+            met(cls.who["laptop"], (cls.AT + 800, "me", "-" * 494 + "harbor")),
             met(cls.who["laptop"], (cls.AT + 605.2, "them", "The budget is due by Friday."),
                 (cls.AT + 620, "me", "The BUDGET? Not before Monday."),
                 (cls.AT + 655, "them", f"A {MARKUP} for the budget"), more=2),
@@ -1919,6 +1925,15 @@ class Said(Several):
         self.assertEqual([place["more"] for place in found], ["2 more turns", "1 more turn"])
         self.assertEqual([place["more"] for place in self.heard("only")["places"]], [""])
         self.assertEqual(self.seen["inside"], 0, "what was said is text")
+
+    def test_of_a_long_turn_the_part_around_the_first_word_is_shown(self):
+        """A recognizer of the person's own can give a whole meeting as one turn."""
+        long, whole = self.heard("long")["places"]
+        self.assertEqual(long["lines"], [
+            f"them \u2026{self.BEFORE[-121:]}the [harbor]{self.AFTER[:369]}\u2026",
+            f"me \u2026{self.BEFORE[-494:]}[harbor]",
+            f"them [harbor]{self.AFTER[:494]}\u2026"])
+        self.assertEqual(whole["lines"], ["me " + "-" * 494 + "[harbor]"])
 
     def test_a_place_is_a_link_to_the_second_in_which_its_first_turn_began(self):
         """As a press on that turn in the transcript leads there."""
