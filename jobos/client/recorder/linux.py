@@ -51,12 +51,12 @@ The state directory holds three files of this module:
 
 from __future__ import annotations
 
+import ast
 import ctypes
 import json
 import os
 import re
 import select
-import shlex
 import signal
 import socket
 import stat
@@ -277,10 +277,11 @@ def display_environment() -> dict:
     for line in _output("systemctl", "--user", "show-environment").splitlines():
         name, _, value = line.partition("=")
         if name in DISPLAYS and value:
-            # A value with unusual characters is printed quoted for a shell.
+            # A value with a blank, or with a sign that a shell reads as another, is printed as
+            # `$'...'`. The escapes in it are those of a string in Python as well.
             try:
-                env[name] = shlex.split(value)[0]
-            except (ValueError, IndexError):
+                env[name] = ast.literal_eval(value[1:]) if value.startswith("$'") else value
+            except (ValueError, SyntaxError):
                 pass
     return env
 

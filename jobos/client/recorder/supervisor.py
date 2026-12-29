@@ -649,11 +649,13 @@ def track_bytes(path: str, ffprobe: str = "ffprobe") -> dict | None:
     audio stream that is not titled `near` counts as the far side.
     """
     try:
+        # A complaint names the path of the file, in an encoding that need not be the one that
+        # Python takes here by itself. Nothing reads it.
         done = subprocess.run(
             [ffprobe, "-v", "error", "-show_entries",
              "stream=index,codec_type:stream_tags=title:packet=stream_index,size",
              "-of", "json", path],
-            capture_output=True, text=True, timeout=60)
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
     if done.returncode != 0:

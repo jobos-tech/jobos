@@ -132,7 +132,8 @@ def listed(ffmpeg: str | None, what: str) -> set[str]:
         return set()
     try:
         shown = subprocess.run([ffmpeg, "-hide_banner", f"-{what}"], stdin=subprocess.DEVNULL,
-                               capture_output=True, text=True, timeout=30).stdout
+                               capture_output=True, encoding="utf-8", errors="replace",
+                               timeout=30).stdout
     except (OSError, subprocess.SubprocessError):
         return set()
     return {fields[1] for line in shown.splitlines() if len(fields := line.split()) >= 2}

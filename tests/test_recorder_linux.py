@@ -332,9 +332,10 @@ class Desktop(unittest.TestCase):
         known.update(properties)
         self.fact(f"session-{sid}", "".join(f"{key}={value}\n" for key, value in known.items()))
 
-    def login(self, kind="x11", sid="5", environment="DISPLAY=:2\nXAUTHORITY='/cookie file'",
+    def login(self, kind="x11", sid="5", environment="DISPLAY=:2\nXAUTHORITY=$'/cookie file'",
               **properties):
-        """The one session of this user, and the display its desktop told the service manager."""
+        """The one session of this user, and the display its desktop told the service manager, as
+        `systemctl --user show-environment` prints it."""
         self.fact("sessions", f"{sid} {os.getuid()} user seat0\n")
         self.session(sid, Type=kind, **properties)
         self.fact("environment", environment)
@@ -620,10 +621,20 @@ class Recording(Desktop):
         self.login()
         self.assertIs(self.tick()["seat"], True)
 
+    def test_the_right_to_the_display_is_found_in_the_home_of_a_person_with_any_name(self):
+        """systemd puts a value with a blank or an apostrophe into the quotation of a shell."""
+        cookie = "/seat=1/José O'Neill/back\\slash"
+        self.login(environment="DISPLAY=:2\n"
+                               r"XAUTHORITY=$'/seat=1/José O\'Neill/back\\slash'" "\n")
+        self.assertEqual(self.tick()["gate"], "recording")
+        for writer in (self.video, self.audio):
+            env = writer.proc.options["env"]
+            self.assertEqual((env["DISPLAY"], env["XAUTHORITY"]), (":2", cookie))
+
     def test_a_change_of_session_reads_the_display_again_and_restarts_both_writers(self):
         # The service manager outlives a login, so it can still name an earlier one's
         # Wayland display.
-        self.login(environment="DISPLAY=:2\nXAUTHORITY='/cookie file'\nWAYLAND_DISPLAY=before")
+        self.login(environment="DISPLAY=:2\nXAUTHORITY=$'/cookie file'\nWAYLAND_DISPLAY=before")
         self.tick()
         env = self.video.proc.options["env"]
         self.assertEqual((env["DISPLAY"], env["XAUTHORITY"]), (":2", "/cookie file"))

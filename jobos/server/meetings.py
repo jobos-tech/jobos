@@ -155,8 +155,10 @@ def measure(path: Path | str, ffprobe: str = "ffprobe") -> dict | None:
                ":packet=stream_index,size,pts_time,duration_time", "-of", "json",
                *ffmpeg_input(path)]
     try:
-        done = subprocess.run(command, capture_output=True, text=True, timeout=PROBE_SECONDS,
-                              **programs.quiet())
+        # A complaint names the path of the file, in an encoding that need not be the one that
+        # Python takes here by itself. Nothing reads it.
+        done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              timeout=PROBE_SECONDS, **programs.quiet())
     except FileNotFoundError:
         raise _no_ffprobe(ffprobe) from None
     except (OSError, subprocess.SubprocessError):

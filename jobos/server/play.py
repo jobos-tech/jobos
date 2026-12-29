@@ -293,8 +293,10 @@ def _streams(path: Path, ffprobe: str) -> int:
     command = [ffprobe, "-v", "error", "-show_entries", "stream=codec_type", "-of", "json",
                *ffmpeg_input(path)]
     try:
-        done = subprocess.run(command, capture_output=True, text=True, timeout=PROBE_SECONDS,
-                              **programs.quiet())
+        # A complaint names the path of the file, in an encoding that need not be the one that
+        # Python takes here by itself. Nothing reads it.
+        done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              timeout=PROBE_SECONDS, **programs.quiet())
         found = json.loads(done.stdout or "{}") if done.returncode == 0 else {}
     except FileNotFoundError:
         raise TimelineError("no_ffprobe", f"{ffprobe} was not found on the server; the sound "

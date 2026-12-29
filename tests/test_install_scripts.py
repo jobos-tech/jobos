@@ -537,6 +537,32 @@ class InstallSh(SecondRun, Stage):
         self.assertEqual(code, 0)
         self.assertIn(f'\n    "{self.tools}/jobos" setup\n', out)
 
+    def test_a_person_with_any_name_installs_jobos_and_brings_it_up_to_date(self):
+        """A shell hands the letters of a path on as they came, whatever the encoding of the
+        terminal is. The script has to keep the path one word, and the line that it names has to
+        start the setup where a person types it. uv lies in the home, where its installer has put
+        it and no `PATH` leads to it."""
+        for name in NAMES:
+            self.live_in(name)
+            self.stand_in("uv", self.tools)
+            for called, shell in SHELLS:
+                with self.subTest(name, shell=called):
+                    self.forget()
+                    code, out, err = self.run_script(shell)
+                    self.assertEqual((code, err), (0, ""))
+                    self.assertEqual(self.calls(), self.installed)
+                    line, = re.findall(r"^    (.+ setup)$", out, re.MULTILINE)
+                    subprocess.run([*shell, "-c", line], env=self.env, check=True, timeout=60,
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+                    self.assertEqual(self.calls(), ["jobos setup"])
+
+                    self.install_before(holds=COMMIT)
+                    code, out, err = self.run_script(shell, JOBOS_SOURCE=None,
+                                                     STAND_IN_SOURCE_HOLDS=COMMIT)
+                    self.assertEqual((code, err), (0, ""))
+                    self.assertEqual(self.calls(), HAD + [UPGRADE, "jobos --version"])
+                    self.assertTrue(out.endswith(SAME), out)
+
     def test_what_is_said_of_a_jobos_that_the_shell_does_not_find_by_its_name(self):
         """`uv tool update-shell` helps where the shell finds uv by its name and not the
         commands of uv's tools. Where it finds neither, as after uv's installer has run in
