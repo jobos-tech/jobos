@@ -86,6 +86,18 @@ Pictures come when the screen changes, so a keyframe every so many pictures woul
 fixed time. The expression forces one every `gop` seconds of the stream instead, and `-g` is an
 upper bound that stays out of its way."""
 
+
+def finest(crf) -> int:
+    """The bound for the quantizer of x264 (`-qmin`) that goes with a `-crf`: five below it.
+
+    x264 takes a finer one the longer a picture stands, and a feeder whose grabber gives only what
+    has changed writes a still screen once in `REPEAT_SECONDS`. Each key frame of it would take a
+    third to three quarters more room than among ten equal pictures a second. With this bound it
+    takes about as much as there and is as sharp. What moves stays as it is, because x264 does not
+    go as low there. Only a text of very little contrast gets coarser."""
+    return max(0, int(float(crf)) - 5)
+
+
 UNSTUDIED = ("-analyzeduration", "0", "-probesize", "32")
 """Arguments in front of a raw input of a writer that lasts (`Capture.lasting`): ffmpeg is to
 begin without studying the input. Its arguments say all there is to know of a raw stream, and

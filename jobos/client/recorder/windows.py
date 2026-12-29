@@ -77,7 +77,7 @@ ENCODERS = {
                    "-forced-idr", "1"),
     "h264_amf": ("-c:v", "h264_amf", "-rc", "cqp", "-qp_i", "{crf}", "-qp_p", "{crf}",
                  "-bf", "0", "-forced_idr", "1"),
-    "libx264": ("-c:v", "libx264", "-preset", "{preset}", "-crf", "{crf}",
+    "libx264": ("-c:v", "libx264", "-preset", "{preset}", "-crf", "{crf}", "-qmin", "{finest}",
                 "-threads", "4", "-thread_type", "slice"),
 }
 """The H.264 encoders in the order they are tried, each with its arguments for a constant
@@ -384,6 +384,7 @@ class Capture(shared.Capture):
         the screen changes, not at a fixed rate. The encoder has to count in milliseconds for that.
         By itself it counts in ticks of the rate, and would move each picture to the nearest one."""
         values = {"crf": self.cfg["video_crf"], "preset": self.cfg["video_preset"],
+                  "finest": shared.finest(self.cfg["video_crf"]),
                   "gop": gop or self.cfg["gop_seconds"]}
         return ["-fps_mode", "passthrough", "-enc_time_base", "1:1000",
                 *(word.format(**values) for word in ENCODERS[name] + QUALITY)]

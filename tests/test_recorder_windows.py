@@ -456,6 +456,47 @@ class Recording(WithCapture):
                 self.assertLess(max(found) - min(found), 5)     # one color in the whole picture
                 self.assertEqual(found[0] > 128, value > 128)
 
+    def test_a_person_who_sets_a_finer_film_gets_it_at_rest_as_well(self):
+        for crf, finest in ((28, "23"), (22.5, "17"), (3, "0")):
+            self.cfg["video_crf"] = crf
+            words = self.capture.encoder_arguments("libx264")
+            self.assertEqual(words[words.index("-crf") + 1:words.index("-crf") + 4],
+                             [str(crf), "-qmin", finest])
+
+    @unittest.skipUnless(FFMPEG, "needs ffmpeg")
+    def test_a_still_screen_takes_no_more_room_for_being_written_once_a_second(self):
+        """x264 makes a picture finer and larger the longer it stands. The measure is a film that
+        has ten equal pictures a second and no bound."""
+        self.mode, self.encoding = (640, 360, 0), set()
+        self.tick()
+        picture = subprocess.run(
+            [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-f", "lavfi", "-i",
+             "testsrc2=size=640x360", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "nv12", "-"],
+            capture_output=True, check=True, timeout=60).stdout
+
+        def film(rate, words):
+            """The size of twenty seconds, and how far their last picture is from the screen."""
+            given = io.BytesIO()
+            fed = shared.Dated(given, 640, 360, b"NV12", rate,
+                               (n / rate for n in range(20 * rate)).__next__)
+            for _ in range(20 * rate):
+                fed.write(picture)
+            made = subprocess.run(
+                [FFMPEG, "-hide_banner", "-loglevel", "error", *words, "-f", "matroska", "-"],
+                input=given.getvalue(), capture_output=True, check=True, timeout=120).stdout
+            shown = subprocess.run(
+                [FFMPEG, "-hide_banner", "-loglevel", "error", "-i", "-", "-fps_mode",
+                 "passthrough", "-f", "rawvideo", "-pix_fmt", "nv12", "-"],
+                input=made, capture_output=True, check=True, timeout=120).stdout
+            return len(made), sum(abs(a - b) for a, b in zip(shown[-len(picture):], picture))
+
+        words = list(self.video.arguments)
+        bound = words.index("-qmin")
+        room, off = film(1, words)
+        usual_room, usual_off = film(10, words[:bound] + words[bound + 2:])
+        self.assertLess(room, 1.15 * usual_room)
+        self.assertLess(off, 1.25 * usual_off)
+
     @unittest.skipUnless(FFMPEG, "needs ffmpeg")
     def test_x264_does_not_hold_back_more_pictures_where_there_are_more_processors(self):
         """Of a still screen it is given one a second. With whole pictures side by side the first
