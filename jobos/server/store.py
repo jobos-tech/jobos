@@ -908,6 +908,11 @@ class Store:
             raise StoreError("no_meeting", f"the job {job} has no meeting {identifier}")
         return dict(row)
 
+    def goes_on(self, client: str) -> bool:
+        """Whether a meeting of this client may still be going on."""
+        return self._one("SELECT 1 FROM meetings WHERE client = ? AND open = 1",
+                         (client,)) is not None
+
     def mark_meeting(self, job: str, identifier: str, state: str, reason: str | None = None,
                      was: dict | None = None) -> bool:
         """Note where a meeting's transcript stands. With `was`, only if the meeting still

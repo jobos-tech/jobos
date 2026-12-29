@@ -55,6 +55,10 @@ def _is_object(value: object) -> bool:
     return isinstance(value, dict)
 
 
+def _is_flag(value: object) -> bool:
+    return isinstance(value, bool)
+
+
 def _is_count(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
@@ -67,12 +71,13 @@ def _whole(low: int, high: int | None = None) -> tuple[Callable[[object], bool],
 
 
 # The kinds of value that a setting takes: for each, what tells whether a value is of it and
-# how a person writes one. `True` and `False` are of none of them, and neither is a number.
+# how a person writes one. `True` and `False` are of `_FLAG` alone.
 _TEXT = (_is_text, "text in double quotes")
 _TEXTS = (_are_texts, "a list of texts in double quotes")
 _COMMAND = (_is_command, "a list of texts in double quotes, the recognizer's program first and "
                          "then the arguments it always gets")
 _OBJECT = (_is_object, "an object between { and }")
+_FLAG = (_is_flag, "true or false")
 _HOURS = (_is_count, "a whole number of hours, 0 to leave every deletion to the owner")
 _GIGABYTES = (_is_count, "a whole number of gigabytes, 0 to keep no room free")
 
@@ -88,6 +93,7 @@ KINDS = {
     "transcribe.language": (_TEXT, '"en"'),
     "transcribe.words": (_TEXTS, '["Acme", "Globex"]'),
     "transcribe.command": (_COMMAND, '["recognizer", "--fast"]'),
+    "transcribe.during_calls": (_FLAG, "false"),
     "screen_text": (_OBJECT, '{"engine": "tesseract"}'),
     "screen_text.engine": (_TEXT, '"tesseract"'),
     "screen_text.program": (_TEXT, '"/usr/local/bin/tesseract"'),
@@ -157,6 +163,9 @@ def settings(dirs: paths.Dirs) -> dict:
                 16 kHz and the language code (empty where none is set), and prints what it
                 hears as JSON: a list of `{"start": seconds, "end": seconds, "text": words}`
                 with times from the start of the file.
+    `during_calls`  whether sound is made into words while somebody is in a call at this
+                computer; true without the setting, and then with fewer threads
+                (`jobos.server.transcribe.threads`)
 
     `screen_text`  how the words that stood on the recorded screens are read: an object, every
     key of which is optional as well (`jobos.server.text_engines`, `jobos.server.text_pass`).
@@ -417,7 +426,8 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     # The engine that the settings choose is asked for now, so that one that is broken
     # stands in the log from the start and not from the first meeting on.
     engines.choose(configured)
-    maker = transcribe.Maker(store, service.archive, dirs.state, configured)
+    maker = transcribe.Maker(store, service.archive, dirs.state, configured,
+                             lambda: transcribe.in_a_call(store, dirs))
     finder = meetings.Pass(store, service.archive, configured, maker=maker)
     service.sound_arrived = finder.wake
     # The pictures that a server which was ended in the middle of a recording left go now, also

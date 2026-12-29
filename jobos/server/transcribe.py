@@ -48,10 +48,11 @@ import traceback
 import wave
 from array import array
 from pathlib import Path
-from typing import Collection
+from typing import Callable, Collection
 
 import jobos
-from jobos import files, programs, ring
+from jobos import files, paths, programs, ring
+from jobos.client import describe, pairing
 from jobos.server import clock, engines, hearing, meetings
 from jobos.server.archive import Archive, ffmpeg_input
 from jobos.server.store import Store
@@ -81,6 +82,14 @@ about twice their length; many times that is not slowness."""
 OLD_ONES = 4
 """Every so many files is one of the meetings that ended long ago, or one that failed once, for as
 long as one of these waits. The others are of meetings that go on or have just ended."""
+
+THREADS = 4
+"""How many threads the recognizer is given at the most. It would take this many by itself, on a
+computer with fewer processors as well."""
+
+FRESH_SECONDS = 30
+"""How old the status of a recorder can be that still tells what goes on now. A recorder that runs
+writes one every few seconds."""
 
 END_SECONDS = 5
 """How long the program that ends the child's tree on Windows may take."""
@@ -115,6 +124,37 @@ class Failure(Exception):
 def allowed(seconds: float) -> float:
     """How long the words of a segment of `seconds` may take before it is given up."""
     return TIMEOUT_FLOOR + TIMEOUT_PER_SECOND * seconds
+
+
+def threads(called: bool) -> int:
+    """How many threads the recognizer is given: `THREADS`, or as many as this computer has
+    processors where these are fewer. Where somebody is in a call at this computer (`called`) it is
+    a quarter of the processors if that is fewer, and at least one."""
+    processors = os.cpu_count() or 1
+    return max(1, min(THREADS, processors // 4 if called else processors))
+
+
+def in_a_call(store: Store, dirs: paths.Dirs) -> bool:
+    """Whether somebody is in a call at this computer, as far as the recorder of the server's own
+    home tells. One of another home or another account is not looked at.
+
+    The recorder tells it in its status, while it records the sound: somebody is, unless the others
+    are quiet, which they are where `quiet_since` has a time. Where a recorder does not say whether
+    they are, somebody is for as long as a meeting of this computer may still be going on."""
+    try:
+        status = files.read_json(pairing.ring_dir(dirs) / "status.json")
+        paired = pairing.load(dirs)
+    except OSError:
+        return False
+    written = describe.written(status)
+    if written is None or abs(store.clock() - written) >= FRESH_SECONDS:
+        return False
+    audio = status.get("audio")
+    if not isinstance(audio, dict) or audio.get("state") != "running":
+        return False
+    if "quiet_since" in audio:
+        return audio["quiet_since"] is None
+    return paired is not None and store.goes_on(paired.client)
 
 
 def kept(root: Path | str, job: str, identifier: str) -> tuple[Path, Path]:
@@ -521,6 +561,12 @@ class Maker:
     child on another one is ended when a segment of the first kind arrives. That happens once to
     a segment, and not to one whose turn it is as the fourth.
 
+    `called` says whether somebody is in a call at this computer (`in_a_call`), and is asked before
+    each child is started: beside a call the recognizer is given fewer threads (`threads`). A child
+    that was started before the call goes on with those that it has. With the setting
+    `transcribe.during_calls` off, none is started beside a call, and one that runs when a call
+    begins is ended and its segment waits again.
+
     The server's log has a line when a segment is begun, and one when it is done, has failed, or is
     given up with its child. The lines name the meeting and the segment and hold nothing of what
     was said.
@@ -531,11 +577,13 @@ class Maker:
     """
 
     def __init__(self, store: Store, archive: Archive, state: Path | str,
-                 settings: dict | None = None):
+                 settings: dict | None = None, called: Callable[[], bool] = lambda: False):
         self.store = store
         self.archive = archive
         self.state = Path(state)
         self.settings = settings or {}
+        self.called = called
+        self.during_calls = engines.options(self.settings).get("during_calls", True)
         self.child: subprocess.Popen | None = None
         # The segment that it hears, as `hearing.Heard.due` gave it.
         self.file: dict | None = None
@@ -570,13 +618,16 @@ class Maker:
         self._write_whole()
         if not free or engines.choose(self.settings)[0] is None:
             return
+        called = self.called()
+        if called and not self.during_calls:
+            return
         fourth = self._new_ones + 1 >= OLD_ONES
         due = self.store.heard.due(old_first=fourth)
         if due is not None:
             self._new_ones = self._new_ones + 1 if due["new"] else 0
             self._gives_way = not (due["new"] or fourth or due["gave_way"])
             self.store.heard.begin(due)
-            self._start(due)
+            self._start(due, threads(called))
 
     def end(self) -> None:
         """End the child that runs. Its segment waits again."""
@@ -704,7 +755,8 @@ class Maker:
             return False
         return True
 
-    def _start(self, file: dict) -> None:
+    def _start(self, file: dict, count: int) -> None:
+        """Start a child on `file`, whose recognizer is given `count` threads."""
         self.file, self.started = file, time.monotonic()
         work = self._work(file["client"], file["name"])
         command = [sys.executable, *(["-B"] if sys.dont_write_bytecode else []),
@@ -714,6 +766,7 @@ class Maker:
         environment = dict(os.environ)
         environment["PYTHONPATH"] = os.pathsep.join(filter(None, [
             str(Path(jobos.__file__).resolve().parent.parent), environment.get("PYTHONPATH")]))
+        environment["OMP_NUM_THREADS"] = str(count)
         more = ({"creationflags": NEW_GROUP | _LOWEST} if WINDOWS
                 else {"start_new_session": True})
         try:
@@ -738,6 +791,11 @@ class Maker:
             self._stop()
             self._say(GIVEN_UP)
         elif child.poll() is None:
+            if not self.during_calls and self.called():
+                self._stop()
+                self._say("ended, since a call has begun; it waits again")
+                self._clear()
+                return True
             if self._gives_way and self.store.heard.is_overtaken(file):
                 self._stop()
                 self.store.heard.give_way(file)
