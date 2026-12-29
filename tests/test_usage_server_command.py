@@ -213,6 +213,27 @@ class WhatItPrints(Command):
         for words in (("globex", "--days", "30"), ("globex", "--day", "2026-03-12")):
             self.assertTrue(self.printed(*words).startswith("Nothing has been counted for globex"))
 
+    def test_what_is_told_of_all_jobs_stands_under_the_sentence_that_nothing_was_counted(self):
+        """Either can be why the job has no request. They name a day, so the line that says whose
+        clock it is follows them, and the sentence stands alone where neither is there."""
+        nothing = {job: self.printed(job) for job in ("acme", "globex")}
+        self.assertEqual([said.count("\n") for said in nothing.values()], [1, 1])
+        untold = ("2 requests of this computer's Hermes could not be told to a job, and are in no "
+                  "job's sums. The last was on 2026-03-11.\n")
+        lost = ("At least 1 request was not counted, on 2026-03-12: the server was stopped and too "
+                "many waited, or the disk took no more.\n")
+        self.directory.mkdir()
+        for name, size, at, said in (("unattributed", 2, TODAY - 2.5 * DAY, untold),
+                                     ("dropped", 1, TODAY - 1.5 * DAY, untold + lost)):
+            (self.directory / name).write_bytes(b"." * size)
+            os.utime(self.directory / name, (NOW, at))
+            with self.subTest(name):
+                self.assertEqual(self.printed("acme"), nothing["acme"] + said + UTC)
+                self.assertEqual(self.printed("globex"), nothing["globex"] + said,
+                                 "a job without a time zone has no such line")
+        (self.directory / "unattributed").unlink()
+        self.assertEqual(self.printed("acme", "--day", "2026-03-13"), nothing["acme"] + lost + UTC)
+
     def test_a_job_that_was_counted_and_has_no_request_in_the_period_has_its_sums_of_nothing(self):
         self.took(small(at=TODAY - 40 * DAY))
         self.assertEqual(self.printed("acme", "--days", "2"), (
@@ -368,11 +389,16 @@ class WhatItPrints(Command):
         for name in ("unattributed", "dropped"):
             (self.directory / name).write_bytes(b".")
             os.utime(self.directory / name, (NOW, TODAY - 86400.5))
-        self.assertEqual(self.sentences("acme")[:2], [
+        told = [
             "1 request of this computer's Hermes could not be told to a job, and is in no job's "
             "sums. It was on 2026-03-12.",
             "At least 1 request was not counted, on 2026-03-12: the server was stopped and too "
-            "many waited, or the disk took no more."])
+            "many waited, or the disk took no more."]
+        self.assertEqual(self.sentences("acme")[:2], told)
+        self.took(small(task="vision"))
+        self.assertEqual(self.sentences("acme")[:3], [
+            "1 of the requests of your chats was a side request of Hermes: vision 1.", *told],
+            "what is of the job itself stands first")
         self.assertTrue(self.printed("globex").startswith("Nothing has been counted for globex"))
 
     def test_a_name_that_a_later_jobos_wrote_is_printed_as_it_is_and_drives_no_terminal(self):

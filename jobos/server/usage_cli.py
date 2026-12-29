@@ -75,16 +75,19 @@ def _usage(args: argparse.Namespace) -> int:
         print(json.dumps(answer, indent=2))
         return 0
     if answer["since"] is None:
-        tasks_cli._say(f"Nothing has been counted for {job} yet. JobOS counts what the job's "
-                       "agent asks of a model in Hermes, from the next start of Hermes after: "
-                       f"jobos hermes install {job}")
-        return 0
-    each = "hour" if args.day is not None else "day"
-    for line in (f"AI usage of {job}, {period}.", "", *_table(answer), "",
+        # What is told of all jobs can be why there is nothing of this one.
+        lines = [f"Nothing has been counted for {job} yet. JobOS counts what the job's agent asks "
+                 "of a model in Hermes, from the next start of Hermes after: "
+                 f"jobos hermes install {job}", *_of_all_jobs(answer, by)]
+    else:
+        each = "hour" if args.day is not None else "day"
+        lines = [f"AI usage of {job}, {period}.", "", *_table(answer), "",
                  f"By {each}, new input and output together", *_amounts(bars, answer["bars"]),
-                 "", *_sentences(answer, by)):
+                 "", *_sentences(answer, by)]
+    for line in lines:
         tasks_cli._say(line)
-    tasks_cli._say_whose(by)
+    if len(lines) > 1:      # the sentence that nothing was counted names no day
+        tasks_cli._say_whose(by)
     return 0
 
 
@@ -176,10 +179,9 @@ def _beside(task: str, requests: int, failed: int) -> str:
 
 def _sentences(answer: dict, by: clock.Clock) -> list[str]:
     """What stands under the sums: a sentence for the side requests of each word that had some,
-    for the other requests that got no answer, for those that came back without all of their
-    counts, for those that could be told to no job and for those that were not counted, each only
-    where there were such, and since when the job is counted. The days and the times are by
-    `by`."""
+    for the other requests that got no answer and for those that came back without all of their
+    counts, each only where there were such, then what is told of all jobs, and since when the job
+    is counted. The days and the times are by `by`."""
     names = {entry["what"]: _within(entry["name"]) for entry in answer["what"]}
     said = []
     for entry in answer["what"]:
@@ -205,6 +207,17 @@ def _sentences(answer: dict, by: clock.Clock) -> list[str]:
                 f"{total['incomplete']:,} requests came back without all of their counts. What "
                 "they gave")
         said.append(f"{gave} is in the sums, and a + marks each sum that is too low by the rest.")
+    said += _of_all_jobs(answer, by)
+    said.append(f"Counted since {by.date(answer['since'])}. JobOS counts what this job's agent "
+                "asks of a model in Hermes. An agent that reaches JobOS through `jobos mcp` asks "
+                "its model by itself, and is not in here.")
+    return said
+
+
+def _of_all_jobs(answer: dict, by: clock.Clock) -> list[str]:
+    """The sentences that are of all jobs together: for the requests that could be told to no job
+    and for those that were not counted, each only where there were such. The days are by `by`."""
+    said = []
     untold = answer["unattributed"]
     if untold["number"]:
         on = by.date(untold["last"])
@@ -220,7 +233,4 @@ def _sentences(answer: dict, by: clock.Clock) -> list[str]:
                     if dropped["number"] == 1 else
                     f"At least {dropped['number']:,} requests were not counted, the last on {on}: "
                     f"{why}")
-    said.append(f"Counted since {by.date(answer['since'])}. JobOS counts what this job's agent "
-                "asks of a model in Hermes. An agent that reaches JobOS through `jobos mcp` asks "
-                "its model by itself, and is not in here.")
     return said
