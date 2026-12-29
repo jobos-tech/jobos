@@ -21,11 +21,16 @@ Everything is asked for the job of the reply. What another job has is not there,
 A refusal says which of the things it is about, and what stands in the place where at least three
 words in a row are those of the quote. An agent can put its quote right by that. It says what is the
 case and asks for nothing, because an agent takes no request from an answer.
+
+What an agent makes up it cannot quote, and it does not say so. `loose` finds the numbers and the
+names in a reply that stand in nothing on which it rests, such as a day that was moved. They stop no
+reply. The person is told of them.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -49,6 +54,10 @@ at."""
 
 TITLE = 80
 """How many characters are kept of the title of a window."""
+
+LOOSE = 6
+"""Of how many loose words all are given. Where there are more, the language is one that writes its
+nouns with a capital, and only those with a digit are."""
 
 _ORDER = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth")
 
@@ -240,8 +249,8 @@ def look_up(store: Store, root: Path, job: str, task: dict, given: list[dict],
     - `client`, for a meeting and a screen: the pairing whose recording has the words;
     - `side`: who spoke;
     - `note`, `statement` and `message`: the identifier;
-    - `title`: that of the window, for a screen alone. A note has its own as long as it is there, and
-      a copy would be one more place to delete it from;
+    - `title`: that of the window, for a screen alone. A note has its own for as long as it is
+      there, and a copy would be one more place to delete it from;
     - `earliest`: the moment from which on the words can have been said, where the transcript was
       made of the meeting as a whole and its times run late.
 
@@ -268,6 +277,71 @@ def look_up(store: Store, root: Path, job: str, task: dict, given: list[dict],
         rows.append({"number": number, "job": job, "kind": kind, **dict.fromkeys(_ROW),
                      **getattr(records, kind)(thing)})
     return rows
+
+
+_BEGINS = re.compile(r"(?:\A|\n|(?<!\.\w)[.!?\u2026][\"'\u2019\u201d)\]]*\s)\W*")
+"""What stands before the first word of a sentence or of a line. The period of `p.m.` ends none."""
+
+_LISTED = re.compile(r"(?m)^[ \t]*\d{1,2}[.)](?=[ \t])")
+"""The number of an entry in a list."""
+
+_AROUND = " .,;:!?\u2026()[]{}<>\"'`\u201c\u201d\u201e\u2018\u2019\u00ab\u00bb*_-\u2013\u2014|/\\"
+"""The signs that are no part of a number where they stand before it or behind it."""
+
+_WAYS = ((re.compile(r"(?<=\d)[,.](?=\d{3}(?!\d))"), ""),           # 1,204 is 1204
+         (re.compile(r"(?i)(?<=\d)(?:st|nd|rd|th)\b"), ""),         # the 13th is 13
+         (re.compile(r"(?i)['\u2019]s\b"), ""),                     # Friday's is Friday
+         (re.compile(r"(?<=\d)(?=[^\W\d_])|(?<=[^\W\d_])(?=\d)"), " "))   # 5pm is 5 pm
+"""What makes one of two ways to write the same thing."""
+
+
+def loose(text: str, texts: Iterable[str]) -> list[str]:
+    """The words of a reply that stand in none of the `texts`, in their order and each once, as the
+    reply has them.
+
+    Two kinds of words are looked at: those with a digit in them, and those that begin with a
+    capital and neither a sentence nor a line. In English these are numbers, times, days of the
+    week, names and products. The first word of a sentence has a capital whatever it is, so a day
+    that begins one is not looked at. Neither is the `I` of whoever writes.
+
+    A word with a digit goes from blank to blank, and all of it has to stand in one of the texts:
+    `14:30` does not stand where `14:00` and `30 boxes` do. Words are compared as those of a quote
+    are, and beyond that `1,204` is `1204`, `13th` is `13`, `5pm` is `5 pm` and `Friday's` is
+    `Friday`. A mark at a word that only looks different would teach the person to pass over all of
+    them. Where more than `LOOSE` words are left, only those with a digit are given."""
+    held = [_compared(one) for one in texts]
+    found: dict[tuple[str, ...], str] = {}
+    for word in _looked_at(_LISTED.sub("", text)):
+        wanted = _compared(word)
+        if not any(statements.stands(wanted, one) for one in held):
+            found.setdefault(tuple(wanted), word)
+    words = list(found.values())
+    return words if len(words) <= LOOSE else [word for word in words if _has_digit(word)]
+
+
+def _looked_at(text: str) -> Iterator[str]:
+    """The words of a reply of which `loose` asks where they stand."""
+    begins = {before.end() for before in _BEGINS.finditer(text)}
+    for run in re.finditer(r"\S+", text):
+        if _has_digit(run[0]):
+            yield run[0].strip(_AROUND)
+            continue
+        for word, first, last in statements._cut(run[0]):
+            its = run[0][first:last]
+            if (its[0].isupper() and run.start() + first not in begins
+                    and word.partition("'")[0] != "i"):
+                yield its[:-2] if word.endswith("'s") else its
+
+
+def _compared(text: str) -> list[str]:
+    """The words of a text, each as it is compared, with one way to write a thing."""
+    for way, one in _WAYS:
+        text = way.sub(one, text)
+    return statements.words(text)
+
+
+def _has_digit(text: str) -> bool:
+    return any(map(str.isdecimal, text))
 
 
 def _text(value: Any) -> str:
