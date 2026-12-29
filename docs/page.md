@@ -31,13 +31,14 @@ The page opens on the last twelve hours, so the call of an evening is still ther
 shows their newest picture at once, from the computer that recorded last, and a day that you choose
 opens with the newest picture of that day. Nothing plays by itself. The first hour of a day has its
 date under it. From there the left arrow leads to yesterday and the right one to today. The field
-between them leads to any day, and the button Last 12 hours leads back. While the last hours are
-shown and the tab is in front, the page asks for them again once a minute. A recording comes to the
-server when its file is closed, every five minutes, so what is recorded now shows within about ten
-minutes. The end of a call comes sooner: when the others have been silent for 45 seconds, the
-recorder closes the file of the sound and sends it, so the server has the last words of a call
-within a minute of that silence's beginning. Where nothing was recorded in the last twelve hours,
-the page names the day of the job's newest recording, with a link to it.
+between them leads to any day, and the button Last 12 hours leads back. While the last hours or the
+present day are shown and the tab is in front, the page asks for them again once a minute, and for
+the transcript that it shows. A recording comes to the server when its file is closed, every five
+minutes, so what is recorded now shows within about ten minutes. The end of a call comes sooner:
+when the others have been silent for 45 seconds, the recorder closes the file of the sound and sends
+it, so the server has the last words of a call within a minute of that silence's beginning. Where
+nothing was recorded in the last twelve hours, the page names the day of the job's newest recording,
+with a link to it.
 
 The address in the browser names the job, the view, the day, the moment and the task that is open.
 You can keep it and open it again in a tab that is signed in, and the browser's Back button leads to
@@ -86,6 +87,10 @@ Beside the player stands the transcript of the meeting that holds the chosen mom
 to what was said at that moment, and on with the recording while it plays. Where you have scrolled
 it away from the words that are spoken, it stays, until you choose another moment or have these
 words in sight again. A click on a line of it plays the recording from there.
+
+A meeting that may still be going on has `so far` behind its times, and the last line of its
+transcript says up to when its words go. More of them come by themselves while the page is open, and
+what you read or have marked meanwhile stays where it is.
 
 Drag over a bar to choose a stretch of it, or click a meeting, which chooses the stretch from its
 beginning to its end. You can also type the two ends into the fields above the bars, by the clock of

@@ -38,9 +38,9 @@ its own. A session started afterward has eleven tools:
 | `jobos_activity` | what stood on the screens between two moments, as one text: what was in front, from when to when, and the rows of its text; the last hour where no time is named |
 | `jobos_search` | when given words stood on the screens, the newest place first: its time, its window, the lines with the words, and the moment of the picture in which they were read |
 | `jobos_screen` | the screen of a computer at a moment, as a JPEG file that the agent looks at with its image tool |
-| `jobos_meetings` | the meetings found in the job's recordings on a day or over several days, where the transcript of each stands, whether the job's notes hold a record of it, and whether it was read for statements |
+| `jobos_meetings` | the meetings found in the job's recordings on a day or over several days, whether one may still be going on, where the transcript of each stands, whether the job's notes hold a record of it, and whether it was read for statements |
 | `jobos_said` | when given words were said in the job's meetings, the newest place first: its time, its meeting and up to three of the turns with the words |
-| `jobos_transcript` | what was said in one meeting, turn by turn, with `me` for the microphone and `them` for what the computer played; a long one in parts |
+| `jobos_transcript` | what was said in one meeting, or so far in one that may still be going on, turn by turn, with `me` for the microphone and `them` for what the computer played; a long one in parts |
 | `jobos_recall` | the job's notes and statements, found by words, kind or age, the newest first; one of them whole, a long note in parts |
 | `jobos_remember` | writes a note of the job: the record of a meeting, the record of a day, or a fact |
 | `jobos_add_statements` | writes down what was decided, promised or left open: from a meeting or a document, each with its quote, or what you ask it in a chat to keep |
@@ -297,10 +297,11 @@ The record of a meeting names the sound of the transcript that the agent read in
 otherwise the sound that the meeting has when the record is written.
 Where the transcript was made anew between the reading and the writing, because more of the
 meeting's sound arrived or a part of it was deleted, the server refuses the record, and the agent is
-told to read the transcript again. It also refuses the record of a meeting that still goes on, which
-would lack the rest. If the agent writes none then, the next daily pass does. A later part of a long
-transcript is not given where the meeting has other words since its first part was read: the agent
-is told to read it again from part 1.
+told to read the transcript again. It also refuses the record of a meeting that may still be going
+on, which would lack the rest, and an agent that read one while more of its words were to come has
+to read it again first. If the agent writes none then, the next daily pass does. Where the words of
+a meeting that is over have changed since the first part of a long transcript was read, no later
+part is given: the agent is told to read it again from part 1.
 
 ### The daily pass
 
@@ -310,10 +311,11 @@ jobos hermes install acme --evening 18:30
 
 With this the agent makes the job's records once a day at that time: the record of each meeting
 of the last fourteen days that has a transcript and no record yet, or a record that was written
-before the meeting's sound changed, and the record of the day. Hermes reads the time in the zone
-that `timezone` in the agent's `config.yaml` names, and in this computer's local time where it names
-none, whatever time zone the job has. `--evening off` turns the pass off, and an install without the
-option leaves it as it was. The record of the day is written for the day that the job's clock shows
+before the meeting's words changed, and the record of the day. A meeting that may still be going on
+is left to the pass of the next day. Hermes reads the time in the zone that `timezone` in the
+agent's `config.yaml` names, and in this computer's local time where it names none, whatever time
+zone the job has. `--evening off` turns the pass off, and an install without the option leaves it as
+it was. The record of the day is written for the day that the job's clock shows
 when the pass runs, so a pass that runs shortly after the job's midnight writes the record of a day
 that has just begun. Where the job has another time zone than the pass, choose a time at which the
 job's day is nearly over: by the clock of a job that is eight hours ahead, a pass at 18:30 runs at

@@ -9,13 +9,17 @@ end of the page is for whoever adds a recognizer or a pass of their own.
 Nothing is started for a meeting. A recorded computer delivers its sound as two streams, what it
 plays and its microphone, and the running server takes a stretch in which the computer played
 sound for a meeting, whatever the microphone heard. It works in the five-minute periods of the
-recordings: a meeting begins and ends with a period, has one period added at each end, and is
-listed when two periods without sound have followed its last one with sound. That is some ten
-minutes after that one ended, or some twelve where the computer has delivered nothing more.
+recordings: a meeting begins and ends with a period and has one period added at each end. It is
+listed once its first recording with sound has arrived.
 
 Two limits follow from that. A call that is taken on another device plays nothing on the recorded
 computer and is not found. And any sound that the computer plays for about a minute, a video for
 one, is listed as a meeting; sound without pauses is listed after less than that.
+
+The server cannot tell when a call has ended. So a meeting is listed with `so far` behind its times,
+which says that it may still be going on, until two periods without sound have followed its last one
+with sound. That is some ten minutes after that one ended, or some twelve where the computer has
+delivered nothing more.
 
 ```
 jobos server meetings acme
@@ -29,7 +33,12 @@ and where its transcript stands. Where the job's notes hold a record of the meet
 ```
 20260314T1015-4998  2026-03-14 10:15 to 10:35    20 min  laptop                transcript ready
 20260314T1245-4998  2026-03-14 12:45 to 13:15    30 min  laptop                transcript ready  record n_7d36482ebd81
+20260314T1430-4998  2026-03-14 14:30 to 14:55 so far    25 min  laptop                words up to 14:50
 ```
+
+The third may still be going on, and what was said in it before 14:50 can be read. With `--json`
+such a meeting is listed only where you add `--open`, so that a script does not take it for one that
+is over.
 
 `jobos server note show acme n_7d36482ebd81` prints that record. A record whose line goes on with
 `, written before the meeting's words changed` was written from another transcript than the meeting
@@ -54,12 +63,22 @@ that much longer or shorter than the five minutes. In the next recording it is r
 ([The words on the screens](screen-words.md#the-words-on-the-screens)).
 
 The sound is made into words while the meeting goes on: each recording of five minutes is heard
-when it has arrived. So the transcript is there when the meeting is listed, as long as the
-recognizer keeps up with the calls and the computer delivers what it records. It is given out once
-every recording of the meeting that has arrived was heard.
+when it has arrived, and its words are in the transcript from then on. The recorder closes a
+recording early when the others have been silent for 45 seconds, so the last words of a call can be
+read some minutes after they were said. When the recognizer was tried on Debian 13, on a computer
+with 24 processor threads that was busy with other work, it had heard each recording 39 to 67
+seconds after it had arrived. It takes longer where it does not keep up with the calls or the
+computer cannot deliver what it records.
 
-A recording that cannot be made into words is tried once more. After that the transcript is given
-without it, and a line in its place says which stretch that is, and why:
+Where more words can come, the last line says so:
+
+```
+The meeting may still be going on. These are its words up to 14:50.
+```
+
+A recording that cannot be made into words is tried once more. Where a later one was heard before
+that, a line stands in its place, such as `14:35 to 14:40: this stretch is being made into words`.
+After the second try the line says why there are none:
 
 ```
 10:25 to 10:30: this stretch could not be made into words: The file of this recording is missing from the archive.
@@ -69,7 +88,8 @@ The page shows the same line between the turns. The agent is given it with the t
 how many minutes are missing, and is asked to say so in what it writes of the meeting.
 
 `jobos server transcribe JOB MEETING` has every recording of a meeting heard again, also one that
-could not be made into words. Until that is done the meeting waits for its transcript.
+could not be made into words. The words that were there go at once, and the new ones come one
+recording after the other.
 
 A transcript needs a speech recognizer on the server's computer, and JobOS runs without one:
 the meetings are then listed with the line that installs it in the place of a transcript. JobOS

@@ -2318,10 +2318,13 @@ for the jobs the next time, which it does by itself only when it is loaded.
 
 The timeline shows the last hours where the address names no day. They end with the hour that runs
 by the job's clock and are thirteen hours long, so that the last twelve are in them whole, and
-midnight is a mark in them and no border. While they are shown, the view asks for its recordings and
-meetings again whenever the answer of the minute comes, and draws them anew where they differ or
-another hour runs. A day that was chosen is asked for once. A recorder's file is delivered when it
-is closed, so what is recorded now shows some minutes later.
+midnight is a mark in them and no border. While they or the day that runs are shown, the view asks
+for its recordings and meetings again whenever the answer of the minute comes, and draws them anew
+where they differ or another hour runs. A day that is over is asked for once. A recorder's file is
+delivered when it is closed, so what is recorded now shows some minutes later. The transcript that
+is shown is asked for with them, because its meeting may still be going on. A line that is there
+already keeps its element, and new ones are put behind it or between, so marked text, the focus and
+what is in sight stay where they are for whoever reads.
 
 Where the address names neither a moment nor a stretch, the view chooses one by itself when it opens
 a day or the last hours: the newest moment that has a picture, on the bar of the computer that
