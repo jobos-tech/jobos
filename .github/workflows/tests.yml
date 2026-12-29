@@ -49,8 +49,9 @@ jobs:
       - run: python -B -m unittest -v $(python -B tests/parts.py ${{ matrix.part }} 3)
 
   macos:
-    # The oldest macOS that the guide allows, and the newest.
-    runs-on: ${{ matrix.python == '3.13' && 'macos-15' || 'macos-latest' }}
+    # The newest macOS, with the Python of most installs, and the oldest that the guide allows. A
+    # runner with the oldest is hard to get, and a job that finds none is dropped after a while.
+    runs-on: ${{ matrix.python == '3.13' && 'macos-latest' || 'macos-15' }}
     timeout-minutes: 25
     strategy:
       fail-fast: false

@@ -99,15 +99,14 @@ class Pythons(unittest.TestCase):
 
 
 class Systems(unittest.TestCase):
-    def test_macos_runs_the_oldest_version_that_the_guide_allows_and_the_newest(self):
+    def test_macos_runs_the_newest_version_and_the_oldest_that_the_guide_allows(self):
         allowed = re.search(r"^\| macOS (\d+) or later \|", read("docs/install.md"),
                             re.MULTILINE)
         self.assertIsNotNone(allowed, "the guide's table of systems")
         chosen = re.search(r"^    runs-on: (.*macos.*)$", WORKFLOW.read_text(encoding="utf-8"),
                            re.MULTILINE)
-        older, newer = matrices()["macos"]
-        self.assertEqual(chosen[1], f"${{{{ matrix.python == '{older}' && 'macos-{allowed[1]}' || "
-                                    "'macos-latest' }}")
+        self.assertEqual(chosen[1], f"${{{{ matrix.python == '{engines.PYTHON}' && "
+                                    f"'macos-latest' || 'macos-{allowed[1]}' }}}}")
 
 
 class Parts(unittest.TestCase):
