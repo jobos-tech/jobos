@@ -31,6 +31,12 @@ const DOES = {
   stopped: "Its recorder was stopped."
 };
 
+/* What is said as well of a Mac that is locked while macOS does not let its recorder see the
+   screen. macOS's questions stand behind the lock, so unlocking alone brings no recording back. */
+const ASKED = "macOS does not let JobOS record the screen either, so unlocking it is not enough: " +
+  "after that, somebody at the Mac has to answer macOS's questions. Where none is on the screen, " +
+  "the command jobos client allow there has macOS ask.";
+
 /* What the entry module gives this view (`init`). */
 let page = null;
 
@@ -116,6 +122,10 @@ function does(one) {
   if (word === "silent") {
     return ["It has not reported since " + dated(one.seen_at, minute) + ": it is off, asleep or " +
             "offline, or JobOS does not run there."];
+  }
+  if (word === "locked" && one.system === "macos" &&
+      one.status?.recorder?.capture?.consent === "needed") {
+    return [DOES[word] + " " + ASKED];
   }
   if (Object.keys(DOES).includes(word)) {
     return [DOES[word]];

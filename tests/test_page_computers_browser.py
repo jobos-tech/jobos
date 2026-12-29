@@ -122,6 +122,13 @@ class States(Paired):
                               client={"version": ["0.9"]}, waiting="many"),
         "waits": report(waiting=3), "waits for one": report(waiting=1)}
 
+    # Computers that record nothing: the system of each, the word, and what its report has beside.
+    HELD_BACK = {"asks": ("macos", "locked", {"consent": "needed"}),
+                 "may": ("macos", "locked", {"consent": "granted"}),
+                 "older": ("macos", "locked", {}),
+                 "shares": ("linux", "locked", {"consent": "needed"}),
+                 "nobody": ("macos", "no_session", {"consent": "needed"})}
+
     EVENING, NIGHT = DAY + 9 * HOUR + 12 * 60, DAY + 12 * HOUR + 10 * 60     # 21:12 and 0:10
 
     STEPS = """
@@ -175,9 +182,12 @@ class States(Paired):
         cls.reports("<b>bold</b>", report(), cls.NOW - 5)
         cls.reports("evening", report(), cls.EVENING)
         cls.reports("night", report(), cls.NIGHT)
-        for name, system in (("a Mac", "macos"), ("a PC", "windows")):
+        for name, system in (("a Mac", "macos"), ("a PC", "windows"),
+                             *((name, system) for name, (system, *_) in cls.HELD_BACK.items())):
             client, _ = cls.store.pair(cls.store.invite("acme"), name, system)
             cls.who[name] = client.id
+        for name, (_, gate, more) in cls.HELD_BACK.items():
+            cls.reports(name, report(recorder={"capture": {"gate": gate, **more}}), cls.NOW - 5)
         # The laptop's pairing ended by its own word, and the owner ended another one.
         cls.store.leave(cls.who["laptop"])
         cls.paired("revoked", "revoked", "f08080", end="revoke")
@@ -203,6 +213,18 @@ class States(Paired):
         for name, sentence in words.items():
             with self.subTest(computer=name):
                 self.assertEqual(self.told(name)["says"][1], f"Now: {sentence}")
+
+    def test_behind_the_lock_of_a_mac_it_says_that_unlocking_is_not_enough(self):
+        """Where the report says that macOS does not let the recorder see the screen. The word is
+        the same where a desktop on Linux has not shared its screen."""
+        locked = "Now: Its screen is locked, so nothing is recorded."
+        self.assertEqual({name: self.told(name)["says"][1] for name in self.HELD_BACK}, {
+            "asks": f"{locked} macOS does not let JobOS record the screen either, so unlocking it "
+                    "is not enough: after that, somebody at the Mac has to answer macOS's "
+                    "questions. Where none is on the screen, the command jobos client allow there "
+                    "has macOS ask.",
+            "may": locked, "older": locked, "shares": locked,
+            "nobody": f"Now: {WORDS['no_session'][0]}"})
 
     def test_the_view_has_the_system_the_version_and_the_last_report_of_each_computer(self):
         """A moment of another day has its date. What a report does not say in a form that the page

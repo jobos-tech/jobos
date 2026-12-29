@@ -378,9 +378,9 @@ class Files(unittest.TestCase):
         # variables of the job, the one after which Hermes has what the job's agent asks counted,
         # what stood on the screens in a stretch of time as the server tells it, and those of the
         # view of the computers. Of a computer they have the identifier of its
-        # pairing, which the server made, and nothing that it said of itself. The first two of that
-        # view stand in sentences and have no button.
-        self.assertEqual(re.findall(r"jobos (?:client|server) .*", read("computers.js"))[2:], [
+        # pairing, which the server made, and nothing that it said of itself. The first three of
+        # that view stand in sentences and have no button.
+        self.assertEqual(re.findall(r"jobos (?:client|server) .*", read("computers.js"))[3:], [
             'jobos client " + (one.state === "paused" ? "resume" : "pause"));',
             'jobos server invite " + page.job().slug), denied)',
             'jobos server revoke " + one.id),'])
