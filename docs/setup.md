@@ -55,13 +55,12 @@ allow` has brought the dialog up again. macOS is asked about the helper applicat
 JobOS. Where you start the recorder yourself there, the setup names the line that has macOS ask
 about your terminal instead.
 
-Then the setup says what the recorder is doing, as `jobos client status` does. On a Mac and on
-Linux [JobOS's icon](icon.md) comes next, where the recorder starts at login. The setup says where
-the icon is, or what a Linux desktop lacks for it, and on a Mac where macOS asks whether JobOS may
-give notifications ([macOS asks first](icon.md#macos-asks-first)). It ends with whether this
-computer records now, and why where it does not, with what starts at login, and with the commands
-you may need afterward, among them `jobos server timeline` and `jobos server page` for the server's
-computer.
+Then the setup says what the recorder is doing, as `jobos client status` does. Where the recorder
+starts at login, [JobOS's icon](icon.md) comes next. The setup says where the icon is, or what a
+Linux desktop lacks for it, and on a Mac where macOS asks whether JobOS may give notifications
+([macOS asks first](icon.md#macos-asks-first)). It ends with whether this computer records now, and
+why where it does not, with what starts at login, and with the commands you may need afterward,
+among them `jobos server timeline` and `jobos server page` for the server's computer.
 
 A computer that is paired already stays paired as it is. Where its recorder does not run, the setup
 says so and takes the steps that start one: what the recorder needs, the question whether to start
@@ -156,9 +155,8 @@ Each step of the setup is a command of its own. With the server and the recorder
    Where the recorder was started from another JobOS than the installed one, as after an upgrade,
    one more line says so and names the two commands that start it again.
 
-   On a Mac and on Linux one more line says when no icon runs. It also says when macOS does not show
-   JobOS's notifications, and when a Linux desktop has no place for the icon ([JobOS's
-   icon](icon.md)).
+   One more line says when no icon runs. It also says when macOS does not show JobOS's
+   notifications, and when a Linux desktop has no place for the icon ([JobOS's icon](icon.md)).
 
    Where the recorder's settings name another directory for the recordings now than at its start,
    one more line says that it goes on in the earlier one: `It was started before its settings were
@@ -226,7 +224,9 @@ for one account, and nothing here asks for elevated rights:
 | macOS | a launchd agent, `tech.jobos.server` or `tech.jobos.client` |
 | Windows | a value of the `Run` key in the account's registry, `JobOS server` or `JobOS client` |
 
-On macOS and Linux JobOS's icon comes and goes with the recorder's entry ([JobOS's icon](icon.md)).
+JobOS's icon comes and goes with the recorder's entry ([JobOS's icon](icon.md)). Windows shows a
+notification of its own for each new entry, "Python is now configured to run when you log in", and
+calls each of them Python in Settings, under Apps, Startup.
 
 A server or a recorder that you started by hand in a terminal is left running by `on` and by
 `off`. `on` installs the entry without starting a second one, and the entry takes over at the next

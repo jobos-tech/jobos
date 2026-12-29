@@ -35,11 +35,11 @@ Up to date already: the systemd user unit jobos-server.service and the systemd u
   the older version, and the command names the two commands that start it again. One that does not
   run is not started, and the command names it at its end with the line that starts it. One that
   runs from the installed JobOS already goes on running.
-- On a Mac and on Linux [JobOS's icon](icon.md) is ended and started again like the two others, and
-  comes back last. Where the recorder starts at login and there is no icon, the command names the
-  one that puts it there, `jobos client icon on`. While macOS still asks whether JobOS may give
-  notifications, the icon is left alone, because that question would end with it. The command says
-  so, and `jobos update --finish` starts the icon again later.
+- [JobOS's icon](icon.md) is ended and started again like the two others, and comes back last. Where
+  the recorder starts at login and there is no icon, the command names the one that puts it there,
+  `jobos client icon on`. While macOS still asks whether JobOS may give notifications, the icon is
+  left alone, because that question would end with it. The command says so, and
+  `jobos update --finish` starts the icon again later.
 - An entry that is not as the newer JobOS writes it is written anew, also where you have changed it
   yourself, and macOS then shows a notice that JobOS or its Python can run in the background, which
   wants no answer. One that you have switched off stays off.

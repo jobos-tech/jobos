@@ -1,5 +1,5 @@
-"""docs/icon.md on the notifications, on macOS's question about them and on the start at login, held
-against what the program says."""
+"""docs/icon.md on where the icon is, on the notifications, on macOS's question about them and on
+the start at login, held against what the program says."""
 
 import re
 import unittest
@@ -14,6 +14,8 @@ FLAT = " ".join(TEXT.split())
 
 
 class WhatItSays(Desk):
+    NOT_ON_A_MAC = "JobOS has recorded no picture for 15 minutes"
+
     def rows(self):
         """The first column of the table: what JobOS says."""
         table = TEXT.partition("| What JobOS says |")[2].partition("\n\n")[0]
@@ -51,8 +53,19 @@ class WhatItSays(Desk):
         self.ended()
         self.nothing(watch.GAP_SECONDS)
         said = [found.title for _at, found in self.said]
-        self.assertEqual(sorted(said), sorted(self.rows()))
+        self.assertEqual(sorted(said), sorted(set(self.rows()) - {self.NOT_ON_A_MAC}))
         self.assertEqual(len(said), 6)
+
+    def test_the_table_has_what_is_never_told_on_a_mac(self):
+        """A window of the list keeps the whole picture from being recorded elsewhere."""
+        for system in ("win32", "linux"):
+            with self.subTest(system):
+                self.watch = watch.Watch(self.dirs, system)
+                self.passes(60)
+                [said] = self.passes(watch.HIDDEN_SECONDS,
+                                     front={"left_out": ["KeePassXC"], "since": self.now})
+                self.assertEqual(said.title, self.NOT_ON_A_MAC)
+        self.assertIn(self.NOT_ON_A_MAC, self.rows())
 
     def test_its_times_are_those_of_the_program(self):
         for seconds, words in ((watch.GAP_SECONDS, "After five minutes at the computer"),
@@ -62,6 +75,11 @@ class WhatItSays(Desk):
                 self.assertIn(words, FLAT)
                 self.assertEqual({"five": 300, "ten": 600, "an": 3600}[
                     re.search(r"(five|ten|an) (?:minutes|hour)", words)[1]], seconds)
+
+
+class WhereItIs(unittest.TestCase):
+    def test_on_windows_the_page_says_it_as_the_setup_does(self):
+        self.assertIn(icon.HIDDEN, FLAT)
 
 
 class WhatItAsks(unittest.TestCase):

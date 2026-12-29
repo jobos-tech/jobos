@@ -2,10 +2,10 @@
 
 [All pages of the guide](README.md)
 
-On a recorded computer an icon says whether JobOS records, in the menu bar of a Mac and in the panel
-of a Linux desktop. Its menu pauses the recording, leaves an application out of it, deletes the last
-minutes and opens the page of today. JobOS also tells you with a notification when nothing is
-recorded although you are at the computer. Windows has neither yet.
+On a recorded computer an icon says whether JobOS records: in the menu bar of a Mac, beside the
+clock of Windows and in the panel of a Linux desktop. Its menu pauses the recording, leaves an
+application out of it, deletes the last minutes and opens the page of today. JobOS also tells you
+with a notification when nothing is recorded although you are at the computer.
 
 - [What it shows](#what-it-shows)
 - [On a Linux desktop](#on-a-linux-desktop)
@@ -13,6 +13,7 @@ recorded although you are at the computer. Windows has neither yet.
 - [What came of a click](#what-came-of-a-click)
 - [Without a mouse](#without-a-mouse)
 - [When nothing is recorded](#when-nothing-is-recorded)
+- [When Windows shows no notification](#when-windows-shows-no-notification)
 - [How a Linux desktop shows it](#how-a-linux-desktop-shows-it)
 - [macOS asks first](#macos-asks-first)
 - [Starting at login](#starting-at-login)
@@ -27,10 +28,15 @@ recorded although you are at the computer. Windows has neither yet.
 | an exclamation mark in a triangle | The recorder runs, and something keeps it from recording, such as a permission of macOS that is missing. |
 | an empty ring | No recorder runs, or this computer is not paired with a server. |
 
-Their shape tells the pictures apart. On a Mac they all have the color of the menu bar, and on Linux
-the disc is red and the triangle amber. They follow what happens within about two seconds. The first
-line of the menu says the same in a sentence, and so does the text that appears where the mouse
-rests on the icon. GNOME shows no such text, and Xfce none before the picture has changed once.
+Their shape tells the pictures apart. On a Mac they all have the color of the menu bar, and on
+Windows and on Linux the disc is red and the triangle amber. They follow what happens within about
+two seconds. The first line of the menu says the same in a sentence, and so does the text that
+appears where the mouse rests on the icon. GNOME shows no such text, and Xfce none before the
+picture has changed once.
+
+Windows hides new icons behind the arrow beside the clock. Drag JobOS's out of there to see it
+always. Settings has a switch for it as well, under Personalization, Taskbar, Other system tray
+icons. Windows calls it Python there, with JobOS's picture before the name.
 
 When JobOS on a Mac has to tell you that nothing is recorded, and you have not allowed its
 notifications, "not recording" stands beside the picture until it records again.
@@ -63,8 +69,8 @@ During a pause:
 
 ![The menu, from top to bottom: JobOS is paused until 14:45. Nothing is recorded. Resume now. Pause. What is left out. Delete the last minutes. Open the page of today.](icon-paused.png)
 
-These pictures are of a Mac. On Linux the menu has the same items, and either mouse button opens it.
-It is made anew whenever you open it, so it is right at that moment.
+These pictures are of a Mac. On Windows and on Linux the menu has the same items, and either mouse
+button opens it. It is made anew whenever you open it, so it is right at that moment.
 
 - **Pause** stops the recording for 5, 15 or 30 minutes or for an hour, and it goes on by itself
   then. `Until I resume` stops it without an end. During a pause `Resume now` ends it at once, and
@@ -107,8 +113,8 @@ and who goes on with it. It also says why a click did not do what its item says.
 
 On a Mac the icon says these words itself: they stand in a bubble under it for some seconds, and the
 menu begins with them when you open it the next time. macOS gets them as a notification too, but
-shows none while the screen is recorded, unless you have allowed that in System Settings. On Linux
-they are a notification.
+shows none while the screen is recorded, unless you have allowed that in System Settings. On Windows
+and on Linux they are a notification.
 
 ## Without a mouse
 
@@ -116,6 +122,11 @@ On a Mac, Control-F8 opens the first of the icons at the right of the menu bar, 
 key where the upper row of the keyboard has other uses. The arrow keys move from icon to icon and
 through the menu that is open, Return chooses, and Escape closes it. VoiceOver reads the first line
 of the menu as the name of the icon, and the words in a bubble by itself.
+
+On Windows, the Windows key and B go to the arrow beside the clock, and Enter opens what is behind
+it. The arrow keys move from icon to icon there, and Enter opens the menu. In the menu they move
+from item to item, Enter chooses, and Escape closes it. A screen reader gets the first line of the
+menu as the name of the icon.
 
 On GNOME, Control-Alt-Tab goes to the left end of the top bar. The arrow keys move from there to the
 icon, and Return opens its menu. In the menu they move from item to item, Return chooses, and Escape
@@ -146,18 +157,28 @@ screen is not locked.
 | JobOS is not recording | Nothing was recorded for five minutes. The recorder has ended by itself, macOS does not let JobOS record the screen, or the disk that your settings name for the recordings is not attached, for example |
 | JobOS is not recording the picture | For five minutes there was sound and no picture |
 | JobOS is not recording the sound | For five minutes there was a picture and no sound |
+| JobOS has recorded no picture for 15 minutes | On Windows and on Linux, where no picture is recorded while a window of an application that is left out can be seen: one could be seen all that time |
 | JobOS records again | A pause for a time that you chose is over |
 | JobOS is still paused | You have paused without an end, and were at the computer for an hour since |
 | JobOS is still stopped | You have ended the recorder with `jobos client stop`, and were at the computer for an hour since |
 
 The first three come again after each further hour at the computer for as long as it lasts, and the
-last two once more on each later day. A computer that is not paired with a server is told nothing.
-A server that does not answer is no reason for a notification either: JobOS goes on recording, and
-what it records waits on this computer.
+last two once more on each later day. The one about a window comes once for as long as it can be
+seen. A computer that is not paired with a server is told nothing. A server that does not answer is
+no reason for a notification either: JobOS goes on recording, and what it records waits on this
+computer.
 
 While JobOS records the screen, macOS does not show notifications there, unless you have allowed
 that in System Settings. One that comes then, such as that JobOS records again, is said by the icon
 in a bubble under it. It also stands in the Notification Center, which a click on the clock opens.
+
+### When Windows shows no notification
+
+Windows shows none of these while a program fills the whole screen, as with a film or a
+presentation, and keeps none for later. JobOS waits until that is over, and then tells you what is
+still so. While "Do not disturb" is on, Windows shows none either, and JobOS does not learn of it.
+The same is so where you have switched JobOS off in Settings, under System, Notifications. The icon
+shows how things stand all the same.
 
 ### How a Linux desktop shows it
 
@@ -199,7 +220,8 @@ icon runs and whether it starts at login.
 
 Do not switch the icon off in the settings of the system. On a Mac, Login Items has two rows there
 that are both called JobOS, one for the icon and one for the recorder, and does not say which is
-which.
+which. On Windows, Startup under Apps has a row called Python for each of the two, and one more
+where the server is on this computer.
 
 `jobos update` starts the icon again together with the recorder. Where there is none, as after a
 JobOS from before the icon, it installs none, and tells you at its end which command does.

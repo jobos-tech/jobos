@@ -46,8 +46,8 @@ click does no harm.
 
 JobOS has an icon of its own beside that sign. The sign of macOS says that something records, and
 the icon says whether JobOS does. Its menu has the pause, and more that would otherwise take a
-terminal ([JobOS's icon](icon.md)). On Linux the same icon stands in the panel, where the desktop
-has a place for it.
+terminal ([JobOS's icon](icon.md)). The same icon stands beside the clock of Windows, and in the
+panel of a Linux desktop that has a place for it.
 
 Every five minutes the recorder begins new files. Both streams go on meanwhile, so nothing is
 missing between two files, and Stop Sharing works at that moment as at any other. When a call has
