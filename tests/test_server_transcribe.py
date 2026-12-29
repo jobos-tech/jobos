@@ -1239,12 +1239,15 @@ class OwnerAddresses(Home):
 
     def test_the_owner_gets_a_meeting_with_its_turns(self):
         document = self.ready()
+        kept, _ = transcribe.kept(self.dirs.data, "acme", self.meeting)
         status, answer = self.get(f"/v1/owner/jobs/acme/meetings/{self.meeting}")
         self.assertEqual(status, 200)
         self.assertEqual(answer, {
             "meeting": {"id": self.meeting, "client": self.laptop.id, "start": T0,
                         "end": T0 + 3 * P, "long": False, "transcript": "ready",
-                        "reason": None, "input": "0" * 16, "record": "none", "note": None},
+                        "reason": None, "input": "0" * 16,
+                        "wording": hashlib.sha256(kept.read_bytes()).hexdigest(),
+                        "record": "none", "note": None},
             "engine": "command", "model": None, "language": "en",
             "made_at": document["made_at"], "turns": TURNS, "missing": []})
 

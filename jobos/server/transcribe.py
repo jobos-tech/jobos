@@ -33,6 +33,7 @@ program it started, when it takes far too long or when the server ends.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import logging
@@ -234,6 +235,64 @@ def published(store: Store, root: Path | str, meeting: dict, open: bool = False,
     if not isinstance(document, dict) or document.get("input") != meeting["sound"]:
         return None
     return document
+
+
+@functools.lru_cache(maxsize=1 << 13)
+def _known(path: Path, number: int, size: int, changed: int) -> tuple[str, str | None]:
+    """The SHA-256 of a kept transcript, and the `input` that it names. A list of meetings asks for
+    that of each, so a file is read once for as long as it is the same.
+
+    What is compared is its path, the number that it has on its disk, its size, and the time of its
+    last change in nanoseconds. The number tells a transcript from the one whose place it took, also
+    where both are of one length and were written in the same moment: the earlier file is still
+    there while the later one is written. Nothing that was said is held here."""
+    data = files.patiently(path.read_bytes)
+    try:
+        document = json.loads(data)
+    except ValueError:
+        document = None
+    return (hashlib.sha256(data).hexdigest(),
+            document.get("input") if isinstance(document, dict) else None)
+
+
+def _digest(root: Path | str, meeting: dict) -> tuple[str | None, str | None]:
+    """What `_known` says of the transcript of a meeting as its file is now, and None twice where
+    that cannot be read."""
+    path = kept(root, meeting["job"], meeting["id"])[0]
+    try:
+        now = os.stat(path)
+        return _known(path, now.st_ino, now.st_size, now.st_mtime_ns)
+    except OSError:
+        return None, None
+
+
+def wording(store: Store, root: Path | str, meeting: dict) -> str | None:
+    """Which words the transcript of a meeting has, as a text that stands for just these. Whoever is
+    given the words is given it with them, and names it for what is kept of them. None while no
+    transcript is given (`published`).
+
+    It is made of the words and not of the sound: a deletion can leave other words of sound that
+    reads as before. The words are those of the meeting's files as the records have them
+    (`hearing.Heard.wording`). Only a transcript that was made as a whole has its words in no other
+    place than its own file."""
+    if meeting["state"] != "ready" or meeting["open"]:
+        return None
+    of_files = store.heard.wording(meeting)
+    if of_files is not None:
+        return of_files
+    digest, sound = _digest(root, meeting)
+    return digest if sound == meeting["sound"] else None
+
+
+def read_as(store: Store, root: Path | str, meeting: dict, named: str) -> list[dict] | None:
+    """The turns that the wording `named` stands for, None where the meeting's transcript has other
+    words now or is not given any more."""
+    document = published(store, root, meeting)
+    # Asked for once the words are read: others that have taken their place have another one.
+    now = wording(store, root, meeting)
+    if document is None or now is None or now != named:
+        return None
+    return document.get("turns") or []
 
 
 def shown(store: Store, root: Path | str, job: str, identifier: str,

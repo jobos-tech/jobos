@@ -384,9 +384,14 @@ def so_far(store: Store, meeting: dict) -> dict:
 
 
 def given(store: Store, meeting: dict, missing: str | None = None, open: bool = False) -> dict:
-    """A meeting of the records as `shown` gives it, as far as it goes now (`so_far`)."""
-    return shown(so_far(store, meeting), missing, open,
-                 store.heard.said_until(meeting) if open else None)
+    """A meeting of the records as `shown` gives it, as far as it goes now (`so_far`), with its
+    `wording`, which stands for the words that its transcript has (`transcribe.wording`)."""
+    from jobos.server import transcribe     # which imports this module
+
+    # The records lie in the server's data directory (`run.store_path`).
+    return {**shown(so_far(store, meeting), missing, open,
+                    store.heard.said_until(meeting) if open else None),
+            "wording": transcribe.wording(store, store.path.parent, meeting)}
 
 
 def shown(meeting: dict, missing: str | None = None, open: bool = False,

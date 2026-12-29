@@ -741,7 +741,7 @@ class Commands(Home):
         self.assertEqual(json.loads(out), [{
             "id": identifier, "client": self.laptop.id, "start": T0, "end": T0 + 3 * P,
             "long": False, "transcript": "waiting", "reason": None, "input": "0" * 16,
-            "record": "none", "note": None}])
+            "wording": None, "record": "none", "note": None}])
 
     def test_a_meeting_is_listed_with_the_record_that_the_notes_hold_of_it(self):
         """A record names the sound it was written from. Where the meeting is made of other
@@ -845,7 +845,7 @@ class OwnerAddresses(Home):
         self.assertEqual(answer["meetings"][0], {
             "id": first, "client": self.laptop.id, "start": T0, "end": T0 + 3 * P,
             "long": False, "transcript": "waiting", "reason": None, "input": "0" * 16,
-            "record": "none", "note": None})
+            "wording": None, "record": "none", "note": None})
         # As for the timeline: those that begin at or after `start` and before `end`.
         for query, expected in ((f"start={T0 + 1}", [second]), (f"end={T0 + 20 * P}", [first]),
                                 (f"start={T0}&end={T0 + 20 * P + 1}", [first, second]),

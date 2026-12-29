@@ -491,7 +491,7 @@ class Marks(AddressCase):
         self.assertEqual(answer, {"meetings": [{
             "id": identifier, "client": self.laptop.id, "start": T0, "end": T0 + 900,
             "long": False, "transcript": "ready", "reason": None, "input": INPUT,
-            "record": "none", "note": None}]})
+            "wording": None, "record": "none", "note": None}]}, "and no file of a transcript")
         self.assertEqual(self.marks(), [("none", None)])
         note = self.written(self.of_meeting(identifier))
         self.assertEqual(self.marks(), [("current", note["id"])])

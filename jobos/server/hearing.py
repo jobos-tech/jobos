@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS heard (
 _FILES = """
 SELECT s.client, s.name, s.start, s.sha256, s.ended, h.name IS NOT NULL AS known,
        h.turns IS NOT NULL AS heard, h.seconds, h.engine, h.model, h.language, h.made_at,
-       h.tries, h.reason{turns}
+       h.tries, h.reason, h.digest{turns}
 FROM segments s
 LEFT JOIN heard h ON h.client = s.client AND h.name = s.name
 WHERE s.job = ? AND s.client = ? AND s.track = ? AND s.start >= ? AND s.start < ?
@@ -302,6 +302,18 @@ class Heard:
         if not any(file["known"] for file in files):
             return None
         return "".join(file["turns"] for file in files if file["heard"])
+
+    def wording(self, meeting: dict | sqlite3.Row) -> str | None:
+        """Which words the files of a meeting have: the SHA-256 over the start and the digest of
+        each that has some, in the order of time. Where nobody said a word it is made of the
+        meeting's start, because no two meetings of a computer may have one wording. None where
+        nothing is kept of any file, as of a meeting whose transcript was made as a whole."""
+        files = self._files(meeting)
+        if not any(file["known"] for file in files):
+            return None
+        said = ([[file["start"], file["digest"]] for file in files if file["digest"]]
+                or [[meeting["start"], None]])
+        return hashlib.sha256(json.dumps(said, separators=(",", ":")).encode()).hexdigest()
 
     def said_until(self, meeting: dict) -> int | None:
         """Up to when the words of a meeting go, None where there are none yet. Those of one whose
