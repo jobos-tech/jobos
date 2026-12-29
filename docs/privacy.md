@@ -333,7 +333,7 @@ time that it really covers.
 
 With the recordings go the words that were read on their screens, the transcripts of the meetings
 that were heard in them, the records that an agent wrote of those meetings and the
-[statements](../ARCHITECTURE.md#statements) with words from them. Where an earlier JobOS made the
+[statements](memory.md) with words from them. Where an earlier JobOS made the
 transcript of a meeting, nobody can tell in which recording a word was heard, and the statements
 with later words of that meeting go too. `--keep-notes` keeps the records and the statements. Where
 enough of a meeting is left, it has a new transcript with the words of the
