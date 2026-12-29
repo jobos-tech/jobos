@@ -332,9 +332,11 @@ time that it really covers.
 
 With the recordings go the words that were read on their screens, the transcripts of the meetings
 that were heard in them, the records that an agent wrote of those meetings and the
-[statements](../ARCHITECTURE.md#statements) with words from them. `--keep-notes` keeps the records
-and the statements. Where enough of a meeting is left, it has a new transcript with the words of
-the recordings that are left, and none of these is heard again. The record of a
+[statements](../ARCHITECTURE.md#statements) with words from them. Where an earlier JobOS made the
+transcript of a meeting, nobody can tell in which recording a word was heard, and the statements
+with later words of that meeting go too. `--keep-notes` keeps the records and the statements. Where
+enough of a meeting is left, it has a new transcript with the words of the
+recordings that are left, and none of these is heard again. The record of a
 day is kept, because most of it is about other things, and the command names it. It can say what the
 screens showed in the stretch, and `--day-notes` deletes it too. That goes for each day on which the
 stretch lies, or a meeting began that was heard in it, by the clock of the job or by that of the

@@ -1147,10 +1147,15 @@ stretch by what the record says and the sound that it was written from was repla
 shows that it reached into the stretch, and the record stays.
 
 A statement ([Statements](#statements)) goes where a removed recording of the sound of its pairing
-may hold a moment of its quote. Three seconds more count on either side, because the clock of a
-recorder and the sound of one recording can lie apart by a second or two. The words of a transcript
-that was made as a whole can be told later than that, and a statement with such words can stay
-although the recording in which they were heard was deleted.
+may hold a moment of its quote. Three seconds more count on either side of the quote, because the
+clock of a recorder and the sound of one recording can lie apart by a second or two. A recording
+that was heard reaches as far as its sound does, also where that clock was set back while it was
+written. A sentence that goes on over the border of two recordings was heard in both, and a
+statement with words from it goes with either.
+
+The times of a transcript that was made as a whole run late, and nobody knows in which recording a
+word of it was heard. So a statement from such a transcript goes with every recording of its meeting
+that began before the end of its quote. A deletion takes too much there and never too little.
 
 The meeting is not asked for, so it makes no difference that it has another beginning or end by now,
 or is none any more. What the person withdrew goes as well, and so does what a statement said before
@@ -1828,16 +1833,17 @@ that was not measured yet is no part of it, so the sound can read as before when
 
 Who writes decides what is taken. What the person writes is accepted at once, from every source. A
 chat of the agent writes from every source too, and the daily pass and an agent that comes over MCP
-from meetings alone. Any other run of the agent writes nothing.
+from meetings alone. Any other run of the agent writes nothing. Where the person writes what an
+agent has written before, that statement is accepted by it. One that they withdrew stays withdrawn.
 
 A statement is written once. Where one with the same kind, text and name is there already, with the
 same quote from the same moment and side of the same source, the answer gives that one. What a
 statement was before the person corrected it counts as well. So a meeting that is read twice gains
 what is new, and nothing comes back that the person corrected or withdrew. In a meeting two moments
 count as one that are at most three seconds apart, because a recording that is heard again can have
-its words a little elsewhere. The words of a transcript that was made as a whole can move further
-once the recordings are heard one by one, and a statement is written once more then. Two sentences
-that say the same in other words are two statements.
+its words a little elsewhere. A statement from a transcript that was made as a whole is known again
+at every earlier moment of its meeting as well, because its words are told earlier once the
+recordings are heard one by one. Two sentences that say the same in other words are two statements.
 
 The person can accept statements, correct one, withdraw one and bring it back, and remove it. A
 correction accepts the statement and keeps its quote, its source and its times, and what it said
@@ -1850,9 +1856,10 @@ beside the records is emptied after that.
 
 A statement of a meeting keeps the pairing in whose sound its words were heard, and the stretch of
 time from the beginning of the first turn to the end of the last. It finds its meeting by these two,
-because the identifier of a meeting can change with its beginning. It says of its source whether
-that has the same words still, has other ones or is gone, and keeps its quote as it was read. The
-records also note which meetings were read whole for statements, and with which wording.
+because the identifier of a meeting can change with its beginning. One from a transcript that was
+made as a whole also keeps when its meeting began. A statement says of its source whether that has
+the same words still, has other ones or is gone, and keeps its quote as it was read. The records
+also note which meetings were read whole for statements, and with which wording.
 
 An older JobOS refuses records that have these tables, although it could leave them alone. Its
 deletion would take a recording and leave the words that were heard in it.

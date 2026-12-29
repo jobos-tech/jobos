@@ -340,10 +340,11 @@ recording holds every second from its start to its end, both included. Its end i
 its delivery reported, and a recording whose end the server does not know may reach 10 seconds
 past the end of its period. The words that were read on the screens in these recordings go with
 them, and so do the transcripts of the meetings that were heard in them and the records that were
-written of those meetings. A statement goes as well where its quote was heard in one of them: it is
-a sentence that was written down about the job, with words of a meeting as its quote. What an
-earlier pairing of the same computer delivered stays: the server's owner can delete it. What the
-client delivers of the stretch later [is turned away](#what-was-deleted-stays-deleted).
+written of those meetings. A statement goes as well where its quote was heard in one of them or may
+have been: it is a sentence that was written down about the job, with words of a meeting as its
+quote. What an earlier pairing of the same computer delivered stays: the server's owner can delete
+it. What the client delivers of the stretch later
+[is turned away](#what-was-deleted-stays-deleted).
 
 | Status | Body | When |
 |---|---|---|
