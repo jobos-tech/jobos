@@ -292,14 +292,17 @@ class Driven(unittest.TestCase):
         cls.store.mark_meeting(job, meeting["id"], "ready")
 
     def step(self, name):
+        return self.shown(self.seen[name])
+
+    def shown(self, step):
         """What a step showed, with the pairing and the moment that the address names then.
         The moment is in seconds since midnight, and `asked` lists the pictures and the
         recordings that the page asked for: the kind, the pairings and the moment."""
-        found = dict(self.seen[name])
+        found = dict(step)
         address = dict(parse_qsl(found["address"]))
         found["client"], found["at"] = address.get("client"), int(address.get("at", DAY)) - DAY
         found["asked"] = []
-        for url in map(urlsplit, self.seen[name]["asked"]):
+        for url in map(urlsplit, step["asked"]):
             kind = url.path.rpartition("/")[2]
             if kind in ("frame", "play"):
                 query = parse_qsl(url.query)

@@ -1691,6 +1691,9 @@ class Moves(Watched):
     /* From a time that is passed over to another one. */
     await open(null, "laptop", "6:00", "6:20");
     seen.gaps = [await plays(watch, 5), await plays(press("6:07"), 5)];
+    /* And back over that time with a key on the bar, to the end of what was recorded before. */
+    await plays(press("6:05:30"), 1);
+    seen.arrow = await plays(function () { bar(LAPTOP).focus(); key("ArrowLeft"); }, 5);
 
     /* Back, once a file was passed over and the next one is on its way. */
     slow = new Promise(function (resolve) { says = resolve; });
@@ -1782,6 +1785,14 @@ class Moves(Watched):
         gap, moved = self.seen["gaps"]
         self.assertIn("There is no recording from ", gap["says"])
         self.goes_on(moved, at("6:07"), at("6:07"), after=5)
+
+    def test_an_arrow_key_that_steps_back_over_a_break_goes_on_from_there(self):
+        """The file has one second left, and then the break is passed over once more."""
+        seen = self.seen["arrow"]
+        self.assertEqual((seen["button"], [moment for _, moment in seen["asked"]]),
+                         ("Stop", [at("6:00:49"), at("6:05")]))
+        self.assertIn("There is no recording from ", seen["says"])
+        self.came(seen, at("6:05:04"))
 
     def test_a_turn_behind_the_stretch_is_played_from_there(self):
         """As it is where nothing is watched, and not in the file that has an end."""

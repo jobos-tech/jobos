@@ -28,6 +28,10 @@ const REACH = 12 * 3600;
    after another one's end is the one that follows it. */
 const LATE = 10;
 
+/* A recorder gives the program that writes a file up to this many seconds to close it, and takes
+   that moment for the end of the recording. So the last picture can lie as long before the end. */
+const CLOSES = 5;
+
 /* Where the transcript of a meeting stands, in words. */
 const STANDS = {
   ready: "transcript ready",
@@ -792,7 +796,8 @@ function landed(at, way, own, end = state.end) {
 /* The keys of a bar. An arrow key moves the moment by a minute, and with Shift by ten:
    right and up lead forward, left and down lead back. A step lands on a recorded moment
    (`landed`), and where there is none in its direction the moment stays. Home and End
-   lead to where the recording on the bar begins and ends, and Enter and the space bar
+   lead to where the recording on the bar begins and ends. There, and where a step back over a
+   break lands, the moment is one that has a picture (`edge`). Enter and the space bar
    show the screen of the moment anew. Every other key is the browser's, the
    page keys among them, which scroll the page. So is every key that is pressed with Alt,
    Ctrl or the command key: Alt with an arrow key is a browser's way back and forward. */
@@ -806,19 +811,61 @@ function stepped(event, client, own) {
   const last = own.length ? Math.min(state.end, own[own.length - 1].end) - 1 : state.end - 1;
   const here = barOf(state.client) === client && state.at !== null;
   let at = here ? state.written : first;
+  let ends = 0;     /* 1 where the key leads to the end of a stretch, -1 for its beginning */
   if (way) {
-    at = landed(Math.floor(at) + way * (event.shiftKey ? 600 : 60), way, own);
+    const to = Math.floor(at) + way * (event.shiftKey ? 600 : 60);
+    at = landed(to, way, own);
+    ends = way < 0 && at !== to ? 1 : 0;
   } else if (event.key === "Home") {
     at = first;
+    ends = -1;
   } else if (event.key === "End") {
     at = last;
+    ends = 1;
   } else if (event.key !== "Enter" && event.key !== " ") {
     return;
   }
   event.preventDefault();
-  if (at !== null) {
+  if (at !== null && ends) {
+    edge(client, at, ends, own);
+  } else if (at !== null) {
     choose(client, at, true);
   }
+}
+
+/* Choose the first (`way` -1) or the last moment with a picture (1) of the stretch that has `at` at
+   that end. The server lists the picture and the sound as one stretch, and the sound can go on for
+   a second or two behind the picture. So the page asks what the stretch has to play. Where that is
+   sound alone, or the server does not say it, the moment is `at`. */
+async function edge(client, at, way, own) {
+  turned(true);
+  const signal = underWay.signal;
+  const one = own.filter(function (stretch) {
+    return stretch.start <= at && at < stretch.end;
+  })[0];
+  let files = [];
+  let moment = at;
+  if (one) {
+    const from = Math.max(state.start, one.start);
+    const to = Math.min(state.end, one.end);
+    try {
+      const answer = await page.ask("pieces", { job: page.job().slug },
+        { start: from, end: to, client: one.client }, signal);
+      files = (await answer.json()).pieces.filter(function (file) {
+        return stretch.endOf(file) > from;
+      });
+    } catch (found) {
+      /* The moment stays. */
+    }
+    if (signal.aborted) {
+      return;
+    }
+    if (files.length) {
+      moment = way < 0 ? Math.max(from, files[0].start)
+        : Math.min(to, stretch.endOf(files[files.length - 1])) - 1;
+    }
+  }
+  choose(client, moment, true, way > 0 && files.length ? CLOSES : 0);
 }
 
 /* A button that says of a meeting when it was, how long, on which computer and where its transcript
@@ -990,10 +1037,11 @@ function rested() {
 
 /* A click on a bar or on a meeting, a key on a bar, or an address: the screen of a
    computer at that moment, as a picture. `named` is a pairing of the computer, and the
-   one that recorded the moment is asked. `at` is what `chose` takes. `held` says that the moment
-   may move on at once, as it does under a key. While the stretch that holds the moment is watched,
-   the player goes there, and at once where the moment lies in the file that it has. */
-async function choose(named, at, held) {
+   one that recorded the moment is asked. `at` is what `chose` takes. `held` says that a key chose
+   the moment, which may move on at once then. Where the moment has no picture, the second before is
+   chosen, `back` times at most. While the stretch that holds the moment is watched, the player goes
+   there, and at once where the moment lies in the file that it has. */
+async function choose(named, at, held, back = 0) {
   const trouble = byId("trouble");
   const watched = stretch.watches(named, Number(at));
   const turn = turned(watched);
@@ -1007,6 +1055,10 @@ async function choose(named, at, held) {
   chose(client, at);
   trouble.textContent = "";
   byId("play").disabled = false;
+  if (held) {
+    /* The line under the bars tells of this moment until the pointer moves again. */
+    state.pointer = null;
+  }
   marked();
   if (there) {
     return;
@@ -1028,11 +1080,16 @@ async function choose(named, at, held) {
       { at: at, client: client, width: Math.max(320, Math.min(1920, width)) },
       signal)).blob();
   } catch (found) {
-    if (turn === turnOf.screen) {
-      page.player.still(null);
-      trouble.textContent = sentence(found);
-      reveal(trouble);
+    if (turn !== turnOf.screen) {
+      return;
     }
+    if (back && found.error === "no_picture") {
+      await choose(named, at - 1, false, back - 1);
+      return;
+    }
+    page.player.still(null);
+    trouble.textContent = sentence(found);
+    reveal(trouble);
     return;
   }
   if (turn !== turnOf.screen) {

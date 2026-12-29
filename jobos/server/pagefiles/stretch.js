@@ -496,7 +496,8 @@ function left(files, at) {
   });
 }
 
-function endOf(file) {
+/* When a file ends, as the timeline takes it. */
+export function endOf(file) {
   return file.end === null ? (Math.floor(file.start / PERIOD) + 1) * PERIOD : file.end;
 }
 

@@ -136,10 +136,13 @@ DRIVER = """
     bar.style.marginLeft = (parseFloat(bar.style.marginLeft) + 0.125) + "px";
     seen.moved = drawing.getBoundingClientRect().left - box.left;
     seen.parts = [click(590), click(585.5)];
-    seen.keys = ["Home", "ArrowLeft", "PageUp", "End"].map(function (key) {
+    /* Home and End ask the server first where the picture begins and ends. */
+    seen.keys = [];
+    for (const key of ["Home", "ArrowLeft", "PageUp", "End"]) {
       bar.dispatchEvent(new KeyboardEvent("keydown", { key: key, bubbles: true }));
-      return chosen();
-    });
+      await sleep(500);
+      seen.keys.push(chosen());
+    }
   }
   run(drive);
 }());

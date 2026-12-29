@@ -408,7 +408,7 @@ class Table(Pressed):
             [["Esc"], "Stop watching, or else take the stretch back."],
             [["→", "↑"], "On a bar: a minute forward, and ten with Shift."],
             [["←", "↓"], "On a bar: a minute back, and ten with Shift."],
-            [["Home", "End"], "On a bar: where its recording begins and ends."],
+            [["Home", "End"], "On a bar: its first and its last picture."],
             [["Enter", "Space"], "On a bar: the screen of the moment anew."]])
 
     def test_each_key_of_the_table_works(self):

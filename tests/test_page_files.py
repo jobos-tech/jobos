@@ -38,7 +38,7 @@ SIZES = {
     "page.js": 36_000,
     "settings.js": 12_000,
     "tasks.js": 21_000,
-    "timeline.js": 46_000,
+    "timeline.js": 48_000,
     "computers.js": 8_000,
     "computers.css": 1_000,
     "usage.css": 5_000,
@@ -425,12 +425,13 @@ class Files(unittest.TestCase):
                          "return turnOf.screen;".split())
         # Every choice of a moment, every recording and every day begins with it, and the
         # picture and the recording are asked for with its signal. So is what a stretch has to
-        # play, and each file of it.
+        # play, also for a key that leads to an end of it, and each file of it.
         self.assertEqual(len(re.findall(r"const turn = turned\((?:watched)?\);\n  const signal = "
                                         r"underWay\.signal;", self.script)), 2)
         self.assertEqual(self.script.count("turned();"), 3)
         self.assertNotIn("++turnOf.screen", self.script)
-        self.assertEqual(len(re.findall(r"signal\)", read("timeline.js"))), 2, "frame and play")
+        self.assertEqual(len(re.findall(r"signal\)", read("timeline.js"))), 3,
+                         "the pieces, frame and play")
         self.assertIn("turned(true);\n      state.played = null;\n      return underWay.signal;",
                       read("timeline.js"))
         self.assertEqual(read("stretch.js").count("const signal = view.turn();"), 2)

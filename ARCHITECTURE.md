@@ -1829,6 +1829,13 @@ watching ends. The player is given the end of the stretch and stops there by its
 four times a second at the least where its player stands, so the last file can run on for a quarter
 of a second, and for longer at a higher speed, before the player is sent back to the end.
 
+The view asks for `pieces` also where a key of a bar leads to an end of what was recorded: Home, End
+and an arrow key that steps back over a break. A stretch of `timeline` lasts as long as its picture
+and its sound together, and the sound can go on for a second or two behind the picture, so the last
+second of a stretch can be one without a picture. A recorder that closes its files slowly says a
+later end than the last picture has. Where the chosen second has none, the view therefore goes back
+by a second at a time, five times at most.
+
 What a computer does now is one word, which the server makes of its last report and the age of that
 (`timeline.state`). The first of these that holds is taken: `stopped` where the recorder said that
 it had stopped, `silent` where the report is older than three minutes, `paused`, and else the

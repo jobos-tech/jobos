@@ -625,10 +625,11 @@ whole, by how much sound the computer played in it. So it cannot tell a voice fr
 block can begin or end some minutes beside the voice, and what the microphone alone heard makes no
 block high. It takes for silence what the recordings of a computer hold most often. As long as a
 computer has recorded hardly anything but sound, as on its first morning, a call can therefore show
-as quiet. A mark above is a meeting. The line under the bars says what is under the pointer and,
-without a pointer, what the chosen moment is, such as `10:17, somebody spoke or a video played,
-meeting 10:10 to 11:05`. It says `quiet` only where the sound was measured, and has other words for
-sound that is not measured and for a picture without sound.
+as quiet. A mark above is a meeting. The line under the bars says what is under the pointer. Without
+a pointer, and after a key until the pointer moves again, it says what the chosen moment is, such as
+`10:17, somebody spoke or a video played, meeting 10:10 to 11:05`. It says `quiet` only where the
+sound was measured, and has other words for sound that is not measured and for a picture without
+sound.
 
 A computer that ended its pairing and was paired again has one bar, with what it recorded under
 each pairing. A recording that is played goes on from one pairing to the next where the next one
@@ -641,10 +642,10 @@ about a minute, so where that moment was not recorded and the pixel shows a reco
 click chooses the nearest recorded moment of that pixel.
 
 After a click the bar has the focus, and its keys move the moment: an arrow key by a minute, or with
-Shift by ten, passing over what was not recorded. Home and End lead to where the recording on the
-bar begins and ends. Page Up and Page Down scroll the page. A key that is pressed with Alt, Ctrl or
-the command key is the browser's, as Alt with an arrow key, which leads back and forward in most
-browsers.
+Shift by ten, passing over what was not recorded. Home and End lead to the first and the last
+picture on the bar, or to the first and the last second of a recording that has sound alone there.
+Page Up and Page Down scroll the page. A key that is pressed with Alt, Ctrl or the command key is
+the browser's, as Alt with an arrow key, which leads back and forward in most browsers.
 
 Drag over a bar to choose a stretch of it, or click a meeting, which chooses the stretch from its
 beginning to its end. You can also type the two ends into the fields above the bars, by the clock of
