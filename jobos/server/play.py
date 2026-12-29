@@ -227,12 +227,8 @@ def _made(store: Store, archive: Archive, job: str, segment: dict, ffmpeg: str,
     picture = archive.path(job, segment["client"], segment["name"])
     # Looked up for every file: an ffmpeg that was installed while the server ran is found.
     program = programs.find(ffmpeg) or ffmpeg
-    sounds = []
-    for sound in _sounds(store, job, segment):
-        path = archive.path(job, sound["client"], sound["name"])
-        streams = _streams(path, programs.ffprobe_for(ffmpeg))
-        if streams:
-            sounds.append((path, sound["start"] - segment["start"], streams))
+    sounds = laid(archive, job, segment, _sounds(store, job, segment),
+                  lambda path: _streams(path, programs.ffprobe_for(ffmpeg)))
     where = files.private_dir(_where)
     with _lock:
         # Made and noted in one step: `left` takes a file that is not noted for one that nobody
@@ -274,6 +270,20 @@ def _sounds(store: Store, job: str, segment: dict) -> list[dict]:
         if (sound["client"] == segment["client"] and sound["pruned_at"] is None
                 and ended > start):
             found.append(sound)
+    return found
+
+
+def laid(archive: Archive, job: str, segment: dict, sounds: list[dict],
+         count: Callable[[Path], int]) -> list[tuple[Path, int, int]]:
+    """The sound segments `sounds` as `command` takes them, to be laid under a picture segment: of
+    each its file, how many seconds after the picture it began, and how many sound streams it
+    has. `count` says the last of a file. One that has none is left out."""
+    found = []
+    for sound in sounds:
+        path = archive.path(job, sound["client"], sound["name"])
+        streams = count(path)
+        if streams:
+            found.append((path, sound["start"] - segment["start"], streams))
     return found
 
 
