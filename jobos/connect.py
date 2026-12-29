@@ -293,7 +293,10 @@ class _Codex(_ByCommand):
         return (_named("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
 
     def for_file(self, file: Path) -> dict[str, str | None]:
-        return {"CODEX_HOME": str(file.parent)}
+        # Codex makes its usual directory where there is none, and refuses to start where the
+        # variable names one that is not there.
+        own = file != Path.home() / ".codex" / "config.toml"
+        return {"CODEX_HOME": str(file.parent) if own else None}
 
     def read(self, file: Path) -> dict:
         try:

@@ -165,9 +165,9 @@ class Entering(Account):
             self.assertEqual((Path(call["in"]).resolve(), call["reads"]), (self.home, ""),
                              "started in a project, or with an input that it can wait on")
         # The other settings of Claude Code are not in the home, where its variable would have it
-        # look for them.
+        # look for them. Codex refuses a variable that names a directory which is not there yet.
         self.assertEqual([call["set"] for call in self.every_call()], [
-            {}, {"CODEX_HOME": str(self.home / ".codex")}, {"GEMINI_CLI_HOME": str(self.home)}])
+            {}, {}, {"GEMINI_CLI_HOME": str(self.home)}])
 
     def test_where_there_are_no_settings_yet_they_are_made(self):
         self.commands = {"code", *COMMANDS.values()}

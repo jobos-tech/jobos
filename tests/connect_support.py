@@ -75,7 +75,10 @@ if agent == "claude":
             fail(f"error: unknown option in {rest}")
         name, command, args = rest[2], rest[4], rest[5:]
 elif agent == "codex":
-    file = Path(os.environ.get("CODEX_HOME") or home / ".codex") / "config.toml"
+    own = os.environ.get("CODEX_HOME")
+    if own and not Path(own).is_dir():
+        fail(f"CODEX_HOME points to {own!r}, but that path does not exist")
+    file = Path(own or home / ".codex") / "config.toml"
     if verb == "add":
         if rest[1:2] != ["--"]:
             fail(f"error: unexpected argument in {rest}")
