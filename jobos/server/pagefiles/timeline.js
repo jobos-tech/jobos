@@ -4,7 +4,8 @@
 
    Its words in the address are the day, the pairing that is asked and the moment, so that a link
    to a moment can be kept, and those of the chosen stretch (`stretch.js`). The last hours have no
-   day in the address. They are asked for again every minute, and a day is not. */
+   day in the address. They are asked for again every minute, and so is the day that runs, with the
+   words of the meeting whose transcript is shown: that one may still be going on. */
 
 import { SAYS, Trouble, byId, drawn, empty, make, reveal, sentence } from "./common.js";
 import {
@@ -41,6 +42,13 @@ const STANDS = {
   unavailable: "no transcript",
   failed: "no transcript"
 };
+
+/* Where it stands while a recording of the meeting is still to be heard. */
+const COMING = ["waiting", "running"];
+
+/* Why a stretch of a meeting has no words that will have some, as the server says it (`BEING_MADE`
+   of its `hearing`). */
+const BEING_MADE = "being made into words";
 
 /* What a sound file holds, in words, by the word that the server has for it. A video counts as
    speech, because the measurement cannot tell the two apart. */
@@ -89,9 +97,9 @@ const state = {
   at: null,
   written: null,        /* the moment as the address writes it (`chose`) */
   offered: false,       /* whether the page chose the moment by itself (`newest`) */
-  heard: null,          /* the meeting whose transcript is shown, and its turns */
-  turns: [],
-  spoken: null,         /* the one of them that is marked: it is spoken at the chosen moment */
+  heard: null,          /* the meeting whose transcript is shown, and its lines (`spelled`) */
+  lines: [],
+  spoken: null,         /* the turn among them to which their list has followed the moment */
   played: null          /* the recording in the player: its pairing, start and end */
 };
 
@@ -232,7 +240,7 @@ async function asked(start, end, chosen) {
   const last = chosen ? Math.max(end, chosen.to) : end;
   const answers = await Promise.all([
     page.ask("timeline", job, { start: first, end: last, sound: 1 }),
-    page.ask("meetings", job, { start: first - REACH, end: last })
+    page.ask("meetings", job, { start: first - REACH, end: last, open: 1 })
   ]);
   return Promise.all(answers.map(function (answer) {
     return answer.json();
@@ -319,26 +327,32 @@ async function newest() {
   }
 }
 
-/* The question of the minute was answered. While the last hours are shown, ask for them again: the
-   hour may be another one by now, and a computer that records sends a file every five minutes. The
-   first question since the view came into sight was asked together with what `load` asks for. Where
-   `load` had no answer it is called again, and while it waits for one it is let be. While a bar is
-   dragged over it is not drawn anew, and the next minute does it. The chosen moment stays. Where
-   nothing was recorded until now, one is chosen as when the range is opened. */
+/* Whether what is shown reaches to now: the last hours do, and the day that runs. */
+function runs() {
+  return state.day === null || state.day === dayOf();
+}
+
+/* The question of the minute was answered. While what is shown reaches to now, ask for it again:
+   the hour may be another one by now, and a computer that records sends a file every five minutes.
+   The first question since the view came into sight was asked together with what `load` asks for.
+   Where `load` had no answer it is called again, and while it waits for one it is let be. While a
+   bar is dragged over it is not drawn anew, and the next minute does it. The chosen moment stays.
+   Where nothing was recorded until now, one is chosen as when the range is opened. The words that
+   are shown of a meeting are asked for again as well: there can be more of them. */
 async function again(found) {
   const first = !state.answered;
   state.answered = true;
-  if (first || state.day !== null) {
+  if (first || !runs()) {
     return;
   }
   if (state.fresh) {
-    return load(null, state.client, state.written, state.named);
+    return load(state.day, state.client, state.written, state.named);
   }
   if (state.drawn === null) {
     return;
   }
   const turn = ++turnOf.day;
-  const now = lastHours();
+  const now = state.day === null ? lastHours() : { start: state.start, end: state.end };
   let answer;
   try {
     answer = await asked(now.start, now.end, stretch.chosen());
@@ -350,19 +364,23 @@ async function again(found) {
   }
   if (turn === turnOf.day && !stretch.dragging()) {
     const bare = !state.known.stretches.length;
+    const heard = state.heard;
     Object.assign(state, now);
     taken(found.clients, answer);
     if (bare && state.at === null) {
       await newest();
+    } else if (heard !== null && heard === state.heard) {
+      const shown = state.known.meetings.filter(function (one) { return one.id === heard; })[0];
+      await hear(shown, true);
     }
   }
 }
 
-/* No answer came. The last hours stay as they were drawn, and the page says why nothing new comes
-   in. The next answer is drawn whatever it says, which takes the sentence away. */
+/* No answer came. What reaches to now stays as it was drawn, and the page says why nothing new
+   comes in. The next answer is drawn whatever it says, which takes the sentence away. */
 function missed(trouble) {
   state.answered = true;
-  if (state.day === null && state.drawn !== null) {
+  if (runs() && state.drawn !== null) {
     state.drawn = "";
     page.say(sentence(trouble));
   }
@@ -384,7 +402,6 @@ function taken(clients, found) {
   const place = document.activeElement;
   const bar = state.rows.filter(function (row) { return row.bar === place; })[0];
   const met = state.meetings.filter(function (one) { return one.button === place; })[0];
-  const open = meetingOf(state.heard);
   state.drawn = says;
   state.clients = {};
   own.forEach(function (one) {
@@ -411,10 +428,6 @@ function taken(clients, found) {
     (drawn.bar || drawn.button).focus({ preventScroll: true });
   }
   if (state.at !== null) {
-    /* The transcript of the meeting that is open can have been made meanwhile. */
-    if (open && (meetingOf(open.id) || open).transcript !== open.transcript) {
-      state.heard = null;
-    }
     marked();
   }
 }
@@ -433,9 +446,30 @@ function meetingAt(client, at) {
   return held.filter(function (one) { return one.id === state.heard; })[0] || held[0] || null;
 }
 
+/* The nearest minute to the end of a recording, by which that end is told: a recording can end with
+   the last second of its period. */
+function nearest(moment) {
+  return Math.floor((moment + 30) / 60) * 60;
+}
+
+/* When a meeting ends. One that may still be going on ends with the recording of it that is there
+   last. */
+function ended(meeting) {
+  return meeting.so_far ? nearest(meeting.end) : meeting.end;
+}
+
 /* From when to when a meeting lasts. */
 function lasts(meeting) {
-  return minute(meeting.start) + " to " + minute(meeting.end);
+  return minute(meeting.start) + " to " + minute(ended(meeting)) +
+    (meeting.so_far ? " so far" : "");
+}
+
+/* Where the transcript of a meeting stands, in words. While a recording of it is still to be heard,
+   that is up to when its words are there. */
+function stands(meeting) {
+  return COMING.includes(meeting.transcript) && meeting.said_until !== null
+    ? "words up to " + minute(nearest(meeting.said_until))
+    : STANDS[meeting.transcript] || meeting.transcript;
 }
 
 /* Say that nothing was recorded in the stretch that is shown. In the last hours a link leads to the
@@ -914,7 +948,7 @@ function entry(meeting, pressed) {
   button.appendChild(make("span", "span", lasts(meeting)));
   button.appendChild(document.createTextNode(" "));
   let more = Math.round((meeting.end - meeting.start) / 60) + " min, " +
-    nameOf(meeting.client) + ", " + (STANDS[meeting.transcript] || meeting.transcript);
+    nameOf(meeting.client) + ", " + stands(meeting);
   if (meeting.reason) {
     more += ": " + meeting.reason;
   }
@@ -967,7 +1001,7 @@ function chooseFirst(meeting, from, to, held) {
 /* Choose a meeting: the stretch from its start to its end, and the first moment of it that is
    shown. */
 function chooseMeeting(meeting, held) {
-  stretch.pick(meeting.client, meeting.start, meeting.end);
+  stretch.pick(meeting.client, meeting.start, ended(meeting));
   const chosen = chooseFirst(meeting, state.start, state.end, held);
   byId("stretch").scrollIntoView({ block: "nearest" });
   return chosen;
@@ -1017,17 +1051,15 @@ function quiet() {
   byId("trouble").textContent = "";
   byId("moment").textContent = SAYS.choose;
   state.heard = null;
-  state.turns = [];
-  state.spoken = null;
-  empty(byId("turns"));
+  spelled([]);
   byId("heard").textContent = SAYS.heard;
 }
 
 /* Show where the chosen moment lies: on the bars, in words, in the address, in the
    list of meetings and among the turns. A moment stays chosen when it is no longer one of the last
    hours, and is on no bar then. One behind the end of the range is a moment of a stretch that
-   reaches further, and stands at the edge. `chosen` is what `follow` takes. */
-function marked(chosen = false) {
+   reaches further, and stands at the edge. Gives the turn that is spoken at the moment, or null. */
+function marked() {
   const client = barOf(state.client);
   state.rows.forEach(function (row) {
     const here = row.client === client && state.at !== null && state.at >= state.start;
@@ -1057,16 +1089,18 @@ function marked(chosen = false) {
     hear(meeting);
   }
   let spoken = null;
-  state.turns.forEach(function (turn) {
-    if (turn.start <= state.at + 1) {
-      spoken = turn;
+  state.lines.forEach(function (line) {
+    if (line.button) {
+      if (line.start <= state.at + 1) {
+        spoken = line;
+      }
+      line.button.removeAttribute("aria-current");
     }
-    turn.button.removeAttribute("aria-current");
   });
   if (spoken) {
     spoken.button.setAttribute("aria-current", "true");
   }
-  follow(spoken, chosen);
+  return spoken;
 }
 
 /* Whether a part of a turn can be seen in the list of the words. Without one it is the beginning of
@@ -1136,7 +1170,7 @@ async function choose(named, at, held, back = 0, offered = false) {
     /* The line under the bars tells of this moment until the pointer moves again. */
     state.pointer = null;
   }
-  marked(true);
+  follow(marked(), true);
   if (there) {
     return;
   }
@@ -1194,7 +1228,7 @@ function still() {
 function reached(client, second) {
   if (second !== state.at || state.offered) {
     chose(client, second);
-    marked();
+    follow(marked(), false);
   }
 }
 
@@ -1284,32 +1318,133 @@ function moveTo(client, at) {
 
 /* What was said in the meeting that holds the chosen moment */
 
-/* The line in the place of a stretch whose sound could not be made into words, as `jobos server
-   transcript` prints it. The end of a recording is told by its last second, so it is given to the
-   nearest minute. The line is no button, because there is nothing to go to. */
+/* The words in the place of a stretch without any, as `jobos server transcript` prints them. */
 function without(hole) {
-  return make("li", "hole", minute(hole.start) + " to " +
-    minute(Math.floor((hole.end + 30) / 60) * 60) +
-    ": this stretch could not be made into words: " + hole.reason);
+  return minute(hole.start) + " to " + minute(nearest(hole.end)) + ": this stretch " +
+    (hole.reason === BEING_MADE ? "is " : "could not be made into words: ") + hole.reason;
 }
 
-async function hear(meeting) {
+/* How far the words of a meeting go of which more can come, as the command says it, and nothing
+   where all of them are there. Nobody knows whether a meeting goes on. */
+function until(meeting) {
+  const words = "These are its words up to " + minute(nearest(meeting.said_until));
+  if (meeting.so_far) {
+    return "The meeting may still be going on. " + words + ".";
+  }
+  return meeting.transcript === "ready" ? ""
+    : words + ", and more of its sound waits to be made into words.";
+}
+
+/* The lines of a transcript: its turns, the stretches without words in their places, and behind
+   them how far the words go. `name` tells which line of one answer is which of another. */
+function linesOf(answer) {
+  const lines = answer.missing.map(function (hole) {
+    return { name: "without " + hole.start, start: hole.start, side: null, words: without(hole) };
+  }).concat(answer.turns.map(function (said) {
+    const side = said.side === "me" ? "me" : "them";
+    return { name: side + " " + said.start, start: said.start, side: side, words: said.text };
+  })).sort(function (one, other) {
+    return one.start - other.start;
+  });
+  const last = until(answer.meeting);
+  return last ? lines.concat({ name: "last", start: Infinity, side: null, words: last }) : lines;
+}
+
+/* A line for the list of the words. A turn is a button, and leads to its moment on the bar of the
+   pairing `client`. There is nothing to go to from the others. */
+function entered(line, client) {
+  const item = make("li", line.side ? "" : "aside");
+  let holder = item;
+  let button = null;
+  if (line.side) {
+    button = make("button", "turn " + line.side);
+    button.type = "button";
+    button.appendChild(make("span", "when", time(line.start)));
+    button.appendChild(document.createTextNode(" "));
+    button.appendChild(make("span", "who", line.side));
+    button.appendChild(document.createTextNode(" "));
+    holder = button.appendChild(make("span", "words"));
+    item.appendChild(button);
+  }
+  const words = holder.appendChild(document.createTextNode(line.words));
+  const made = { name: line.name, start: line.start, item: item, button: button, words: words };
+  if (button) {
+    button.addEventListener("click", function () {
+      /* The list does not move under a click. Only with a key a turn can be chosen that is out of
+         sight. */
+      state.spoken = made;
+      follow(made, true);
+      moveTo(client, Math.floor(line.start));
+    });
+  }
+  return made;
+}
+
+/* Have these lines in the list of the words. Somebody may be reading there. So a line that is there
+   already stays the element that it is, and with it what is marked in it and the keyboard's place.
+   A turn that goes on in the next recording has the rest of its words added. What a person has in
+   sight stays where it is, also where something comes in above it. */
+function spelled(lines, client) {
+  const list = byId("turns");
+  const top = list.getBoundingClientRect().top;
+  const sight = state.lines.map(function (one) {
+    return { line: one, box: one.item.getBoundingClientRect() };
+  }).filter(function (one) {
+    return one.box.bottom > top;
+  });
+  const left = state.lines;
+  state.lines = lines.map(function (line) {
+    const place = left.findIndex(function (one) { return one.name === line.name; });
+    if (place < 0) {
+      return entered(line, client);
+    }
+    const kept = left.splice(place, 1)[0];
+    if (line.words.startsWith(kept.words.data)) {
+      kept.words.appendData(line.words.slice(kept.words.data.length));
+    } else {
+      kept.words.data = line.words;
+    }
+    return kept;
+  });
+  left.forEach(function (one) {
+    one.item.remove();
+  });
+  if (left.includes(state.spoken)) {
+    state.spoken = null;
+  }
+  let next = list.firstChild;
+  state.lines.forEach(function (one) {
+    if (one.item === next) {
+      next = next.nextSibling;
+    } else {
+      list.insertBefore(one.item, next);
+    }
+  });
+  const stays = sight.filter(function (one) { return state.lines.includes(one.line); })[0];
+  const moved = stays ? stays.line.item.getBoundingClientRect().top - stays.box.top : 0;
+  if (moved) {
+    list.scrollTop += moved;
+  }
+}
+
+/* Show what was said in a meeting, or that no meeting holds the chosen moment. The words that are
+   shown are asked for `again` every minute, and stay until the answer has come, or where none
+   does. */
+async function hear(meeting, again = false) {
   const turn = ++turnOf.heard;
-  const turns = byId("turns");
   const heard = byId("heard");
   state.heard = meeting ? meeting.id : null;
-  state.turns = [];
-  state.spoken = null;
-  empty(turns);
+  if (!again) {
+    spelled([]);
+    heard.textContent = meeting ? "" : SAYS.heard;
+  }
   if (!meeting) {
-    heard.textContent = SAYS.heard;
     return;
   }
-  heard.textContent = "";
   let answer;
   try {
     answer = await (await page.ask("transcript",
-      { job: page.job().slug, meeting: meeting.id })).json();
+      { job: page.job().slug, meeting: meeting.id }, { open: 1 })).json();
   } catch (found) {
     if (turn === turnOf.heard) {
       heard.textContent = sentence(found);
@@ -1319,46 +1454,24 @@ async function hear(meeting) {
   if (turn !== turnOf.heard) {
     return;
   }
-  const stands = answer.meeting.transcript;
-  if (stands !== "ready") {
-    heard.textContent = "This meeting has " + (STANDS[stands] || stands) +
-      (answer.meeting.reason ? ": " + answer.meeting.reason : ".");
-    return;
+  /* Where words are there already the list stays: they are more now, and the moment is the same. */
+  const reads = state.lines.length > 0;
+  const own = answer.meeting;
+  const coming = COMING.includes(own.transcript);
+  if (own.transcript === "ready" ||
+      (coming || own.transcript === "unavailable") && own.said_until !== null) {
+    spelled(linesOf(answer), meeting.client);
+    heard.textContent = answer.turns.length || answer.missing.length ? "" : SAYS.unsaid;
+  } else {
+    spelled([]);
+    heard.textContent = "This meeting has no " +
+      (coming ? "words yet: " + STANDS[own.transcript] + "."
+        : "transcript" + (own.reason ? ": " + own.reason : "."));
   }
-  if (!answer.turns.length && !answer.missing.length) {
-    heard.textContent = SAYS.unsaid;
-    return;
-  }
-  const holes = answer.missing.slice();
-  function reach(moment) {
-    while (holes.length && holes[0].start <= moment) {
-      turns.appendChild(without(holes.shift()));
-    }
-  }
-  answer.turns.forEach(function (said) {
-    reach(said.start);
-    const button = make("button", "turn " + (said.side === "me" ? "me" : "them"));
-    button.type = "button";
-    button.appendChild(make("span", "when", time(said.start)));
-    button.appendChild(document.createTextNode(" "));
-    button.appendChild(make("span", "who", said.side === "me" ? "me" : "them"));
-    button.appendChild(document.createTextNode(" "));
-    button.appendChild(make("span", "words", said.text));
-    const line = { start: said.start, button: button };
-    button.addEventListener("click", function () {
-      /* The list does not move under a click. Only with a key a turn can be chosen that is out of
-         sight. */
-      state.spoken = line;
-      follow(line, true);
-      moveTo(meeting.client, Math.floor(said.start));
-    });
-    const item = make("li");
-    item.appendChild(button);
-    turns.appendChild(item);
-    state.turns.push(line);
-  });
-  reach(Infinity);
   if (state.at !== null) {
-    marked();
+    const spoken = marked();
+    if (!reads) {
+      follow(spoken, false);
+    }
   }
 }

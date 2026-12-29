@@ -2422,7 +2422,8 @@ class Addresses(Stretched):
         self.assertEqual(seen["marks"], [[1, at("11:20") - begins, ends - at("11:20"),
                                           [at("11:20") - begins]]])
         self.assertEqual(sorted(asked), [
-            ["meetings", {"start": str(begins - 12 * HOUR), "end": str(at("12:15"))}],
+            ["meetings", {"start": str(begins - 12 * HOUR), "end": str(at("12:15")),
+                          "open": "1"}],
             ["timeline", {"start": str(begins), "end": str(at("12:15")), "sound": "1"}]])
 
     def test_a_moment_of_the_stretch_behind_the_range_stands_at_the_edge_with_its_date(self):
@@ -2449,7 +2450,7 @@ class Addresses(Stretched):
                          ([[1, at("12:30") - DAY, 30 * MINUTE, [at("12:30") - DAY]]],
                           f"studio, {seen['times']}, 1 hour"))
         self.assertEqual(sorted(asked), [
-            ["meetings", {"start": str(DAY - 12 * HOUR), "end": str(at("13:30"))}],
+            ["meetings", {"start": str(DAY - 12 * HOUR), "end": str(at("13:30")), "open": "1"}],
             ["timeline", {"start": str(DAY), "end": str(at("13:30")), "sound": "1"}]])
         kept = self.seen["kept"]
         self.assertEqual((kept["line"], kept["words"]["at"]), (seen["line"], str(at("8:40"))))

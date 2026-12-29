@@ -727,8 +727,8 @@ h2 {
   color: var(--accent);
 }
 
-/* A stretch that could not be made into words, in its place between the turns */
-.turns .hole {
+/* A stretch without words, in its place between the turns, and behind them how far the words go */
+.turns .aside {
   padding: 0.5rem 0.625rem;
   border-top: 1px solid var(--line);
   color: var(--muted);

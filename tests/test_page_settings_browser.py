@@ -259,7 +259,8 @@ class Everywhere(Settled):
         begins, ends = DAY - 24 * HOUR + BEHIND, DAY + BEHIND
         self.assertEqual([one for one in self.seen["asked"] if one[0] in ("timeline", "meetings")],
                          [["timeline", {"start": str(begins), "end": str(ends), "sound": "1"}],
-                          ["meetings", {"start": str(begins - 12 * HOUR), "end": str(ends)}]])
+                          ["meetings", {"start": str(begins - 12 * HOUR), "end": str(ends),
+                                        "open": "1"}]])
         self.assertEqual(day["stretches"], [[20 * HOUR, HOUR]])
         self.assertEqual(self.seen["moments"], ["2026-03-13", "2026-03-14"])
 

@@ -210,7 +210,8 @@ class HalfPastMidnight(Lately):
     def test_the_server_is_asked_for_the_range_once(self):
         """Also when the view comes into sight again. The question of the minute, which the page
         asks at the same time, is no reason to ask for the bars a second time."""
-        wanted = [["meetings", {"start": str(self.BEGINS - 12 * HOUR), "end": str(self.ENDS)}],
+        wanted = [["meetings", {"start": str(self.BEGINS - 12 * HOUR), "end": str(self.ENDS),
+                                "open": "1"}],
                   ["timeline", {"start": str(self.BEGINS), "end": str(self.ENDS), "sound": "1"}]]
         for name in ("asked", "asked again"):
             with self.subTest(name=name):
@@ -661,7 +662,7 @@ class ComesIn(Lately):
         first, last = DAY + HOUR, DAY + 14 * HOUR
         self.assertEqual(self.seen["asked in the next hour"], [
             ["timeline", {"start": str(first), "end": str(last), "sound": "1"}],
-            ["meetings", {"start": str(first - 12 * HOUR), "end": str(last)}]])
+            ["meetings", {"start": str(first - 12 * HOUR), "end": str(last), "open": "1"}]])
         hour = self.seen["hour"]
         self.assertEqual((len(hour["hours"]), hour["hours"][:12]),
                          (13, self.seen["chosen"]["hours"][1:]))
