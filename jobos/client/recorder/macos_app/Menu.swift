@@ -34,7 +34,9 @@ final class StatusItem: NSObject, NSMenuDelegate {
 
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     let menu = NSMenu()
+    /// The bubble with the last word, and the window that it hangs on.
     private(set) var bubble: NSPopover?
+    private(set) var hook: NSWindow?
 
     private let send: ([String: Any]) -> Void
     private var state = ""
@@ -105,7 +107,7 @@ final class StatusItem: NSObject, NSMenuDelegate {
     /// macOS calls this when the menu is about to be seen, by a click or from the keyboard. What is
     /// shown was right two seconds ago at the worst, and a pause can have ended since.
     func menuNeedsUpdate(_ menu: NSMenu) {
-        bubble?.close()
+        closeBubble()
         isAnswered = false
         send(["chosen": "open"])
         let end = Date(timeIntervalSinceNow: StatusItem.openSeconds)
@@ -189,7 +191,7 @@ final class StatusItem: NSObject, NSMenuDelegate {
     // MARK: - the bubble
 
     private func showBubble(_ title: String, _ text: String) {
-        guard let button = item.button else { return }
+        guard let place = item.button?.window?.frame else { return }
         let head = NSTextField(labelWithString: title)
         head.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
         let body = NSTextField(wrappingLabelWithString: text)
@@ -202,17 +204,42 @@ final class StatusItem: NSObject, NSMenuDelegate {
         both.spacing = 4
         let holder = NSViewController()
         holder.view = StatusItem.room(around: both, sides: 14, ends: 12)
-        bubble?.close()
+        closeBubble()
+        // The bubble hangs on a window that nobody sees, a line right below the icon. While one
+        // hangs on the icon itself, macOS opens no menu at a click there. A window over the icon
+        // would have to let every click through, and the bubble would then do the same: a click on
+        // it would arrive at what lies behind.
+        let line = NSRect(x: place.minX, y: place.minY - 1, width: place.width, height: 1)
+        let hook = NSPanel(contentRect: line, styleMask: [.borderless, .nonactivatingPanel],
+                           backing: .buffered, defer: false)
+        hook.isReleasedWhenClosed = false
+        hook.isOpaque = false
+        hook.backgroundColor = .clear
+        hook.level = .statusBar
+        hook.collectionBehavior = [.canJoinAllSpaces, .stationary]
+        hook.orderFrontRegardless()
         let bubble = NSPopover()
+        bubble.animates = false     // it goes with its window
         bubble.contentViewController = holder
-        bubble.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        self.bubble = bubble
-        // VoiceOver reads a notification out by itself, and a bubble only when it is asked to.
-        NSAccessibility.post(element: NSApplication.shared, notification: .announcementRequested,
-                             userInfo: [.announcement: "\(title). \(text)",
-                                        .priority: NSAccessibilityPriorityLevel.high.rawValue])
-        DispatchQueue.main.asyncAfter(deadline: .now() + StatusItem.bubbleSeconds) {
-            bubble.close()
+        let view = hook.contentView!
+        bubble.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
+        (self.bubble, self.hook) = (bubble, hook)
+        // VoiceOver reads a notification out by itself, and a bubble only when it is asked to. It
+        // hears a program that is not in front only once it has noticed the program's bubble.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            guard bubble.isShown else { return }
+            NSAccessibility.post(
+                element: NSApplication.shared, notification: .announcementRequested,
+                userInfo: [.announcement: "\(title). \(text)",
+                           .priority: NSAccessibilityPriorityLevel.high.rawValue])
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + StatusItem.bubbleSeconds) { [self] in
+            if self.bubble === bubble { closeBubble() }
+        }
+    }
+
+    private func closeBubble() {
+        bubble?.close()
+        hook?.close()
     }
 }

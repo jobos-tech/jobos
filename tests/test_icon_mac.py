@@ -161,7 +161,27 @@ func opened() -> [Any] {
     return told(status.menu)
 }
 
+/// The menu that a click on the icon opens, empty where it opens none. The click returns when the
+/// menu is closed.
+func clicked() -> [Any] {
+    sent = []
+    let end = Timer(timeInterval: 0.5, repeats: false) { _ in status.menu.cancelTracking() }
+    RunLoop.main.add(end, forMode: .common)
+    status.item.button!.performClick(nil)
+    end.invalidate()
+    return sent.isEmpty ? [] : told(status.menu)
+}
+
 func bar() -> String { status.item.button!.title }
+
+/// Whether the bubble stands, with nothing of it over the icon, and takes the clicks on itself.
+func stands() -> Bool {
+    let icon = status.item.button!.window!.frame
+    return status.bubble!.isShown && status.hook!.isVisible
+        && !status.hook!.frame.intersects(icon) && !status.hook!.ignoresMouseEvents
+}
+
+func isGone() -> Bool { !status.bubble!.isShown && !status.hook!.isVisible }
 
 var shown: [Any] = []
 for (at, show) in shows.enumerated() {
@@ -189,8 +209,8 @@ let known = opened().count
 let waited = Date().timeIntervalSince(began)
 
 /// Say a word in the state `before`, with the line of the state `after` behind it. What stands in
-/// the bar then, whether there is a bubble, and how many items the menu has at its next two
-/// openings beside those of the state.
+/// the bar then, whether there is a bubble, and how many items the menu has beside those of the
+/// state when it is opened by a click, and when it is opened again.
 func said(before: [String: Any], after: [String: Any]) -> [String: Any] {
     answer = before
     status.show(before)
@@ -198,16 +218,12 @@ func said(before: [String: Any], after: [String: Any]) -> [String: Any] {
     answer = after
     status.show(after)
     wait(1.5)
-    let stood = bar()
-    let bubble = status.bubble?.isShown ?? false
-    let held = status.bubble?.contentViewController?.view
-    let read = held.map { texts($0).map { $0.stringValue } } ?? []
-    let whole = held.map(isWhole) ?? false
-    let first = opened(), second = opened()
-    wait(1)     // the bubble fades
+    let (stood, bubble) = (bar(), stands())
+    let held = status.bubble!.contentViewController!.view
+    let read = texts(held).map { $0.stringValue }, whole = isWhole(held)
+    let first = clicked(), gone = isGone(), second = opened()
     let more = (after["menu"] as! [Any]).count
-    return ["bar": stood, "bubble": bubble, "read": read, "whole": whole,
-            "closed": status.bubble?.isShown == false,
+    return ["bar": stood, "bubble": bubble, "read": read, "whole": whole, "gone": gone,
             "first": first.count - more, "second": second.count - more,
             "text": Array(first.prefix(3))]
 }
@@ -219,11 +235,16 @@ status.show(recording)
 let more = opened().count - (recording["menu"] as! [Any]).count
 let again: [String: Any] = ["bar": bar(), "more": more]
 let beforeItsState = said(before: stopped, after: recording)
+status.refused(title, text)
+// The time of the bubbles before this one ends meanwhile, and leaves it standing.
+wait(StatusItem.bubbleSeconds - 1)
+let last = stands()
+wait(4)
 
 let found: [String: Any] = [
     "shown": shown, "unanswered": ["count": known, "waited": waited],
     "recording": whileRecording, "stopped": whileStopped, "again": again,
-    "beforeItsState": beforeItsState]
+    "beforeItsState": beforeItsState, "byItself": [last, isGone()]]
 print(String(data: try! JSONSerialization.data(withJSONObject: found), encoding: .utf8)!)
 """
 """The program of the tests on a Mac. It takes the path of the file with the lines and prints what
@@ -281,7 +302,7 @@ class OnAMac(unittest.TestCase):
                                    ("beforeItsState", "", 0)):
             with self.subTest(case_):
                 found = self.found[case_]
-                self.assertEqual((found["bubble"], found["closed"]), (True, True))
+                self.assertEqual((found["bubble"], found["gone"]), (True, True))
                 self.assertEqual(found["read"], [title, text])
                 self.assertTrue(found["whole"], "the bubble cuts its text off")
                 self.assertEqual(found["bar"], bar)
@@ -290,6 +311,7 @@ class OnAMac(unittest.TestCase):
                                   for said, *more in found["text"]],
                                  [[title, False, []], [text, False, []], ["", False, []]])
         self.assertEqual(self.found["again"], {"bar": "", "more": 0})
+        self.assertEqual(self.found["byItself"], [True, True], "a bubble goes after some seconds")
 
 
 if __name__ == "__main__":
