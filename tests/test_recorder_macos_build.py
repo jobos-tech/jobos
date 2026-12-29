@@ -356,7 +356,7 @@ class AMac(unittest.TestCase):
 
     def checked(self):
         """The line of `jobos client check` about the helper application."""
-        with mock.patch.object(programs, "find", lambda name, platform=None: None):
+        with mock.patch.object(programs, "find", lambda name, platform=None, path=None: None):
             _, out, _ = self.client("check")
         [line] = [line for line in out.splitlines() if "the helper application" in line]
         return line

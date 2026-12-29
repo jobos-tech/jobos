@@ -1164,6 +1164,20 @@ class Program(Plan):
                 self.assertEqual(self.find("uv", system), [str(named)])
             self.assertIsNone(self.find("tccutil", system), "only uv is looked for there")
 
+    def test_the_uv_of_a_hermes_agent_removes_the_tool_where_there_is_no_other(self):
+        """It is needed now and at no other time, and JobOS may have been installed with it."""
+        self.uv.unlink()
+        ending = ".exe" if os.name == "nt" else ""
+        hers = self.home / ".hermes" / "tools" / "uv-0.9" / f"uv{ending}"
+        own = self.home / ".local" / "bin" / f"uv{ending}"
+        self.put(hers).chmod(0o755)
+        with mock.patch.dict(os.environ, {"PATH": str(hers.parent), "HOME": str(self.home),
+                                          "USERPROFILE": str(self.home)}):
+            [found] = self.find("uv", sys.platform)
+            self.assertEqual(os.path.normcase(found), os.path.normcase(hers))
+            self.put(own).chmod(0o755)
+            self.assertEqual(self.find("uv", sys.platform), [str(own)])
+
     def test_a_program_is_named_by_its_whole_path(self):
         """The command goes into another directory before it removes anything."""
         with mock.patch.object(programs, "find", return_value=os.path.join("bin", "uv")):

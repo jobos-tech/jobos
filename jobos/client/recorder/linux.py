@@ -273,16 +273,21 @@ def display_environment() -> dict:
     The recorder is started by that manager and not by the desktop, so its own environment
     lacks them or holds those of an earlier login.
     """
+    shown = environment(_output("systemctl", "--user", "show-environment"))
+    return {name: value for name, value in shown.items() if name in DISPLAYS and value}
+
+
+def environment(printed: str) -> dict:
+    """The variables that `systemctl --user show-environment` has printed, each as it is."""
     env = {}
-    for line in _output("systemctl", "--user", "show-environment").splitlines():
+    for line in printed.splitlines():
         name, _, value = line.partition("=")
-        if name in DISPLAYS and value:
-            # A value with a blank, or with a sign that a shell reads as another, is printed as
-            # `$'...'`. The escapes in it are those of a string in Python as well.
-            try:
-                env[name] = ast.literal_eval(value[1:]) if value.startswith("$'") else value
-            except (ValueError, SyntaxError):
-                pass
+        # A value with a blank, or with a sign that a shell reads as another, is printed as
+        # `$'...'`. The escapes in it are those of a string in Python as well.
+        try:
+            env[name] = ast.literal_eval(value[1:]) if value.startswith("$'") else value
+        except (ValueError, SyntaxError):
+            pass
     return env
 
 

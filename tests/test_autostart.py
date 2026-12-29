@@ -86,7 +86,8 @@ if tool == "systemctl":
     config = Path(config) if os.path.isabs(config) else Path.home() / ".config"
     units = config / "systemd" / "user"
     if verb == "show-environment":
-        done(0, "LANG=C")
+        # A line as systemd prints it, `PATH=/a:/b`. Without one the manager tells no `PATH`.
+        done(0, "\n".join(filter(None, ["LANG=C", os.environ.get("FAKE_PATH")])))
     if verb == "daemon-reload":
         kept["reloads"].append(sorted(path.name for path in units.glob("*.service")))
         done()
@@ -203,8 +204,8 @@ class Fixture(unittest.TestCase):
                       mock.patch.object(autostart, "_came_up", lambda role: True)):
             patch.start()
             self.addCleanup(patch.stop)
-        for name in ("JOBOS_HOME", "FAKE_FAILS", "FAKE_NO_MANAGER", "FAKE_LINGER", "FAKE_BOOTOUT",
-                     "FAKE_PROCESS"):
+        for name in ("JOBOS_HOME", "HERMES_HOME", "FAKE_FAILS", "FAKE_NO_MANAGER", "FAKE_LINGER",
+                     "FAKE_BOOTOUT", "FAKE_PROCESS", "FAKE_PATH"):
             os.environ.pop(name, None)
 
     def ffmpeg(self):

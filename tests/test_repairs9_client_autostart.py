@@ -104,8 +104,9 @@ class WithSystemd(Settings, accounts.Account):
         self.assertEqual(self.manager()["active"], [stand_ins.CLIENT])
 
     def test_an_ffmpeg_that_this_shell_does_not_find_is_no_matter_of_the_settings(self):
-        """systemd gives the recorder a `PATH` of its own. What the recorder finds there is
-        not known here, so it is started, unless something else keeps it."""
+        """systemd gives the recorder a `PATH` of its own, and this manager does not say which.
+        What the recorder finds there is not known then, so it is started, unless something else
+        keeps it."""
         with mock.patch.object(supervisor.programs, "find", return_value=None):
             self.configure(capture="camera")
             self.is_kept(REFUSED["a word that stands for nothing"][1])

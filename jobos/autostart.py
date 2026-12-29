@@ -66,11 +66,17 @@ says the same where the system does not tell.
 
 An entry has to work whichever shell `on` was run in. A role looks for ffmpeg on the `PATH` it
 is started with, unless its settings name one by its path. A systemd unit has the `PATH` of the
-account's service manager and nothing of the shell's. A launchd agent has a short one of its
-own, so its file names the directory in which the shell of `on` finds ffmpeg or, where that
-shell finds none, the directory that the installed agent names, as long as an ffmpeg is in it.
-On Windows a role has the account's `PATH` after a login, and the shell's where `on` starts it.
-Where the role would lack ffmpeg because the shell does, `on` changes nothing and says so.
+account's service manager and nothing of the shell's. So `on` asks the manager for it and looks
+there (`login_path`). Where the recorder would find no ffmpeg, its unit is installed, nothing is
+started, and `on` says what the shell finds and what to install. The server is started without
+one: it looks for ffmpeg whenever it needs it.
+
+A launchd agent has a short `PATH` of its own, so its file names the directory in which the shell
+of `on` finds ffmpeg or, where that shell finds none, the directory that the installed agent
+names, as long as an ffmpeg is in it. On Windows a role has the account's `PATH` after a login,
+and the shell's where `on` starts it. Where the role would lack ffmpeg because the shell does,
+`on` changes nothing and says so. An ffmpeg that a Hermes agent has brought for itself counts on
+no system (`programs.find`).
 
 On a Mac a person can switch off under Login Items in System Settings what launchd starts. macOS
 then ends the program and does not start it at the next login, and leaves the agent's file as it
@@ -182,7 +188,7 @@ class NotRunning(Exception):
     The text is what `on` says of the role in the place of its start, for the standard
     error. `installed` is the sentence about the entry, which holds all the same and is
     printed first. `started` is whether the role was started and has ended since: it is
-    False where the role's settings kept `on` from starting it.
+    False where the role's settings, or an ffmpeg that is missing, kept `on` from starting it.
     """
 
     def __init__(self, installed: str, said: str, started: bool) -> None:
@@ -237,7 +243,8 @@ def on(role: str, asks: bool = False) -> str:
     A role whose program would refuse its settings is not started: the entry is installed,
     and `NotRunning` is raised with the program's own sentence and with when the role
     starts. Nothing is ended for it either. A role that still runs from an older entry took
-    its settings when it started, and would not come back.
+    its settings when it started, and would not come back. The same goes for a recorder that
+    would find no ffmpeg on the `PATH` that systemd gives it.
 
     A role that was started and has ended by the time `STARTED_SECONDS` are over raises
     `NotRunning` as well, with where what it printed can be read. One that is alive and has
@@ -263,11 +270,12 @@ def on(role: str, asks: bool = False) -> str:
             active = active and there
         if not by_hand:
             refused = _refusal(role)
-        if _lacks_ffmpeg(role, way, start=not by_hand and not refused):
-            raise Unsupported(
-                f"This shell finds no ffmpeg, which the {noun} needs, so nothing was changed: "
-                f"run `jobos {role} autostart on` in a terminal in which `ffmpeg -version` "
-                "answers.")
+        lacks = _lacks_ffmpeg(role, way, start=not by_hand and not refused)
+        if lacks and not isinstance(way, _Systemd):
+            raise Unsupported(lacks)
+        # A unit names no ffmpeg, so it is right as soon as there is one. It is installed then, and
+        # nothing is started.
+        refused = refused or lacks
         # Before the entry is written and the role is started: where the system refuses this,
         # nothing has been done.
         changed = _switch_on(way)
@@ -519,20 +527,51 @@ def _ffmpeg(role: str) -> str:
     return named if isinstance(named, str) else "ffmpeg"
 
 
-def _lacks_ffmpeg(role: str, way, start: bool) -> bool:
-    """Whether `role` would not find ffmpeg because this shell, in which `on` runs, finds
-    none. `start` is whether `on` is about to start the role.
+def _lacks_ffmpeg(role: str, way, start: bool) -> str:
+    """What to say where `role` would not find ffmpeg, and empty where it finds one or where that
+    is not known. `start` is whether `on` is about to start the role.
 
-    A setting that names a program which is not there does not count. Beside an ffmpeg that
-    the shell finds, it is left to the role, which refuses it when it starts."""
+    What counts is the `PATH` that the role gets. A launchd agent has the directory in which this
+    shell finds ffmpeg, and a role that `on` starts on Windows has the `PATH` of this shell. A
+    systemd unit has that of the service manager. There only the recorder is asked for: the server
+    starts without ffmpeg, and looks for it whenever it needs it.
+
+    A setting that names a program which is not there does not count. Beside an ffmpeg that is
+    found, it is left to the role, which refuses it when it starts."""
+    from jobos.client.recorder import needs
+
+    system, path = _system(), None
     if isinstance(way, _Launchd):
         found = way.ffmpeg()
     elif isinstance(way, _RunKey) and start:
-        found = programs.find("ffmpeg", _system())
+        found = programs.find("ffmpeg", system)
+    elif isinstance(way, _Systemd) and role == "client" and (path := login_path()) is not None:
+        found = programs.find("ffmpeg", system, path)
     else:
-        # Nothing of this shell reaches the role.
-        return False
-    return not found and not programs.find(_ffmpeg(role), _system())
+        return ""
+    if found or programs.find(_ffmpeg(role), system, path):
+        return ""
+    if path is not None:
+        return ("the recorder does not start without ffmpeg: "
+                f"{needs.no_ffmpeg(_ffmpeg(role), 'linux')}.")
+    if programs.of_hermes("ffmpeg"):
+        return (f"Nothing was changed: {needs.no_ffmpeg('ffmpeg', system)}, then run `jobos {role} "
+                "autostart on` again.")
+    return (f"This shell finds no ffmpeg, which the {_NOUN[role]} needs, so nothing was changed: "
+            f"run `jobos {role} autostart on` in a terminal in which `ffmpeg -version` answers.")
+
+
+def login_path() -> str | None:
+    """The `PATH` of a program that systemd starts at login. It is that of the account's service
+    manager, and can lack directories that a terminal has. None where no manager answers, or where
+    it does not name one."""
+    from jobos.client.recorder import linux
+
+    try:
+        asked = _ask("systemctl", "--user", "show-environment")
+    except Failed:
+        return None
+    return linux.environment(asked.stdout).get("PATH") if asked.returncode == 0 else None
 
 
 def _starts_are_told() -> bool:
@@ -829,7 +868,8 @@ class _Launchd:
             kept = ""
         for name in (_ffmpeg(self.role), "ffmpeg"):
             found = None if os.path.dirname(name) else (
-                shutil.which(name) or shutil.which(name, path=kept.removesuffix(":")))
+                programs.find(name, "darwin")
+                or programs.find(name, "darwin", kept.removesuffix(":")))
             if found:
                 return os.path.dirname(found)
         return ""

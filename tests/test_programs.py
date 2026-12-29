@@ -14,7 +14,7 @@ EXE = ".exe" if os.name == "nt" else ""
 """What this system wants the name of a program's file to end with."""
 
 
-class Find(unittest.TestCase):
+class Computer(unittest.TestCase):
     """A `PATH` of one directory, and the directory where winget would put its links."""
 
     def setUp(self):
@@ -37,6 +37,8 @@ class Find(unittest.TestCase):
     def assertFound(self, found, program):
         self.assertTrue(found and os.path.samefile(found, program), found)
 
+
+class Find(Computer):
     def test_a_name_is_looked_up_on_the_path(self):
         here = self.program(self.bin, "ffmpeg" + EXE)
         self.assertFound(programs.find("ffmpeg"), here)
@@ -84,6 +86,85 @@ class Find(unittest.TestCase):
             self.assertIsNone(programs.find("ffmpeg", system))
         with mock.patch.object(programs, "sys", mock.Mock(platform="linux")):
             self.assertIsNone(programs.find("ffmpeg"), "this system is the default")
+
+
+class OfHermes(Computer):
+    """A Hermes agent has brought an ffmpeg of its own, whose version is in its path, and put that
+    directory first on the `PATH` of its shell."""
+
+    AGENTS = os.path.join("tools", "ffmpeg-9.0.1-linux-x64", "bin")
+
+    def setUp(self):
+        super().setUp()
+        self.home = self.root / "account"
+        self.enterContext(mock.patch.dict(os.environ, {
+            "HOME": str(self.home), "USERPROFILE": str(self.home)}))
+        os.environ.pop("HERMES_HOME", None)
+
+    def brought(self, home, name="ffmpeg"):
+        """The program that the agent with this home has brought, first on the `PATH`."""
+        there = Path(home) / self.AGENTS
+        there.mkdir(parents=True, exist_ok=True)
+        os.environ["PATH"] = os.pathsep.join((str(there), str(self.bin)))
+        return self.program(there, name + EXE)
+
+    def homes(self):
+        """The homes that Hermes goes by, each with a word for it."""
+        yield "the home of the account", self.home / ".hermes"
+        yield "Windows", self.root / "Local" / "hermes"
+        elsewhere = self.root / "an agent's"
+        os.environ["HERMES_HOME"] = str(elsewhere)
+        yield "HERMES_HOME", elsewhere
+
+    def test_what_an_agent_has_brought_is_passed_over_for_every_name_on_every_system(self):
+        for where, home in self.homes():
+            for name in ("ffmpeg", "ffprobe", "tesseract"):
+                hers = self.brought(home, name)
+                for system in ("linux", "darwin", "win32", None):
+                    with self.subTest(where, name=name, system=system):
+                        self.assertIsNone(programs.find(name, system))
+                        self.assertFound(programs.of_hermes(name), hers)
+
+    def test_the_computers_own_behind_it_is_found(self):
+        self.brought(self.home / ".hermes")
+        here = self.program(self.bin, "ffmpeg" + EXE)
+        for system in ("linux", "darwin", "win32"):
+            self.assertFound(programs.find("ffmpeg", system), here)
+        self.assertEqual(programs.ffprobe_for("ffmpeg"), "ffprobe", "hers is not taken for it")
+
+    def test_what_winget_has_installed_is_found_behind_it(self):
+        self.brought(self.root / "Local" / "hermes")
+        link = self.program(self.links, "ffmpeg.exe")
+        self.assertEqual(programs.find("ffmpeg", "win32"), str(link))
+
+    def test_a_path_that_somebody_has_named_is_taken(self):
+        hers = str(self.brought(self.home / ".hermes"))
+        self.assertEqual(programs.find(hers), hers)
+        self.assertIsNone(programs.of_hermes(hers))
+
+    @unittest.skipIf(os.name == "nt", "an account of Windows may not make links")
+    def test_a_link_to_it_is_passed_over_too(self):
+        """It leads nowhere once the agent has another version."""
+        os.symlink(self.brought(self.home / ".hermes"), self.bin / "ffmpeg")
+        os.environ["PATH"] = str(self.bin)
+        self.assertIsNone(programs.find("ffmpeg"))
+        self.assertEqual(programs.of_hermes("ffmpeg"), str(self.bin / "ffmpeg"))
+
+    def test_a_directory_of_a_like_name_is_no_home_of_an_agent(self):
+        for name in (".hermes-tools", "hermes", ".hermes.old"):
+            here = self.brought(self.home / name)
+            self.assertFound(programs.find("ffmpeg"), here)
+            self.assertIsNone(programs.of_hermes("ffmpeg"))
+
+    def test_another_path_than_this_process_has_is_looked_on(self):
+        hers = self.brought(self.home / ".hermes")
+        here = self.program(self.bin, "ffmpeg" + EXE)
+        os.environ["PATH"] = ""
+        self.assertIsNone(programs.find("ffmpeg"))
+        self.assertFound(programs.find("ffmpeg", None, str(self.bin)), here)
+        both = os.pathsep.join((str(hers.parent), str(self.bin)))
+        self.assertFound(programs.find("ffmpeg", None, both), here)
+        self.assertIsNone(programs.find("ffmpeg", None, str(hers.parent)))
 
 
 class Probe(unittest.TestCase):

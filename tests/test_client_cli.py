@@ -1443,7 +1443,8 @@ class TwoComputers(unittest.TestCase):
                             ("darwin", "with Homebrew: brew install ffmpeg")):
             with self.subTest(system), \
                     mock.patch.object(client_cli, "_system", lambda: system), \
-                    mock.patch.object(programs, "find", lambda name, platform=None: None):
+                    mock.patch.object(programs, "of_hermes", return_value=None), \
+                    mock.patch.object(programs, "find", return_value=None):
                 code, out, _ = self.client("check")
                 self.assertEqual(code, 1)
                 [line] = [line for line in out.splitlines() if " ffmpeg: " in line]

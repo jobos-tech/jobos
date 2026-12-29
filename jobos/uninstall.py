@@ -696,6 +696,9 @@ def program(name: str) -> list[str] | None:
         found = next((str(place) for place in (Path(named or "", "uv" + ending),
                                                Path.home() / ".local" / "bin" / ("uv" + ending))
                       if place.is_absolute() and os.access(place, os.X_OK)), None)
+        # One that a Hermes agent has brought for itself removes the tool too, and is needed now
+        # and never again.
+        found = found or programs.of_hermes(name)
     return [os.path.abspath(found)] if found else None
 
 

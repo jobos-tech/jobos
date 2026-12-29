@@ -82,7 +82,10 @@ class Case(packaged.Case):
     def setUp(self):
         super().setUp()
         self.enterContext(mock.patch.object(needs.programs, "find",
-                                            lambda name, system=None: FFMPEG))
+                                            lambda name, system=None, path=None: FFMPEG))
+        # The service manager of this computer is no part of the test, nor is an agent on it.
+        self.enterContext(mock.patch.object(needs.autostart, "login_path", return_value=None))
+        self.enterContext(mock.patch.object(needs.programs, "of_hermes", return_value=None))
         self.enterContext(mock.patch.dict(os.environ, {"JOBOS_HOME": self.home}))
         self.settings = Path(self.home, "config", "recorder.json")
         self.packages.add(modules={"stand_in_capture": packaged.CAPTURE,

@@ -144,18 +144,25 @@ class Rows(unittest.TestCase):
     def test_a_command_that_installs_what_is_missing_is_in_one_row(self):
         """What the recorder needs is named with such a command in a sentence or at the end
         of one. At every width, so that a row would end at each of its blanks."""
-        lacks = [(f"missing  ffmpeg: {needs._install_ffmpeg(system)}", command)
+        lacks = [(f"missing  ffmpeg: {needs.no_ffmpeg('no such program', system)}", command)
                  for system, command in (
                      ("linux", "apt install ffmpeg"), ("darwin", "brew install ffmpeg"),
                      ("win32", "winget install Gyan.FFmpeg --source winget"))]
-        bindings = needs._program("no such program", "it asks the desktop", "one two").detail
+        for here, of_an_agent in (("/home/ada/bin/ffmpeg", None),
+                                  (None, "/home/ada/.hermes/tools/ffmpeg-9.0.1/bin/ffmpeg")):
+            with mock.patch.object(needs.programs, "find", return_value=here), \
+                    mock.patch.object(needs.programs, "of_hermes", return_value=of_an_agent):
+                lacks.append((f"missing  ffmpeg: {needs.no_ffmpeg('ffmpeg', 'linux')}",
+                              "apt install ffmpeg"))
+        bindings = needs._program("no such program", "it asks the desktop", "one two", None).detail
         lacks.append((f"missing  the bindings: {bindings}", "apt install one two"))
         for self.columns in range(30, 121):
             for text, command in lacks:
                 rows = self.said(text)
                 self.assertEqual(" ".join(rows), text)
                 self.assertTrue(any(command in row for row in rows), rows)
-                self.assertLessEqual(max(map(len, rows)), max(self.columns - 1, len(command) + 2))
+                self.assertLessEqual(max(map(len, rows)), max(
+                    self.columns - 1, len(command) + 2, *map(len, text.split())))
 
     def test_what_a_colon_sets_apart_and_is_no_command_is_broken_like_the_rest(self):
         self.columns = 40

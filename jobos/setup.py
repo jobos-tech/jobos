@@ -138,8 +138,8 @@ class NotRunning(Exception):
     """The entry that starts a role at login is installed, and the role does not run.
     `installed` is the sentence about the entry. The text says what became of the role, as
     `jobos ROLE autostart on` prints it after `jobos: `. `started` is whether the role was
-    started and did not run a moment later: it is False where the role's settings kept it
-    from being started at all."""
+    started and did not run a moment later: it is False where the role's settings, or an
+    ffmpeg that is missing, kept it from being started at all."""
 
     def __init__(self, installed: str, said: str, started: bool) -> None:
         super().__init__(said)
@@ -379,7 +379,7 @@ class Setup:
         # offer is then taken as its default.
         self.asks = terminal.interactive() and not yes
         self.started: dict[str, str] = {}   # role: "login", "hand" or "before"
-        self.kept: set[str] = set()         # the roles that their settings keep from starting
+        self.kept: set[str] = set()         # the roles whose entry is there and was not started
         self.slug = ""                      # the job's short name
         self.new_job: str | None = None     # its name, if the server does not have it yet
 
@@ -707,8 +707,8 @@ class Setup:
         waits for the person then. Where they have allowed it, the recorder has a minute
         from the answer on, and the seconds that are left of it are shown.
 
-        A recorder that its settings kept from being started is neither waited for nor
-        described. What keeps it has been said in the place of its start."""
+        A recorder that its settings or a missing ffmpeg kept from being started is neither
+        waited for nor described. What keeps it has been said in the place of its start."""
         if "client" in self.kept:
             return False
         by_hand = self.started.get("client") == "hand"
@@ -981,9 +981,10 @@ class Setup:
 
         A role that does not run after this has its entry all the same, and the answer is
         True. What became of it is said as `jobos ROLE autostart on` says it. One that its
-        settings kept from being started is noted in `kept`. One that was started is waited
-        for as after every start: it may take longer to say that it runs than it was looked
-        for, and on two of the three systems a role that failed is started again."""
+        settings or a missing ffmpeg kept from being started is noted in `kept`. One that was
+        started is waited for as after every start: it may take longer to say that it runs than
+        it was looked for, and on two of the three systems a role that failed is started
+        again."""
         what = _ROLES[role]
         wanted = self.autostart and self.offer(
             f"Start {what} now and at every login?",

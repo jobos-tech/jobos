@@ -80,7 +80,7 @@ class TheStart(computers.Case):
 
     def ffmpeg(self, there):
         """Have the recorder and the check find ffmpeg, or have both find none."""
-        return mock.patch.object(needs.programs, "find", lambda name, system=None: (
+        return mock.patch.object(needs.programs, "find", lambda name, system=None, path=None: (
             checks.FFMPEG if there else None))
 
     def test_the_command_and_the_setup_say_what_the_start_lacks_and_what_the_recording(self):

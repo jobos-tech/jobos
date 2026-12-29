@@ -11,6 +11,11 @@ outside ASCII: no terminal finds the program then, however new it is. So `ffmpeg
 are looked for in their package as well. Whoever starts a program starts the path that `find`
 returns.
 
+A Hermes agent brings programs of its own, an ffmpeg among them, and puts them on the `PATH` of its
+shell and of no other. Their paths have the version in them. JobOS is often installed from that
+shell, and works long after it: what it took there would be missing at the next login, or on the day
+on which the agent has another version. So `find` passes over what lies in the home of an agent.
+
 A program of Windows itself, such as `taskkill`, is started by the path that `of_windows`
 returns.
 
@@ -34,14 +39,15 @@ that of the package which JobOS names to a person, in a folder with the version 
 as `ffmpeg-9.1-full_build`."""
 
 
-def find(name: str, platform: str | None = None) -> str | None:
+def find(name: str, platform: str | None = None, path: str | None = None) -> str | None:
     """The path by which to start the program that `name` names; None when it is not here.
 
-    `name` is a path, or a name to look up on the `PATH`. On Windows a name that is not
-    found there is looked for among the links of winget, and then in its package of ffmpeg.
-    `platform` is this system, unless the caller answers for another one.
+    `name` is a path, or a name to look up on the `PATH`: that of this process, unless the caller
+    gives another one as `path`. What belongs to a Hermes agent is passed over there. On Windows a
+    name that is not found is looked for among the links of winget, and then in its package of
+    ffmpeg. `platform` is this system, unless the caller answers for another one.
     """
-    found = shutil.which(name)
+    found = _which(name, path)
     if found or (platform or sys.platform) != "win32" or os.path.dirname(name):
         return found
     local = os.environ.get("LOCALAPPDATA")
@@ -52,6 +58,35 @@ def find(name: str, platform: str | None = None) -> str | None:
     file = name if Path(name).suffix else name + ".exe"
     link = winget / "Links" / file
     return str(link) if link.is_file() else _unpacked(winget / "Packages", file)
+
+
+def of_hermes(name: str) -> str | None:
+    """The program of a Hermes agent that this process would start by `name` and that `find` passes
+    over. None where the name is a path or leads to no such program."""
+    found = None if os.path.dirname(name) else shutil.which(name)
+    return found if found and _is_hermes(found) else None
+
+
+def _which(name: str, path: str | None) -> str | None:
+    """`shutil.which` without the programs of a Hermes agent. A path that somebody has named is
+    taken wherever it leads."""
+    found = shutil.which(name, path=path)
+    if not found or os.path.dirname(name) or not _is_hermes(found):
+        return found
+    places = (os.environ.get("PATH", "") if path is None else path).split(os.pathsep)
+    behind = (shutil.which(name, path=place) for place in places)
+    return next((found for found in behind if found and not _is_hermes(found)), None)
+
+
+def _is_hermes(program: str) -> bool:
+    """Whether a program lies in the home of a Hermes agent, itself or what it is a link to. The
+    home is the one that `HERMES_HOME` names or the one that Hermes takes without it, which on
+    Windows is in the local data of the account."""
+    local = os.environ.get("LOCALAPPDATA")
+    homes = (os.environ.get("HERMES_HOME"), "~/.hermes", local and os.path.join(local, "hermes"))
+    real = Path(os.path.realpath(program))
+    return any(real.is_relative_to(os.path.realpath(os.path.expanduser(home)))
+               for home in homes if home)
 
 
 def _unpacked(packages: Path, file: str) -> str | None:

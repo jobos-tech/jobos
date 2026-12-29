@@ -181,9 +181,9 @@ class EveryPart(Computer):
         self.assertEqual(run.call_args.args[0][0], self.ffmpeg)
 
     def test_no_part_looks_on_the_path_by_itself(self):
-        """`shutil.which` does not know the places of winget. Read in the source, because a look
-        that one part makes for itself shows in no other. The agent of launchd is not found by
-        this, and need not be: it asks for a directory, on macOS, which has no winget."""
+        """`shutil.which` does not know the places of winget, and takes what a Hermes agent has
+        brought for itself. Read in the source, because a look that one part makes for itself shows
+        in no other."""
         alone = []
         for path in sorted(Path(jobos.__file__).parent.rglob("*.py")):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):

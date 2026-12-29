@@ -35,6 +35,8 @@ class Computer(unittest.TestCase):
     def setUp(self):
         self.programs = {"ffmpeg", "pactl", "loginctl", "xdpyinfo", "gst-launch-1.0",
                          "gst-inspect-1.0"}
+        self.login = None       # the `PATH` of a login where the system tells it, else None
+        self.at_login = set()   # the programs on that one
         self.lists = {"encoders": ENCODERS, "devices": DEVICES, "filters": FILTERS}
         self.elements = {"pipewiresrc", "videorate", "videoconvert", "x264enc", "h264parse"}
         self.session = ("2", "x11", False)
@@ -48,14 +50,20 @@ class Computer(unittest.TestCase):
         for stand_in in (
                 mock.patch.dict(os.environ, {"LOCALAPPDATA": local.name}),
                 mock.patch.object(needs.shutil, "which", self.which),
+                mock.patch.object(needs.autostart, "login_path", self.login_path),
                 mock.patch.object(needs.subprocess, "run", self.answer),
                 mock.patch.object(linux, "local_session", lambda: self.session),
                 mock.patch.object(linux, "has_bindings", lambda python: python in self.bindings)):
             stand_in.start()
             self.addCleanup(stand_in.stop)
 
-    def which(self, name):
+    def which(self, name, path=None):
+        if path is not None:
+            return f"{path}/{name}" if (path, name in self.at_login) == (self.login, True) else None
         return f"/usr/bin/{name}" if name in self.programs else None
+
+    def login_path(self):
+        return self.login
 
     def answer(self, command, **options):
         """What a program of this computer says when it is run."""
@@ -159,6 +167,62 @@ class OnLinux(Computer):
         found = self.check()
         self.assertEqual(self.missing(), ["a login at this computer's screen"])
         self.assertIn("SSH", found["a login at this computer's screen"].detail)
+
+
+class AtLogin(Computer):
+    """Linux with a systemd user manager: what counts is what a program finds that starts at login,
+    and this terminal can find more."""
+
+    def setUp(self):
+        super().setUp()
+        self.login, self.at_login = "/login/bin", set(self.programs)
+
+    def test_what_a_login_finds_counts_and_is_named(self):
+        self.programs = {"gst-inspect-1.0"}
+        found = self.check()
+        self.assertEqual(self.missing(), [])
+        for name in ("ffmpeg", "pactl", "loginctl", "xdpyinfo"):
+            self.assertEqual(found[name].detail, f"/login/bin/{name}")
+        self.session = ("2", "wayland", False)
+        self.assertEqual(self.check()["gst-launch-1.0"].detail, "/login/bin/gst-launch-1.0")
+        self.assertEqual(self.missing(), [])
+
+    def test_an_ffmpeg_that_this_terminal_alone_finds_is_missing_and_named(self):
+        self.at_login.discard("ffmpeg")
+        found = self.check()
+        self.assertEqual(self.missing(), ["ffmpeg"])
+        self.assertEqual(
+            found["ffmpeg"].line(),
+            "missing  ffmpeg: this terminal finds /usr/bin/ffmpeg, and a program that starts at "
+            "login does not. Install the system's (Debian and Ubuntu: apt install ffmpeg), or name "
+            "that path as \"ffmpeg\" in the recorder's settings")
+        self.assertEqual(needs.verdict(dict(self.cfg, capture="auto"), list(found.values())), (
+            "1 of 4 missing. The recorder does not start without ffmpeg.", True))
+
+    def test_an_ffmpeg_that_neither_finds_is_missing_as_on_every_computer(self):
+        self.at_login.discard("ffmpeg")
+        self.programs.discard("ffmpeg")
+        self.assertEqual(self.check()["ffmpeg"].line(),
+                         "missing  ffmpeg: install it (Debian and Ubuntu: apt install ffmpeg) or "
+                         "name its place as \"ffmpeg\" in the recorder's settings")
+
+    def test_a_program_that_this_terminal_alone_finds_is_missing_too(self):
+        self.at_login -= {"pactl", "xdpyinfo"}
+        self.programs.discard("xdpyinfo")
+        found = self.check()
+        self.assertEqual(self.missing(), ["pactl", "xdpyinfo"])
+        self.assertEqual(found["pactl"].detail,
+                         "this terminal finds /usr/bin/pactl, and a program that starts at login "
+                         "does not. It tells which sound devices are in use. Debian and Ubuntu: "
+                         "apt install pulseaudio-utils")
+        self.assertEqual(found["xdpyinfo"].detail,
+                         "it tells whether the display answers. Debian and Ubuntu: apt install "
+                         "x11-utils")
+
+    def test_no_other_system_is_asked(self):
+        self.programs.discard("ffmpeg")
+        for system in ("darwin", "win32"):
+            self.assertIn("ffmpeg", self.missing(system))
 
 
 class OnAMac(Computer):

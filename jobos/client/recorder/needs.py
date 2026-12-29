@@ -6,6 +6,10 @@ Without ffmpeg the recorder does not start. Any other one that is missing stops 
 recording and not from starting, and what the recorder can then say about it is not always
 clear. `jobos client check` asks beforehand.
 
+A recorder that starts at login need not find what this terminal finds. On Linux the service manager
+gives it a `PATH` of its own, so the programs are looked for there (`autostart.login_path`). Without
+such a manager they are looked for where this terminal looks.
+
 The hints name the packages of Debian and Ubuntu, where they were tried. Other distributions
 have the same programs under their own names.
 """
@@ -19,7 +23,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 
-from jobos import programs
+from jobos import autostart, programs
 from jobos.client.recorder import modules
 
 
@@ -61,8 +65,9 @@ def unnamed(cfg: dict) -> list[str]:
 def check(cfg: dict, system: str = sys.platform) -> list[Need]:
     """What the recorder with the settings `cfg` needs on this computer, found or not. Where
     they name the capture module of an installed package, that module says it, on any system."""
-    ffmpeg = programs.find(cfg["ffmpeg"], system)
-    needs = [Need("ffmpeg", bool(ffmpeg), ffmpeg or _install_ffmpeg(system))]
+    path = autostart.login_path() if system == "linux" else None
+    ffmpeg = programs.find(cfg["ffmpeg"], system, path)
+    needs = [Need("ffmpeg", bool(ffmpeg), ffmpeg or no_ffmpeg(cfg["ffmpeg"], system))]
     if of_a_package(cfg):
         # Asked with the ffmpeg that the recorder would start.
         return needs + [Need(*need) for need in modules.needs(
@@ -81,7 +86,8 @@ def verdict(cfg: dict, found: list[Need]) -> tuple[str, bool]:
     """What follows for the recorder from the needs that `check` found with the settings `cfg`:
     the sentence for the person, and whether anything is missing. `jobos client check` and
     `jobos setup` both print this sentence below the lines of the needs. It says that the
-    recorder does not start where `supervisor.cannot_start` refuses it, and nowhere else."""
+    recorder does not start where `supervisor.cannot_start` refuses it with the ffmpeg that
+    `check` has found or missed, and nowhere else."""
     missing = [need for need in found if not need.found]
     without = []        # what the recorder does not start without
     # The name of a need does not tell what the start lacks: the module of a package can give its
@@ -111,7 +117,9 @@ def verdict(cfg: dict, found: list[Need]) -> tuple[str, bool]:
     return f"{count}The recorder {then}.", True
 
 
-def _install_ffmpeg(system: str) -> str:
+def no_ffmpeg(name: str, system: str) -> str:
+    """What to do where the recorder would find no ffmpeg by `name`, the word in its settings. Where
+    this terminal finds one all the same, that one is named, and why it does not count."""
     # winget is told its own source. One that knows a second source stops where that one
     # does not answer, installs nothing, and asks for this option.
     how = {"linux": "Debian and Ubuntu: apt install ffmpeg",
@@ -120,7 +128,20 @@ def _install_ffmpeg(system: str) -> str:
                system)
     # Only what was tried is named. For another system the sentence names no package.
     named = f" ({how})" if how else ""
+    found = programs.find(name, system)
+    if found:
+        return (f"{_NOT_AT_LOGIN.format(found)}Install the system's{named}, or name that path as "
+                "\"ffmpeg\" in the recorder's settings")
+    found = programs.of_hermes(name)
+    if found:
+        # Its path is not offered for the settings: the agent's next version has another one.
+        return (f"this terminal finds {found}, which belongs to a Hermes agent and not to this "
+                f"computer. Install the computer's own{named}")
     return f"install it{named} or name its place as \"ffmpeg\" in the recorder's settings"
+
+
+_NOT_AT_LOGIN = "this terminal finds {}, and a program that starts at login does not. "
+"""What is said first of a program that this terminal finds and the recorder would not."""
 
 
 def listed(ffmpeg: str | None, what: str) -> set[str]:
@@ -149,10 +170,15 @@ def _can(ffmpeg: str | None, what: str, wanted: dict[str, str]) -> list[Need]:
             for name, use in wanted.items()]
 
 
-def _program(name: str, use: str, package: str) -> Need:
-    found = shutil.which(name)
-    return Need(name, bool(found),
-                found or f"{use}. Debian and Ubuntu: apt install {package}")
+def _program(name: str, use: str, package: str, path: str | None) -> Need:
+    """The need for a program of Linux, which is looked for on `path`, or on the `PATH` of this
+    terminal where that is None."""
+    found = programs.find(name, "linux", path)
+    if found:
+        return Need(name, True, found)
+    here = programs.find(name, "linux")
+    said = f"{_NOT_AT_LOGIN.format(here)}{use[0].upper()}{use[1:]}" if here else use
+    return Need(name, False, f"{said}. Debian and Ubuntu: apt install {package}")
 
 
 def _linux(cfg: dict, ffmpeg: str | None) -> list[Need]:
@@ -161,18 +187,20 @@ def _linux(cfg: dict, ffmpeg: str | None) -> list[Need]:
     needs = _can(ffmpeg, "encoders", {"libx264": "to encode the pictures",
                                      "libopus": "to encode the sound"})
     needs += _can(ffmpeg, "devices", {"pulse": "to read the sound"})
+    path = autostart.login_path()
     needs.append(_program("pactl", "it tells which sound devices are in use",
-                          "pulseaudio-utils"))
-    needs.append(_program("loginctl", "it tells who is logged in at the screen", "systemd"))
+                          "pulseaudio-utils", path))
+    needs.append(_program("loginctl", "it tells who is logged in at the screen", "systemd", path))
     if not needs[-1].found:
         return needs
     _session, kind, _locked = linux.local_session()
     if kind == "x11":
         needs += _can(ffmpeg, "devices", {"x11grab": "to read the screen"})
-        needs.append(_program("xdpyinfo", "it tells whether the display answers", "x11-utils"))
+        needs.append(_program("xdpyinfo", "it tells whether the display answers", "x11-utils",
+                              path))
     elif kind == "wayland":
         needs.append(_program("gst-launch-1.0", "it reads the screen that the desktop shares",
-                              "gstreamer1.0-tools"))
+                              "gstreamer1.0-tools", path))
         inspect = shutil.which("gst-inspect-1.0")
         if inspect:
             for element, package in (("pipewiresrc", "gstreamer1.0-pipewire"),

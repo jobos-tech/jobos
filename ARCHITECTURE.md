@@ -247,12 +247,24 @@ it has not come up yet. That is no failure, and `status` says later whether the 
 
 An entry has to work whichever shell `on` was run in, and a role looks for ffmpeg on the `PATH` that
 it is started with, unless its settings name one by a path. A systemd unit has the `PATH` of the
-account's service manager and takes nothing from the shell. A launchd agent has a short one of its
-own, so its file names the directory in which the shell of `on` finds ffmpeg or, where that shell
-finds none, the directory that the installed agent names, as long as an ffmpeg is in it. On Windows
-a role has the account's `PATH` after a login, and the shell's where `on` starts it. Where a role
-would lack ffmpeg because the shell does, `on` changes nothing, says so and ends with status 1. That
-holds for the server too, which cuts its pictures with ffmpeg.
+account's service manager and takes nothing from the shell. So `on` asks the manager for it, with
+`systemctl --user show-environment`, and looks there. Where the recorder would find no ffmpeg, `on`
+installs the unit, starts nothing, says what the shell finds and what to install, and ends with
+status 1: the unit names no ffmpeg, and is right as soon as there is one. The server is started
+without, because it looks for ffmpeg whenever it needs it.
+
+A launchd agent has a short `PATH` of its own, so its file names the directory in which the shell of
+`on` finds ffmpeg or, where that shell finds none, the directory that the installed agent names, as
+long as an ffmpeg is in it. On Windows a role has the account's `PATH` after a login, and the
+shell's where `on` starts it. Where a role would lack ffmpeg because the shell does, `on` changes
+nothing, says so and ends with status 1. That holds for the server too, which cuts its pictures with
+ffmpeg.
+
+A Hermes agent brings an ffmpeg of its own and puts it on the `PATH` of its shell alone, under a
+path that has the version in it. JobOS is often installed from that shell. What it took from there
+would be missing at the next login, or on the day on which the agent has another version. So
+`programs.find` passes over what lies in the home of an agent, for every program and on every
+system. A path that the settings name is taken wherever it leads.
 
 `jobos setup` starts the two roles in the same way. It reads `recorder.json` before it starts
 anything, and ends with status 1 where that file holds no settings. Before it starts the server it
@@ -710,18 +722,20 @@ again until the screen is back, so that another desktop in front, such as a prom
 administrator's approval, does not move a run to GDI. Where no picture comes in time from two
 feeders in a row, the recorder changes the way as well.
 
-What each of these needs to be installed is listed, found or missing, by `jobos client check`. With
-the module of a package in the settings the command looks for `ffmpeg` and asks that module for the
-rest, and it says so where the module does not tell. The command and the setup end with the same
-sentence, which is made in one place (`needs.verdict`). What it says of the recorder's start is what
-the recorder decides when it starts: it refuses to start without ffmpeg, with a capture module that
-cannot be used, and with `none` where the display or a source of the sound is not named. A program
-is started by the path at which it was found. On Windows a name that is not on the `PATH` is also
-looked for in the directory in which winget links what it installs, because a program that was
-started before the installation may lack that directory on its `PATH`. Where winget makes no link,
-it puts the package's own directory on the `PATH`, and writes that path wrongly where the name of
-the account has a letter outside ASCII. So `ffmpeg` and `ffprobe` are looked for in winget's package
-of ffmpeg as well, and the newest version there is taken.
+What each of these needs to be installed is listed, found or missing, by `jobos client check`. On
+Linux it looks where the recorder looks that starts at login, on the `PATH` of the service manager.
+Where that manager does not answer, it looks on the `PATH` of the terminal. With the module of a
+package in the settings the command looks for `ffmpeg` and asks that module for the rest, and it
+says so where the module does not tell. The command and the setup end with the same sentence, which
+is made in one place (`needs.verdict`). What it says of the recorder's start is what the recorder
+decides when it starts: it refuses to start without ffmpeg, with a capture module that cannot be
+used, and with `none` where the display or a source of the sound is not named. A program is started
+by the path at which it was found. On Windows a name that is not on the `PATH` is also looked for in
+the directory in which winget links what it installs, because a program that was started before the
+installation may lack that directory on its `PATH`. Where winget makes no link, it puts the
+package's own directory on the `PATH`, and writes that path wrongly where the name of the account
+has a letter outside ASCII. So `ffmpeg` and `ffprobe` are looked for in winget's package of ffmpeg
+as well, and the newest version there is taken.
 
 ### The reader
 

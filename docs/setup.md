@@ -255,7 +255,9 @@ entry had started it.
 
 - **Linux:** a server that is started this way stops when you log out, unless the account
   lingers. `jobos server autostart on` says so where it does not, and `loginctl enable-linger`
-  changes it.
+  changes it. The recorder finds ffmpeg on the `PATH` that `systemctl --user show-environment`
+  prints, and not on that of your terminal. Where there is none and the settings name none by its
+  path, `jobos client autostart on` installs the entry, starts nothing and says what to install.
 - **macOS:** the recorder's entry starts the helper application, which runs the recorder, so that
   the permissions of that application count and not those of a terminal; `jobos client allow` has
   macOS ask you for them. Without the helper application `jobos client autostart on` installs

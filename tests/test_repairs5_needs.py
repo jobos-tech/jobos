@@ -10,7 +10,8 @@ from jobos.client.recorder import needs
 class TheLineThatInstallsFfmpegOnWindows(unittest.TestCase):
     def missing(self):
         """What is said of ffmpeg on a Windows computer that has none."""
-        with mock.patch.object(programs, "find", lambda name, platform=None: None):
+        with mock.patch.object(programs, "find", return_value=None), \
+                mock.patch.object(programs, "of_hermes", return_value=None):
             [ffmpeg] = needs.check({"ffmpeg": "ffmpeg"}, "win32")
         self.assertEqual((ffmpeg.what, ffmpeg.found), ("ffmpeg", False))
         return ffmpeg.detail
