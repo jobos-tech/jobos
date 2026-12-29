@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import autostart, files, hermes, paths, uninstall
+from jobos import about, autostart, files, hermes, paths, uninstall
 from jobos.client import cli as client_cli
 from jobos.client import deletions, leaving, pairing
 from jobos.client import run as client_run
@@ -19,7 +19,8 @@ from jobos.client.reader import browser
 from jobos.client.reader import run as reader_run
 from jobos.client.recorder import macos, macos_sign
 from jobos.server import running
-from tests.care_uninstall_support import PYTHON, T0, Computer, RunKeys, listing
+from tests.care_uninstall_support import (
+    POWERSHELLS, PYTHON, T0, Computer, RunKeys, in_powershell, listing)
 from tests.test_autostart import RUN
 
 BECOMES = uninstall._become
@@ -298,10 +299,10 @@ class Last(Ends):
         out.flush.side_effect = lambda: order.append("said")
         with mock.patch.object(uninstall.sys, "stdout", out), mock.patch.object(
                 uninstall.sys, "stderr", out), mock.patch.object(
-                uninstall.os, "execv", lambda *words: order.append(words)):
+                uninstall.os, "execve", lambda *words: order.append(words)):
             BECOMES(["/x/uv", "tool", "uninstall", "jobos"])
         self.assertEqual(order, ["said", "said",
-                                 ("/x/uv", ["/x/uv", "tool", "uninstall", "jobos"])])
+                                 ("/x/uv", ["/x/uv", "tool", "uninstall", "jobos"], os.environ)])
 
     def test_the_line_names_the_uv_that_was_found(self):
         for system, uv, line in (
@@ -333,8 +334,7 @@ class Last(Ends):
         self.assertIn(f"  uv keeps its tools in {self.tmp / 'tools'}, ", "\n".join(lines))
 
     def test_a_tool_that_uv_does_not_find_any_more_at_the_end_is_left(self):
-        """What says where uv keeps its tools can be meant from the directory in which the command
-        was started, and it has gone into another one."""
+        """It is asked once more before the last step."""
         self.server_is_here()
         does = uninstall._do
 
@@ -420,6 +420,120 @@ class Last(Ends):
             self.assertTrue((self.dirs.data / "server.db").exists())
         self.assertEqual((lines[0], self.became), (THE_TOOL_STAYS, []))
         self.assertNotIn("tool uninstall", "\n".join(lines))
+
+
+class TwoTools(Ends):
+    """uv keeps this JobOS in directories that a person chose, and another one in those that are
+    usual for the account."""
+
+    def setUp(self):
+        super().setUp()
+        self.usual = self.prefix
+        self.put(self.usual / "bin" / "jobos")
+        self.others = listing(self.usual)
+        self.commands = self.tmp / "disk 2" / "its commands"
+        self.prefix = self.tmp / "disk 2" / "tools" / "jobos"
+        self.package = self.prefix / "lib" / "jobos"
+        self.place = {"UV_TOOL_DIR": str(self.prefix.parent), "UV_TOOL_BIN_DIR": str(self.commands)}
+        for change in (mock.patch.dict(os.environ), mock.patch.object(
+                about, "_usual_place", lambda: str(self.usual.parent))):
+            self.enterContext(change)
+        for name in self.place:
+            os.environ.pop(name, None)
+        self.is_installed()
+
+    def is_installed(self, *beside):
+        """The receipt names the command's directory, which uv writes with slashes everywhere."""
+        self.receipt(*beside)
+        path = self.prefix / "uv-receipt.toml"
+        path.write_text(path.read_text(encoding="utf-8").replace(
+            "/home/you/.local/bin", self.commands.as_posix()), encoding="utf-8")
+        self.enterContext(mock.patch.object(sys, "prefix", str(self.prefix)))
+
+    def names(self, prefix):
+        """How a line for the shell of Linux or macOS names the place of the tool in `prefix`."""
+        return f"UV_TOOL_DIR={shlex.quote(str(prefix.parent))} "
+
+    def test_uv_removes_the_one_that_runs_whatever_the_terminal_names(self):
+        def goes_on(path, words, environment):
+            subprocess.run([path, *words[1:]], env=environment, check=True, capture_output=True)
+
+        self.server_is_here()
+        for named in ({}, {"UV_TOOL_DIR": str(self.usual.parent), "UV_TOOL_BIN_DIR": "/x/bin"}):
+            with self.subTest(named=named), mock.patch.dict(os.environ, named), \
+                    mock.patch.object(uninstall, "_become", BECOMES), \
+                    mock.patch.object(uninstall.os, "execve", goes_on):
+                lines = self.ends()
+                self.assertEqual((lines[0], self.prefix.exists()), (BUT_THE_TOOL, False))
+                self.assertEqual(listing(self.usual), self.others)
+                self.assertIn(f"  uv keeps its tools in {self.prefix.parent}, ", "\n".join(lines))
+            self.is_installed()
+            self.leaves_a_log()
+
+    @unittest.skipUnless(os.name == "posix", "types a line in a shell of Linux or macOS")
+    def test_a_line_removes_the_one_that_printed_it(self):
+        self.server_is_here()
+        line = (f"{self.names(self.prefix)}UV_TOOL_BIN_DIR={shlex.quote(str(self.commands))} "
+                f"{self.uvs_line}")
+        said = f"The tool stays, as `--keep-tool` says. `{line}` removes it."
+        for named in ({}, {"UV_TOOL_DIR": str(self.usual.parent)}):
+            with self.subTest(named=named), mock.patch.dict(os.environ, named):
+                self.assertEqual(self.group(self.ends("--keep-tool"), "Kept:")[-1], said)
+                subprocess.run(["/bin/sh", "-c", line], check=True, capture_output=True)
+                self.assertFalse(self.prefix.exists())
+                self.assertEqual(listing(self.usual), self.others)
+            self.is_installed()
+            self.leaves_a_log()
+
+    def test_the_line_names_the_usual_place_only_to_a_terminal_that_names_another(self):
+        tool = uninstall.Tool(self.usual, tuple(self.a_program("uv")))
+        self.enterContext(mock.patch.object(sys, "prefix", str(self.usual)))
+        self.assertEqual(uninstall._uninstall(tool), self.uvs_line)
+        with mock.patch.dict(os.environ, {"UV_TOOL_DIR": str(self.prefix.parent)}):
+            line = uninstall._uninstall(tool)
+        self.assertTrue(line.startswith(self.names(self.usual)), line)
+        self.assertTrue(line.endswith(f" {self.uvs_line}"), line)
+
+    def test_a_jobos_beside_another_tool_there_is_left(self):
+        """uv has no tool with the name `jobos` there."""
+        self.server_is_here()
+        self.prefix = self.prefix.with_name("another")
+        self.package = self.prefix / "lib" / "jobos"
+        self.is_installed("another")
+        lines = self.ends()
+        self.assertEqual((lines[0], self.became), (THE_TOOL_STAYS, []))
+        self.assertEqual(self.group(lines, "Kept:")[-1], (
+            f"JobOS runs from {self.prefix}, and uv keeps its tools in {self.prefix.parent}. It is "
+            "left as it is."))
+
+    def test_on_windows_each_directory_is_named_in_a_line_of_its_own(self):
+        """As with `jobos update`: one line with both is longer than a terminal is wide."""
+        self.server_is_here()
+        registry, uv = RunKeys(), self.a_program("uv")
+        typed = os.name == "posix"      # where a script can stand for uv, and its line be typed
+        if typed:
+            self.uv.write_text(f'#!/bin/sh\nexec {shlex.join(uv)} "$@"\n')
+            uv = [str(self.uv)]
+        for change in (mock.patch.object(autostart, "_system", lambda: "win32"),
+                       mock.patch.object(autostart, "_winreg", lambda: registry),
+                       mock.patch.object(uninstall, "program", lambda name: (
+                           uv if name == "uv" else None))):
+            self.enterContext(change)
+        lines = self.ends()
+        self.assertEqual((lines[0], self.became), (BY_HAND, []))
+        self.assertTrue(lines[-4].endswith(f" in {self.prefix} running. Then run these three "
+                                           "lines, one after the other in PowerShell:"), lines[-4])
+        self.assertEqual(lines[-3:], [f"    $env:UV_TOOL_DIR = '{self.prefix.parent}'",
+                                      f"    $env:UV_TOOL_BIN_DIR = '{self.commands}'",
+                                      f"    & '{uv[0]}' tool uninstall jobos"])
+        for powershell in POWERSHELLS if typed else ():
+            in_powershell(powershell, "\n".join(lines[-3:]))
+            self.assertFalse(self.prefix.exists())
+            self.assertEqual(listing(self.usual), self.others)
+            self.is_installed()
+        self.leaves_a_log()
+        self.assertTrue(self.group(self.ends("--keep-tool"), "Kept:")[-1].endswith(
+            f" `{'; '.join(line.strip() for line in lines[-3:])}` removes it."))
 
 
 class Home(Ends):

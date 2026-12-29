@@ -43,6 +43,7 @@ run holds.
 """
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -55,11 +56,14 @@ log.write_text(json.dumps(calls + [words + [app.exists()]]), encoding="utf-8")
 if os.environ.get("FAKE_REFUSES") and " ".join(words).startswith(os.environ["FAKE_REFUSES"]):
     print(os.environ.get("FAKE_REFUSAL", "that did not work"), file=sys.stderr)
     sys.exit(1)
-answers = {("uv", "tool", "dir"): root / "tools", ("uv", "python", "dir"): root / "pythons",
+tools = Path(os.environ.get("UV_TOOL_DIR") or root / "tools")     # as uv has it
+answers = {("uv", "tool", "dir"): tools, ("uv", "python", "dir"): root / "pythons",
            ("uv", "cache", "dir"): root / "cache"}
 if tuple(words) in answers:
     print("a notice that uv prints first")
     print(answers[tuple(words)])
+elif words == ["uv", "tool", "uninstall", "jobos"]:
+    shutil.rmtree(tools / "jobos")
 elif words[0] in ("ps", "powershell"):
     sys.stdout.buffer.write(os.environ.get("FAKE_LISTS", "").encode("utf-8"))
 elif words[0] not in ("tccutil", "defaults", "chrome-use"):

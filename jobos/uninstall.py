@@ -57,7 +57,7 @@ from pathlib import Path
 from typing import Iterable, Iterator
 from urllib.parse import urlsplit
 
-from jobos import autostart, files, hermes, own_files, paths, programs, ring
+from jobos import about, autostart, files, hermes, own_files, paths, programs, ring
 from jobos.client import cli as client_cli
 from jobos.client import deletions, describe, leaving, pairing
 from jobos.client import run as client_run
@@ -413,13 +413,8 @@ def _quoted(*words: str) -> str:
     if autostart._system() != "win32":
         return shlex.join(words)
     words = tuple(word.rstrip("\\") if re.search(r"\s", word) else word for word in words)
-    return " ".join(word if re.fullmatch(r"[\w.:/\\=-]+", word) else _in_quotes(word)
+    return " ".join(word if re.fullmatch(r"[\w.:/\\=-]+", word) else about.for_powershell(word)
                     for word in words)
-
-
-def _in_quotes(word: str) -> str:
-    """A word in quotation marks for PowerShell, to which four more characters are such a mark."""
-    return "'" + re.sub("['\u2018-\u201b]", lambda mark: mark[0] * 2, word) + "'"
 
 
 def _jobos(*words: str) -> str:
@@ -704,7 +699,7 @@ def _do(*words: str, start: Iterable[str] | None = None) -> str:
     try:
         done = subprocess.run([*start, *words[1:]], stdin=subprocess.DEVNULL, capture_output=True,
                               encoding="utf-8", errors="replace", timeout=ASK_SECONDS,
-                              **programs.quiet())
+                              env=_for_uv() if words[0] == "uv" else None, **programs.quiet())
     except (OSError, subprocess.TimeoutExpired) as error:
         raise Refused(f"`{' '.join(words)}` failed: {_why(error)}") from None
     if done.returncode != 0:
@@ -719,6 +714,12 @@ def _ask(*words: str, start: Iterable[str] | None = None) -> str | None:
         return _do(*words, start=start)
     except Refused:
         return None
+
+
+def _for_uv() -> dict[str, str]:
+    """The environment in which uv is started. It names the directories where uv keeps this JobOS,
+    whatever the terminal says: another JobOS can be in those, and in the usual ones."""
+    return {**os.environ, **about.tool_places()}
 
 
 def _last_line(said: str | None) -> str:
@@ -2720,8 +2721,7 @@ def _may_remove_the_tool(plan: Plan, keep_tool: bool, report: Report) -> bool:
     """Whether the tool goes. It is the last thing that does, because it is what a further
     `jobos uninstall` goes on with, and it is every home's. The line that removes one that stays
     is given only where no other JobOS uses it."""
-    # This command is in another directory now than when uv was asked, and what says where uv keeps
-    # its tools can be meant from the directory in which it is started. And uv can be gone since.
+    # uv can be gone since the plan was made, or be one that does not answer any more.
     tool = plan.tool if plan.tool.stays else _as_uv_says(plan.tool)
     if tool.stays:
         # Where the plan has said that it goes, the person has not got what they agreed to.
@@ -2745,20 +2745,34 @@ def _may_remove_the_tool(plan: Plan, keep_tool: bool, report: Report) -> bool:
     return False
 
 
-def _uninstall(tool: Tool) -> str:
+def _uninstall_lines(tool: Tool) -> list[str]:
     """The line with which a person has uv remove the tool. It names the uv that was found, if one
-    was: a terminal can find another one, or none."""
+    was: a terminal can find another one, or none. It also names the directories where uv keeps
+    this JobOS, unless uv looks there in every terminal of the account and in this one. In
+    PowerShell each of them is set in a line of its own, as `jobos update` has it."""
+    windows = autostart._system() == "win32"
     called = "uv" if not tool.uv else (
-        "& " + _in_quotes(tool.uv[0]) if autostart._system() == "win32" else _quoted(*tool.uv))
-    return f"{called} tool uninstall {TOOL}"
+        "& " + about.for_powershell(tool.uv[0]) if windows else _quoted(*tool.uv))
+    line = f"{called} tool uninstall {TOOL}"
+    places = about.named_places()
+    if not places and os.environ.get("UV_TOOL_DIR"):
+        places = about.tool_places()
+    if windows:
+        return [*about.powershell_lines(places), line]
+    return [" ".join([*(f"{name}={_quoted(place)}" for name, place in places.items()), line])]
+
+
+def _uninstall(tool: Tool) -> str:
+    """The same in one line, for a sentence."""
+    return "; ".join(_uninstall_lines(tool))
 
 
 def _become(command: list[str]) -> None:
-    """Have this process go on as another program. A program that runs from the tool's environment
-    cannot remove it, and once this one is uv it runs from there no longer."""
+    """Have this process go on as uv. A program that runs from the tool's environment cannot remove
+    it, and once this one is uv it runs from there no longer."""
     sys.stdout.flush()
     sys.stderr.flush()
-    os.execv(command[0], command)
+    os.execve(command[0], command, _for_uv())
 
 
 def _summary(plan: Plan, report: Report, tool_goes: bool, by_hand: bool) -> list[str]:
@@ -2792,10 +2806,13 @@ def _summary(plan: Plan, report: Report, tool_goes: bool, by_hand: bool) -> list
     said.append("An AI agent that was given `jobos mcp` keeps the entry for it in its own "
                 "settings. Without the tool the entry starts nothing. Take it out there.")
     if by_hand:
+        lines = _uninstall_lines(plan.tool)
+        these = "" if len(lines) == 1 else (f" these {('two', 'three')[len(lines) - 2]} lines, one "
+                                            "after the other in PowerShell")
         said.append("One thing is left to run, because Windows removes no program that is running. "
                     "Close each AI agent that was given `jobos mcp` first: as long as it is open, "
-                    f"it keeps a `python.exe` in {plan.tool.directory} running. Then run:")
-        return [*said, f"    {_uninstall(plan.tool)}"]
+                    f"it keeps a `python.exe` in {plan.tool.directory} running. Then run{these}:")
+        return [*said, *(f"    {line}" for line in lines)]
     # uv can have removed a part of the tool when it breaks off, and with it what this command is.
     return [*said, "The last step is uv's, which removes the tool now. If it breaks off, the "
                    f"`{TOOL}` command may no longer start. `{_uninstall(plan.tool)}` then removes "
@@ -3335,8 +3352,8 @@ def _end_reader(plan: Plan, report: Report) -> None:
 def _end_by_hand(chrome_use: str, session: str) -> str:
     """The line that ends a session of `chrome-use`, which reads its name from the environment."""
     if autostart._system() == "win32":
-        return (f"$env:AGENT_BROWSER_SESSION = {_in_quotes(session)}; & {_in_quotes(chrome_use)} "
-                "close")
+        [named] = about.powershell_lines({"AGENT_BROWSER_SESSION": session})
+        return f"{named}; & {about.for_powershell(chrome_use)} close"
     return f"AGENT_BROWSER_SESSION={_quoted(session)} {_quoted(chrome_use)} close"
 
 
@@ -3701,7 +3718,8 @@ def _recordings_by_hand(ring_: Path) -> str:
     """The command that removes the recordings of a directory into which nobody can look now. It
     goes by their names, because that can be a whole disk with other things of the person's."""
     if autostart._system() == "win32":
-        return (f"Get-ChildItem -LiteralPath {_in_quotes(str(ring_))} | Where-Object Name -Match "
+        place = about.for_powershell(ring_)
+        return (f"Get-ChildItem -LiteralPath {place} | Where-Object Name -Match "
                 r"'^[av]-20\d{6}T\d{6}\.mkv$' | Remove-Item -Force")
     return f"rm {_quoted(str(ring_))}/[av]-20??????T??????.mkv"
 
@@ -3954,7 +3972,7 @@ def _by_hand(*found: Path, whole: bool = False) -> str:
     On Windows there is none for a directory: nobody has seen yet what PowerShell does there with a
     junction in it."""
     if autostart._system() == "win32":
-        quoted = ", ".join(_in_quotes(str(path)) for path in found)
+        quoted = ", ".join(about.for_powershell(str(path)) for path in found)
         return "" if whole else f"Remove-Item -Force -LiteralPath {quoted}"
     ends = "-- " if any(str(path).startswith("-") for path in found) else ""
     return f"rm {'-r ' if whole else ''}{ends}{_quoted(*map(str, found))}"

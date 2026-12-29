@@ -19,7 +19,7 @@ from pathlib import Path, PureWindowsPath
 from unittest import mock
 
 import jobos
-from jobos import autostart, files, hermes, paths, programs, ring, uninstall
+from jobos import about, autostart, files, hermes, paths, programs, ring, uninstall
 from jobos.client import deletions, pairing
 from jobos.client import run as client_run
 from jobos.client.describe import moment
@@ -1518,7 +1518,7 @@ class Processes(Plan):
         """The words that a program gets of these, as they are written in a line of PowerShell."""
         code = "import json, sys; print(json.dumps(sys.argv[1:]))"
         return json.loads(in_powershell(powershell, " ".join(
-            ["&", *map(uninstall._in_quotes, (sys.executable, "-c", code)), words])))
+            ["&", *map(about.for_powershell, (sys.executable, "-c", code)), words])))
 
     @unittest.skipUnless(POWERSHELLS, "needs a PowerShell")
     def test_powershell_reads_the_words_of_a_line_unchanged(self):
@@ -1542,7 +1542,7 @@ class Processes(Plan):
                 (["C:\\a\u00a0b\\", "c", "d e"], ['C:\\a\u00a0b" c d', "e"]),
                 (["C:\\a(b)$\\", "c", "d e"], ["C:\\a(b)$\\", "c", "d e"])):
             with self.subTest(words):
-                line = " ".join(map(uninstall._in_quotes, words))
+                line = " ".join(map(about.for_powershell, words))
                 self.assertEqual(words_in_windows_powershell(line), read)
                 if os.name == "nt":     # the first one, which every Windows has
                     self.assertEqual(self.read_by(POWERSHELLS[0], line), read)

@@ -199,16 +199,17 @@ can meet:
   out there. One that is open goes on with the JobOS that it had started. Start it again.
 - **The tool stays** where uv keeps it together with JobOS's own files, and where the JobOS that you
   run is not uv's copy. The command says so. Where uv cannot remove it, the command gives the line
-  for later.
+  for later. Where uv keeps JobOS elsewhere than usual, as after an install with `UV_TOOL_DIR` set,
+  the line names the place: copy it whole, on Windows all of its lines.
 - **Not JobOS's to remove** are uv, ffmpeg, Hermes, `chrome-use` and a model that the recognizer has
   fetched, for which the command does not look. What a pass of an installed package keeps stays in
   any case, and is named. On Linux what the recorder and the server printed stays in the system's
   journal for as long as the system keeps it, with the names of recordings in it.
 - **A second copy of JobOS** on the account ([`--home DIR`](privacy.md#what-is-recorded-and-where-it-goes)) is
   removed with `jobos --home DIR uninstall`. The directory `DIR` itself stays. As long as another
-  copy starts at login or runs, the tool stays, and on macOS the helper application with its
-  permissions. Where the `hermes` command is missing too, the plugin stays in the agents, because
-  nothing then tells whose it is.
+  copy starts at login or runs, the tool stays, also where that copy was installed as a tool of its
+  own, and on macOS the helper application with its permissions. Where the `hermes` command is
+  missing too, the plugin stays in the agents, because nothing then tells whose it is.
 - **Installed again,** JobOS finds what you have kept: the records, the jobs, the archive and the
   settings. What the recorder still had on this computer is moved aside when the computer is paired,
   for whichever job, and is not sent. `jobos client join` says where it is, and how much of it a

@@ -2763,14 +2763,17 @@ command looks for another copy's entries and for its programs: in `/proc` on Lin
 macOS and through PowerShell on Windows. The lists of the last two do not show the environment of a
 process, so a role whose command line names no home counts as another copy's unless this one wrote
 its number down and the list shows a role of JobOS under that number. Where the system gives no
-list, another copy is taken to be there.
+list, another copy is taken to be there. A copy can have been installed as a tool of its own, in
+other directories of uv. The command does not look that up, and the tool stays for such a copy too.
 
 A program cannot remove the environment that it runs from and then say so. On Linux and macOS the
 command prints its summary and goes on as `uv tool uninstall jobos`. On Windows it leaves that line
 to the person. The uv that it goes on as is the one that it found and asked when it made the plan.
-uv removes the environment whole, so the tool stays where that environment and one of JobOS's
-directories, or the ring, are one in the other, and where the running JobOS was not loaded from it.
-The summary comes before the last step and says so.
+It gives uv the directories in which uv keeps this JobOS (`about.tool_places`), whatever the
+terminal names, because another JobOS can be in the usual ones. A line for the hand names them where
+uv would look elsewhere. uv removes the environment whole, so the tool stays where that environment
+and one of JobOS's directories, or the ring, are one in the other, and where the running JobOS was
+not loaded from it. The summary comes before the last step and says so.
 
 ## Hermes
 
