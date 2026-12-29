@@ -439,9 +439,14 @@ class LineStart(unittest.TestCase):
                 with self.subTest(system=system, places=places):
                     self.assertEqual(self.start(system, *places), start)
 
+    def test_every_mark_that_powershell_takes_for_the_end_of_a_text_is_doubled(self):
+        """Besides the plain apostrophe it takes four typographic ones for that, and two of any
+        in a row for one that belongs to the text."""
+        self.assertEqual(about.for_powershell("C:\\o'b \u2018c\u2019 \u201ad\u201b"),
+                         "'C:\\o''b \u2018\u2018c\u2019\u2019 \u201a\u201ad\u201b\u201b'")
+        self.assertEqual(about.for_powershell(Path("a b")), "'a b'")
+
     def test_powershell_sets_them_in_statements_of_their_own(self):
-        """Besides the plain apostrophe it takes four typographic marks for the end of a
-        text, and two of any for one that belongs to it."""
         for places, start in (
                 (("D:\\tools",), "$env:UV_TOOL_DIR = 'D:\\tools'; "),
                 (("D:\\my tools", "D:\\bin"),

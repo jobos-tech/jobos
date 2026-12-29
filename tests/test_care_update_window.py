@@ -13,6 +13,7 @@ from unittest import mock
 from jobos import about, autostart, files, update
 from tests import test_install_scripts as scripts
 from tests.care_update_support import NEW, OLD, Computer
+from tests.test_about import receipt
 
 INSTALL_LINE = "irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex"
 
@@ -340,7 +341,7 @@ class Update(Computer):
         with tempfile.TemporaryDirectory() as directory:
             mark = Path(directory).resolve() / "it's the mark"
             window = OPEN([scripts.POWERSHELL, "-NoProfile", "-Command",
-                           f"Set-Content -LiteralPath {update._quoted(mark)} -Value $PID"])
+                           f"Set-Content -LiteralPath {about.for_powershell(mark)} -Value $PID"])
             self.assertEqual(window.wait(120), 0)
             self.assertEqual(mark.read_text(encoding="utf-8").strip(), str(window.pid))
 
@@ -491,6 +492,18 @@ class Lines(unittest.TestCase):
                       "it.\n",
                       out)
 
+    def test_uv_is_told_where_it_keeps_this_jobos_whatever_the_terminal_says(self):
+        commands = self.tmp / "bin"
+        (self.tool / "uv-receipt.toml").write_text(
+            receipt().replace("/opt/bin", commands.as_posix()), encoding="utf-8")
+        self.script.write_text(STAND_IN.replace(
+            "*words]) +", "*words, *map(os.environ.get, ('UV_TOOL_DIR', 'UV_TOOL_BIN_DIR'))]) +"),
+            encoding="utf-8")
+        with mock.patch.object(sys, "prefix", str(self.tool)):
+            _, noted = self.run_lines(UV_TOOL_DIR="another", UV_TOOL_BIN_DIR="another")
+        self.assertEqual((noted, self.err), (
+            [f"{asked} {self.kept} {commands}" for asked in (ASKED, FINISHED)], ""))
+
     def test_where_uv_does_not_start_that_counts_as_a_failure(self):
         self.uv.unlink()
         out, noted = self.run_lines()
@@ -499,10 +512,6 @@ class Lines(unittest.TestCase):
 
 
 class Quoted(unittest.TestCase):
-    def test_every_mark_that_powershell_takes_for_the_end_of_a_text_is_doubled(self):
-        self.assertEqual(update._quoted("C:\\o'b \u2018c\u2019 \u201ad\u201b"),
-                         "'C:\\o''b \u2018\u2018c\u2019\u2019 \u201a\u201ad\u201b\u201b'")
-
     def test_the_lines_hold_no_double_quotation_mark(self):
         """A command line would carry one in another form."""
         self.assertNotIn('"', update._window_lines(

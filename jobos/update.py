@@ -450,8 +450,10 @@ def _hindrance(found: Found, copy: bool) -> str | None:
     """Why the update cannot go on, and what to do; None where it can."""
     if found.uv is None:
         return ("`uv`, with which JobOS is brought up to date, was not found: neither on the PATH "
-                "nor where its installer puts it. The install line installs it, and brings JobOS "
-                f"up to date as well:\n    {_install_line()}\n{_by_other_means(copy)}")
+                "nor where its installer puts it. " + _with_install_line(
+                    "The install line installs it, and brings JobOS up to date as well:",
+                    "install it, one after the other in PowerShell, and bring JobOS up to date as "
+                    "well:") + f"\n{_by_other_means(copy)}")
     if not found.of_uv:
         return (f"this JobOS was not installed with uv, whose receipt is not in {_environment()}. "
                 "Bring it up to date in the way in which it was installed. Nothing was changed. "
@@ -475,14 +477,26 @@ def _hindrance(found: Found, copy: bool) -> str | None:
 
 
 def _install_line(source: str | None = None) -> str:
-    """The line that installs JobOS on this computer. With `source` it installs what is there, over
-    the JobOS that is installed, and whatever that one was installed from. On Windows these are two
-    lines then: one with both is longer than a terminal is wide, and a triple click there takes the
-    row of it that it was made on."""
+    """The line that installs JobOS on this computer, where uv keeps this one. With `source` it
+    installs what is there, over the JobOS that is installed, and whatever that one was installed
+    from. What the script has to be told stands before the shell that runs it, behind the pipe. On
+    Windows it stands in lines of its own, one for each variable: a line with all of it is longer
+    than a terminal is wide, and a triple click there takes the row of it that it was made on."""
     if autostart._system() == "win32":
-        return (f"$env:JOBOS_SOURCE = '{source}'\n" if source else "") + INSTALL_LINES["win32"]
+        told = about.named_places() | ({"JOBOS_SOURCE": source} if source else {})
+        return "\n".join([*about.powershell_lines(told), INSTALL_LINES["win32"]])
     line = INSTALL_LINES["wget" if not shutil.which("curl") and shutil.which("wget") else ""]
-    return line.replace("| sh", f"| JOBOS_SOURCE={source} sh") if source else line
+    told = (f"JOBOS_SOURCE={source} " if source else "") + about.line_start()
+    return line.replace("| sh", f"| {told}sh")
+
+
+def _with_install_line(one: str, several: str, source: str | None = None) -> str:
+    """The install line (`_install_line`), set in below the words that lead to it: `one` where it is
+    a single line, and `several` behind the number of its lines where Windows needs more."""
+    lines = _install_line(source).split("\n")
+    if len(lines) > 1:
+        one = f"These {('two', 'three', 'four')[len(lines) - 2]} lines {several}"
+    return "\n    ".join([one, *lines])
 
 
 def _fixed_commit() -> str | None:
@@ -500,12 +514,11 @@ def _stays_at(commit: str) -> str:
     stands in the window of an update, which Enter closes, so what shows it once more is named."""
     from jobos.server import engines
 
-    lines = _install_line(engines.REPOSITORY).split("\n")
-    brings = ("This line brings the newest one again:" if len(lines) == 1 else
-              "These two lines bring the newest one again, one after the other in PowerShell, and "
-              "`jobos update --finish` shows them once more:")
-    return "\n    ".join([f"This JobOS was installed from one fixed commit, {commit[:7]}, and "
-                          f"stays at it: `jobos update` finds nothing newer. {brings}", *lines])
+    return (f"This JobOS was installed from one fixed commit, {commit[:7]}, and stays at it: "
+            "`jobos update` finds nothing newer. " + _with_install_line(
+                "This line brings the newest one again:",
+                "bring the newest one again, one after the other in PowerShell, and `jobos update "
+                "--finish` shows them once more:", engines.REPOSITORY))
 
 
 # -- the second half -------------------------------------------------------------------------
@@ -1029,10 +1042,11 @@ class _Finish:
 # -- uv's part, and the command ---------------------------------------------------------------
 
 def _ask_uv(words: list[str]) -> int:
-    """Run uv, and return the status with which it ends. Where this command is ended meanwhile, uv
-    comes to its own end: it takes the installed JobOS away before the newer one is in its place,
-    and ended in between it would leave no `jobos` command. A Ctrl-C reaches it by itself."""
-    return subprocess.Popen(words).wait()
+    """Run uv in the place where it keeps this JobOS, and return the status with which it ends.
+    Where this command is ended meanwhile, uv comes to its own end: it takes the installed JobOS
+    away before the newer one is in its place, and ended in between it would leave no `jobos`
+    command. A Ctrl-C reaches it by itself."""
+    return subprocess.Popen(words, env={**os.environ, **about.tool_places()}).wait()
 
 
 def _become(words: list[str]) -> None:
@@ -1072,9 +1086,12 @@ def _not_done(dirs: paths.Dirs, journal: dict, why: str, whole: bool = False) ->
         said = (f"jobos: {why} Nothing was changed, and what runs goes on. If this computer has no "
                 f"network now, run {_again_with(journal['copy_records'])} again once it has one.")
     else:
-        said = (f"jobos: {why} The update has ended nothing. The install line brings JobOS up to "
-                "date as well, and installs it anew where uv cannot upgrade it:\n"
-                f"    {_install_line()}\n{_by_other_means(journal['copy_records'])}")
+        said = (f"jobos: {why} The update has ended nothing. " + _with_install_line(
+                    "The install line brings JobOS up to date as well, and installs it anew where "
+                    "uv cannot upgrade it:",
+                    "bring JobOS up to date as well, one after the other in PowerShell, and "
+                    "install it anew where uv cannot upgrade it:")
+                + f"\n{_by_other_means(journal['copy_records'])}")
     if ended:
         which = _joined([f"the {_NOUN[role]}" for role in ended])
         said += (f" `jobos update --finish` starts {which} again, which an earlier update had "
@@ -1101,13 +1118,6 @@ def _upgrade(dirs: paths.Dirs, found: Found, journal: dict) -> int:
 
 
 # -- the window, on Windows ------------------------------------------------------------------
-
-def _quoted(text: object) -> str:
-    """A text as one word of PowerShell, which reads everything between two of its single
-    quotation marks as it stands. Besides the plain mark it takes four typographic ones for such a
-    mark, and two of any in a row for one that belongs to the text."""
-    return "'" + re.sub("(['\u2018\u2019\u201a\u201b])", r"\1\1", str(text)) + "'"
-
 
 def _archive() -> str | None:
     """JobOS alone, with its extras, and the packed archive that uv's receipt says it was installed
@@ -1147,22 +1157,27 @@ def _window_lines(uv: list[str], python: str, tool: Path, waits_for: list[int], 
     no `jobos` command. The installed JobOS finishes the update in every case, because the roles
     have to run again. `copy` is whether the person has asked for a copy of the records, and
     `fetched` whether uv has the newest JobOS already. It then goes without the network, and asks
-    there only where that fails.
+    there only where that fails. uv is told where it keeps this JobOS, whatever the terminal says
+    in which the command was typed.
 
     Every word that is no plain one stands in single quotation marks, and nothing here needs a
     double one, which a command line would carry in another form. The request for Enter is a
     line that the window prints like the others, and not the words that `Read-Host` is given:
     Windows PowerShell 5.1 leaves those out of an output that another program reads, so a
     test there would not see what the window asks."""
-    install = _quoted(f"    {_install_line()}")
-    under = _quoted(os.path.join(tool, ""))
-    upgrade = f"& {' '.join(map(_quoted, uv))} {' '.join(UPGRADE)}"
+    quoted = about.for_powershell
+    places = "".join(f"\n{line}" for line in about.powershell_lines(about.tool_places()))
+    install = "\n            ".join(f"Write-Host {quoted(line)}" for line in _with_install_line(
+        "The install line installs it anew:",
+        "install it anew, one after the other in PowerShell:").split("\n"))
+    under = quoted(os.path.join(tool, ""))
+    upgrade = f"& {' '.join(map(quoted, uv))} {' '.join(UPGRADE)}"
     asks = (f"""{upgrade} --offline
     if ($LASTEXITCODE -ne 0) {{
         {upgrade}
     }}""" if fetched else upgrade)
     begins = "uv installs what it has fetched ..." if fetched else "Asking uv for the newest ..."
-    return f"""Set-Content -LiteralPath {_quoted(mark)} -Value $PID
+    return f"""Set-Content -LiteralPath {quoted(mark)} -Value $PID{places}
 Write-Host 'JobOS is brought up to date in this window. Leave it open until it asks for Enter.'
 Wait-Process -Id {','.join(map(str, waits_for))} -ErrorAction SilentlyContinue
 foreach ($second in 0..{seconds}) {{
@@ -1182,18 +1197,17 @@ if ($left) {{
     {asks}
     if ($LASTEXITCODE -ne 0) {{
         Write-Host 'uv did not bring JobOS up to date. What it said stands above.'
-        & {_quoted(python)} {' '.join(VERSION)} | Out-Null
+        & {quoted(python)} {' '.join(VERSION)} | Out-Null
         if ($LASTEXITCODE -eq 0) {{
             Write-Host 'Nothing was changed. If this computer has no network now, run'
             Write-Host '{_again_with(copy)} again once it has one.'
         }} else {{
-            Write-Host 'The install line installs it anew:'
-            Write-Host {install}
-            Write-Host {_quoted(_by_other_means(copy))}
+            {install}
+            Write-Host {quoted(_by_other_means(copy))}
         }}
     }}
 }}
-& {_quoted(python)} {' '.join(FINISH)}
+& {quoted(python)} {' '.join(FINISH)}
 Write-Host 'Press Enter to close this window.'
 $null = Read-Host"""
 

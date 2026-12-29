@@ -177,11 +177,17 @@ def named_places() -> dict[str, str]:
     return places
 
 
-def _for_powershell(text: str) -> str:
+def for_powershell(text: object) -> str:
     """`text` as one word of PowerShell, which reads everything between two of its single
     quotation marks as it stands. Besides the plain mark it takes four typographic ones for
     such a mark, and two of any in a row for one that belongs to the text."""
-    return "'" + re.sub("(['\u2018\u2019\u201a\u201b])", r"\1\1", text) + "'"
+    return "'" + re.sub("(['\u2018\u2019\u201a\u201b])", r"\1\1", str(text)) + "'"
+
+
+def powershell_lines(variables: dict[str, str]) -> list[str]:
+    """The statements that set these variables in PowerShell, one for each. They hold until its
+    window is closed: it has no form that sets a variable for one program."""
+    return [f"$env:{name} = {for_powershell(value)}" for name, value in variables.items()]
 
 
 def line_start() -> str:
@@ -190,10 +196,9 @@ def line_start() -> str:
     are none.
 
     It belongs directly before the program that is to get them. A shell of Linux or macOS sets
-    them for that one program, and not for the next one of a pipe. PowerShell has no such form:
-    there they hold until the terminal is closed.
+    them for that one program, and not for the next one of a pipe.
     """
-    places = named_places().items()
+    places = named_places()
     if sys.platform == "win32":
-        return "".join(f"$env:{name} = {_for_powershell(place)}; " for name, place in places)
-    return "".join(f"{name}={shlex.quote(place)} " for name, place in places)
+        return "".join(f"{line}; " for line in powershell_lines(places))
+    return "".join(f"{name}={shlex.quote(place)} " for name, place in places.items())
