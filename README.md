@@ -70,15 +70,18 @@ look at your day in a browser, on the computer that keeps the recordings:
 jobos server page
 ```
 
-This prints an address, which works once and for two minutes. The page shows the last twelve hours
-as a bar for each computer, with a block where something was recorded. In the first hour that is a
-small one, near the right end. Click on it, and you see the screen at that moment and can play the
-recording from there. What is recorded now shows within about ten minutes.
+This prints an address, which works once and for two minutes. The page opens with the newest picture
+that was recorded. Above it stands a bar for each computer with its last twelve hours, and in the
+bar a block where something was recorded: in the first hour a small one, near the right end. Click
+into a block to see the screen at that moment, and play the recording from there. What is recorded
+now shows within about ten minutes.
 
 ## What you can do with it
 
-- [Look at a day](docs/page.md): see the screen at any recorded moment, and play it with sound.
-- [Read what was said in a meeting](docs/meetings.md), your own words apart from the others'.
+- [Look at a day](docs/page.md): see the screen at any recorded moment, play it with sound, or
+  choose a stretch of the day and watch that.
+- [Read what was said in a meeting](docs/meetings.md), your own words apart from the others', and
+  find a word in all of your meetings.
 - [Find when words stood on a screen](docs/screen-words.md), and see that screen again.
 - [Keep what is known about a job](docs/notes.md): what it is about, who is who, how things are done.
 - [Let an AI agent answer from the recordings and the notes](docs/agents.md): Hermes Agent, which
