@@ -342,14 +342,16 @@ class InSmall(Case):
     def test_the_view_of_all_windows_on_kde_is_told_by_a_window_that_only_takes_the_mouse(self):
         """KDE draws that view itself and lays such a window over the whole screen meanwhile. On
         Cinnamon there always is one."""
-        catcher = self.server.add(popup=True, mouse_only=True, box=(0, 0, *SCREEN))
-        for name, box, found in (("KWin", (0, 0, *SCREEN), ["Editor", "Away", "Vault"]),
-                                 ("KWin", (0, 0, 36, 36), ["Editor"]),
-                                 ("Mutter (Muffin)", (0, 0, *SCREEN), ["Editor"])):
+        catcher = self.server.windows[self.server.add(popup=True, mouse_only=True)]
+        for name, box, drawn, found in (
+                ("KWin", (0, 0, *SCREEN), True, ["Editor", "Away", "Vault"]),
+                ("KWin", (0, 0, *SCREEN), False, ["Editor"]),
+                ("KWin", (0, 0, 36, 36), True, ["Editor"]),
+                ("Mutter (Muffin)", (0, 0, *SCREEN), True, ["Editor"])):
             [own] = self.server.holds["_NET_SUPPORTING_WM_CHECK"]
             self.server.windows[own].holds["_NET_WM_NAME"] = name
-            self.server.windows[catcher].box = box
-            self.assertEqual(self.apps(), found, name)
+            catcher.box, catcher.drawn = box, drawn
+            self.assertEqual(self.apps(), found, (name, box, drawn))
 
     def test_other_windows_beside_the_list_are_no_such_pictures(self):
         """A menu, one that only takes the mouse, and one that a window manager frames."""
