@@ -5,12 +5,12 @@
 JobOS can leave applications out of what it records. The password managers that it knows are on the
 list from the start, and you can put any other application on it. Look whether yours is there.
 
-So far it does this on a Mac:
+So far it does this on a Mac and on Windows:
 
 | System | What becomes of an application on the list |
 |---|---|
 | macOS | its windows are in no picture, and what it plays is left out. The microphone goes on and hears what comes out of the loudspeakers. The rest of the screen and all other sound are recorded |
-| Windows | it is recorded like everything else. This part is not built yet |
+| Windows | while one of its windows can be seen, the whole picture is plain gray. The sound goes on, with what the application plays |
 | Linux with X11 | it is recorded like everything else. This part is not built yet |
 | Linux with Wayland | it is recorded like everything else. These desktops tell no program which windows are open |
 
@@ -20,6 +20,13 @@ Pause the recording before you open your password manager there. A pause can end
 ```
 jobos client pause --for 5m
 ```
+
+- [The list](#the-list)
+- [What the recording of a Mac shows](#what-the-recording-of-a-mac-shows)
+- [What the recording of a Windows computer shows](#what-the-recording-of-a-windows-computer-shows)
+- [Changing it](#changing-it)
+- [Where the list is kept](#where-the-list-is-kept)
+- [Where the helper application is older](#where-the-helper-application-is-older)
 
 ## The list
 
@@ -60,6 +67,7 @@ So these things are recorded although the application is on the list:
   windows into the application's icon: System Settings, Desktop & Dock, "Minimize windows into
   application icon".
 - **The application inside another window,** as in that of a remote desktop.
+- **A call in the application, on Windows.** The sound goes on there. Pause JobOS for such a call.
 
 ## What the recording of a Mac shows
 
@@ -70,6 +78,28 @@ When you start such an application, or put one on the list that is open, the pic
 gray for a moment, mostly for less than a third of a second. macOS needs that long to leave the
 application out, and JobOS records no picture of which it does not know that the application is
 missing from it. If the picture stays gray, `jobos client status` says why.
+
+## What the recording of a Windows computer shows
+
+While any part of a window of the application can be seen, the whole picture is plain gray. JobOS
+does not take the one window out of the picture there, as it does on a Mac. The gray begins with the
+window and ends about one and a half seconds after it. Windows goes on drawing a window for a moment
+when it has gone, and JobOS records no picture that could still show it.
+
+So minimize or close your password manager when you have what you need. While it stands open in a
+corner, nothing else that you do is in the picture either. A window that is minimized, wholly behind
+other windows, on another virtual desktop or on a monitor that is not recorded makes nothing gray.
+
+The picture is gray as well while Windows shows the open windows in small, because the application
+can be one of them, also while it is minimized. That is so with Alt+Tab, in the task view and over a
+button of the task bar. It is so for about four seconds after a change to another virtual desktop.
+None of this happens while the application has no window at all.
+
+Some password managers keep their window out of every picture of the screen by themselves. For such
+a window nothing turns gray. The recording shows what is behind it, or a black place.
+
+If the picture stays gray, `jobos client status` says which application can be seen, or why JobOS
+cannot tell.
 
 ## Changing it
 

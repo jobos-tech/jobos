@@ -471,8 +471,9 @@ setup` tell them what that means here. What they are told goes by the module's a
 - `"cut"`: the system takes such an application out of the picture, and its sound out of the sound.
 
 The answer is a promise to the person, so a module gives one of the last two only where it keeps it
-on the desktop of this moment. Of the built-in modules, the one for macOS answers `"cut"` so far. It
-has an answer of its own, `"older"`, for a helper application that does not know the list.
+on the desktop of this moment. Of the built-in modules, the one for macOS answers `"cut"` so far,
+and the one for Windows `"plain"`. The one for macOS has an answer of its own, `"older"`, for a
+helper application that does not know the list.
 
 ## Programs of the module's own
 
