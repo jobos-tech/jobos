@@ -1,0 +1,554 @@
+"""What an agent stores of a task (`jobos.server.drafts`): each outcome, a reply with what it rests
+on, and who may store which."""
+
+import contextlib
+import unittest
+from unittest import mock
+
+from jobos.server import clock, drafts, forgetting, rests, statements, tasks
+from tests.replies_case import ASKED, REPLY, RepliesCase
+from tests.test_server_tasks import OTHER_CHAT, own, said
+
+IN_THE_CHAT = {"from": "chat", "quote": "the count of the north shelves"}
+PLACES = {
+    "chat": {"message": "1798000000005", "at": 1798000000.005},
+    "meeting": {"client": "c_1", "at": 1000.0, "until": 1004.5, "side": "them", "earliest": 900.0},
+    "screen": {"client": "c_1", "at": 1000.25, "until": 1000.25, "title": "count-9.md | Editor"},
+    "note": {"note": "n_0123456789ab", "title": "The count"},
+    "statement": {"statement": "s_0123456789ab", "at": 1000.0, "title": "It is counted."},
+}
+"""What is known of a thing of each kind."""
+
+
+def rows(*kinds, client=None):
+    """What `rests.look_up` gives for a thing of each of these kinds, on the computer `client`."""
+    return [{**dict.fromkeys(drafts._SOURCE), "number": number, "job": "acme", "kind": kind,
+             "quote": f"the words of the {kind}", **PLACES[kind],
+             "client": client if "client" in PLACES[kind] else None}
+            for number, kind in enumerate(kinds, 1)]
+
+
+class AReply(RepliesCase):
+    def paired(self):
+        """The identifier of a computer of the job."""
+        return self.store.pair(self.store.invite("acme"), "studio", "linux")[0].id
+
+    @contextlib.contextmanager
+    def looked_up(self, found):
+        """Have these rows be found whatever a reply says that it rests on, and none be gone."""
+        with mock.patch.object(rests, "look_up", return_value=found) as asked, \
+                mock.patch.object(forgetting, "gone", return_value=None):
+            yield asked
+
+    def test_it_awaits_the_person_with_what_it_rests_on(self):
+        task = self.filed()
+        self.clock.now += 60
+        answer = self.settle(task, what="whether the count includes the returns",
+                             rests_on=[IN_THE_CHAT])
+        self.assertEqual(answer, {"stored": [task], "left": [], "comes": "page"})
+        whole = self.tasks.task("acme", task)
+        self.assertEqual((whole["state"], whole["who"], whole["draft"], whole["what"]),
+                         ("ready", "you", REPLY, "whether the count includes the returns"))
+        [draft] = whole["drafts"]
+        self.assertEqual(draft, {
+            "id": draft["id"], "task": task, "conversation": whole["conversation"],
+            "state": "ready", "text": REPLY, "created": self.clock.now, "replaced": None,
+            "sent": None, "round": 1, "label": "", "writer": "chat", "loose": ["Monday"],
+            "back": None, "wrong": False, "gone": None, "rests_on": [{
+                "number": 1, "kind": "chat", "quote": "the count of the north shelves",
+                "at": 1798000000.005, "client": None, "side": None, "title": None, "note": None,
+                "statement": None, "message": whole["message"]}]})
+        self.assertEqual((whole["rests_on"], whole["parts"]), ([], []))
+        self.assertEqual(self.lines(), [], "it is the agent's work and no change of the person's")
+
+    def test_what_each_kind_of_source_has_is_kept_and_the_rest_is_none(self):
+        task, client = self.filed(), self.paired()
+        given = [{"from": kind} for kind in PLACES]
+        found = rows(*PLACES, client=client)
+        with self.looked_up(found) as asked:
+            self.settle(task, rests_on=given)
+        [(_, root, job, looked, things, by)] = [call.args for call in asked.call_args_list]
+        self.assertEqual((root, job, looked["id"], looked["conversation"], things, by.job),
+                         (self.root, "acme", task, self.tasks.task("acme", task)["conversation"],
+                          given, "acme"))
+        [draft] = self.tasks.task("acme", task)["drafts"]
+        self.assertEqual(draft["rests_on"], [
+            {**{key: row[key] for key in ("number", "kind", "quote", "at", "client", "side", "note",
+                                          "statement", "message")},
+             "title": row["title"] if row["kind"] == "screen" else None} for row in found])
+        self.assertEqual([tuple(row) for row in self.tasks._all(
+            "SELECT task, round, number, job, until, earliest, title FROM draft_sources")],
+            [(task, 1, row["number"], "acme", row["until"], row["earliest"],
+              row["title"] if row["kind"] == "screen" else None) for row in found])
+
+    def test_the_title_of_a_note_is_the_one_that_it_has_now(self):
+        """No copy of it is kept that would outlast the note, and the reply does not either."""
+        def written(title, **more):
+            return self.store.notes.write("acme", {"kind": "fact", "title": title, **more,
+                                                   "text": "The returns are counted apart."})[0]
+
+        note, task = written("Counting")["id"], self.filed()
+        self.settle(task, rests_on=[{"from": "note", "id": note, "quote": "returns are counted"}])
+
+        def title():
+            [draft] = self.tasks.task("acme", task)["drafts"]
+            return draft["rests_on"][0]["title"]
+
+        self.assertEqual(title(), "Counting")
+        written("How we count", id=note)
+        self.assertEqual(title(), "How we count")
+        self.store.notes.remove("acme", note)
+        [draft] = self.tasks.task("acme", task)["drafts"]
+        self.assertEqual((draft["text"], draft["rests_on"]), ("", []))
+
+    def test_a_reply_that_promises_is_stored_with_the_thing_to_do(self):
+        task = self.filed()
+        self.settle(task, text="Will do, you have it by Friday.", to_do="the list of the returns",
+                    by="2026-12-25", waits_for="Ben Sample")
+        whole = self.tasks.task("acme", task)
+        self.assertEqual((whole["state"], whole["to_do"], whole["by"], whole["whom"]),
+                         ("ready", "the list of the returns", "2026-12-25", "Ben Sample"))
+
+    def test_a_newer_one_takes_the_place_of_the_one_before(self):
+        task = self.filed()
+        self.settle(task, rests_on=[IN_THE_CHAT])
+        self.clock.now += 60
+        self.settle(task, text="No, they are apart.", word="shorter")
+        first, second = self.tasks.task("acme", task)["drafts"]
+        self.assertEqual((first["state"], first["replaced"], first["back"], first["round"]),
+                         ("superseded", self.clock.now,
+                          {"word": "shorter", "at": self.clock.now}, 1))
+        self.assertEqual((second["state"], second["back"], second["round"], second["rests_on"]),
+                         ("ready", None, 2, []))
+        self.assertEqual(len(first["rests_on"]), 1, "what an earlier one rested on stays with it")
+
+    def test_each_word_is_kept_with_the_reply_that_it_was_about(self):
+        task = self.filed()
+        for word in (None, "shorter", "we said Thursday"):
+            self.settle(task, word=word)
+        self.assertEqual([one["back"] and one["back"]["word"]
+                          for one in self.tasks.task("acme", task)["drafts"]],
+                         ["shorter", "we said Thursday", None])
+
+    def test_a_word_on_a_reply_that_was_sent_or_never_was_is_kept_nowhere(self):
+        task = self.filed()
+        self.settle(task, word="draft 12")
+        self.clock.now += 60
+        with self.store.transaction() as db:
+            db.execute("UPDATE drafts SET state = 'sent'")
+        self.settle(task, word="and now another one")
+        self.assertEqual([one["back"] for one in self.tasks.task("acme", task)["drafts"]],
+                         [None, None])
+
+    def test_choices_are_one_round_and_each_has_its_label(self):
+        task = self.filed()
+        self.settle(task)
+        self.clock.now += 1
+        self.settle(task, choices=[{"label": "Thursday", "text": "Thursday is fine."},
+                                   {"label": "Friday", "text": "Better on Friday."}],
+                    rests_on=[IN_THE_CHAT])
+        whole = self.tasks.task("acme", task)
+        self.assertEqual([(one["round"], one["label"], one["text"], one["state"],
+                           len(one["rests_on"])) for one in whole["drafts"]],
+                         [(1, "", REPLY, "superseded", 0),
+                          (2, "Thursday", "Thursday is fine.", "ready", 1),
+                          (2, "Friday", "Better on Friday.", "ready", 1)])
+
+    def test_the_words_that_stand_in_nothing_are_kept_with_the_reply(self):
+        """What the conversation has, what the person set for the job and what the reply rests on
+        count, and so does the brief of the job."""
+        self.store.job_settings.change("acme", {"person": "Adele Example", "others": ["Usi"],
+                                                "description": "The shelves of Acme"}, "command")
+        self.store.notes.write("acme", {"kind": "brief", "title": "Northgate",
+                                        "text": "It has 14 halls."})
+        task = self.filed()
+        self.deliver(own(6, "I look at Hall 3."), said(7, "Good.", files=["plan-7.md"],
+                                                       quote="See OPS-311 there"))
+        with self.looked_up(rows("screen", client=self.paired())):
+            self.settle(task, rests_on=[{"from": "screen"}], text=(
+                "Ask Ben or Usi, or Adele, of Acme in Northgate, about the 14 halls, Hall 3, "
+                "plan-7.md, OPS-311, count-9.md, the 15 others and Monday."))
+        [draft] = self.tasks.task("acme", task)["drafts"]
+        self.assertEqual(draft["loose"], ["15", "Monday"])
+
+    def test_the_title_of_a_note_and_the_sentence_of_a_statement_count_as_well(self):
+        """Neither is kept with the reply, so both are asked for when it is written."""
+        text = "The returns are counted apart."
+        note = self.store.notes.write("acme", {"kind": "document", "title": "Counting in Hall 7",
+                                               "text": text})[0]["id"]
+        [answer] = self.store.statements.write("acme", {
+            "writer": "chat", "document": note, "wording": statements.wording_of(text),
+            "statements": [{"kind": "decision", "text": "From 23 March on the returns are apart.",
+                            "quote": "returns are counted apart"}]},
+            self.root, clock.of(self.store, "acme"))["answers"]
+        task = self.filed()
+        self.settle(task, text="They are apart in Hall 7 from 23 March on, and not in Hall 8.",
+                    rests_on=[{"from": "note", "id": note, "quote": "returns are counted apart"},
+                              {"from": "statement", "id": answer["written"]["id"]}])
+        self.assertEqual(self.tasks.task("acme", task)["drafts"][0]["loose"], ["8"])
+
+    def test_a_text_is_stored_without_the_blanks_at_its_ends_and_with_its_lines(self):
+        task = self.filed()
+        self.settle(task, text="\n Yes.\n\nIt does.  \n", what=" whether\n it  does ")
+        whole = self.tasks.task("acme", task)
+        self.assertEqual((whole["draft"], whole["what"]), ("Yes.\n\nIt does.", "whether it does"))
+
+    def test_half_of_a_pair_of_signs_costs_no_reply(self):
+        task = self.filed()
+        self.settle(task, text="Yes \ud83d", what="so \ude00")
+        whole = self.tasks.task("acme", task)
+        self.assertEqual((whole["draft"], whole["what"]), ("Yes \ufffd", "so \ufffd"))
+
+    def test_only_a_reply_that_was_written_in_a_chat_says_how_it_comes(self):
+        for writer, outcome, comes in (("chat", "reply", "page"), ("mcp", "reply", "page"),
+                                       ("package", "reply", None), ("chat", "missing", None)):
+            with self.subTest(writer=writer, outcome=outcome):
+                task = self.filed(len(self.tasks.tasks("acme")) + 1)
+                self.assertEqual(self.settle(task, writer=writer, outcome=outcome,
+                                             text="Yes, it does.")["comes"], comes)
+
+    def test_a_reply_can_be_asked_for_what_was_set_aside(self):
+        task = self.filed(text="Thanks!")
+        self.assertEqual(self.tasks.task("acme", task)["state"], "aside")
+        self.settle(task, text="You are welcome.")
+        self.assertEqual(self.tasks.task("acme", task)["state"], "ready")
+
+
+class ForSeveral(RepliesCase):
+    def test_one_reply_to_three_messages_makes_them_one(self):
+        first, second, third = (self.filed(number) for number in (5, 6, 7))
+        self.settle(second, text="An earlier one.")
+        answer = self.settle(third, first, second)
+        self.assertEqual(answer["stored"], [first, second, third], "the first message leads")
+        whole = self.tasks.task("acme", first)
+        self.assertEqual((whole["draft"], [part["id"] for part in whole["parts"]]),
+                         (REPLY, [second, third]))
+        for part in (second, third):
+            shown = self.tasks.task("acme", part)
+            self.assertEqual((shown["state"], shown["draft"], shown["parts"]), ("ready", None, []))
+        self.assertEqual([one["state"] for one in self.tasks.task("acme", second)["drafts"]],
+                         ["superseded"], "one that a part had does not await the person any more")
+
+    def test_what_was_part_of_a_part_is_part_of_the_first(self):
+        first, second, third = (self.filed(number) for number in (5, 6, 7))
+        self.settle(second, third)
+        self.settle(first, second)
+        self.assertEqual([part["id"] for part in self.tasks.task("acme", first)["parts"]],
+                         [second, third])
+        self.assertEqual(self.tasks.task("acme", second)["parts"], [])
+
+    def test_a_task_that_gets_a_reply_of_its_own_is_part_of_no_other(self):
+        first, second, third = (self.filed(number) for number in (5, 6, 7))
+        self.settle(first, second, third)
+        self.settle(second, text="This one is another matter.")
+        self.assertEqual([part["id"] for part in self.tasks.task("acme", first)["parts"]], [third])
+        self.assertEqual([self.tasks.task("acme", one)["draft"] for one in (first, second)],
+                         [REPLY, "This one is another matter."])
+
+    def test_the_same_thing_in_another_chat_is_a_part_whichever_was_asked_first(self):
+        other, first = self.filed(5, chat=OTHER_CHAT), self.filed(6)
+        answer = self.settle(first, same_as=other)
+        self.assertEqual(answer["stored"], [first], "the reply goes to this one alone")
+        self.assertEqual([part["id"] for part in self.tasks.task("acme", first)["parts"]], [other])
+
+    def test_one_result_is_for_tasks_of_one_chat_unless_each_ends_by_itself(self):
+        first, other = self.filed(5), self.filed(6, chat=OTHER_CHAT)
+        for more in ({}, {"outcome": "missing", "text": "The date."},
+                     {"outcome": "to_do", "to_do": "send the list"}):
+            refused = self.refused(400, "bad_request", self.settle, first, other, **more)
+            self.assertEqual(str(refused), "One result is for tasks of one chat, and these are of "
+                                           "several.")
+        self.settle(first, other, outcome="done")
+        self.assertEqual([self.tasks.task("acme", one)["state"] for one in (first, other)],
+                         ["closed"] * 2)
+
+
+class WithoutAReply(RepliesCase):
+    def stands(self, task):
+        whole = self.tasks.task("acme", task)
+        return whole["state"], whole["why"]
+
+    def test_what_is_missing_makes_the_task_the_persons(self):
+        task = self.filed()
+        self.settle(task, outcome="missing", rests_on=[IN_THE_CHAT], what="whether it does",
+                    text="Whether the returns were counted.\nBen Sample could know it.")
+        whole = self.tasks.task("acme", task)
+        self.assertEqual((whole["state"], whole["missing"], whole["what"], whole["drafts"]),
+                         ("yours", "Whether the returns were counted. Ben Sample could know it.",
+                          "whether it does", []))
+        self.assertEqual([one["kind"] for one in whole["rests_on"]], ["chat"])
+
+    def test_what_is_to_be_done_makes_it_the_persons_with_its_day(self):
+        task = self.filed()
+        self.settle(task, outcome="to_do", to_do="send the list", by="2026-12-25",
+                    rests_on=[IN_THE_CHAT])
+        whole = self.tasks.task("acme", task)
+        self.assertEqual((whole["state"], whole["to_do"], whole["by"], len(whole["rests_on"])),
+                         ("yours", "send the list", "2026-12-25", 1))
+
+    def test_a_reply_ends_what_was_missing_and_leaves_what_is_to_be_done(self):
+        """What is left to do is of the task and not of one reply, so a reply that says nothing of
+        it takes nothing away. An empty text does."""
+        task = self.filed()
+        self.settle(task, outcome="missing", text="The date.", to_do="send the list",
+                    by="2026-12-25", rests_on=[IN_THE_CHAT])
+        self.settle(task, text="I send it.")
+        whole = self.tasks.task("acme", task)
+        self.assertEqual((whole["missing"], whole["to_do"], whole["by"], len(whole["rests_on"])),
+                         ("", "send the list", "2026-12-25", 1))
+        self.settle(task, by="2026-12-28")
+        whole = self.tasks.task("acme", task)
+        self.assertEqual((whole["to_do"], whole["by"]), ("send the list", "2026-12-28"))
+        self.settle(task, to_do="call Ben Sample")
+        whole = self.tasks.task("acme", task)
+        self.assertEqual((whole["to_do"], whole["by"], whole["rests_on"]),
+                         ("call Ben Sample", None, []), "another thing has a day of its own")
+        self.settle(task, to_do="")
+        whole = self.tasks.task("acme", task)
+        self.assertEqual((whole["to_do"], whole["by"], whole["rests_on"]), ("", None, []))
+        self.assertEqual(self.tasks._all("SELECT * FROM draft_sources"), [])
+
+    def test_what_a_text_rests_on_stays_as_long_as_the_text_does(self):
+        """A deletion finds the words of an agent by these rows alone."""
+        task = self.filed()
+
+        def resting():
+            return [(row["round"], row["number"], row["quote"]) for row in self.tasks._all(
+                "SELECT round, number, quote FROM draft_sources ORDER BY round, number")]
+
+        def quote(words):
+            return {"rests_on": [{"from": "chat", "quote": words}]}
+
+        self.settle(task, outcome="missing", text="The date.", what="whether it does",
+                    **quote("Did the count of"))
+        self.settle(task, outcome="to_do", to_do="call Ben Sample", **quote("the north shelves"))
+        before = [(0, 1, "Did the count of"), (0, 2, "the north shelves")]
+        self.assertEqual(resting(), before, "what is asked is still said in the words of before")
+        self.settle(task, what="whether the count does", **quote("include the returns"))
+        self.assertEqual(resting(), [*before, (1, 1, "include the returns")], "and the thing to do")
+        self.settle(task, outcome="nothing", text="It is settled.", **quote("shelves include the"))
+        self.assertEqual(resting()[2], (0, 3, "shelves include the"))
+        self.settle(task, outcome="open")
+        self.settle(task, what="whether it does", to_do="")
+        self.assertEqual(len(resting()), 4, "the reason is still there")
+        self.settle(task, outcome="nothing", text="It is done.")
+        self.assertEqual(len(resting()), 4, "and what is asked, now")
+
+    def test_a_new_result_takes_the_place_of_a_reply_that_was_lost(self):
+        for number, more in enumerate(({}, {"outcome": "missing", "text": "The date."},
+                                       {"outcome": "to_do", "to_do": "call"}, None), 1):
+            task = self.filed(number)
+            with self.store.transaction() as db:
+                self.tasks.put(db, task, "yours", self.clock.now, lost_at=1000.0)
+            self.assertEqual(self.tasks.task("acme", task)["lost"], 1000.0)
+            if more is None:
+                self.tasks.draft("acme", task, REPLY)
+            else:
+                self.settle(task, **more)
+            self.assertIsNone(self.tasks.task("acme", task)["lost"], more)
+
+    def test_a_reply_whose_words_were_taken_out_says_when(self):
+        task = self.filed()
+        self.settle(task)
+        with self.store.transaction() as db:
+            db.execute("UPDATE drafts SET text = '', gone_at = 2000.0")
+        [draft] = self.tasks.task("acme", task)["drafts"]
+        self.assertEqual((draft["text"], draft["gone"]), ("", 2000.0))
+
+    def test_whom_the_person_waits_for_is_said_by_each_reply_anew(self):
+        task = self.filed()
+        self.settle(task, text="Which one do you mean?", waits_for="Ben Sample")
+        self.settle(task)
+        self.assertEqual(self.tasks.task("acme", task)["whom"], "")
+
+    def test_what_is_asked_stays_where_a_later_result_does_not_say_it(self):
+        task = self.filed()
+        self.settle(task, what="whether it does")
+        self.settle(task, text="Yes.")
+        self.assertEqual(self.tasks.task("acme", task)["what"], "whether it does")
+
+    def test_a_result_without_a_reply_retires_the_one_that_was_there(self):
+        for number, more in enumerate((
+                {"outcome": "missing", "text": "The date."}, {"outcome": "nothing"},
+                {"outcome": "to_do", "to_do": "send the list"}, {"outcome": "taken"},
+                {"outcome": "waiting", "waits_for": "Ben Sample"}, {"outcome": "done"},
+                {"outcome": "open"}), 1):
+            with self.subTest(outcome=more["outcome"]):
+                task = self.filed(number)
+                self.settle(task)
+                self.settle(task, word="not that", **more)
+                whole = self.tasks.task("acme", task)
+                self.assertEqual((whole["draft"], [(one["state"], one["back"]["word"])
+                                                   for one in whole["drafts"]]),
+                                 (None, [("superseded", "not that")]))
+
+    def test_none_is_needed_closes_the_task_and_its_reason_is_kept(self):
+        task, other = self.filed(5), self.filed(6)
+        self.settle(task, outcome="nothing", text="Ben has answered.")
+        self.assertEqual((*self.stands(task), self.tasks.task("acme", task)["note"]),
+                         ("closed", "no_reply", "Ben has answered."))
+        self.tasks.card("acme", other, "card-1", "blocked", "It hangs on a file.")
+        self.settle(other, outcome="nothing")
+        self.assertEqual((*self.stands(other), self.tasks.task("acme", other)["note"]),
+                         ("closed", "no_reply", "It hangs on a file."))
+        self.assertEqual(self.lines(), [("program", "task_closed", str(task)),
+                                        ("program", "task_closed", str(other))])
+
+    def test_a_task_waits_for_somebody_is_done_or_is_with_the_agent(self):
+        waits, done, taken = (self.filed(number) for number in (5, 6, 7))
+        self.settle(waits, outcome="waiting", waits_for="  Ben Sample ")
+        self.assertEqual((self.stands(waits), self.tasks.task("acme", waits)["whom"]),
+                         (("waiting", None), "Ben Sample"))
+        self.settle(done, outcome="done")
+        self.assertEqual(self.stands(done), ("closed", "done"))
+        self.settle(taken, outcome="taken")
+        self.assertEqual(self.stands(taken), ("working", None))
+        self.settle(waits, outcome="waiting", waits_for="Ben Sample")
+        self.assertEqual(self.lines(), [("program", "task_waiting", str(waits)),
+                                        ("program", "task_closed", str(done))],
+                         "and what changed nothing leaves no line")
+
+    def test_a_task_that_is_opened_again_is_kept(self):
+        """The person said so, and no later message of their own takes it off the list again."""
+        closed, new = self.filed(5), self.filed(6)
+        self.tasks.close("acme", closed, "dismissed")
+        for task, kept in ((closed, 1), (new, 0)):
+            self.settle(task, outcome="open")
+            self.assertEqual(self.stands(task), ("yours", None))
+            [row] = self.tasks._all("SELECT kept FROM tasks WHERE id = ?", (task,))
+            self.assertEqual(row["kept"], kept)
+        self.assertEqual(self.lines()[1:], [("program", "task_taken", str(closed)),
+                                            ("program", "task_taken", str(new))])
+
+
+class WhoStores(RepliesCase):
+    MORE = {"missing": {"text": "The date."}, "to_do": {"to_do": "send the list"},
+            "waiting": {"waits_for": "Ben Sample"}}
+
+    def guess(self, number=5):
+        """A task that was set aside because the person wrote there after it."""
+        task = self.filed(number)
+        self.deliver(own(number + 1, "sure, later today"))
+        self.assertEqual(self.tasks.task("acme", task)["why"], "own_words")
+        return task
+
+    def test_each_writer_stores_what_the_design_gives_it_and_nothing_else(self):
+        self.assertEqual(drafts.WRITERS, {
+            "look": ("reply", "missing", "nothing", "to_do"), "pass": ("done", "to_do", "open"),
+            "chat": drafts.OUTCOMES, "mcp": drafts.OUTCOMES,
+            "package": ("reply", "missing", "done"), "unattended": ()})
+        number = 0
+        for writer, may in drafts.WRITERS.items():
+            for outcome in drafts.OUTCOMES if writer not in ("look", "unattended") else ():
+                with self.subTest(writer=writer, outcome=outcome):
+                    number += 10
+                    task = self.guess(number)
+                    more = {"writer": writer, "outcome": outcome, **self.MORE.get(outcome, {})}
+                    if outcome in may:
+                        self.assertEqual(self.settle(task, **more)["stored"], [task])
+                    else:
+                        refused = self.refused(403, "not_here", self.settle, task, **more)
+                        self.assertEqual(str(refused), f"`{outcome}` is not stored from here. This "
+                                         f"run may store {', '.join(f'`{one}`' for one in may)}.")
+
+    def test_another_run_of_the_agent_stores_nothing(self):
+        task = self.filed()
+        for outcome in drafts.OUTCOMES:
+            refused = self.refused(403, "unattended", self.settle, task, writer="unattended",
+                                   outcome=outcome, **self.MORE.get(outcome, {}))
+        self.assertIn("so nothing was stored", str(refused))
+
+    def test_a_look_is_none_as_long_as_nothing_starts_one(self):
+        task = self.filed()
+        refused = self.refused(404, "no_look", self.settle, task, writer="look", look=57)
+        self.assertEqual(str(refused), "This job has no look of that number.")
+        for more in ({"writer": "look"}, {"writer": "look", "look": "57"},
+                     {"writer": "look", "look": True}, {"writer": "chat", "look": 57}):
+            refused = self.refused(400, "bad_request", self.settle, task, **more)
+            self.assertIn("`look` is the number of the look that writes", str(refused))
+
+    def test_the_pass_settles_only_what_was_set_aside(self):
+        guess, short, new = self.guess(5), self.filed(7, "Thanks!"), self.filed(8)
+        for task, why in ((new, "new"), (new, "yours")):
+            with self.store.transaction() as db:
+                self.tasks.put(db, task, why, self.clock.now)
+            for outcome in drafts.WRITERS["pass"]:
+                refused = self.refused(409, "not_yours", self.settle, task, writer="pass",
+                                       outcome=outcome, **self.MORE.get(outcome, {}))
+                self.assertEqual(str(refused), f"Task {task} is none of those that were set aside "
+                                               "as answered or as too short.")
+        with self.store.transaction() as db:
+            self.tasks.put(db, new, "aside", self.clock.now, why="no_reply")
+        self.refused(409, "not_yours", self.settle, new, writer="pass", outcome="done")
+        self.settle(guess, short, writer="pass", outcome="done")
+        self.assertEqual([(self.tasks.task("acme", task)["state"], self.tasks.task("acme", task)[
+            "why"]) for task in (guess, short)], [("closed", "own_words"), ("closed", "short")],
+            "each keeps the word that it has")
+        self.refused(409, "closed", self.settle, guess, writer="pass", outcome="open")
+
+    def test_what_the_pass_puts_on_the_list_again_is_not_kept(self):
+        """The person did not bring it back, and what they write next can be the answer."""
+        task = self.guess()
+        self.settle(task, writer="pass", outcome="open")
+        [row] = self.tasks._all("SELECT state, kept FROM tasks WHERE id = ?", (task,))
+        self.assertEqual(tuple(row), ("yours", 0))
+
+    def test_the_writer_of_a_reply_is_kept(self):
+        for number, writer in enumerate(("chat", "mcp", "package"), 1):
+            task = self.filed(number)
+            self.settle(task, writer=writer)
+            self.assertEqual(self.tasks.task("acme", task)["drafts"][0]["writer"], writer)
+
+    def test_a_draft_without_a_writer_rests_on_nothing(self):
+        task = self.filed()
+        self.tasks.draft("acme", task, REPLY)
+        [draft] = self.tasks.task("acme", task)["drafts"]
+        self.assertEqual((draft["writer"], draft["rests_on"], draft["loose"], draft["label"]),
+                         ("", [], [], ""))
+
+
+class ForAChat(RepliesCase):
+    def test_a_task_is_given_with_how_it_stands_and_the_reply_that_is_there(self):
+        task = self.filed()
+        self.settle(task, rests_on=[IN_THE_CHAT], to_do="send the list", what="whether it does")
+        whole, given = self.tasks.task("acme", task), self.for_chat(task)
+        self.assertEqual(given["stands"], {
+            "state": "ready", "why": None, "who": "you", "whom": "", "what": "whether it does",
+            "missing": "", "to_do": "send the list", "by": None, "rests_on": []})
+        self.assertEqual((given["drafts"], given["word"]), (whole["drafts"], None))
+        self.assertEqual([one["text"] for one in given["tasks"]], [ASKED])
+        self.assertRegex(given["seen"], r"\A1798000000005\.[0-9a-f]{12}\Z")
+
+    def test_a_reply_that_does_not_await_the_person_is_not_given(self):
+        task = self.filed()
+        self.settle(task)
+        self.settle(task, outcome="missing", text="The date.")
+        given = self.for_chat(task)
+        self.assertEqual((given["drafts"], given["word"], given["stands"]["missing"]),
+                         ([], None, "The date."))
+
+    def test_the_last_word_on_a_reply_is_given_until_another_one_has_come(self):
+        task = self.filed()
+        self.settle(task)
+        self.settle(task, outcome="missing", text="The date.", word="we said Thursday")
+        self.assertEqual(self.for_chat(task)["word"], {"word": "we said Thursday", "text": REPLY})
+        self.settle(task)
+        self.assertIsNone(self.for_chat(task)["word"])
+
+    def test_a_part_is_given_as_the_whole_that_it_belongs_to(self):
+        first, second, third = (self.filed(number) for number in (5, 6, 7))
+        self.settle(first, second, third)
+        given = self.for_chat(second)
+        self.assertEqual([one["number"] for one in given["tasks"]], [first, second, third])
+        self.assertEqual([one["text"] for one in given["drafts"]], [REPLY])
+
+    def test_a_task_that_the_job_does_not_have_is_not_found(self):
+        task = self.filed(job="globex")
+        for number in (task, 999, "abc"):
+            with self.assertRaises(tasks.TasksError) as caught:
+                self.for_chat(number)
+            self.assertEqual(caught.exception.code, "not_found")
+
+
+if __name__ == "__main__":
+    unittest.main()

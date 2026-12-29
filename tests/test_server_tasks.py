@@ -7,6 +7,8 @@ from unittest import mock
 
 from jobos.client.reader import plan as reader_plan
 from jobos.server import changes as changes_module
+from jobos.server import forgetting
+from jobos.server import notes as notes_module
 from jobos.server import tasks as tasks_module
 from jobos.server.tasks import Tasks, TasksError
 
@@ -14,6 +16,9 @@ SINCE = 1_798_000_000_000  # when the reader was switched on, in milliseconds si
 CHAT = "19:abc@thread.v2"
 OTHER_CHAT = "19:def@thread.v2"
 LISTED = {"id": CHAT, "title": "Ben Sample", "section": "chats", "index": 0, "unread": False}
+UNSOURCED = {"round": 1, "label": "", "writer": "", "loose": [], "back": None, "wrong": False,
+             "gone": None, "rests_on": []}
+"""What one task says of its first draft beside what `Tasks.draft` answers of it."""
 
 
 class Clock:
@@ -120,6 +125,9 @@ class TasksCase(unittest.TestCase):
         self.connection.execute("CREATE TABLE jobs (slug TEXT PRIMARY KEY)")
         self.connection.execute("INSERT INTO jobs VALUES ('acme'), ('globex')")
         changes_module.install(self.connection)
+        # What is told of one task has what its drafts rest on, and of a note its title.
+        self.connection.execute(forgetting.TABLES)
+        notes_module.install(self.connection)
         self.tasks = Tasks(self.connection, threading.RLock(), clock=self.clock)
 
     def open(self, timeout=30):
@@ -144,10 +152,11 @@ class TasksCase(unittest.TestCase):
         return self.tasks.file(job, client, delivery(*reads, **more))
 
     def tables(self):
-        """The tables of the tasks, without the two that stand beside them here."""
+        """The tables of the tasks, without those that stand beside them here."""
         rows = self.connection.execute("SELECT name FROM sqlite_master WHERE type = 'table' "
                                        "AND name NOT LIKE 'sqlite_%' "
-                                       "AND name NOT IN ('jobs', 'changes') ORDER BY name")
+                                       "AND name NOT IN ('jobs', 'changes', 'notes', "
+                                       "'draft_sources') ORDER BY name")
         return [row["name"] for row in rows]
 
     def count(self, table, job="acme"):
@@ -986,7 +995,7 @@ class Drafts(TasksCase):
                                        "sent": None})
                 whole = self.tasks.task("acme", task)
                 self.assertEqual((whole["state"], whole["why"], whole["drafts"]),
-                                 ("ready", None, [got]))
+                                 ("ready", None, [{**got, **UNSOURCED}]))
 
     def test_a_newer_draft_supersedes_the_one_that_awaited_the_person(self):
         task = self.filed()
@@ -1875,7 +1884,7 @@ class Answering(TasksCase):
                     "id": draft, "task": task, "conversation": chat, "state": "sent",
                     "text": "It is attached.", "created": self.clock.now - 60, "replaced": None,
                     "sent": {"conversation": chat, "message": str(SINCE + 50), "share": 0.857,
-                             "how": how}}])
+                             "how": how}, **UNSOURCED}])
 
     def test_an_answer_without_the_draft_closes_the_task_as_answered(self):
         task, _ = self.drafted()

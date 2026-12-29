@@ -1,0 +1,603 @@
+"""What an agent stores of a task: a reply that the person can send, held to what it rests on.
+
+A person asks their agent for a reply to a message, and the agent stores one result for the task of
+that message (`settle`): the reply itself, what has to be known for one, that none is needed, or
+what is to be done. The person reads it, changes it and sends it. Nothing here sends anything.
+
+A wrong reply that is sent is worse than none, and no program can tell whether one is right. What
+one can tell is held here, in this order:
+
+1. each task is one that this writer may settle, and it is open;
+2. nobody wrote in the conversation since the writer was given it, and no message of it was edited
+   or deleted (`seen`);
+3. each quote stands where it is said to stand (`jobos.server.rests`);
+4. the texts are no longer than they may be (`MOST`);
+5. the reply holds nothing that looks like a password or a key;
+6. the day by which something is to be done is one that can be meant.
+
+The first check that fails refuses the result, and a result that is refused leaves nothing behind.
+The quotes are looked for before the transaction that writes, because that takes a while and every
+delivery of a reader waits for the records meanwhile. So the first three are held again within it: a
+message that was filed in between refuses the reply like any other, and so does a deletion of
+something that it rests on (`jobos.server.forgetting`).
+
+Who writes says what may be stored (`WRITERS`). In a chat the person is there, and the agent stores
+whatever they say. The daily pass looks through what was set aside by a guess and says of each
+whether the guess was right. A run that nobody watches stores nothing.
+
+The replies that one call stores are one *round*. There are several only where the answer is the
+person's to choose, each with a label. What a round rests on is kept beside it, in the words of the
+place itself. What was said of a task without a reply, as what is missing for one, rests on round 0.
+A deletion finds by these rows which words of an agent go with a recording, a note or a statement.
+So whatever is written of a task is written with what it rests on, and that stays as long as one of
+the texts does.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import unicodedata
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Any, Collection
+
+from jobos.server import changes, forgetting, rests, tasks
+from jobos.server.clock import Clock
+from jobos.server.refused import Refused
+
+MOST = {"text": 1500, "what": 120, "why": 120, "missing": 300, "to_do": 200, "label": 40}
+"""How many characters each text of a result may have. `text` is a reply, `missing` what has to be
+known for one, and `why` the reason for which none is needed."""
+
+CHOICES, RESTS = 3, 8
+"""How many replies one result may have to choose from, and how many things it may rest on."""
+
+NAME = 80
+"""How many characters the name of somebody may have for whom the person waits."""
+
+TASKS = 50
+"""How many tasks one result may be for."""
+
+OUTCOMES = ("reply", "missing", "nothing", "to_do", "waiting", "taken", "done", "open")
+"""What can come of a task: a reply is ready; something is not known that a reply hangs on; none is
+needed; there is something to do and nothing to write yet; the person waits for somebody; the agent
+works on it with them; it is done; it is the person's again."""
+
+WRITERS = {
+    "look": ("reply", "missing", "nothing", "to_do"),
+    "pass": ("done", "to_do", "open"),
+    "chat": OUTCOMES,
+    "mcp": OUTCOMES,
+    "package": ("reply", "missing", "done"),
+    "unattended": (),
+}
+"""Who can write, each with what it may store: a run that looks at one conversation, the daily pass,
+an agent in a chat with the person, one that asks over MCP, a pass of another maker, and any other
+run, which nobody watches."""
+
+GUESSES = ("own_words", "short")
+"""Why a task was set aside where the daily pass says whether that was right."""
+
+WINDOW = 200
+"""How many messages of a conversation `seen` stands for, the newest of them. A reader sees no edit
+of one that is further back."""
+
+_KEYS = ("tasks", "outcome", "what", "text", "choices", "rests_on", "to_do", "by", "waits_for",
+         "same_as", "word", "writer", "look", "seen")
+
+_JOINED = ("reply", "missing", "to_do")
+"""The outcomes that several tasks share: one reply answers them, or would."""
+
+_RESTING = (*_JOINED, "nothing")
+"""The outcomes with a text that can rest on something."""
+
+_TEXTS = ("what", "missing", "to_do", "note")
+"""The columns of a task that hold words of an agent."""
+
+_SEEN = re.compile(r"([1-9][0-9]{12})(?:\.([0-9a-f]{12}))?")
+_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+_CLOSED = {
+    "sent": "the person has answered",
+    "answered": "the person has answered",
+    "dismissed": "the person said that it needs no reply",
+    "done": "it is done",
+    "replaced": "its message was edited",
+    "gone": "its message was deleted",
+    "no_reply": "it needs no reply",
+    "own_words": "the person has written there since",
+    "not_named": "its message is for others",
+    "short": "its message asks nothing",
+}
+"""Why a task is closed, in the words of a refusal."""
+
+_WENT_ON = "The conversation went on meanwhile. What came since stands under `said`."
+_CHANGED = ("The conversation is not as it was: a message of it was edited, deleted or read only "
+            "now. `tasks` and `said` have it as it is.")
+
+_SOURCE = ("kind", "client", "at", "until", "side", "note", "statement", "message", "quote",
+           "title", "earliest")
+"""The columns of `draft_sources` that say what one thing is on which a reply rests."""
+
+
+class _WentOn(Exception):
+    """The conversation is another than the writer was given. `changed` says that a message of it
+    was edited or deleted, and `since` is the newest one that the writer had."""
+
+    def __init__(self, task: dict, since: str, changed: bool):
+        super().__init__()
+        self.task, self.since, self.changed = task, since, changed
+
+
+# What a request holds. A key whose value is None counts as one that is left out.
+
+def _bad(sentence: str) -> Refused:
+    return Refused(400, "bad_request", f"{sentence}.")
+
+
+def _text(given: dict, key: str, what: str = "") -> str | None:
+    """A text of the request without the blanks at its ends, or None where it has none."""
+    value = given.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise _bad(f"{what or f'`{key}`'} is a text")
+    return tasks.storable(value).strip()
+
+
+def _line(given: dict, key: str, what: str = "") -> str | None:
+    """A text that is shown on one line. A break in it is a blank."""
+    value = _text(given, key, what)
+    return None if value is None else " ".join(value.split())
+
+
+def _several(given: dict, key: str, what: str, least: int, most: int) -> list[dict]:
+    """A list of objects."""
+    value = given.get(key)
+    if not isinstance(value, list) or not all(isinstance(one, dict) for one in value):
+        raise _bad(f"`{key}` is a list of {what}, each an object")
+    if not least <= len(value) <= most:
+        raise _bad(f"`{key}` has {len(value)} {what} and may have {least} to {most}")
+    return value
+
+
+def _request(body: dict) -> dict:
+    """What `settle` is asked to store, held to every rule that needs no look at the records and
+    is none of the six checks."""
+    others = sorted(set(body) - set(_KEYS))
+    if others:
+        raise _bad(f"A result takes {', '.join(_KEYS)} and not: {', '.join(others)}")
+    given = {key: value for key, value in body.items() if value is not None}
+    writer, outcome = given.get("writer"), given.get("outcome")
+    if not isinstance(writer, str) or writer not in WRITERS:
+        raise _bad(f"`writer` is one of {', '.join(WRITERS)}")
+    if not WRITERS[writer]:
+        raise Refused(403, "unattended",
+                      "JobOS takes a reply from a chat with the person and from its own runs. This "
+                      "run is none of these, or Hermes did not say what it is, so nothing was "
+                      "stored.")
+    if outcome not in OUTCOMES:
+        raise _bad(f"`outcome` is one of {', '.join(OUTCOMES)}")
+    if outcome not in WRITERS[writer]:
+        raise Refused(403, "not_here",
+                      f"`{outcome}` is not stored from here. This run may store "
+                      f"{', '.join(f'`{one}`' for one in WRITERS[writer])}.")
+    if (writer == "look") != ("look" in given) or type(given.get("look", 0)) is not int:
+        raise _bad("`look` is the number of the look that writes, and nobody else has one")
+    if writer == "look":
+        # Nothing starts a look by itself yet, so no number is one.
+        raise Refused(404, "no_look", "This job has no look of that number.")
+    numbers = given.get("tasks")
+    if not isinstance(numbers, list) or not 1 <= len(numbers) <= TASKS \
+            or not all(type(one) is int for one in numbers):
+        raise _bad(f"`tasks` is a list of 1 to {TASKS} numbers of tasks")
+    same = given.get("same_as")
+    if same is not None and (type(same) is not int or same in numbers or outcome not in _JOINED):
+        raise _bad("`same_as` is the number of another task, and goes with a reply, with what is "
+                   "missing or with what is to be done")
+    asked = {"writer": writer, "outcome": outcome, "tasks": list(dict.fromkeys(numbers)),
+             "same_as": same,
+             "what": _line(given, "what"), "to_do": _line(given, "to_do"),
+             "by": _text(given, "by"), "word": _text(given, "word"), "say": "", "replies": [],
+             "whom": _text(given, "waits_for") or "", "rests_on": [], "seen": None}
+    if asked["whom"]:
+        asked["whom"] = _whom(asked["whom"], "`waits_for`")
+    if "rests_on" in given:
+        things = _several(given, "rests_on", "things", 0, RESTS)
+        asked["rests_on"] = things if outcome in _RESTING else []
+    if "choices" in given and (outcome != "reply" or "text" in given):
+        raise _bad("`choices` stand in the place of the `text` of a reply")
+    if outcome == "reply":
+        asked["replies"] = _replies(given)
+        read = given.get("seen")
+        if not isinstance(read, str) or not _SEEN.fullmatch(read):
+            raise _bad("A reply names in `seen` the newest message that its writer was given")
+        asked["seen"] = read
+    elif outcome in ("missing", "nothing"):
+        asked["say"] = _line(given, "text") or ""
+    for needs, key, says in (("missing", "say", "`text` says what has to be known for a reply"),
+                             ("to_do", "to_do", "`to_do` says what is to be done"),
+                             ("waiting", "whom", "`waits_for` says whose answer the person waits "
+                                                 "for")):
+        if outcome == needs and not asked[key]:
+            raise _bad(f"{says}, and this has none")
+    return asked
+
+
+def _replies(given: dict) -> list[tuple[str, str]]:
+    """The replies of a request, each with its label. One that is no choice has none."""
+    if "choices" not in given:
+        replies = [("", _text(given, "text") or "")]
+    else:
+        replies = [(_line(one, "label", "The label of a choice") or "",
+                    _text(one, "text", "A choice") or "")
+                   for one in _several(given, "choices", "replies", 2, CHOICES)]
+        labels = [label.casefold() for label, _ in replies]
+        if "" in labels or len(set(labels)) < len(labels):
+            raise _bad("Each of the `choices` has a `label` of its own")
+    if not all(text for _, text in replies):
+        raise _bad(f"A reply has 1 to {MOST['text']:,} characters, and this has none")
+    return replies
+
+
+def _whom(given: Any, what: str) -> str:
+    """The name of somebody for whom the person waits."""
+    name = given.strip() if isinstance(given, str) else ""
+    if not 1 <= len(name) <= NAME or any(       # half of a pair of signs is `Cs`
+            unicodedata.category(sign) in ("Cc", "Cs", "Zl", "Zp") for sign in name):
+        raise _bad(f"{what} is the name of somebody, on one line of 1 to {NAME} characters")
+    return name
+
+
+# The conversation as a writer was given it.
+
+def seen(db, task) -> str:
+    """What the conversation of a task is at this moment, as whoever writes a reply sends it back:
+    the id of its newest message, and signs that stand for its newest `WINDOW` messages as they
+    are. By the id alone nobody could tell that one of them was edited or deleted since."""
+    newest = db.execute("SELECT MAX(id) FROM messages WHERE job = ? AND source = ? "
+                        "AND conversation = ? AND waiting = 0", _place(task)).fetchone()[0]
+    return f"{newest}.{_as_they_are(db, task, newest)}"
+
+
+def _place(task) -> tuple[str, str, str]:
+    return task["job"], task["source"], task["conversation"]
+
+
+def _as_they_are(db, task, newest: str) -> str:
+    rows = db.execute("SELECT id, digest, gone_at IS NOT NULL FROM messages WHERE job = ? "
+                      "AND source = ? AND conversation = ? AND waiting = 0 AND id <= ? "
+                      "ORDER BY id DESC LIMIT ?", (*_place(task), newest, WINDOW))
+    return hashlib.sha256(json.dumps([tuple(row) for row in rows]).encode()).hexdigest()[:12]
+
+
+def _hold(store, db, job: str, asked: dict) -> list:
+    """The tasks of a request as they stand now, the one whose message is the oldest first, and
+    behind them the one that is the same thing: the first two checks."""
+    def one(number: int):
+        try:
+            return store.tasks._found(job, number)
+        except tasks.TasksError:
+            raise Refused(404, "no_task", f"This job has no task {number}.") from None
+
+    found = sorted(map(one, asked["tasks"]), key=lambda task: (task["message"], task["id"]))
+    if asked["outcome"] in _JOINED and len({_place(task) for task in found}) > 1:
+        raise _bad("One result is for tasks of one chat, and these are of several")
+    if asked["same_as"] is not None:
+        found.append(one(asked["same_as"]))
+    by_pass = asked["writer"] == "pass"
+    for task in found:
+        if task["state"] == "closed" and (by_pass or asked["outcome"] != "open"):
+            raise Refused(409, "closed", _closed(db, task))
+        if by_pass and (task["state"] != "aside" or task["why"] not in GUESSES):
+            raise Refused(409, "not_yours", f"Task {task['id']} is none of those that were set "
+                                            "aside as answered or as too short.")
+    if asked["seen"] is not None:
+        since, was = _SEEN.fullmatch(asked["seen"]).groups()
+        changed = was is not None and was != _as_they_are(db, found[0], since)
+        if changed or db.execute("SELECT 1 FROM messages WHERE job = ? AND source = ? "
+                                 "AND conversation = ? AND waiting = 0 AND id > ?",
+                                 (*_place(found[0]), since)).fetchone() is not None:
+            raise _WentOn(found[0], since, changed)
+    return found
+
+
+def _closed(db, task) -> str:
+    """The sentence on a task that is closed. Where its message was edited, it names the task that
+    has the new words."""
+    said = f"Task {task['id']} is closed by now: {_CLOSED[task['why']]}"
+    if task["why"] == "replaced":
+        newer = db.execute("SELECT id FROM tasks WHERE job = ? AND source = ? AND conversation = ? "
+                           "AND message = ? AND version = ?",
+                           (*_place(task), task["message"], task["version"] + 1)).fetchone()
+        if newer is not None:
+            said += f", and task {newer['id']} has the new words"
+    return f"{said}."
+
+
+def _went_on(store, root: Path, job: str, asked: dict, by: Clock, was: _WentOn) -> Refused:
+    """The refusal of a reply to a conversation that went on. It has what came since, and a new
+    `seen` for the next one. That is taken before the words are, so that a message which comes
+    between the two refuses the next reply as well."""
+    with store.transaction() as db:
+        now = seen(db, was.task)
+    given = rests.given(store, root, job, asked["tasks"], by)
+    if was.changed:
+        return Refused(409, "went_on", _CHANGED, tasks=given["tasks"], said=given["said"], seen=now)
+    return Refused(409, "went_on", _WENT_ON, seen=now,
+                   said=[one for one in given["said"] if one["id"] > was.since])
+
+
+# The checks of what is to be stored.
+
+def _measured(asked: dict) -> None:
+    """The fourth check: no text is longer than it may be."""
+    texts = [("The reply", "text", text) for _, text in asked["replies"]]
+    texts += [("The label of a choice", "label", label) for label, _ in asked["replies"]]
+    texts += [("What is missing", "missing", asked["say"])] if asked["outcome"] == "missing" else []
+    texts += [("The reason", "why", asked["say"])] if asked["outcome"] == "nothing" else []
+    texts += [("`what`", "what", asked["what"] or ""), ("`to_do`", "to_do", asked["to_do"] or ""),
+              ("`word`", "text", asked["word"] or "")]
+    for name, limit, text in texts:
+        if len(text) > MOST[limit]:
+            raise Refused(400, "too_long", f"{name} has {len(text):,} characters and may have "
+                                           f"{MOST[limit]:,}.")
+
+
+def _day(text: str | None, today: date) -> str | None:
+    """The sixth check: the day by which something is to be done is one from yesterday, which it
+    can still be for the person, to a year ahead."""
+    if not text:
+        return None
+    try:
+        day = date.fromisoformat(text) if _DAY.fullmatch(text) else None
+    except ValueError:
+        day = None
+    if day is None:
+        says = "no day"
+    elif day < today - timedelta(days=1):
+        says = f"{day}, which is over"
+    elif day > today + timedelta(days=366):
+        says = f"{day}, which is more than a year ahead"
+    else:
+        return text
+    raise Refused(400, "bad_day", f"`by` is {says}. A day is written YYYY-MM-DD.")
+
+
+def _told(store, job: str, task: int, rows: list[dict]) -> list[str]:
+    """The texts in one of which each word of a reply has to stand that is not to be named as one
+    that stands nowhere: what it rests on, the conversation, and what the person told JobOS of
+    themselves and of the job."""
+    whole, settings = store.tasks.task(job, task), store.job_settings.all(job)
+    said = [*whole["earlier"], *filter(None, [whole["asked"]]), *whole["later"]]
+    brief = store.notes.brief(job)
+    return [text for text in (
+        *(row["quote"] for row in rows), *(_called(store, job, row) for row in rows),
+        *(one[key] for one in said for key in ("author", "text", "quote")),
+        *(name for one in said for name in one["files"]), whole["title"], store.job(job)["name"],
+        *(settings[key] for key in ("description", "person")), *settings["others"],
+        *((brief["title"], brief["text"]) if brief else ())) if text]
+
+
+def _called(store, job: str, row: dict) -> str | None:
+    """What a thing is called on which a reply rests: the title of a window or of a note, and of a
+    statement its sentence. None for the others, and for one that went since it was looked up, for
+    which the write refuses the reply."""
+    for kind, name in (("note", "title"), ("statement", "text")):
+        if row["kind"] == kind:
+            found = store._one(f"SELECT {name} FROM {kind}s WHERE job = ? AND id = ?",
+                               (job, row[kind]))
+            return found and found[0]
+    return row["title"]
+
+
+# Storing.
+
+def settle(store, root: Path, job: str, body: dict, by: Clock, now: float) -> dict:
+    """Store what came of one task, or of several that one reply answers.
+
+    `body` has
+
+    - `tasks`, their numbers, and `outcome`, one of `OUTCOMES`;
+    - `writer`, one of `WRITERS`, and for a look its number under `look`;
+    - `text`: for `reply` the words, for `missing` what has to be known, where it was looked for and
+      who could know it, and for `nothing` why none is needed, which can be left out. Two or three
+      `choices`, each with a `label` and a `text`, stand in the place of the text of a reply;
+    - `what` is asked, on one line;
+    - `rests_on`, what the reply rests on, or what is missing or to be done, each as
+      `rests.look_up` reads it;
+    - `to_do`, what is left for the person to do, also beside a reply, and `by` which day. A result
+      that does not name them leaves them as they are, and an empty text takes them away;
+    - `waits_for`, whose answer the person waits for once a reply that asks is sent;
+    - `same_as`, the number of another open task, of whatever chat, that is the same thing. It
+      becomes a part of the first of `tasks`;
+    - `word`, what the person said of the reply that was there;
+    - `seen`, which `for_chat` gave, or the id of the newest message that the writer had read. A
+      reply has to have it. With the id alone only what was written since is noticed.
+
+    Returns `stored`, the numbers of the tasks, the one that leads first, `left`, the numbers of
+    those that a look still has to settle, and `comes`, how a reply that was written in a chat comes
+    to the person: `page`, on the page of JobOS, and None where there is none.
+
+    `root` is the server's data directory, `by` the clock of the job and `now` the moment. Refused
+    are, with nothing stored: 400 `bad_request`; 403 `unattended`; 403 `not_here`, for an outcome
+    that this writer may not store; 404 `no_look`; 404 `no_task`; and what the six checks find: 409
+    `not_yours` and 409 `closed`; 409 `went_on`, with `said`, what came since, or with `tasks` and
+    `said` as they are now where a message was edited or deleted, and with the new `seen`; 400
+    `not_there`; 400 `too_long`; 400 `secret`; 400 `bad_day`.
+    """
+    asked = _request(body)
+    try:
+        with store.transaction() as db:
+            first = _hold(store, db, job, asked)[0]
+            newest = forgetting.newest(db, job)
+        rows = rests.look_up(store, root, job, tasks._task(first), asked["rests_on"], by) \
+            if asked["rests_on"] else []
+        _measured(asked)
+        if any(map(rests.holds_a_secret, (text for one in asked["replies"] for text in one))):
+            raise Refused(400, "secret", "The reply holds what looks like a password or a key.")
+        day = _day(asked["by"], by.date(now))
+        texts = _told(store, job, first["id"], rows) if asked["replies"] else []
+        loose = [rests.loose(text, texts) for _, text in asked["replies"]]
+        with store.transaction() as db:
+            found = _hold(store, db, job, asked)
+            gone = forgetting.gone(db, job, rows, newest)
+            if gone is not None:
+                raise Refused(400, "not_there", f"The {rests._ORDER[gone - 1]} thing that it rests "
+                                                "on is not there any more: it was deleted "
+                                                "meanwhile.", number=gone)
+            _store(store, db, asked, found, rows, loose, day, now)
+    except _WentOn as was:
+        raise _went_on(store, root, job, asked, by, was) from None
+    here = asked["outcome"] == "reply" and asked["writer"] in ("chat", "mcp")
+    return {"stored": [task["id"] for task in found if task["id"] != asked["same_as"]], "left": [],
+            "comes": "page" if here else None}
+
+
+def _store(store, db, asked: dict, found: list, rows: list[dict], loose: list[list[str]],
+           day: str | None, now: float) -> None:
+    """Write a result that was held to every check, within the transaction that holds the first two
+    again."""
+    kept, outcome, first = store.tasks, asked["outcome"], found[0]
+    if asked["word"]:
+        db.execute("UPDATE drafts SET back = ?, back_at = ? WHERE task = ? AND state != 'sent' "
+                   "AND round = (SELECT MAX(round) FROM drafts WHERE task = ?)",
+                   (asked["word"], now, first["id"], first["id"]))
+    if outcome not in _JOINED:
+        for task in found:
+            _end(kept, db, task, asked, rows, now)
+        return
+    kept.join(db, first["id"], [task["id"] for task in found[1:]], now)
+    # Another result takes the place of a reply that was lost with what it rested on.
+    said = {"missing": asked["say"], "whom": asked["whom"], "lost_at": None}
+    if asked["what"]:
+        said["what"] = asked["what"]
+    if asked["to_do"] is not None:
+        said |= {"to_do": asked["to_do"], "deadline": day}
+    elif day is not None:
+        said["deadline"] = day
+    number = _drafted(db, first, asked, loose, now) if outcome == "reply" else 0
+    _rest(db, first, number, rows, said)
+    kept.put(db, first["id"], "ready" if number else "yours", now, **said)
+
+
+def _rest(db, task, round: int, rows: list[dict], said: Collection[str]) -> None:
+    """Keep what a round rests on. `said` are the columns of the task that this result writes. What
+    round 0 rested on before goes where none of its texts is left."""
+    if not any(task[name] for name in _TEXTS if name not in said):
+        db.execute("DELETE FROM draft_sources WHERE task = ? AND round = 0", (task["id"],))
+    [there] = db.execute("SELECT COALESCE(MAX(number), 0) FROM draft_sources WHERE task = ? "
+                         "AND round = ?", (task["id"], round)).fetchone()
+    for number, row in enumerate(rows, there + 1):
+        # Only of a window nobody can tell the title later. That of a note is asked for by its id,
+        # so that none is kept of a note that was removed.
+        row = {**row, "title": row["title"] if row["kind"] == "screen" else None}
+        db.execute(f"INSERT INTO draft_sources (task, round, number, job, {', '.join(_SOURCE)}) "
+                   f"VALUES (?, ?, ?, ?, {', '.join('?' * len(_SOURCE))})",
+                   (task["id"], round, number, task["job"], *(row[name] for name in _SOURCE)))
+
+
+def _drafted(db, task, asked: dict, loose: list[list[str]], now: float) -> int:
+    """Store the replies of one call. -> the number of their round."""
+    [number] = db.execute("SELECT COALESCE(MAX(round), 0) + 1 FROM drafts WHERE task = ?",
+                          (task["id"],)).fetchone()
+    for (label, text), words in zip(asked["replies"], loose):
+        db.execute("INSERT INTO drafts (job, source, task, conversation, text, state, created_at, "
+                   "round, label, writer, loose) VALUES (?, ?, ?, ?, ?, 'ready', ?, ?, ?, ?, ?)",
+                   (task["job"], task["source"], task["id"], task["conversation"], text, now,
+                    number, label, asked["writer"], json.dumps(words, ensure_ascii=False)))
+    return number
+
+
+def _end(kept, db, task, asked: dict, rows: list[dict], now: float) -> None:
+    """Bring one task where an outcome without a reply sends it. What the person could have done
+    themselves leaves the line in the record of changes that it leaves then."""
+    outcome, program = asked["outcome"], "program"
+    if outcome == "open":
+        kept.take(db, task, now, program, keep=asked["writer"] != "pass")
+    elif outcome == "waiting":
+        kept.wait(db, task, asked["whom"], now, program)
+    elif outcome == "taken":
+        kept.put(db, task["id"], "working", now)
+    else:
+        if asked["say"]:
+            db.execute("UPDATE tasks SET note = ? WHERE id = ?", (asked["say"], task["id"]))
+            _rest(db, task, 0, rows, ("note",))
+        # What the daily pass finds to be answered keeps the word with which it was set aside.
+        why = {"nothing": "no_reply", "done": "done"}[outcome]
+        kept.put(db, task["id"], "closed", now, **({} if asked["writer"] == "pass" else
+                                                   {"why": why}))
+        changes.made(db, now, program, "task_closed", task["job"], str(task["id"]))
+
+
+# Asking.
+
+def rests_on(db, task: int, round: int) -> list[dict]:
+    """What one round of the replies of a task rests on, in the order in which it is shown: the
+    `number` and the `kind` of each, the `quote` in the words of the place itself, `at` which moment
+    and on which `client` it was said or stood, on which `side` of a meeting, the `title` of the
+    note or of the window, and the `note`, the `statement` or the `message`. What a kind has not is
+    None, and so is the title of a note that was removed since. Round 0 is what rests on something
+    without being a reply: what is missing for one, what is to be done, and why none is needed."""
+    return [dict(row) for row in db.execute(
+        "SELECT s.number, s.kind, s.quote, s.at, s.client, s.side, "
+        "CASE s.kind WHEN 'note' THEN n.title ELSE s.title END AS title, s.note, s.statement, "
+        "s.message FROM draft_sources s LEFT JOIN notes n ON n.job = s.job AND n.id = s.note "
+        "WHERE s.task = ? AND s.round = ? ORDER BY s.number", (task, round))]
+
+
+def of(db, task: int) -> list[dict]:
+    """The drafts of a task, the oldest first. Each has the keys that `Tasks.draft` answers, and
+
+    - `round`, which call wrote it, `label`, its choice, and `writer`, one of `WRITERS`, or "" for
+      one that `Tasks.draft` stored;
+    - `loose`, its words that stand in nothing of what the writer had;
+    - `back`, what the person said of it when they sent it back, `{"word", "at"}`, or None, and
+      `wrong`, whether they called it wrong;
+    - `gone`, when its words were taken out, or None. Its `text` is empty from then on;
+    - `rests_on`, as the function of that name gives it. `Tasks.draft` takes no sources.
+    """
+    rows = db.execute("SELECT * FROM drafts WHERE task = ? ORDER BY id", (task,)).fetchall()
+    resting = {number: rests_on(db, task, number)
+               for number in {row["round"] for row in rows if row["writer"]}}
+    return [{**tasks._draft(row), "round": row["round"], "label": row["label"],
+             "writer": row["writer"], "loose": json.loads(row["loose"]),
+             "back": {"word": row["back"], "at": row["back_at"]} if row["back"] else None,
+             "wrong": row["wrong_at"] is not None, "gone": row["gone_at"],
+             "rests_on": resting.get(row["round"], [])}
+            for row in rows]
+
+
+def for_chat(store, root: Path, job: str, task: int | str, by: Clock) -> dict:
+    """What an agent in a chat with the person is given of one task, before it writes a reply: what
+    `rests.given` gives, and with it
+
+    - `stands`, where the task stands: its `state`, `why`, `who` has it and `whom` the person waits
+      for, `what` is asked, what is `missing` and `to_do`, `by` which day, and in `rests_on` what
+      the last two rest on;
+    - `drafts`, the replies that await the person, as `of` gives them;
+    - `word`, where the person sent the last reply back and none has come since: what they said, and
+      that reply, `{"word", "text"}`, else None;
+    - `seen`, which goes back with the reply (`seen`).
+
+    A task that is part of another one is given as that one, with all that belongs to it.
+    """
+    kept = store.tasks
+    with store.transaction() as db:
+        row = kept._found(job, task)
+        if row["part_of"] is not None:
+            row = kept._found(job, row["part_of"])
+        # Before the words are read: what is written meanwhile then counts as not seen.
+        was = seen(db, row)
+        whole = kept.task(job, row["id"])
+    replies = whole["drafts"]
+    last = [one for one in replies if one["round"] == replies[-1]["round"] and one["back"]]
+    numbers = [whole["id"], *(part["id"] for part in whole["parts"])]
+    return {**rests.given(store, root, job, numbers, by),
+            "stands": {key: whole[key] for key in ("state", "why", "who", "whom", "what", "missing",
+                                                   "to_do", "by", "rests_on")},
+            "drafts": [one for one in replies if one["state"] == "ready"],
+            "word": {"word": last[0]["back"]["word"], "text": last[0]["text"]} if last else None,
+            "seen": was}

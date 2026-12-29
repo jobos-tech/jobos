@@ -55,7 +55,12 @@ For the owner, with the owner token and from this computer only:
     GET  /v1/owner/jobs/<job>/tasks           the tasks made of the messages that a reader
                                               delivered, newest first; `state` narrows them
     GET  /v1/owner/jobs/<job>/tasks/<id>      one task: its message, what was said before
-                                              and after it, and its drafts
+                                              and after it, and its drafts with what they rest
+                                              on; with `as=chat`, what an agent in a chat is
+                                              given of it before it writes a reply
+    POST /v1/owner/jobs/<job>/tasks/settle    store what an agent made of one task or of several:
+                                              a reply that the person can send with what it rests
+                                              on, what is missing for one, or another outcome
     POST /v1/owner/jobs/<job>/tasks/<id>/draft
                                               store the reply that the person is to send
     POST /v1/owner/jobs/<job>/tasks/<id>/close

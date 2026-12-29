@@ -31,6 +31,7 @@ const TEXTS = [
 const CHANGED = {
   task_closed: "closed the task {}",
   task_taken: "took the task {}",
+  task_waiting: "put the task {} to wait for somebody",
   task_chat: "set what counts in the chat of the task {}",
   setting_set: "set {}",
   setting_cleared: "cleared {}",

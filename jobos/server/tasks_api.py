@@ -25,6 +25,11 @@ through its tools. It asks at the owner's addresses, behind the listener's gate 
                                                  (`Tasks.aside`), and `last`, when messages
                                                  of the job were last read (`Tasks.last`)
     GET  /v1/owner/jobs/<job>/tasks/<id>         one task, whole (`Tasks.task`)
+    GET  /v1/owner/jobs/<job>/tasks/<id>?as=chat what an agent in a chat is given of it, before it
+                                                 writes a reply (`drafts.for_chat`)
+    POST /v1/owner/jobs/<job>/tasks/settle       store what an agent made of one task or of several:
+                                                 a reply with what it rests on, what is missing for
+                                                 one, or another outcome (`drafts.settle`)
     POST /v1/owner/jobs/<job>/tasks/<id>/draft   store the reply that the person is to
                                                  send, `{"text"}` (`Tasks.draft`)
     POST /v1/owner/jobs/<job>/tasks/<id>/close   close a task that needs no reply or is
@@ -57,7 +62,7 @@ from __future__ import annotations
 import re
 from urllib.parse import parse_qs
 
-from jobos.server import tasks
+from jobos.server import clock, drafts, tasks
 
 PASS_BYTES = 4 * 1024 ** 2
 """The most bytes a delivery holds. A longer one is refused before any of it is read. A
@@ -70,6 +75,7 @@ another number."""
 
 _TASKS = re.compile(r"/v1/owner/jobs/([^/]+)/tasks")
 _TASK = re.compile(r"/v1/owner/jobs/([^/]+)/tasks/([^/]+)")
+_SETTLE = re.compile(r"/v1/owner/jobs/([^/]+)/tasks/settle")
 _CHANGE = re.compile(r"/v1/owner/jobs/([^/]+)/tasks/([^/]+)/(draft|close|mine|chat|card)")
 _READER = re.compile(r"/v1/owner/jobs/([^/]+)/reader")
 
@@ -98,7 +104,7 @@ def delivery(handler, client) -> tuple[int, dict]:
 
 
 def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | None:
-    """Answer a request to one of the owner's eight addresses of tasks, and None for any
+    """Answer a request to one of the owner's addresses of tasks, and None for any
     other request. The listener has let the request through its gate for the owner's
     addresses before, and a page key through to what `jobos.server.page` lets it read and
     change.
@@ -113,12 +119,22 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
                          "aside": kept.aside(job), "last": kept.last(job)}
         match = _TASK.fullmatch(path)
         if match:
-            job = store.job(match.group(1))["slug"]
-            return 200, {"task": kept.task(job, match.group(2))}
+            job, how = store.job(match.group(1))["slug"], _asked(query, "as")
+            if how is None:
+                return 200, {"task": kept.task(job, match.group(2))}
+            if how != "chat":
+                raise tasks.TasksError("bad_request", "as must be chat, or be left out")
+            return 200, drafts.for_chat(store, handler.service.archive.root, job, match.group(2),
+                                        clock.of(store, job))
         match = _READER.fullmatch(path)
         if match:
             job = store.job(match.group(1))["slug"]
             return 200, {"readers": kept.reader(job), "events": kept.events(job, _events(query))}
+    match = _SETTLE.fullmatch(path)
+    if method == "POST" and match:
+        job = store.job(match.group(1))["slug"]
+        return 200, drafts.settle(store, handler.service.archive.root, job, handler._json(),
+                                  clock.of(store, job), store.clock())
     match = _CHANGE.fullmatch(path)
     if method == "POST" and match:
         change = match.group(3)

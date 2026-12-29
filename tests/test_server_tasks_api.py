@@ -26,8 +26,8 @@ from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
 from jobos.server.tasks import Tasks
-from tests.test_server_tasks import (CHAT, OTHER_CHAT, SINCE, Clock, Failing, delivery, listed,
-                                     own, read, said)
+from tests.test_server_tasks import (CHAT, OTHER_CHAT, SINCE, UNSOURCED, Clock, Failing, delivery,
+                                     listed, own, read, said)
 
 OWNER = "owner-token-for-tests"
 PLAN, PASS = "/v1/reader/plan?source=teams", "/v1/reader/pass"
@@ -145,7 +145,7 @@ class InTheRecords(unittest.TestCase):
         [found] = again.tasks.tasks("acme")
         self.assertEqual((found["id"], found["state"], found["draft"]),
                          (task["id"], "ready", "It is attached."))
-        self.assertEqual(again.tasks.task("acme", task["id"])["drafts"], [draft])
+        self.assertEqual(again.tasks.task("acme", task["id"])["drafts"], [{**draft, **UNSOURCED}])
         again.close()
         self.assertEqual(self.dump(), before)
 
@@ -478,7 +478,7 @@ UNSAID = {"who": "nobody", "whom": "", "what": "", "missing": "", "to_do": "", "
 LISTED = {"id", "state", "why", "note", "card", "filed", "closed", "source", "conversation",
           "title", "message", "version", "author", "text", "draft", *UNSAID}
 """What the list says of a task, and what one task says besides."""
-WHOLE = LISTED | {"asked", "earlier", "later", "drafts"}
+WHOLE = LISTED | {"asked", "earlier", "later", "drafts", "rests_on", "parts"}
 
 
 class OwnerCase(AddressCase):
@@ -572,7 +572,7 @@ class Listing(OwnerCase):
         self.assertEqual([(said["text"], said["own"]) for said in task["earlier"]],
                          [("Good morning.", False), ("Good morning to you.", True)])
         self.assertEqual([said["text"] for said in task["later"]], ["Today, if you can."])
-        self.assertEqual(task["drafts"], [draft])
+        self.assertEqual(task["drafts"], [{**draft, **UNSOURCED}])
         for missing in ("999", "0", "abc", "1.0", "-1", f"{identifier}x"):
             why = self.refused((404, "not_found"), "GET", f"{TASKS}/{missing}")
             self.assertEqual(why, "this job has no task of that number")

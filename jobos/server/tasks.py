@@ -1015,7 +1015,7 @@ class Tasks:
                 "FROM drafts WHERE task = ?))",
                 (job, task["source"], task["id"], task["conversation"], text, at,
                  task["id"])).lastrowid
-            self.put(db, task["id"], "ready", at)
+            self.put(db, task["id"], "ready", at, lost_at=None)
             return _draft(db.execute("SELECT * FROM drafts WHERE id = ?", (made,)).fetchone())
 
     def close(self, job: str, identifier: int | str, why: str, note: str = "",
@@ -1063,13 +1063,35 @@ class Tasks:
         and leaves none.
         """
         with self._write() as db:
-            task = self._found(job, identifier)
-            if task["state"] != "yours":
-                at = self.clock()
-                back = {"kept": 1} if task["state"] in ("aside", "closed") else {}
-                self.put(db, task["id"], "yours", at, **back)
-                changes.made(db, at, way, "task_taken", job, str(task["id"]))
+            self.take(db, self._found(job, identifier), self.clock(), way)
             return _task(self._found(job, identifier))
+
+    def take(self, db, task: sqlite3.Row, at: float, way: str, keep: bool = True) -> None:
+        """`mine` within the transaction of the caller. Without `keep` it is not the person who
+        brings a task back, and what they write in its chat can take it off the list again."""
+        if task["state"] != "yours":
+            back = {"kept": 1} if keep and task["state"] in ("aside", "closed") else {}
+            self.put(db, task["id"], "yours", at, **back)
+            changes.made(db, at, way, "task_taken", task["job"], str(task["id"]))
+
+    def wait(self, db, task: sqlite3.Row, whom: str, at: float, way: str) -> None:
+        """Have the person wait for the answer of `whom` in a task, from whatever state, within the
+        transaction of the caller. It leaves a line in the record of what was changed, as in
+        `close`. A task that waits for the same one already stays as it is and leaves none."""
+        if (task["state"], task["whom"]) != ("waiting", whom):
+            self.put(db, task["id"], "waiting", at, whom=whom)
+            changes.made(db, at, way, "task_waiting", task["job"], str(task["id"]))
+
+    def join(self, db, first: int, others: list[int], at: float) -> None:
+        """Make the tasks `others` a part of the task `first`, because one result is for them all,
+        within the transaction of the caller. What was part of one of them is part of `first` as
+        well then, so that no part has parts. No draft of any of them awaits the person any more:
+        the result takes their place."""
+        for other in others:
+            db.execute("UPDATE tasks SET part_of = ?1 WHERE id = ?2 OR part_of = ?2",
+                       (first, other))
+        db.execute("UPDATE tasks SET part_of = NULL WHERE id = ?", (first,))
+        self._retire(db, first, at)
 
     def follow(self, job: str, identifier: int | str, how: str | None,
                way: str = "program") -> dict:
@@ -1308,14 +1330,17 @@ class Tasks:
         whole: the author, the words, the quote, the file names and the pictures as the task
         holds them, the rest as the message is stored), `earlier` (up to 25 messages of the
         conversation before it), `later` (every message after it), both in the order they
-        were sent, and `drafts` (its drafts as `draft` answers one, oldest first). A draft
-        the person sent says so in `sent`: `{"conversation", "message", "share", "how"}`, the
-        message of the person's own that it was, how much of the draft that message carries,
-        and how it was sent.
+        were sent, `drafts` (its drafts as `drafts.of` gives them, oldest first), `rests_on` (what
+        is `missing` and `to_do` rests on, as `drafts.rests_on` gives it) and `parts` (the tasks
+        that are part of it, as the list gives a task). A draft the person sent says so in `sent`:
+        `{"conversation", "message", "share", "how"}`, the message of the person's own that it was,
+        how much of the draft that message carries, and how it was sent.
 
         A message is `{"id", "author", "own", "sent", "text", "quote", "files", "images",
         "edited", "context"}`; `sent` is the application's time in milliseconds.
         """
+        from jobos.server import drafts     # which rests on this module
+
         with self._lock:
             row = self._found(job, identifier)
             where = ("SELECT * FROM messages WHERE job = ? AND source = ? AND conversation = ? "
@@ -1324,11 +1349,16 @@ class Tasks:
             asked = self._all(where + "AND id = ?", key)
             earlier = self._all(where + "AND id < ? ORDER BY id DESC LIMIT ?", (*key, EARLIER))
             later = self._all(where + "AND id > ? ORDER BY id", key)
-            drafts = self._all("SELECT * FROM drafts WHERE task = ? ORDER BY id", (row["id"],))
+            parts = self._all(_TASK + " AND t.part_of = ? ORDER BY t.message, t.id",
+                              (job, row["id"]))
+            written = drafts.of(self._connection, row["id"])
+            # Without one of the two nothing was ever said to rest on something.
+            rests = (drafts.rests_on(self._connection, row["id"], 0)
+                     if row["missing"] or row["to_do"] else [])
         return {**_task(row), "asked": _asked(asked[0], row) if asked else None,
                 "earlier": [_said(message) for message in reversed(earlier)],
                 "later": [_said(message) for message in later],
-                "drafts": [_draft(draft) for draft in drafts]}
+                "parts": [_task(part) for part in parts], "rests_on": rests, "drafts": written}
 
     def _found(self, job: str, identifier: int | str) -> sqlite3.Row:
         """The job's task of that number, or `not_found`."""
@@ -1434,12 +1464,13 @@ def _text(value: Any, name: str, most: int | None = None) -> str:
         _refuse(f"{name} must be text")
     if most is not None and len(value) > most:
         _refuse(f"{name} is longer than {most} characters")
-    try:
-        value.encode("utf-8")
-    except UnicodeEncodeError:
-        # Half of a character pair, which a cut in the page can leave and no file can hold.
-        value = value.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
-    return value
+    return storable(value)
+
+
+def storable(value: str) -> str:
+    """A text as a file can hold it: half of a character pair, which a cut can leave, becomes the
+    sign that stands for one that cannot be read."""
+    return value.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
 
 
 def _within(value: str, name: str, most: int) -> str:
