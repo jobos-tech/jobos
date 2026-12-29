@@ -92,6 +92,8 @@ WHAT = {
                   "the words on the screen {} times"),
     "said": Kind("what was said in the meeting of {}", "start", "what was said in a meeting once",
                  "what was said in meetings {} times"),
+    "work": Kind("what the time went to, {}", "days", "what the time went to once",
+                 "what the time went to {} times"),
     "search": Kind("searched the words on the screen, {}", "days", "1 search of the screens",
                    "{} searches of the screens"),
     "search_said": Kind("searched what was said in meetings, {}", "days",
@@ -109,7 +111,7 @@ WHAT = {
 SEARCHES = ("search", "search_said")
 """The words for a search. It gives what it finds in its days, which can be nothing."""
 
-READINGS = ("picture", "words", "said", "notes")
+READINGS = ("picture", "words", "said", "work", "notes")
 """The words for what gives something out of the time that a line names."""
 
 # A line is of a stretch of time where the two share a moment. A search without a beginning is of

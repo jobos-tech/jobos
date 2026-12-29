@@ -133,6 +133,24 @@ def _statements(store, job: str, query: dict, body: dict) -> tuple | None:
     return ("statements", None, None, None) if body.get("statements", True) else None
 
 
+def _work(store, job: str, query: dict, body: dict) -> tuple | None:
+    """The day or the days that were asked for. Of a piece of work these are the ones of which it
+    has time in the answer, and where several fit those on which each was worked on last."""
+    if "sums" in body:
+        return ("work", body["from"], body["to"], None) if any(body["sums"].values()) else None
+    if "days" in body:
+        held = any(any(body[name]) for name in ("work", "no_work", "unnamed", "out"))
+        days = body["days"] if held else []
+    else:
+        days = [one["day"] for one in body["piece"]["days"]] if body["piece"] else [
+            one["last"] for one in body["others"]]
+    if not days:
+        return None
+    by = clock.of(store, job)
+    first, last = (by.day(date.fromisoformat(day)) for day in (min(days), max(days)))
+    return "work", first[0], last[1], None
+
+
 GIVES = {
     "activity": _activity,
     "frame": _frame,
@@ -143,6 +161,7 @@ GIVES = {
     "search": lambda store, job, query, body: ("search", *_asked(query), None),
     "statements": _statements,
     "timeline": _timeline,
+    "work": _work,
 }
 """What an answer gives of a job, by the word of its address behind the job."""
 
@@ -158,11 +177,10 @@ SILENT = {
     "play": "no tool asks for it",
     "reader": "no tool asks for it",
     "reads": "no tool asks for it",
-    "settings": "no tool asks for it",
+    "settings": "a tool looks here for whether the daily pass names the work, and hands on none",
     "tasks": "no tool asks for it",
     "usage": "no tool asks for it",
     "variables": "no tool asks for it",
-    "work": "no tool asks for it",
 }
 """The other words, each with why an answer leaves no line. The list of the jobs and that of the
 computers, which the tools need to find their own, are of no one job and leave none either."""
