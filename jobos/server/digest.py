@@ -28,6 +28,9 @@ The text has no more characters than its reader can take, however long the stret
 covers the whole stretch and gets coarser with its length: `_part` says in what order the room is
 given out. What is left out is counted where it would stand.
 
+`stretches` says by the same rules what stands for each of many stretches of a day, in a few rows
+for each.
+
 Texts are compared as the search compares them (`notes.compared`). Everything here is a function of
 its arguments: it reads no records, no file and no clock.
 """
@@ -38,7 +41,7 @@ import heapq
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Callable
+from typing import Callable, Iterable, Iterator
 
 from jobos import ring
 from jobos.server import notes
@@ -62,6 +65,9 @@ SHARE = 120
 COUNT = 18
 """How many characters an entry sets aside for the row that counts what is left out of it: as many
 as that row has with its line feed where it counts 99,999."""
+
+EACH = 1000
+"""How many characters the rows of one stretch of work have at most (`stretches`)."""
 
 APART = 60
 """How many seconds may lie between two pictures of one scene, and between two scenes of one
@@ -109,6 +115,33 @@ class _Entry:
     seen: list[tuple[dict, list[_Row]]] = field(default_factory=list)
     rows: list[_Row] = field(default_factory=list)
     told: dict[str, int] = field(default_factory=dict)
+
+
+class _View:
+    """The pictures of one computer for `stretches`: `titled` has each with the title of its scene,
+    also those from the time around what was asked, because a scene can go on from there."""
+
+    def __init__(self, computer: dict):
+        scenes = _scenes(sorted([*computer.get("around", ()), *computer["pictures"]],
+                                key=lambda picture: picture["from"]))
+        self._desktop = _desktop(scenes)
+        self.titled = [(picture, title) for scene in scenes
+                       for title in [_title(self.rows(scene[0]))] for picture in scene]
+
+    def rows(self, picture: dict) -> list[_Row]:
+        """The rows of a picture without the desktop's own lines, or with them where no other word
+        stands on the screen. On a computer that shows one window all day nothing tells the two
+        apart."""
+        return _rows(picture["lines"], self._desktop) or _rows(picture["lines"], {})
+
+    def between(self, begins: float, ends: float) -> Iterator[tuple[dict, str, float]]:
+        """The pictures that stood there between two moments, each with its title and its seconds.
+        What reaches only some seconds into that time stood there before it began, and is left
+        out."""
+        for picture, title in self.titled:
+            seconds = min(ends, picture["to"]) - max(begins, picture["from"])
+            if seconds > 0 and 2 * seconds >= min(60, picture["to"] - picture["from"]):
+                yield picture, title, seconds
 
 
 @dataclass
@@ -193,6 +226,49 @@ def heading(pictures: list[dict], at: float) -> dict:
                           for place in row.lines)}
 
 
+def stretches(asked: dict, spans: list[dict], room: int, each: int = EACH) -> list[dict]:
+    """What stands for stretches of work, such as `work_cut.cut` makes of a day: for each in its
+    place the `head`, by which a person knows it again, and the `rows`, from which a reader can tell
+    what was done.
+
+    The head is the title that stood there for the longest time, in `TITLE` characters at most. It
+    is None where no word stood on the screen, and of a meeting, whose record has a title that
+    somebody gave it.
+
+    The rows begin with the titles and their minutes, the longest first. Then comes what stood on
+    the screens, as `tell` has it: a row is told once in the whole day, in the stretch in which it
+    was first seen. All rows together have `room` characters at most and those of one stretch
+    `each`, with a line feed for each row. With 0 there are none, and most of the work is saved.
+
+    `asked` is what `tell` is given, and each computer has its `pairings` too. Of a span `times` and
+    `meeting` are read. Only the time that counts is looked at, on the computer that speaks for it.
+    The lines of the desktop are learned from the whole of `asked` in each call, so whoever has
+    several spans asks for all of them at once.
+    """
+    views: dict[str, _View] = {}
+    for computer in asked["computers"]:
+        view = _View(computer)
+        views.update((client, view) for client, *_ in computer["pairings"])
+    seen = [[(views[client], *one) for client, begins, ends in span["times"] if client in views
+             for one in views[client].between(begins, ends)] for span in spans]
+    titles = [_lasting((title, seconds) for *_, title, seconds in those) for those in seen]
+    heads = [None if span["meeting"] else next(
+        (_cut(title, TITLE) for title, _ in own.values() if title != NO_WORDS), None)
+        for span, own in zip(spans, titles)]
+    if not (room and each):
+        return [{"head": head, "rows": []} for head in heads]
+    entries = [_Entry("", 0, 0, [(picture, view.rows(picture)) for view, picture, *_ in those])
+               for those in seen]
+    _share([entries])
+    told = [([f"  {int(seconds + 30) // 60} min  {_cut(title, TITLE)}"
+              for title, seconds in own.values() if seconds >= 30],
+             [row for row in entry.rows if _known(notes.compared(row.text)) not in own])
+            for entry, own in zip(entries, titles)]
+    needs = [min(each, _length(first) + _length(row.told for row in rows)) for first, rows in told]
+    return [{"head": head, "rows": _within(got, *one)}
+            for head, one, got in zip(heads, told, _parts(needs, room))]
+
+
 def desktop(pictures: list[dict]) -> Callable[[dict], bool]:
     """What says of a line whether it is one of the desktop's own. They are learned from `pictures`,
     which are those of one computer in the order of time."""
@@ -244,11 +320,14 @@ def near(one: tuple[int, ...], other: tuple[int, ...]) -> bool:
 def _placed(line: dict) -> tuple[str, tuple[int, int, int, int]]:
     """A line as it is known again from scene to scene: its text and the four sides of its box. In a
     line that holds a time of day the digits do not count, so that a clock stays the same line."""
-    text = notes.compared(line["text"])
-    if _TIME_OF_DAY.search(text):
-        text = _DIGITS.sub("0", text)
     left, top = line["left"], line["top"]
-    return text, (left, top, left + line["width"], top + line["height"])
+    return _known(notes.compared(line["text"])), (left, top, left + line["width"],
+                                                  top + line["height"])
+
+
+def _known(text: str) -> str:
+    """A text that is compared already, without the digits where it holds a time of day."""
+    return _DIGITS.sub("0", text) if _TIME_OF_DAY.search(text) else text
 
 
 def _desktop(scenes: list[list[dict]]) -> dict[str, list[tuple[int, int, int, int]]]:
@@ -472,6 +551,42 @@ def _fitting(rows: list[str], room: int) -> int:
         if room < 0:
             return number
     return len(rows)
+
+
+def _lasting(titles: Iterable[tuple[str, float]]) -> dict[str, tuple[str, float]]:
+    """These titles by the text by which they are known again, each as it was first seen and with
+    all of its seconds, the longest first."""
+    found: dict[str, tuple[str, float]] = {}
+    for title, seconds in titles:
+        known = _known(notes.compared(title))
+        first, before = found.get(known, (title, 0.0))
+        found[known] = first, before + seconds
+    return dict(sorted(found.items(), key=lambda one: -one[1][1]))
+
+
+def _within(room: int, titles: list[str], rows: list[_Row]) -> list[str]:
+    """What is told of one stretch of work in `room` characters. The titles have half of it, and
+    more where the rows below them need less."""
+    below = _length(row.told for row in rows)
+    first = titles[:_fitting(titles, max(room // 2, room - below))]
+    left = room - _length(first)
+    return [*first, *(_chosen(rows, left) if left >= min(below, COUNT) else ())]
+
+
+def _length(rows: Iterable[str]) -> int:
+    """How many characters the rows have, each with a line feed."""
+    return sum(len(row) + 1 for row in rows)
+
+
+def _parts(needs: list[int], room: int) -> list[int]:
+    """How much of `room` each gets of those that need so much: all of it where that is less than an
+    equal part, and what is left goes to the others in equal parts."""
+    gets = [0] * len(needs)
+    for left, place in zip(range(len(needs), 0, -1),
+                           sorted(range(len(needs)), key=lambda place: needs[place])):
+        gets[place] = min(needs[place], room // left)
+        room -= gets[place]
+    return gets
 
 
 def _laid(top: list[str], everything: list[_Timed]) -> list[str]:
