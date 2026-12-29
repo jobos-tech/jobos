@@ -1128,8 +1128,8 @@ def _agents(dirs: paths.Dirs) -> tuple[tuple[dict, ...], tuple[str, ...], tuple[
                 and not any(hermes._same(agent["home"], home) for agent in known)):
             told = hermes.Hermes(command).setting(f"{hermes.ENTRY}.settings")
     except hermes.HermesFailed as error:
-        untold.append("Whether the Hermes agent that `hermes` uses when none is named has JobOS's "
-                      f"plugin cannot be told: {str(error).rstrip('.')}.")
+        untold.append(_sentence("Whether the Hermes agent that `hermes` uses when none is named "
+                                f"has JobOS's plugin cannot be told: {error}"))
     own = hermes.own_files(dirs)
     if isinstance(told, dict) and any(hermes._is_own(told.get(key), file)
                                       for key, file in own.items()):
@@ -1525,8 +1525,8 @@ def _not_carried_out(blocked: str) -> list[str]:
 
 def _unread(found: Iterable[Entry]) -> list[str]:
     """What there is to say of a place that the system does not let this command look at."""
-    return [f"What is in {one.path} is not known, because it cannot be read: {one.error}. It is "
-            "left." for one in found if one.error]
+    return [_sentence(f"What is in {one.path} is not known, because it cannot be read: {one.error}")
+            + " It is left." for one in found if one.error]
 
 
 def _files_in(directory: Path) -> Iterator[str]:
@@ -2222,7 +2222,7 @@ def _as_uv_says(tool: Tool) -> Tool:
     try:
         tools = _last_line(_do("uv", "tool", "dir", start=tool.uv))
     except Refused as error:
-        return replace(tool, stays=f"{keeps}{str(error).rstrip('.')}.", waits="Once uv works again")
+        return replace(tool, stays=_sentence(f"{keeps}{error}"), waits="Once uv works again")
     if tools and hermes._same(Path(tools, TOOL), tool.directory):
         return tool
     return replace(tool, stays=f"JobOS runs from {tool.directory}, and uv keeps its tools in "
@@ -2319,8 +2319,8 @@ def _computers(dirs: paths.Dirs, runs: bool | None) -> tuple[list[dict] | None, 
                 return [dict(row) for row in db.execute(
                     "SELECT * FROM clients ORDER BY created_at")], []
         except sqlite3.Error as error:
-            return None, [
-                f"Which computers are paired with this server could not be read: {error}."]
+            return None, [_sentence(
+                f"Which computers are paired with this server could not be read: {error}")]
     return None, [f"Whether other computers are paired with this server is not told here: {why}. "
                   f"`{_jobos('server', 'clients')}` lists each one that is. Another computer on "
                   "that list goes on recording after this and can no longer deliver. `jobos client "
@@ -2749,6 +2749,13 @@ def _item(text: str) -> str:
                          break_long_words=False, break_on_hyphens=False).replace("\0", " ")
 
 
+def _sentence(said: str) -> str:
+    """`said` as a sentence that another can follow. It ends with the words of the system or of
+    another program, which have a full stop at their end or have none."""
+    said = said.rstrip()
+    return said if said.endswith((".", "!", "?")) else f"{said}."
+
+
 def _why(error: Exception) -> str:
     """What the person is told of an error, without a full stop: the path that the system refused
     and its own words, where there is a path."""
@@ -3043,8 +3050,8 @@ def _end(role: str, plan: Plan, report: Report, terminal: Terminal) -> bool:
     if runs is False and not (still or stays):
         if why:
             # It is gone, and the system may not have taken note of it.
-            report.left.append(f"Of what started the {noun} at login something may be left: "
-                               f"{'; '.join(why)}.")
+            report.left.append(_sentence(f"Of what started the {noun} at login something may be "
+                                         f"left: {'; '.join(why)}"))
         elif not entry or f"{entry} is removed" in before:
             report.removed += has_ended
         else:
@@ -3073,7 +3080,7 @@ def _end(role: str, plan: Plan, report: Report, terminal: Terminal) -> bool:
             said.append("They work in a terminal of your desktop, and not where this command ran: "
                         "from there systemd is not reached.")
     if why:
-        said.append(f"The reason: {'; '.join(why)}.")
+        said.append(_sentence(f"The reason: {'; '.join(why)}"))
     report.left.append(" ".join([*said, *stays, _until(role)]))
     return False
 
@@ -3225,9 +3232,9 @@ def _end_reader(plan: Plan, report: Report) -> None:
             if plan.reads:
                 report.left.append(
                     "The reader's tab in Chrome, and what `chrome-use` runs for it: "
-                    f"{error.message} With Chrome open, `{_end_by_hand(start[0], chrome.session)}` "
-                    f"ends both, and so does `{_jobos('uninstall')}`, for which {chrome.directory} "
-                    f"and {switch} stay.")
+                    f"{_sentence(error.message)} With Chrome open, "
+                    f"`{_end_by_hand(start[0], chrome.session)}` ends both, and so does "
+                    f"`{_jobos('uninstall')}`, for which {chrome.directory} and {switch} stay.")
                 report.needed += [chrome.directory, switch]
                 if not plan.stuck:      # else the pairing is there, and the switch as it was
                     files.write_json(switch, {"on": False, "left_open": True}, private=True)
@@ -3275,10 +3282,11 @@ def _remove_application(plan: Plan, report: Report, still: set[str]) -> None:
         refused = _refusals(*FORGET)
         if refused:
             report.left.append(
-                f"{application} stays, because macOS did not forget what it allowed it: {refused}. "
-                "In System Settings, under Privacy & Security, select JobOS in the lists of Screen "
-                "& System Audio Recording and of Microphone and press the minus sign, then "
-                f"`{_by_hand(application, whole=True)}` removes it.")
+                _sentence(f"{application} stays, because macOS did not forget what it allowed it: "
+                          f"{refused}")
+                + " In System Settings, under Privacy & Security, select JobOS in the lists of "
+                  "Screen & System Audio Recording and of Microphone and press the minus sign, "
+                f"then `{_by_hand(application, whole=True)}` removes it.")
             application = None
     if application is not None:
         notes = "" if kept else _refusals(FORGET_NOTES)
@@ -3346,7 +3354,8 @@ def _leave_agents(plan: Plan, report: Report, terminal: Terminal) -> None:
             report.needed.append(listed)
             named = ["--profile", agent["profile"]] if agent["profile"] else []
             report.left.append(
-                f"{' '.join(left)} Once that is put right, `{_jobos('uninstall')}` or "
+                f"{' '.join(map(_sentence, left))} Once that is put right, "
+                f"`{_jobos('uninstall')}` or "
                 f"`{_jobos('hermes', 'remove', *named)}` goes on with it.")
     if _why_no_list(plan.dirs, hermes.known_agents(plan.dirs)):
         report.needed.append(listed)
@@ -3569,8 +3578,8 @@ def _drop_directories(dirs: paths.Dirs, found: list[Entry]) -> list[str]:
             except OSError as error:
                 with contextlib.suppress(OSError):
                     if not os.listdir(one.path):
-                        said.append(f"{one.path} stays, with nothing in it: "
-                                    f"{(error.strerror or str(error)).rstrip('.')}.")
+                        said.append(_sentence(f"{one.path} stays, with nothing in it: "
+                                              f"{error.strerror or error}"))
     _drop_empty(*filter(None, [_made_around(dirs)]))
     return said
 

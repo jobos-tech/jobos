@@ -14,9 +14,10 @@ import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
-from jobos import cli, files, hermes, paths, uninstall
+from jobos import cli, files, hermes, own_files, paths, uninstall
 from jobos.client import api, leaving, pairing
 from jobos.client.reader import browser
 from jobos.client.reader import run as reader_run
@@ -107,6 +108,63 @@ class Reader(Shared):
         self.fails = browser.BrowserError("not_connected", browser.CLOSED)
         self.assertEqual(self.step(), uninstall.Report())
         self.assertEqual([job for job, _ in self.ended_ones], ["globex", "globex"])
+
+    SAID = ("No space left on device", "It is full.", "Is it full?")
+
+    def test_what_others_say_ends_with_one_full_stop_where_a_sentence_follows(self):
+        """The system's words have none at their end, and those of a program can have one. The words
+        of Chrome, of Hermes, of uv, of SQLite and of what ends a role stand in front of a sentence
+        of the command."""
+        self.reads()
+        self.agent()
+        self.put(self.dirs.data / "server.db", 4000)
+        plan, tool = uninstall.look(self.dirs), uninstall.Tool(
+            Path(self.tmp / "tools" / "jobos"), (sys.executable, "uv"))
+        for said in self.SAID:
+            ends = said if said.endswith("?") else said.rstrip(".") + "."
+            self.fails = browser.BrowserError("failed", said)
+            stands = {
+                f"runs for it: {ends} With Chrome open, ": self.step_of(plan).left,
+                f"The reason: {ends} Until then ": self.of_a_role(said, True),
+                f"something may be left: {ends}\n": self.of_a_role(said, False),
+                f"because it cannot be read: {ends} It is left.": uninstall._unread(
+                    [SimpleNamespace(path="/x", error=said)])}
+            with mock.patch.object(hermes, "remove", return_value=(
+                    [], [f"One file: {said}", f"Another: {said}"])):
+                stands[f"One file: {ends} Another: {ends} Once that is put right, "] = (
+                    self.removal(uninstall._leave_agents, mock.Mock()).left)
+            with mock.patch.object(uninstall.sqlite3, "connect",
+                                   side_effect=uninstall.sqlite3.OperationalError(said)):
+                stands[f"could not be read: {ends}\n"] = uninstall.look(self.dirs).notes
+            with mock.patch.object(hermes.Hermes, "home",
+                                   side_effect=hermes.HermesFailed(("config", "path"), said)):
+                stands[f"plugin cannot be told: `hermes config path` failed: {ends}\n"] = (
+                    uninstall.look(self.dirs).notes)
+            with mock.patch.object(uninstall, "_do", side_effect=uninstall.Refused(said)):
+                stands[f"uv keeps JobOS as a tool, and {ends}\n"] = [
+                    uninstall._as_uv_says(tool).stays]
+            with mock.patch.object(os, "rmdir", side_effect=OSError(errno.EIO, said)):
+                (self.tmp / "empty").mkdir(exist_ok=True)
+                stands[f"with nothing in it: {ends}\n"] = uninstall._drop_directories(self.dirs, [
+                    SimpleNamespace(path=str(self.tmp / "empty"), top=str(self.tmp), leads_to="",
+                                    kind=own_files.Kind.DIRECTORY, own=True)])
+            for sentence, lines in stands.items():
+                with self.subTest(sentence):
+                    self.assertIn(sentence, "\n".join((*lines, "")))
+
+    def of_a_role(self, said, runs):
+        """What is said of the server, which something keeps from ending, as it does `said`."""
+        plan, report, there = uninstall.look(self.dirs), uninstall.Report(), [True]
+
+        def stop(*_):
+            there[0] = runs
+            return [said]
+
+        with mock.patch.multiple(
+                uninstall, _stop=stop, GONE_SECONDS=0, _runs=lambda *_: there[0],
+                _at_login=lambda *_: ("", ())):
+            uninstall._end("server", plan, report, mock.Mock())
+        return report.left
 
     def test_a_session_that_cannot_be_ended_is_named_with_the_line_that_ends_it(self):
         self.reads()
