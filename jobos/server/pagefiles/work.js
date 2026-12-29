@@ -15,9 +15,11 @@
    back. */
 
 import {
-  byId, empty, joined, line, make, ordered, pressed, put, quoted, sentence, worded
+  byId, copier, empty, joined, line, lines, make, ordered, pressed, put, quoted, sentence, worded
 } from "./common.js";
-import { ago, dayOf, longDay, minute, moved, nearDay, startOf } from "./clock.js";
+import {
+  ago, barDay, dayOf, daysBetween, longDay, minute, moved, nearDay, span, startOf
+} from "./clock.js";
 
 /* How many seconds old the list of today is when it is asked for again. That goes with the question
    of every minute, so it is every five minutes. */
@@ -45,11 +47,31 @@ const UNSURE = { failed: "were not read", in_part: "were read only in part" };
 /* The refusals that the server words for a person, each a whole sentence. */
 const REFUSED = ["bad_title", "title_known", "bad_sentence", "not_recorded"];
 
+/* What several days are asked for at once as, and any Monday. */
+const RANGES = ["week", "month"];
+const MONDAY = "2024-01-01";
+
+/* What the buttons over the list say, and what the arrows and the field are for, by what is
+   shown. */
+const STEERS = {
+  day: ["Day", "The day before", "The day after", "Day"],
+  week: ["Week", "The week before", "The week after", "A day of the week"],
+  month: ["Month", "The month before", "The month after", "A day of the month"]
+};
+
+/* As many days of a piece as the server gives at the most, the newest. */
+const MOST = 31;
+
+/* How wide the picture of where a piece stopped is asked for, in pixels. */
+const WIDTH = 640;
+
 /* What the entry module gives this view (`init`). */
 let page = null;
 
-/* The day that the address names, or null for today. */
-let date = null;
+/* What is shown: a day, the week or the month in which a day lies, or a piece of work (`kind`). The
+   `day` is null for today until the server has said which one that is. A piece has its number, and
+   the words of the address that lead `back` to where it was opened. */
+let shown = null;
 
 /* The answer that is shown, and the moment at which it came. */
 let found = null;
@@ -83,7 +105,13 @@ export function init(given) {
 }
 
 export function show(words) {
-  return load(startOf(words.date) === null ? null : words.date);
+  const word = ["date", "week", "month"].find(function (name) {
+    return startOf(words[name]) !== null;
+  });
+  const day = word ? words[word] : null;
+  return load(/^[1-9][0-9]*$/.test(words.piece)
+    ? { kind: "piece", piece: Number(words.piece), back: word ? { [word]: day } : {} }
+    : { kind: RANGES.includes(word) ? word : "day", day: day });
 }
 
 /* The view is made anew when it comes into sight again, whether the job and the sign-in go on or
@@ -99,46 +127,94 @@ export function leave(over) {
 
 /* Asking */
 
-/* Ask for a day, or for today where it is null, and show it. Where no answer comes, the view shows
-   no list, because the one that stood there was that of another day. */
-async function load(day) {
-  date = day;
+/* Ask for something and show it. From one day to another what stood there stays until the answer
+   comes. All else is of another kind, or can take the server some seconds. Where no answer comes,
+   the view shows no list, because that was a list of something else. */
+async function load(next) {
+  const stays = next.kind === "day" && (!shown || shown.kind === "day");
+  shown = next;
   turn += 1;
   if (!parts) {
     made();
   }
   empty(parts.done);
-  page.note({ date: date });
-  const trouble = await asked(date ? { day: date } : {});
-  const shown = trouble ? date || dayOf() : found.day;
-  if (trouble) {
-    found = null;
-    [parts.sum, parts.how, parts.unread].forEach(function (one) { put(one, ""); });
-    parts.list.hidden = true;
+  page.note(here());
+  if (!stays) {
+    cleared("The hours are being worked out. That can take some seconds.");
+    steered();
   }
-  page.title("Work on " + longDay(shown));
-  parts.day.value = shown;
-  parts.film.href = page.link("timeline", { day: shown, date: shown });
-  page.say(trouble ? sentence(trouble) : "");
+  const trouble = await asked();
+  if (trouble) {
+    cleared("");
+  }
+  steered();
+  page.say(trouble ? refusal(trouble, shown) : "");
 }
 
-/* Ask for a day and show the answer. Gives the `Trouble` where none comes, and never ends where
-   something else was asked for in the meantime.
+/* The words of the address that lead to what is shown, or to something else of its kind. */
+function here(one = shown) {
+  return one.kind === "piece" ? Object.assign({ piece: one.piece }, one.back)
+    : { [one.kind === "day" ? "date" : one.kind]: one.day };
+}
 
-   Where the day does not begin when the page's clock says so, the job has another clock by now. The
+/* Take the answer away, with everything that was made of it, and say something in its place. */
+function cleared(says) {
+  if (parts.list.contains(document.activeElement)) {
+    page.focus(byId("title"));
+  }
+  found = null;
+  put(parts.sum, says);
+  put(parts.unread, "");
+  lines(parts.how, "span", "", []);
+  parts.list.hidden = true;
+}
+
+/* The first and the last day of a week, which begins on Monday, or of a month. */
+function range({ kind, day }) {
+  if (kind === "week") {
+    const monday = moved(day, -weekday(day));
+    return [monday, moved(monday, 6)];
+  }
+  const first = day.slice(0, 8) + "01";
+  return [first, moved(moved(first, 31).slice(0, 8) + "01", -1)];
+}
+
+/* The day, the week or the month beside the one that is shown. */
+function beside(by) {
+  const day = shown.day || dayOf();
+  return { kind: shown.kind, day: shown.kind === "day" ? moved(day, by)
+    : shown.kind === "week" ? moved(day, 7 * by) : moved(range(shown)[by < 0 ? 0 : 1], by) };
+}
+
+/* How many days a day is behind a Monday. */
+function weekday(day) {
+  return (daysBetween(MONDAY, day) % 7 + 7) % 7;
+}
+
+/* Ask for what is shown, and show the answer. Gives the `Trouble` where none comes, and never ends
+   where something else was asked for in the meantime.
+
+   Where a day does not begin when the page's clock says so, the job has another clock by now. The
    page asks for that and shows the view anew then. */
-async function asked(query) {
+async function asked() {
   question.abort();
   question = new AbortController();
   const signal = question.signal;
   try {
-    const answer = await (await page.ask("work", { job: page.job().slug }, query, signal)).json();
-    if (startOf(answer.day) !== answer.from) {
+    const answer = await (await request(signal)).json();
+    if (shown.kind === "day" && startOf(answer.day) !== answer.from) {
       await page.renew();
     }
     if (!signal.aborted) {
       found = answer;
       came = ago(0);
+      /* The day of today, and the piece to which one that was joined counts. */
+      if (shown.kind === "day") {
+        shown.day = found.day;
+      } else if (shown.kind === "piece" && found.piece.id !== shown.piece) {
+        shown.piece = found.piece.id;
+        page.note(here());
+      }
       told();
       return null;
     }
@@ -150,18 +226,31 @@ async function asked(query) {
   return new Promise(function () { });
 }
 
+function request(signal) {
+  const job = { job: page.job().slug };
+  if (shown.kind === "day") {
+    return page.ask("work", job, shown.day ? { day: shown.day } : {}, signal);
+  }
+  if (shown.kind === "piece") {
+    return page.ask("workPiece", job, { of: shown.piece }, signal);
+  }
+  const [first, last] = range(shown);
+  return page.ask("workHours", job, { from: first, to: last }, signal);
+}
+
 /* The answer to the question of every minute has the names of the computers. While today is shown
    and its list has become old, that is asked for again, but not while the person marks something in
-   it or has a field open. Where no answer comes to that, the list stays. */
+   it or has a field open. Where no answer comes to that, the list stays, and so it does while
+   another day is asked for. Only the answer for a day says until when that goes. */
 function heard(news) {
   news.clients.forEach(function (one) {
     names.set(one.id, one.name);
   });
-  if (!found) {
+  if (!found || shown.kind === "day" && shown.day !== found.day) {
     return null;
   }
   told();
-  return found.until < found.to && ago(came) >= OLD && !busy() ? asked({ day: found.day }) : null;
+  return found.until < found.to && ago(came) >= OLD && !busy() ? asked() : null;
 }
 
 function busy() {
@@ -205,7 +294,7 @@ async function change({ steps, fields, stay, then, undone }) {
   if (mine !== turn) {
     return;
   }
-  const lost = await asked({ day: found.day });
+  const lost = await asked();
   if (lost) {
     told();
   }
@@ -275,18 +364,19 @@ function denied(fields, says) {
   }
 }
 
-/* The day was asked for again by now, and shows which piece is gone. */
+/* Of two pieces that were to be joined the day shows which one is gone, because it was asked for
+   again by now. */
 function refusal(trouble, body) {
   if (trouble.error === "no_piece") {
-    const pieces = choices().map(function (one) { return one.id; });
-    return "There is no piece of work " + (body.into && !pieces.includes(body.into) ? body.into
+    return "There is no piece of work " + (body.into && shown.kind === "day" &&
+      !choices().some(function (one) { return one.id === body.into; }) ? body.into
       : body.piece) + " any more.";
   }
   return REFUSED.includes(trouble.error) ? trouble.message : sentence(trouble);
 }
 
-/* The pieces to which something can be given: those of the last weeks, the one that was worked on
-   last first, and behind them what this day has beside those. */
+/* The pieces of a day to which something can be given: those of the last weeks, the one that was
+   worked on last first, and behind them what this day has beside those. */
 function choices() {
   const known = new Set(found.known.map(function (one) { return one.id; }));
   return found.known.concat(found.pieces.filter(function (one) { return !known.has(one.id); }));
@@ -325,7 +415,8 @@ function give(id, one) {
       act: putting,
       body: Object.assign({ times: one.times }, there ? { piece: there.id } : { title: title }),
       back: Object.assign({ times: one.times }, one.back),
-      says: [span(one.from, one.to) + " is in ", { quoted: there ? there.title : title }, " now."]
+      says: [between(one.from, one.to) + " is in ", { quoted: there ? there.title : title },
+             " now."]
     }],
     then: all.slice(all.indexOf(one.from) + 1).map(function (from) {
       return ofTime(from) + "-open";
@@ -413,7 +504,7 @@ function takeOut(id, one, each) {
       body: { times: times, out: true },
       back: { times: times, piece: one.id },
       or: { times: times, title: one.title },
-      says: [span(each.from, each.to) + " is in no piece now."]
+      says: [between(each.from, each.to) + " is in no piece now."]
     }],
     then: one.stretches.slice(one.stretches.indexOf(each) + 1).map(function (other) {
       return id + "-out-" + other.from;
@@ -431,26 +522,41 @@ function lasted(minutes) {
     : Math.floor(minutes / 60) + " h " + (rest < 10 ? "0" : "") + rest + " min";
 }
 
+function total(minutes) {
+  return minutes.reduce(function (sum, one) { return sum + one; }, 0);
+}
+
 function counted(count, noun) {
   return count + " " + noun + (count === 1 ? "" : "s");
 }
 
 /* From when to when something was. */
-function span(from, to) {
+function between(from, to) {
   return minute(from) + " to " + minute(to);
 }
 
-/* The whole day in one line. The server gives the pieces in the order in which they began. */
+/* What is shown, in one line. */
 function summed() {
-  const work = found.pieces.filter(function (one) { return one.counts; });
-  const times = work.flatMap(function (one) { return one.stretches; });
-  if (times.length) {
-    return lasted(found.sums.work) + " of work in " + counted(work.length, "piece") +
-      ", between " + minute(times[0].from) +
-      " and " + minute(Math.max(...times.map(function (one) { return one.to; })));
+  if (shown.kind === "piece") {
+    const days = found.piece.days.length;
+    return lasted(found.piece.minutes) + (days < MOST ? " on " + counted(days, "day") + "."
+      : " in all. Below are its newest " + days + " days.");
   }
-  return found.sums.unnamed ? lasted(found.sums.unnamed) + " without a name."
-    : "No work on this day.";
+  const day = shown.kind === "day";
+  const work = found.pieces.filter(function (one) { return one.counts; });
+  const sums = day ? found.sums : { work: total(found.work), unnamed: total(found.unnamed) };
+  if (!work.length) {
+    return sums.unnamed ? lasted(sums.unnamed) + " without a name."
+      : "No work on " + (day ? "this day." : "these days.");
+  }
+  const says = lasted(sums.work) + " of work in " + counted(work.length, "piece");
+  if (!day) {
+    return says + ".";
+  }
+  /* The server gives the pieces of a day in the order in which they began. */
+  const times = work.flatMap(function (one) { return one.stretches; });
+  return says + ", between " + minute(times[0].from) + " and " +
+    minute(Math.max(...times.map(function (one) { return one.to; })));
 }
 
 /* The parts of a stretch that count, as pairs of moments. What lies in its gaps does not. */
@@ -497,21 +603,24 @@ function called(stretches) {
   }))).filter(Boolean);
 }
 
-/* Everything of the day that has a length. */
+/* Every stretch of the day or of the piece that is shown. */
 function lengths() {
-  return found.pieces.flatMap(function (one) { return one.stretches; })
-    .concat(found.unnamed, found.out);
+  function stretches(those) {
+    return those.flatMap(function (one) { return one.stretches; });
+  }
+  return shown.kind === "piece" ? stretches(found.piece.days)
+    : stretches(found.pieces).concat(found.unnamed, found.out);
 }
 
 /* Showing the answer */
 
-/* A time, as a link that opens the Timeline with it as the chosen stretch. The day of this view
-   goes along in the address, for the way back. */
+/* A time, as a link that opens the Timeline with it as the chosen stretch. What is shown here goes
+   along in the address, for the way back. */
 function film(from, to, clients) {
-  const link = make("a", "", span(from, to));
+  const link = make("a", "", between(from, to));
   link.id = "work-" + from;
-  link.href = page.link("timeline", { day: found.day, clients: clients.join(","), from: from,
-                                      to: to, date: found.day });
+  link.href = page.link("timeline", Object.assign({ day: dayOf(from), clients: clients.join(","),
+                                                    from: from, to: to }, here()));
   return link;
 }
 
@@ -660,6 +769,21 @@ function fields(id, one) {
   return block;
 }
 
+/* The sentences of a piece for a day, and its times. */
+function written(one) {
+  return one.sentences.map(function (said) {
+    return joined(make("p", "told"), [quoted("", said.text)]);
+  });
+}
+
+function timed(one) {
+  const times = make("p", "times-of");
+  one.stretches.forEach(function (each, index) {
+    times.append(index ? " · " : "", stretch(each));
+  });
+  return times;
+}
+
 /* A piece of work: its title and its length on this day, since when it goes on and who named it,
    the sentences for the day, and its times. */
 function piece(one) {
@@ -667,7 +791,6 @@ function piece(one) {
   const name = quoted("", one.title);
   const block = make("li", one.counts ? "piece" : "piece aside");
   const about = make("p", "hint");
-  const times = make("p", "times-of");
   name.id = id + "-name";
   about.append(one.before ? "goes on from " : "new");
   if (one.before) {
@@ -681,13 +804,8 @@ function piece(one) {
     block.append(fields(id, one));
     return block;
   }
-  one.stretches.forEach(function (each, index) {
-    times.append(index ? " · " : "", stretch(each));
-  });
-  block.append(...one.sentences.map(function (said) {
-    return joined(make("p", "told"), [quoted("", said.text)]);
-  }), joined(make("div", "ended"), page.changes() ? [times, opener(id, "Change", name.id)]
-    : [times]));
+  block.append(...written(one), joined(make("div", "ended"), page.changes()
+    ? [timed(one), opener(id, "Change", name.id)] : [timed(one)]));
   return block;
 }
 
@@ -742,7 +860,7 @@ function unsure() {
       return !one.meeting && one.words === words;
     });
     return those.length ? make("p", "hint", those.map(function (one) {
-      return span(one.from, one.to);
+      return between(one.from, one.to);
     }).join(", ") + (those.length === 1 ? " counts whole, because its words "
       : " count whole, because their words ") + UNSURE[words] + ".") : null;
   }).filter(Boolean);
@@ -798,22 +916,222 @@ function aside() {
   }));
   block.append(headed("Not counted", null), list, ...gone.map(function (one) {
     return make("p", "", one[0] + ": " + one[1].map(function (gap) {
-      return span(gap[0], gap[1]);
+      return between(gap[0], gap[1]);
     }).join(", "));
   }));
   return block;
 }
 
-/* A day on which nothing was recorded, with the days beside it. None is behind today. */
+/* Time in which nothing was recorded, with what lies beside it. No day is behind today. */
 function nothing() {
-  const block = make("li", "none");
-  const beside = [moved(found.day, -1)].concat(found.until < found.to ? [] : moved(found.day, 1));
-  block.append(make("p", "", "Nothing was recorded on " + longDay(found.day) + "."),
-    joined(make("p", "beside"), beside.map(function (day) {
-      const link = make("a", "", nearDay(day));
-      link.href = page.link("work", { date: day });
-      return link;
-    })));
+  const block = make("li", "nothing");
+  const day = shown.kind === "day";
+  block.append(make("p", "", "Nothing was recorded " + (day ? "on " + longDay(shown.day)
+    : "from " + span(...range(shown))) + "."),
+  joined(make("p", "beside"), (day && found.until < found.to ? [-1] : [-1, 1]).map(function (by) {
+    const one = beside(by);
+    const link = make("a", "", day ? nearDay(one.day) : span(...range(one)));
+    link.href = page.link("work", here(one));
+    return link;
+  })));
+  return block;
+}
+
+/* Several days */
+
+/* The rows of the table: the pieces of work, then the sums of what the days have. Each has the
+   minutes of every day. */
+function rows() {
+  return found.pieces.filter(function (one) { return one.counts; }).map(function (one) {
+    return { piece: one.id, name: one.title, minutes: one.minutes, sum: one.sum };
+  }).concat([["Work", found.work], ["No work", found.no_work], ["Without a name", found.unnamed]]
+    .map(function ([name, minutes]) {
+      return { name: name, minutes: minutes, sum: total(minutes) };
+    }).filter(function (one, index) { return !index || one.sum; }));
+}
+
+/* The places of the days that have a column. A Saturday and a Sunday without time have none. */
+function columns() {
+  return found.days.map(function (day, index) { return index; }).filter(function (index) {
+    return weekday(found.days[index]) < 5 || rows().some(function (one) {
+      return one.minutes[index];
+    });
+  });
+}
+
+/* A length as the table has it, 2:50, and nothing where there is none. */
+function clocked(minutes) {
+  const rest = minutes % 60;
+  return minutes ? Math.floor(minutes / 60) + ":" + (rest < 10 ? "0" : "") + rest : "";
+}
+
+/* The table: a row for each piece and a column for each day. A number leads to its day, and a title
+   to its piece. It can be wider than the window, and is moved to the side within its own room. */
+function table() {
+  const days = columns();
+  const block = make("li", "table");
+  const all = block.appendChild(make("table"));
+  function cell(row, tag, className, inside) {
+    const one = make(tag, className);
+    one.append(inside);
+    return row.appendChild(one);
+  }
+  function toDay(index, says) {
+    const link = make("a", "", says);
+    link.href = page.link("work", { date: found.days[index] });
+    return link;
+  }
+  const head = all.appendChild(make("thead")).appendChild(make("tr"));
+  cell(head, "th", "name", "Piece of work").scope = "col";
+  days.forEach(function (index) {
+    cell(head, "th", "", toDay(index, barDay(found.days[index]))).scope = "col";
+  });
+  cell(head, "th", "sum", "Sum").scope = "col";
+  const body = all.appendChild(make("tbody"));
+  const foot = all.appendChild(make("tfoot"));
+  rows().forEach(function (one) {
+    const row = one.piece ? body.appendChild(make("tr"))
+      : foot.appendChild(make("tr", one.name === "Work" ? "" : "aside"));
+    const name = one.piece ? make("a") : make("span", "", one.name);
+    if (one.piece) {
+      name.append(quoted("", one.name));
+      name.href = page.link("work", Object.assign({ piece: one.piece }, here()));
+    }
+    cell(row, "th", "name", name).scope = "row";
+    days.forEach(function (index) {
+      cell(row, "td", "", one.minutes[index] ? toDay(index, clocked(one.minutes[index])) : "–");
+    });
+    cell(row, "td", "sum", clocked(one.sum) || "–");
+  });
+  /* A browser takes a number for visible that lies behind the sums. It is brought out for the
+     keyboard alone: under a pointer that is pressed there the table must not move. */
+  block.addEventListener("focusin", function (event) {
+    if (event.target.matches(":focus-visible")) {
+      event.target.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  });
+  return block;
+}
+
+/* The table as text, with a tab between two cells, so that a program for tables takes it as cells.
+   Such a program would work out a title that begins like a formula. An agent wrote the title from
+   what stood on a screen, so an apostrophe goes in front of it. */
+function tabbed() {
+  const days = columns();
+  return [["Piece of work"].concat(days.map(function (index) { return found.days[index]; }), "Sum")]
+    .concat(rows().map(function (one) {
+      const name = line(one.name);
+      return [(/^[=+\-@]/.test(name) ? "'" : "") + name].concat(days.map(function (index) {
+        return clocked(one.minutes[index]);
+      }), clocked(one.sum));
+    })).map(function (cells) { return cells.join("\t"); }).join("\n");
+}
+
+/* A line for each day and piece of work, with what was done, for a report. */
+function reported() {
+  return found.days.flatMap(function (day, index) {
+    return found.pieces.filter(function (one) {
+      return one.counts && one.minutes[index];
+    }).map(function (one) {
+      return [longDay(day) + ": " + line(one.title) + ", " + lasted(one.minutes[index]) + "."]
+        .concat(one.sentences[index].map(function (said) { return line(said.text); })).join(" ");
+    });
+  }).join("\n");
+}
+
+/* The two buttons under the table. Where the browser does not let the page copy, the text is shown
+   for the person to copy it. */
+function copies() {
+  const block = make("li", "copies");
+  [["Copy the table", tabbed()],
+   ["Copy with sentences", reported()]].forEach(function ([says, text]) {
+    const button = make("button", "quiet", says);
+    const denied = make("p", "trouble");
+    const source = make("pre", "", text);
+    button.type = "button";
+    denied.setAttribute("role", "alert");
+    copier(button, source, denied, page.aloud);
+    block.append(joined(make("p", "controls"), [button]), denied, source);
+  });
+  return block;
+}
+
+/* One piece */
+
+/* Where a piece stopped: the picture of its last minute, which leads to that moment, when that was,
+   and what is known of it. */
+function stopped() {
+  const one = found.stopped;
+  const block = make("li", "rest");
+  const facts = make("div", "then");
+  const place = make("div", "shot");
+  facts.append(joined(make("p"), [make("span", "", longDay(dayOf(one.at)) + ", "),
+                                  film(one.from, one.to, [one.client]),
+                                  make("span", "", "(" + lasted(one.minutes) + ")")]));
+  if (one.sentence) {
+    facts.append(joined(make("p", "told"), [quoted("", one.sentence)]));
+  }
+  if (one.head) {
+    facts.append(worded("p", "told", ["On the screen then: ", { quoted: line(one.head) }]));
+  }
+  if (one.film === "kept") {
+    pictured(place, one);
+  } else {
+    place.append(make("p", "hint", "The picture of that moment is no longer kept."));
+  }
+  block.append(headed("Where it stopped", null), joined(make("div", "stopped"), [place, facts]));
+  return block;
+}
+
+/* Ask for the picture of a moment. Where none comes, the page says why in its place. */
+async function pictured(place, one) {
+  const link = make("a");
+  const image = link.appendChild(make("img"));
+  link.href = page.link("timeline", Object.assign({ day: dayOf(one.at), client: one.client,
+                                                    at: one.at }, here()));
+  image.alt = "The screen at " + minute(one.at);
+  image.addEventListener("load", function () { URL.revokeObjectURL(image.src); });
+  try {
+    image.src = URL.createObjectURL(await (await page.ask("frame", { job: page.job().slug },
+      { client: one.client, at: one.at, width: WIDTH })).blob());
+    place.append(link);
+  } catch (trouble) {
+    place.append(make("p", "hint", sentence(trouble)));
+  }
+}
+
+/* A day of a piece. */
+function dayOfPiece(one) {
+  const block = make("li", "piece");
+  const link = make("a", "", longDay(one.day));
+  link.href = page.link("work", { date: one.day });
+  block.append(headed(link, one.minutes), ...written(one), timed(one));
+  return block;
+}
+
+/* What was joined to a piece, and is taken apart again with one press. */
+function joinedTo() {
+  const block = make("li", "rest");
+  const list = make("ul");
+  const all = found.piece.joined.map(function (one) { return "work-apart-" + one.id; });
+  list.append(...found.piece.joined.map(function (one, index) {
+    const name = quoted("", one.title);
+    name.id = "work-joined-" + one.id;
+    return joined(make("li", "loose"), page.changes() ? [name, button(all[index], "Take apart",
+      function () {
+        return change({
+          steps: [{
+            act: joining,
+            body: { piece: one.id, into: null },
+            back: { piece: one.id, into: found.piece.id },
+            says: [{ quoted: one.title }, " is a piece of its own again, on every day."]
+          }],
+          then: all.slice(index + 1),
+          undone: [all[index]]
+        });
+      }, name.id)] : [name]);
+  }));
+  block.append(headed("Joined to it", null), list);
   return block;
 }
 
@@ -824,9 +1142,41 @@ function drafted(ids) {
   return open.length ? [open, choices()] : null;
 }
 
-/* What the list has, each block with a name and with what it is made of: the pieces that count, the
-   one with the most time first, then those that are no work, and the rest. */
+/* What is said below the line of the sum. */
+function explained() {
+  if (shown.kind === "day") {
+    return ["Each time opens its place in the Timeline."];
+  }
+  if (shown.kind !== "piece") {
+    return ["A number opens its day, and a title its piece of work."];
+  }
+  const { writer, was, counts } = found.piece;
+  return [NAMED[writer] ? [NAMED[writer]] : [], was ? ["an agent called it ", { quoted: was }] : [],
+          counts ? [] : ["no work, and in no sum"]].filter(function (one) {
+    return one.length;
+  }).flatMap(function (one, index) { return index ? [" · "].concat(one) : one; });
+}
+
+/* What the list has, each block with a name, with what it is made of, and with the function that
+   makes it. */
 function blocks() {
+  if (shown.kind === "day") {
+    return ofDay();
+  }
+  if (shown.kind !== "piece") {
+    return [found.work, found.no_work, found.unnamed, found.out].some(function (minutes) {
+      return minutes.some(Boolean);
+    }) ? [["table", found, table], ["copies", found, copies]] : [];
+  }
+  const computers = called(lengths());
+  return [["stopped", found.stopped, stopped]].concat(found.piece.days.map(function (one) {
+    return [one.day, [one, computers], function () { return dayOfPiece(one); }];
+  }), found.piece.joined.length ? [["joined", found.piece.joined, joinedTo]] : []);
+}
+
+/* Of a day: the pieces that count, the one with the most time first, then those that are no work,
+   and the rest. */
+function ofDay() {
   const pieces = found.pieces.slice().sort(function (one, other) {
     return Number(other.counts) - Number(one.counts) || other.minutes - one.minutes;
   });
@@ -856,14 +1206,15 @@ function blocks() {
 
 /* Show the answer. A block that is made of the same as before stays the same element, so that
    nobody loses the keyboard's place or what is marked. Where the one with the keyboard's place is
-   made anew, that goes to the same time in the new one. */
+   made anew, that goes to the same time in the new one, or else to the heading of the view. */
 function told() {
   const place = document.activeElement.id;
+  const within = parts.list.contains(document.activeElement);
   const before = parts.blocks;
   const list = blocks();
   parts.blocks = new Map();
   const made = list.map(function ([name, of, fresh]) {
-    const text = JSON.stringify([found.day, of]);
+    const text = JSON.stringify([here(), of]);
     const old = before.get(name);
     const one = old && old.text === text ? old : { text: text, element: fresh() };
     parts.blocks.set(name, one);
@@ -871,42 +1222,82 @@ function told() {
   }).filter(Boolean);
   const some = made.length > 0;
   put(parts.sum, some ? summed() : "");
-  put(parts.how, some ? "Each time opens its place in the Timeline." : "");
-  put(parts.unread, some ? unread() : "");
+  lines(parts.how, "span", "", some ? [explained()] : []);
+  put(parts.unread, some && shown.kind === "day" ? unread() : "");
   ordered(parts.list, some ? made : [nothing()]);
   parts.list.hidden = false;
   if (place && byId(place)) {
     byId(place).focus({ preventScroll: true });
+  } else if (within && document.activeElement === document.body) {
+    page.focus(byId("title"));
   }
 }
 
 /* Making the view */
 
-function arrow(sign, says, by) {
-  const button = make("button", "", sign);
+function steer(says, act) {
+  const button = make("button", "", says);
   button.type = "button";
-  button.setAttribute("aria-label", says);
-  button.addEventListener("click", function () {
-    return load(moved(date || found && found.day || dayOf(), by));
-  });
+  button.addEventListener("click", function () { return load(act()); });
   return button;
 }
 
+/* Bring the heading, and what stands over the list to lead elsewhere, in line with what is
+   shown. */
+function steered() {
+  const kind = shown.kind;
+  const day = shown.day || dayOf();
+  parts.moves.hidden = kind === "piece";
+  parts.film.hidden = kind !== "day";
+  parts.back.hidden = kind !== "piece";
+  if (kind === "piece") {
+    const { date, week } = shown.back;
+    page.title(found ? line(found.piece.title) : "Work");
+    parts.back.textContent = "Back to " + (date ? nearDay(date) : week ? "the week"
+      : shown.back.month ? "the month" : "the work of today");
+    parts.back.href = page.link("work", shown.back);
+    return;
+  }
+  page.title("Work " + (kind === "day" ? "on " + longDay(day)
+    : "from " + span(...range({ kind: kind, day: day }))));
+  parts.kinds.forEach(function (one) {
+    one.button.setAttribute("aria-pressed", String(one.kind === kind));
+  });
+  parts.arrows.forEach(function (one, index) {
+    one.setAttribute("aria-label", STEERS[kind][index + 1]);
+  });
+  put(parts.label, STEERS[kind][3]);
+  parts.day.value = day;
+  parts.film.href = page.link("timeline", { day: day, date: day });
+}
+
 function made() {
-  const label = make("label", "visually-hidden", "Day");
-  parts = { day: make("input"), film: make("a", "", "This day in the Timeline"),
-            sum: make("p", "said"), how: make("p", "hint"), unread: make("p", "hint"),
-            list: make("ol", "worked"), done: make("p"), blocks: new Map() };
+  parts = {
+    day: make("input"), label: make("label", "visually-hidden"), moves: make("span", "moves"),
+    film: make("a", "", "This day in the Timeline"), back: make("a"),
+    kinds: Object.keys(STEERS).map(function (kind) {
+      return { kind: kind, button: steer(STEERS[kind][0], function () {
+        return { kind: kind, day: shown.day || dayOf() };
+      }) };
+    }),
+    arrows: ["\u2190", "\u2192"].map(function (sign, index) {
+      return steer(sign, function () { return beside(index ? 1 : -1); });
+    }),
+    sum: make("p", "said"), how: make("p", "hint"), unread: make("p", "hint"),
+    list: make("ol", "worked"), done: make("p"), blocks: new Map()
+  };
   parts.day.type = "date";
   parts.day.required = true;
-  parts.day.id = label.htmlFor = "work-day";
+  parts.day.id = parts.label.htmlFor = "work-day";
   parts.day.addEventListener("change", function () {
-    return startOf(parts.day.value) === null ? null : load(parts.day.value);
+    return startOf(parts.day.value) === null ? null
+      : load({ kind: shown.kind, day: parts.day.value });
   });
   parts.done.id = "work-done";
-  /* A screen reader reads the line out when another day is chosen. */
+  /* A screen reader reads the line out when something else is chosen. */
   parts.sum.setAttribute("role", "status");
-  byId("view-work").append(joined(make("p", "days"), [arrow("\u2190", "The day before", -1), label,
-    parts.day, arrow("\u2192", "The day after", 1), parts.film]), parts.sum, parts.how,
-    parts.unread, parts.list, parts.done);
+  joined(parts.moves, parts.kinds.map(function (one) { return one.button; }).concat(
+    parts.arrows[0], parts.label, parts.day, parts.arrows[1]));
+  byId("view-work").append(joined(make("p", "days"), [parts.moves, parts.film, parts.back]),
+    parts.sum, parts.how, parts.unread, parts.list, parts.done);
 }

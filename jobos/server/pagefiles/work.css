@@ -1,5 +1,6 @@
 /* The view of what a day went to. The colors and the type are those of `page.css`: what counts is
-   in the ink, and what does not in the muted one. */
+   in the ink, and what does not in the muted one. The page loads the style sheets of all views at
+   once, so each rule names this one. */
 
 #view-work a {
   color: inherit;
@@ -8,8 +9,8 @@
 /* A title, a window's name and the server's sentence can have words that are wider than a
    window. */
 #view-work .hint,
-.told,
-.loose {
+#view-work .told,
+#view-work .loose {
   overflow-wrap: anywhere;
 }
 
@@ -17,40 +18,40 @@
   margin-top: 0;
 }
 
-.worked {
+#view-work .worked > li {
   max-width: 60rem;
 }
 
 /* A piece of work, and what is in none. The length stands at the end of the line of the title, also
    where that is so long that it takes several lines. */
-.piece,
-.rest {
+#view-work .piece,
+#view-work .rest {
   margin-top: 0.75rem;
   padding-top: 0.75rem;
   border-top: 1px solid var(--line);
 }
 
-.rest {
+#view-work .rest {
   margin-top: 2rem;
 }
 
-.worked .aside {
+#view-work .worked .aside {
   color: var(--muted);
 }
 
 /* What can be pressed or typed is in the ink there too. */
-.worked .quiet,
-.worked .change {
+#view-work .worked .quiet,
+#view-work .worked .change {
   color: var(--ink);
 }
 
-.worked .head {
+#view-work .worked .head {
   flex-wrap: nowrap;
   align-items: baseline;
 }
 
 /* What is said of a piece stands behind its title, and under it where there is no room. */
-.names {
+#view-work .names {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -58,66 +59,66 @@
   min-width: 0;
 }
 
-.names > * {
+#view-work .names > * {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.names .hint {
+#view-work .names .hint {
   margin-top: 0;
 }
 
-.took {
+#view-work .took {
   flex: none;
   font-size: 1.125rem;
   font-variant-numeric: tabular-nums;
 }
 
-.told,
-.times-of,
-.rest > p,
-.rest > ul,
-.crumbs,
-.beside {
+#view-work .told,
+#view-work .times-of,
+#view-work .rest > p,
+#view-work .rest > ul,
+#view-work .crumbs,
+#view-work .beside {
   margin-top: 0.375rem;
 }
 
-.told {
+#view-work .told {
   max-width: 46rem;
 }
 
 /* A stretch that is in no piece: its time, and behind it what stood on the screen. The button of a
    line stands at its end. */
-.loose,
-.ended {
+#view-work .loose,
+#view-work .ended {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0 0.75rem;
 }
 
-.loose {
+#view-work .loose {
   padding-block: 0.375rem;
 }
 
-.loose > .quiet,
-.ended > .quiet {
+#view-work .loose > .quiet,
+#view-work .ended > .quiet {
   margin-left: auto;
 }
 
 /* What is open to change something has the width of the list, in the box of `variables.css`. */
-.change {
+#view-work .change {
   flex: 1 0 100%;
   margin-top: 0.75rem;
 }
 
-.change .controls {
+#view-work .change .controls {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
 }
 
-.change .loose {
+#view-work .change .loose {
   max-width: 46rem;
 }
 
@@ -142,7 +143,7 @@
   display: none;
 }
 
-.worked * {
+#view-work .worked * {
   scroll-margin-bottom: 6rem;
 }
 
@@ -153,24 +154,158 @@
   }
 }
 
-.loose > * {
+#view-work .loose > * {
   min-width: 0;
 }
 
-.loose .hint {
+#view-work .loose .hint {
   margin-top: 0;
 }
 
-.crumbs summary {
+#view-work .crumbs summary {
   width: fit-content;
   cursor: pointer;
 }
 
-.none {
+#view-work .nothing {
   margin-top: 1rem;
 }
 
-.beside {
+/* The buttons over the list. The one that is chosen has the two inks the other way around, as in
+   the view of the memory. */
+#view-work .moves {
+  display: contents;
+}
+
+#view-work .moves[hidden] {
+  display: none;
+}
+
+#view-work .moves [aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+
+/* The hours of several days, over the whole width of the window. Where the table is wider than that
+   it is moved to the side: the titles and the sums stay in sight, and the keyboard brings no number
+   behind them. A shadow at the sums says that there are more days. What hides it lies at the end of
+   the table and moves with it, so it goes at the last day. */
+#view-work .worked > .table {
+  max-width: none;
+  margin-top: 1rem;
+  overflow-x: auto;
+  scroll-padding-inline: calc(min(14rem, 35vw) + 1rem) 5rem;
+  background:
+    linear-gradient(to left, var(--paper) 1rem, transparent) right 4.5rem top / 2rem 100% no-repeat
+      local,
+    linear-gradient(to left, var(--line), transparent) right 4.5rem top / 1.25rem 100% no-repeat;
+}
+
+#view-work .table table {
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+#view-work .table th,
+#view-work .table td {
+  padding: 0.5rem 0.625rem;
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
+  text-align: right;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+
+#view-work .table .name,
+#view-work .table .sum {
+  position: sticky;
+  background: var(--paper);
+}
+
+#view-work .table .name {
+  left: 0;
+  min-width: min(14rem, 35vw);
+  padding-left: 0;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+#view-work .table .sum {
+  right: 0;
+  min-width: 4.5rem;
+  border-left: 1px solid var(--line);
+  font-weight: 600;
+}
+
+#view-work .table tbody > :last-child > * {
+  border-bottom-color: var(--ink);
+}
+
+#view-work .table tfoot > :first-child > * {
+  font-weight: 600;
+}
+
+#view-work .table td a {
+  text-decoration-color: var(--line);
+}
+
+#view-work .copies {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+}
+
+/* The texts that the two buttons copy. One is in sight only where the browser did not let the page
+   copy it. */
+#view-work .copies pre {
+  display: none;
+  flex: 1 0 100%;
+  max-height: 40vh;
+  margin: 0.75rem 0;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--line);
+  border-radius: 0.25rem;
+  background: var(--surface);
+  overflow: auto;
+}
+
+#view-work .copies .trouble {
+  flex: 1 0 100%;
+}
+
+#view-work .copies .trouble:not(:empty) + pre {
+  display: block;
+}
+
+/* Where a piece stopped: the picture, and beside it what is known of that moment. */
+#view-work .stopped {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+  margin-top: 0.75rem;
+}
+
+#view-work .shot {
+  flex: 1 1 18rem;
+  max-width: 30rem;
+}
+
+#view-work .shot img {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 0.25rem;
+}
+
+#view-work .stopped .then {
+  flex: 1 1 18rem;
+  min-width: 0;
+  margin-top: 0;
+}
+
+#view-work .beside {
   display: flex;
   flex-wrap: wrap;
   gap: 0.375rem 1.5rem;

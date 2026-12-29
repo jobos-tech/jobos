@@ -52,7 +52,9 @@ SIGHT = """
     }
     /* Where the links of an element lead: what each says, and the words of its address. */
     function leads(selector) {
-      return Array.from(document.querySelectorAll(selector + " a")).map(function (link) {
+      return Array.from(document.querySelectorAll(selector + " a")).filter(function (link) {
+        return link.getClientRects().length;
+      }).map(function (link) {
         return [plain(link.innerText), Object.fromEntries(new URLSearchParams(link.hash.slice(1)))];
       });
     }
@@ -62,6 +64,10 @@ SIGHT = """
         all: stands("#view-work > :not(.days)"), day: byId("work-day") && byId("work-day").value,
         links: leads("#view-work > :not(.days)"), above: leads("#view-work > .days")
       });
+    }
+    /* The two buttons that lead to the day before and to the day after. */
+    function arrows() {
+      return Array.from(document.querySelectorAll("#view-work .days button[aria-label]"));
     }
     async function then(act) {
       await after(act);
@@ -370,7 +376,7 @@ class Nameless(Working):
     STEPS = """
     seen.today = shown();
     seen.asked = [works()];
-    const [before, after_] = document.querySelectorAll("#view-work .days button");
+    const [before, after_] = arrows();
     seen.called = [before, after_].map(function (one) { return one.getAttribute("aria-label"); });
     before.focus();
     seen.monday = await then(function () { before.click(); });
@@ -955,9 +961,7 @@ class Today(Working):
     seen.midnight = [works(), shown()];
     await sleep(700000);
     seen.past = works();
-    seen.before = await then(function () {
-      document.querySelector("#view-work .days button").click();
-    });
+    seen.before = await then(function () { arrows()[0].click(); });
     await opened("job=acme&view=work");
     seen.next = shown();
     """
@@ -1021,7 +1025,7 @@ class Crossing(Working):
     """Questions that get no answer, or a late one, and a job that gets another clock."""
 
     STEPS = """
-    const [before, behind] = document.querySelectorAll("#view-work .days button");
+    const [before, behind] = arrows();
     answers = false;
     seen.vain = await then(function () { before.click(); });
     seen.further = await then(function () { before.click(); });
@@ -1051,15 +1055,13 @@ class Crossing(Working):
     await sleep(500);
     seen.left = [sight().views, byId("view-work").childElementCount];
     await chosen("Work");
-    const [earlier, later] = document.querySelectorAll("#view-work .days button");
+    const [, later] = arrows();
     await after(function () { later.click(); });
 
     await does("moves");
     seen.moved = await then(function () { later.click(); });
     seen.whose = byId("clock").textContent;
-    seen.there = await then(function () {
-      document.querySelector("#view-work .days button").click();
-    });
+    seen.there = await then(function () { arrows()[0].click(); });
     seen.time = plain(new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit",
       timeZone: /*OTHER*/ }).format(/*TURN*/ * 1000));
     """
@@ -1133,6 +1135,17 @@ class LateNames(Working):
                          self.written(times.format(" on desk", " on desk", " on desk")))
 
 
+class Sheet(unittest.TestCase):
+    def test_every_rule_is_for_this_view_alone(self):
+        """The page loads the style sheets of all views at once."""
+        rules = re.sub(r"/\*.*?\*/|@media[^{]*\{", "", page.file("work.css").decode(), flags=re.S)
+        selectors = [one.strip() for some in re.findall(r"([^{}]+)\{", rules)
+                     for one in some.split(",")]
+        self.assertGreater(len(selectors), 40)
+        self.assertEqual([one for one in selectors
+                          if not one.startswith(("#view-work ", "#work-done"))], [])
+
+
 class Sized(Answered):
     """A day of the longest texts, in a window of the size `WINDOW`. They have no blank, so that a
     browser has no place of its own to break them."""
@@ -1151,8 +1164,9 @@ class Sized(Answered):
                for minute in range(0, 60, 4)],
         aside=["18:50-19:00 still"], sentence="W" * 90, unread=[[0, 1]])}
 
-    STEPS = """
-    document.querySelector(".crumbs summary").click();
+    LENGTHS = 4         # how many headings have a length
+
+    MEASURED = """
     if (/*PAGE*/) {
       document.body.style.width = /*PAGE*/ + "px";
     }
@@ -1180,6 +1194,9 @@ class Sized(Answered):
     seen.day = box(byId("work-day"));
     seen.film = box(document.querySelector("#view-work .days a"));
     """
+    STEPS = """
+    document.querySelector(".crumbs summary").click();
+    """ + MEASURED
 
     @classmethod
     def given(cls):
@@ -1202,7 +1219,7 @@ class Sized(Answered):
         self.assertEqual(self.seen["beyond"], [])
         self.assertEqual(self.seen["page"], 0, "it can be moved to the side")
         lengths = [one for one in self.seen["heads"] if one["took"]]
-        self.assertEqual(len(lengths), 4)
+        self.assertEqual(len(lengths), self.LENGTHS)
         for one in lengths:
             self.assertLessEqual(one["names"]["right"], one["took"]["left"])
             self.assertLess(one["took"]["high"], 2 * one["line"])

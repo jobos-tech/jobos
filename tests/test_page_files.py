@@ -52,8 +52,8 @@ SIZES = {
     "variables.css": 3_000,
     "variables.js": 33_000,
     "stretch.js": 31_000,
-    "work.css": 4_000,
-    "work.js": 35_000,
+    "work.css": 7_000,
+    "work.js": 50_000,
 }
 NAMES = sorted(SIZES)
 SCRIPTS = [name for name in NAMES if name.endswith(".js")]
@@ -297,7 +297,6 @@ class Files(unittest.TestCase):
         self.assertEqual(named.pop("file"), "/v1/page/download/{pass}")
         # The server answers these for the page, and nothing on the page asks for them yet.
         later = (
-            "/v1/owner/jobs/acme/work/hours", "/v1/owner/jobs/acme/work/piece",
         )
         # The page may send these changes, and nothing on it does yet.
         sent_later = (
@@ -383,14 +382,16 @@ class Files(unittest.TestCase):
                           "button, words, denied, page.aloud",
                           "button, command, denied, page.aloud",
                           "button, command, denied, page.aloud",
-                          "button, command, denied, page.aloud"])
+                          "button, command, denied, page.aloud",
+                          "button, source, denied, page.aloud"])
         # The texts: the statements for a chat as the server put them into one text, what stood on
         # the screens in a stretch of time as the server tells it, the words of a draft as it gave
         # them, the command that dismisses a task, made of the job and the task's number, the one
         # that starts a program with the variables of the job, the one after which Hermes has what
         # the job's agent asks counted, and those of the view of the computers. Of a computer they
         # have the identifier of its pairing, which the server made, and nothing that it said of
-        # itself. The first three of that view stand in sentences and have no button.
+        # itself. The first three of that view stand in sentences and have no button. The last ones
+        # are the hours of several days, as a table and as lines for a report.
         self.assertEqual(re.findall(r"jobos (?:client|server) .*", read("computers.js"))[3:], [
             'jobos client " + (one.state === "paused" ? "resume" : "pause"));',
             'jobos server invite " + page.job().slug), denied)',

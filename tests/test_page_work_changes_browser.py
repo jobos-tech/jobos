@@ -79,8 +79,8 @@ HANDS = """
       return presses(document.querySelector("#work-done button"));
     }
     /* Whether what has the keyboard's place is in sight, and below it the line of what was done. */
-    function inSight() {
-      const its = document.activeElement.getBoundingClientRect();
+    function inSight(one = document.activeElement) {
+      const its = one.getBoundingClientRect();
       const line = byId("work-done").getBoundingClientRect();
       return its.top >= 0 && its.bottom <= (line.height ? line.top : innerHeight) &&
         line.bottom <= innerHeight;
@@ -177,6 +177,17 @@ class NamedByHand(Changed):
     await presses("Count it");
     seen.counted = await named("Reading");
     seen.back = await comes(takesBack);
+
+    /* However the list stands in the window: each button, as it lies behind the line of what was
+       done when the keyboard comes to it. */
+    document.body.style.paddingBlock = "2000px";
+    seen.behind = buttons().filter(function (one) {
+      document.activeElement.blur();
+      scrollBy(0, one.getBoundingClientRect().bottom - innerHeight + 4);
+      const hidden = !inSight(one);
+      one.focus();
+      return !hidden || !inSight();
+    }).map(described);
     """
 
     def test_every_time_that_can_be_named_has_a_button_that_says_which_it_is(self):
@@ -221,6 +232,7 @@ class NamedByHand(Changed):
         for step in ("first", "left", "second", "third", "counted", "back"):
             with self.subTest(step=step):
                 self.assertTrue(self.seen[step]["sight"])
+        self.assertEqual(self.seen["behind"], [])
 
     def test_what_is_refused_stands_below_the_field_and_what_was_typed_stays(self):
         refused = self.seen["refused"]
@@ -572,7 +584,6 @@ class Meanwhile(Changed):
     function typed() {
       return field("Title") ? field("Title").value : null;
     }
-    const arrows = function () { return document.querySelectorAll("#view-work .days button"); };
     /* A field is open on Monday, and none on the day that is shown. */
     await then(function () { arrows()[0].click(); });
     await presses("Name it");
