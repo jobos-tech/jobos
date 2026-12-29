@@ -401,10 +401,11 @@ class Table(Pressed):
         self.assertEqual(self.seen["rows"], [
             [["j", "k"], "The next and the previous meeting. Where none is chosen, both choose the "
                          "last one."],
+            [["w"], "Watch the chosen stretch, or stop."],
             [["[", "]"], "The beginning of the chosen stretch a minute earlier, and a minute "
                          "later."],
             [["{", "}"], "The end of the chosen stretch a minute earlier, and a minute later."],
-            [["Esc"], "Take the stretch back."],
+            [["Esc"], "Stop watching, or else take the stretch back."],
             [["→", "↑"], "On a bar: a minute forward, and ten with Shift."],
             [["←", "↓"], "On a bar: a minute back, and ten with Shift."],
             [["Home", "End"], "On a bar: where its recording begins and ends."],
@@ -412,7 +413,7 @@ class Table(Pressed):
 
     def test_each_key_of_the_table_works(self):
         self.assertEqual(self.seen["taken"], dict.fromkeys(self.seen["taken"], True))
-        self.assertEqual(len(self.seen["taken"]), 15)
+        self.assertEqual(len(self.seen["taken"]), 16)
 
 
 # Steps that put a text under the pointer which no type sets in one line of a window, the page's own

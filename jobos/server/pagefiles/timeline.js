@@ -98,10 +98,15 @@ const turnOf = { day: 0, screen: 0, heard: 0 };
    recording. */
 let underWay = new AbortController();
 
-function turned() {
+/* Something else is to be on the screen from now on. That ends the watching of a stretch, unless it
+   is `watched`, a file or a moment of that stretch. */
+function turned(watched) {
   underWay.abort();
   underWay = new AbortController();
   turnOf.screen += 1;
+  if (!watched) {
+    stretch.unwatched();
+  }
   return turnOf.screen;
 }
 
@@ -113,7 +118,16 @@ export function init(given) {
   page.keys(keyed);
   stretch.init({
     page: page, range: range, row: rowOf, client: foremost, name: nameOf, recorded: recorded,
-    meetings: overlapping, entry: entry, hear: listen, look: choose,
+    meetings: overlapping, entry: entry, hear: listen, look: choose, still: still,
+    turn: function () {
+      turned(true);
+      state.played = null;
+      return underWay.signal;
+    },
+    moved: function (client, second) {
+      byId("play").disabled = false;
+      reached(client, second);
+    },
     changed: function () {
       note();
       under();
@@ -977,23 +991,35 @@ function rested() {
 /* A click on a bar or on a meeting, a key on a bar, or an address: the screen of a
    computer at that moment, as a picture. `named` is a pairing of the computer, and the
    one that recorded the moment is asked. `at` is what `chose` takes. `held` says that the moment
-   may move on at once, as it does under a key. */
+   may move on at once, as it does under a key. While the stretch that holds the moment is watched,
+   the player goes there, and at once where the moment lies in the file that it has. */
 async function choose(named, at, held) {
   const trouble = byId("trouble");
-  const turn = turned();
+  const watched = stretch.watches(named, Number(at));
+  const turn = turned(watched);
   const signal = underWay.signal;
   const client = askedOf(named, Number(at));
-  state.played = null;
-  page.player.stop();
+  const there = watched && stretch.sought(Number(at));
+  if (!there) {
+    state.played = null;
+    page.player.stop();
+  }
   chose(client, at);
   trouble.textContent = "";
   byId("play").disabled = false;
   marked();
+  if (there) {
+    return;
+  }
   if (held) {
     await rested();
     if (turn !== turnOf.screen) {
       return;
     }
+  }
+  if (watched) {
+    await stretch.watch(Number(at));
+    return;
   }
   let blob;
   try {
@@ -1013,6 +1039,23 @@ async function choose(named, at, held) {
     return;
   }
   page.player.still(blob, "The screen of " + nameOf(client) + " at " + dated(at, time(at)));
+}
+
+/* Show the picture of the chosen moment in the place of what is watched. */
+function still() {
+  if (state.at === null) {
+    turned();
+  } else {
+    choose(state.client, state.written);
+  }
+}
+
+/* The player has come to another second of a recording. */
+function reached(client, second) {
+  if (second !== state.at) {
+    chose(client, second);
+    marked();
+  }
 }
 
 /* Play the recording that holds the moment, from the moment on, which is a whole second here. It is
@@ -1068,9 +1111,8 @@ async function play(clients, at, after) {
     from: after ? 0 : Number(response.headers.get("X-JobOS-At")),
     end: null,
     moved: function (second) {
-      if (second !== state.at && second >= state.start && second < state.end) {
-        chose(client, second);
-        marked();
+      if (second >= state.start && second < state.end) {
+        reached(client, second);
       }
     },
     over: function () {
@@ -1087,7 +1129,9 @@ async function play(clients, at, after) {
    holds needs no new file. */
 function moveTo(client, at) {
   const played = state.played;
-  if (!(played && played.client === client && at < played.end && page.player.seek(at))) {
+  if (stretch.watches(client, at)) {
+    choose(client, at);
+  } else if (!(played && played.client === client && at < played.end && page.player.seek(at))) {
     chose(client, at);
     byId("play").disabled = false;
     marked();

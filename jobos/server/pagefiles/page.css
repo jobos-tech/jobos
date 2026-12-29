@@ -591,6 +591,10 @@ h2 {
   }
 }
 
+.watch {
+  flex: 0 0 100%;
+}
+
 .trims {
   display: flex;
   flex-wrap: wrap;
@@ -1240,7 +1244,8 @@ main {
     margin-top: 0.5rem;
   }
 
-  .controls .button {
+  .controls .button,
+  .watch .button {
     min-height: 2rem;
   }
 }

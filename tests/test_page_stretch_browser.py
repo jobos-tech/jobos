@@ -1,19 +1,23 @@
 """A stretch that is chosen on the server's page, in a headless Chrome: how a person chooses one, by
 dragging over a bar, by a meeting, by two times or by an address, how it is trimmed, which pictures
-the page has of it, and what takes it back.
+the page has of it, how it is watched from its first to its last moment, and what takes it back.
 
 The page is driven as in `tests/test_page_hours_browser.py`, whose clocks these tests have as well:
 the browser is on UTC, and midnight of the job is noon of the browser. A pointer is what a browser
 says of one: a script sends the page the events of a press, of its moves and of its end, with the
 click that a browser makes of a press. What a mouse or a finger itself does no test here can show.
+Nor does a recording play here, because the time of these pages runs on while nothing happens: the
+steps have a player that goes by that time and says of itself what a browser's says (`PLAYER`).
 
 Where no Chrome is found, or the one found does not start, the tests are skipped.
 """
 
+import json
 import unittest
+from unittest import mock
 
 from jobos import ring
-from jobos.server import timeline
+from jobos.server import page, timeline
 from tests.clock_case import NOBODYS_ZONE, signed
 from tests.test_page2_bars import DAY, Driven, clock
 from tests.test_page2_sight import Sized
@@ -817,6 +821,16 @@ SIX = """
                 : place.textContent];
       });
     }
+    /* Wait until each place has its picture, or why there is none. That takes the browser a while,
+       and the time of the page can run on meanwhile. */
+    async function filled() {
+      for (let waits = 0; pictures().some(function (one) { return !one[1]; }); waits += 1) {
+        if (waits > 2000) {
+          throw new Error("the six pictures do not come: " + JSON.stringify(pictures()));
+        }
+        await sleep(50);
+      }
+    }
 """
 
 
@@ -839,7 +853,7 @@ class Pictures(Stretched):
     seen.high = [high()];
     await sleep(200);
     seen.two = six.length;
-    await sleep(1500);
+    await filled();
     seen.first = [six.splice(0), pictures()];
     seen.high.push(high());
     seen.places = Array.from(document.querySelectorAll("#pictures .place")).map(function (one) {
@@ -855,7 +869,7 @@ class Pictures(Stretched):
       await sleep(100);
     }
     seen.trimmed = [six.length, pictures()];
-    await sleep(2500);
+    await filled();
     seen.rested = [six.splice(0), pictures()];
     seen.focus = document.activeElement === document.querySelectorAll("#pictures button")[1];
 
@@ -864,7 +878,7 @@ class Pictures(Stretched):
     await sleep(600);
     key("[");
     seen.over = six.splice(0);
-    await sleep(2500);
+    await filled();
     seen.other = six.splice(0);
     seen.clean = pictures().map(function (one) { return one[1]; });
     key("[");
@@ -879,13 +893,13 @@ class Pictures(Stretched):
     await sleep(500);
     key("[");
     seen.reads = [six.splice(0)];
-    await sleep(4000);
+    await filled();
     seen.reads.push(pictures().map(function (one) { return one[1]; }));
     reads = 0;
 
     /* The bars are drawn anew, and a picture is clicked. */
     await drag(LAPTOP, "8:20", "8:50");
-    await sleep(2500);
+    await filled();
     six = [];
     const one = bar(LAPTOP);
     await record("12:50", "12:55");
@@ -898,13 +912,13 @@ class Pictures(Stretched):
     /* Two pairings of a computer. */
     six = [];
     await drag(STUDIO, "11:40", "12:10");
-    await sleep(2500);
+    await filled();
     seen.pairings = six.splice(0);
     seen.files = files;
     /* One whose sixths do not begin with a second. */
     await opened("job=acme&view=timeline&from=" + at("8:10:20") + "&to=" + at("8:30:21") +
       "&clients=" + WHO.laptop);
-    await sleep(2500);
+    await filled();
     seen.odd = six;
     """
 
@@ -993,7 +1007,7 @@ class NoPictures(Stretched):
     seen.fits = {};
     for (const [name, [number, from, to]] of Object.entries(/*WORDS*/)) {
       await drag(number, from, to);
-      await sleep(2000);
+      await filled();
       seen.words[name] = pictures().map(function (one) { return one[1]; });
       seen.whole[name] = Array.from(document.querySelectorAll("#pictures .place")).map(
         function (one) { return one.scrollHeight <= one.clientHeight; });
@@ -1004,7 +1018,7 @@ class NoPictures(Stretched):
     six = [];
     breaks = 3;
     await drag(LAPTOP, "8:20", "8:50");
-    await sleep(2000);
+    await filled();
     seen.broken = pictures().map(function (one) { return one[1]; });
     """
 
@@ -1048,6 +1062,1092 @@ class NoPictures(Stretched):
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class NoPicturesOnANarrowScreen(NoPictures, Sized):
+    WINDOW = (500, 900)
+
+
+PLAYER = """
+    /* A player that goes by the clock of the page as a browser's does by its own, and shows
+       nothing. It says where it stands four times a second, and at once when its file is over. A
+       place that it is sent to it reaches some moments later, and it has read the beginning of a
+       file once `film.reads` is over, if there is such a promise. The text of a file says when that
+       begins and how many seconds it has, and none where the file is no recording. `reels` has
+       each file that it was given: its start, from where to where it was played, how fast, and
+       the line under the player when it began and the one that stood there to the end of it. */
+    const player = byId("player");
+    const film = { file: "", long: NaN, at: 0, since: null, plays: false, seeking: false, seeks: 0,
+                   rate: 1, first: 1, timers: [], ran: 0, reads: null };
+    const reels = [];
+    const blobs = new Map();
+    const given = URL.createObjectURL;
+    URL.createObjectURL = function (blob) {
+      const address = given.call(URL, blob);
+      blobs.set(address, blob);
+      return address;
+    };
+    function where() {
+      return film.since === null ? film.at
+        : Math.min(film.long, film.at + (performance.now() - film.since) / 1000 * film.rate);
+    }
+    /* How many seconds of its files the player has shown so far. The time of these pages runs on
+       while the browser reads a file, and by how much is chance. So the steps wait by this. */
+    function ran() {
+      return film.ran + where() - film.at;
+    }
+    function tell(kind) {
+      if (film.long && !film.seeking) {
+        const reel = reels[reels.length - 1];
+        reel[2] = Math.max(reel[2], where());
+        reel[5] = film.plays ? byId("trouble").textContent : reel[5];
+      }
+      player.dispatchEvent(new Event(kind));
+    }
+    function ends() {
+      film.ran += film.long - film.at;
+      film.at = film.long;
+      film.since = null;
+      film.plays = false;
+      runs();
+      tell("timeupdate");
+      tell("ended");
+    }
+    /* Run on from here, or stand here. */
+    function runs() {
+      film.timers.forEach(clearTimeout);
+      film.timers = [];
+      film.ran = ran();
+      film.at = where();
+      film.since = null;
+      if (film.plays && !film.seeking && film.at < film.long) {
+        film.since = performance.now();
+        film.timers = [setInterval(function () { tell("timeupdate"); }, 250),
+                       setTimeout(ends, 1000 * (film.long - film.at) / film.rate)];
+      }
+    }
+    player.play = function () {
+      const reel = reels[reels.length - 1];
+      reel[1] = reel[1] === null ? where() : reel[1];
+      film.plays = true;
+      runs();
+      return Promise.resolve();
+    };
+    player.pause = function () {
+      if (film.plays) {
+        film.plays = false;
+        runs();
+        setTimeout(function () { tell("timeupdate"); });
+      }
+    };
+    player.load = function () {
+      Object.assign(film, { file: "", plays: false, seeking: false, rate: film.first });
+      film.seeks += 1;
+      runs();
+      film.at = 0;
+      film.long = NaN;
+    };
+    function property(name, get, set) {
+      Object.defineProperty(player, name, { get: get, set: set });
+    }
+    property("src", function () { return film.file; }, function (address) {
+      player.load();
+      film.file = address;
+      blobs.get(address).text().then(async function (text) {
+        await film.reads;
+        if (film.file === address) {
+          const [start, seconds] = JSON.parse(text);
+          film.long = seconds;
+          if (seconds) {
+            const line = byId("trouble").textContent;
+            reels.push([start, null, 0, film.rate, line, line]);
+          }
+          tell(seconds ? "loadedmetadata" : "error");
+        }
+      });
+    });
+    property("currentTime", where, function (seconds) {
+      if (!film.long) {
+        return;     /* The page sends it to a place again once the file has been read. */
+      }
+      const number = film.seeks += 1;
+      runs();
+      film.seeking = true;
+      runs();
+      film.at = Math.max(0, Math.min(film.long, seconds));
+      setTimeout(function () { tell("seeking"); });
+      setTimeout(function () {
+        if (number === film.seeks) {
+          film.seeking = false;
+          runs();
+          tell("timeupdate");
+          tell("seeked");
+        }
+      }, 20);
+    });
+    property("duration", function () { return film.long; });
+    property("paused", function () { return !film.plays; });
+    property("seeking", function () { return film.seeking; });
+    property("videoWidth", function () { return 1920; });
+    property("videoHeight", function () { return 1080; });
+    [["playbackRate", "rate"], ["defaultPlaybackRate", "first"]].forEach(function (one) {
+      property(one[0], function () { return film[one[1]]; }, function (rate) {
+        if (film[one[1]] !== rate) {
+          runs();
+          film[one[1]] = rate;
+          runs();
+          setTimeout(function () { tell("ratechange"); });
+        }
+      });
+    });
+
+    /* What stands there while a stretch is watched, and after it. `stands` is the moment at which
+       the player has stopped. */
+    function watching() {
+      const reel = reels[reels.length - 1];
+      return Object.assign(stretch(), {
+        button: byId("watch").textContent, says: byId("trouble").textContent,
+        player: !player.hidden, picture: !byId("picture").hidden,
+        stands: player.hidden || !player.paused ? null : reel[0] + player.currentTime
+      });
+    }
+    /* Open the stretch of one computer from one time of the 14th to another, by an address. */
+    async function open(day, keys, from, to) {
+      await opened("job=acme&view=timeline" + (day ? "&day=" + day : "") + "&from=" + at(from) +
+        "&to=" + at(to) + "&clients=" + [].concat(keys).map(function (one) {
+          return WHO[one];
+        }).join());
+      asked.length = 0;
+      reels.length = 0;
+    }
+    function watch() {
+      byId("watch").click();
+    }
+    /* Wait until the watching has ended. */
+    async function over() {
+      for (let waits = 0; byId("watch").textContent !== "Watch"; waits += 1) {
+        if (waits > 9000) {
+          throw new Error("the watching has no end: " + JSON.stringify(watching()));
+        }
+        await sleep(1000);
+      }
+      await sleep(100);
+    }
+    /* What the page asked for since the last call: the files by their pairing and moment, how often
+       it asked what there is to play, and for how many large pictures. */
+    function asks() {
+      const all = asked.splice(0);
+      function of(name) {
+        return all.filter(function (one) { return one[0] === name && one[1].width !== "320"; });
+      }
+      return {
+        asked: of("play").map(function (one) { return [one[1].client, Number(one[1].at)]; }),
+        lists: of("pieces").length, frames: of("frame").length
+      };
+    }
+    /* Watch a stretch from its beginning, and say what was played and what was asked for. */
+    async function watched(...where) {
+      await open(...where);
+      watch();
+      await over();
+      return Object.assign(watching(), asks(), { played: reels.slice() });
+    }
+    /* Do something, and say what stands there then and what was asked for: after some seconds, once
+       the player has shown so many seconds more, or once a picture has come. */
+    async function goes(act, seconds) {
+      asked.length = 0;
+      act();
+      await sleep(seconds * 1000);
+      return Object.assign(watching(), asks());
+    }
+    async function plays(act, seconds) {
+      const until = ran() + seconds;
+      asked.length = 0;
+      act();
+      for (let waits = 0; ran() < until; waits += 1) {
+        if (waits > 20 * (seconds + 600)) {
+          throw new Error("the player does not go on: " + JSON.stringify(watching()));
+        }
+        await sleep(50);
+      }
+      return Object.assign(watching(), asks());
+    }
+    async function pictured(act) {
+      await after(act);
+      return Object.assign(watching(), asks());
+    }
+"""
+
+
+class Watched(Stretched):
+    """A server that gives the file which it finds for a moment, as a text that the player of the
+    steps reads. A file is as long as its records say, but for those of `FILES`, by the pairing and
+    the moment at which each begins: a number of seconds, None for one that is no recording, or the
+    word with which the server refuses it."""
+
+    BUDGET = 1_500_000
+    FILES = {}
+
+    @classmethod
+    def filed(cls, key, first, after, track="v"):
+        """One file of a pairing, which ended at `after`, or nobody knows when (None). A file of
+        sound is noted as measured, and silent."""
+        begin, ended = at(first), after and at(after)
+        name = ring.segment_name(track, begin)
+        cls.store.record_segment(cls.who[key], "acme", name, track, begin, 1000, "0" * 64,
+                                 ended=ended)
+        if track == ring.AUDIO:
+            cls.store.note_sound(cls.who[key], "acme", name, begin, "0" * 64,
+                                 {"far": 0, "near": 0, "seconds": ended - begin})
+
+    @classmethod
+    def played(cls, handler, job, query):
+        """In place of `page.played`, by the rule of `play.recording`."""
+        moment = int(query["at"][0])
+        own = {(cls.who[key], at(begins)): said for (key, begins), said in cls.FILES.items()}
+        for segment in timeline.holding(cls.store, job, moment, query["client"]):
+            start = segment["start"]
+            file = (segment["client"], start)
+            seconds = own[file] if file in own else segment["ended"] - start
+            if isinstance(seconds, str):
+                raise timeline.TimelineError(seconds, "it was refused")
+            if seconds is None or moment - start < seconds:
+                return page.Answer("video/mp4", json.dumps([start, seconds]).encode(), headers={
+                    "X-JobOS-Start": str(start), "X-JobOS-End": f"{start + (seconds or 0):.3f}",
+                    "X-JobOS-At": f"{max(0, moment - start):.3f}"})
+        raise timeline.TimelineError("no_picture", "the recording had stopped by that moment")
+
+    @classmethod
+    def load(cls):
+        with mock.patch.object(page, "played", cls.played):
+            super().load()
+
+    def came(self, seen, moment):
+        """That the player has come to a moment, and the page with it."""
+        self.assertAlmostEqual(int(seen["words"]["at"]), moment, delta=1)
+
+    def watches(self, seen, *files, step=0.25):
+        """That these files of these pairings were asked for, each once, and played from one moment
+        to another. A browser says where its player stands four times a second, so the last of them
+        can go on for a quarter of a second behind the end of the stretch."""
+        self.assertEqual(seen["asked"], [[self.who[key], at(first)] for key, first, _ in files])
+        self.assertEqual([start + first for start, first, *_ in seen["played"]],
+                         [at(first) for _, first, _ in files])
+        for (start, _, last, *_), (_, _, ends) in zip(seen["played"], files, strict=True):
+            self.assertTrue(at(ends) - 0.01 <= start + last <= at(ends) + step + 0.01,
+                            (ends, start + last - at(ends)))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Watching(Watched):
+    """Stretches that are watched from their first to their last moment."""
+
+    BUDGET = 4_000_000
+    ENDS = "The stretch ends here."
+    FILES = {("laptop", "2:00:30"): 0.2, ("laptop", "4:00"): 10, ("laptop", "4:10"): 10,
+             ("laptop", "5:00"): "timeout", ("laptop", "5:05"): None, ("laptop", "5:10"): 10,
+             ("laptop", "5:15"): "not_kept", ("laptop", "5:20"): "no_picture",
+             ("laptop", "5:25"): 10, ("laptop", "6:30"): "timeout", ("laptop", "6:35"): 10,
+             **{("before", begins): 10 for begins in ("10:00", "10:05", "10:20", "10:25", "10:40")}}
+    TIMES = ("2:00:00", "2:00:20", "2:00", "2:02", "3:00:08", "3:00:30", "3:00", "3:01", "4:05",
+             "4:10", "5:00", "5:05", "5:10", "5:15", "5:20", "5:25", "1:00", "1:10", "10:10",
+             "10:20", "10:30", "10:40", "6:30", "6:35")
+
+    STEPS = PLAYER + """
+    await begun();
+    await sleep(500);
+    seen.writes = {};
+    /*TIMES*/.forEach(function (time) { seen.writes[time] = writes(at(time), ZONE); });
+    seen.play = [byId("play").disabled];
+    for (const [name, ends] of Object.entries({
+      whole: ["laptop", "8:25", "8:31"], edges: ["laptop", "2:00", "2:02"],
+      together: [["before", "studio"], "3:00", "3:01"], sound: ["laptop", "4:00", "4:15"],
+      refused: ["laptop", "5:00", "5:30"], nothing: ["laptop", "1:00", "1:10"],
+      gone: ["before", "10:00", "10:45"], unknown: ["laptop", "6:30", "6:40"],
+      overlap: ["laptop", "7:00", "7:00:20"],
+      pairings: [["before", "studio"], "7:30", "7:30:10"],
+      over: [["before", "studio"], "2:59:55", "3:00:04"]
+    })) {
+      seen[name] = await watched(null, ...ends);
+    }
+    seen.play.push(byId("play").disabled);
+
+    /* Over midnight of the job, on the day before it. */
+    await open("2026-03-13", ["before", "studio"], "11:50", "12:05");
+    seen.before = await plays(watch, 4 * 60);
+    seen.behind = await plays(function () { }, 3 * 60);
+    seen.date = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short",
+      day: "numeric", timeZone: "UTC" }).format(Date.parse("2026-03-14"));
+    await over();
+    seen.midnight = Object.assign(watching(), { played: reels.slice(),
+      asked: seen.before.asked.concat(seen.behind.asked, asks().asked) });
+
+    /* The person sets the speed in the browser's player. */
+    await open(null, "laptop", "8:24", "8:31");
+    seen.fast = await plays(watch, 1);
+    player.playbackRate = 2;
+    await over();
+    Object.assign(seen.fast, watching(), { played: reels.slice(),
+      asked: seen.fast.asked.concat(asks().asked) });
+    player.playbackRate = 1;
+    await sleep(100);
+
+    /* The person goes behind the end by the browser's player, plays on from there, and goes back.
+       */
+    await open(null, "laptop", "8:26", "8:29");
+    await plays(watch, 10);
+    player.currentTime = 299;
+    await sleep(1000);
+    seen.sought = watching();
+    player.play();
+    await sleep(1000);
+    seen.pressed = watching();
+    const seeks = film.seeks;
+    player.currentTime = 280;
+    await sleep(1000);
+    seen.paused = Object.assign(watching(), { seeks: film.seeks - seeks });
+    seen.back = await plays(function () {
+      player.currentTime = 200;
+      player.play();
+    }, 5);
+    """
+
+    @classmethod
+    def given(cls):
+        return {"TIMES": cls.TIMES}
+
+    @classmethod
+    def records(cls):
+        super().records()
+        for first, after in (("2:00:20", "2:00:30"), ("2:00:30", "2:00:30"),
+                             ("2:00:31", "2:00:50"), ("4:00", "4:05"), ("4:10", "4:15")):
+            cls.filed("laptop", first, after)
+        cls.filed("laptop", "4:05", "4:10", ring.AUDIO)
+        cls.recorded("laptop", "5:00", "5:30")
+        cls.filed("laptop", "6:30", None)
+        cls.filed("laptop", "6:35", "6:40")
+        for key, first, after in (("laptop", "6:55", "7:00"), ("laptop", "6:59:50", "7:00:05"),
+                                  ("laptop", "7:00", "7:00:20"), ("studio", "7:25", "7:30"),
+                                  ("before", "7:30", "7:30:05"), ("studio", "7:30", "7:30:10")):
+            cls.filed(key, first, after)
+        cls.filed("before", "3:00:00", "3:00:05")
+        cls.filed("studio", "3:00:00", "3:00:08")
+        cls.filed("studio", "3:00:30", "3:00:40")
+        cls.recorded("before", "10:00", "10:30")
+        cls.recorded("before", "10:40", "10:45")
+        for begins in (at("10:10"), at("10:15")):
+            cls.store.mark_pruned(cls.store.segment(cls.who["before"],
+                                                    ring.segment_name("v", begins)))
+        lost = {cls.who["before"]: [at("10:30"), at("10:40")]}
+        cls.instead(cls.store, "deletions",
+                    lambda job=None: [{"removed": lost, "asked_at": at("12:00")}])
+
+    def of(self, first, last):
+        """What the page says of a time, as the browser writes it: to the second where the first of
+        the two is written so here."""
+        form = "time" if first.count(":") > 1 else "minute"
+        return " to ".join(self.seen["writes"][time][form] for time in (first, last))
+
+    def says(self, name, *lines, last=""):
+        """That the watching has ended, and what stood under the player: for each file that was
+        played a line, from its beginning to its end, and the last one before the sentence that
+        says that the stretch has ended."""
+        seen = self.seen[name]
+        self.assertEqual([one[4:] for one in seen["played"]], [[line, line] for line in lines])
+        self.assertEqual(seen["says"], (last + " " + self.ENDS).strip())
+        self.assertEqual((seen["button"], seen["panel"], len(seen["marks"])), ("Watch", True, 1))
+
+    def test_watching_stops_at_the_end_to_within_the_step_and_stands_on_its_picture(self):
+        """The file before the stretch had ended by its first moment, and what the server gives for
+        it is the first one. No file is asked for twice, and no list."""
+        seen = self.seen["whole"]
+        self.watches(seen, ("laptop", "8:25", "8:30"), ("laptop", "8:30", "8:31"))
+        self.assertEqual((seen["stands"], seen["picture"]), (at("8:31"), False))
+        self.assertEqual((seen["lists"], seen["frames"]), (1, 0))
+        self.says("whole", "", "")
+        self.shows(seen, 0, "laptop", at("8:25"), at("8:31"), "6 minutes", "laptop")
+
+    def test_a_gap_at_each_end_of_the_stretch_is_said_and_passed_over(self):
+        """The first of them while the page goes on, and the last one with the end."""
+        self.says("edges", f"There is no recording from {self.of('2:00:00', '2:00:20')}.", "", "",
+                  last=f"There is no recording from {self.of('2:00', '2:02')}.")
+        self.says("nothing", last=f"There is no recording from {self.of('1:00', '1:10')}.")
+        self.assertEqual((self.seen["nothing"]["asked"], self.seen["nothing"]["player"]),
+                         ([], False))
+
+    def test_a_file_that_is_shorter_than_the_step_leads_on_to_the_next(self):
+        self.watches(self.seen["edges"], ("laptop", "2:00:20", "2:00:30"),
+                     ("laptop", "2:00:30", "2:00:30"), ("laptop", "2:00:31", "2:00:50"))
+
+    def test_two_files_that_begin_in_the_same_second_are_each_played_once(self):
+        self.watches(self.seen["together"], ("before", "3:00:00", "3:00:05"),
+                     ("studio", "3:00:00", "3:00:08"), ("studio", "3:00:30", "3:00:40"))
+        self.says("together", "", "",
+                  f"There is no recording from {self.of('3:00:08', '3:00:30')}.",
+                  last=f"There is no recording from {self.of('3:00', '3:01')}.")
+
+    def test_what_the_server_gives_in_the_place_of_a_file_is_played_in_its_own_turn(self):
+        """A file had ended by the first moment, and the server gives another one for it. The page
+        takes that where it is the next one of the list. The others have their own turn, also one
+        of another pairing that begins in the same second."""
+        for name, asked, *files in (
+                ("overlap", ("laptop",) * 2, ("laptop", "7:00", "7:00:20")),
+                ("pairings", ("studio", "before", "studio"), ("before", "7:30", "7:30:05"),
+                 ("studio", "7:30", "7:30:10"))):
+            seen = self.seen[name]
+            with self.subTest(stretch=name):
+                self.assertEqual([client for client, _ in seen["asked"]],
+                                 [self.who[key] for key in asked])
+                self.assertEqual({moment for _, moment in seen["asked"]}, {at(files[0][1])})
+                self.assertEqual([start for start, *_ in seen["played"]],
+                                 [at(first) for _, first, _ in files])
+                self.assertEqual(seen["stands"], at(files[-1][2]))
+
+    def test_no_file_is_asked_for_once_the_end_is_reached(self):
+        """Not even one that began before it."""
+        self.watches(self.seen["over"], ("before", "3:00", "3:00:04"))
+        self.assertEqual(self.seen["over"]["stands"], at("3:00:04"))
+
+    def test_a_stretch_over_midnight_is_watched_to_its_end(self):
+        """On the day before it. The mark moves to the edge of the bar and stays there, and the time
+        in words goes on with its date."""
+        seen, before, behind = (self.seen[name] for name in ("midnight", "before", "behind"))
+        self.watches(seen, ("before", "11:50", "11:55"), ("studio", "12:00", "12:05"))
+        self.assertEqual(seen["stands"], at("12:05"))
+        self.came(before, at("11:54"))
+        self.came(behind, at("12:02"))
+        self.assertEqual([max(place or 0 for place in one["now"]) for one in (before, behind)],
+                         [int(before["words"]["at"]) - (at("12:00") - 24 * HOUR), 24 * HOUR])
+        date = self.seen["date"]
+        self.assertNotIn(date, before["moment"])
+        self.assertTrue(behind["moment"].startswith(f"studio, {date}, "), behind["moment"])
+
+    def test_time_with_sound_and_no_picture_is_said_and_passed_over(self):
+        self.watches(self.seen["sound"], ("laptop", "4:00", "4:00:10"),
+                     ("laptop", "4:10", "4:10:10"))
+        self.says("sound", "", f"From {self.of('4:05', '4:10')} there is sound and no picture, "
+                               "which is not played here.")
+
+    def test_what_was_deleted_is_said_with_who_had_it_deleted(self):
+        """The server for its age, or a person."""
+        self.watches(self.seen["gone"], *(("before", begins, begins + ":10") for begins in (
+            "10:00", "10:05", "10:20", "10:25", "10:40")))
+        self.says(
+            "gone", "", "", f"The picture from {self.of('10:10', '10:20')} is no longer kept.", "",
+            f"The recording from {self.of('10:30', '10:40')} was deleted by a person.")
+
+    def test_a_file_that_cannot_be_played_is_passed_over_with_one_line(self):
+        """Refused by the server, or not taken by the browser. The line says why."""
+        seen = self.seen["refused"]
+        self.assertEqual(seen["asked"], [[self.who["laptop"], begins]
+                                         for begins in range(at("5:00"), at("5:30"), 300)])
+        self.assertEqual([start for start, *_ in seen["played"]], [at("5:10"), at("5:25")])
+        refused = [f"{self.of(first, last)} could not be played: {why}" for first, last, why in (
+            ("5:00", "5:05", "The server took too long over this. Try it once more."),
+            ("5:05", "5:10", "The browser cannot play this recording."),
+            ("5:15", "5:20", "The server answered: it was refused."),
+            ("5:20", "5:25", "Nothing was recorded at this moment."))]
+        self.says("refused", " ".join(refused[:2]), " ".join(refused[2:]))
+
+    def test_a_file_of_which_nobody_knows_when_it_ended_lasts_to_the_end_of_its_period(self):
+        self.says("unknown", f"{self.of('6:30', '6:35')} could not be played: The server took too "
+                             "long over this. Try it once more.")
+
+    def test_a_seek_behind_the_end_stands_at_the_end(self):
+        """While it plays and while it stands, and also where the person plays on from there. A
+        person can go back from it."""
+        back = self.seen["back"]
+        for name in ("sought", "pressed", "paused"):
+            with self.subTest(what=name):
+                self.assertEqual((self.seen[name]["stands"], self.seen[name]["says"]),
+                                 (at("8:29"), self.ENDS))
+        self.assertEqual((back["stands"], back["player"]), (None, True))
+        self.came(back, at("8:28:25"))
+
+    def test_a_player_that_was_sent_back_to_the_end_rests_there(self):
+        """The person moved it once, and the page once."""
+        self.assertEqual(self.seen["paused"]["seeks"], 2)
+
+    def test_a_person_can_play_on_from_the_moment_that_was_watched(self):
+        """The button for that has a moment then, also where none was chosen before."""
+        self.assertEqual(self.seen["play"], [True, False])
+
+    def test_the_speed_is_kept_for_the_next_file(self):
+        """The step is twice as long then. The first file is played from the middle on."""
+        seen = self.seen["fast"]
+        self.watches(seen, ("laptop", "8:24", "8:25"), ("laptop", "8:25", "8:30"),
+                     ("laptop", "8:30", "8:31"), step=0.5)
+        self.assertEqual([one[3] for one in seen["played"]], [1, 2, 2])
+        self.assertEqual(seen["stands"], at("8:31"))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class WatchingByWhoReadsOnly(Watched):
+    """With the sign-in that changes nothing."""
+
+    READ_ONLY = True
+
+    STEPS = PLAYER + """
+    await begun();
+    await sleep(500);
+    seen.whole = await watched(null, "laptop", "8:24:50", "8:25:10");
+    """
+
+    def test_a_stretch_is_watched_with_a_key_that_only_reads(self):
+        seen = self.seen["whole"]
+        self.watches(seen, ("laptop", "8:24:50", "8:25"), ("laptop", "8:25", "8:25:10"))
+        self.assertEqual((seen["stands"], seen["says"]),
+                         (at("8:25:10"), "The stretch ends here."))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Moves(Watched):
+    """A person who moves about while a stretch is watched. It is 8:10 to 8:34, and there was a
+    meeting from 8:10 to 8:30."""
+
+    FILES = {("laptop", "6:10"): "timeout"}
+
+    STEPS = PLAYER + """
+    await begun();
+    await sleep(500);
+    function press(time, number) {
+      return function () {
+        const one = bar(number || LAPTOP);
+        click(one, place(one, at(time)));
+      };
+    }
+    async function begin() {
+      await opened("job=acme&view=tasks");
+      await open(null, "laptop", "8:10", "8:34");
+      return plays(watch, 20);
+    }
+    seen.first = await begin();
+    seen.bar = [await plays(press("8:13"), 10), await plays(press("8:22"), 10)];
+    seen.picture = await plays(function () {
+      document.querySelectorAll("#pictures button")[5].click();
+    }, 10);
+    seen.keys = [];
+    bar(LAPTOP).focus();
+    for (const [sign, held] of [["ArrowRight", {}], ["ArrowLeft", { shiftKey: true }]]) {
+      seen.keys.push(await plays(function () { key(sign, held); }, 10));
+    }
+    /* An arrow that is held down asks for one file. */
+    seen.keys.push(await plays(function () {
+      key("ArrowLeft", { shiftKey: true });
+      setTimeout(function () { key("ArrowRight", { shiftKey: true }); }, 100);
+    }, 10));
+    seen.turn = await plays(function () { document.querySelector("#turns .turn").click(); }, 10);
+
+    /* A second click while the browser reads the file for the first one. */
+    let read = null;
+    film.reads = new Promise(function (resolve) { read = resolve; });
+    press("8:24:50")();
+    await until("the file of the first click", function () { return film.file; });
+    seen.quick = await plays(function () {
+      press("8:21")();
+      read();
+    }, 10);
+    film.reads = null;
+
+    /* At a border: the next file is on its way, or its content is, and the person goes back in the
+       one before. */
+    let slow = null;
+    const quick = window.fetch;
+    window.fetch = async function (address, more) {
+      const answer = await quick.call(window, address, more);
+      const read = answer.blob;
+      answer.blob = async function () {
+        const content = await read.call(answer);
+        await slow;
+        return content;
+      };
+      return answer;
+    };
+    seen.border = [];
+    for (const content of [false, true]) {
+      let arrives = null;
+      const waits = new Promise(function (resolve) { arrives = resolve; });
+      await plays(press("8:19"), 10);
+      if (content) {
+        slow = waits;
+      } else {
+        late.play = waits;
+      }
+      const found = [await goes(function () { player.currentTime = 298; }, 4)];
+      late = {};
+      slow = null;
+      found.push(await plays(press("8:19"), 90));
+      seen.border.push(found.concat(await plays(arrives, 10)));
+    }
+
+    /* Before the server has said what there is to play. */
+    await opened("job=acme&view=tasks");
+    await open(null, "laptop", "8:10", "8:34");
+    let says = null;
+    late.pieces = new Promise(function (resolve) { says = resolve; });
+    await goes(watch, 1);
+    late = {};
+    seen.early = [await plays(press("8:22"), 10), await plays(press("8:13"), 10)];
+    says();
+    seen.early.push(await plays(function () { }, 10));
+
+    /* From a time that is passed over to another one. */
+    await open(null, "laptop", "6:00", "6:20");
+    seen.gaps = [await plays(watch, 5), await plays(press("6:07"), 5)];
+
+    /* Back, once a file was passed over and the next one is on its way. */
+    slow = new Promise(function (resolve) { says = resolve; });
+    seen.passed = [await goes(function () { player.currentTime = 298; }, 4)];
+    slow = null;
+    await plays(press("6:07"), 1);
+    says();
+    seen.passed.push(await plays(function () { player.currentTime = 298; }, 7));
+
+    /* Outside of the stretch: behind it, before it, and on another bar. */
+    seen.outside = [];
+    for (const act of [press("8:50"), press("8:08"), press("12:10", STUDIO),
+                       press("8:20", STUDIO)]) {
+      seen.outside.push([await begin(), await pictured(act)]);
+    }
+
+    /* A turn of the transcript behind the end of the stretch, in the file that is played. The
+       recording had been played before from a moment of its own. */
+    await opened("job=acme&view=tasks");
+    await opened("job=acme&view=timeline&client=" + WHO.laptop + "&at=" + at("8:15:10") +
+      "&from=" + at("8:15") + "&to=" + at("8:16") + "&clients=" + WHO.laptop);
+    await plays(function () { byId("play").click(); }, 1);
+    await plays(watch, 5);
+    seen.behind = await plays(function () { document.querySelector("#turns .turn").click(); }, 5);
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.filed("laptop", "6:00:30", "6:00:50")
+        cls.recorded("laptop", "6:05", "6:20")
+
+    def goes_on(self, seen, moment, *asked, after=10):
+        """That the player went on from a moment for some seconds, and what was asked for it."""
+        self.assertAlmostEqual(int(seen["words"]["at"]), moment + after, delta=PIXEL)
+        self.assertEqual((seen["button"], seen["player"], seen["stands"], seen["frames"],
+                          seen["lists"], seen["says"]), ("Stop", True, None, 0, 0, ""))
+        self.assertEqual([client for client, _ in seen["asked"]], [self.who["laptop"]] * len(asked))
+        for (_, found), wanted in zip(seen["asked"], asked, strict=True):
+            self.assertAlmostEqual(found, wanted, delta=PIXEL)
+
+    def test_a_click_on_a_moment_of_the_stretch_goes_on_watching_from_there(self):
+        """On the bar, on one of the six pictures and on a turn of the transcript. Where the player
+        has the file already nothing is asked for."""
+        self.assertEqual(self.seen["first"]["lists"], 1)
+        self.goes_on(self.seen["bar"][0], at("8:13"))
+        self.goes_on(self.seen["bar"][1], at("8:22"), at("8:22"))
+        self.goes_on(self.seen["picture"], at("8:32"), at("8:32"))
+        self.goes_on(self.seen["turn"], at("8:17"), at("8:17"))
+
+    def test_the_arrow_keys_of_the_bar_do_the_same(self):
+        """A minute forth, in the file that is played, and ten minutes back. Where they are held
+        down the page asks once they rest."""
+        forth, back, held = self.seen["keys"]
+        self.goes_on(forth, at("8:33:10"))
+        self.goes_on(back, at("8:23:20"), at("8:23:20"))
+        self.goes_on(held, at("8:23:30"), at("8:23:30"))
+
+    def test_a_click_while_the_browser_reads_the_file_counts(self):
+        self.goes_on(self.seen["quick"], at("8:21"))
+
+    def test_a_file_that_was_on_its_way_has_its_turn_again(self):
+        """The person went back in the file before it while the page waited at the border."""
+        for waits, again, still in self.seen["border"]:
+            self.assertEqual(waits["stands"], at("8:20"))
+            self.goes_on(again, at("8:19"), at("8:20"), after=90)
+            self.assertAlmostEqual(int(still["words"]["at"]), int(again["words"]["at"]) + 10,
+                                   delta=1)
+
+    def test_a_file_that_was_passed_over_is_named_again_to_who_goes_back(self):
+        """The file before it is in the player still, and what follows has its turn anew."""
+        for seen in self.seen["passed"]:
+            self.assertIn(" could not be played: The server took too long over this.", seen["says"])
+        waits, again = self.seen["passed"]
+        self.assertEqual(waits["stands"], at("6:10"))
+        self.came(again, at("6:15:05"))
+        self.assertEqual([moment for _, moment in again["asked"]], [at("6:10"), at("6:15")])
+
+    def test_a_click_before_the_server_has_said_what_there_is_to_play_counts(self):
+        """The page asks for the whole stretch again, so the person can go back in it."""
+        first, second, later = self.seen["early"]
+        self.assertEqual((first["button"], first["lists"], len(first["asked"])), ("Stop", 1, 1))
+        self.assertAlmostEqual(first["asked"][0][1], at("8:22"), delta=PIXEL)
+        self.goes_on(second, at("8:13"), at("8:13"))
+        self.assertEqual((later["button"], later["asked"]), ("Stop", []))
+
+    def test_what_was_passed_over_is_not_said_any_more_where_a_person_has_moved(self):
+        """Nor what lies before the moment that the person chose."""
+        gap, moved = self.seen["gaps"]
+        self.assertIn("There is no recording from ", gap["says"])
+        self.goes_on(moved, at("6:07"), at("6:07"), after=5)
+
+    def test_a_turn_behind_the_stretch_is_played_from_there(self):
+        """As it is where nothing is watched, and not in the file that has an end."""
+        seen = self.seen["behind"]
+        self.assertEqual((seen["button"], seen["player"], seen["stands"]), ("Watch", True, None))
+        self.came(seen, at("8:17:05"))
+
+    def test_a_click_outside_the_stretch_chooses_its_moment_and_ends_the_watching(self):
+        """The stretch stays. On another bar every moment is outside."""
+        for (before, seen), moment, client in zip(
+                self.seen["outside"], (at("8:50"), at("8:08"), at("12:10"), at("8:20")),
+                ("laptop", "laptop", "studio", "studio"), strict=True):
+            with self.subTest(moment=moment):
+                self.assertEqual((before["button"], before["player"]), ("Stop", True))
+                self.assertAlmostEqual(int(seen["words"]["at"]), moment, delta=PIXEL)
+                there = moment != at("8:20")
+                self.assertEqual(
+                    (seen["button"], seen["player"], seen["picture"], seen["asked"],
+                     seen["frames"], seen["says"]),
+                    ("Watch", False, there, [], 1,
+                     "" if there else "Nothing was recorded at this moment."))
+                self.assertEqual(seen["words"]["client"], self.who[client])
+                self.assertEqual((seen["words"]["from"], seen["panel"]), (str(at("8:10")), True))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Stops(Watched):
+    """What ends the watching before the stretch does."""
+
+    STEPS = PLAYER + """
+    await begun();
+    await sleep(500);
+    async function begin() {
+      await opened("job=acme&view=timeline");
+      await open(null, "laptop", "8:10", "8:34");
+      bar(LAPTOP).focus();
+      await plays(watch, 20);
+    }
+    /* The button and the keys. `w` watches from the beginning again, and a second `Esc` takes the
+       stretch back. */
+    seen.stopped = [];
+    for (const act of [watch, function () { key("w"); }, function () { key("Escape"); }]) {
+      await begin();
+      seen.stopped.push(await pictured(act));
+    }
+    seen.again = await plays(function () { key("w"); key("w", { repeat: true }); }, 1);
+    seen.held = await pictured(function () { key("Escape"); key("Escape", { repeat: true }); });
+    seen.back = await goes(function () { key("Escape"); }, 0.4);
+    seen.none = await goes(function () { key("w"); }, 0.4);
+
+    /* Before the first file has come: where no moment was chosen before, and where one was. */
+    seen.early = [];
+    let arrives = null;
+    for (const time of [null, "8:20"]) {
+      await opened("job=acme&view=tasks");
+      await opened("job=acme&view=timeline");
+      await open(null, "laptop", "8:10", "8:34");
+      if (time) {
+        await after(function () { click(bar(LAPTOP), place(bar(LAPTOP), at(time))); });
+      }
+      late.play = new Promise(function (resolve) { arrives = resolve; });
+      const found = [await goes(watch, 1), await goes(watch, 0.4)];
+      late = {};
+      seen.early.push(found.concat(await goes(arrives, 1)));
+    }
+
+    /* Another stretch, none, playing from the moment, another day, another view and another job. */
+    seen.other = {};
+    for (const [name, act] of Object.entries({
+      trimmed: function () { byId("end-back").click(); },
+      dragged: function () { drag(LAPTOP, "8:40", "8:50"); },
+      closed: function () { byId("close").click(); }
+    })) {
+      await begin();
+      seen.other[name] = await pictured(act);
+    }
+    await begin();
+    seen.other.played = await plays(function () { byId("play").click(); }, 1);
+    seen.left = {};
+    for (const [name, act] of Object.entries({
+      day: function () { byId("earlier").click(); },
+      view: function () { location.hash = "job=acme&view=tasks"; },
+      job: function () { job("globex"); }
+    })) {
+      await begin();
+      seen.left[name] = await goes(act, 0.4);
+    }
+    """
+
+    def test_the_button_and_the_keys_stop_it_and_the_picture_of_its_moment_stays(self):
+        """`Esc` takes the stretch back only where nothing is watched. A key that is held down does
+        one of these things once."""
+        for seen in self.seen["stopped"]:
+            self.assertEqual((seen["button"], seen["player"], seen["picture"], seen["asked"],
+                              seen["frames"], seen["panel"]),
+                             ("Watch", False, True, [], 1, True))
+            self.came(seen, at("8:10:20"))
+        again = self.seen["again"]
+        self.assertEqual((again["button"], again["asked"]),
+                         ("Stop", [[self.who["laptop"], at("8:10")]]))
+        self.assertEqual((self.seen["held"]["button"], self.seen["held"]["panel"]), ("Watch", True))
+        self.none(self.seen["back"])
+        self.assertEqual((self.seen["none"]["lists"], self.seen["none"]["button"]), (0, "Watch"))
+
+    def test_it_can_be_stopped_before_the_first_file_has_come(self):
+        """The moment that was chosen before stays, with its picture."""
+        for (waits, stopped, later), moment in zip(self.seen["early"], (None, at("8:20")),
+                                                   strict=True):
+            self.assertEqual((waits["button"], stopped["button"], later["button"]),
+                             ("Stop", "Watch", "Watch"))
+            for seen in (waits, stopped, later):
+                self.assertEqual((seen["player"], seen["picture"]), (False, moment is not None))
+                if moment is None:
+                    self.assertNotIn("at", seen["words"])
+                else:
+                    self.assertAlmostEqual(int(seen["words"]["at"]), moment, delta=PIXEL)
+
+    def test_another_stretch_or_none_ends_it(self):
+        """The moment at which the player stood stays chosen. Where the person plays on without an
+        end the player begins with the second to which it had come."""
+        for name, seen in self.seen["other"].items():
+            with self.subTest(act=name):
+                plays = name == "played"
+                self.assertEqual((seen["button"], seen["player"], seen["picture"], seen["frames"]),
+                                 ("Watch", plays, not plays, 0 if plays else 1))
+                self.came(seen, at("8:10:20"))
+        self.none(self.seen["other"]["closed"])
+
+    def test_another_day_another_view_and_another_job_end_it(self):
+        for name, seen in self.seen["left"].items():
+            with self.subTest(act=name):
+                self.assertEqual((seen["button"], seen["player"], seen["panel"]),
+                                 ("Watch", False, False))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Unanswered(Watched):
+    """A server without an ffmpeg, and one that no longer answers."""
+
+    FILES = {("laptop", "8:10"): "no_ffmpeg", ("laptop", "8:15"): "no_ffmpeg",
+             ("laptop", "8:20"): 10}
+    GONE = ("The JobOS server does not answer. Start it with jobos server run, then load this page "
+            "again.")
+
+    STEPS = PLAYER + """
+    await begun();
+    await sleep(500);
+    seen.refused = await watched(null, "laptop", "8:10", "8:18");
+    seen.writes = [writes(at("8:10"), ZONE).minute, writes(at("8:18"), ZONE).minute];
+
+    /* The server goes away: before the list, before the second file, and within that. And it
+       refuses the first file once, which has nothing of the stretch any more. */
+    seen.gone = {};
+    const answers = window.fetch;
+    function refuses() {
+      return Promise.reject(new TypeError("no answer"));
+    }
+    for (const [name, asks_for, which, stand_in] of [
+      ["list", "/pieces?", 1, refuses], ["file", "/play?", 2, refuses],
+      ["rest", "/play?", 2, async function (address, more) {
+        const answer = await answers.call(window, address, more);
+        answer.blob = refuses;
+        return answer;
+      }],
+      ["once", "/play?", 1, async function () {
+        return new Response(JSON.stringify({ error: "timeout" }), { status: 504 });
+      }]
+    ]) {
+      await opened("job=acme&view=tasks");
+      await open(null, "laptop", "8:20", "8:34");
+      asked.length = 0;
+      let many = 0;
+      window.fetch = function (address, more) {
+        many += address.indexOf(asks_for) > 0 ? 1 : 0;
+        return address.indexOf(asks_for) > 0 && many === which
+          ? stand_in(address, more) : answers.call(window, address, more);
+      };
+      if (name === "once") {
+        seen.gone[name] = [await plays(watch, 5), await plays(function () { }, 15)];
+      } else {
+        watch();
+        await over();
+        seen.gone[name] = watching();
+      }
+      window.fetch = answers;
+    }
+    """
+
+    def test_files_that_cannot_be_played_for_one_reason_have_one_line(self):
+        """With the time of the stretch that they had, and with none for a file that had ended."""
+        seen = self.seen["refused"]
+        self.assertEqual(
+            seen["says"], " to ".join(self.seen["writes"]) + " could not be played: The server "
+            "found no ffmpeg, which it needs to show a picture and to play a recording. The "
+            "stretch ends here.")
+        self.assertEqual([begins for _, begins in seen["asked"]],
+                         [at("8:10"), at("8:10"), at("8:15")])
+        for seen, begins, moment in zip(self.seen["gone"]["once"], ("8:20", "8:25"),
+                                        ("8:20:05", "8:25:10"), strict=True):
+            self.assertEqual((seen["says"], seen["button"], [one for _, one in seen["asked"]]),
+                             ("", "Stop", [at(begins)]))
+            self.came(seen, at(moment))
+
+    def test_a_server_that_does_not_answer_ends_the_watching(self):
+        """It is no refusal, after which the next file would have its turn. The file that was played
+        stands at its end."""
+        for name in ("list", "file", "rest"):
+            seen = self.seen["gone"][name]
+            with self.subTest(answer=name):
+                self.assertEqual((seen["says"], seen["button"]), (self.GONE, "Watch"))
+                self.assertEqual(seen["stands"], None if name == "list" else at("8:20:10"))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class WatchedOn(Watched):
+    """The bars of the last hours are drawn anew while a stretch is watched."""
+
+    STEPS = PLAYER + """
+    await begun();
+    await sleep(500);
+    await open(null, "laptop", "8:10", "8:34");
+    await sleep(1000);
+    seen.before = stretch();
+    const from = ran();
+    await plays(watch, 30);
+    const one = bar(LAPTOP);
+    const pictures = Array.from(document.querySelectorAll("#pictures img"));
+    await record("12:50", "12:55");
+    await minute();
+    seen.small = asked.filter(function (question) { return question[1].width === "320"; }).length;
+    seen.drawn = [bar(LAPTOP) !== one, pictures.length,
+      pictures.every(function (image) { return document.contains(image); })];
+    seen.after = await plays(function () { }, 1);
+    seen.ran = ran() - from;
+
+    /* A file that comes to the server once it has said what there is to play. */
+    await open(null, "laptop", "12:55", "12:56");
+    let says = null;
+    late.pieces = new Promise(function (resolve) { says = resolve; });
+    asked.length = 0;
+    watch();
+    await sleep(1000);
+    await record("12:55", "13:00");
+    says();
+    late = {};
+    await over();
+    seen.new = Object.assign(watching(), asks());
+
+    /* The last hours have left the stretch behind. */
+    await open(null, "laptop", "8:10", "8:34");
+    now(/*NOW*/ + 9 * 3600);
+    await minute();
+    seen.left = [await plays(watch, 30), await pictured(watch)];
+    """
+
+    def test_what_is_drawn_comes_back_while_a_stretch_is_watched(self):
+        """The player goes on, and the pictures are not asked for again."""
+        seen, before = self.seen["after"], self.seen["before"]
+        self.assertEqual((self.seen["drawn"], self.seen["small"]), ([True, 6, True], 0))
+        self.assertEqual((seen["button"], seen["player"], seen["stands"], seen["asked"],
+                          seen["lists"]), ("Stop", True, None, [], 0))
+        self.assertEqual({name: seen[name] for name in ("panel", "line", "marks", "meetings")},
+                         {name: before[name] for name in ("panel", "line", "marks", "meetings")})
+        self.came(seen, at("8:10") + round(self.seen["ran"]))
+        self.assertEqual(seen["now"][0], int(seen["words"]["at"]) - self.FIRST)
+
+    def test_a_file_that_is_not_in_the_list_is_not_played(self):
+        """The server gives it for the file before it, which had ended."""
+        seen = self.seen["new"]
+        self.assertEqual((seen["asked"], seen["player"]), ([[self.who["laptop"], at("12:55")]],
+                                                          False))
+        self.assertTrue(seen["says"].startswith("There is no recording from "), seen["says"])
+        self.assertTrue(seen["says"].endswith(". The stretch ends here."), seen["says"])
+
+    def test_a_stretch_that_the_range_has_left_is_watched_as_well(self):
+        """The time in words goes on, and no bar has a mark."""
+        watched, stopped = self.seen["left"]
+        self.came(watched, at("8:10:30"))
+        self.assertEqual((watched["button"], watched["player"], watched["marks"]),
+                         ("Stop", True, []))
+        self.assertEqual({one for one in watched["now"]}, {None})
+        self.came(stopped, at("8:10:30"))
+        self.assertEqual((stopped["button"], stopped["picture"]), ("Watch", True))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class WatchedInSight(Watched, Sized):
+    """Where the page stands while a stretch is watched, in a window that has no room for all of
+    its bars, the panel and the player."""
+
+    WINDOW = (1366, 768)
+
+    STEPS = LIES + PLAYER + """
+    /* What a person sees when the page was at its top and the player has shown so many seconds
+       since `act`, or has come to the end of the stretch. */
+    async function sees(act, seconds) {
+      scrollTo(0, 0);
+      let found = null;
+      if (seconds) {
+        found = await plays(act, seconds);
+      } else {
+        act();
+        await over();
+        found = watching();
+      }
+      return Object.assign(found, {
+        scroll: scrollY, high: document.documentElement.clientHeight,
+        parts: Object.fromEntries(["player", "play", "trouble"].map(function (name) {
+          return [name, lies(byId(name))];
+        }))
+      });
+    }
+    await begun();
+    await sleep(500);
+    await open(null, "laptop", "8:24:50", "8:32");
+    seen.begins = await sees(watch, 2);
+    seen.border = await sees(function () { }, 18);
+    seen.moves = await sees(function () {
+      click(bar(LAPTOP), place(bar(LAPTOP), at("8:31")));
+    }, 2);
+    seen.ends = await sees(function () { });
+    await open(null, "laptop", "2:00", "2:02");
+    seen.gap = await sees(watch, 2);
+    await open(null, "laptop", "1:00", "1:10");
+    seen.nothing = await sees(watch);
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        for number, name in enumerate(("unit", "vault", "west")):
+            cls.paired(name, name, f"{number * 40:02x}8080")
+            cls.recorded(name, "8:00", "9:00")
+        cls.filed("laptop", "2:00:20", "2:00:50")
+
+    def in_sight(self, seen, *names):
+        for name in names:
+            _, _, top, bottom = seen["parts"][name]
+            with self.subTest(element=name):
+                self.assertTrue(-0.5 <= top < bottom <= seen["high"] + 0.5,
+                                (top, bottom, seen["high"]))
+
+    def test_the_page_moves_to_the_player_where_a_person_asks_for_it(self):
+        """By the button, and by a click within the stretch."""
+        for name in ("begins", "moves"):
+            seen = self.seen[name]
+            self.assertEqual((seen["button"], seen["says"]), ("Stop", ""))
+            self.assertGreater(seen["scroll"], 0)
+            self.in_sight(seen, "player", "play")
+
+    def test_the_page_stays_where_it_is_at_a_border_and_at_the_end(self):
+        border, ends = self.seen["border"], self.seen["ends"]
+        self.assertEqual([one["scroll"] for one in (border, ends)], [0, 0])
+        self.came(border, at("8:25:10"))
+        self.assertEqual(ends["says"], "The stretch ends here.")
+
+    def test_what_is_passed_over_at_the_beginning_is_in_sight(self):
+        """With the player where there is one."""
+        self.in_sight(self.seen["gap"], "player", "play", "trouble")
+        self.in_sight(self.seen["nothing"], "trouble")
+        for name in ("gap", "nothing"):
+            self.assertIn("There is no recording from ", self.seen[name]["says"])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class WatchedInSightOnANarrowScreen(WatchedInSight):
     WINDOW = (500, 900)
 
 
@@ -1541,7 +2641,7 @@ class InSight(Stretched, Sized):
 
     WINDOW = (1366, 768)
     # What is in sight after a click on a meeting, under many bars.
-    TOGETHER = ("stretch-head", "close", "picture", "play")
+    TOGETHER = ("stretch-head", "close", "watch", "picture", "play")
 
     STEPS = LIES + """
     /* The size of the picture, and the one that it gets when the window changes. */
@@ -1575,7 +2675,7 @@ class InSight(Stretched, Sized):
     seen.dragged = [scrollY, lies(byId("stretch")), document.documentElement.clientHeight];
     listed()[0].scrollIntoView();
     await after(function () { listed()[0].click(); });
-    seen.meeting = ["stretch-head", "close", "picture", "play"].map(function (name) {
+    seen.meeting = ["stretch-head", "close", "watch", "picture", "play"].map(function (name) {
       return [name, lies(byId(name))];
     }).concat([["window", [0, 0, 0, document.documentElement.clientHeight]]]);
     seen.high = byId("picture").height;
@@ -1628,7 +2728,7 @@ class InSightOnANarrowScreen(InSight):
     """The panel is too high here to be in sight as a whole beside the picture."""
 
     WINDOW = (500, 900)
-    TOGETHER = ("picture", "play")
+    TOGETHER = ("watch", "picture", "play")
 
 
 if __name__ == "__main__":

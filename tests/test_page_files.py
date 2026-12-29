@@ -33,19 +33,19 @@ FILES = ROOT / "jobos" / "server" / "pagefiles"
 SIZES = {
     "clock.js": 14_000,
     "common.js": 11_000,
-    "index.html": 8_000,
-    "page.css": 24_000,
-    "page.js": 35_000,
+    "index.html": 9_000,
+    "page.css": 25_000,
+    "page.js": 36_000,
     "settings.js": 12_000,
     "tasks.js": 21_000,
-    "timeline.js": 45_000,
+    "timeline.js": 46_000,
     "computers.js": 8_000,
     "computers.css": 1_000,
     "usage.css": 5_000,
     "usage.js": 29_000,
     "variables.css": 4_000,
     "variables.js": 34_000,
-    "stretch.js": 20_000,
+    "stretch.js": 29_000,
 }
 NAMES = sorted(SIZES)
 SCRIPTS = [name for name in NAMES if name.endswith(".js")]
@@ -286,7 +286,6 @@ class Files(unittest.TestCase):
         self.assertEqual(named.pop("session"), "/v1/page/session")
         # The server answers these for the page, and nothing on the page asks for them yet.
         later = ("/v1/owner/jobs/acme/search", "/v1/owner/jobs/acme/text",
-                 "/v1/owner/jobs/acme/pieces",
                  )
         # The page may send these changes, and nothing on it does yet.
         sent_later = (
@@ -420,16 +419,23 @@ class Files(unittest.TestCase):
     def test_a_request_for_the_screen_that_is_no_longer_wanted_is_given_up(self):
         """The server ends the making of a recording whose asker has gone. The page is such
         an asker only if it closes the request it no longer waits for."""
-        (turned,) = re.findall(r"function turned\(\) \{(.*?)\n\}", self.script, re.DOTALL)
+        (turned,) = re.findall(r"function turned\(watched\) \{(.*?)\n\}", self.script, re.DOTALL)
         self.assertEqual(turned.split(), "underWay.abort(); underWay = new AbortController(); "
-                         "turnOf.screen += 1; return turnOf.screen;".split())
+                         "turnOf.screen += 1; if (!watched) { stretch.unwatched(); } "
+                         "return turnOf.screen;".split())
         # Every choice of a moment, every recording and every day begins with it, and the
-        # picture and the recording are asked for with its signal.
-        self.assertEqual(len(re.findall(r"const turn = turned\(\);\n  const signal = "
+        # picture and the recording are asked for with its signal. So is what a stretch has to
+        # play, and each file of it.
+        self.assertEqual(len(re.findall(r"const turn = turned\((?:watched)?\);\n  const signal = "
                                         r"underWay\.signal;", self.script)), 2)
         self.assertEqual(self.script.count("turned();"), 3)
         self.assertNotIn("++turnOf.screen", self.script)
         self.assertEqual(len(re.findall(r"signal\)", read("timeline.js"))), 2, "frame and play")
+        self.assertIn("turned(true);\n      state.played = null;\n      return underWay.signal;",
+                      read("timeline.js"))
+        self.assertEqual(read("stretch.js").count("const signal = view.turn();"), 2)
+        self.assertEqual(len(re.findall(r"\}, signal\)", read("stretch.js"))), 3,
+                         "the small pictures, what there is to play, and each file")
         self.assertIn("      signal: signal\n", read("page.js"))
 
     def test_every_time_is_written_as_the_readers_language_writes_it(self):

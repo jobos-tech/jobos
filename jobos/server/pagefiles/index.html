@@ -65,9 +65,10 @@
             <thead><tr><th scope="col">Key</th><th scope="col">What it does</th></tr></thead>
             <tbody>
               <tr><th scope="row"><kbd>j</kbd> <kbd>k</kbd></th><td>The next and the previous meeting. Where none is chosen, both choose the last one.</td></tr>
+              <tr><th scope="row"><kbd>w</kbd></th><td>Watch the chosen stretch, or stop.</td></tr>
               <tr><th scope="row"><kbd>[</kbd> <kbd>]</kbd></th><td>The beginning of the chosen stretch a minute earlier, and a minute later.</td></tr>
               <tr><th scope="row"><kbd>{</kbd> <kbd>}</kbd></th><td>The end of the chosen stretch a minute earlier, and a minute later.</td></tr>
-              <tr><th scope="row"><kbd>Esc</kbd></th><td>Take the stretch back.</td></tr>
+              <tr><th scope="row"><kbd>Esc</kbd></th><td>Stop watching, or else take the stretch back.</td></tr>
               <tr><th scope="row"><kbd>&rarr;</kbd> <kbd>&uarr;</kbd></th><td>On a bar: a minute forward, and ten with Shift.</td></tr>
               <tr><th scope="row"><kbd>&larr;</kbd> <kbd>&darr;</kbd></th><td>On a bar: a minute back, and ten with Shift.</td></tr>
               <tr><th scope="row"><kbd>Home</kbd> <kbd>End</kbd></th><td>On a bar: where its recording begins and ends.</td></tr>
@@ -91,6 +92,7 @@
         </p>
         <ul id="within" class="meetings"></ul>
         <ul id="pictures" class="pictures" aria-label="Six pictures of the stretch"></ul>
+        <p class="watch"><button type="button" id="watch" class="button">Watch</button></p>
       </section>
 
       <div class="stage">

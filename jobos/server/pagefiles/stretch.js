@@ -2,7 +2,7 @@
    is the timeline's own, which gives it what it needs of the view (`init`). It takes the pointer
    that is dragged over a bar and the times that are typed above the bars, draws the stretch on its
    bar, and has the panel under the bars, with six pictures of the stretch, and the keys that trim
-   the stretch or take it back.
+   the stretch or take it back. And it has the stretch watched from its first to its last moment.
 
    A stretch names its pairings: those of its computer that recorded in it. Every request about it
    asks for these, so that all that the page shows of it is of one computer. It is one minute long
@@ -10,7 +10,9 @@
    address names may reach past the end of the range, as a call over midnight does. The bar shows
    the part of it that lies in the range, and all else is of the whole. */
 
-import { Trouble, byId, drawn, empty, joined, make, put, sentence } from "./common.js";
+import {
+  SAYS, Trouble, byId, drawn, empty, joined, make, put, reveal, sentence
+} from "./common.js";
 import * as clock from "./clock.js";
 
 const MINUTE = 60;
@@ -49,6 +51,19 @@ const COMES = 600;
    there. */
 const WHY = { no_picture: "no recording", not_kept: "no longer kept" };
 
+/* A recorder begins another file where the clock passes a multiple of this many seconds. A file of
+   which nobody said when it ended is taken to reach that moment, as on the timeline. */
+const PERIOD = 300;
+
+/* What is said of a time that has no picture to play, by the server's word for why: what stands
+   before its two ends, and what stands behind them. */
+const PASSES = {
+  nothing: ["There is no recording from ", "."],
+  sound: ["From ", " there is sound and no picture, which is not played here."],
+  not_kept: ["The picture from ", " is no longer kept."],
+  deleted: ["The recording from ", " was deleted by a person."]
+};
+
 /* What the timeline gives this file (`init`). */
 let view = null;
 
@@ -66,7 +81,8 @@ const state = {
   meetings: [],         /* the meetings in the panel */
   frames: [],           /* the places of the pictures: the button, the picture or the word in its
                            place, the time under it, and the moment that it is of */
-  asks: new AbortController()   /* what gives up the requests for them */
+  asks: new AbortController(),   /* what gives up the requests for them */
+  watched: null         /* while the stretch is watched, how far that has come (`begun`) */
 };
 
 /* `given` has the object `page` of the entry module, and of the view:
@@ -80,10 +96,15 @@ const state = {
    entry(meeting, pressed)      a button that says of a meeting what the list says of it
    hear(meeting, stretch)       show the transcript of a meeting of the stretch
    look(client, at)      choose a moment of a bar
+   still()               show the picture of the chosen moment in the place of a recording
+   turn()                have the screen for what is watched. Gives the signal that ends the
+                         requests for it once something else is to be there
+   moved(client, at)     the player has come to that second of a recording of the pairing
    changed()             another stretch is chosen, or a drag marks another time */
 export function init(given) {
   view = given;
   byId("close").addEventListener("click", close);
+  byId("watch").addEventListener("click", toggled);
   ENDS.forEach(function (end) {
     byId(end).addEventListener("change", function () {
       typed(end);
@@ -137,15 +158,21 @@ export function same(stretch) {
 /* Choosing */
 
 /* Choose a stretch, or none (null). */
-export function choose(stretch) {
+function choose(stretch) {
   state.first = stretch ? stretch.from : 0;
   state.last = stretch ? stretch.to : 0;
   become(stretch);
   view.changed();
 }
 
+/* What is watched is one stretch, and ends with it. */
 function become(stretch) {
+  const watched = state.watched;
   state.chosen = stretch;
+  if (watched) {
+    unwatched();
+    view.still();
+  }
   written();
   pictured();
   refresh();
@@ -221,15 +248,20 @@ function trim(name) {
   }
 }
 
-/* The keys of a stretch. Without one they are the browser's. */
+/* The keys of a stretch. Without one they are the browser's. One that is held down trims on, and
+   does nothing else a second time. */
 export function keyed(event) {
   const name = KEYS[event.key];
-  if (!state.chosen || !name && event.key !== "Escape") {
+  if (!state.chosen || !name && event.key !== "w" && event.key !== "Escape") {
     return;
   }
   event.preventDefault();
   if (name) {
     trim(name);
+  } else if (event.repeat) {
+    return;
+  } else if (state.watched || event.key === "w") {
+    toggled();
   } else {
     close();
   }
@@ -372,6 +404,229 @@ async function filled(waiting, clients, signal) {
   }
 }
 
+/* Watching */
+
+/* The files of the stretch are played one after the other, by a list that the server gives once.
+   The line under the player says what was passed over on the way.
+
+   How far that has come, before anything is known of the stretch: the `files` of it and the times
+   without one (`gaps`), the files that still have their turn (`next`) and the one that the player
+   has (`here`), the moment from which on it is watched (`from`), the moment up to which the gaps
+   were said (`told`), the `lines` under the player, and whether the page is still to move to the
+   player (`led`). */
+function begun() {
+  return { files: null, gaps: [], next: [], here: null, from: 0, told: 0, lines: [], led: false };
+}
+
+/* Watch the stretch from its beginning, or stop where it is watched. */
+function toggled() {
+  if (state.watched) {
+    unwatched();
+    view.still();
+  } else {
+    state.watched = begun();
+    labeled();
+    view.page.player.stop();
+    watch(state.chosen.from);
+  }
+}
+
+/* The stretch is not watched any more. */
+export function unwatched() {
+  state.watched = null;
+  labeled();
+}
+
+function labeled() {
+  put(byId("watch"), state.watched ? "Stop" : "Watch");
+}
+
+/* Whether the stretch is watched, and holds this moment of this bar. */
+export function watches(client, at) {
+  const stretch = state.chosen;
+  return state.watched !== null && view.row(client) === view.row(stretch.clients[0]) &&
+    stretch.from <= at && at < stretch.to;
+}
+
+/* Watch the stretch from one of its moments on. */
+export async function watch(at) {
+  const watched = state.watched;
+  const { clients, from, to } = state.chosen;
+  const signal = view.turn();
+  leads(at);
+  if (!watched.files) {
+    try {
+      const list = await content(await view.page.ask("pieces", { job: view.page.job().slug },
+        { start: from, end: to, client: clients }, signal), "json");
+      watched.files = list.pieces;
+      watched.gaps = list.gaps;
+    } catch (found) {
+      if (!signal.aborted) {
+        over(sentence(found));
+      }
+      return;
+    }
+  }
+  watched.next = left(watched.files, at);
+  await follow();
+}
+
+/* Go to a moment of the stretch in the file that the player has. False where that does not hold it.
+   The files behind that one have their turn after it, also one that was on its way. */
+export function sought(at) {
+  const watched = state.watched;
+  if (!view.page.player.seek(at)) {
+    return false;
+  }
+  leads(at);
+  watched.next = left(watched.files.slice(watched.files.indexOf(watched.here) + 1), at);
+  return true;
+}
+
+/* The person has the stretch watched from this moment on. */
+function leads(at) {
+  Object.assign(state.watched, { from: at, told: at, lines: [], led: true });
+  said();
+}
+
+/* Those of the files that may hold something from a moment on. */
+function left(files, at) {
+  return files.filter(function (one) {
+    return endOf(one) >= at;
+  });
+}
+
+function endOf(file) {
+  return file.end === null ? (Math.floor(file.start / PERIOD) + 1) * PERIOD : file.end;
+}
+
+/* Play the file that has its turn, or say that the stretch ends. A file that cannot be played is
+   passed over. A server that does not answer ends the watching: the page knows nothing of the file
+   then, and every other one would be passed over for the same reason. */
+async function follow() {
+  const watched = state.watched;
+  const { to } = state.chosen;
+  const signal = view.turn();
+  while (watched.next.length) {
+    let file = watched.next[0];
+    let answer;
+    let blob;
+    passed(file.start);
+    try {
+      answer = await view.page.ask("play", { job: view.page.job().slug },
+        { client: file.client, at: Math.max(file.start, watched.from) }, signal);
+      blob = await content(answer, "blob");
+    } catch (found) {
+      if (signal.aborted) {
+        return;
+      }
+      if (found.error === "unreachable") {
+        over(sentence(found));
+        return;
+      }
+      watched.next.shift();
+      failed(file, sentence(found));
+      continue;
+    }
+    if (signal.aborted) {
+      return;
+    }
+    watched.next.shift();
+    const start = Number(answer.headers.get("X-JobOS-Start"));
+    if (start !== file.start) {
+      /* The file had ended before that moment. The one that came has its own turn. Mostly that is
+         the next one, and then the page does not have the server make it a second time. */
+      const came = watched.next[0];
+      if (!came || came.client !== file.client || came.start !== start) {
+        continue;
+      }
+      file = watched.next.shift();
+    }
+    plays(file, blob, Number(answer.headers.get("X-JobOS-At")), to);
+    return;
+  }
+  passed(to);
+  over("The stretch ends here.");
+}
+
+/* Put a file into the player, to be played from its second `from` on and up to the moment `to`. */
+function plays(file, blob, from, to) {
+  const watched = state.watched;
+  watched.here = file;
+  view.page.player.play(blob, {
+    start: file.start,
+    from: from,
+    end: to,
+    moved: function (at) {
+      view.moved(file.client, at);
+      /* Where the person has just asked for this the page moves to the player. At a border it stays
+         where it is, because the person can be reading something else on it. */
+      if (watched.led) {
+        watched.led = false;
+        reveal(byId(watched.lines.length ? "trouble" : "controls"));
+      }
+    },
+    over: function (at) {
+      if (state.watched === watched) {
+        watched.lines = [];
+        watched.next = at < to ? watched.next : [];
+        follow();
+      }
+    },
+    failed: function () {
+      if (state.watched === watched) {
+        failed(file, SAYS.unplayable);
+        follow();
+      }
+    }
+  });
+}
+
+/* Say which times without a picture lie before a moment, of those that were not said yet. */
+function passed(at) {
+  const watched = state.watched;
+  watched.gaps.forEach(function (gap) {
+    if (gap.to > watched.told && gap.from < at) {
+      const [before, behind] = PASSES[gap.why];
+      watched.lines.push({ text: before + ends(gap) + behind });
+    }
+  });
+  watched.told = Math.max(watched.told, at);
+  said();
+}
+
+/* Say that a file is passed over, and why: with the times of the part of it that was to be watched,
+   if it has one. Files that follow one another and are passed over for one reason have one line. */
+function failed(file, why) {
+  const lines = state.watched.lines;
+  const last = lines[lines.length - 1];
+  const from = Math.max(file.start, state.watched.from);
+  const to = Math.min(endOf(file), state.chosen.to);
+  if (last && last.why === why) {
+    last.to = Math.max(last.to, to);
+  } else if (from < to) {
+    lines.push({ from: from, to: to, why: why });
+  }
+  said();
+}
+
+function said() {
+  put(byId("trouble"), state.watched.lines.map(function (line) {
+    return line.text || ends(line) + " could not be played: " + line.why;
+  }).join(" "));
+}
+
+/* The watching is over, and the line under the player says why. The player stands where it is. */
+function over(why) {
+  const watched = state.watched;
+  watched.lines.push({ text: why });
+  said();
+  if (watched.led) {
+    reveal(byId("trouble"));
+  }
+  unwatched();
+}
+
 /* Dragging over a bar */
 
 /* The moment that a bar shows at a place in the window. Beside the bar it lies beside the range. */
@@ -450,9 +705,11 @@ export function dragging() {
 
 /* Showing */
 
-/* From when to when a stretch lasts. */
+/* From when to when a stretch lasts, or a time that lies in it: to the second where both ends lie
+   in one minute. */
 export function ends(stretch) {
-  return clock.minute(stretch.from) + " to " + clock.minute(stretch.to);
+  const says = clock.minute(stretch.from) === clock.minute(stretch.to) ? clock.time : clock.minute;
+  return says(stretch.from) + " to " + says(stretch.to);
 }
 
 /* How long a stretch is, in words. */

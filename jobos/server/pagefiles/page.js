@@ -60,6 +60,7 @@ const ADDRESSES = {
   timeline: "/v1/owner/jobs/{job}/timeline",
   frame: "/v1/owner/jobs/{job}/frame",
   play: "/v1/owner/jobs/{job}/play",
+  pieces: "/v1/owner/jobs/{job}/pieces",
   meetings: "/v1/owner/jobs/{job}/meetings",
   transcript: "/v1/owner/jobs/{job}/meetings/{meeting}",
   tasks: "/v1/owner/jobs/{job}/tasks",
@@ -820,9 +821,10 @@ const player = {
     }
   },
 
-  /* Play a recording that began at the moment `start`, from its second `from` on. `end` is null:
-     each is played to its own end. `moved(at)` is called with every second, `over(at)` at the end,
-     and `failed()` where the browser cannot play it. */
+  /* Play a recording that began at the moment `start`, from its second `from` on, and up to the
+     moment `end` or to its own end (null). `moved(at)` is called with every second, `over(at)` when
+     it has come to its end or to that moment, at which it stands then, and again where a person
+     moves it there, and `failed()` where the browser cannot play it. */
   play: function (blob, recording) {
     player.stop();
     player.still(null);
@@ -832,12 +834,14 @@ const player = {
   },
 
   /* Go to a moment of the recording that is played. False where it does not hold the moment. How
-     long it is, is known once the browser has read its beginning. */
+     long it is, is known once the browser has read its beginning. Until then it is taken to hold
+     the moment, and begins with it. */
   seek: function (at) {
     if (!playing || at < playing.start || at >= playing.start + video.duration) {
       return false;
     }
-    video.currentTime = at - playing.start;
+    playing.from = at - playing.start;
+    video.currentTime = playing.from;
     started(video.play());
     return true;
   },
@@ -920,15 +924,30 @@ video.addEventListener("loadedmetadata", function () {
   }
 });
 
+/* A browser says where the player stands four times a second at the least. So the player can go on
+   for as long behind the moment at which the recording is to end. It is sent back there then, and
+   also where a person moves it behind that moment. */
 video.addEventListener("timeupdate", function () {
   if (!playing || video.seeking) {
     return;
   }
   const at = Math.floor(playing.start + video.currentTime);
-  if (at !== playing.told) {
+  if (playing.end !== null && at >= playing.end) {
+    if (!video.paused || at > playing.end) {
+      video.pause();
+      video.currentTime = playing.end - playing.start;
+    }
+    playing.over(playing.end);
+  } else if (at !== playing.told) {
     playing.told = at;
     playing.moved(at);
   }
+});
+
+/* The speed that a person sets in the player holds for the next recording too: a player takes the
+   default one for each. */
+video.addEventListener("ratechange", function () {
+  video.defaultPlaybackRate = video.playbackRate;
 });
 
 video.addEventListener("ended", function () {
