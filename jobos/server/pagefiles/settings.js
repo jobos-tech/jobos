@@ -43,7 +43,17 @@ const CHANGED = {
   download_asked: "asked for the download {}",
   download_ready: "built the download {}",
   download_canceled: "canceled the download {}",
-  download_deleted: "deleted the download {}"
+  download_deleted: "deleted the download {}",
+  work_named: "named the work of {}",
+  work_renamed: "renamed the piece of work {}",
+  work_told: "changed the sentence of the piece of work {}",
+  work_joined: "joined the piece of work {}",
+  work_parted: "parted the piece of work {}",
+  work_put: "put time into the piece of work {}",
+  work_taken: "took time out of the piece of work {}",
+  work_left: "left time of {} in no piece of work",
+  work_uncounted: "said that the piece of work {} is no work",
+  work_counted: "said that the piece of work {} is work"
 };
 
 /* What the entry module gives this view (`init`). */

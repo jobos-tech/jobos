@@ -139,7 +139,7 @@ def install(connection: sqlite3.Connection) -> None:
 
 # What the records hold
 
-def _pieces(db: sqlite3.Connection, job: str) -> dict[int, dict]:
+def pieces_of(db: sqlite3.Connection, job: str) -> dict[int, dict]:
     """The pieces of a job by their numbers: the row of each, without what its title rests on, and
     in `counts_to` the one to which its time counts. That is the last one to which `part_of` leads,
     or the piece itself."""
@@ -443,7 +443,7 @@ class Work:
         first. Each has its `start`, its `until`, the `client`, the piece `work` that it belongs to,
         its `writer`, `was`, and in `counts_to` the piece to which it counts, None for time in
         none."""
-        return self._rows(db, job, _pieces(db, job), first, last)
+        return self._rows(db, job, pieces_of(db, job), first, last)
 
     @staticmethod
     def _rows(db: sqlite3.Connection, job: str, pieces: dict[int, dict], first: int,
@@ -504,8 +504,8 @@ class Work:
         week = [day - timedelta(days=back) for back in range(1, OPEN_DAYS + 1)]
         with self._store.transaction() as db:
             self._store.job(job)
-            naming = self._store.job_settings.all(job).get("name_work", False)
-            pieces = _pieces(db, job)
+            naming = self._store.job_settings.all(job)["name_work"]
+            pieces = pieces_of(db, job)
             every = self._rows(db, job, pieces, by.day(week[-1])[0], last)
             sentences = _sentences(db, job, pieces)
             earlier = _worked(db, job, pieces, first)
@@ -572,7 +572,7 @@ class Work:
             spans[str(day)] = _day(by, day)
         with self._store.transaction() as db:
             self._store.job(job)
-            pieces = _pieces(db, job)
+            pieces = pieces_of(db, job)
             rows = self._rows(db, job, pieces, spans[str(first)][0], spans[str(last)][1])
             sentences = _sentences(db, job, pieces)
         found = {piece: {"id": piece, "title": pieces[piece]["title"],
@@ -614,7 +614,7 @@ class Work:
         day. Where they fit none, that is empty too."""
         with self._store.transaction() as db:
             self._store.job(job)
-            pieces = _pieces(db, job)
+            pieces = pieces_of(db, job)
             sentences = _sentences(db, job, pieces)
             worked = _worked(db, job, pieces)
             fit = self._meant(db, job, of, pieces, sentences)

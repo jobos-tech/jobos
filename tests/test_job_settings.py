@@ -21,15 +21,17 @@ SET = {"zone": "Nowhere/Town", "description": "A made-up job", "person": "Sam Ex
        "others": ["Sam", "S. Example"]}
 
 READING = "the reading of meetings for statements"
+NAMING = "the naming of each day's work"
 
 
 def switches(on: bool = False) -> list[dict]:
-    """What is said of the settings of a job that are on or off, of which there is one."""
-    return [{"name": "read_meetings", "words": READING, "about": KINDS["read_meetings"].about,
-             "on": on}]
+    """What is said of the settings of a job that are on or off. `on` is that of the first."""
+    return [{"name": name, "words": words, "about": KINDS[name].about, "on": is_on}
+            for name, words, is_on in (("read_meetings", READING, on),
+                                       ("name_work", NAMING, False))]
 
 
-UNSET = {**NONE, "read_meetings": False}
+UNSET = {**NONE, "read_meetings": False, "name_work": False}
 """Every setting of a job for which nobody has set any."""
 
 
@@ -82,7 +84,7 @@ class WhatIsKept(SettingsCase):
         self.settings.all("acme")["others"].append("Sam")
         self.assertEqual(self.settings.all("acme"), UNSET, "one answer is not the next one's")
         self.assertEqual(self.settings.revision("acme"), 0)
-        self.assertEqual([self.settings.changed("acme", name) for name in KINDS], [None] * 5)
+        self.assertEqual([self.settings.changed("acme", name) for name in KINDS], [None] * 6)
 
     def test_a_setting_is_set_changed_cleared_and_each_leaves_one_line_without_its_value(self):
         other = {"zone": "UTC", "description": "Another", "person": "Kim", "others": ["K."]}
@@ -222,7 +224,7 @@ class WhatIsRefused(SettingsCase):
         for name in ("name", "Zone", ""):
             self.refused({"person": "Sam", name: None}, f"there is no setting {name}; there are "
                                                         "zone, description, person, others, "
-                                                        "read_meetings")
+                                                        "read_meetings, name_work")
 
 
 class FromAnOlderRevision(SettingsCase):
@@ -399,9 +401,10 @@ class TheWordsOfASetting(unittest.TestCase):
             self.assertEqual(len(set(said)), len(KINDS), said)
         self.assertEqual({name: kind.option for name, kind in KINDS.items()}, {
             "zone": "--zone", "description": "--description", "person": "--person",
-            "others": "--also", "read_meetings": "--read-meetings"})
+            "others": "--also", "read_meetings": "--read-meetings", "name_work": "--name-work"})
         self.assertEqual({name: kind.empty for name, kind in KINDS.items()}, UNSET)
-        self.assertEqual([name for name, kind in KINDS.items() if kind.switch], ["read_meetings"])
+        self.assertEqual([name for name, kind in KINDS.items() if kind.switch],
+                         ["read_meetings", "name_work"])
         self.assertEqual(job_settings.KINDS["zone"].words, "the time zone")
 
     def test_the_sentence_about_the_reading_of_meetings_says_what_it_costs(self):
@@ -411,6 +414,14 @@ class TheWordsOfASetting(unittest.TestCase):
             "for what was decided, promised and left open, and writes statements that wait for you "
             "to accept them. It takes more of your agent's model each day, which the view AI usage "
             "counts."))
+
+    def test_the_sentence_about_the_naming_of_work_says_what_it_reads_and_costs(self):
+        self.assertEqual((KINDS["name_work"].words, KINDS["name_work"].about), (
+            NAMING,
+            "Allows the daily pass to say which pieces of work the day went to. It would read the "
+            "words of your screens for that, as it does for the record of the day, and take a "
+            "little more of your agent's model. In this version no pass does it yet: name your "
+            "work in the view Work."))
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ import random
 import unittest
 from unittest import mock
 
-from jobos.server import job_settings, text_search, work_names
+from jobos.server import text_search, work_names
 from jobos.server.refused import Refused
 from tests import work_case
 from tests.work_case import DESK, RACK
@@ -15,18 +15,12 @@ from tests.work_records_case import Tuesday
 RULES, PLANNING, COUNT, PHOTOGRAPHS, UPDATE, MAIL = (title for title, *_ in work_case.PIECES)
 WROTE, *_ = (sentence for _, sentence, _ in work_case.PIECES)
 
-NAMING = job_settings.Kind("the naming of each day's work", "--name-work", False, bool, "",
-                           switch=True)
-
 
 class NameCase(Tuesday):
     """The invented Tuesday, whose names nobody has given yet. The daily pass may name them."""
 
     def setUp(self):
         super().setUp()
-        patch = mock.patch.dict(job_settings.KINDS, name_work=NAMING)
-        patch.start()
-        self.addCleanup(patch.stop)
         self.switch(True)
 
     def switch(self, on: bool) -> None:

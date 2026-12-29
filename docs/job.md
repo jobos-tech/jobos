@@ -7,7 +7,7 @@ time zone, a description and your names there, and you can start its programs wi
 keys that the server keeps. Read what protects such a value before you put one there.
 
 Four things can be set for each job that say what it is. None of them has a value until you give it
-one. A fifth is a switch.
+one. Two more are switches.
 
 ```
 jobos server job set acme --zone UTC --description "Stock of the north shelves"
@@ -24,6 +24,9 @@ so does `--clear` with the word of another option.
 `--read-meetings on` has the daily pass of the job's agent read each new meeting for what was
 decided, promised and left open. It is off until you turn it on ([What was decided and
 promised](memory.md#what-the-jobs-agent-writes-and-finds)).
+
+`--name-work on` allows the daily pass to give the time of a day its names, as pieces of work with
+their hours. It is off until you turn it on, and in this version no pass gives any.
 
 `job show` prints what is set, and the command that sets what is not. `--json` prints it for a
 program. The view Settings of the server's page shows the same and changes it too ([Looking at a

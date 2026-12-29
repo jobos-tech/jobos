@@ -21,6 +21,11 @@ nothing happened on the screen says that he was reading.
 
 A piece goes with its last minute, wherever that is put, and a sentence with the last minute of its
 day. Neither would be found by a deletion later.
+
+Each change leaves a line in the record of changes (`jobos.server.changes`), with the number of a
+piece or with a day, and never with a title or a sentence. `way` is the word for who asks. Where
+everything is already as it is to be nothing is written and no line is left, so a request can be
+sent again. What an agent wrote becomes the person's own where he says the same.
 """
 
 from __future__ import annotations
@@ -28,11 +33,11 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Iterable
 
-from jobos.server import text_search, work, work_cut
+from jobos.server import changes, text_search, work, work_cut
 from jobos.server.clock import Clock
 from jobos.server.notes import compared
 from jobos.server.refused import Refused
@@ -75,11 +80,11 @@ def name(store: Store, job: str, writer: str, day: date, names: list[dict], left
     _may_write(writer)
     with store.transaction() as db:
         store.job(job)
-        if writer == "pass" and not store.job_settings.all(job).get("name_work"):
+        if writer == "pass" and not store.job_settings.all(job)["name_work"]:
             raise Refused(403, "naming_off",
                           "The daily pass does not name the work of this job. "
                           f"`jobos server job set {job} --name-work on` has it do so.")
-        change = _Change(store, db, job, writer, by, now)
+        change = _Change(store, db, job, writer, by, now, way)
         seen = change.look(day, settings)
         if not seen.has(left):
             raise _bad(f"`left` is a list of times, each `[client, from, to]`: whole minutes of "
@@ -93,16 +98,67 @@ def name(store: Store, job: str, writer: str, day: date, names: list[dict], left
                 answers.append(change.name(entry, seen, named))
             except Refused as refused:
                 answers.append({"refused": refused.code, "message": str(refused)})
+        if named:
+            change.note("work_named", day)
         change.leave(left, seen)
     return answers
 
 
+def set_piece(store: Store, job: str, writer: str, piece: int, by: Clock, now: float, way: str, *,
+              title: str | None = None, counts: bool | None = None, day: date | None = None,
+              sentence: str | None = None) -> None:
+    """Give a piece another `title`, say whether it `counts` as work, or give it another `sentence`
+    for a `day`. An empty sentence takes the one away that is there."""
+    _may_change(writer)
+    if (title, counts, sentence) == (None, None, None) or (day is None) != (sentence is None):
+        raise _bad("A piece of work is given another title, another sentence for a day, or is said "
+                   "to be work or none.")
+    with store.transaction() as db:
+        store.job(job)
+        change = _Change(store, db, job, writer, by, now, way)
+        row = store.work.one(db, job, piece)
+        if title is not None:
+            change.rename(row, _title(title, writer))
+        if counts is not None:
+            change.count(row, counts)
+        if sentence is not None:
+            change.tell(piece, _Day(day, *by.day(day)), _sentence(sentence))
+
+
+def join(store: Store, job: str, writer: str, piece: int, into: int | None, now: float,
+         way: str) -> None:
+    """Have a piece count to another one, `into`, on every day, or with None to itself again. What
+    was joined to it goes with it."""
+    _may_change(writer)
+    with store.transaction() as db:
+        store.job(job)
+        row, end = store.work.one(db, job, piece), into
+        while end is not None:
+            if end == piece:
+                raise _bad("A piece of work cannot be joined to itself." if into == piece else
+                           f"Piece {into} is joined to {piece} already, so {piece} cannot be "
+                           "joined to it.")
+            end = store.work.one(db, job, end)["part_of"]
+        if row["part_of"] == into and (writer != "person" or row["joined"] in (None, "person")):
+            return
+        if writer != "person" and row["joined"] == "person":
+            raise _persons()
+        db.execute("UPDATE work SET part_of = ?, joined = ?, changed = ? WHERE id = ?",
+                   (into, writer, now, piece))
+        changes.made(db, now, way, "work_parted" if into is None else "work_joined", job,
+                     str(piece))
+
+
 def put(store: Store, job: str, writer: str, times: list[tuple[int, int]], by: Clock,
         settings: dict, now: float, way: str, *, piece: int | None = None,
-        title: str | None = None, out: bool = False, again: bool = False) -> int | None:
+        title: str | None = None, out: bool = False, again: bool = False,
+        sentence: str = "") -> int | None:
     """Put time of one day into a `piece`, into a new one with a `title`, `out` of every piece, or
     `again` to what has no name, so that the daily pass can name it. `times` are its parts, each
     from one moment to another. Returns the piece that has the time then.
+
+    With a `sentence` the piece says that of the day from now on. The one that it had went with its
+    last minute there, so whoever gives the time back gives this back too.
 
     Time that the person takes out of a piece remembers it (`was`), because an agent is shown what
     he corrected."""
@@ -110,12 +166,14 @@ def put(store: Store, job: str, writer: str, times: list[tuple[int, int]], by: C
     if (piece is not None) + (title is not None) + bool(out) + bool(again) != 1:
         raise _bad("Time is put into one piece, into a new one with a title, out of every piece, "
                    "or again to what has no name.")
+    if sentence and (out or again):
+        raise _bad("Time that is put into no piece has no sentence.")
     if title is not None:
         title = _title(title, writer)
     moments = [moment for one in times for moment in one]
     with store.transaction() as db:
         store.job(job)
-        change = _Change(store, db, job, writer, by, now)
+        change = _Change(store, db, job, writer, by, now, way)
         day, _, last = work.of_day(by, moments[0]) if moments else (date.min, 0, 0)
         if (not moments or moments[-1] > last or moments != sorted(moments)
                 or any(first == until for first, until in times)
@@ -132,7 +190,16 @@ def put(store: Store, job: str, writer: str, times: list[tuple[int, int]], by: C
         change.may_take(minutes, held, None if out else piece or 0)
         if title is not None:
             piece = change.begin(title, minutes)
-        change.give(minutes, held, piece, seen, keep=not again)
+        lost = change.give(minutes, held, piece, seen, keep=not again)
+        if lost and piece is not None:
+            change.note("work_put", piece)
+        elif lost == {None}:
+            change.note("work_left", day)
+        else:
+            for one in sorted(lost - {None}):
+                change.note("work_taken", one)
+        if sentence := _sentence(sentence):
+            change.tell(piece, seen, sentence)
     return piece
 
 
@@ -215,14 +282,15 @@ def _entry(given: Any, day: _Day,
 
 @dataclass(frozen=True)
 class _Day:
-    """A day as it was recorded: `asked` is what `text_search.asked` gives for the time from `first`
-    up to `last`, and `spoken` has the pairing that speaks for each minute."""
+    """A day, which goes from `first` up to `last`. Where somebody has looked at what was recorded
+    `asked` is what `text_search.asked` gives for it, and `spoken` has the pairing that speaks for
+    each minute."""
 
     day: date
     first: int
     last: int
-    asked: dict
-    spoken: dict[int, str]
+    asked: dict = field(default_factory=dict)
+    spoken: dict[int, str] = field(default_factory=dict)
 
     def has(self, times: Any) -> bool:
         """Whether these are times of this day in the form in which an agent gives them."""
@@ -243,6 +311,11 @@ class _Change:
     writer: str
     by: Clock
     now: float
+    way: str
+
+    def note(self, what: str, name: int | date) -> None:
+        """Leave a line in the record of changes."""
+        changes.made(self.db, self.now, self.way, what, self.job, str(name))
 
     def look(self, day: date, settings: dict) -> _Day:
         first, last = self.by.day(day)
@@ -300,13 +373,16 @@ class _Change:
             said = "was taken out of every piece"
         return Refused(409, "named", f"The time from {self._clock(minute)} {said}. Leave it out.")
 
-    def is_new(self, title: str) -> None:
-        """Refuses a title that another piece has or had. Its number is in `piece` of the refusal
-        too: a page and a command name it to the person each in its own way."""
-        for other in self.db.execute("SELECT id, title, was FROM work WHERE job = ? ORDER BY id",
-                                     (self.job,)):
-            number, now = other["id"], _same(other["title"], title)
-            if not (now or _same(other["was"], title)):
+    def is_new(self, title: str, piece: int | None = None) -> None:
+        """Refuses a title that another piece has or had, for `piece` or for one that is begun. One
+        that counts to the same piece as this one is no other. The number of the other one is in
+        `piece` of the refusal too: a page and a command name it to the person each in its own
+        way."""
+        pieces = work.pieces_of(self.db, self.job)
+        for number, other in pieces.items():
+            now = _same(other["title"], title)
+            if (piece is not None and other["counts_to"] == pieces[piece]["counts_to"]
+                    or not (now or _same(other["was"], title))):
                 continue
             if self.writer != "person":
                 said = (f"Piece {number} has this title already: `{other['title']}`." if now else
@@ -316,7 +392,8 @@ class _Change:
             else:
                 said = ("A piece with this title is there already." if now else
                         "A piece had this title before.")
-                way_on = "The time can be put into it."
+                way_on = ("The time can be put into it." if piece is None else
+                          "The two can be made one.")
             raise Refused(409, "title_known", f"{said} {way_on}", piece=number)
 
     def may_begin(self, day: _Day) -> None:
@@ -363,6 +440,55 @@ class _Change:
         named.update(minutes)
         return {"named": piece, **new}
 
+    def rename(self, row: dict, title: str) -> None:
+        """Give a piece another title. It rests on all the time that the piece has, and on that for
+        which the one before was given: it was made from that one, which is kept beside it."""
+        his = row["writer"] == "person"
+        if title == row["title"] and (his or self.writer != "person"):
+            return
+        if his and self.writer != "person":
+            raise _persons()
+        self.is_new(title, row["id"])
+        was = row["title"] if self.writer == "person" and not his else row["was"]
+        its = [list(one) for one in self.db.execute(
+            "SELECT client, start, until FROM work_times WHERE job = ? AND work = ?",
+            (self.job, row["id"]))]
+        self.db.execute(
+            "UPDATE work SET title = ?, was = ?, writer = ?, rests = ?, changed = ? WHERE id = ?",
+            (title, None if _same(was, title) else was, self.writer,
+             _rests(its, json.loads(row["rests"])), self.now, row["id"]))
+        self.note("work_renamed", row["id"])
+
+    def count(self, row: dict, counts: bool) -> None:
+        """Say whether a piece is work."""
+        if counts == bool(row["counts"]) and (self.writer != "person"
+                                              or row["counted"] in (None, "person")):
+            return
+        if self.writer != "person" and row["counted"] == "person":
+            raise _persons()
+        self.db.execute("UPDATE work SET counts = ?, counted = ?, changed = ? WHERE id = ?",
+                        (counts, self.writer, self.now, row["id"]))
+        self.note("work_counted" if counts else "work_uncounted", row["id"])
+
+    def tell(self, piece: int, day: _Day, sentence: str) -> None:
+        """Give a piece another sentence for a day, or with an empty one none. Where it has no time
+        of its own on that day the sentence is that of the first piece that was joined to it and has
+        some, because it tells of that time and goes with it when the two are taken apart."""
+        its = [row["work"] for row in self.store.work.rows(self.db, self.job, day.first, day.last)
+               if piece in (row["work"], row["counts_to"])]
+        if not its:
+            raise _bad(f"Piece {piece} has no time on {day.day}, so there is nothing of which a "
+                       "sentence could tell.")
+        piece = piece if piece in its else its[0]
+        told = self.told(piece, day) or {"text": "", "writer": self.writer}
+        his = told["writer"] == "person"
+        if sentence == told["text"] and (his or self.writer != "person"):
+            return
+        if his and self.writer != "person":
+            raise _persons()
+        self.say(piece, day, sentence)
+        self.note("work_told", piece)
+
     def leave(self, left: list[list], day: _Day) -> None:
         """Note time that the daily pass left without a name, each part by itself."""
         for one in left:
@@ -381,19 +507,22 @@ class _Change:
 
     def say(self, piece: int, day: _Day, sentence: str, shown: Iterable[list] = ()) -> None:
         """Write the sentence of a piece for a day, in the place of the one that is there. It rests
-        on all the time that the piece has on that day, because that is what it tells of."""
+        on all the time that the piece has on that day, because that is what it tells of. With an
+        empty one there is none afterward."""
         its = [[row["client"], max(row["start"], day.first), min(row["until"], day.last)]
                for row in self.store.work.rows(self.db, self.job, day.first, day.last)
                if row["work"] == piece]
         self.db.execute("DELETE FROM work_sentences WHERE work = ? AND at >= ? AND at < ?",
                         (piece, day.first, day.last))
-        self.db.execute("INSERT INTO work_sentences VALUES (?, ?, ?, ?, ?, ?)",
-                        (piece, its[0][1], _rests(its, shown), sentence, self.writer, self.now))
+        if sentence:
+            self.db.execute("INSERT INTO work_sentences VALUES (?, ?, ?, ?, ?, ?)",
+                            (piece, its[0][1], _rests(its, shown), sentence, self.writer, self.now))
 
     def give(self, minutes: dict[int, str], held: dict[int, dict], piece: int | None, day: _Day,
-             keep: bool = True) -> None:
+             keep: bool = True) -> set[int | None]:
         """Have these minutes belong to a piece, or with None to none, and with `keep` off have no
-        row at all. What a row keeps of its time stays as it was."""
+        row at all. What a row keeps of its time stays as it was. The answer has the pieces that
+        lose time, and None for minutes that were in none. It is empty where nothing changes."""
         changed = {minute: client for minute, client in minutes.items()
                    if (not self._is_so(held.get(minute), piece) if keep else minute in held)}
         spans = [span for _, *span in _runs(dict.fromkeys(changed))]
@@ -409,6 +538,7 @@ class _Change:
                 for (client, was), first, until in _runs(its)])
         for lost in {row["work"] for row in rows.values()} - {None, piece}:
             self._lost_time(lost, day)
+        return {held[minute]["work"] if minute in held else None for minute in changed}
 
     def _is_so(self, row: dict | None, piece: int | None) -> bool:
         """Whether a minute is already where it is to be. Time that an agent put there can still

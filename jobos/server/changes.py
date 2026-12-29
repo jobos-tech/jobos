@@ -63,10 +63,20 @@ WHAT = {
     "download_ready": "built the download {}",
     "download_canceled": "canceled the download {}",
     "download_deleted": "deleted the download {}",
+    "work_named": "named the work of {}",
+    "work_renamed": "renamed the piece of work {}",
+    "work_told": "changed the sentence of the piece of work {}",
+    "work_joined": "joined the piece of work {}",
+    "work_parted": "parted the piece of work {}",
+    "work_put": "put time into the piece of work {}",
+    "work_taken": "took time out of the piece of work {}",
+    "work_left": "left time of {} in no piece of work",
+    "work_uncounted": "said that the piece of work {} is no work",
+    "work_counted": "said that the piece of work {} is work",
 }
 """The words for what was changed, each with the sentence in which it is printed. `{}` stands for
-the name of the thing, and for the number of the statements that were accepted at once. A word that
-a later JobOS wrote is not here."""
+the name of the thing, for the number of the statements that were accepted at once, and for the day
+of which time was given a name or left without one. A word that a later JobOS wrote is not here."""
 
 _ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/changes")
 

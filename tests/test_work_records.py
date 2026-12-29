@@ -15,9 +15,6 @@ from tests.test_server_arrivals import SCHEMA_2
 from tests.test_server_store import SCHEMA_1
 from tests.work_records_case import Case, at
 
-BEFORE = 8
-"""The last form of the records that has no names of the work."""
-
 
 class Rows(Case):
     def rows(self, first: float, last: float, job: str = "acme") -> list[dict]:
@@ -147,7 +144,9 @@ class TheRecordsForm(unittest.TestCase):
     def test_a_jobos_that_knows_no_names_refuses_the_file(self):
         path = self.path / "new.db"
         Store(path).close()
-        with mock.patch.object(store_module, "SCHEMA", BEFORE), \
+        [named] = [number for number, step in store_module._STEPS.items()
+                   if "ALTER TABLE deletions ADD COLUMN work INTEGER" in step]
+        with mock.patch.object(store_module, "SCHEMA", named - 1), \
                 self.assertRaises(StoreError) as refused:
             Store(path)
         self.assertEqual(refused.exception.code, "schema")

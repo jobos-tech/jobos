@@ -119,6 +119,12 @@ KINDS = {
         "what was decided, promised and left open, and writes statements that wait for you to "
         "accept them. It takes more of your agent's model each day, which the view AI usage "
         "counts.", switch=True),
+    "name_work": Kind(
+        "the naming of each day's work", "--name-work", False, bool,
+        "Allows the daily pass to say which pieces of work the day went to. It would read the words "
+        "of your screens for that, as it does for the record of the day, and take a little more of "
+        "your agent's model. In this version no pass does it yet: name your work in the view Work.",
+        switch=True),
 }
 
 

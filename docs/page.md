@@ -259,10 +259,11 @@ dismissed or that a program closed because it needs no reply, for each setting o
 set or cleared, for each of its variables that was added, changed or removed, for each statement
 that was accepted, corrected, withdrawn or brought back, and for each download that was asked for,
 built, canceled or deleted. Statements that were accepted together have one line with their number.
-A line names a task and a download by their numbers, a statement by its identifier and the others by
-their names, and holds no word of a task or of a statement and no value. Without a job the command
-lists the changes of every job. It gives the
-newest 50, or as many as `--limit` says, up to 1000. What was deleted is in a list of its own
+Each change of a piece of work has a line too, and the names that an agent gives to the time of a
+day have one together. A line names a task, a download and a piece of work by their numbers, a
+statement by its identifier and the others by their names, and holds no word of a task or of a
+statement, no title and no value. Without a job the command lists the changes of every job. It gives
+the newest 50, or as many as `--limit` says, up to 1000. What was deleted is in a list of its own
 ([Deleting a stretch](privacy.md#deleting-a-stretch)).
 
 To see the page from another computer, forward the server's port to yours with the same number
