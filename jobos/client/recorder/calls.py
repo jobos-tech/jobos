@@ -45,7 +45,7 @@ which nobody else says a word there are few in a call to which somebody only lis
 ALONE_SECONDS = 600
 """A program that holds the microphone and has had no sound open for so long is in no call. The
 program of a call keeps its sound open while nobody speaks. A page that was left open in a room
-where nobody is any more does not, nor does a program that takes dictation and gave a signal once."""
+where nobody is any more does not, nor does one that takes dictation and gave a signal once."""
 
 PLAYS_ON_SECONDS = 120
 """And it has ended the call so long after it let go of the microphone, whatever it plays. A browser

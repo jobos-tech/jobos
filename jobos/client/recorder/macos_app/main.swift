@@ -12,7 +12,11 @@
 //                                       byte for the side (0 played, 1 microphone), the number
 //                                       of samples as 32 bits, little-endian, then that many
 //                                       16-bit mono samples at 48 kHz. `front DIRECTORY` leaves
-//                                       out what the applications of the list play
+//                                       out what the applications of the list play. Every two
+//                                       seconds a packet between them says who uses the sound: its
+//                                       byte is 2, and it holds JSON (Calls.swift)
+//   JobOS users                         the processes that listen to a microphone or play now, as
+//                                       one line of JSON (Calls.swift)
 //   JobOS state                         what macOS allows this application, as one line of JSON:
 //                                       {"leaves_out":1,"microphone":"granted","screen":true}. The
 //                                       microphone is "granted", "denied" or "unknown", and the
@@ -346,9 +350,13 @@ func sound(front: String?) -> Never {
     // and the capture module starts this program again. But macOS 27.2 does not tell a process
     // that runs of a changed permission. The recorder learns of one from a new process and then
     // replaces this one (`Capture.ask` in macos.py).
+    var looks = 0
     everySecond {
         if AVCaptureDevice.default(for: .audio)?.uniqueID != microphone
             || (AVCaptureDevice.authorizationStatus(for: .audio) == .authorized) != allowed { leave() }
+        looks += 1
+        // On the queue that writes the samples, so that no packet is written into another.
+        if looks % 2 == 0 { made.queue.async { if !made.quiet { emitSoundUsers() } } }
     }
 }
 
@@ -507,6 +515,9 @@ case "windows" where words.count == 1:
     guard let windows = look(Screen.main(), Applications())
     else { fail("macOS gives no list of the windows") }
     printJSON(windows.map(\.fields))
+case "users" where words.count == 1:
+    guard let users = soundUsers() else { fail("macOS does not tell which programs use the sound") }
+    printJSON(users)
 case "judge" where words.count == 2:
     judge(words[1])
 case "agent" where words.count == 2:
@@ -522,5 +533,5 @@ default:
     // older JobOS adds `--for PID`.
     if words[0].hasPrefix("-") { ask() }
     fail("usage: JobOS [agent PLIST | face PROGRAM ARGUMENT... | judge FILE | run PROGRAM ARGUMENT... | "
-         + "screen WIDTH HEIGHT FPS [front DIRECTORY] | sound [front DIRECTORY] | state | windows]", 2)
+         + "screen WIDTH HEIGHT FPS [front DIRECTORY] | sound [front DIRECTORY] | state | users | windows]", 2)
 }

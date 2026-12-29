@@ -42,7 +42,7 @@ from ctypes import c_bool, c_char_p, c_int, c_long, c_size_t, c_uint32, c_void_p
 from pathlib import Path
 
 from jobos.client import pairing
-from jobos.client.recorder import helper, shared
+from jobos.client.recorder import calls, calls_macos, helper, shared
 from jobos.client.recorder.shared import COLORS, NO_PICTURE, QUALITY, UNSTUDIED, feed_screen
 
 BUNDLE, PROGRAM = "JobOS.app", "Contents/MacOS/JobOS"
@@ -51,6 +51,10 @@ BUNDLE, PROGRAM = "JobOS.app", "Contents/MacOS/JobOS"
 STOPPED, REFUSED = 5, 6
 """The application's exit codes for a stream that the person ended in the menu bar, and for one
 that macOS does not allow."""
+
+USERS = 2
+"""The first byte of the application's packets that say who uses the sound, in the place of a side
+(`usersTag` in Calls.swift)."""
 
 UNKNOWN_WORD = 2
 """Its exit code for a word that it does not know, as one that was built before has it."""
@@ -309,6 +313,7 @@ class Capture(shared.Capture):
         self.microphone = "unknown"
         self.ask_at = 0.0
         self.knows_the_list = False     # whether the application does, by its last answer
+        self.users = calls.Handed.of_recorder(cfg["state_dir"])
 
     @classmethod
     def leaves_out(cls, cfg):
@@ -395,6 +400,14 @@ class Capture(shared.Capture):
             "screen", self.app, *self.shape[1:], self.cfg["fps"]]
         return helper("macos", *words, *front, python=self.cfg["python"])
 
+    def set_environment(self, env):
+        self.users.give(env)
+
+    def sound_users(self):
+        """As the application has seen them beside the sound (`Sound.tell`). One that was built
+        before it knew of calls says nothing."""
+        return self.users.read()
+
     def feeder_exit(self, code, writer="video"):
         """A writer's feeder has ended: by itself, or as the recorder ended it, where it tells of
         the person's stop all the same (`stop_codes`). A stream that the person ended in the menu
@@ -443,7 +456,8 @@ class Side(shared.Samples):
 
 class Sound:
     """The application's `sound` program, whose packets a thread sorts by side. `words` follow that
-    one, and say where the list of what is left out is."""
+    one, and say where the list of what is left out is. Some packets say who else uses the sound,
+    and go to the recorder."""
 
     def __init__(self, program, *words):
         self.command = [program, "sound", *words]
@@ -451,6 +465,7 @@ class Sound:
         self.lock = threading.Lock()
         self.waiting = [array.array("h"), array.array("h")]
         self.process, self.next_start = None, 0.0
+        self.users = calls.Handed.of_feeder(os.environ)
 
     def keep(self):
         """Start the program, and start it again when it has ended, as it does by itself to go
@@ -478,15 +493,24 @@ class Sound:
 
     def sort(self, pipe):
         """Read packets until the program ends: a byte for the side, the number of samples as
-        32 bits, then the samples."""
+        32 bits, then the samples. Where the byte is `USERS`, JSON stands in their place."""
         with pipe:
             while len(head := pipe.read(5)) == 5:
                 side, count = head[0], struct.unpack("<I", head[1:])[0]
                 data = pipe.read(2 * count)
-                if len(data) < 2 * count or side > 1:
+                if len(data) < 2 * count or side > USERS:
                     return
+                if side == USERS:
+                    self.tell(data)
+                    continue
                 with self.lock:
                     self.waiting[side].frombytes(data)
+
+    def tell(self, said):
+        """Tell the recorder who uses the sound, as the application has just seen it."""
+        if self.users:
+            with contextlib.suppress(ValueError):
+                self.users.write(*calls_macos.users(said))
 
     def deliver(self):
         """Hand each side the samples that have arrived for it."""

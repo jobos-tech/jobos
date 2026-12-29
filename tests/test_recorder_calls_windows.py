@@ -1,5 +1,6 @@
-"""Which programs use the sound on Windows (`jobos.client.recorder.calls_windows`), and how the feeder
-of the sound tells the recorder (`jobos.client.recorder.calls.Handed`). No real device is asked."""
+"""Which programs use the sound on Windows (`jobos.client.recorder.calls_windows`), and how the
+feeder of the sound tells the recorder (`jobos.client.recorder.calls.Handed`). No real device is
+asked."""
 
 import array
 import ctypes
