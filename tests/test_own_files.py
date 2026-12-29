@@ -63,6 +63,7 @@ WORKING = {
         "the journal of an update": "update.json",
         "the window in which an update goes on": "update.window",
         "what the helper application was built from": "helper.json",
+        "what the last look for a newer JobOS found": "newer.json",
     },
     "config": {
         "the certificate of a Mac, with its key": "signing/jobos-signing.keychain-db",
@@ -85,7 +86,8 @@ PAIRING = {"config": {"the pairing": "client.json",
 SETTINGS = {"config": {"the server's settings": "server.json",
                        "the recorder's settings": "recorder.json",
                        "the key to the server": "owner-token",
-                       "the agents that have the plugin": "agents.json"}}
+                       "the agents that have the plugin": "agents.json",
+                       "whether JobOS looks for a newer one": "look.json"}}
 
 RECORDS = {"data": {
     "the records": "server.db",
@@ -126,10 +128,11 @@ WRITTEN_ANEW = {
               "paired", "paused", "recorded-for.json", "recorder-ring.json", "uploaded.json",
               "unanswered.json", "deliver-now.request", "reader-status.json", "capture.json",
               "allow-screen.request", "portal-token", "deletions.json", "update.json",
-              "helper.json"),
+              "helper.json", "newer.json"),
     "data": ("ring/status.json", "ring/tracks.json", "jobs/acme/meetings/20260314T1015-0123.json",
              "jobs/acme/meetings/20260314T1015-0123.txt"),
-    "config": ("client.json", "reader.json", "owner-token", "agents.json", ".signing-room"),
+    "config": ("client.json", "reader.json", "owner-token", "agents.json", "look.json",
+               ".signing-room"),
 }
 """What is replaced in one step, so that a program which ends in the middle leaves another file."""
 

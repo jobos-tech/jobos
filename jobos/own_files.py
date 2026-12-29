@@ -117,6 +117,8 @@ TABLE: dict[str, tuple[Row, ...]] = {
         _replaced(r"reader\.json", Class.PAIRING),
         _replaced(r"owner-token", Class.SETTINGS),
         _replaced(r"agents\.json", Class.SETTINGS),
+        # Whether JobOS looks once a day for a newer one (`jobos.newer`).
+        _replaced(r"look\.json", Class.SETTINGS),
         # A person writes these two. JobOS only reads them.
         Row(r"(?:server|recorder)\.json", Class.SETTINGS),
     ),
@@ -166,7 +168,7 @@ TABLE: dict[str, tuple[Row, ...]] = {
         _replaced("portal-token", Class.WORKING),
         _replaced(r"deletions\.json", Class.WORKING),
         _directory("(?:deletions|ring-kept)", Class.WORKING, Row(r"recorder\.lock", Class.WORKING)),
-        _replaced(r"(?:update|helper)\.json", Class.WORKING),
+        _replaced(r"(?:update|helper|newer)\.json", Class.WORKING),
         Row(r"update\.window", Class.WORKING),
         # A file for each request that a job's agent makes to a model, with what the model took. The
         # plugin writes it, and the server takes it into its records. The size of each of the three
