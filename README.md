@@ -79,7 +79,7 @@ now shows within about ten minutes.
 ## What you can do with it
 
 - [Look at a day](docs/page.md): see the screen at any recorded moment, play it with sound, or
-  choose a stretch of the day and watch that.
+  choose a stretch of the day, watch that and save it as a video file.
 - [Read what was said in a meeting](docs/meetings.md), your own words apart from the others', and
   find a word in all of your meetings.
 - [Find when words stood on a screen](docs/screen-words.md), and see that screen again.

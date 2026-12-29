@@ -6,7 +6,7 @@ first hour is like. The guide has everything else, a page for each topic:
 - [Installing JobOS](install.md): what a computer needs, the install lines, and removing it
 - [Setting a computer up](setup.md): the first run, starting at login, and more computers
 - [Bringing JobOS up to date](update.md): `jobos update`, and the way back to the older JobOS
-- [Looking at a day](page.md): the page in your browser on which you see a day and play it
+- [Looking at a day](page.md): the page on which you see a day, play it and save a part of it
 - [Meetings and transcripts](meetings.md): how a meeting is found, and what was said in it
 - [The words on the screens](screen-words.md): finding again when something stood on a screen
 - [Tasks](tasks.md): the messages in your work chats that await your answer
@@ -37,7 +37,8 @@ agent, its models and its chats are Hermes's, and JobOS adds what a job needs ar
 **Status: early development.** What exists today is the recording side and the first things made
 from it: a server, clients that record a computer and deliver the recordings to it, a first run that
 sets a computer up, commands that show when a job was recorded and cut a picture of the screen at
-any moment, a page of the server that shows a day of a job and plays it, meetings that the server
+any moment, a page of the server that shows a day of a job, plays it and saves a stretch of it as a
+video file, meetings that the server
 finds in the recorded sound and writes transcripts of, the words that stood on the recorded screens,
 which the server reads where a recognizer for them is installed and finds again ([The words on the
 screens](screen-words.md#the-words-on-the-screens)), notes that the server keeps about each job, a
