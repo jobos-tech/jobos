@@ -127,6 +127,11 @@ class Uploader:
         what is left. Raises `api.Unreachable` or `api.Refused` when the server stops the pass.
         Whatever was delivered before that is remembered.
 
+        Where that cannot be written down, as on a full disk, the pass goes on all the same: what
+        the server has leaves the ring, and that makes room. It raises the `OSError` once it is
+        through. The next pass asks the server again about what is still in the ring, and the
+        answer is that it has it.
+
         A segment of an earlier pairing is neither sent nor said to wait (`since`). It is set
         aside in the time that is left. One that a deletion holds is left to that, and one that a
         recorder may have open is left where it is.
@@ -135,6 +140,16 @@ class Uploader:
         started = time.monotonic()
         since = self.since()
         delivered = self._delivered()
+        unnoted: OSError | None = None
+
+        def remember() -> None:
+            nonlocal unnoted
+            try:
+                self._remember(delivered)
+                unnoted = None          # everything is written anew each time
+            except OSError as error:
+                unnoted = error
+
         # Asked before the listing, which then has every file that has ended as it was left.
         writing = being_written(self.ring_dir) if quiet else {}
         segments = ring.list_segments(self.ring_dir)
@@ -143,7 +158,7 @@ class Uploader:
         for name in gone:
             del delivered[name]
         if gone:
-            self._remember(delivered)
+            remember()
 
         finished = ring.closed(segments, self.clock(), quiet, writing)
         # Sound first: it is small, and the server can work on it before the pictures arrive.
@@ -179,13 +194,13 @@ class Uploader:
                 done.sent.append(segment.name)
                 done.sent_bytes += segment.size
                 done.waiting -= 1
-                self._remember(delivered)
+                remember()
 
         done.removed = self._remove(segments, finished, delivered)
         if done.removed:
             for name in done.removed:
                 delivered.pop(name, None)
-            self._remember(delivered)
+            remember()
 
         for segment in earlier:
             if over():
@@ -199,6 +214,8 @@ class Uploader:
                 pass       # deleted by the person, or pruned
             except OSError as error:
                 done.unmoved = error
+        if unnoted is not None:
+            raise unnoted
         return done
 
     def _send(self, segment: ring.Segment) -> bool:

@@ -399,6 +399,39 @@ class UnderAPass(AnotherJob):
 
         self.ends((ring, "list_segments"), happens)
 
+    def test_it_ends_and_what_was_delivered_cannot_be_noted(self):
+        """The leave has taken the note away, or the directory for it."""
+        name = self.record("v", T0)
+
+        def happens():
+            self.leaves()
+            raise FileNotFoundError(2, "No such file or directory", "the note")
+
+        with self.assertNoLogs("jobos.client"):
+            done = self.passes(2, (files, "write_json"), happens)
+        self.assertEqual(done, [("acme", 0, 0.0), (None, 0, client_run.INTERVAL)])
+        self.assertEqual(self.arrived("acme"), [name])
+
+    def test_a_full_disk_is_said_once_in_a_pass_and_not_of_each_recording(self):
+        """The pairing stays, so that is a failed pass, and the loop waits longer after each."""
+        made = [self.record("v", T0 + 300 * number) for number in range(3)]
+        note, write = client_run.uploaded_file(self.client_dirs), files.write_json
+
+        def writes(path, value, *more):
+            if path == note:
+                raise OSError(28, "No space left on device", str(path))
+            write(path, value, *more)
+
+        with mock.patch.object(files, "write_json", writes), \
+                self.assertLogs("jobos.client") as logged:
+            done = self.passes(2, (client_run, "_since"), lambda: None)
+        waits = client_run._WAITS[:2]
+        self.assertEqual(done, [("acme", 1, waits[0]), ("acme", 2, waits[1])])
+        self.assertEqual([line.getMessage() for line in logged.records], [
+            f"a pass over the ring failed: [Errno 28] No space left on device: {str(note)!r}; "
+            f"trying again in {wait:.0f} s" for wait in waits])
+        self.assertEqual(sorted(self.arrived("acme")), made)
+
     def becomes_another(self, question):
         """That the step after it is the first pass of the new pairing, which sends nothing that was
         recorded before that one was made."""

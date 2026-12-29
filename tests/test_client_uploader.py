@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import ring
+from jobos import files, ring
 from jobos.client import uploader
 from jobos.client.api import Api, Refused, Unreachable
 from jobos.client.uploader import Uploader
@@ -310,6 +310,57 @@ class EndToEnd(unittest.TestCase):
             self.uploader(failing).run_once()
         done = self.uploader().run_once()
         self.assertEqual(done.sent, [second], f"{first} was not sent twice")
+
+    def full_disk(self, frees=lambda: False):
+        """Have the note of what is delivered not be written until `frees` says so."""
+        write = files.write_json
+
+        def writes(path, value):
+            if path == self.state and not frees():
+                raise OSError(28, "No space left on device", str(path))
+            write(path, value)
+
+        return mock.patch.object(files, "write_json", writes)
+
+    def test_a_note_that_cannot_be_written_keeps_no_recording_from_being_sent(self):
+        """As on a full disk. What the server has leaves the ring, which makes room there, and the
+        pass says once that it could not note it."""
+        made = [self.segment("v", T0 + 300 * number) for number in range(3)]
+        files.write_json(self.state, {"v-20260314T100000.mkv": [1, 2]})     # which is gone here
+        with self.full_disk(), self.assertRaisesRegex(OSError, "No space left on device"):
+            self.uploader().run_once()
+        self.assertEqual(os.listdir(self.ring), made[2:])
+        for name in made:
+            self.assertEqual(self.archived(name).read_bytes(), content(name, 3000))
+        # Of the one that stays the server says that it has it, so nothing is sent a second time.
+        with mock.patch.object(Api, "upload_piece") as sends:
+            self.assertEqual(self.uploader().run_once().sent, made[2:])
+            self.assertEqual(self.uploader().run_once().sent, [], "it is noted now")
+        self.assertEqual(sends.mock_calls, [])
+
+    def test_a_note_that_can_be_written_again_has_what_was_delivered_before(self):
+        """The room that the first recordings leave can be what it had needed."""
+        made = [self.segment("v", T0 + 300 * number) for number in range(3)]
+        with self.full_disk(frees=lambda: len(os.listdir(self.ring)) < len(made)):
+            self.assertEqual(self.uploader().run_once().sent, made)
+        self.assertEqual(os.listdir(self.ring), made[2:])
+        self.assertEqual(self.uploader().run_once().sent, [])
+
+    def test_a_server_that_goes_away_is_said_before_a_note_that_cannot_be_written(self):
+        """The loop counts the time without an answer from there."""
+        first, second = (self.segment("v", T0 + 300 * number) for number in range(2))
+
+        class Away(Api):
+            def upload_stands(self, name, *args):
+                if name == second:
+                    raise Unreachable("gone")
+                return super().upload_stands(name, *args)
+
+        away = Away(self.url, self.api.token)
+        self.addCleanup(away.close)
+        with self.full_disk(), self.assertRaises(Unreachable):
+            self.uploader(away).run_once()
+        self.assertEqual(self.uploader().run_once().sent, [first, second])
 
     def test_a_file_that_changed_after_delivery_is_sent_again(self):
         name = self.segment("v", T0)
