@@ -114,7 +114,7 @@ class Modules(unittest.TestCase):
             with self.subTest(view=name):
                 self.assertIn(f"/page/{file}", page.FILES)
                 self.assertTrue(label[0].isupper(), "what the page calls it")
-        self.assertEqual([name for name, *_ in views()][:2], ["timeline", "tasks"])
+        self.assertEqual([name for name, *_ in views()][:2], ["timeline", "search"])
 
     def test_no_word_of_the_address_belongs_to_two_views(self):
         """Nor to a view and the page, whose own are the job, the view and the ticket."""

@@ -31,7 +31,7 @@ FILES = ROOT / "jobos" / "server" / "pagefiles"
 # beyond its line writes the new number there, so that somebody notices when the page grows. No
 # line has room in advance.
 SIZES = {
-    "clock.js": 14_000,
+    "clock.js": 15_000,
     "common.js": 11_000,
     "index.html": 9_000,
     "page.css": 25_000,
@@ -41,6 +41,8 @@ SIZES = {
     "timeline.js": 50_000,
     "computers.js": 8_000,
     "computers.css": 1_000,
+    "search.css": 2_000,
+    "search.js": 16_000,
     "usage.css": 5_000,
     "usage.js": 29_000,
     "variables.css": 4_000,
@@ -285,8 +287,7 @@ class Files(unittest.TestCase):
         named = dict(re.findall(r'(\w+): "([^"]*)"', block))
         self.assertEqual(named.pop("session"), "/v1/page/session")
         # The server answers these for the page, and nothing on the page asks for them yet.
-        later = ("/v1/owner/jobs/acme/search", "/v1/owner/jobs/acme/text",
-                 "/v1/owner/jobs/acme/said",
+        later = ("/v1/owner/jobs/acme/said",
                  )
         # The page may send these changes, and nothing on it does yet.
         sent_later = (
@@ -457,9 +458,9 @@ class Files(unittest.TestCase):
         self.assertIn('calendar: "gregory", numberingSystem: "latn", hourCycle: "h23"',
                       lists["NUMBERS"])
         self.assertEqual(re.findall(r"\bshows(\S+?)\(", self.script),
-                         [".numbers.formatToParts", "[form].format", ".hour.format", ".day.format",
-                          ".date.format", ".near.format", ".weekday.format", ".number.format",
-                          ".span.formatRangeToParts"])
+                         [".numbers.formatToParts", "[form].format", ".when.formatRangeToParts",
+                          ".hour.format", ".day.format", ".date.format", ".near.format",
+                          ".weekday.format", ".number.format", ".span.formatRangeToParts"])
         for other in ("getHours", "getMinutes", "getSeconds", "toLocale", "toISOString",
                       "toTimeString", "hour12", "hourCycle"):
             with self.subTest(other=other):

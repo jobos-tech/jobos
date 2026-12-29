@@ -1,0 +1,91 @@
+/* The view that finds words. The colors and the type are those of `page.css`. */
+
+#view-search .asks {
+  display: flex;
+  gap: 0.5rem;
+}
+
+#view-search .asks input {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  margin-top: 0;
+}
+
+/* A line of a screen, a name and a word that is looked for can be longer than the window is
+   wide. */
+#view-search .found {
+  max-width: 60rem;
+  margin-top: 1.75rem;
+  overflow-wrap: anywhere;
+}
+
+#view-search .older {
+  margin-top: 0.75rem;
+}
+
+#view-search .read {
+  margin-top: 1rem;
+}
+
+/* A place is one link, from its time to the last of its lines. */
+
+#view-search .places {
+  margin-top: 0.75rem;
+  border-bottom: 1px solid var(--line);
+}
+
+#view-search .places:empty {
+  display: none;
+}
+
+#view-search .place {
+  display: block;
+  padding: 0.75rem 0.625rem;
+  border-top: 1px solid var(--line);
+  color: inherit;
+  text-decoration: none;
+}
+
+#view-search .place:hover {
+  background: var(--surface);
+}
+
+/* Within the place, so that it does not lie over the next one. */
+#view-search .place:focus-visible {
+  outline-offset: -2px;
+}
+
+#view-search .when {
+  margin-right: 0.625rem;
+  font-weight: 600;
+}
+
+#view-search .computer {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+#view-search .title,
+#view-search .more {
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+#view-search .lines {
+  margin-top: 0.25rem;
+}
+
+#view-search .more:empty {
+  display: none;
+}
+
+/* A word that was found has a line under it and stronger type, so that it stands out without its
+   color. */
+#view-search mark {
+  background: none;
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: underline 2px var(--accent);
+  text-underline-offset: 0.2em;
+}

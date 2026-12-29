@@ -16,6 +16,7 @@ Where no Chrome is found, or the one found does not start, the tests are skipped
 """
 
 import json
+import re
 import unittest
 
 from tests.clock_case import CASES, FILE, NOBODYS_ZONE, signed
@@ -56,6 +57,10 @@ MADE_UP = """
       } });
       formats.formatToParts = function (moment) {
         return parts.call(this, instead(this, moment));
+      };
+      const range = formats.formatRangeToParts;
+      formats.formatRangeToParts = function (from, to) {
+        return range.call(this, instead(this, from), instead(this, to));
       };
     }());
 """
@@ -309,6 +314,21 @@ class Written(Clocked):
         return found;
       });
     });
+    /* What lasts for no minute, for a part of an hour, for some hours and for days. */
+    const whole = new Intl.DateTimeFormat(undefined, Object.assign({ timeZone: "UTC" },
+      FORMS.when));
+    seen.lasted = /*AROUND*/.map(function (moments, number) {
+      made = by(CASES[number]);
+      return moments.map(function (moment) {
+        return [0, 1200, 20000, 200000].map(function (seconds) {
+          const ends = [moment, moment + seconds];
+          const reads = ends.map(function (end) { return (end + made(end)) * 1000; });
+          return [clock.fromTo(ends[0], ends[1]), ends.map(function (end) {
+            return clock.when(end);
+          }), reads.map(alone.when), whole.formatRange(reads[0], reads[1])];
+        });
+      });
+    });
     """
 
     @staticmethod
@@ -359,6 +379,24 @@ class Written(Clocked):
                     with self.subTest(case=case.name, moment=moment, form=name):
                         self.assertEqual(written, f"{alone} {signed(case.offset(moment))}"
                                          if twice else alone)
+
+    def test_what_lasted_is_written_as_the_readers_language_writes_a_stretch_of_time(self):
+        """With the page's word between its ends. The language has no place there for an offset,
+        so both ends are whole where one of them comes twice."""
+        kinds = set()
+        for case, seen in zip(CASES, self.seen["lasted"], strict=True):
+            for written, ends, alone, stretch in (one for lasted in seen for one in lasted):
+                with self.subTest(case=case.name, ends=ends):
+                    if ends[0] == ends[1]:
+                        kinds.add("one time")
+                        self.assertEqual(written, ends[0])
+                    elif ends == alone:
+                        kinds.add("the language's")
+                        self.assertEqual(written, re.sub(r"\s*\u2013\s*", " to ", stretch))
+                    else:
+                        kinds.add("an offset")
+                        self.assertEqual(written, " to ".join(ends))
+        self.assertEqual(len(kinds), 3)
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")

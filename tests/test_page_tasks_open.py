@@ -321,7 +321,7 @@ class Walked(Conversations):
     await sleep(300);
     one("#later").click();
     await sleep(300);
-    all("#views a")[1].click();
+    all("#views a")[2].click();
     await sleep(300);
     seen.day = { address: location.hash, open: view(REPORT).open };
     item(REPORT).querySelector(".dismiss button").focus();

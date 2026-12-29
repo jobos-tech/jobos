@@ -40,6 +40,7 @@ import { chosen, whose } from "./clock.js";
 const VIEWS = [
   { name: "timeline", label: "Timeline", file: "./timeline.js",
     words: ["day", "client", "at", "from", "to", "clients"], lasting: ["day"] },
+  { name: "search", label: "Search", file: "./search.js", words: [], lasting: [] },
   { name: "tasks", label: "Tasks", file: "./tasks.js", words: ["task"], lasting: [] },
   { name: "variables", label: "Environment variables", file: "./variables.js",
     words: ["environment"], lasting: [] },
@@ -63,6 +64,8 @@ const ADDRESSES = {
   pieces: "/v1/owner/jobs/{job}/pieces",
   meetings: "/v1/owner/jobs/{job}/meetings",
   transcript: "/v1/owner/jobs/{job}/meetings/{meeting}",
+  search: "/v1/owner/jobs/{job}/search",
+  text: "/v1/owner/jobs/{job}/text",
   tasks: "/v1/owner/jobs/{job}/tasks",
   task: "/v1/owner/jobs/{job}/tasks/{task}",
   reader: "/v1/owner/jobs/{job}/reader",

@@ -288,11 +288,14 @@ export function wall(moment, clock = offset) {
 
 /* Writing */
 
-/* A time in one of the forms, with its offset behind it where it comes twice. */
-function told(form, moment) {
+/* What stands behind a time that comes twice: its offset. Nothing stands behind another one. */
+function behind(moment) {
   const ahead = offset(moment);
-  const twice = moments(Number(moment) + ahead).length > 1;
-  return shows[form].format(moment * 1000) + (twice ? " " + signed(ahead) : "");
+  return moments(Number(moment) + ahead).length > 1 ? " " + signed(ahead) : "";
+}
+
+function told(form, moment) {
+  return shows[form].format(moment * 1000) + behind(moment);
 }
 
 /* Hours, minutes and seconds. */
@@ -308,6 +311,20 @@ export function minute(moment) {
 /* A day and a time. */
 export function when(moment) {
   return told("when", moment);
+}
+
+/* From when to when something lasted. The reader's language writes once what both ends share, such
+   as their day, and the page's word stands between them. It has no place for an offset. */
+export function fromTo(from, to) {
+  const ends = [when(from), when(to)];
+  if (behind(from) || behind(to)) {
+    return Array.from(new Set(ends)).join(" to ");
+  }
+  const parts = shows.when.formatRangeToParts(from * 1000, to * 1000);
+  return parts.map(function (part, index) {
+    const next = parts[index + 1];
+    return next && next.source === "endRange" && part.source !== next.source ? " to " : part.value;
+  }).join("");
 }
 
 /* The hour alone. It never has an offset: `marks` tells two apart. */

@@ -61,7 +61,7 @@ LIST = """
         grayed: document.querySelectorAll("#view-tasks button:disabled").length,
         command: document.querySelectorAll("#open .dismiss code").length,
         trouble: trouble && [trouble.textContent, trouble.getAttribute("role")],
-        link: links()[1].textContent,
+        link: links()[2].textContent,
         place: within ? [number(within), place.className] : place.id,
         sent: sent.splice(0)
       };
