@@ -194,6 +194,31 @@ LOSES_THE_SCREEN = """
     print("lost the screen", file=sys.stderr)
     raise SystemExit(1)
 """
+SAYS_MUCH = program("""
+    for value in range(1, 100):
+        print("x" * 1023, file=sys.stderr, flush=True)      # a kilobyte before each picture
+        out.write(bytes([value]) * SIZE)
+        out.flush()
+    time.sleep(60)
+""")
+FAILS_AT_LENGTH = program("""
+    print("no device for this screen", file=sys.stderr)
+    print("x" * 100_000, file=sys.stderr)
+    raise SystemExit(1)
+""")
+LOSES_THE_SCREEN_LATER = """
+    import os
+    def wait_for(name):
+        while not os.path.exists(os.path.join(sys.argv[1], name)):
+            time.sleep(0.01)
+    print("two pictures at one moment", file=sys.stderr, flush=True)
+    wait_for("heard")
+    out.write(bytes([1]) * SIZE)
+    out.flush()
+    wait_for("seen")
+    print("lost the screen\\nso no picture was written", file=sys.stderr)
+    raise SystemExit(1)
+"""
 
 
 class Screen(unittest.TestCase):
@@ -228,6 +253,36 @@ class Screen(unittest.TestCase):
             self.assertEqual(self.feed(TWO_THEN_THE_END, SIZE, out), 0)
         self.assertGreater(made.call_count, 1)
         self.assertIn("the screen is out of reach: exit 0\n", self.said.getvalue())
+
+    def test_a_grabber_that_says_much_goes_on(self):
+        """More than any pipe holds, while it gives its pictures."""
+        out, over = Until(bytes([99]) * SIZE), time.monotonic() + 20
+        self.feed(SAYS_MUCH, SIZE, out, same_screen=lambda: time.monotonic() < over)
+        self.assertEqual(self.pictures(out)[-1], bytes([99]) * SIZE)
+
+    def wait_until(self, so):
+        over = time.monotonic() + 20
+        while not so():
+            self.assertLess(time.monotonic(), over)
+            time.sleep(0.01)
+
+    def test_a_grabber_that_fails_at_length_has_said_why(self):
+        grabber = shared.Grabber(FAILS_AT_LENGTH, SIZE)
+        self.addCleanup(grabber.close)
+        self.wait_until(lambda: grabber.ended)
+        self.assertEqual((grabber.why(), len(grabber.said)),
+                         ("no device for this screen", shared.SAID_BYTES))
+
+    def test_what_a_grabber_said_before_its_last_picture_is_not_why_it_ended(self):
+        with tempfile.TemporaryDirectory() as directory:
+            grabber = shared.Grabber(program(LOSES_THE_SCREEN_LATER) + [directory], SIZE)
+            self.addCleanup(grabber.close)
+            self.wait_until(lambda: b"moment" in grabber.said)
+            Path(directory, "heard").touch()
+            self.wait_until(lambda: grabber.count == 1)
+            Path(directory, "seen").touch()
+            self.wait_until(lambda: grabber.ended)
+            self.assertEqual(grabber.why(), "lost the screen")
 
     def test_an_exit_code_that_says_why_is_passed_on_at_once(self):
         out = io.BytesIO()

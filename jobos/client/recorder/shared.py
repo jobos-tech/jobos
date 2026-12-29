@@ -422,19 +422,30 @@ def differs(before, after) -> bool:
     return sum(a != b for a, b in pairs) > len(pairs) / 50
 
 
+SAID_BYTES = 4096
+"""How much is kept of what a grabbing program says."""
+
+
 class Grabber:
-    """A program that writes pictures of `size` bytes to its standard output, and a thread
-    that keeps the newest whole one."""
+    """A program that writes pictures of `size` bytes to its standard output, a thread that keeps
+    the newest whole one, and a thread that reads what the program says meanwhile.
+
+    A pipe holds 4 KB on Windows and 64 KB elsewhere, and a program that has said as much waits at
+    its next word until somebody reads. No picture comes from it then. ffmpeg says a line whenever
+    two pictures fall into one tenth of a second, which on a busy computer happens every few
+    seconds."""
 
     def __init__(self, command, size):
         self.changed = threading.Condition()
-        self.picture, self.count, self.ended = None, 0, False
+        self.picture, self.count, self.ended, self.said = None, 0, False, b""
         self.size = size
         self.process = subprocess.Popen(command, stdin=subprocess.DEVNULL,
                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                         bufsize=0, **HIDDEN)
         self.reader = threading.Thread(target=self.read, daemon=True)
+        self.listener = threading.Thread(target=self.listen, daemon=True)
         self.reader.start()
+        self.listener.start()
 
     def read(self):
         """The reader thread: one whole picture after the other, until the pipe ends."""
@@ -454,6 +465,16 @@ class Grabber:
                 self.picture, self.count = picture, self.count + 1
                 self.changed.notify()
 
+    def listen(self):
+        """The other thread: what the program says, until it ends. Of what it has said since its
+        last picture the beginning is kept."""
+        told = 0
+        while words := self.process.stderr.read(SAID_BYTES):
+            with self.changed:
+                if self.count != told:
+                    self.said, told = b"", self.count
+                self.said = (self.said + words)[:SAID_BYTES]
+
     def newest(self, seen, wait):
         """The newest picture and its number, after waiting up to `wait` seconds for one whose
         number is not `seen`."""
@@ -463,19 +484,21 @@ class Grabber:
             return self.picture, self.count
 
     def why(self) -> str:
-        """What the program said before it ended, or else its exit code. Call it only once
-        `ended` is set."""
-        said = self.process.stderr.read().decode(errors="replace").strip().splitlines()
+        """The first line that the program has said since its last picture, or else its exit code.
+        Call it only once `ended` is set."""
+        self.listener.join(5)   # it reads until the pipe ends, which it does with the process
+        said = self.said.decode(errors="replace").strip().splitlines()
         return said[0] if said else f"exit {self.process.wait()}"
 
     def close(self):
         self.process.kill()
         self.process.wait()
-        self.reader.join(5)     # it reads until the pipe ends, which it does with the process
-        if not self.reader.is_alive():
-            # Only now: a pipe closed under its reader hands its number to the next file that
-            # is opened, and the reader would then take that file's data.
-            for pipe in (self.process.stdout, self.process.stderr):
+        for thread, pipe in ((self.reader, self.process.stdout),
+                             (self.listener, self.process.stderr)):
+            thread.join(5)      # it reads until the pipe ends, which it does with the process
+            if not thread.is_alive():
+                # Only now: a pipe closed under its reader hands its number to the next file that
+                # is opened, and the reader would then take that file's data.
                 pipe.close()
 
 
