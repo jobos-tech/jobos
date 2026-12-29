@@ -13,8 +13,9 @@ found afterward from the sound it delivered, in three steps:
    who talks in the room with nothing playing fills the microphone's side and the file, and
    is not in a meeting. What silence holds is taken from the measurements themselves,
    because it depends on the encoder (`floor`).
-3. **Join.** Periods with sound that follow each other are a run, and a run that has ended
-   becomes a meeting, widened by a period at each end (`found`).
+3. **Join.** Periods with sound that follow each other are a run, and a run is a meeting,
+   widened by a period at each end. It is one from its first period on, and is marked as open
+   until the periods that end the run are over (`found`).
 
 `Pass` does this in the running server about once a minute and brings the meetings in the
 records in line with what it finds. Between its rounds it has the transcripts made
@@ -70,10 +71,6 @@ a period that straddles one can fall under the factor; two such periods end the 
 PAD_PERIODS = 1
 """A meeting is its run and this many periods before and after it: people greet each other
 before a period reaches the factor."""
-
-GRACE = 600
-"""A run whose last period ended less than this many seconds ago may still be going, and is
-left until it is certain to have ended."""
 
 DELIVERY = 120
 """A period whose sound does not reach its end is over this many seconds after that end, by the
@@ -323,29 +320,34 @@ def runs(periods: list[int]) -> list[tuple[int, int]]:
 def found(rows: list[dict], now: float) -> tuple[list[dict], int | None]:
     """The meetings in one client's measurements at the moment `now`, oldest first, and from
     where on they are to be looked for again: where the first period begins of which more is
-    awaited, or the first run that may still be going, whichever is earlier. None where there is
-    neither.
+    awaited, or the first meeting that is open, whichever is earlier. None where there is neither.
+    What is found from there on can change by the clock alone, without another segment.
 
     A meeting is `start`, `end` and `sound`: one SHA-256 over the names of the segments in
     between and the SHA-256 of each. It says what a transcript of the meeting is made from.
     When a segment arrives late or is delivered again with other bytes, it differs, and the
-    transcript is made again. A run that may still be going is left out with all that
-    follows it, so that half a meeting is never taken for a whole one.
+    transcript is made again.
+
+    `open` says that the meeting may still be going on. A run is over when the periods after its
+    last one that end it are over themselves, as `sounding` judges a period, and have no sound.
+    Its last period alone does not tell: people pause, and the next file can have sound again.
     """
     pad, reaches = PAD_PERIODS * PERIOD, _reaches(rows)
-    awaited = [period * PERIOD for period in {row["start"] // PERIOD for row in rows}
-               if not _is_over(period, reaches, now)]
+    again = [period * PERIOD for period in {row["start"] // PERIOD for row in rows}
+             if not _is_over(period, reaches, now)]
     meetings = []
     for first, last in runs(sounding(rows, now)):
         start, end = first * PERIOD - pad, (last + 1) * PERIOD + pad
-        if end - pad >= now - GRACE:
-            return meetings, min([start, *awaited])
+        closing = range(last + 1, last + GAP_PERIODS + 2)
+        going = not all(_is_over(period, reaches, now) for period in closing)
+        if going:
+            again.append(start)
         digest = hashlib.sha256()
         for row in rows:
             if start <= row["start"] < end:
                 digest.update(_line(row))
-        meetings.append({"start": start, "end": end, "sound": digest.hexdigest()})
-    return meetings, min(awaited, default=None)
+        meetings.append({"start": start, "end": end, "sound": digest.hexdigest(), "open": going})
+    return meetings, min(again, default=None)
 
 
 def _line(row: dict) -> bytes:
@@ -480,7 +482,7 @@ class Pass:
     def look(self, client: str, since: int, until: int | None = None,
              without: Collection[str] = ()) -> tuple[list[dict], int | None]:
         """The client's meetings that end at or after `since` as `found` finds them now, and
-        where the first run begins that may still be going.
+        from where on they are to be looked for again.
 
         With `until`, those alone that begin before that moment. What silence holds is then
         found in the week before `since` and the week after `until`, as it is for a meeting

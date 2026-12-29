@@ -276,6 +276,8 @@ class TheRecords(Case):
         with raw:
             for table in ("deletion_work", "deleted", "deletions"):
                 raw.execute(f"DROP TABLE {table}")
+            for column in ("open", "over_at"):
+                raw.execute(f"ALTER TABLE meetings DROP COLUMN {column}")
             raw.execute("UPDATE meta SET value = '3' WHERE key = 'schema'")
         opened = store.Store(self.store.path)
         self.addCleanup(opened.close)

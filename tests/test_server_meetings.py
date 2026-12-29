@@ -260,17 +260,18 @@ class Runs(unittest.TestCase):
                                     "state": "waiting", "reason": None, "sound": "s"})
             self.assertEqual(shown["long"], long)
 
-    def test_a_run_that_is_still_going_is_left_until_it_has_ended(self):
-        loud = (4, 5, 6)
-        end = T0 + 7 * P
-        self.assertEqual(meetings.GRACE, 600)
-        found, hold = self.found(loud, now=end + meetings.GRACE)
-        self.assertEqual((found, hold), ([], T0 + 3 * P), "ten minutes after its last period")
-        found, hold = self.found(loud, now=end + meetings.GRACE + 1)
-        self.assertEqual((len(found), hold), (1, None))
-        # What is found before a run that is still going is a meeting already.
-        found, hold = self.found((4, 12, 13), now=T0 + 14 * P + 60)
-        self.assertEqual([m["start"] for m in found], [T0 + 3 * P])
+    def test_a_run_that_is_still_going_is_marked_as_open_until_it_has_ended(self):
+        """No sound arrives after it, so the clock says when the two periods that end it are
+        over."""
+        over = T0 + 9 * P + meetings.DELIVERY
+        for now, going in ((T0 + 7 * P, True), (over - 1, True), (over, False)):
+            [meeting], hold = self.found((4, 5, 6), periods=7, now=now)
+            self.assertEqual((meeting["start"], meeting["end"]), (T0 + 3 * P, T0 + 8 * P))
+            self.assertEqual((meeting["open"], hold), (going, T0 + 3 * P if going else None))
+        # What is found before a run that is still going is over already.
+        found, hold = self.found((4, 12, 13), periods=14, now=T0 + 14 * P + 60)
+        self.assertEqual([(m["start"], m["open"]) for m in found],
+                         [(T0 + 3 * P, False), (T0 + 11 * P, True)])
         self.assertEqual(hold, T0 + 11 * P)
 
     def test_the_digest_of_a_meetings_sound_follows_its_segments(self):
@@ -475,13 +476,14 @@ class Passing(PassCase):
                          twins[0].id)
 
     def test_a_run_that_is_still_going_becomes_a_meeting_when_it_has_ended(self):
+        """Until then the records hold it with its mark, and whoever does not ask for meetings that
+        may still be going on is not given it."""
         self.hours(self.one, loud=(21, 22, 23))
-        self.now = T0 + 24 * P + 60            # a minute after the last period was delivered
-        self.watch.once()
-        self.assertEqual(self.store.meetings("acme"), [])
-        self.now = T0 + 24 * P + meetings.GRACE
-        self.watch.once()
-        self.assertEqual(self.store.meetings("acme"), [])
+        # A minute after the last period was delivered, and as long as the clock leaves it open.
+        for self.now in (T0 + 24 * P + 60, T0 + 26 * P + meetings.DELIVERY - 1):
+            self.watch.once()
+            self.assertEqual(self.store.meetings("acme"), [])
+            self.assertEqual([m["open"] for m in self.store.meetings("acme", open=True)], [1])
         self.now += 1
         self.watch.once()
         self.assertEqual(self.spans(), [(20, 25)])
@@ -529,7 +531,7 @@ class Passing(PassCase):
         out against it; the days before are judged again when it has."""
         for period in range(12):
             self.segment(self.one, period, far=400_000 + 20_000 * period)
-        self.now = T0 + 12 * P + meetings.GRACE + 60
+        self.now = T0 + 14 * P + meetings.DELIVERY
         self.watch.once()
         self.assertEqual(self.store.meetings("acme"), [])
         for period in range(20, 32):

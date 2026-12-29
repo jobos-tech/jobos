@@ -878,10 +878,11 @@ class TheRecordsFile(unittest.TestCase):
     def test_records_of_the_form_before_open_and_get_the_table(self):
         screen_text_rows.make(self.path)
         self.raw("DROP TABLE screen_text", "DELETE FROM meta WHERE key = 'screen_text'",
+                 *(f"ALTER TABLE meetings DROP COLUMN {column}" for column in ("open", "over_at")),
                  "UPDATE meta SET value = '4' WHERE key = 'schema'")
         store = Store(self.path)
         self.addCleanup(store.close)
-        self.assertEqual((store_module.SCHEMA, self.form()), (5, "5"))
+        self.assertEqual(self.form(), str(store_module.SCHEMA))
         self.assertEqual({one["state"] for one in store.screen_text.recordings("acme")}, {"unread"})
         self.assertIsNone(store.screen_text.state())
 
@@ -892,17 +893,18 @@ class TheRecordsFile(unittest.TestCase):
         with mock.patch.object(store_module, "SCHEMA", 4), self.assertRaises(StoreError) as refused:
             Store(self.path)
         self.assertEqual((refused.exception.code, str(refused.exception)), (
-            "schema", f"{self.path} has schema 5, and this JobOS reads up to 4: a newer JobOS "
-                      "wrote it, and that is the one to run"))
+            "schema", f"{self.path} has schema {store_module.SCHEMA}, and this JobOS reads up to "
+                      "4: a newer JobOS wrote it, and that is the one to run"))
 
     def test_records_of_a_form_above_this_one_are_refused_with_the_stores_sentence(self):
         Store(self.path).close()
-        self.raw("UPDATE meta SET value = '6' WHERE key = 'schema'")
+        self.raw(f"UPDATE meta SET value = '{store_module.SCHEMA + 1}' WHERE key = 'schema'")
         with self.assertRaises(StoreError) as refused:
             Store(self.path)
         self.assertEqual((refused.exception.code, str(refused.exception)), (
-            "schema", f"{self.path} has schema 6, and this JobOS reads up to 5: a newer JobOS "
-                      "wrote it, and that is the one to run"))
+            "schema", f"{self.path} has schema {store_module.SCHEMA + 1}, and this JobOS reads up "
+                      f"to {store_module.SCHEMA}: a newer JobOS wrote it, and that is the one to "
+                      "run"))
 
 
 if __name__ == "__main__":

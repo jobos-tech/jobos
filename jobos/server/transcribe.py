@@ -542,7 +542,7 @@ class Maker:
             except OSError as error:
                 log.warning("the transcripts in %s could not be looked at: %s", where, error)
                 continue
-            stay = {meeting["id"] for meeting in self.store.meetings(job["slug"])
+            stay = {meeting["id"] for meeting in self.store.meetings(job["slug"], open=True)
                     if meeting["state"] == "ready" or self._is_of_its_sound(meeting)}
             for name in names:
                 named = _FILE.fullmatch(name)

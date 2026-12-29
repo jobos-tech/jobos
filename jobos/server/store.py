@@ -25,7 +25,7 @@ from jobos.server import job_settings
 from jobos.server import variables
 from jobos.server import usage
 
-SCHEMA = 5
+SCHEMA = 6
 
 PAIRING_SECONDS = 15 * 60
 """How long a pairing code can be used."""
@@ -112,6 +112,8 @@ CREATE TABLE IF NOT EXISTS meetings (
     state      TEXT NOT NULL,
     reason     TEXT,
     changed_at REAL NOT NULL,
+    open       INTEGER NOT NULL DEFAULT 0,
+    over_at    REAL,
     PRIMARY KEY (job, id)
 );
 CREATE INDEX IF NOT EXISTS meetings_by_client_start ON meetings (client, start);
@@ -174,6 +176,25 @@ _STEPS = {
     # not know them would keep them past the days for which they are kept, and would leave the
     # pictures in the working directory of a reading that was cut off.
     5: [],
+    6: [
+        # The table as it was before this step, for a file from before there were meetings.
+        """CREATE TABLE IF NOT EXISTS meetings (
+            job        TEXT NOT NULL REFERENCES jobs(slug),
+            id         TEXT NOT NULL,
+            client     TEXT NOT NULL REFERENCES clients(id),
+            start      INTEGER NOT NULL,
+            "end"      INTEGER NOT NULL,
+            sound      TEXT NOT NULL,
+            state      TEXT NOT NULL,
+            reason     TEXT,
+            changed_at REAL NOT NULL,
+            PRIMARY KEY (job, id)
+        )""",
+        # Whether the meeting may still be going on. One that was found before is over.
+        "ALTER TABLE meetings ADD COLUMN open INTEGER NOT NULL DEFAULT 0",
+        # When the server found that it no longer does.
+        "ALTER TABLE meetings ADD COLUMN over_at REAL",
+    ],
 }
 """What brings a file from the schema before to each later one, in the order it is applied.
 
@@ -182,6 +203,10 @@ there needs its statement here too, at the end of its table as `ALTER TABLE` put
 an upgraded file and a new one are alike. A new table needs no step: opening a file creates
 the tables it lacks, and the indexes. That comes after the steps, so that an index of
 `_TABLES` can be of a column that a step adds.
+
+So a step that adds a column to a table which came without a step first makes that table, as it
+was before the column: a file from before the table does not have it when the step runs. The
+table is written out in the step, because the one in `_TABLES` has the column already.
 """
 
 
@@ -703,8 +728,10 @@ class Store:
     #
     # `sound` holds what was measured of each sound segment: the bytes of its two sides and
     # its length, or nothing but the note that it could not be measured. `taken` says whether
-    # the meetings have been worked out with that measurement. `meetings` holds what was
-    # found, and where the transcript of each stands: waiting, running, ready or failed.
+    # the meetings have been worked out with that measurement for good. `meetings` holds what
+    # was found, and where the transcript of each stands: waiting, running, ready or failed.
+    # `open` marks a meeting that may still be going on, and `over_at` is when a meeting that
+    # had the mark lost it.
 
     def unmeasured(self, limit: int, job: str | None = None) -> list[dict]:
         """Sound segments whose two sides are not measured as they are archived now, newest
@@ -747,7 +774,7 @@ class Store:
 
     def sound_clients(self) -> list[dict]:
         """The clients whose meetings have to be worked out again: those with a measurement
-        that is not taken into account yet. `fresh` is where the earliest such one begins."""
+        that is not taken into account for good. `fresh` is where the earliest such one begins."""
         rows = self._all("SELECT client, job, MIN(start) AS fresh FROM sound WHERE taken = 0 "
                          "GROUP BY client, job ORDER BY client")
         return [dict(row) for row in rows]
@@ -757,16 +784,23 @@ class Store:
         """Bring the client's meetings that end at or after `since` in line with `found`.
 
         `found` is what the measurements say now: `start`, `end` and `sound`, a digest of the
-        segments in between. A meeting that is found as it is recorded is left as it is. One
-        whose end or sound differs is updated, and its transcript is due again. One that
-        begins where none is recorded is added, and one that is no longer found is removed.
+        segments in between, and `open` for one that may still be going on. A meeting that is
+        found as it is recorded is left as it is. One whose end or sound differs is updated, and
+        its transcript is due again. One that begins where none is recorded is added, and one
+        that is no longer found is removed. Returns the identifiers `added`, `changed` and
+        `removed`.
+
+        The mark of an open meeting is set and taken off by itself. That is no change of the
+        meeting: it says nothing of the sound that a transcript is made from, so the state of
+        the transcript and `changed_at` stay as they are, and no identifier is returned for it.
+
         The measurements of segments that begin before `hold`, or all of them without one,
-        count as taken into account from then on. Returns the identifiers `added`, `changed`
-        and `removed`.
+        count as taken into account from then on. Those from `hold` on do not, also where they
+        did before: what they show can still change without a new one.
 
         With `until`, only the meetings that begin before that moment are brought in line, and
-        `found` holds no others. No measurement counts as taken into account then, because
-        those of other times were not looked at.
+        `found` holds no others. No measurement counts as taken into account then that did not
+        before, because those of other times were not looked at.
         """
         done: dict[str, list[str]] = {"added": [], "changed": [], "removed": []}
         now = self.clock()
@@ -775,6 +809,7 @@ class Store:
                 'SELECT * FROM meetings WHERE client = ? AND "end" >= ? '
                 "AND (? IS NULL OR start < ?)", (client, since, until, until))}
             for meeting in found:
+                going = bool(meeting.get("open"))
                 row = known.pop(meeting["start"], None) or db.execute(
                     "SELECT * FROM meetings WHERE client = ? AND start = ?",
                     (client, meeting["start"])).fetchone()
@@ -782,16 +817,20 @@ class Store:
                     identifier = self._meeting_id(db, job, client, meeting["start"])
                     db.execute(
                         'INSERT INTO meetings (job, id, client, start, "end", sound, state, '
-                        "changed_at) VALUES (?, ?, ?, ?, ?, ?, 'waiting', ?)",
+                        "changed_at, open) VALUES (?, ?, ?, ?, ?, ?, 'waiting', ?, ?)",
                         (job, identifier, client, meeting["start"], meeting["end"],
-                         meeting["sound"], now))
+                         meeting["sound"], now, going))
                     done["added"].append(identifier)
-                elif (row["end"], row["sound"]) != (meeting["end"], meeting["sound"]):
+                    continue
+                if (row["end"], row["sound"]) != (meeting["end"], meeting["sound"]):
                     db.execute(
                         'UPDATE meetings SET "end" = ?, sound = ?, state = \'waiting\', '
                         "reason = NULL, changed_at = ? WHERE job = ? AND id = ?",
                         (meeting["end"], meeting["sound"], now, row["job"], row["id"]))
                     done["changed"].append(row["id"])
+                if row["open"] != going:
+                    db.execute("UPDATE meetings SET open = ?, over_at = ? WHERE job = ? AND id = ?",
+                               (going, None if going else now, row["job"], row["id"]))
             for row in known.values():
                 db.execute("DELETE FROM meetings WHERE job = ? AND id = ?",
                            (row["job"], row["id"]))
@@ -799,6 +838,9 @@ class Store:
             if until is None:
                 db.execute("UPDATE sound SET taken = 1 WHERE client = ? AND taken = 0 "
                            "AND (? IS NULL OR start < ?)", (client, hold, hold))
+            if hold is not None:
+                db.execute("UPDATE sound SET taken = 0 WHERE client = ? AND taken = 1 "
+                           "AND start >= ?", (client, hold))
         return done
 
     @staticmethod
@@ -821,10 +863,16 @@ class Store:
         stamp, _, digits = identifier.partition("-")
         return calendar.timegm(time.strptime(stamp, "%Y%m%dT%H%M")), f"c_{digits}"
 
-    def meetings(self, job: str, start: int | None = None, end: int | None = None) -> list[dict]:
-        """The job's meetings that begin in `[start, end)`, oldest first."""
+    def meetings(self, job: str, start: int | None = None, end: int | None = None,
+                 open: bool = False) -> list[dict]:
+        """The job's meetings that begin in `[start, end)`, oldest first.
+
+        Those that may still be going on are among them with `open` alone. Whoever does not
+        ask for them takes every meeting that it is given for one that is over."""
         query = "SELECT * FROM meetings WHERE job = ?"
         values: list[Any] = [job]
+        if not open:
+            query += " AND open = 0"
         if start is not None:
             query += " AND start >= ?"
             values.append(start)
@@ -834,14 +882,16 @@ class Store:
         return [dict(row) for row in self._all(query + " ORDER BY start, client", values)]
 
     def meeting(self, job: str, identifier: str) -> dict:
+        """One meeting of the job, also where it may still be going on."""
         row = self._one("SELECT * FROM meetings WHERE job = ? AND id = ?", (job, identifier))
         if row is None:
             raise StoreError("no_meeting", f"the job {job} has no meeting {identifier}")
         return dict(row)
 
     def due_meeting(self) -> dict | None:
-        """The oldest meeting whose transcript is waiting to be made."""
-        row = self._one("SELECT * FROM meetings WHERE state = 'waiting' "
+        """The oldest meeting whose transcript is waiting to be made. One that may still be
+        going on is not due: its transcript would be that of half a meeting."""
+        row = self._one("SELECT * FROM meetings WHERE state = 'waiting' AND open = 0 "
                         "ORDER BY start, client LIMIT 1")
         return dict(row) if row is not None else None
 

@@ -245,7 +245,8 @@ class _Plan:
 
     meetings: list[dict]
     """The meetings in whose sound one of them is, as the records have them, each with what
-    `becomes` of it: `changed`, or `removed` where the sound that is left shows none."""
+    `becomes` of it: `changed`, or `removed` where the sound that is left shows none. One that may
+    still be going on is among them, and is judged again as any other."""
 
     judged: dict[str, tuple[int, int]]
     """For each pairing with such a meeting the two moments between which its meetings are
@@ -283,10 +284,16 @@ class _Plan:
                 max(ring.period_end(row["start"]) + ring.LATE_SECONDS if row["ended"] is None
                     else row["ended"] for row in self.rows))
 
+    @property
+    def told(self) -> list[dict]:
+        """Those of the meetings that the owner is told of. One that may still be going on is not:
+        nobody who did not ask for such meetings has been given it."""
+        return [meeting for meeting in self.meetings if not meeting["open"]]
+
     def counted(self) -> dict:
         gone = [note for note in self.day_notes if note["goes"]]
         return {"recordings": len(self.rows), "bytes": _bytes(self.rows),
-                "meetings": len(self.meetings), "notes": len(self.notes) + len(gone)}
+                "meetings": len(self.told), "notes": len(self.notes) + len(gone)}
 
     def shown(self) -> dict:
         """The plan as the owner is given it."""
@@ -301,7 +308,7 @@ class _Plan:
         return {"clients": clients,
                 "meetings": [{key: meeting[key] for key in ("id", "client", "start", "end",
                                                             "becomes")}
-                             for meeting in self.meetings],
+                             for meeting in self.told],
                 "notes": [{key: note[key] for key in ("id", "title", "meeting")}
                           for note in self.notes],
                 "day_notes": [{**{key: note[key] for key in ("id", "title", "day", "goes")},
@@ -475,7 +482,7 @@ class Deletions:
         for row in rows:
             if row["track"] == ring.AUDIO:
                 sound.setdefault(row["client"], []).append(row)
-        every, noted, judged = self.store.meetings(job), [], {}
+        every, noted, judged = self.store.meetings(job, open=True), [], {}
         for client, gone in sound.items():
             starts = [row["start"] for row in gone]
             held = [meeting for meeting in every if meeting["client"] == client
