@@ -359,6 +359,28 @@ class Recording(WithCapture):
             self.assertTrue(ENCODES(self.capture, "libx264"))
             with mock.patch.dict(W.ENCODERS, {"none": ("-c:v", "no_such_encoder")}):
                 self.assertFalse(ENCODES(self.capture, "none"))
+            with mock.patch.object(W, "QUALITY", ("-g", "600")):
+                self.assertFalse(ENCODES(self.capture, "libx264"),
+                                 "its first picture alone is a key frame")
+
+    def test_an_encoder_that_marks_no_second_key_frame_gives_way(self):
+        """The status of ffmpeg is 0 where the encoder lacks the option that asks for the mark and
+        another encoder of the same ffmpeg has it."""
+        key = b"0,          0,          0,        1,    17315, 0x34181eb0\n"
+        other = b"0,          1,          1,        1,    10182, 0xe725a31e, F=0x0\n"
+        for written, status, can in ((key + other + key + other, 0, True),
+                                     (key + other + other + other, 0, False),
+                                     (key + other + key + other, 1, False)):
+            ran = mock.Mock(stdout=b"#software: Lavf\n#tb 0: 1/15\n" + written, returncode=status)
+            for name in W.ENCODERS:
+                with mock.patch.object(W.subprocess, "run", return_value=ran):
+                    self.assertIs(ENCODES(self.capture, name), can)
+
+    def test_an_encoder_of_the_graphics_chip_is_told_to_mark_the_key_frames(self):
+        for name, arguments in W.ENCODERS.items():
+            if name != "libx264":
+                word = next(word for word in arguments if word in ("-forced_idr", "-forced-idr"))
+                self.assertEqual(arguments[arguments.index(word) + 1], "1", name)
 
     @unittest.skipUnless(FFMPEG, "needs ffmpeg")
     def test_ffmpeg_takes_the_feeders_pictures_with_the_writers_arguments(self):

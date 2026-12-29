@@ -72,12 +72,15 @@ ENCODERS = {
     "h264_nvenc": ("-c:v", "h264_nvenc", "-rc", "constqp", "-qp", "{crf}", "-bf", "0",
                    "-forced-idr", "1"),
     "h264_amf": ("-c:v", "h264_amf", "-rc", "cqp", "-qp_i", "{crf}", "-qp_p", "{crf}",
-                 "-bf", "0"),
+                 "-bf", "0", "-forced_idr", "1"),
     "libx264": ("-c:v", "libx264", "-preset", "{preset}", "-crf", "{crf}"),
 }
 """The H.264 encoders in the order they are tried, each with its arguments for a constant
 quality. Those of the graphics chip come first, because they leave the processor to the person's
-own work. x264 comes last and is not tried: it runs on every computer."""
+own work. x264 comes last and is not tried: it runs on every computer.
+
+An encoder of the graphics chip marks the key frames that it is asked for (`QUALITY`) only where its
+own option for that is set, `forced_idr` or `forced-idr`. `h264_amf` has one since ffmpeg 8.0."""
 
 
 @functools.cache
@@ -338,23 +341,32 @@ class Capture(shared.Capture):
             "-framerate", str(self.cfg["fps"]), "-use_wallclock_as_timestamps", "1", "-i", "-",
             "-fps_mode", "passthrough", *self.encoder_arguments(self.encoder)]
 
-    def encoder_arguments(self, name):
+    def encoder_arguments(self, name, gop=None):
+        """The arguments of the encoder, for a key frame every `gop` seconds, by default as many
+        as the settings say."""
         values = {"crf": self.cfg["video_crf"], "preset": self.cfg["video_preset"],
-                  "gop": self.cfg["gop_seconds"]}
+                  "gop": gop or self.cfg["gop_seconds"]}
         return [word.format(**values) for word in ENCODERS[name] + QUALITY]
 
     def encodes(self, name) -> bool:
         """Whether this computer can use the encoder. ffmpeg lists an encoder whether or not
-        the computer has the chip for it, so a short test encode has to say."""
+        the computer has the chip for it, so a short test encode has to say.
+
+        The encoder is asked for a second key frame half a second in and has to mark it: the server
+        reads the words on a screen from key frames alone. The status of ffmpeg would not tell. It
+        is 0 where this encoder lacks the option for that and another encoder of the build has it.
+        """
         command = [self.cfg["ffmpeg"], "-hide_banner", "-loglevel", "error", "-nostdin",
                    "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=15", "-frames:v", "15",
-                   "-pix_fmt", "nv12", *self.encoder_arguments(name), "-f", "null", "-"]
+                   "-pix_fmt", "nv12", *self.encoder_arguments(name, 0.5), "-f", "framecrc", "-"]
         try:
-            done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, timeout=30, **shared.HIDDEN)
         except (OSError, subprocess.SubprocessError):
             return False
-        return done.returncode == 0
+        # framecrc writes a line for each picture, with its flags (`F=`) unless it is a key frame.
+        pictures = [line for line in done.stdout.splitlines() if not line.startswith(b"#")]
+        return done.returncode == 0 and sum(b"F=" not in line for line in pictures) >= 2
 
     def feeder_command(self, writer="video"):
         python = self.cfg["python"]

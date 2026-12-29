@@ -478,8 +478,17 @@ again once a second, so that the file keeps growing.
 
 A recording has a key frame every five seconds. Key frames are most of what a still screen takes on
 the disk, so they are not closer together. They are not farther apart either: the picture of a
-moment is decoded from the key frame before it, and where ffmpeg cuts the files itself, as it does
-on Wayland, a file can begin only with one.
+moment is decoded from the key frame before it, [the words on the
+screens](#the-words-on-the-screens) are read from key frames alone, and where ffmpeg cuts the files
+itself, as it does on Wayland, a file can begin only with one.
+
+On Windows the encoders of the graphics chips mark the key frames that they are asked for only where
+an option of their own is set, and the recorder sets it. The one for AMD's chips, `h264_amf`, has
+that option since ffmpeg 8.0; without it, it marks only the first picture and every 600th. So the
+short test encode, by which the recorder chooses the encoder, asks for a second key frame, and an
+encoder that marks none gives way to the next in the list. In the end that is x264, which takes more
+of the processor. That is read from the source of ffmpeg. No computer with a graphics chip of AMD
+has been tried.
 
 A file begins up to five seconds after its boundary, and on macOS up to seven where the screen goes
 still just then: a picture comes once a second from there on, so the key frame can be one late, and
