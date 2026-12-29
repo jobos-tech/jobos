@@ -111,6 +111,9 @@ READS = tuple(re.compile(pattern) for pattern in (
     r"/v1/owner/jobs/[^/]+/statements/[^/]+",
     r"/v1/owner/jobs/[^/]+/statements/[^/]+/source",
     r"/v1/owner/jobs/[^/]+/downloads",
+    r"/v1/owner/jobs/[^/]+/work",
+    r"/v1/owner/jobs/[^/]+/work/hours",
+    r"/v1/owner/jobs/[^/]+/work/piece",
 ))
 """What a page key may ask, each with `GET`: the jobs, the paired computers, a job's
 timeline, the screen at a moment, a recording to play, a job's meetings and one meeting's
@@ -118,8 +121,8 @@ transcript, a job's tasks and one task, the state of a job's readers, when words
 job's screens, how far these are read, what was changed of a job, its settings, the variables
 of a job without their values, what the models of a job's agent took, what a stretch has to play,
 when words were said in its meetings, what stood on its screens in a stretch of time, the
-statements of a job's memory, and its downloads. This is the whole list, and the one place where it
-is held."""
+statements of a job's memory, its downloads, and what its days went to. This is the whole list, and
+the one place where it is held."""
 
 
 @dataclass(frozen=True)
@@ -149,14 +152,22 @@ CHANGES = (
     Change(re.compile(r"/v1/owner/jobs/[^/]+/downloads/[^/]+/cancel"), (), {}),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/downloads/[^/]+/delete"), (), {}),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/downloads/[^/]+/pass"), ("file",)),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/work/set"),
+           ("piece", "title", "counts", "day", "sentence")),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/work/join"), ("piece", "into")),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/work/put"),
+           ("times", "piece", "title", "out", "again")),
 )
 """What a page key that may change something can ask, each with `POST`: a task is dismissed,
 settings of a job are set or cleared, a variable of a job is set or removed, statements of its
 memory are accepted, corrected, withdrawn and brought back, and a download is asked for, canceled or
-deleted. No statement is added there and none removed. The value of a variable and the pass for a
-file are asked for here too, although they change nothing: a key that only looks is given to a page
-which others see, and is given no value and no file. This is the whole list, and the one place where
-it is held. An address or a body that is not here is refused."""
+deleted. No statement is added there and none removed. The pieces of work of a job are changed,
+joined and taken apart, and time is put into them and out of them. Who does so is the person: no
+body here may name a writer, and what an agent calls the time of a day is not taken from the page.
+The value of a variable and the pass for a file are asked for here too, although they change
+nothing: a key that only looks is given to a page which others see, and is given no value and no
+file. This is the whole list, and the one place where it is held. An address or a body that is not
+here is refused."""
 
 HEADERS = {
     # What the page shows is recorded screens and what was said. No browser and no program

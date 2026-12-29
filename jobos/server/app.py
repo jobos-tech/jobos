@@ -139,6 +139,22 @@ For the owner, with the owner token and from this computer only:
                                               delete one that has ended, with its files
     POST /v1/owner/jobs/<job>/downloads/<number>/pass
                                               a way to one of its files, for a browser
+    GET  /v1/owner/jobs/<job>/work?day=...    what a day went to: its pieces of work with their
+                                              stretches, and the time that has no name or is not
+                                              counted
+    GET  /v1/owner/jobs/<job>/work/hours?from=...&to=...
+                                              how many minutes each piece of work took on each of
+                                              several days
+    GET  /v1/owner/jobs/<job>/work/piece?of=...
+                                              one piece of work, by its number or by words, with
+                                              its days and where it stopped
+    POST /v1/owner/jobs/<job>/work/names      what an agent calls the time of a day; each entry has
+                                              an answer
+    POST /v1/owner/jobs/<job>/work/set        give a piece of work another title or another
+                                              sentence for a day, or say whether it counts as work
+    POST /v1/owner/jobs/<job>/work/join       join a piece of work to another, or take it apart
+    POST /v1/owner/jobs/<job>/work/put        put time into a piece of work or a new one, out of
+                                              every one, or back to what has no name
 
 For the page, to a browser on this computer (`jobos.server.page` has the rules):
 
@@ -149,12 +165,13 @@ For the page, to a browser on this computer (`jobos.server.page` has the rules):
 A page key is a bearer token as the others are. It reads the jobs, the clients, and a job's pieces,
 timeline, frame, play, meetings, transcripts, tasks, the state of its readers, the two searches,
 what stood on its screens in a stretch of time, how far they are read, what was changed of it, its
-settings, what the models of its agent took, the statements of its memory, its downloads and the
-list of its variables, which has no value. One that may change something closes a task as well, with
-`{"why": "dismissed"}` as the whole body, saves settings of a job, changes and removes a variable
-and is given its value, accepts, corrects, withdraws and brings back a statement, and asks for a
-download, cancels it and deletes it. All of these are taken from the server's own page alone, which
-`Origin` has to name. A page key opens nothing else.
+settings, what the models of its agent took, the statements of its memory, its downloads, what its
+days went to and the list of its variables, which has no value. One that may change something closes
+a task as well, with `{"why": "dismissed"}` as the whole body, saves settings of a job, changes and
+removes a variable and is given its value, accepts, corrects, withdraws and brings back a statement,
+asks for a download, cancels it and deletes it, and changes the pieces of work and their time. All
+of these are taken from the server's own page alone, which `Origin` has to name. A page key opens
+nothing else.
 
 Every answer but a picture, a recording and the page's files is a JSON object. An error has
 `error`, a stable word, and `message`, a sentence.
@@ -208,6 +225,7 @@ from jobos.server import said_search
 from jobos.server import statements, statements_api
 from jobos.server import records
 from jobos.server import downloads
+from jobos.server import work_api
 from jobos.server.archive import Archive, ArchiveError
 from jobos.server.refused import Refused
 from jobos.server.store import PAIRING_SECONDS, Client, Store, StoreError, out_of_reach
@@ -231,7 +249,7 @@ LINGER_SECONDS = 10.0
 """How long the rest of a request that was answered early is still taken."""
 
 _RANGE = re.compile(r"^bytes (?:(\d+)-(\d+)|\*)/(\d+)$")
-_KEPT_OUT = re.compile(r"(/(?:search|notes|said|statements)\?|" + page.DOWNLOAD + ").*")
+_KEPT_OUT = re.compile(r"(/(?:search|notes|said|statements|piece)\?|" + page.DOWNLOAD + ").*")
 
 # How refusals of the records and of the archive are answered.
 _STATUS = {
@@ -247,15 +265,15 @@ _STATUS = {
 
 OWNERS = (tasks_api.owner, text_api.owner, changes.owner, job_settings.owner, variables.owner,
           usage.owner, pieces.owner, said_search.owner, statements_api.owner, records.owner,
-          downloads.owner)
+          downloads.owner, work_api.owner)
 """The functions of other modules that answer the owner's addresses, in the order in which they are
 asked: for a job's tasks and its readers, for the words of its recorded screens, for what was
 changed of it, for its settings and its clock, for its variables, for what the models of its agent
 took, for what a stretch of it has to play, for what was said in its meetings, for the statements of
-its memory, for the meetings whose record is due, and for its downloads. Each takes the handler,
-the method, the path and the query of a request that was let through. It gives the status and the
-body of the answer, or None for a request that is not its own, and the first answer holds. A refusal
-is raised, as `Refused` where the module has no error of its own."""
+its memory, for the meetings whose record is due, for its downloads, and for what its days went to.
+Each takes the handler, the method, the path and the query of a request that was let through. It
+gives the status and the body of the answer, or None for a request that is not its own, and the
+first answer holds. A refusal is raised, as `Refused` where the module has no error of its own."""
 
 
 class Refusal(Exception):
@@ -638,10 +656,11 @@ def _number(query: dict[str, list[str]], key: str) -> int | None:
 
 def _logged(text: str) -> str:
     """An address, or a line that has one, as the log gets it. What follows the `?` of an address
-    that ends in `/search`, `/said`, `/notes` or `/statements` is left out: these are words that
-    somebody looks for on recorded screens, in what was said, in the notes of a job or in its
-    statements. So is the pass in the address of a file that a browser saves. It is left out up to
-    the end, because an address that was not written right can hold blanks."""
+    that ends in `/search`, `/said`, `/notes`, `/statements` or `/piece` is left out: these are
+    words that somebody looks for on recorded screens, in what was said, in the notes of a job, in
+    its statements or among its pieces of work. So is the pass in the address of a file that a
+    browser saves. It is left out up to the end, because an address that was not written right can
+    hold blanks."""
     return _KEPT_OUT.sub(r"\1", text)
 
 
@@ -887,15 +906,16 @@ class Handler(BaseHTTPRequestHandler):
         that does not take its answer. Nothing is written of these either, as `_handle`
         writes nothing of a peer that falls silent in the body of a request.
 
-        Of a request for a search, for notes, for statements or for a file that the library refused
-        it is written that this was so and not why: its sentence can repeat a word of the address
-        without the address. The line of the request comes next in the log and has the status.
+        Of a request for a search, for notes, for statements, for a piece of work or for a file that
+        the library refused it is written that this was so and not why: its sentence can repeat a
+        word of the address without the address. The line of the request comes next in the log and
+        has the status.
         """
         if any(isinstance(arg, TimeoutError) for arg in args):
             return
         if _KEPT_OUT.search(self.requestline):
-            format = ("a request for a search, for notes, for statements or for a file could not "
-                      "be read")
+            format = ("a request for a search, for notes, for statements, for a piece of work or "
+                      "for a file could not be read")
             args = ()
         super().log_error(format, *args)
 
