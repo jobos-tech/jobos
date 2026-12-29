@@ -15,7 +15,7 @@ from dataclasses import replace
 from unittest import mock
 
 from jobos import cli, files, hermes, paths, uninstall
-from jobos.client import api, pairing
+from jobos.client import api, leaving, pairing
 from jobos.client.reader import browser
 from jobos.client.reader import run as reader_run
 from jobos.client.recorder import macos, macos_build
@@ -493,6 +493,23 @@ class Application(Shared):
             f"{self.place} is removed, and macOS was told to forget what it allowed it."])
         self.assertTrue((self.macs / "JobOS.app").is_symlink())
 
+    def test_an_application_of_the_persons_stays_in_a_directory_of_jobos_too(self):
+        """The directory in which it is stays with it."""
+        self.paired()
+        place = self.app(self.dirs.state / "transcribe" / "acme-20260314T1015-0123" / "JobOS.app",
+                         identifier="com.example.another")
+        beside = self.put(place.parent / "far.wav")
+        log = self.put(self.dirs.state / "server.log")
+        files.write_json(self.dirs.config / "recorder.json",
+                         {"app": str(place / "Contents" / "MacOS" / "JobOS")})
+        plan = uninstall.look(self.dirs)
+        self.assertIn(f"the application {place}", plan.foreign)
+        self.assertIn(f"{place.parent.name} in {place.parents[1]}", plan.others)
+        with mock.patch.object(api.Api, "leave", return_value=api.TOLD):
+            self.uninstall("--yes", "--delete-data")
+        self.assertTrue(beside.exists() and (place / "Contents" / "MacOS" / "JobOS").exists())
+        self.assertFalse(log.exists())
+
     def test_on_another_system_there_is_none(self):
         self.app()
         with mock.patch.object(uninstall.autostart, "_system", lambda: "linux"):
@@ -550,6 +567,34 @@ class Agents(Shared):
         report = self.removal(uninstall._leave_agents, mock.Mock(), appears=True)
         self.assertTrue((home / "plugins" / "jobos" / "plugin.yaml").exists())
         self.assertEqual((report.removed, len(report.left)), ([], 1))
+
+    @unittest.skipUnless(os.name == "posix", "makes a link")
+    def test_a_home_that_was_named_in_two_spellings_has_one_plugin(self):
+        """By a link, by its real place, and by its name alone from the directory that holds it. The
+        agent was set up under one of them, on JobOS's list or by a JobOS that kept none, and the
+        command runs under one."""
+        for (first, then), listed in itertools.product(
+                ((0, 0), (0, 1), (1, 0), (0, 2), (2, 0), (2, 2)), (True, False)):
+            with self.subTest(set_up=first, removed=then, listed=listed):
+                base = self.tmp / f"{first}{then}{listed}"
+                (base / "disk").mkdir(parents=True)
+                os.symlink(base / "disk", base / "way")
+                self.here = base / "way"
+                names = (self.here / "home", base / "disk" / "home", "home")
+                with contextlib.chdir(self.here):
+                    with self.copy(names[first]):
+                        home = self.agent()
+                        if not listed:
+                            hermes.agents_file(self.dirs).unlink()
+                    with self.copy(names[then]):
+                        _, out, _ = self.uninstall("--yes", "--delete-data")
+                self.assertEqual(self.state(home), self.GONE)
+                self.assertIn(f"  the plugin of the Hermes agent at {home}, with its settings and "
+                              "its daily job\n", out)
+                self.assertIn(f"  The plugin's files are removed from {home}", out)
+                self.assertNotIn("another JobOS", out)
+                self.assertEqual(os.listdir(base / "disk"), ["home"])
+                self.assertEqual(os.listdir(base / "disk" / "home"), [])
 
     @unittest.skipUnless(os.name == "posix", "makes a link")
     def test_the_plugin_of_another_jobos_stays_in_each_spelling_of_its_home(self):
@@ -687,6 +732,19 @@ class Pictures(Shared):
         return (f"Pictures of the recorded screen that the Hermes agent at {home} looked at stay "
                 f"in {home / 'cache' / 'scratch' / 'jobos-screens'}.")
 
+    def test_they_go_with_the_plugin_also_where_the_pairing_stays(self):
+        """The agent is off JobOS's list then, and no later run would find them. What is in the
+        terminal's directory waits for the roles, and that is said."""
+        home, here = self.agent(), self.put(self.temp / "jobos-screens" / self.NAMES[0])
+        top, seen = self.looked_at(home)
+        self.paired()
+        with mock.patch.object(leaving, "leave", side_effect=PermissionError(13, "x", "/x")):
+            status, out, _ = self.uninstall("--yes")
+        self.assertEqual((status, hermes.known_agents(self.dirs)), (1, []))
+        self.assertEqual((any(one.exists() for one in seen), here.exists()), (False, True))
+        self.assertIn(self.goes(top), out)
+        self.assertIn(f"\n  What JobOS has left in {self.temp} stays as well.\n", out)
+
     def test_they_stay_where_the_plugin_does(self):
         """It can be another JobOS's, or it is, or Hermes does not switch it off."""
         for number, why in enumerate(("cannot be told", "another's", "stays on")):
@@ -785,6 +843,32 @@ class Pictures(Shared):
         disk.mkdir()
         os.symlink(disk, home / "cache")
         self.assertNotIn(f"{home / 'cache'} is a link", self.uninstall("--yes")[1])
+
+    @unittest.skipUnless(os.name == "posix" and os.getuid() != 0, "needs a directory that is shut")
+    def test_they_stay_with_a_plugin_that_this_account_cannot_look_into(self):
+        """And the rest of JobOS goes, as beside every agent that the plugin stays in. The agent
+        stays on JobOS's list, for the next run. It is not taken for one that is gone."""
+        work = self.agents / "profiles" / "work"
+        for number, (home, shut) in enumerate((
+                (self.agents, self.agents / "plugins" / "jobos"),
+                (self.agents, self.agents / "plugins"), (work, work), (work, work.parent))):
+            with self.subTest(shut), self.copy(self.tmp / f"home {number}"):
+                self.agent(home, "work" if home == work else None)
+                _, seen = self.looked_at(home)
+                log = self.put(self.dirs.state / "server.log")
+                shut.chmod(0)
+                self.addCleanup(shut.chmod, 0o700)
+                status, out, _ = self.uninstall("--yes")
+                shut.chmod(0o700)
+                self.assertEqual((status, log.exists(), all(one.exists() for one in seen)),
+                                 (1, False, True), out)
+                self.assertIn(f"  Nothing was removed from the Hermes agent at {home}, because the "
+                              "plugin cannot be looked for there: Permission denied. Once that is "
+                              "put right, ", out)
+                self.assertEqual([one["home"] for one in hermes.known_agents(self.dirs)],
+                                 [str(home)])
+                if home != work:        # whether there are any there, nobody can tell
+                    self.assertIn(self.stay(home), out)
 
     def test_where_the_pictures_of_other_agents_lie_is_said_where_there_can_be_one(self):
         said = ("Pictures of the recorded screen that another Hermes agent looked at are not in "

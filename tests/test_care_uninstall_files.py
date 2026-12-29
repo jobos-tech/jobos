@@ -1,0 +1,2030 @@
+"""`jobos uninstall`: which files go and which stay, each with a file of the person's beside it."""
+
+import contextlib
+import itertools
+import json
+import os
+import re
+import shutil
+import socket
+import stat
+import subprocess
+import sys
+import time
+import unittest
+from dataclasses import asdict, replace
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from jobos import files, hermes, paths, ring, uninstall
+from jobos.client import api, deletions, pairing, uploader
+from jobos.client import run as client_run
+from jobos.client.reader import run as reader_run
+from jobos.server.store import Store
+from tests.care_uninstall_support import T0, Computer, listing, placed_one_by_one
+
+STATE = {
+    "what the running server wrote about itself": "server.json",
+    "the server's log": "server.log",
+    "the older part of the server's log": "server.log.1",
+    "the number of the process that writes the server's log": "server.log.pid",
+    "the working directory of a transcript": "transcribe/acme-20260314T1015-0123/far.wav",
+    "the log of the recognizer": "transcribe.log",
+    "the first picture that the setup showed": "acme-20260314T101500.jpg",
+    "a copy of a recording that was made to be played":
+        "play/jobos-play-acme-1773483300-ab_9xy01.mp4",
+    "the flag of a paired computer": "paired",
+    "the flag of a pause": "paused",
+    "whom the ring was recorded for": "recorded-for.json",
+    "which ring the recorder has claimed": "recorder-ring.json",
+    "what the uploader has delivered": "uploaded.json",
+    "since when the server has not answered": "unanswered.json",
+    "what the last pass of the reader was": "reader-status.json",
+    "the reader's directory for a job": "reader/jobos-acme/recorder.lock",
+    "the recorder's log": "recorder.log",
+    "the log of the client": "client.log",
+    "the last report of the capture module": "capture.json",
+    "a request to ask for the screen": "allow-screen.request",
+    "the desktop's permission to go on without asking": "portal-token",
+    "a token that was not written to its end": "portal-token.ab_9xy01.tmp",
+    "the journal of an update": "update.json",
+}
+"""What the state directory holds, each by its place in it."""
+
+DATA = {
+    "the records": "server.db",
+    "a copy of the records": "server.db.before-0.0.1",
+    "a recording of the archive":
+        "jobs/acme/recordings/c_0123456789ab/20260314/v-20260314T101500.mkv",
+    "a transcript": "jobs/acme/meetings/20260314T1015-0123.json",
+    "an upload that is not finished":
+        "incoming/c_0123456789ab/v-20260314T102000.mkv.0123456789abcdef.part",
+    "a recording in the ring": "ring/v-20260314T101500.mkv",
+    "a recording of an earlier pairing": "set-aside/20260313T080000-globex/v-20260313T075500.mkv",
+}
+"""What the data directory holds and a person can want to keep."""
+
+SETTINGS = {
+    "the server's settings": "server.json",
+    "the owner token": "owner-token",
+    "the recorder's settings": "recorder.json",
+    "the list of agents": "agents.json",
+}
+
+
+class Files(Computer):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch.object(uninstall, "GONE_SECONDS", 0))
+        self.hermes = None
+        self.beside = [self.neighbor(directory, name)
+                       for directory in (self.dirs.config, self.dirs.data, self.dirs.state)
+                       for name in ("mine.txt", "jobos.txt", "jobos-mine/notes.txt",
+                                    ".jobos/notes.txt")]
+
+    def removed(self, *words):
+        """Run the removal, and check that what is beside JobOS's files is as it was, to the
+        byte. Returns what was printed."""
+        before = {path: (path.stat().st_mtime_ns, path.read_bytes()) for path in self.beside}
+        _, out, _ = self.uninstall("--yes", *words)
+        self.whole(*self.beside)
+        self.assertEqual({path: (path.stat().st_mtime_ns, path.read_bytes())
+                          for path in self.beside}, before)
+        return out
+
+    @staticmethod
+    def goes_on(role, runs=True):
+        """The role runs whoever asks it to end, or nobody can tell whether it does."""
+        return mock.patch.multiple(uninstall, _stop=lambda *_: ["it did not"],
+                                   _runs=lambda one, *_: runs if one == role else False)
+
+    def meanwhile(self, change):
+        """Have something happen after the roles have ended and before the files go."""
+        ends = uninstall._end_reader
+
+        def happens(*arguments):
+            change()
+            return ends(*arguments)
+
+        return mock.patch.object(uninstall, "_end_reader", happens)
+
+    def group(self, out, heading):
+        """The sentences below a heading of the summary."""
+        rows = out[out.rindex("JobOS is "):].splitlines()
+        if heading not in rows:
+            return []
+        below = rows[rows.index(heading) + 1:]
+        return [row[2:] for row in below[:next(
+            (at for at, row in enumerate(below) if not row.startswith("  ")), len(below))]]
+
+    def there(self, directory, name):
+        """A file of JobOS's in one of its directories. Its content is no more than its name
+        needs."""
+        path = directory / name
+        if name.endswith(".json"):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("[]\n" if name == "agents.json" else "{}\n", encoding="utf-8")
+            return path
+        if name == "server.db":
+            path.parent.mkdir(parents=True, exist_ok=True)
+            Store(path).close()
+            return path
+        if name.endswith(".mkv"):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(ring.CLUSTER + bytes(100))
+            return path
+        return self.put(path, 30)
+
+
+class Each(Files):
+    """One test for each thing: it is there before, and gone or kept afterward."""
+
+    def goes(self, *paths_of_it):
+        for words in ((), ("--delete-data",)):
+            with self.subTest(words=words):
+                made = [make() for make in paths_of_it]
+                self.assertTrue(all(os.path.lexists(path) for path in made))
+                self.removed(*words)
+                for path in made:
+                    self.assertFalse(os.path.lexists(path), path)
+
+    def stays_unless_asked(self, make):
+        path = make()
+        held = path.read_bytes()
+        self.removed()
+        self.assertEqual(path.read_bytes(), held)
+        self.removed("--delete-data")
+        self.assertFalse(path.exists())
+        self.assertFalse(self.dirs.data.exists() or self.dirs.config.exists())
+
+
+def _each(what, name, group):
+    """A test for a file of a directory, which names what the file is."""
+    if group == "state":
+        def test(self):
+            self.goes(lambda: self.there(self.dirs.state, name))
+            self.assertFalse(self.dirs.state.exists())
+    else:
+        def test(self):
+            self.stays_unless_asked(lambda: self.there(getattr(self.dirs, group), name))
+    test.__doc__ = f"{what}: `{name}`"
+    return test
+
+
+for _group, _things in (("state", STATE), ("data", DATA), ("config", SETTINGS)):
+    for _what, _name in _things.items():
+        _words = "".join(letter if letter.isalnum() else "_" for letter in _what)
+        setattr(Each, f"test_{_words}_{'goes' if _group == 'state' else 'stays_unless_asked'}",
+                _each(_what, _name, _group))
+
+
+class Named(Files):
+    """What goes by its name out of a directory that stays."""
+
+    def test_what_the_recorder_keeps_beside_the_recordings_goes_and_they_stay(self):
+        kept = [self.recording(), self.recording("a")]
+        found = self.bookkeeping()
+        unfinished = self.put(found[0].parent / "tracks.json.ab_9xy01.tmp")
+        self.beside += [self.neighbor(found[0], name) for name in (
+            "mine.txt", "status.json.bak", "my-status.json", "tracks.json.tmp",
+            "status.json.ab_9xy012.tmp", "status.json.AB_9XY01.tmp")]
+        out = self.removed()
+        self.assertEqual([path.exists() for path in (*found, unfinished)], [False] * 4)
+        self.assertEqual([path.stat().st_size for path in kept], [2000, 2000])
+        self.assertIn(f"  The recorder's working files are removed from {found[0].parent}, 40 "
+                      "bytes in 4 files.\n", out)
+        self.assertIn(f"  Among them 2 recordings that no server has, 4.0 KB in "
+                      f"{found[0].parent}.\n", out)
+
+    def test_the_pairing_and_the_reader_go_and_what_was_not_written_to_its_end(self):
+        known = self.paired()
+        reader_run.switch_on(self.dirs, ["You"])
+        config = self.dirs.config
+        unfinished = [self.put(config / f"{name}.ab_9xy01.tmp")
+                      for name in ("client.json", "reader.json", "owner-token", "agents.json")]
+        self.beside += [self.neighbor(config / "x", name)
+                        for name in ("mine.json", "client.json.bak", "client.json.tmp")]
+        with mock.patch.object(api.Api, "leave", return_value=api.TOLD) as told:
+            self.removed()
+        told.assert_called_once_with(known.server, known.token)
+        self.assertEqual([path.exists() for path in unfinished], [False, False, True, True],
+                         "what is left of a setting is asked about with the settings")
+        self.assertEqual(self.removed("--delete-data").count("ettings are removed from "), 1)
+        self.assertEqual(sorted(path.name for path in config.iterdir()),
+                         ["client.json.bak", "client.json.tmp", "mine.json"])
+
+    def test_a_pairing_whose_file_is_damaged_goes_and_the_settings_stay(self):
+        config = paths.prepare(self.dirs).config
+        self.there(config, "recorder.json")
+        for name in ("client.json", "reader.json"):
+            self.put(config / name)
+        self.beside.append(self.neighbor(config / "x", "my-client.json"))
+        out = self.removed()
+        self.assertEqual(sorted(path.name for path in config.iterdir()),
+                         ["my-client.json", "recorder.json"])
+        self.assertIn(f"  The files of a pairing are removed from {config}, 20 bytes in 2 files."
+                      "\n", out)
+
+    @unittest.skipUnless(os.name == "posix", "sockets with a name in a directory")
+    def test_the_socket_of_a_killed_recorder_goes_and_one_in_use_stays(self):
+        gone = subprocess.Popen([sys.executable, "-c", ""])
+        gone.wait()
+        left, used = (self.runtime / f"jobos-ring-{number}.sock"
+                      for number in (gone.pid, os.getpid()))
+        self.enterContext(contextlib.chdir(self.runtime))
+        for path in (left, used, self.runtime / "other.sock"):
+            with socket.socket(socket.AF_UNIX) as made:
+                made.bind(path.name)
+        self.beside.append(self.neighbor(left))
+        self.removed()
+        self.assertEqual(sorted(path.name for path in self.runtime.iterdir()),
+                         sorted([used.name, "mine.txt", "other.sock"]))
+
+    def test_what_is_in_the_temporary_directory_goes(self):
+        played = self.put(self.temp / "jobos-play-1773483300-ab_9xy01.mp4", 300)
+        top = self.temp / "jobos-screens"
+        seen = [self.put(top / name, 20) for name in (
+            "acme/c_0123456789ab-1773483300.jpg", "acme/screen-1773483300.4711.tmp",
+            "globex/screen-1773483300.jpg", "c_0-1773483300.jpg")]
+        self.beside += [self.neighbor(played, "jobos-play-birthday.mp4"),
+                        self.neighbor(seen[0], "holiday.jpg"), self.neighbor(played, "x/y.mp4")]
+        out = self.removed()
+        self.assertFalse(any(path.exists() for path in (played, *seen)))
+        self.assertEqual(sorted(path.name for path in top.iterdir()), ["acme"], "one was empty")
+        self.assertIn(f"  The copies of recordings that were made to be played are removed from "
+                      f"{self.temp}.\n", out)
+        self.assertIn("  The pictures that an agent looked at are removed from ", out)
+
+    def test_only_what_was_in_the_temporary_directory_is_said_to_be_removed(self):
+        """Of recordings above all."""
+        name = "jobos-play-1773483300-ab_9xy01.mp4", "jobos-screens/acme/screen-1773483300.jpg"
+        for path, said, other in ((name[0], "copies of recordings", "pictures"),
+                                  (name[1], "pictures", "ecordings")):
+            with self.subTest(path=path):
+                left = self.put(self.temp / path, 30)
+                out = self.removed()
+                self.assertFalse(left.exists())
+                self.assertIn(said, out)
+                self.assertNotIn(other, out)
+
+    def test_a_directory_of_pictures_that_is_empty_goes(self):
+        """An agent removes its older pictures itself, and not their directories."""
+        (self.temp / "jobos-screens" / "acme").mkdir(parents=True)
+        self.listed = [uninstall.Process(11, 1, "server", paths.dirs(
+            {"JOBOS_HOME": str(self.tmp / "another")}))]
+        self.assertNotIn(str(self.temp), self.removed())
+        self.assertTrue((self.temp / "jobos-screens" / "acme").is_dir(), "another home's as well")
+        self.listed = []
+        self.removed()
+        self.assertEqual(os.listdir(self.temp), [])
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_a_link_in_the_temporary_directory_leads_nowhere(self):
+        """Every account can write there, and a link can have any name."""
+        pictures = self.neighbor(self.tmp / "holidays" / "x", "screen-1773483300.jpg")
+        os.symlink(pictures.parent, self.temp / "jobos-screens")
+        os.symlink(pictures, self.temp / "jobos-play-1773483300-ab_9xy01.mp4")
+        self.beside.append(pictures)
+        self.removed()
+        self.assertEqual(len(os.listdir(self.temp)), 2)
+
+    def test_what_is_in_the_temporary_directory_stays_for_another_home(self):
+        self.server_is_here()
+        played = self.put(self.temp / "jobos-play-1773483300-ab_9xy01.mp4", 300)
+        seen = self.put(self.temp / "jobos-screens" / "acme" / "screen-1773483300.jpg", 20)
+        with self.copy(self.tmp / "another"):
+            self.entry("server")
+        out = self.removed("--delete-data")
+        self.assertTrue(played.exists() and seen.exists())
+        self.assertIn(f"  What JobOS has left in {self.temp} stays for the JobOS in "
+                      f"{self.tmp / 'another'} (the systemd user unit ", out)
+        self.assertFalse(self.dirs.state.exists() or self.dirs.data.exists())
+
+
+class Moved(Files):
+    """Where the recorder's settings name other directories."""
+
+    def setUp(self):
+        super().setUp()
+        self.ringed, self.logs = self.tmp / "disk" / "ring", self.tmp / "logs"
+        self.states = self.tmp / "states"
+        files.write_json(self.dirs.config / "recorder.json", {
+            "root": str(self.ringed), "status_path": str(self.logs / "how.json"),
+            "log_path": str(self.logs / "what.log"), "state_dir": str(self.states),
+            "pause_path": str(self.logs / "do-not-disturb")})
+        self.own = self.bookkeeping(self.dirs.data / "ring")
+        self.files = [*self.bookkeeping(self.ringed),
+                      *(self.put(self.logs / name) for name in ("how.json", "what.log")),
+                      self.put(self.logs / "how.json.ab_9xy01.tmp"),
+                      *(self.put(self.states / name) for name in uninstall.CAPTURE_FILES)]
+        self.segment = self.recording(where=self.ringed)
+        # A pause can be the flag of another program.
+        self.beside.append(self.neighbor(self.logs / "x", "do-not-disturb"))
+
+    def test_of_the_places_that_the_settings_name_only_recordings_go_and_on_the_second_yes(self):
+        """A setting says where a file is, and not whose it is: each of these names could be one of
+        the person's."""
+        self.beside += [self.neighbor(directory / "x") for directory in (
+            self.ringed, self.logs, self.states)]
+        self.beside.append(self.neighbor(self.ringed / "x", "v-holiday.mkv"))
+        places = (self.ringed, self.logs, self.states)
+        before = listing(*places)
+        out = self.removed()
+        self.assertEqual(listing(*places), before)
+        self.assertEqual([path for path in self.own if path.exists()], [])
+        self.assertIn(f"  The recorder's recordings, 2.0 KB in {self.ringed}. They are the files "
+                      "with names like `v-20260314T101500.mkv`.\n", out)
+        self.removed("--delete-data")
+        self.assertEqual([path for path in self.files if not path.exists()], [])
+        self.assertFalse(self.segment.exists())
+
+    def test_a_directory_that_the_settings_name_stays_when_it_is_empty(self):
+        for path in self.files:
+            path.unlink()
+        self.removed("--delete-data")
+        self.assertEqual((os.listdir(self.ringed), os.listdir(self.states)), ([], []))
+
+    def test_what_came_into_a_ring_outside_since_the_look_stays_and_is_named(self):
+        """The question had named how many there are."""
+        later = []
+        with self.meanwhile(lambda: later.append(
+                self.recording(start=T0 + 300, where=self.ringed))):
+            out = self.removed("--delete-data")
+        self.assertEqual([self.segment.exists(), later[0].exists()], [False, True])
+        self.assertIn(f"  {later[0].name} in {self.ringed} came after the plan was shown, and "
+                      "stays. `jobos uninstall` goes on with it.\n", out)
+
+    def test_a_setting_that_names_the_records_or_a_file_of_the_persons_removes_neither(self):
+        """The records as the recorder's status, and a file of the person's as its log."""
+        for place in (self.logs, self.dirs.state, self.dirs.config):
+            with self.subTest(place=place):
+                self.server_is_here()
+                mine = self.neighbor(place / "x", "my log.txt")
+                records = self.dirs.data / "server.db"
+                files.write_json(self.dirs.config / "recorder.json", {
+                    "status_path": str(records), "log_path": str(mine)})
+                before = records.read_bytes()
+                self.beside.append(mine)
+                self.removed()
+                self.assertEqual(records.read_bytes(), before)
+                self.removed("--delete-data")
+                self.assertFalse(records.exists())
+                mine.unlink()
+                self.beside.pop()
+
+    def test_a_path_that_is_not_whole_is_not_followed(self):
+        """It is meant from the directory in which the recorder was started. Neither the directory
+        in which this command was started nor the account's home is that one."""
+        self.server_is_here()
+        deletions.add(self.dirs, T0, T0 + 300, None)
+        self.here = self.tmp / "here"
+        places = (self.here, self.home / "recordings")
+        for root in ("recordings", "."):
+            for words in ((), ("--delete-data",)):
+                with self.subTest(root=root, words=words):
+                    for directory in (self.here, self.home):
+                        for start in (T0, T0 + 900):
+                            self.recording(start=start, where=directory / root)
+                        self.neighbor(directory / root / "x", "status.json")
+                    paths.prepare(self.dirs)
+                    files.write_json(self.dirs.config / "recorder.json",
+                                     {"root": root, "log_path": "what.log"})
+                    self.neighbor(self.here / "x", "what.log")
+                    before = listing(*places)
+                    self.removed(*words)
+                    self.assertEqual(listing(*places), before)
+
+
+class Whole(Files):
+    """All of JobOS's files at once, and what stays among them."""
+
+    def everything(self):
+        for directory, things in ((self.dirs.state, STATE), (self.dirs.data, DATA),
+                                  (self.dirs.config, SETTINGS)):
+            for name in things.values():
+                self.there(directory, name)
+
+    def files_of(self, directory):
+        return {path.relative_to(directory).as_posix() for path in directory.rglob("*")
+                if path.is_file() or path.is_symlink()}
+
+    def test_what_a_pass_keeps_stays_also_when_everything_else_is_deleted(self):
+        self.everything()
+        notes = self.put(self.dirs.data / "passes" / "minutes" / "deep" / "notes.db", 40)
+        self.beside.append(self.neighbor(self.dirs.data / "passes" / "x"))
+        out = self.removed("--delete-data")
+        self.assertEqual(notes.stat().st_size, 40)
+        self.assertEqual(os.listdir(self.dirs.data), ["passes"])
+        self.assertFalse(self.dirs.state.exists() or self.dirs.config.exists())
+        self.assertIn("  What the passes of installed packages keep, ", out)
+        self.assertIn(f"  The recordings and the records are removed from {self.dirs.data}, ", out)
+
+    def test_a_persons_file_stays_wherever_it_is_and_so_does_its_directory(self):
+        self.everything()
+        mine = [self.neighbor(directory / name) for directory in (
+            self.dirs.config, self.dirs.data, self.dirs.state) for name in ("x", "notes/deep/x")]
+        mine += [self.neighbor(self.dirs.data / name / "x") for name in (
+            "ring", "jobs", "jobs/acme", "jobs/acme/recordings/c_0123456789ab/20260314",
+            "incoming/c_0123456789ab", "set-aside", "set-aside/20260313T080000-globex")]
+        mine += [self.neighbor(self.dirs.state / name / "x") for name in (
+            "reader", "transcribe", "deletions")]
+        self.beside += mine
+        (self.dirs.data / "empty of mine").mkdir()
+        self.removed()
+        self.assertEqual({path for name in DATA.values() if not (
+            path := self.dirs.data / name).exists()}, set())
+        self.removed("--delete-data")
+        self.assertEqual({path for directory in (self.dirs.config, self.dirs.data, self.dirs.state)
+                          for path in directory.rglob("*") if path.is_file()}, set(mine))
+        self.assertTrue((self.dirs.data / "empty of mine").is_dir())
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_a_home_behind_a_link_is_cleared_and_named_as_it_is_written(self):
+        """The temporary directory of a Mac is behind one, and so are some accounts' homes."""
+        (self.tmp / "disk").mkdir()
+        os.symlink(self.tmp / "disk", self.tmp / "link")
+        with self.copy(self.tmp / "link" / "copy"):
+            self.everything()
+            notes = self.put(self.dirs.data / "passes" / "minutes" / "notes.db", 40)
+            out = self.removed("--delete-data")
+            self.assertTrue(notes.exists())
+            self.assertEqual(os.listdir(self.dirs.data), ["passes"])
+            self.assertEqual(os.listdir(self.dirs.data.parent), ["data"])
+            self.assertIn(f"  The recordings and the records are removed from {self.dirs.data}, ",
+                          out)
+            self.assertNotIn(str(self.tmp / "disk"), out)
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_a_link_to_what_a_pass_keeps_stays_a_link(self):
+        self.everything()
+        notes = self.put(self.tmp / "disk" / "minutes" / "notes.db", 40)
+        os.symlink(self.tmp / "disk", self.dirs.data / "passes")
+        out = self.removed()
+        self.assertNotIn(f"`{uninstall._by_hand(self.dirs.data, whole=True)}`", out,
+                         "which would take the link with it")
+        self.removed("--delete-data")
+        self.assertEqual(os.listdir(self.dirs.data), ["passes"])
+        self.assertTrue(os.path.islink(self.dirs.data / "passes") and notes.exists())
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_of_logs_and_data_in_one_directory_under_two_names_the_logs_go(self):
+        """One is a link to the other, and stays."""
+        for name, other in (("data", "state"), ("state", "data")):
+            with self.subTest(the_link=name), self.copy(self.tmp / f"{name} is a link"):
+                self.everything()
+                link, held = getattr(self.dirs, name), getattr(self.dirs, other)
+                for path in list(link.iterdir()):
+                    os.rename(path, held / path.name)
+                link.rmdir()
+                os.symlink(held, link)
+                out = self.removed()
+                self.assertEqual(self.files_of(held), set(DATA.values()))
+                self.assertRegex(out, "  The recordings and the records, [0-9.]+ KB in ")
+                self.removed("--delete-data")
+                self.assertTrue(os.path.islink(link))
+                self.assertFalse(held.exists())
+
+    @placed_one_by_one
+    def test_of_logs_and_data_in_one_directory_the_logs_go(self):
+        """The variables that place the directories can name one for two of them."""
+        with mock.patch.dict(os.environ, {"XDG_STATE_HOME": os.environ["XDG_DATA_HOME"]}):
+            self.assertEqual(self.dirs.state, self.dirs.data)
+            self.everything()
+            notes = self.put(self.dirs.data / "passes" / "minutes" / "notes.db", 40)
+            self.removed()
+            self.assertEqual(self.files_of(self.dirs.data),
+                             {*DATA.values(), "passes/minutes/notes.db"})
+            self.removed("--delete-data")
+            self.assertEqual(self.files_of(self.dirs.data), {"passes/minutes/notes.db"})
+        self.assertTrue(notes.exists())
+
+    @placed_one_by_one
+    def test_of_three_directories_in_one_another_none_stays_empty(self):
+        """The one that holds another goes after it, whichever they are."""
+        for outer, inner in itertools.permutations(("config", "data", "state"), 2):
+            with self.subTest(outer=outer, inner=inner), mock.patch.dict(os.environ, {
+                    f"XDG_{name.upper()}_HOME": str(self.tmp / f"{outer} {inner}" / name)
+                    for name in ("config", "data", "state")}):
+                os.environ[f"XDG_{inner.upper()}_HOME"] = str(getattr(self.dirs, outer))
+                self.everything()
+                self.removed("--delete-data")
+                self.assertEqual([name for name in ("config", "data", "state")
+                                  if getattr(self.dirs, name).exists()], [])
+
+    @placed_one_by_one
+    def test_settings_in_the_directory_of_the_logs_stay_there(self):
+        for places in ({"XDG_STATE_HOME": os.environ["XDG_CONFIG_HOME"]},
+                       {"XDG_CONFIG_HOME": str(self.dirs.state)}):
+            with self.subTest(places=places), mock.patch.dict(os.environ, places):
+                settings = self.there(self.dirs.config, "owner-token")
+                self.assertTrue(settings.is_relative_to(self.dirs.state))
+                self.removed()
+                self.assertTrue(settings.exists())
+                self.removed("--delete-data")
+                self.assertFalse(settings.exists())
+
+    def test_the_directory_that_was_named_for_jobos_stays_when_it_is_empty(self):
+        with self.copy(self.tmp / "copy"):
+            self.everything()
+            self.removed("--delete-data")
+        self.assertEqual(os.listdir(self.tmp / "copy"), [])
+
+    def test_the_one_that_is_made_around_the_three_goes_once_it_is_empty(self):
+        """As on a Mac, where nobody has named it. The account is one of its own, because in that of
+        the test files of a person lie beside the three (`setUp`)."""
+        for left in (True, False):
+            with self.subTest(left=left):
+                dirs = paths.dirs({}, platform="darwin", home=self.tmp / "account of a Mac")
+                self.put(dirs.state / "server.log")
+                mine = self.neighbor(dirs.state)
+                if not left:
+                    mine.unlink()
+                uninstall._remove_files(uninstall.look(dirs), False, uninstall.Report())
+                self.assertEqual(dirs.state.parent.exists(), left)
+                self.assertTrue(dirs.state.parent.parent.exists())
+
+    @placed_one_by_one
+    def test_a_directory_that_the_variables_name_stays_when_it_is_empty(self):
+        """There the three are one, and what is above it was there before."""
+        above = self.tmp / "above"
+        with mock.patch.dict(os.environ, {f"XDG_{name}_HOME": str(above) for name in (
+                "CONFIG", "DATA", "STATE")}):
+            self.put(self.dirs.state / "server.log")
+            self.removed()
+        self.assertEqual(os.listdir(above), [])
+
+    def test_on_a_computer_that_has_delivered_everything_no_empty_directory_stays(self):
+        with self.copy(self.tmp / "copy"):
+            self.paired()
+            self.bookkeeping()
+            with mock.patch.object(api.Api, "leave", return_value=api.TOLD):
+                out = self.removed()
+        self.assertEqual(os.listdir(self.tmp / "copy"), [])
+        self.assertNotIn("Kept:", out)
+
+    def test_a_ring_among_the_logs_loses_nothing(self):
+        """What is beside its recordings has no name of JobOS's there: only the setting tells."""
+        files.write_json(self.dirs.config / "recorder.json",
+                         {"root": str(self.dirs.state / "deep" / "ring")})
+        segment = self.recording()
+        beside = [*self.bookkeeping(), self.put(self.dirs.state / "deep" / "other")]
+        log = self.put(self.dirs.state / "recorder.log")
+        out = self.removed()
+        self.assertFalse(log.exists())
+        self.assertEqual(out.count("ecorder's recordings, 2.0 KB in "), 2, "plan and summary")
+        self.assertNotIn("ecordings among the logs", out, "which names them a second time")
+        self.assertEqual({path for path in self.dirs.state.rglob("*") if path.is_file()},
+                         {segment, *beside})
+        self.assertEqual(segment.stat().st_size, 2000)
+        self.removed("--delete-data")
+        self.assertEqual({path for path in self.dirs.state.rglob("*") if path.is_file()},
+                         set(beside))
+
+    def test_recordings_of_a_ring_that_the_settings_name_no_longer_do_not_go_with_the_logs(self):
+        """The setting put the ring among the logs once and was changed later."""
+        self.everything()
+        old = self.dirs.state / "old ring"
+        segments = {self.recording(where=old), self.recording("a", where=old)}
+        out = self.removed()
+        self.assertEqual({path for path in self.dirs.state.rglob("*") if path.is_file()},
+                         segments)
+        for said in ("  recordings among the logs, 4.0 KB in ", "  Recordings among the logs, "):
+            self.assertIn(said, out)
+        shutil.rmtree(self.dirs.data)
+        shutil.rmtree(self.dirs.config)
+        self.assertEqual(uninstall.look(self.dirs).data, ("the recordings",))
+        self.removed("--delete-data")
+        self.assertEqual(os.listdir(old), [], "JobOS did not make it")
+
+    def test_the_home_of_the_account_stays_also_where_it_is_one_of_the_directories(self):
+        """An account whose home is a directory `jobos`, beside which a variable places JobOS's
+        files. It stays when nothing else is in it, too."""
+        for name in ("state", "data"):
+            with self.subTest(name), self.copy(self.tmp / f"copy {name}"):
+                home = getattr(self.dirs, name)
+                log = self.put(self.dirs.state / "server.log")
+                records = self.put(self.dirs.data / "server.db")
+                with mock.patch.dict(os.environ, {"HOME": str(home), "USERPROFILE": str(home)}):
+                    self.removed("--delete-data")
+                self.assertFalse(log.exists() or records.exists())
+                self.assertEqual([path.name for path in home.parent.iterdir()], [name])
+
+    NOT = "What a link leads to is not removed, because other things of yours can be there."
+
+    def no_line_names(self, directory, out):
+        """No command among what was printed has this directory in it."""
+        self.assertEqual([line for line in re.findall("`([^`]*)`", out) if str(directory) in line],
+                         [])
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_a_link_stays_with_the_directory_that_holds_it(self):
+        """To a directory in the place of one of JobOS's, to one of JobOS's directories, to a file,
+        and to nothing."""
+        self.everything()
+        disk = self.tmp.resolve() / "disk"
+        os.rename(self.dirs.data / "jobs", disk)
+        links = {self.dirs.data / "jobs": disk, self.dirs.data / "jobs2": self.tmp / "nowhere",
+                 self.dirs.state / "archive": self.dirs.data / "ring",
+                 self.dirs.state / "reader" / "x": disk,
+                 self.dirs.config / "mine": self.dirs.config / "owner-token"}
+        for link, target in links.items():
+            os.symlink(target, link)
+        before = listing(disk)
+        for words in ((), ("--delete-data",)):
+            out = self.removed(*words)
+            self.assertEqual({link: os.readlink(link) for link in links},
+                             {link: str(target) for link, target in links.items()})
+            self.assertEqual(listing(disk), before)
+            self.no_line_names(disk, out)
+        self.assertEqual({path for directory in (self.dirs.config, self.dirs.data, self.dirs.state)
+                          for path in directory.rglob("*") if not path.is_dir()
+                          or path.is_symlink()}, set(links))
+
+    def on_another_disk(self):
+        """The archive is on another disk, with something of the person's beside it, and a pass
+        keeps something here. Returns the directory there."""
+        self.everything()
+        self.put(self.dirs.data / "passes" / "minutes" / "notes.db")
+        disk = self.tmp.resolve() / "disk"
+        os.rename(self.dirs.data / "jobs", disk)
+        self.beside.append(self.neighbor(disk / "x"))
+        return disk
+
+    @unittest.skipUnless(os.name == "nt", "Windows alone has junctions")
+    def test_a_junction_is_a_link(self):
+        import _winapi
+        disk = self.on_another_disk()
+        _winapi.CreateJunction(str(disk), str(self.dirs.data / "jobs"))
+        before = listing(disk)
+        out = self.removed("--delete-data")
+        self.assertEqual(listing(disk), before)
+        self.assertEqual(sorted(os.listdir(self.dirs.data)), ["jobs", "passes"])
+        self.no_line_names(disk, out)
+
+    @unittest.skipUnless(os.name == "posix", "a link stands in for the junction")
+    def test_what_the_system_marks_as_a_junction_is_a_link(self):
+        """To Python a junction is a directory. The mark that Windows gives it tells."""
+        disk, looks = self.on_another_disk(), os.lstat
+        os.symlink(disk, self.dirs.data / "jobs")
+        before = listing(disk)
+
+        def as_windows_does(path, **more):
+            found = looks(path, **more)
+            if not stat.S_ISLNK(found.st_mode):
+                return found
+            return SimpleNamespace(st_mode=stat.S_IFDIR | 0o700, st_size=0, st_uid=found.st_uid,
+                                   st_dev=found.st_dev, st_ino=found.st_ino,
+                                   st_reparse_tag=0xA0000003)
+
+        with mock.patch.object(os, "lstat", as_windows_does):
+            self.assertFalse(uninstall._of_this_account(self.dirs.data / "jobs", stat.S_ISDIR))
+            self.uninstall("--yes", "--delete-data")
+        self.assertEqual(listing(disk), before)
+        self.assertEqual(sorted(os.listdir(self.dirs.data)), ["jobs", "passes"])
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_a_directory_that_is_a_link_itself_stays_with_what_is_behind_it(self):
+        self.everything()
+        self.put(self.dirs.data / "passes" / "minutes" / "notes.db", 40)
+        moved = {}
+        for name in ("config", "data", "state"):
+            where = getattr(self.dirs, name)
+            moved[name] = self.tmp.resolve() / f"disk-{name}"
+            os.rename(where, moved[name])
+            os.symlink(moved[name], where)
+        before = listing(*moved.values())
+        for name, where in moved.items():
+            self.assertIn(f"{getattr(self.dirs, name)} is a link to {where}. {self.NOT}",
+                          uninstall.look(self.dirs).notes)
+        for words in ((), ("--delete-data",)):
+            out = self.removed(*words)
+            self.assertEqual(listing(*moved.values()), before)
+            for name, where in moved.items():
+                self.assertTrue(os.path.islink(getattr(self.dirs, name)))
+                self.no_line_names(where, out)
+            self.assertNotIn("Deleted with them", out)
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_a_link_is_not_removed_as_an_empty_directory(self):
+        """What removes an empty directory on Windows removes a link to a full one as well."""
+        self.everything()
+        links = (self.dirs.data / "ring", self.dirs.data, self.dirs.config)
+        for number, link in enumerate(links):
+            os.rename(link, self.tmp / f"disk-{number}")
+            os.symlink(self.tmp / f"disk-{number}", link)
+        removes = os.rmdir
+
+        def as_windows_does(path, **more):
+            (os.unlink if os.path.islink(path) else removes)(path, **more)
+
+        with mock.patch.object(os, "rmdir", as_windows_does):
+            self.removed()
+        self.assertEqual([link for link in links if not os.path.islink(link)], [])
+        self.assertTrue((self.dirs.data / "ring" / "v-20260314T101500.mkv").exists())
+
+    @unittest.skipUnless(os.name == "posix" and os.getuid() != 0, "needs a directory that is shut")
+    def test_what_the_system_refuses_is_named_with_the_line_and_the_rest_goes(self):
+        self.everything()
+        shut = self.dirs.state / "transcribe" / "acme-20260314T1015-0123"
+        shut.chmod(0o500)
+        self.addCleanup(lambda: shut.exists() and shut.chmod(0o700))
+        out = self.removed("--delete-data")
+        self.assertEqual([path for path in self.dirs.state.rglob("*") if path.is_file()],
+                         [shut / "far.wav"])
+        self.assertIn(f"  {shut / 'far.wav'} cannot be used: Permission denied. "
+                      f"`{uninstall._by_hand(shut / 'far.wav')}` removes it.\n", out)
+        self.assertFalse(self.dirs.data.exists() or self.dirs.config.exists())
+
+    def test_a_file_by_name_that_the_system_refuses_is_named_and_the_others_go(self):
+        found = self.bookkeeping()
+        remove = files.remove
+
+        def refuses(path):
+            if Path(path).name == "tracks.json":
+                raise PermissionError(13, "Permission denied", str(path))
+            return remove(path)
+
+        with mock.patch.object(files, "remove", refuses):
+            out = self.removed()
+        self.assertEqual([path.exists() for path in found], [False, True, False])
+        self.assertIn(f"  {found[1]} cannot be used: Permission denied. "
+                      f"`{uninstall._by_hand(found[1])}` removes it.\n", out)
+        self.assertNotIn("came after the plan was shown", out)
+
+    def test_of_many_files_that_the_system_refuses_the_first_are_named_and_the_rest_counted(self):
+        self.server_is_here()
+        names = [f"acme-20260314T1015{number:02}.jpg" for number in range(uninstall.NAMED + 3)]
+        for name in names:
+            self.put(self.dirs.state / name)
+        remove = files.remove
+
+        def refuses(path):
+            if str(path).endswith(".jpg"):
+                raise PermissionError(13, "Permission denied", str(path))
+            return remove(path)
+
+        with mock.patch.object(files, "remove", refuses):
+            out = self.removed()
+        self.assertEqual([name for name in names if f"{name} cannot be used" in out],
+                         names[:uninstall.NAMED])
+        self.assertIn("  3 more files were refused as well. `jobos uninstall` names them once "
+                      "these are put right.\n", out)
+        self.assertIn(f"  The logs and working files: 1 of {len(names) + 1} are removed from "
+                      f"{self.dirs.state}, 700 bytes.\n", out)
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_a_deletion_does_not_go_on_through_a_link_in_the_place_of_its_notes(self):
+        paths.prepare(self.dirs)
+        kept = self.recording()
+        deletions.add(self.dirs, T0, T0 + 300, None)
+        notes, away = deletions.deletions_file(self.dirs), self.tmp / "elsewhere.json"
+        notes.rename(away)
+        os.symlink(away, notes)
+        before = listing(self.tmp / "elsewhere.json", self.dirs.data)
+        self.assertEqual(uninstall.look(self.dirs).data, ("the recordings",))
+        out = self.removed()
+        self.assertEqual((kept.exists(), os.readlink(notes)), (True, str(away)))
+        self.assertEqual(listing(self.tmp / "elsewhere.json", self.dirs.data), before)
+        self.assertIn(f"No deletion goes on, because {notes} is a link. What is still here of the "
+                      "recordings that one was for stays with the others.\n", out)
+        self.assertNotIn("which you have had deleted", out)
+
+
+class Unplanned(Files):
+    """Computers on which a removal by directories took what nobody was asked about."""
+
+    def held(self, *kept):
+        """What is at these places: each file with its contents, each directory and link."""
+        return {path: known[0::3] for path, known in listing(*map(str, kept)).items()}
+
+    def test_a_personal_file_as_the_log_and_the_records_as_the_status(self):
+        self.server_is_here()
+        mine = self.neighbor(self.home / "Documents" / "x", "diary.txt")
+        files.write_json(self.dirs.config / "recorder.json", {
+            "log_path": str(mine), "status_path": str(self.dirs.data / "server.db")})
+        before = self.held(mine.parent, self.dirs.data)
+        self.uninstall(answers=["y", "n"])
+        self.assertEqual(self.held(mine.parent, self.dirs.data), before)
+
+    def test_a_ring_without_a_whole_path_and_a_deletion_that_was_not_finished(self):
+        """The same names are in the directory in which the command is started and in the
+        account's home."""
+        paths.prepare(self.dirs)
+        self.here = self.tmp / "work"
+        for directory in (self.here, self.home):
+            for start in (T0, T0 + 300):
+                self.recording(start=start, where=directory / "recordings")
+        deletions.add(self.dirs, T0, T0 + 300, None)
+        files.write_json(self.dirs.config / "recorder.json", {"root": "recordings"})
+        before = self.held(self.here, self.home / "recordings")
+        self.uninstall(answers=["y", "n"])
+        self.assertEqual(self.held(self.here, self.home / "recordings"), before)
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_a_deletion_that_was_not_finished_does_not_go_on_behind_a_link(self):
+        """The ring is a link to a directory that is on another disk."""
+        paths.prepare(self.dirs)
+        disk = self.tmp / "disk"
+        for start in (T0, T0 + 300):
+            self.recording(start=start, where=disk)
+        os.symlink(disk, self.dirs.data / "ring")
+        deletions.add(self.dirs, T0, T0 + 300, None)
+        before = self.held(disk)
+        self.uninstall(answers=["y", "n"])
+        self.assertEqual(self.held(disk), before)
+
+    STAYS = (r"What is still here of the recordings from .+, which you had had deleted, stays, "
+             r"because %s\.")
+
+    @unittest.skipUnless(os.name == "posix" and os.getuid() != 0, "needs a directory that is shut")
+    def test_a_deletion_does_not_go_on_where_the_state_directory_takes_no_file(self):
+        """Nobody could note there what has gone, or that one up to the present ends."""
+        for last in (T0 + 300, None):
+            with self.subTest(last), self.copy(self.tmp / f"up to {last}"):
+                paths.prepare(self.dirs)
+                recorded, state = self.recording(), self.dirs.state
+                deletions.add(self.dirs, T0, last, None)
+                before = deletions.deletions_file(self.dirs).read_bytes()
+                state.chmod(0o500)
+                self.addCleanup(state.chmod, 0o700)
+                _, out, _ = self.uninstall("--yes")
+                plan, _, summary = out.partition("Removing the files.")
+                why = f"no file can be made in {state}"
+                self.assertIn(f"No deletion goes on, because {why}. What is still here of the "
+                              "recordings that one was for stays with the others.\n", plan)
+                self.assertNotIn("which you have had deleted", plan)
+                self.assertRegex(summary, self.STAYS % re.escape(why))
+                self.assertNotIn("could not go on", summary)
+                self.assertTrue(recorded.exists())
+                self.assertEqual(deletions.deletions_file(self.dirs).read_bytes(), before)
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_what_was_set_aside_behind_a_link_while_the_ring_is_elsewhere(self):
+        """The link is the directory of the data, or that of what was set aside."""
+        for number, name in enumerate(("", "set-aside")):
+            with self.subTest(name), self.copy(self.tmp / f"copy {number}"):
+                paths.prepare(self.dirs)
+                films, disk = self.tmp / f"films {number}", self.tmp / f"disk {number}"
+                files.write_json(self.dirs.config / "recorder.json", {"root": str(films)})
+                for where in (films, client_run.set_aside_dir(self.dirs) / "20260313T080000-x"):
+                    self.recording(where=where)
+                (self.dirs.data / name).rename(disk)
+                os.symlink(disk, self.dirs.data / name)
+                deletions.add(self.dirs, T0, T0 + 300, None)
+                before = self.held(films, disk)
+                for answers in (["y", "n"], ["y", "y"]):
+                    self.uninstall(answers=answers)
+                    self.assertEqual(self.held(films, disk), before)
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_a_ring_below_a_link_among_the_logs(self):
+        """The plan says of the link that what it leads to is not removed, and names that by its
+        real place: a link is on the way there too, as on the way to a Mac's temporary directory."""
+        (self.tmp / "disk").mkdir()
+        os.symlink(self.tmp / "disk", self.tmp / "way")
+        films = self.tmp / "way" / "films"
+        for answers in (["y", "n"], ["y", "y"]):
+            with self.subTest(answers), self.copy(self.tmp / f"copy {answers[1]}"):
+                paths.prepare(self.dirs)
+                self.recording(where=films / "ring")
+                deep = self.dirs.state / "deep"
+                os.symlink(films, deep)
+                files.write_json(self.dirs.config / "recorder.json", {"root": str(deep / "ring")})
+                deletions.add(self.dirs, T0, T0 + 300, None)
+                before = self.held(films)
+                _, out, _ = self.uninstall(answers=answers)
+                self.assertEqual(self.held(films), before)
+                self.assertIn(f"{deep} is a link to {os.path.realpath(films)}. "
+                              f"{uninstall.NOT_FOLLOWED}\n", out)
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_a_ring_that_is_a_link_to_files_of_the_persons(self):
+        self.paired()
+        films = self.tmp / "films"
+        for name in ("status.json", "tracks.json", "summer.mkv"):
+            self.put(films / name)
+        self.recording(where=films)
+        (self.dirs.data / "ring").rmdir()
+        os.symlink(films, self.dirs.data / "ring")
+        before = self.held(films)
+        with mock.patch.object(api.Api, "leave", return_value=api.TOLD):
+            self.uninstall(answers=["y", "n"])
+        self.assertEqual(self.held(films), before)
+        self.assertEqual(os.readlink(self.dirs.data / "ring"), str(films))
+
+    @placed_one_by_one
+    def test_the_logs_in_a_directory_in_which_a_pass_keeps_its_files(self):
+        minutes = self.dirs.data / "passes" / "minutes"
+        with mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(minutes / "deep")}):
+            self.server_is_here()
+            theirs = [self.put(path) for path in (
+                minutes / "notes.db", minutes / "deep" / "notes.txt",
+                self.dirs.state / "notes.txt", self.dirs.state / "screen-text" / "words.json")]
+            before = self.held(minutes.parent)
+            self.uninstall("--yes", "--delete-data")
+            log = str(self.dirs.state / "server.log")
+            self.assertEqual(self.held(minutes.parent), {
+                path: known for path, known in before.items() if path != log})
+            self.assertTrue(all(path.exists() for path in theirs))
+            self.assertFalse((self.dirs.data / "server.db").exists())
+
+
+class Since(Files):
+    """What changes between the plan and the removal."""
+
+    def setUp(self):
+        super().setUp()
+        self.server_is_here()
+
+    def test_a_file_of_the_persons_that_came_stays(self):
+        mine = []
+        with self.meanwhile(lambda: mine.extend(self.neighbor(directory / "x") for directory in (
+                self.dirs.config, self.dirs.data / "ring", self.dirs.state))):
+            self.removed("--delete-data")
+        self.whole(*mine)
+
+    def test_what_jobos_wrote_until_its_roles_had_ended_goes_with_its_kind(self):
+        """The recorder closes a file that it had begun, and delivers it to a server on the same
+        computer. The person has said yes to the recordings and to the logs."""
+        with self.meanwhile(lambda: (self.recording(start=T0 + 300),
+                                     self.put(self.dirs.state / "recorder.log"))):
+            out = self.removed("--delete-data")
+        self.assertFalse(self.dirs.data.exists() or self.dirs.state.exists())
+        self.assertNotIn("Could not be removed", out)
+
+    def test_what_the_last_pass_sets_aside_goes_with_the_rest_on_a_yes(self):
+        """An earlier pairing has left a recording in the ring. The question had it in the ring,
+        also where that is outside JobOS's directories."""
+        for name in ("ring", "films"):
+            with self.subTest(name), self.copy(self.tmp / f"with {name}"), mock.patch.multiple(
+                    api.Api, leave=mock.Mock(return_value=api.TOLD),
+                    status=mock.Mock(return_value={"time": 0}),
+                    upload_stands=mock.Mock(return_value={"complete": True})):
+                paths.prepare(self.dirs)
+                if name == "films":
+                    files.write_json(self.dirs.config / "recorder.json",
+                                     {"root": str(self.tmp / name)})
+                self.paired()
+                place = pairing.ring_dir(self.dirs)
+                for start in (T0 - 2 * 86400, T0):
+                    self.recording(start=start)
+                status, out, _ = self.uninstall("--yes", "--delete-data")
+                self.assertEqual((ring.list_segments(place), self.dirs.data.exists()), ([], False))
+                self.assertNotIn("Could not be removed", out)
+                self.assertIn("  Deleted with them: 1 recording of an earlier pairing that no "
+                              "server has, 2.0 KB.\n", out)
+                self.assertIn(f"  The recordings are removed from {self.dirs.data}, 4.0 KB in 2 "
+                              "files.\n" if name == "ring" else
+                              f"  The recorder's recordings are removed from {place}, 2.0 KB in 1 "
+                              "file.\n", out)
+
+    def test_of_a_kind_that_the_question_did_not_name_nothing_goes(self):
+        shutil.rmtree(self.dirs.data)
+        came = []
+        with self.meanwhile(lambda: came.append(self.recording())):
+            status, out, _ = self.uninstall(answers=["y", "y"])
+        self.assertEqual(self.asked[1:], ["Delete the settings as well? It cannot be undone. "
+                                          "[y/N] "])
+        self.assertTrue(came[0].exists())
+        self.assertFalse(self.dirs.config.exists() or self.dirs.state.exists())
+        self.assertIn(f"  {came[0].name} in {came[0].parent} came after the plan was shown, and "
+                      "stays. `jobos uninstall` goes on with it.\n", out)
+        self.assertEqual(status, 1)
+
+    def test_a_file_that_is_another_thing_now_stays(self):
+        """In its place is a directory with a file in it, or a pipe."""
+        log, records = self.dirs.state / "server.log", self.dirs.data / "server.db"
+
+        def change():
+            for path in (log, records):
+                path.unlink()
+            self.neighbor(log / "x")
+            if hasattr(os, "mkfifo"):
+                os.mkfifo(records)
+            else:
+                records.mkdir()
+
+        with self.meanwhile(change):
+            self.removed("--delete-data")
+        self.whole(log / "mine.txt")
+        self.assertTrue(records.exists())
+
+    def test_a_file_that_becomes_another_thing_after_the_last_look_stays(self):
+        takes, log = uninstall._take, self.dirs.state / "server.log"
+
+        def change(one):
+            if one.path == str(log):
+                log.unlink()
+                log.mkdir()
+            return takes(one)
+
+        with mock.patch.object(uninstall, "_take", change):
+            out = self.removed()
+        self.assertTrue(log.is_dir())
+        self.assertIn(f"  {log} is no longer what the plan was made from, and stays.\n", out)
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_nothing_goes_behind_a_link_that_came(self):
+        """In the place of a directory on the way to a recording, and after the last look."""
+        disk, looks, takes = self.tmp / "disk", [], uninstall._take
+
+        def change(one):
+            if not looks:
+                looks.append(one)
+                os.rename(self.dirs.data / "jobs", disk)
+                os.symlink(disk, self.dirs.data / "jobs")
+            return takes(one)
+
+        with mock.patch.object(uninstall, "_take", change):
+            out = self.removed("--delete-data")
+        [there] = [path for path in disk.rglob("*") if path.is_file()]
+        self.assertEqual(there.name, "v-20260314T101500.mkv")
+        self.assertTrue(os.path.islink(self.dirs.data / "jobs"))
+        path = self.dirs.data / "jobs" / there.relative_to(disk)
+        self.assertIn(f"  {path} is no longer what the plan was made from, and stays.\n", out)
+
+    def test_a_file_that_went_by_itself_is_no_failure(self):
+        """Before the last look, or after it."""
+        with self.meanwhile((self.dirs.data / "server.db").unlink):
+            out = self.removed("--delete-data")
+        self.assertFalse(self.dirs.data.exists())
+        self.assertNotIn("Could not be removed", out)
+        log, takes = self.put(self.dirs.state / "server.log"), uninstall._take
+
+        def went(one):
+            log.unlink()
+            return takes(one)
+
+        with mock.patch.object(uninstall, "_take", went):
+            out = self.removed()
+        self.assertFalse(self.dirs.state.exists())
+        self.assertNotIn("Could not be removed", out)
+
+
+class Data(Files):
+    """What becomes of what the person can want to keep."""
+
+    @unittest.skipUnless(os.name == "posix", "Windows gets no line that removes a directory")
+    def test_what_is_kept_is_named_with_the_line_that_deletes_it(self):
+        self.server_is_here()
+        out = self.removed()
+        config, data = self.dirs.config, self.dirs.data
+        self.assertRegex(re.sub(r"[\d.]+ (?:KB|bytes)", "SIZE", out), re.escape(
+            f"Kept:\n  The recordings and the records, SIZE in {data}. "
+            f"`{uninstall._by_hand(data, whole=True)}` deletes that.\n"
+            f"  The settings, SIZE in {config}. "
+            f"`{uninstall._by_hand(config, whole=True)}` deletes that.\n"))
+        self.assertIn(f"  The logs and working files are removed from {self.dirs.state}, 700 "
+                      "bytes in 1 file.\n", out)
+
+    def after(self, out, begins):
+        """What the summary says of something that is kept after its size and its place."""
+        [said] = [row for row in out.splitlines() if row.startswith(f"  {begins}")]
+        return said.partition(". ")[2]
+
+    def line(self, out, begins):
+        """Run the line by hand that the summary gives for what is kept, by the beginning of its
+        sentence, in a shell of the account."""
+        [line] = re.findall("^`(rm -r [^`]*)` deletes that.$", self.after(out, begins))
+        subprocess.run(line, shell=True, check=True, env={"PATH": "/usr/bin:/bin"})
+
+    SEGMENTS = "the files with names like `v-20260314T101500.mkv`"
+
+    @unittest.skipUnless(os.name == "posix", "runs a shell")
+    def test_what_a_pass_keeps_has_a_line_and_the_data_around_it_the_names(self):
+        self.server_is_here()
+        notes = self.put(self.dirs.data / "passes" / "minutes" / "notes.db", 40)
+        (notes.parent / "empty").mkdir()
+        out = self.removed()
+        self.assertEqual(self.after(out, "The recordings and the records, "),
+                         f"They are `server.db` and {self.SEGMENTS}.")
+        before = [path for path in self.dirs.data.rglob("*") if path.is_file() and path != notes]
+        self.line(out, "What the passes of installed packages keep, ")
+        self.assertEqual([path for path in self.dirs.data.rglob("*") if path.is_file()], before)
+        self.assertFalse((self.dirs.data / "passes").exists())
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_with_a_link_among_what_a_pass_keeps_no_line_is_given(self):
+        notes = self.put(self.dirs.data / "passes" / "minutes" / "notes.db", 40)
+        os.symlink(self.tmp, notes.parent / "x")
+        self.assertIn("  What the passes of installed packages keep, 40 bytes in "
+                      f"{self.dirs.data / 'passes'}.\n", self.removed())
+
+    def test_recordings_beside_the_settings_are_told_by_their_names_and_so_are_the_settings(self):
+        """The recorder's settings can have the ring there. Its directory is not one that JobOS
+        gives a name, and is named as such, so no line removes it either."""
+        ring_dir = self.dirs.config / "deep"
+        self.server_is_here()
+        files.write_json(self.dirs.config / "recorder.json", {"root": str(ring_dir)})
+        self.recording()
+        out = self.removed()
+        self.assertEqual(self.after(out, "The settings, "),
+                         "They are `owner-token`, `recorder.json` and `server.json`.")
+        self.assertEqual(self.after(out, "The recorder's recordings, "),
+                         f"They are {self.SEGMENTS}.")
+        self.assertIn(f"  deep in {self.dirs.config}.\n", out)
+
+    def test_beside_something_of_the_persons_no_line_is_given(self):
+        """A file at the top, one in a directory of JobOS's, a directory with nothing in it, and a
+        link. The settings, beside which nothing is, have their line."""
+        changes = [lambda: self.neighbor(self.dirs.data / "x"),
+                   lambda: self.neighbor(self.dirs.data / "jobs" / "acme" / "recordings" / "x"),
+                   lambda: (self.dirs.data / "x").mkdir()]
+        if os.name == "posix":
+            changes.append(lambda: os.symlink(self.tmp, self.dirs.data / "jobs" / "x"))
+        for number, change in enumerate(changes):
+            with self.subTest(number), self.copy(self.tmp / f"copy {number}"):
+                self.server_is_here()
+                change()
+                out = self.removed()
+                self.assertEqual(self.after(out, "The recordings and the records, "),
+                                 f"They are `server.db` and {self.SEGMENTS}.")
+                line = uninstall._by_hand(self.dirs.config, whole=True)
+                self.assertEqual(self.after(out, "The settings, "), f"`{line}` deletes that." if
+                                 line else "They are `owner-token` and `server.json`.")
+
+    @placed_one_by_one
+    def test_no_line_names_a_directory_with_another_of_the_three_or_with_the_home(self):
+        """Also where nothing of the other is in it: the other leads to it, or it is the home."""
+        records = "It is `server.db`."
+        self.put(self.dirs.data / "server.db")
+        with mock.patch.dict(os.environ, {"HOME": str(self.dirs.data),
+                                          "USERPROFILE": str(self.dirs.data)}):
+            self.assertEqual(self.after(self.removed(), "The records, "), records)
+        if os.name == "posix":
+            for name in ("config", "state"):
+                self.assertFalse(getattr(self.dirs, name).exists())
+                os.symlink(self.dirs.data, getattr(self.dirs, name))
+                self.assertEqual(self.after(self.removed(), "The records, "), records)
+                getattr(self.dirs, name).unlink()
+            self.line(self.removed(), "The records, ")
+            self.assertFalse(self.dirs.data.exists())
+
+    @placed_one_by_one
+    def test_no_line_names_a_directory_among_what_a_pass_keeps(self):
+        with mock.patch.dict(os.environ, {
+                "XDG_STATE_HOME": str(self.dirs.data / "passes" / "minutes")}):
+            self.recording(where=self.dirs.state)
+            self.put(self.dirs.data / "passes" / "minutes" / "notes.db")
+            out = self.removed()
+            self.assertEqual(self.after(out, "Recordings among the logs, "),
+                             f"They are {self.SEGMENTS}.")
+            self.assertNotIn("deletes that", out)
+
+    @placed_one_by_one
+    def test_no_line_names_a_directory_in_which_other_programs_keep_theirs_too(self):
+        """The directory in which each program of the account has its settings, or its state, is
+        among what a pass keeps. JobOS has nothing of its own there, or not any more. With a home
+        that was named, systemd still has there what starts at login."""
+        keeps = "What the passes of installed packages keep, "
+        for variable, named in (("XDG_CONFIG_HOME", False), ("XDG_STATE_HOME", False),
+                                ("XDG_CONFIG_HOME", True)):
+            with (self.subTest(variable, named=named),
+                  self.copy(self.tmp / "named") if named else contextlib.nullcontext()):
+                there = self.dirs.data / "passes" / "minutes"
+                self.put(there / "notes.db")
+                self.put(there / "editor" / "settings.ini")
+                with mock.patch.dict(os.environ, {variable: str(there)}):
+                    self.assertEqual(self.after(self.removed(), keeps), "")
+                self.line(self.removed(), keeps)
+                self.assertFalse(there.exists())
+
+    def test_the_records_are_named_each_and_a_name_beside_them_is_not_among_them(self):
+        beside = self.neighbor(self.dirs.data / "x", "server.db.old")
+        for name in ("server.db", "server.db.before-0.0.1"):
+            self.put(self.dirs.data / name)
+        out = self.removed()
+        self.assertEqual(self.after(out, "The records, "),
+                         "They are `server.db` and `server.db.before-0.0.1`.")
+        self.assertIn(f"  server.db.old in {self.dirs.data}.\n", out)
+        self.whole(beside)
+
+    def test_each_form_of_a_recording_and_of_a_transcript_is_named(self):
+        beside = self.neighbor(self.dirs.data / "x")
+        archive = self.dirs.data / "jobs" / "acme"
+        meeting = archive / "meetings" / "20260314T1015-0123.json"
+        for path, said in (
+                (archive / "recordings" / "c_0123456789ab" / "20260314" / "v-20260314T101500.mkv",
+                 "They are the files with names like `v-20260314T101500.mkv`."),
+                (self.dirs.data / "incoming" / "c_0123456789ab"
+                 / "v-20260314T101500.mkv.0123456789abcdef.part",
+                 "They are the files with names like "
+                 "`v-20260314T101500.mkv.0123456789abcdef.part`."),
+                (meeting, "They are the files with names like `20260314T1015-0123.json`."),
+                (meeting.with_suffix(".txt"),
+                 "They are the files with names like `20260314T1015-0123.txt`."),
+                (meeting.with_name(f"{meeting.name}.ab_9xy01.tmp"),
+                 "They are the files with names like `20260314T1015-0123.txt.ab12cd34.tmp`."),
+                (self.dirs.data / "server.db-wal", "It is `server.db-wal`."),
+                (self.dirs.data / "server.db.before-0.0.1.tmp",
+                 "It is `server.db.before-0.0.1.tmp`.")):
+            with self.subTest(path.name):
+                self.put(path)
+                self.assertEqual(self.after(self.removed(), "The reco"), said)
+                path.unlink()
+        self.whole(beside)
+
+    @placed_one_by_one
+    def test_where_one_directory_holds_the_data_and_the_settings_no_line_is_given(self):
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": os.environ["XDG_DATA_HOME"]}):
+            self.assertEqual(self.dirs.config, self.dirs.data)
+            self.server_is_here()
+            out = self.removed()
+            self.assertNotIn("deletes that", out)
+            self.assertEqual(self.after(out, "The recordings and the records, "),
+                             f"They are `server.db` and {self.SEGMENTS}.")
+            self.assertEqual(self.after(out, "The settings, "),
+                             "They are `owner-token` and `server.json`.")
+            self.assertTrue((self.dirs.data / "server.db").exists())
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_where_the_settings_are_a_link_to_the_data_no_line_is_given(self):
+        self.server_is_here()
+        for path in self.dirs.config.iterdir():
+            os.rename(path, self.dirs.data / path.name)
+        self.dirs.config.rmdir()
+        os.symlink(self.dirs.data, self.dirs.config)
+        before = listing(self.dirs.data)
+        self.assertNotIn("deletes that", self.removed())
+        self.assertEqual(listing(self.dirs.data), before)
+
+    @placed_one_by_one
+    def test_where_no_line_deletes_only_what_it_is_for_none_is_given(self):
+        """All that is beside the settings is in one directory with them."""
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.dirs.data / "deep")}):
+            settings = self.there(self.dirs.config, "server.json")
+            self.put(self.dirs.data / "deep" / "notes.txt", 30)
+            out = self.removed()
+            self.assertIn(f"  deep in {self.dirs.data}\n", out)
+            self.assertIn(f"`{uninstall._by_hand(settings.parent, whole=True)}` deletes that.",
+                          out)
+
+    def test_recordings_that_no_server_has_stay_and_are_counted(self):
+        """The server is away. What a server has confirmed is not counted."""
+        def recorded():
+            self.paired("http://127.0.0.1:1")
+            have = self.recording(start=T0)
+            for start in (T0 + 300, T0 + 600):
+                self.recording(start=start)
+            files.write_json(client_run.uploaded_file(self.dirs),
+                             {have.name: uploader._mark(ring.list_segments(have.parent)[0])})
+
+        recorded()
+        aside = client_run.set_aside_dir(self.dirs) / "20260313T080000-globex"
+        for start in (T0, T0 + 300, T0 + 600):
+            self.recording(start=start, where=aside)
+        out = self.removed()
+        ring_dir = pairing.ring_dir(self.dirs)
+        self.assertEqual(len(ring.list_segments(ring_dir)), 3)
+        self.assertIn(f"  Among them 2 recordings that no server has, 4.0 KB in {ring_dir}.\n", out)
+        self.assertIn("  Among them 3 recordings of an earlier pairing that no server has, 6.0 KB "
+                      f"in {client_run.set_aside_dir(self.dirs)}.\n", out)
+        recorded()
+        out = self.removed("--delete-data")
+        self.assertFalse(self.dirs.data.exists())
+        self.assertIn("  Deleted with them: 2 recordings that no server has, 4.0 KB.\n"
+                      "  Deleted with them: 3 recordings of an earlier pairing that no server has, "
+                      "6.0 KB.\n", out)
+
+    def test_a_recording_that_the_system_refuses_is_not_said_to_be_deleted(self):
+        paths.prepare(self.dirs)
+        first, second = (self.recording(start=T0 + 300 * number) for number in range(2))
+        remove = files.remove
+
+        def refuses(path):
+            if Path(path) == first:
+                raise PermissionError(13, "Permission denied", str(path))
+            return remove(path)
+
+        with mock.patch.object(files, "remove", refuses):
+            out = self.removed("--delete-data")
+        self.assertEqual((first.exists(), second.exists()), (True, False))
+        self.assertIn("  Deleted with them: 1 recording that no server has, 2.0 KB.\n", out)
+        self.assertIn(f"  The recordings: 1 of 2 are removed from {self.dirs.data}, 2.0 KB.\n",
+                      out)
+
+    def test_a_stretch_that_was_deleted_and_is_still_here_goes_at_the_persons_earlier_word(self):
+        """The recorder would have removed it as soon as it could."""
+        paths.prepare(self.dirs)
+        gone = [self.recording(start=T0), self.recording("a", start=T0)]
+        kept = self.recording(start=T0 + 900)
+        entry = deletions.add(self.dirs, T0, T0 + 300, None)
+        self.assertTrue(entry.here)
+        [named] = [str(one) for one in uninstall.look(self.dirs).removed if "deleted" in one.what]
+        stretch = uninstall._stretch(entry, time.time())
+        self.assertEqual(named, f"2 recordings {stretch}, which you have had deleted and which "
+                                "are still here, 4.0 KB")
+        plan = uninstall.look(self.dirs)
+        self.assertEqual([(one.what, one.size) for one in plan.kept], [
+            ("the recordings", 2000), ("among them 1 recording that no server has", 2000)],
+            "what goes with the first yes is not said to be kept")
+        self.assertEqual(plan.data, ("the recordings",))
+        out = self.removed()
+        self.assertEqual([path.exists() for path in (*gone, kept)], [False, False, True])
+        self.assertIn(f"  2 recordings {stretch}, which you had had deleted, went now.\n", out)
+        self.assertNotIn("list of what", out)
+        self.assertFalse(self.dirs.state.exists())
+
+    def test_nothing_is_asked_about_recordings_that_go_at_the_persons_earlier_word(self):
+        """In the ring, outside JobOS's directories as well, and among what was set aside."""
+        outside = self.tmp / "films"
+        for number, root in enumerate((None, outside)):
+            with self.subTest(root=root), self.copy(self.tmp / f"copy {number}"):
+                paths.prepare(self.dirs)
+                if root:
+                    files.write_json(self.dirs.config / "recorder.json", {"root": str(root)})
+                gone = [self.recording(), self.recording(
+                    where=client_run.set_aside_dir(self.dirs) / "20260313T080000-globex")]
+                deletions.add(self.dirs, T0, T0 + 300, None)
+                plan = uninstall.look(self.dirs)
+                self.assertEqual(plan.data, ("the settings",) if root else ())
+                self.assertEqual([one.what for one in plan.kept],
+                                 ["the settings"] if root else [])
+                self.removed()
+                self.assertEqual([path.exists() for path in gone], [False, False])
+
+    def test_what_was_recorded_after_a_deletion_that_was_broken_off_stays(self):
+        """Its stretch reached to the moment at which it was asked for."""
+        paths.prepare(self.dirs)
+        gone, kept = self.recording(start=T0), self.recording(start=T0 + 900)
+        deletions.note(self.dirs, deletions.add(self.dirs, T0, None, None), asked=T0 + 600)
+        self.removed()
+        self.assertEqual([gone.exists(), kept.exists()], [False, True])
+
+    def test_a_recording_that_was_deleted_on_the_server_goes_with_the_first_yes(self):
+        """The recorder could not remove it when it learned of that, and has noted its name."""
+        paths.prepare(self.dirs)
+        gone, kept = self.recording(start=T0), self.recording(start=T0 + 900)
+        self.deleted_on_the_server(gone)
+        plan = uninstall.look(self.dirs)
+        [named] = [str(one) for one in plan.removed if "deleted" in one.what]
+        self.assertEqual(named, "1 recording whose time was deleted on the server and which is "
+                                "still here, 2.0 KB")
+        self.assertEqual([(one.what, one.size) for one in plan.kept], [
+            ("the recordings", 2000), ("among them 1 recording that no server has", 2000)])
+        out = self.removed()
+        self.assertEqual([gone.exists(), kept.exists()], [False, True])
+        self.assertIn("  1 recording whose time was deleted on the server went now.\n", out)
+
+    def test_an_agent_in_which_something_is_left_keeps_the_list(self):
+        self.agent()
+        self.hermes = [sys.executable, str(self.tmp / "hermes.py")]
+        self.there(self.dirs.config, "server.json")
+        with mock.patch.dict(os.environ, {"FAKE_HERMES_FAILS": "cron remove"}):
+            out = self.removed("--delete-data")
+        self.assertEqual(os.listdir(self.dirs.config), ["agents.json"])
+        self.assertEqual(len(hermes.known_agents(self.dirs)), 1)
+        self.assertIn("  JobOS's list of agents stays in "
+                      f"{self.dirs.config / 'agents.json'}, for the agents in which something is "
+                      "left.\n", out)
+        self.removed("--delete-data")
+        self.assertFalse(self.dirs.config.exists())
+
+    def test_an_agent_that_an_older_jobos_did_not_list_is_on_the_list_as_long_as_it_needs_to(self):
+        """When its settings are gone, nothing else tells that it had the plugin."""
+        self.agent()
+        self.hermes = [sys.executable, str(self.tmp / "hermes.py")]
+        self.there(self.dirs.config, "server.json")
+        hermes.agents_file(self.dirs).unlink()
+        with mock.patch.dict(os.environ, {"FAKE_HERMES_FAILS": "cron remove"}):
+            out = self.removed("--delete-data")
+        self.assertIn("The daily job `jobos-evening` ", out)
+        self.assertIn(f"JobOS's list of agents stays in {hermes.agents_file(self.dirs)}, ", out)
+        out = self.removed("--delete-data")
+        self.assertIn("The daily job `jobos-evening` of the Hermes agent at ", out)
+        self.assertFalse(self.dirs.config.exists())
+
+
+class Covered(Files):
+    """A recording that the person has had deleted is still here, because the deletion could not go
+    on. No server gets it, now or from a JobOS that is installed later: the list of deletions stays
+    with it."""
+
+    LIST = "the list of what you asked to be deleted"
+    WITH = f"{LIST}, which keeps a JobOS installed later from delivering it"
+
+    def setUp(self):
+        super().setUp()
+        self.beside = []
+
+    def one_of_two(self):
+        """Two recordings, and a deletion of the first. Returns both."""
+        paths.prepare(self.dirs)
+        recorded = [self.recording(start=T0 + 600 * number) for number in range(2)]
+        deletions.add(self.dirs, T0, T0 + 300, None)
+        return recorded
+
+    def sentence(self):
+        """The sentence about the list, up to where it says how to delete it."""
+        path = deletions.deletions_file(self.dirs)
+        return f"{self.WITH}, {path.stat().st_size} bytes in {path.parent}"
+
+    def a_later_jobos_delivers(self, before=lambda known: None, root=None):
+        """The names that it sends, to a server that takes everything. It is paired with the same
+        server for the same job, and its settings give the place of the recordings. `before` is
+        what happens before the pairing is in force."""
+        files.remove(self.dirs.config / "recorder.json")
+        if root:
+            files.write_json(self.dirs.config / "recorder.json", {"root": str(root)})
+        before(self.paired())
+        self.paired()
+        with mock.patch.object(api.Api, "status", return_value={"time": 0}), mock.patch.object(
+                api.Api, "upload_stands", return_value={"complete": True}) as asked:
+            client_run.deliver_the_rest(self.dirs)
+        return [call.args[0] for call in asked.mock_calls]
+
+    def sets_aside(self, known):
+        """What `jobos client pair` does first. Nothing tells it for whom the ring was recorded,
+        because the state directory went."""
+        files.remove(pairing.recorded_for_file(self.dirs))
+        client_run.set_aside(self.dirs, known)
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_the_list_stays_where_a_deletion_does_not_go_on(self):
+        """And with a yes to the second question, which names it, it goes with the recordings. It
+        stays then as well where those are that nobody could look at or delete."""
+        def unknown():
+            files.write_json(self.dirs.config / "recorder.json", {"root": "recordings"})
+
+        def behind(name):
+            def moves():
+                path = self.dirs.data / name if name == "ring" else self.dirs.state / name
+                there = self.tmp / f"elsewhere {self.dirs.data.parent.name}"
+                if path.exists():
+                    path.rename(there)
+                else:
+                    files.write_json(there, {})
+                os.symlink(there, path)
+            return moves
+
+        for name, happens, goes in (("not-known", unknown, False), ("ring", behind("ring"), False),
+                                    ("uploaded", behind("uploaded.json"), True)):
+            for words in ((), ("--delete-data",)):
+                with self.subTest(name, words=words), \
+                        self.copy(self.tmp / f"{name}-{len(words)}"):
+                    covered, other = self.one_of_two()
+                    happens()
+                    path, listed = deletions.deletions_file(self.dirs), self.sentence()
+                    before, plan = path.read_bytes(), uninstall.look(self.dirs)
+                    self.assertIn(listed, map(str, plan.kept))
+                    self.assertEqual(self.LIST in plan.data, goes)
+                    self.assertEqual([one.size for one in plan.removed
+                                      if one.what == uninstall.LOGS], [0], "an empty lock alone")
+                    out = self.removed(*words)
+                    kept = self.group(out, "Kept:")
+                    plan, _, summary = out.partition("Removing the files.")
+                    self.assertEqual(f"Kept in any case:\n  {listed}\n" in plan, not goes)
+                    if words and goes:
+                        self.assertFalse(path.exists())
+                        self.assertNotIn(self.LIST, summary)
+                    else:
+                        self.assertEqual(path.read_bytes(), before)
+                        self.assertIn(f"T{listed[1:]}. " + (
+                            "It is `deletions.json`." if goes
+                            else f"`rm -r {self.dirs.state}` deletes that."), kept)
+                    # What is still behind a link is set aside by the next `jobos client pair`.
+                    self.assertEqual(covered.exists(), not words or name == "ring")
+                    self.assertEqual(self.a_later_jobos_delivers(self.sets_aside if words
+                                                                 else lambda known: None),
+                                     [] if words else [other.name])
+
+    def test_the_list_stays_for_recordings_on_a_disk_that_is_not_attached(self):
+        """Whatever is answered: they are there again once it is."""
+        for words in ((), ("--delete-data",)):
+            with self.subTest(words=words), self.copy(self.tmp / f"copy {len(words)}"):
+                disk, away = self.tmp / f"disk {len(words)}", self.tmp / f"away {len(words)}"
+                paths.prepare(self.dirs)
+                files.write_json(self.dirs.config / "recorder.json", {"root": str(disk / "ring")})
+                _, other = self.one_of_two()
+                held = deletions.deletions_file(self.dirs).read_bytes()
+                disk.rename(away)
+                plan = uninstall.look(self.dirs)
+                self.assertIn(f"The recordings in {disk / 'ring'} are not counted, delivered or "
+                              "deleted, because that directory is not there, and no deletion goes "
+                              "on.", plan.notes)
+                self.assertIn(self.sentence(), map(str, plan.kept))
+                self.assertNotIn(self.LIST, plan.data)
+                kept = self.group(self.removed(*words), "Kept:")
+                self.assertIn(f"The recordings in {disk / 'ring'} stay, because that directory is "
+                              "not there.", kept)
+                self.assertIn(self.sentence()[1:], " ".join(kept))
+                self.assertEqual(deletions.deletions_file(self.dirs).read_bytes(), held)
+                away.rename(disk)
+                self.assertEqual(self.a_later_jobos_delivers(root=disk / "ring"), [other.name])
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_a_list_behind_a_link_is_not_written(self):
+        """The end of a deletion up to now would be written down in it."""
+        self.one_of_two()
+        path, there = deletions.deletions_file(self.dirs), self.tmp / "a list of mine.json"
+        [made] = deletions.entries(self.dirs)
+        files.write_json(there, [{**asdict(made), "last": None}])
+        path.unlink()
+        os.symlink(there, path)
+        held = there.read_bytes()
+        for words in ((), ("--delete-data",)):
+            self.removed(*words)
+            self.assertEqual((path.is_symlink(), there.read_bytes()), (True, held))
+
+    def test_a_damaged_list_stays_after_a_yes_with_any_recording_that_does_not_go(self):
+        """Any can be one that it covers."""
+        def refused(where):
+            def happens():
+                if where:
+                    files.write_json(self.dirs.config / "recorder.json", {"root": str(where)})
+                recorded, remove = self.recording(where=where), files.remove
+
+                def refuses(path):
+                    if Path(path) == recorded:
+                        raise PermissionError(13, "Permission denied", str(path))
+                    return remove(path)
+
+                return mock.patch.object(files, "remove", refuses)
+            return happens
+
+        def not_known():
+            files.write_json(self.dirs.config / "recorder.json", {"root": "recordings"})
+            return contextlib.nullcontext()
+
+        for number, happens in enumerate((refused(None), refused(self.tmp / "films"), not_known,
+                                          contextlib.nullcontext)):
+            with self.subTest(number=number), self.copy(self.tmp / f"copy {number}"):
+                paths.prepare(self.dirs)
+                path = self.damaged("{")
+                with happens():
+                    out = self.removed("--delete-data").partition("Removing the files.")[2]
+                self.assertEqual((path.exists(), self.LIST[1:] in out), (number < 3,) * 2)
+
+    def test_the_list_stays_with_a_recording_that_the_system_refuses(self):
+        """The plan could not know that. The next `jobos uninstall` goes on with both."""
+        covered, other = self.one_of_two()
+        remove = files.remove
+
+        def refuses(path):
+            if path == covered:
+                raise PermissionError(13, "Permission denied", str(path))
+            return remove(path)
+
+        self.assertNotIn(self.LIST, uninstall.look(self.dirs).data)
+        with mock.patch.object(files, "remove", refuses):
+            out = self.removed()
+        self.assertIn(f"T{self.sentence()[1:]}.", " ".join(self.group(out, "Kept:")))
+        self.assertIn(f"{covered} cannot be used: Permission denied.",
+                      " ".join(self.group(out, "Could not be removed:")))
+        self.removed()
+        self.assertEqual((covered.exists(), other.exists(), self.dirs.state.exists()),
+                         (False, True, False))
+
+    def test_the_list_stays_after_a_yes_too_with_a_recording_that_the_system_refuses(self):
+        """It goes after every recording, and not where one that it covers did not go."""
+        for number, stays in ((0, True), (1, False)):
+            with self.subTest(number=number), self.copy(self.tmp / f"copy {number}"):
+                recorded = self.one_of_two()
+                path, remove = deletions.deletions_file(self.dirs), files.remove
+
+                def refuses(one):
+                    if Path(one) == recorded[number]:
+                        raise PermissionError(13, "Permission denied", str(one))
+                    self.assertTrue(Path(one) != path or number == 1 and not recorded[0].exists())
+                    return remove(one)
+
+                with mock.patch.object(files, "remove", refuses):
+                    out = self.removed("--delete-data")
+                self.assertEqual([one.exists() for one in (*recorded, path)],
+                                 [number == 0, number == 1, stays])
+                self.assertEqual(self.WITH[1:] in out.partition("Removing the files.")[2], stays)
+                self.removed("--delete-data")
+                self.assertFalse(self.dirs.state.exists() or self.dirs.data.exists())
+
+    def test_a_deletion_up_to_now_ends_when_it_was_asked_for(self):
+        """Its command was broken off a moment ago, and the person has paused recording for a reason
+        of their own. The recorder ends such a stretch in the same way."""
+        for paired in (False, True):
+            with self.subTest(paired=paired), self.copy(self.tmp / f"copy {paired}"):
+                known = self.paired() if paired else None
+                paths.prepare(self.dirs)
+                now = int(time.time())
+                before, after = self.recording(start=now - 1800), self.recording(start=now - 20)
+                os.utime(after, (now - 5,) * 2)
+                made = deletions.add(self.dirs, now - 3600, None, known)
+                files.write_json(deletions.deletions_file(self.dirs),
+                                 [{**asdict(made), "asked": now - 30}])
+                pairing.pause(pairing.paused_flag(self.dirs))
+                plan, stretch = uninstall.look(self.dirs), uninstall._stretch(
+                    replace(made, last=now - 30), now)
+                self.assertIn(f"1 recording {stretch}, which you have had deleted and which is "
+                              "still here, 2.0 KB", map(str, plan.removed))
+                self.assertIn(("among them 1 recording that no server has" if not paired
+                               else "the recordings", 2000),
+                              [(one.what, one.size) for one in plan.kept])
+                self.assertEqual("; 1 recording is offered to it first" in str(plan.removed[0]),
+                                 paired)
+                asked = []
+                with mock.patch.object(api.Api, "leave", return_value=api.TOLD), \
+                        mock.patch.object(api.Api, "upload_stands",
+                                          return_value={"complete": True}) as sent, \
+                        mock.patch.object(api.Api, "delete", lambda _, *words: asked.append(words)
+                                          or {"number": 1, "recordings": 0, "bytes": 0, "notes": 0,
+                                              "meetings": 0, "unfinished": 0, "removed": None}):
+                    out = self.removed()
+                self.assertEqual((before.exists(), after.exists()), (False, True))
+                self.assertIn(f"  1 recording {stretch}, which you had had deleted, went now.\n",
+                              out)
+                self.assertEqual(asked, [(made.id, now - 3600, now - 30)] if paired else [])
+                self.assertEqual([call.args[0] for call in sent.mock_calls],
+                                 [after.name] if paired else [])
+                self.assertFalse(self.dirs.state.exists())
+
+    LISTS = {
+        "no JSON": "{", "no list": {"deletions": []}, "no entry": ["x"],
+        "no identifier": [{"first": T0, "last": T0 + 300, "asked": T0 + 900}],
+        "text for a moment": [{"first": str(T0)}], "no request of JobOS's": [{"request": "later"}],
+        "an end that is still to come": [{"last": 2 ** 40}],
+        "all time, asked for in the future": [{"first": 0, "asked": 2 ** 40}],
+        "an end before the beginning": [{"last": T0 - 1}],
+        "a stretch of no length": [{"last": T0}],
+        "a beginning after it was asked for": [{"first": T0 + 900, "last": T0 + 1200}],
+        "a beginning before 1970": [{"first": -5}],
+        "names and a stretch": [{"names": ["v-20260314T101500.mkv"]}],
+        "no names": [{"first": 0, "last": 0, "names": []}],
+        "one of two": [{"id": "1" * 32}, {"last": 2 ** 40}],
+        "the other one up to now": [{"id": "1" * 32, "last": None}, {"last": 2 ** 40}],
+    }
+
+    def damaged(self, held):
+        """The list holds this. An entry has what is right but for what is given."""
+        if isinstance(held, list) and all(isinstance(one, dict) and "asked" not in one
+                                          or one == {"first": 0, "asked": 2 ** 40}
+                                          for one in held):
+            held = [{"id": "0" * 32, "first": T0, "last": T0 + 300, "asked": T0 + 900, **one}
+                    for one in held]
+        path = deletions.deletions_file(self.dirs)
+        path.write_text(held if isinstance(held, str) else json.dumps(held), encoding="utf-8")
+        return path
+
+    def test_nothing_goes_on_of_a_list_that_jobos_has_not_written(self):
+        """The computer leaves its server all the same. The list stays until the recordings go."""
+        for number, (told, held) in enumerate(self.LISTS.items()):
+            with self.subTest(told), self.copy(self.tmp / f"copy {number}"):
+                self.paired()
+                recorded = [self.recording(start=T0 + 600 * number) for number in range(2)]
+                path = self.damaged(held)
+                before = path.read_bytes()
+                with mock.patch.object(api.Api, "leave", return_value=api.TOLD), \
+                        mock.patch.object(api.Api, "upload_stands") as sent, \
+                        mock.patch.object(api.Api, "delete") as asked:
+                    plan = uninstall.look(self.dirs)
+                    out = self.removed()
+                    self.assertEqual((sent.mock_calls, asked.mock_calls), ([], []))
+                self.assertIsNone(pairing.load(self.dirs))
+                self.assertEqual([one.exists() for one in recorded], [True, True])
+                self.assertEqual(path.read_bytes(), before)
+                self.assertEqual(os.listdir(self.dirs.state), [path.name])
+                self.assertIn(plan.unused, ("it does not hold a list of deletions",
+                                            "it holds a deletion that JobOS has not written"))
+                said = f"because {path} cannot be used: {plan.unused}."
+                shown, _, summary = out.partition("Removing the files.")
+                self.assertIn(said, shown)
+                self.assertIn(said, summary)
+                self.assertIn(f"  T{self.LIST[1:]}, which cannot be used and keeps a JobOS "
+                              f"installed later from delivering anything, {len(before)} bytes in "
+                              f"{path.parent}. ", summary)
+                self.assertNotIn("offered to it first", shown)
+                self.assertIn(self.LIST, plan.data)
+                self.removed("--delete-data")
+                self.assertFalse(self.dirs.state.exists() or self.dirs.data.exists())
+
+    def test_the_recorder_makes_no_pass_where_the_list_cannot_be_used_and_all_is_to_go(self):
+        """An older one takes such a list for an empty one, and would deliver what it covers."""
+        self.paired()
+        self.recording()
+        self.damaged("{")
+        ends, held = uninstall._end_recorder, []
+
+        def ended(*words):
+            held.append(ends(*words))
+            return held[-1]
+
+        with mock.patch.object(uninstall, "_end_recorder", ended), \
+                mock.patch.object(api.Api, "leave", return_value=api.TOLD):
+            self.removed("--delete-data")
+        self.assertEqual(held, [set()])
+        self.assertFalse(self.dirs.data.exists())
+
+    def finished(self):
+        """A deletion of the first of two recordings, after which nothing was here. The server has
+        refused it for good, and it is kept for a week, to be said to the person."""
+        entry = deletions.add(self.dirs, T0, T0 + 300, self.paired())
+        deletions.note(self.dirs, entry, here=False, shut=True, request=deletions.CLOSED,
+                       reason="too_old", words="It is too old.", closed=int(time.time()))
+        self.assertEqual([one.here for one in deletions.entries(self.dirs)], [False])
+        pairing.clear(self.dirs)
+        return entry
+
+    def test_a_list_that_covers_nothing_here_goes_with_the_working_files(self):
+        """Where nobody can tell whether it does, because the settings of the recorder do not say
+        where the recordings are or cannot be read, it stays."""
+        settings = {"none": None, "of no whole path": lambda path: files.write_json(
+            path, {"root": "recordings"}), "not to be read": Path.mkdir}
+        for number, (told, make) in enumerate(settings.items()):
+            with self.subTest(told), self.copy(self.tmp / f"copy {number}"):
+                stretch = uninstall._stretch(self.finished(), time.time())
+                if make:
+                    make(self.dirs.config / "recorder.json")
+                plan, stays = uninstall.look(self.dirs), make is not None
+                self.assertEqual(any(self.LIST in one.what for one in plan.kept), stays)
+                self.assertNotIn(self.LIST, plan.data)
+                named, out = self.sentence()[1:], self.removed()
+                self.assertEqual(named in out, stays)
+                self.assertEqual(f"What is still here of the recordings {stretch}, which you had "
+                                 "had deleted, stays, because where the recorder keeps its "
+                                 "recordings is not known.\n" in out, stays)
+                self.assertEqual(deletions.deletions_file(self.dirs).exists(), stays)
+
+    def test_what_a_disk_brings_back_after_a_deletion_goes_and_the_list_after_it(self):
+        """No pass delivers it, so it is neither offered to the server nor said to be one that no
+        server has."""
+        entry = self.finished()
+        back, other = (self.recording(start=T0 + 600 * number) for number in range(2))
+        self.assertEqual(deletions.covered(self.dirs), {back.name})
+        self.paired()
+        self.assertIn("; 1 recording is offered to it first",
+                      str(uninstall.look(self.dirs).removed[0]))
+        pairing.clear(self.dirs)
+        plan, stretch = uninstall.look(self.dirs), uninstall._stretch(entry, time.time())
+        self.assertIn(f"1 recording {stretch}, which you have had deleted and which is still here, "
+                      "2.0 KB", map(str, plan.removed))
+        self.assertEqual([one.what for one in plan.kept],
+                         ["the recordings", "among them 1 recording that no server has"])
+        out = self.removed()
+        self.assertIn(f"  1 recording {stretch}, which you had had deleted, went now.\n", out)
+        self.assertEqual((back.exists(), other.exists()), (False, True))
+        self.assertNotIn(self.LIST, out)
+        self.assertFalse(self.dirs.state.exists())
+
+    def test_the_list_stays_after_a_deletion_whose_recordings_are_on_a_disk_that_is_away(self):
+        """After a yes and a no and after two yeses. What the disk brings back is not delivered."""
+        for number, words in enumerate(((), ("--delete-data",))):
+            with self.subTest(words), self.copy(self.tmp / f"copy {number}"):
+                disk, away = self.tmp / f"disk {number}", self.tmp / f"away {number}"
+                self.finished()
+                files.write_json(self.dirs.config / "recorder.json", {"root": str(disk)})
+                _, other = (self.recording(start=T0 + 600 * one, where=disk) for one in range(2))
+                disk.rename(away)
+                self.assertIn(self.sentence()[1:], self.removed(*words))
+                away.rename(disk)
+                self.assertEqual(self.a_later_jobos_delivers(root=disk), [other.name])
+
+    @unittest.skipUnless(os.name == "posix", "makes a link")
+    def test_what_is_back_behind_a_link_stays_with_the_list_and_is_told_of(self):
+        """Where nothing of a finished deletion is there, nothing is said of it, and its list
+        goes."""
+        for back in (True, False):
+            with self.subTest(back), self.copy(self.tmp / f"copy {back}"):
+                stretch = uninstall._stretch(self.finished(), time.time())
+                one = self.recording(start=T0 if back else T0 + 600)
+                ring_dir, there = pairing.ring_dir(self.dirs), self.tmp / f"elsewhere {back}"
+                ring_dir.rename(there)
+                os.symlink(there, ring_dir)
+                named, out = self.sentence()[1:], self.removed()
+                self.assertTrue(one.exists())
+                self.assertEqual(f"What is still here of the recordings {stretch}, which you had "
+                                 f"had deleted, stays, because {ring_dir} is a link.\n" in out,
+                                 back)
+                self.assertEqual(named in out, back)
+                self.assertEqual(deletions.deletions_file(self.dirs).exists(), back)
+
+    @unittest.skipUnless(os.name == "posix", "makes a link")
+    def test_the_list_stays_where_the_recorders_settings_are_on_a_disk_that_is_away(self):
+        """They can name another ring than the default one, and it can hold what the list covers."""
+        for number, words in enumerate(((), ("--delete-data",))):
+            with self.subTest(words), self.copy(self.tmp / f"copy {number}"):
+                paths.prepare(self.dirs)
+                films, disk = self.tmp / f"films {number}", self.tmp / f"disk {number}"
+                files.write_json(self.dirs.config / "recorder.json", {"root": str(films)})
+                _, other = (self.recording(start=T0 + 600 * one, where=films) for one in range(2))
+                deletions.add(self.dirs, T0, T0 + 300, None)
+                self.dirs.config.rename(disk)
+                os.symlink(self.tmp / "away", self.dirs.config)
+                out = self.removed(*words)
+                self.assertIn(self.sentence()[1:], out)
+                self.assertIn(
+                    "\n  Where the recorder keeps its recordings is not known, because its "
+                    f"settings in {self.dirs.config / 'recorder.json'} cannot be read. Recordings "
+                    "outside JobOS's directories stay.\n", out)
+                self.dirs.config.unlink()
+                disk.rename(self.dirs.config)
+                self.assertEqual(self.a_later_jobos_delivers(root=films), [other.name])
+
+    def test_the_newest_recording_before_a_finished_deletion_is_one_that_no_server_has(self):
+        """It has its end, because that deletion had found no recording open, and is delivered.
+        Under one that is not finished it can reach into the stretch as far as anybody knows."""
+        ends = mock.patch.object(deletions, "recording_end", lambda _, start, *__: start + 100)
+        for here, unsent in ((False, 1), (True, 0)):
+            with self.subTest(here), self.copy(self.tmp / f"copy {here}"), ends:
+                self.recording(start=T0 - 200)
+                deletions.note(self.dirs, self.finished(), here=here)
+                self.assertEqual(len(client_run.unsent(self.dirs)), unsent)
+                ring_ = uninstall.look(self.dirs).ring
+                self.assertEqual(len(uninstall._unsent(self.dirs, ring_, None)[0]), unsent)
+
+
+class Said(Files):
+    """What the summary says of what is there at the end."""
+
+    def others(self, out):
+        """What is named of JobOS's directories as not JobOS's. The programs are named there too,
+        and what uv keeps."""
+        return [one for one in self.group(out, "Not JobOS's, and left:")
+                if not one.startswith("uv")]
+
+    def test_what_is_not_jobos_is_named_where_it_is(self):
+        self.server_is_here()
+        self.beside += [self.neighbor(self.dirs.data / name / "x") for name in ("jobs", "y")]
+        self.beside.append(self.neighbor(self.dirs.state / "x"))
+        for words in ((), ("--delete-data",)):
+            self.assertEqual(self.others(self.removed(*words)), [
+                f"mine.txt in {self.dirs.data / 'jobs'}.", f"y in {self.dirs.data}.",
+                f"mine.txt in {self.dirs.state}."])
+
+    def test_where_many_directories_hold_something_the_first_are_named_and_the_rest_counted(self):
+        paths.prepare(self.dirs)
+        aside = client_run.set_aside_dir(self.dirs)
+        names = [f"20260313T0800{number:02}-globex" for number in range(uninstall.NAMED + 3)]
+        for name in names:
+            self.neighbor(aside / name / "x")
+        self.assertEqual(self.others(self.removed()), [
+            *(f"mine.txt in {aside / name}." for name in names[:uninstall.NAMED]),
+            "more in 3 other directories of JobOS."])
+
+    def test_what_the_settings_name_outside_is_said_to_stay(self):
+        """What is behind a link in the place of the ring is named with the link alone."""
+        paths.prepare(self.dirs)
+        log = self.put(self.tmp / "disk" / "what.log")
+        self.bookkeeping(self.tmp / "films")
+        if os.name == "posix":
+            os.symlink(self.tmp / "films", self.dirs.data / "ring")
+        files.write_json(self.dirs.config / "recorder.json", {"log_path": str(log)})
+        for words in ((), ("--delete-data",)):
+            self.assertIn("The recorder's settings name places outside JobOS's directories. What "
+                          "it wrote there stays, because a file of yours can have the name: "
+                          f"{log}.", self.group(self.removed(*words), "Kept:"))
+            files.write_json(self.dirs.config / "recorder.json", {"log_path": str(log)})
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_a_link_is_named_with_what_it_leads_to(self):
+        """What is behind a link in the place of one of the three directories stays, unless that
+        is in another of the three."""
+        disk = self.tmp.resolve() / "disk"
+        self.put(disk / "server.db")
+        paths.prepare(self.dirs)
+        self.dirs.data.rmdir()
+        os.symlink(disk, self.dirs.data)
+        os.symlink(disk, self.dirs.state / "x")
+        self.assertEqual(self.others(self.removed("--delete-data")), [
+            f"{self.dirs.data}, a link to {disk}. {uninstall.NOT_FOLLOWED}",
+            f"{self.dirs.state / 'x'}, a link to {disk}."])
+        self.dirs.data.unlink()
+        inside = Path(os.path.realpath(self.dirs.state)) / "deep"
+        self.recording(where=inside)
+        os.symlink(inside, self.dirs.data)
+        self.assertEqual(self.others(self.removed("--delete-data")), [
+            f"deep in {self.dirs.state}.", f"{self.dirs.data}, a link to {inside}.",
+            f"{self.dirs.state / 'x'}, a link to {disk}."])
+        self.assertEqual(os.listdir(inside), [])
+        for number in range(uninstall.NAMED):
+            os.symlink(disk, self.dirs.state / f"y{number:02}")
+        said = self.others(self.removed())
+        self.assertEqual((len(said), said[-1]), (
+            uninstall.NAMED + 2, "2 more links in JobOS's directories."))
+
+    def test_where_the_place_of_the_recordings_is_not_known_the_others_go_and_that_is_said(self):
+        """Recordings in JobOS's directories are what their names say, whatever the settings are."""
+        paths.prepare(self.dirs)
+        for root in ("recordings", 7):
+            segment = self.recording(where=self.dirs.data / "ring")
+            entry = deletions.add(self.dirs, T0, T0 + 300, None)
+            files.write_json(self.dirs.config / "recorder.json", {"root": root})
+            for words in ((), ("--delete-data",)):
+                kept = self.group(self.removed(*words), "Kept:")
+                self.assertIn("Where the recorder keeps its recordings is not known, because its "
+                              f"settings name {root} as `root`, which is not a whole path. "
+                              "Recordings outside JobOS's directories stay.", kept)
+                self.assertEqual(segment.exists(), not words)
+                stretch = uninstall._stretch(entry, time.time())
+                self.assertEqual(
+                    f"What is still here of the recordings {stretch}, which you had had deleted, "
+                    "stays, because where the recorder keeps its recordings is not known." in kept,
+                    not words)
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_recordings_behind_a_link_are_said_to_stay_and_a_deletion_not_to_go_on(self):
+        paths.prepare(self.dirs)
+        ring_dir, disk = self.dirs.data / "ring", self.tmp / "disk"
+        self.recording(where=disk)
+        os.symlink(disk, ring_dir)
+        entry = deletions.add(self.dirs, T0, T0 + 300, None)
+        self.deleted_on_the_server(self.recording("a"))
+        kept = self.group(self.removed(), "Kept:")
+        self.assertIn("What is still here of 1 recording whose time was deleted on the server "
+                      f"stays, because {ring_dir} is a link.", kept)
+        self.assertIn(f"The recordings in {ring_dir} stay, because {ring_dir} is a link.", kept)
+        stretch = uninstall._stretch(entry, time.time())
+        self.assertIn(f"What is still here of the recordings {stretch}, which you had had deleted, "
+                      f"stays, because {ring_dir} is a link.", kept)
+        kept = self.group(self.removed("--delete-data"), "Kept:")
+        self.assertIn(f"The recordings in {ring_dir} stay, because {ring_dir} is a link.", kept)
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_recordings_beside_a_link_go_with_the_others(self):
+        paths.prepare(self.dirs)
+        ring_dir = self.recording().parent
+        os.symlink(self.tmp, ring_dir / "status.json")
+        self.assertNotIn(f"The recordings in {ring_dir} stay", self.removed())
+        self.assertNotIn(f"The recordings in {ring_dir} stay", self.removed("--delete-data"))
+        self.assertEqual(os.listdir(ring_dir), ["status.json"])
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_recordings_behind_a_link_are_said_to_stay_also_where_the_directories_do(self):
+        self.paired()
+        ring_dir = self.dirs.data / "ring"
+        ring_dir.rmdir()
+        os.symlink(self.tmp, ring_dir)
+        with self.goes_on("server"), \
+                mock.patch.object(api.Api, "leave", return_value=api.TOLD):
+            self.assertIn(f"The recordings in {ring_dir} stay, because {ring_dir} is a link.",
+                          self.group(self.removed(), "Kept:"))
+
+    def test_recordings_outside_that_stay_with_the_directories_are_counted_as_they_are(self):
+        """The recorder still runs, and one of three went meanwhile."""
+        paths.prepare(self.dirs)
+        outside = self.tmp / "films"
+        files.write_json(self.dirs.config / "recorder.json", {"root": str(outside)})
+        there = [self.recording(start=T0 + 300 * number) for number in range(3)]
+        with self.goes_on("client"):
+            for left, said in ((3, "The 3 recordings in {} stay as well."),
+                               (1, "The 1 recording in {} stays as well.")):
+                with self.meanwhile(lambda: [path.unlink() for path in there[left:]]):
+                    out = self.removed("--delete-data")
+                self.assertIn(said.format(outside), self.group(out, "Kept:"))
+                there = [path for path in there if path.exists()]
+            with self.meanwhile(there[0].unlink):
+                self.assertNotIn("as well.", self.removed("--delete-data"))
+
+
+class Held(Files):
+    """While a role of this home is there, nothing goes that it uses."""
+
+    def setUp(self):
+        super().setUp()
+        self.server_is_here()
+        self.bookkeeping()
+        self.recording()
+        self.played = self.put(self.temp / "jobos-play-1773483300-ab_9xy01.mp4", 300)
+
+    def held(self, *words):
+        """Everything of the three directories is as it was, and the summary says so."""
+        everything = (self.dirs.config, self.dirs.data, self.dirs.state, self.temp)
+        before = listing(*everything)
+        out = self.removed(*words)
+        self.assertEqual(listing(*everything), before)
+        self.assertIn(f"  JobOS's directories stay as they are: {self.dirs.config}, "
+                      f"{self.dirs.data} and {self.dirs.state}.\n", out)
+        self.assertNotIn("deletes that", out)
+
+    def test_a_role_that_still_runs_keeps_every_file(self):
+        for role in uninstall.ROLES:
+            for words in ((), ("--delete-data",)):
+                with self.subTest(role=role, words=words), self.goes_on(role):
+                    self.held(*words)
+                with self.subTest(role=role, words=words, told=False), self.goes_on(role, None):
+                    self.held(*words)
+
+    def test_an_entry_that_is_still_there_keeps_every_file(self):
+        for role in uninstall.ROLES:
+            self.entry(role)
+            with self.subTest(role=role), mock.patch.dict(os.environ, {"FAKE_FAILS": "disable"}):
+                self.held("--delete-data")
+            uninstall.autostart._way(role).path.unlink()
+
+    def test_a_role_that_was_started_again_meanwhile_keeps_every_file(self):
+        """An agent can take minutes."""
+        leaves = uninstall._leave_agents
+
+        def starts(*arguments):
+            self.enterContext(self.goes_on("client"))
+            return leaves(*arguments)
+
+        with mock.patch.object(uninstall, "_leave_agents", starts):
+            self.held("--delete-data")
+
+    def test_a_computer_that_could_not_leave_keeps_every_file(self):
+        self.paired()
+        refused = PermissionError(13, "Permission denied", str(self.dirs.config / "client.json"))
+        with mock.patch.object(uninstall.leaving, "leave", side_effect=refused):
+            self.held("--delete-data")
+
+
+if __name__ == "__main__":
+    unittest.main()

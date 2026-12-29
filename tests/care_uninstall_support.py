@@ -25,7 +25,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import autostart, cli, files, hermes, paths, ring, uninstall
-from jobos.client import pairing
+from jobos.client import deletions, pairing
 from jobos.server import run as server_run
 from jobos.server.store import Store
 from jobos.setup import Terminal
@@ -226,6 +226,13 @@ class Computer(Fixture):
         path.write_bytes(ring.CLUSTER + bytes(size - len(ring.CLUSTER)))
         os.utime(path, (ring.period_end(start),) * 2)
         return path
+
+    def deleted_on_the_server(self, *recordings):
+        """The server has told the recorder that the time of these recordings in the ring was
+        deleted there, and another program has them open, so that the system removes none."""
+        with mock.patch.object(files, "remove", side_effect=PermissionError(13, "is in use")):
+            for path in recordings:
+                self.assertFalse(deletions.remove_named(self.dirs, path.name))
 
     def bookkeeping(self, where=None):
         """What the recorder keeps beside the recordings. Returns the paths."""

@@ -1058,6 +1058,14 @@ def _common_parent(dirs: paths.Dirs) -> Path | None:
     return parents.pop() if len(parents) == 1 else None
 
 
+def _made_around(dirs: paths.Dirs) -> Path | None:
+    """The directory that JobOS has made around the three, as on Windows and on a Mac. The one that
+    `JOBOS_HOME` names is the person's, and so is what holds a directory in which the variables
+    have put all three."""
+    named = os.environ.get("JOBOS_HOME") or len(set(_three(dirs))) < 3
+    return None if named else _common_parent(dirs)
+
+
 # -- the agents --------------------------------------------------------------------------------
 
 def _agents(dirs: paths.Dirs) -> tuple[tuple[dict, ...], tuple[str, ...], tuple[str, ...]]:
@@ -1629,6 +1637,16 @@ def _moved_files(settings: dict | None, dirs: paths.Dirs) -> list[str]:
             f"stays, because a file of yours can have the name: {_and(there)}."]
 
 
+def _ring_stays(ring_: Ring) -> list[str]:
+    """What the summary says of recordings that this command did not look at."""
+    if ring_.place or ring_.listed:
+        return []
+    if ring_.behind:
+        return [f"The recordings in {ring_.behind} stay, because {ring_.why}."]
+    return [f"Where the recorder keeps its recordings is not known, because {ring_.why}. "
+            "Recordings outside JobOS's directories stay."]
+
+
 def _by_name(directory: Path, names: Iterable[str]) -> list[Path]:
     """The files in `directory` that have one of these names, each with what a program left beside
     it that was ended while it wrote it."""
@@ -1865,6 +1883,18 @@ def _list_that_stays(dirs: paths.Dirs, found: Iterable[Entry], ring_: Ring) -> G
     keeps = ("cannot be used and keeps a JobOS installed later from delivering anything" if unused
              else "keeps a JobOS installed later from delivering it")
     return Group(f"{LIST}, which {keeps}", Path(those[0].top), those)
+
+
+def _covered(dirs: paths.Dirs, found: Iterable[Entry], ring_: Ring) -> list[str] | None:
+    """The recordings for which the list of the deletions stays also after a yes to everything, as
+    long as one of them is there: those that it covers, and any where the list cannot be used. None
+    where some can be in a place that this command did not look at."""
+    if not (ring_.place or ring_.listed):
+        return None
+    noted, unused = _deletions(dirs)
+    if unused:
+        return [one.path for one in (*_files(found, Class.RECORDINGS), *ring_.outside)]
+    return [str(held.path) for _, those in _unfinished(dirs, noted) for held in those]
 
 
 def _without(found: Iterable[Entry], group: Group | None) -> list[Entry]:
@@ -2255,8 +2285,8 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
 def _command(args: argparse.Namespace) -> int:
     terminal = Terminal()
     if os.environ.get("JOBOS_HOME"):
-        # The lines that a person is given name the home, and can be typed in another directory,
-        # from which a path that is not whole leads elsewhere.
+        # Whatever ends a role or looks for one reads the variable again, and by then this command
+        # is in another directory (`_remove`), from which a path that is not whole leads elsewhere.
         os.environ["JOBOS_HOME"] = str(Path(os.environ["JOBOS_HOME"]).expanduser().absolute())
     try:
         plan = look(paths.dirs())
@@ -2385,6 +2415,8 @@ class Report:
     """What the server keeps of this computer."""
     own_server: list[str] = field(default_factory=list)
     """The same of the server of this home. It is said no more once its records are deleted."""
+    foreign: list[str] = field(default_factory=list)
+    """What is still in JobOS's directories and not JobOS's."""
     needed: list[Path] = field(default_factory=list)
     """What a step that failed has to find again when the command is run once more: a file, or a
     directory with all that is in it. It stays, whatever was answered."""
@@ -2396,6 +2428,10 @@ def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> in
     """Remove what `plan` names, step by step, and say what became of it. `delete` is whether the
     recordings, the records and the settings go as well. Returns the status of the command."""
     report, delete = Report(plan.sharing), delete and not plan.held
+    with contextlib.suppress(OSError):
+        # The directory in which the command was started can be one of those that go. Windows does
+        # not remove one in which a program is.
+        os.chdir(Path.home())
     # Whatever was answered, the recordings stay where the plan says that the pairing does, and
     # where their place is not known. None is delivered where nobody can tell which may not be.
     keeps = not delete or bool(plan.stuck or plan.unused) or plan.ring.place is None
@@ -2408,8 +2444,32 @@ def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> in
         _end_reader(plan, report)
         _remove_application(plan, report, still)
         _leave_agents(plan, report, terminal)
-        report.left.append("JobOS's directories and its tool are still there: this JobOS removes "
-                           "neither yet.")
+        if has_left and not still:
+            # An agent can take minutes, in which somebody can have started a role again.
+            still = _end_roles(plan, report, terminal)
+        if has_left and not still:
+            terminal.say("Removing the files.")
+            _remove_files(plan, delete, report)
+        else:
+            there = [str(one) for one in dict.fromkeys(_three(plan.dirs)) if one.exists()]
+            went = _went_with_the_pairing(plan, delete)
+            report.removed += went
+            if there:
+                but = (", with everything else that is in them" if went or has_left and plan.known
+                       else " as they are")
+                report.kept.append(f"JobOS's directories stay{but}: {_and(there)}.")
+            outside = [one for one in plan.ring.outside if os.path.lexists(one.path)]
+            if outside:
+                report.kept.append(f"The {_recordings(len(outside))} in {plan.ring.place} "
+                                   f"{'stays' if len(outside) == 1 else 'stay'} as well.")
+            report.kept += _ring_stays(plan.ring)
+            if _about_temporary(plan.agents):
+                report.kept.append(f"What JobOS has left in {tempfile.gettempdir()} stays as "
+                                   "well.")
+        _started_since(plan, still, has_left and not still, report)
+        if "the records" in plan.data:
+            report.kept.append("A picture that was saved with `jobos server frame` is where the "
+                               "person who saved it had it written. JobOS keeps no list of them.")
     except KeyboardInterrupt as pressed:
         print()         # below the sign that the terminal wrote for the Ctrl-C
         _let_go(pressed)
@@ -2422,7 +2482,8 @@ def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> in
         held.close()
     for line in _summary(plan, report):
         terminal.say(line)
-    return 1 if report.left else 0
+    terminal.say("The tool itself is still there: this JobOS does not remove it yet.")
+    return 1
 
 
 def _let_go(pressed: KeyboardInterrupt) -> None:
@@ -2453,8 +2514,12 @@ def _uninstall(tool: Tool) -> str:
 
 def _summary(plan: Plan, report: Report) -> list[str]:
     """What the person reads at the end, line by line."""
-    said = ["JobOS is not wholly removed from this computer." if report.left
-            else "JobOS is removed from this computer."]
+    if report.left:
+        said = ["JobOS is not wholly removed from this computer."]
+    elif report.others:
+        said = ["This JobOS is removed from this computer. What it shares with another one stays."]
+    else:
+        said = ["JobOS is removed from this computer, but for its tool."]
     foreign = [f"{', '.join(plan.foreign)}."] if plan.foreign else []
     for heading, sentences in (("Removed:", report.removed), ("Kept:", report.kept),
                                ("Could not be removed:", report.left),
@@ -2462,7 +2527,7 @@ def _summary(plan: Plan, report: Report) -> list[str]:
                                ("What the server keeps of this computer:",
                                 [*report.server, *report.own_server]),
                                ("Not JobOS's, and left:",
-                                foreign)):
+                                [*foreign, *report.foreign])):
         if sentences:
             said += [heading, *map(_item, sentences)]
     return said
@@ -2798,6 +2863,22 @@ def _or_by_number(pid: int | None) -> str:
     return f", or with `{ends}`."
 
 
+def _started_since(plan: Plan, still: set[str], gone: bool, report: Report) -> None:
+    """Say of each role of this home that it runs, where the last look had found none: somebody has
+    started it since. It is not ended, because whoever did so is at work with it. `still` are the
+    roles that are told of already, and `gone` is whether the files are."""
+    for role in ROLES:
+        runs, pid = (False, None) if role in still else _running(role, plan)
+        if runs:
+            without, then = ("", _until(role)) if not gone else (
+                "It works without the files that are named above as removed, and what it writes "
+                "now stays. ", f"`{_jobos('uninstall')}` then removes what is left.")
+            report.left.append(
+                f"The {_NOUN[role]} runs: it was started after this command had looked for one. "
+                f"{without}End it with Ctrl-C in the terminal that it runs in"
+                f"{_or_by_number(pid)} {then}")
+
+
 def _running(role: str, plan: Plan) -> tuple[bool | None, int | None]:
     """Whether the role of this home runs now, None where that cannot be told, and the number of
     its process for a line that ends it.
@@ -3034,6 +3115,316 @@ def _plugin_in(agent: dict) -> Path:
 
 
 # Files
+
+DATA = (Class.RECORDINGS, Class.RECORDS, Class.SETTINGS)
+"""What goes with a yes to the second question alone."""
+
+
+def _remove_files(plan: Plan, delete: bool, report: Report) -> None:
+    """Remove the files of this home, of which no role runs any more: the logs, the working files
+    and the pairing, and with `delete` the recordings, the records and the settings. Each goes by
+    its entry on the list, and a directory that JobOS has made goes when nothing is in it any more.
+    What is kept is named with where it is. What a step that failed has to find again
+    (`Report.needed`) stays too.
+
+    Where the recorder keeps its recordings is read from its settings, so they go last. On the list
+    of the deletions is what no later JobOS may deliver, so it goes after every recording.
+    """
+    dirs, goes = plan.dirs, (Class.WORKING, Class.PAIRING, *(DATA if delete else ()))
+    if not delete:
+        _finish_deletions(plan, report)
+    # As the state directory tells.
+    undelivered = _undelivered(dirs, plan.ring, *_unsent(dirs, plan.ring, plan.known))
+    listed = hermes.agents_file(dirs)
+    if delete and listed in report.needed and os.path.lexists(listed):
+        why = _why_no_list(dirs, hermes.known_agents(dirs))
+        report.kept.append(f"JobOS's list of agents stays in {listed}, " + (
+            f"because it cannot be used ({why}) and can name an agent that has the plugin. Once it "
+            f"is put right or deleted, `{_jobos('uninstall')}` goes on." if why
+            else "for the agents in which something is left."))
+
+    def is_needed(path: str) -> bool:
+        return any(Path(path).is_relative_to(one) for one in report.needed)
+
+    theirs = _other_applications(plan.settings)
+    found = own_files.walk(dirs, theirs)
+    lasting = _list_that_stays(dirs, found, plan.ring)
+    covered = _covered(dirs, found, plan.ring) if lasting and delete else None
+    going, gone = _that_go(plan, found, goes)
+    going = [one for one in going if not is_needed(one.path)]
+    refused = {one.path: why for one in going if not _is_the_list(dirs, one)
+               and (why := _take(one))}
+    if covered is not None and not any(map(os.path.lexists, covered)):
+        lasting = None
+    going = _without(going, lasting)
+    refused.update((one.path, why) for one in going if _is_the_list(dirs, one)
+                   and (why := _take(one)))
+    directories = [one for one in (*plan.found, *found) if one.kind is Kind.DIRECTORY]
+    report.removed += [said for group in _groups(dirs, [*directories, *gone, *going], plan.ring)
+                       if (said := _went(group, refused))]
+    report.left += list(refused.values())[:NAMED]
+    if len(refused) > NAMED:
+        report.left.append(f"{len(refused) - NAMED} more files were refused as well. "
+                           f"`{_jobos('uninstall')}` names them once these are put right.")
+    _remove_named(_sockets(), "The recorder's working files", report)
+    _remove_temporary(plan, report)
+    if delete:
+        for one in undelivered:
+            went = [path for path in one.sizes if not os.path.lexists(path)]
+            if went:
+                thing = one.thing(went)
+                report.removed.append(f"Deleted with them: {thing.what}, "
+                                      f"{describe.size(thing.size)}.")
+        if not os.path.lexists(server_run.store_path(dirs)):
+            report.own_server.clear()
+    report.kept += _drop_directories(dirs, found)
+    now = own_files.walk(dirs, theirs)
+    there = _ring(dirs, plan.settings, now)
+    came = [one.path for one in _without(
+        [*_files(now, *goes), *(there.outside if delete else ())], lasting)
+            if one.path not in refused and not is_needed(one.path)]
+    report.left += _came_since(came)
+    for thing, group in _kept(dirs, now, there, undelivered, lasting):
+        # With `delete` what is left was refused or came since, but for what a pass keeps and the
+        # list of the deletions.
+        if not delete or thing.path == _passes(dirs) or lasting and group is lasting:
+            report.kept.append(f"{_capital(str(thing))}.{_how_to_find(dirs, now, group)}")
+    if plan.unused and lasting:
+        report.kept.append(_not_used(dirs, plan.unused))
+    report.kept += [*_ring_stays(plan.ring), *_moved_files(plan.settings, dirs)]
+    for one in now:
+        if one.error:
+            (report.left if one.what in goes else report.kept).extend(_unread([one]))
+    report.foreign += [f"{said}." for said in _others(now)] + _links_there(dirs, now)
+
+
+def _that_go(plan: Plan, now: Iterable[Entry],
+             goes: tuple[Class, ...]) -> tuple[list[Entry], list[Entry]]:
+    """The files of the classes `goes`, in the order of the classes: those that are there `now`,
+    and those that have gone since the plan was made, by a step of this command or by themselves.
+
+    These are the files that the plan was made from, and with them what came until every role had
+    ended, under JobOS's own names and of a kind that the plan had named: the recorder closes the
+    recording that it had begun, a server on this computer takes what is delivered to it, and the
+    steps of this command write their notes. What comes later stays. So does what came of a kind
+    that the plan had not named, and into a ring outside JobOS's directories, of which the question
+    said how many recordings there are.
+
+    What an earlier pairing has left in the ring is set aside by a pass, the last one as well. It
+    goes from there too, and is counted there alone."""
+    there, asked = {one.path for one in now}, {one.path for one in plan.found}
+    named = {Class.WORKING, *(one.what for one in _files(plan.found, *goes))}
+    had = {os.path.basename(one.path) for one in (*plan.found, *plan.ring.outside)}
+    moved = {one.path: os.path.basename(one.path) for one in _files(now, Class.RECORDINGS)
+             if one.path not in asked and os.path.basename(one.path) in had
+             and Path(one.path).is_relative_to(client_run.set_aside_dir(plan.dirs))}
+    going = [one for one in _files(now, *goes)
+             if one.path in asked or one.what in named or one.path in moved]
+    # That the pairing went is said where it was ended.
+    gone = [one for one in _files(plan.found, *goes)
+            if one.path not in there and one.what is not Class.PAIRING]
+    if Class.RECORDINGS in goes:
+        for one in plan.ring.outside:
+            (going if os.path.lexists(one.path) else gone).append(one)
+    gone = [one for one in gone if os.path.basename(one.path) not in moved.values()]
+    return sorted(going, key=lambda one: goes.index(one.what)), gone
+
+
+def _take(one: Entry) -> str:
+    """Remove a file of the list. Returns in a sentence why it stays, and nothing where it is gone.
+
+    It is looked at once more, because other programs run on: it has to be what it was, and no link
+    may be on the way down to it."""
+    try:
+        now = os.lstat(one.path).st_mode
+        other = stat.S_ISDIR(now) or stat.S_ISREG(now) != (one.kind is Kind.FILE)
+        if other or _at_a_link(one):
+            return f"{one.path} is no longer what the plan was made from, and stays."
+        files.remove(one.path)
+    except FileNotFoundError:
+        pass
+    except OSError as error:
+        return _refused(Path(one.path), error)
+    return ""
+
+
+def _at_a_link(one: Entry) -> bool:
+    """Whether a link is in the place of the entry now, or on the way down to it from the directory
+    that it was found in, one of the three or a ring."""
+    path = Path(one.path)
+    return any(own_files.is_link(at) for at in (path, *path.parents) if at.is_relative_to(one.top))
+
+
+def _groups(dirs: paths.Dirs, found: Iterable[Entry], ring_: Ring) -> list[Group]:
+    """These files as the summary names them, in the order in which they go."""
+    asked = {one.path for one in ring_.outside}
+    outside = tuple(one for one in found if one.path in asked)
+    found = [one for one in found if one.path not in asked]
+    working = [replace(group, what=f"the {group.what}") if group.what == LOGS else group
+               for group in _working(found)]
+    return [*working, *_grouped(_files(found, Class.PAIRING), lambda one: (
+        "the files of a pairing", one.top)),
+        *_recorded(dirs, found, replace(ring_, outside=outside)), *_settings(found)]
+
+
+def _went(group: Group, refused: dict[str, str]) -> str:
+    """The sentence about the files of a group that are gone. Each that is not has its own. Empty
+    where none is gone."""
+    gone = [one for one in group.files if one.path not in refused]
+    if not gone:
+        return ""
+    size, all_of_them = describe.size(sum(one.size for one in gone)), len(group.files)
+    if len(gone) < all_of_them:
+        return (f"{_capital(group.what)}: {len(gone)} of {all_of_them} are removed from "
+                f"{group.path}, {size}.")
+    return (f"{_capital(group.what)} are removed from {group.path}, {size} in {len(gone)} "
+            f"file{'' if len(gone) == 1 else 's'}.")
+
+
+def _went_with_the_pairing(plan: Plan, delete: bool) -> list[str]:
+    """What there is to say of the files that have gone although all others stay: leaving a server
+    takes what was noted of it, and with `delete` the recordings that it has."""
+    goes = (Class.WORKING, *([Class.RECORDINGS] if delete else []))
+    asked = [*_files(plan.found, *goes), *(plan.ring.outside if delete else ())]
+    there = {one.path: "" for one in asked if os.path.lexists(one.path)}
+    directories = [one for one in plan.found if one.kind is Kind.DIRECTORY]
+    return [said for group in _groups(plan.dirs, [*directories, *asked], plan.ring)
+            if (said := _went(group, there))]
+
+
+def _came_since(there: Iterable[str]) -> list[str]:
+    """What there is to say of files that came after the plan was shown, by their directories."""
+    names: dict[str, list[str]] = {}
+    for path in there:
+        above, name = os.path.split(path)
+        names.setdefault(above, []).append(name)
+    return [f"{_named(those)} in {above} came after the plan was shown, and "
+            f"{'stays' if len(those) == 1 else 'stay'}. `{_jobos('uninstall')}` goes on with "
+            f"{'it' if len(those) == 1 else 'them'}." for above, those in names.items()]
+
+
+def _drop_directories(dirs: paths.Dirs, found: list[Entry]) -> list[str]:
+    """Remove the directories on the list that JobOS has made and in which nothing is any more, the
+    deepest first. The home of the account can be one of them, and stays. Returns what there is to
+    say of those that are empty and that the system keeps."""
+    home, said = Path.home(), []
+    # By their real places, because one of the three can lie in another.
+    for one in sorted(found, key=lambda one: len(Path(os.path.realpath(one.path)).parts),
+                      reverse=True):
+        if one.own and not _at_a_link(one) and not _inside(home, Path(one.path)):
+            try:
+                files.patiently(os.rmdir, one.path)
+            except FileNotFoundError:
+                pass
+            except OSError as error:
+                with contextlib.suppress(OSError):
+                    if not os.listdir(one.path):
+                        said.append(f"{one.path} stays, with nothing in it: "
+                                    f"{(error.strerror or str(error)).rstrip('.')}.")
+    _drop_empty(*filter(None, [_made_around(dirs)]))
+    return said
+
+
+def _links_there(dirs: paths.Dirs, now: Iterable[Entry]) -> list[str]:
+    """The links that are in JobOS's directories at the end, and those in the place of one, with
+    why what is behind such a one is there."""
+    links = [one for one in now if one.what is Class.LINK]
+    said = [f"{one.path}, a link to {one.leads_to}."
+            + (f" {NOT_FOLLOWED}" if one.path == one.top and _behind(dirs, one) == NOT_FOLLOWED
+               else "") for one in links[:NAMED]]
+    more = len(links) - NAMED
+    return [*said, *([f"{more} more links in JobOS's directories."] if more > 0 else [])]
+
+
+def _how_to_find(dirs: paths.Dirs, now: Iterable[Entry], group: Group | None) -> str:
+    """What follows on the sentence about files that are kept: the line that deletes them, or by
+    which names they are known where no line deletes them and nothing else. The records, the
+    settings and the list of deletions are few and are named each. The recordings are named by the
+    forms of their names."""
+    if group is None:
+        return ""
+    line = _by_hand(group.path, whole=True) if _is_all_of(dirs, now, group) else ""
+    if line:
+        return f" `{line}` deletes that."
+    names = [f"`{os.path.basename(one.path)}`" for one in group.files
+             if one.what in (Class.RECORDS, Class.SETTINGS, Class.WORKING)]
+    like = [f"`{example}`" for example in EXAMPLES if any(
+        one.what is Class.RECORDINGS and one.path.endswith(Path(example).suffix)
+        for one in group.files)]
+    known = [*([_named(names)] if names else []),
+             *([f"the files with names like {_and(like)}"] if like else [])]
+    return f" {'It is' if known == names[:1] else 'They are'} {_and(known)}." if known else ""
+
+
+EXAMPLES = ("v-20260314T101500.mkv", "v-20260314T101500.mkv.0123456789abcdef.part",
+            "20260314T1015-0123.json", "20260314T1015-0123.txt",
+            "20260314T1015-0123.txt.ab12cd34.tmp")
+"""A name of each form in which recordings and transcripts are kept: a recording, one that has not
+arrived yet, the two files of a transcript, and one that was not written to its end."""
+
+
+def _is_all_of(dirs: paths.Dirs, now: Iterable[Entry], group: Group) -> bool:
+    """Whether the directory of a group holds the files of the group and nothing else, so that it
+    can be deleted as a whole: no link, nothing that is not known, no directory that JobOS has not
+    made, and none in which other programs keep their files too: not the account's home, not the
+    directory for the settings of every program, and no place of another one of the three, whether
+    that is there or not. What lies among the files of the passes is not deleted as a whole either,
+    nor is a directory outside the three."""
+    here, three = group.path, _three(dirs)
+    if (not any(_inside(here, one) for one in three)
+            or any(_inside(one, here) for one in (Path.home(), autostart._config_home()))
+            or sum(_inside(one, here) for one in three) > (here in three)
+            or here != _passes(dirs) and _inside(here, _passes(dirs))):
+        return False
+    mine, whose = {one.path for one in group.files}, {one.what for one in group.files}
+    return all(one.path in mine or one.kind is Kind.DIRECTORY and not one.error
+               and (one.own or one.what in whose)
+               for one in now if Path(one.path).is_relative_to(here))
+
+
+def _finish_deletions(plan: Plan, report: Report) -> None:
+    """Remove what is still here of the stretches that the person has had deleted. The recorder,
+    which would do that, has ended. Where the recordings are not known, or something keeps this
+    command from the list, no deletion goes on, and that is said of each of which something is
+    here or can be."""
+    dirs, why = plan.dirs, plan.ring.why or plan.blocked
+    noted, _ = _deletions(dirs)
+    if not plan.ring.place and not plan.ring.behind:
+        why = "where the recorder keeps its recordings is not known"
+    if why:
+        report.kept += [
+            "What is still here of "
+            + (f"the recordings {_whose(one, 'had had')}," if one.names is None
+               else f"{_recordings(len(one.names))} {_whose(one, 'had had')}")
+            + f" stays, because {why}."
+            for one in _of_what_is_here(dirs, noted, plan.ring)]
+        return
+    for one, _ in _unfinished(dirs, noted):
+        done = deletions.clear(dirs, one, closed=True)
+        if done.removed:
+            report.removed.append(f"{_recordings(len(done.removed))} {_whose(one, 'had had')}"
+                                  f"{',' if one.names is None else ''} went now.")
+        for recording, error in done.failed:
+            report.left.append(_refused(recording.path, error))
+
+
+def _remove_temporary(plan: Plan, report: Report) -> None:
+    """Remove what JobOS has left in the temporary directory, unless another home uses it. Where it
+    is the one of an agent, its pictures have gone or stay with the plugin (`_leave_agents`)."""
+    here = Path(tempfile.gettempdir())
+    played, seen, directories = _made_to_play(), _looked_at(), _screens()
+    if any(paths.is_one_place(_temporary_of(agent), here) for agent in plan.agents):
+        seen, directories = [], []
+    if not (played or seen or directories):
+        return
+    shared_with = _shared_with(plan, report)
+    if shared_with:
+        if played or seen:
+            report.kept.append(f"What JobOS has left in {here} stays for {shared_with}.")
+        return
+    _remove_named(played, "The copies of recordings that were made to be played", report)
+    if directories:
+        _remove_pictures(here, report)
 
 
 def _remove_pictures(temporary: Path, report: Report) -> None:
