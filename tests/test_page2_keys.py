@@ -357,6 +357,7 @@ class Edges(Driven):
       return Object.assign(await rests(function () { }), { asked: [], many: waits.length });
     }
     await opened("laptop", "09:01");
+    seen.pixel = 86400 / laptop.querySelector("svg").getBoundingClientRect().width;
     function end() { press(number("laptop"), "End"); }
     seen.both = {
       home: await both("/pieces", end, function () { press(number("laptop"), "Home"); }),
@@ -395,12 +396,13 @@ class Edges(Driven):
 
     def test_what_the_person_does_next_counts(self):
         """Also where the server has not yet said what there is to play, or not yet given the
-        picture. A pixel of the bar is about a minute."""
+        picture. A click falls on a whole pixel, which is some minutes of a narrow bar."""
         for name, many, moment in (("home", 2, "08:00:02"), ("click", 1, "09:03"),
                                    ("picture", 2, "08:03")):
             with self.subTest(then=name):
                 step = self.shown(self.seen["both"][name])
-                self.assertAlmostEqual(step["at"], clock(moment), delta=0 if name == "home" else 90)
+                self.assertAlmostEqual(step["at"], clock(moment),
+                                       delta=0 if name == "home" else self.seen["pixel"] + 1)
                 self.assertEqual((step["many"], step["says"], step["picture"]), (many, "", True))
 
     def test_the_page_and_the_recorder_have_one_measure_of_how_long_a_file_takes_to_close(self):
