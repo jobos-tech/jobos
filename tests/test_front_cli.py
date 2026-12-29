@@ -5,7 +5,7 @@ import json
 import unittest
 from urllib.parse import urlencode
 
-from jobos.server import front_cli
+from jobos.server import front
 from tests.care_records_case import P, T0
 from tests.clock_case import CASES
 from tests.front_case import MAIL, NOTES, OUT, SHEET, Log
@@ -113,7 +113,7 @@ class Applications(Command):
                               (89, "1 min"), (90, "2 min"), (3569, "59 min"), (3570, "1 h 0 min"),
                               (9660, "2 h 41 min"), (90000, "25 h 0 min")):
             with self.subTest(seconds=seconds):
-                self.assertEqual(front_cli._lasting(seconds), said)
+                self.assertEqual(front.duration(seconds), said)
 
 
 class Windows(Command):

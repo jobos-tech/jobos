@@ -34,6 +34,9 @@ REACH = ring.PERIOD + ring.LATE_SECONDS
 """No row is longer than this many seconds, because no stretch counts for more (`Front.take`): it is
 as long as a recording can be."""
 
+NAMELESS = "not named"
+"""What an application is called of which a computer sent an empty name."""
+
 LONGEST = 300
 """How many characters are kept of an application, of its name and of a title."""
 
@@ -103,6 +106,28 @@ def joined(windows: Iterable[dict], *keys: str) -> list[dict]:
             last[window["client"]] = one = dict(window)
             found.append(one)
     return found
+
+
+def lasting(windows: Iterable[dict]) -> list[tuple[str | None, float, int]]:
+    """For how long each application was in front by these windows and how often it came there: its
+    name, the seconds and the times. The longest is the first, and what was left out is the last,
+    with None in the place of a name. An application came to the front once for as long as its
+    windows follow each other."""
+    sums: dict[str | None, tuple[float, int]] = {}
+    for window in joined(windows, "name"):
+        seconds, times = sums.get(window["name"], (0, 0))
+        sums[window["name"]] = seconds + window["until"] - window["start"], times + 1
+    return [(name, seconds, times) for name, (seconds, times) in sorted(
+        sums.items(), key=lambda one: (one[0] is None, -one[1][0], one[0]))]
+
+
+def duration(seconds: float) -> str:
+    """How long something was in front: to the minute, and below one to the second."""
+    whole = max(1, round(seconds))
+    if whole < 60:
+        return f"{whole} s"
+    hours, minutes = divmod((whole + 30) // 60, 60)
+    return f"{hours} h {minutes} min" if hours else f"{minutes} min"
 
 
 def named(windows: Iterable[dict], app: str) -> list[dict]:

@@ -136,7 +136,7 @@ def search(store: Store, job: str, question: str, start: float | None = None,
     given = places[:limit]
     begun.update((place["client"], place["from"]) for place in given)
     return {
-        "places": [_shown(store.screen_text, job, place, words,
+        "places": [_shown(store, job, place, words,
                           [one for one in stands if stands[one] == stands[place["client"]]])
                    for place in given],
         "next": ",".join(f"{client}:{round(1000 * at)}" for client, at in sorted(begun.items()))
@@ -221,7 +221,8 @@ def asked(store: Store, job: str, settings: dict, start: float, end: float, now:
 
     The `meetings` of a computer are those that overlap the stretch, as `meetings.shown` gives them,
     without one that may still be going on.
-    `around` has the pictures of the `AROUND` seconds before the stretch and after it.
+    `around` has the pictures of the `AROUND` seconds before the stretch and after it. `windows` are
+    those that were in front, and are missing where the computer has no log of that time.
 
     More of it is for the cut of a day into stretches of work, which counts minutes: `in_part`, as
     `reading` has it; `pairings`, the stretches in which each pairing of the computer recorded the
@@ -240,15 +241,20 @@ def asked(store: Store, job: str, settings: dict, start: float, end: float, now:
         held = _held(store, job, pairings, start, end)
         pictures: list[dict] = []
         around: list[dict] = []
+        left_out = _left_out(store, pairings, start - AROUND, end + AROUND)
         for picture in _read(store.screen_text, job, pairings, start - AROUND, end + AROUND):
-            inside = picture["to"] > start and picture["from"] < end
-            (pictures if inside else around).append(picture)
+            if picture["to"] > start and picture["from"] < end:
+                pictures.append(picture)
+            elif not digest.plain(picture, left_out):
+                around.append(picture)
+        windows = store.front.between(pairings, start, end)
         computers.append({
             "client": computer.id, "name": computer.name,
             **{name: held[name] for name in ("recorded", "deleted", "unread", "in_part", "failed")},
             "pairings": _by_pairing(store, job, pairings, held["recorded"], start, end),
             "pictures": pictures, "around": around,
-            "meetings": [meeting for meeting in there if meeting["client"] in pairings]})
+            "meetings": [meeting for meeting in there if meeting["client"] in pairings],
+            **({"windows": windows} if windows else {})})
     return {"start": start, "end": end, "now": now, "offset": offset, "computers": computers}
 
 
@@ -412,10 +418,18 @@ def deleted(store: Store, job: str) -> dict[str, list[tuple[int, int]]]:
     return gone
 
 
-def _shown(texts: Texts, job: str, place: dict, words: list[str], pairings: list[str]) -> dict:
+def _left_out(store: Store, pairings: list[str], start: float, end: float) -> list[dict]:
+    """The times between `start` and `end` in which something was left out on a computer, as
+    `digest.plain` takes them."""
+    return [window for window in store.front.between(pairings, start, end) if window["left_out"]]
+
+
+def _shown(store: Store, job: str, place: dict, words: list[str], pairings: list[str]) -> dict:
     """A place as the answer has it. `pairings` are those of its computer."""
     picture, at = place["picture"], place["picture"]["at"]
-    around = _read(texts, job, pairings, at - AROUND, at + AROUND)
+    left_out = _left_out(store, pairings, at - AROUND, at + AROUND)
+    around = [one for one in _read(store.screen_text, job, pairings, at - AROUND, at + AROUND)
+              if not digest.plain(one, left_out)]
     if not any(one["at"] == at for one in around):
         # The records have lost the picture since it was found.
         around = [picture]

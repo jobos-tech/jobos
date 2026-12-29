@@ -83,17 +83,10 @@ def _front(args: argparse.Namespace) -> int:
 
 
 def _applications(windows: list[dict]) -> list[str]:
-    """A line for each application, the one that was in front for longest first, and one for what
-    was left out behind them. An application came to the front once for as long as its windows
-    follow each other."""
-    sums: dict[str | None, tuple[float, int]] = {}
-    for window in front.joined(windows, "name"):
-        seconds, times = sums.get(window["name"], (0, 0))
-        sums[window["name"]] = seconds + window["until"] - window["start"], times + 1
-    rows = [("left out" if name is None else _called(name), _lasting(seconds),
+    """A line for each application (`front.lasting`)."""
+    rows = [("left out" if name is None else _called(name), front.duration(seconds),
              "once" if times == 1 else f"{times} times")
-            for name, (seconds, times) in sorted(
-                sums.items(), key=lambda one: (one[0] is None, -one[1][0], one[0]))]
+            for name, seconds, times in front.lasting(windows)]
     wide, long = (max(len(row[column]) for row in rows) for column in (0, 1))
     return [f"  {name:{wide}}  {lasting:>{long}}  {'' if number else 'in front '}{often}"
             for number, (name, lasting, often) in enumerate(rows)]
@@ -113,13 +106,4 @@ def _windows(windows: list[dict], app: str, days: bool, by: clock.Clock) -> list
 
 
 def _called(name: str) -> str:
-    return tasks_cli._line(name) or "not named"
-
-
-def _lasting(seconds: float) -> str:
-    """How long something was in front: to the minute, and below one to the second."""
-    whole = max(1, round(seconds))
-    if whole < 60:
-        return f"{whole} s"
-    hours, minutes = divmod((whole + 30) // 60, 60)
-    return f"{hours} h {minutes} min" if hours else f"{minutes} min"
+    return tasks_cli._line(name) or front.NAMELESS
