@@ -85,6 +85,9 @@ For the owner, with the owner token and from this computer only:
                                               remove a variable
     POST /v1/owner/jobs/<job>/variables/value
                                               the value of one variable, which the body names
+    GET  /v1/owner/jobs/<job>/usage?edges=... what the models of the job's agent took between the
+                                              moments that `edges` names, by what it was for, by
+                                              model and by bar
 
 For the page, to a browser on this computer (`jobos.server.page` has the rules):
 
@@ -130,6 +133,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlsplit
 
@@ -145,6 +149,7 @@ from jobos.server import text_api
 from jobos.server import changes
 from jobos.server import job_settings
 from jobos.server import variables
+from jobos.server import usage
 from jobos.server.archive import Archive, ArchiveError
 from jobos.server.refused import Refused
 from jobos.server.store import PAIRING_SECONDS, Client, Store, StoreError, out_of_reach
@@ -181,13 +186,15 @@ _STATUS = {
 }
 
 
-OWNERS = (tasks_api.owner, text_api.owner, changes.owner, job_settings.owner, variables.owner)
+OWNERS = (tasks_api.owner, text_api.owner, changes.owner, job_settings.owner, variables.owner,
+          usage.owner)
 """The functions of other modules that answer the owner's addresses, in the order in which they are
 asked: for a job's tasks and its readers, for the words of its recorded screens, for what was
-changed of it, for its settings and its clock, and for its variables. Each takes the handler, the
-method, the path and the query of a request that was let through. It gives the status and the body
-of the answer, or None for a request that is not its own, and the first answer holds. A refusal is
-raised, as `Refused` where the module has no error of its own."""
+changed of it, for its settings and its clock, for its variables, and for what the models of its
+agent took. Each takes the handler, the method, the path and the query of a request that was let
+through. It gives the status and the body of the answer, or None for a request that is not its own,
+and the first answer holds. A refusal is raised, as `Refused` where the module has no error of its
+own."""
 
 
 class Refusal(Exception):
@@ -465,6 +472,10 @@ class Service:
         the one that answers here, so this request still gets its answer."""
         self.stopping.set()
         return {"ok": True}
+
+    state: Path | None = None
+    """The server's state directory, which `run.serve` gives the service. The lines of the
+    requests that a job's agent made to a model wait in it (`jobos.server.usage`)."""
 
     settings: dict = {}
     """The server's settings, which `run.serve` gives the service: whether a transcript can

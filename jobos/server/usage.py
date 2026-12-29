@@ -31,11 +31,21 @@ and by a server and a command that look at the same moment. Of what lies in the 
 - a key that is not known is passed over, because a later plugin may write one;
 - a file that is gone when it is opened or removed is no error: another reader took it in.
 
+`GET /v1/owner/jobs/<job>/usage` answers with the sums of a period (`owner`, `Usage.asked`). Who
+asks names the moments between which the requests are summed, so the server needs to know no
+clock for it. Such a question makes one look before it is answered, and the answer says how many
+lines still wait.
+
+Two more files of the directory are read and never changed: `dropped` and `unattributed`, in which
+the plugin keeps as their sizes how many requests left no line, and how many it could tell to no
+job. They are of all jobs together, because a line that was not written names none.
+
 A deletion of a stretch leaves the table alone: nothing in it was made of a recording.
 """
 
 from __future__ import annotations
 
+import bisect
 import contextlib
 import errno
 import json
@@ -47,10 +57,13 @@ import sqlite3
 import stat
 import threading
 import time
+from itertools import pairwise
 from pathlib import Path
 from typing import Callable
+from urllib.parse import parse_qs
 
 from jobos import files
+from jobos.server.refused import Refused
 
 DIRECTORY = "usage"
 """The name of the directory beside the server's state file in which the lines lie."""
@@ -66,6 +79,9 @@ MOST = 10 ** 12
 
 AHEAD = 24 * 3600
 """How many seconds past the server's clock the time of a line may lie."""
+
+EDGES = 400
+"""How many moments a question names at the most, between which its requests are summed."""
 
 KEYS = ("id", "job", "at", "what", "task", "chat", "provider", "model", "ended",
         "new", "cached", "written", "output")
@@ -98,6 +114,17 @@ ENDED = {
 }
 """The words for how a request ended, each with what is said of a request that got no answer."""
 
+WHAT = {
+    "chats": ("Your chats",
+              "What you asked in the agent's chats, with what its helpers asked for it."),
+    "daily_pass": ("The daily pass",
+                   "Once a day the agent makes the records of the job's meetings and of the day."),
+    "scheduled": ("Other scheduled jobs",
+                  "What runs in Hermes at a time that somebody set, beside the daily pass."),
+}
+"""The words for what a request was for, each with its name and with what is said of it. A row can
+have another word, which a later plugin wrote: it is kept, and shown as it is."""
+
 TABLES = """
 CREATE TABLE IF NOT EXISTS usage (
     id       TEXT PRIMARY KEY,
@@ -118,6 +145,8 @@ CREATE INDEX IF NOT EXISTS usage_by_job_at ON usage (job, at);
 """
 
 _LINE = re.compile(r"[0-9a-f]{32}\.json")
+_ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/usage")
+_EDGES = re.compile(r"[0-9]{1,11}(?:,[0-9]{1,11})*")
 
 _TEXTS = {
     "what": re.compile(r"[a-z_]{1,40}"),
@@ -249,6 +278,84 @@ def _sized(path: Path, size: int) -> None:
         os.close(handle)
 
 
+def _counted(directory: Path | None, name: str) -> dict:
+    """A number that the plugin keeps as the size of a file of the directory, and when that file
+    last grew. What is no file is no number, and a link is not followed."""
+    found = None
+    if directory is not None:
+        with contextlib.suppress(OSError):
+            found = os.lstat(directory / name)
+    if found is None or not stat.S_ISREG(found.st_mode) or not found.st_size:
+        return {"number": 0, "last": None}
+    return {"number": found.st_size, "last": found.st_mtime}
+
+
+def _sums() -> dict:
+    """The sums of no request."""
+    return {"requests": 0, "failed": 0, "new": 0, "cached": 0, "output": 0,
+            "missing": {"new": 0, "cached": 0, "output": 0}}
+
+
+def _summed(total: dict, sums: dict) -> None:
+    """Add the sums of some requests to those of others."""
+    for key, value in sums.items():
+        if key == "missing":
+            _summed(total[key], value)
+        else:
+            total[key] += value
+
+
+def _amount(sums: dict) -> int:
+    """What the words and the models are compared by: new input and output together."""
+    return sums["new"] + sums["output"]
+
+
+def _listed(models: dict) -> list[dict]:
+    """The sums of models, the largest amount first and then by their names."""
+    return [{"provider": provider, "model": model, **sums}
+            for (provider, model), sums in sorted(
+                models.items(), key=lambda found: (-_amount(found[1]), found[0]))]
+
+
+def _failure(found: tuple | None) -> dict | None:
+    """The last request that got no answer, as the answer names it."""
+    if found is None:
+        return None
+    at, _, ended = found
+    return {"at": at, "ended": ended, "said": ENDED.get(ended) or ENDED["error"]}
+
+
+def edges_of(text: str) -> list[int]:
+    """The moments that a question names in `edges`: 2 to `EDGES` whole numbers of seconds since
+    1970 with commas between them, each later than the one before. Raises `Refused` for every
+    other text."""
+    edges = list(map(int, text.split(","))) if _EDGES.fullmatch(text) else []
+    if not 2 <= len(edges) <= EDGES or any(late <= early for early, late in pairwise(edges)):
+        raise Refused(400, "bad_query", f"edges are 2 to {EDGES} whole seconds with commas "
+                                        "between them, each later than the one before")
+    return edges
+
+
+def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | None:
+    """Answer `GET /v1/owner/jobs/<job>/usage?edges=...`, and None for any other request. The
+    listener has let the request through its gate for the owner's addresses before.
+
+    The answer is that of `Usage.asked` for the moments that `edges` names (`edges_of`). One
+    look is made before it, where the server knows its state directory, so the answer says how
+    many lines wait after that look.
+    """
+    match = _ADDRESS.fullmatch(path)
+    if method != "GET" or not match:
+        return None
+    service = handler.service
+    job = service.store.job(match.group(1))["slug"]
+    # An empty value is one that the key does not take, and not the same as a key that is left out.
+    edges = edges_of(parse_qs(query, keep_blank_values=True).get("edges", [""])[0])
+    if service.state is not None:
+        service.store.usage.take(service.state)
+    return 200, service.store.usage.asked(job, edges, service.state)
+
+
 class Usage:
     """The rows of one server, and the looks that take the lines in.
 
@@ -319,6 +426,114 @@ class Usage:
         names = _lines(directory)
         _sized(directory / "waiting", len(names))
         return sum(name not in self._left for name in names)
+
+    def asked(self, job: str, edges: list[int], state: Path | str | None) -> dict:
+        """What the models of a job's agent took between the moments `edges`, which are 2 or
+        more whole seconds since 1970, each later than the one before. Two neighbors are one
+        bar, which holds the moments from the first up to and not including the second, and the
+        period is all bars together. `state` is the server's state directory, or None where
+        nobody knows it. Whether there is such a job is for the caller to know.
+
+        `since`         when the oldest request of the job was, None before the first
+        `waiting`       how many lines of the directory are not taken in yet, of all jobs
+        `unattributed`, `dropped`  how many requests the plugin could tell to no job, and how
+                        many left no line: `number`, and `last`, when it last grew. They are of
+                        all jobs together and since counting began.
+        `all`           the sums of the period, `incomplete`, `failure` and `models`
+        `what`          an entry for each word of `WHAT` and for every other word that the job's
+                        rows have: `what`, its `name`, what it `does`, its sums, `tasks`,
+                        `last`, `failure` and `models`. The largest amount of new input and
+                        output comes first, and then they stand by their words.
+        `bars`          for each bar `from`, `to`, and under `what` the sums of each word that
+                        has a request in it, without `failed`
+
+        Sums are `requests`, `failed` (how many of them got no answer), `new`, `cached` and
+        `output` in tokens, and `missing`. `new` is the input that the provider had not in its
+        cache together with what it put there. A sum holds what the requests gave, and
+        `missing` says for each of the three how many answered requests lack a count of it.
+        `incomplete` is how many answered requests lack any count. `failure` is the last request
+        of the period that got no answer, also where later ones got theirs: `at`, `ended`,
+        `said` in words and, for all together, `what`; None where every request was answered.
+        `models` are the sums by `provider` and `model`, in the order of `what`. `tasks` is how
+        many requests Hermes made beside a chat's own, by the names that it gives them, the
+        most first. `last` is when the word had its last request at all, None where it had none.
+        """
+        edges = list(edges)
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT id, at, what, task, provider, model, ended, new, cached, written, output "
+                "FROM usage WHERE job = ? AND at >= ? AND at < ?",
+                (job, edges[0], edges[-1])).fetchall()
+            lasts = dict(map(tuple, self._connection.execute(
+                "SELECT what, MAX(at) FROM usage WHERE job = ? GROUP BY what", (job,))))
+            [since] = self._connection.execute(
+                "SELECT MIN(at) FROM usage WHERE job = ?", (job,)).fetchone()
+        # The rows are summed once, by bar, word and model, and everything else is put together
+        # from those sums: there are far fewer of them than rows.
+        cells, tasks, failures, incomplete = {}, {}, {}, 0
+        for identifier, at, what, task, provider, model, ended, *counts in rows:
+            new, cached, written, output = counts
+            key = (bisect.bisect_right(edges, at) - 1, what, provider, model)
+            cell = cells.get(key)
+            if cell is None:
+                cell = cells[key] = _sums()
+            cell["requests"] += 1
+            cell["new"] += (new or 0) + (written or 0)
+            cell["cached"] += cached or 0
+            cell["output"] += output or 0
+            if ended == "answered":
+                missing = cell["missing"]
+                missing["new"] += new is None or written is None
+                missing["cached"] += cached is None
+                missing["output"] += output is None
+                incomplete += None in counts
+            else:
+                cell["failed"] += 1
+                found = failures.get(what)
+                if found is None or (at, identifier) > found[:2]:
+                    failures[what] = (at, identifier, ended)
+            if task:
+                tasks[what, task] = tasks.get((what, task), 0) + 1
+        total, models = _sums(), {}
+        words = {word: (_sums(), {}) for word in (*WHAT, *lasts)}
+        bars = [{"from": first, "to": last, "what": {}} for first, last in pairwise(edges)]
+        for (bar, what, provider, model), cell in cells.items():
+            of_word, its_models = words.setdefault(what, (_sums(), {}))
+            for sums in (total, of_word, models.setdefault((provider, model), _sums()),
+                         its_models.setdefault((provider, model), _sums()),
+                         bars[bar]["what"].setdefault(what, _sums())):
+                _summed(sums, cell)
+        for bar in bars:
+            for sums in bar["what"].values():
+                del sums["failed"]
+        entries = []
+        for word, (sums, its_models) in sorted(
+                words.items(), key=lambda found: (-_amount(found[1][0]), found[0])):
+            name, does = WHAT.get(word, (word, ""))
+            beside = sorted(((task, count) for (of, task), count in tasks.items() if of == word),
+                            key=lambda found: (-found[1], found[0]))
+            entries.append({"what": word, "name": name, "does": does, **sums,
+                            "tasks": dict(beside), "last": lasts.get(word),
+                            "failure": _failure(failures.get(word)),
+                            "models": _listed(its_models)})
+        last = max(failures.items(), key=lambda found: found[1][:2], default=None)
+        directory = None if state is None else Path(state) / DIRECTORY
+        return {
+            "since": since,
+            "waiting": self._waiting(directory),
+            "unattributed": _counted(directory, "unattributed"),
+            "dropped": _counted(directory, "dropped"),
+            "all": {**total, "incomplete": incomplete,
+                    "failure": last and {"what": last[0], **_failure(last[1])},
+                    "models": _listed(models)},
+            "what": entries,
+            "bars": bars,
+        }
+
+    def _waiting(self, directory: Path | None) -> int:
+        """How many lines lie in the directory for a later look, none where nobody knows it."""
+        return 0 if directory is None else sum(
+            name not in self._left for name in _lines(directory))
 
     def _leave(self, directory: Path, name: str, why: str) -> None:
         """Leave a file of the name of a line as it is, for as long as this process runs."""

@@ -411,6 +411,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     # Meetings are found by a pass of its own, about once a minute. It also has their
     # transcripts made, one at a time in a child process, and ends both with `stop`.
     service.settings = configured
+    service.state = dirs.state      # where the lines of the agent's requests wait
     # The engine that the settings choose is asked for now, so that one that is broken
     # stands in the log from the start and not from the first meeting on.
     engines.choose(configured)

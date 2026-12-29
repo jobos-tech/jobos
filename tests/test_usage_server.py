@@ -9,6 +9,7 @@ names are made up.
 """
 
 import contextlib
+import http.client
 import itertools
 import json
 import math
@@ -22,9 +23,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import files
+from jobos import files, paths
+from jobos.server import run, usage
 from jobos.server import store as store_module
-from jobos.server import usage
 from jobos.server.store import Store
 
 NOW = 1_773_484_500.0
@@ -173,6 +174,46 @@ class Records(unittest.TestCase):
         for wrote in lines:
             lie(self.state, json.dumps(wrote).encode("utf-8"), wrote["id"])
         return sorted(map(row, lines))
+
+
+class Running(unittest.TestCase):
+    """A server that `run.serve` started in a home of its own, with the job `acme`. It listens on
+    a free loopback port and ends with the test."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(files.patiently, tmp.cleanup)
+        self.dirs = paths.prepare(paths.dirs(env={"JOBOS_HOME": tmp.name}))
+        with contextlib.closing(Store(run.store_path(self.dirs))) as store:
+            store.add_job("acme", "Acme Ltd")
+
+    def serve(self):
+        """Start the server. Returns the event that ends it and the thread that it runs in."""
+        stop, ready = threading.Event(), threading.Event()
+        server = threading.Thread(target=run.serve, args=(self.dirs,), kwargs={
+            "listen": "127.0.0.1:0", "stop": stop, "ready": ready})
+        server.start()
+        self.addCleanup(server.join, 60)
+        self.addCleanup(stop.set)
+        self.assertTrue(ready.wait(60), "the server did not start")
+        return stop, server
+
+    def ask(self, path):
+        """Ask the server that runs, with the owner token. The status and the answer."""
+        running = files.read_json(self.dirs.state / "server.json")
+        connection = http.client.HTTPConnection(running["host"], running["port"], timeout=30)
+        try:
+            connection.request("GET", path, headers={
+                "Authorization": f"Bearer {run.owner_token(self.dirs)}"})
+            response = connection.getresponse()
+            return response.status, json.loads(response.read())
+        finally:
+            connection.close()
+
+    def rows(self):
+        """How many rows the table has, as another program finds them in the file."""
+        with contextlib.closing(sqlite3.connect(run.store_path(self.dirs))) as raw:
+            return raw.execute("SELECT COUNT(*) FROM usage").fetchone()[0]
 
 
 class TheSeam(Records):
