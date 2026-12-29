@@ -8,6 +8,7 @@ import string
 import time
 import unittest
 import uuid
+from unittest import mock
 
 from jobos.server import scrub
 from jobos.server.scrub import cleaned
@@ -193,9 +194,9 @@ class PrivateKeys(Case):
         shown = [line for pair in zip([first, *lines], others) for line in pair]
         expected = [line for pair in zip([first, *[KEY] * len(lines)], others) for line in pair]
         self.assertEqual(cleaned([*shown, last, "Notes"]), [*expected, last, "Notes"])
-        # What stands in the line of the end, behind it.
-        beside = f"{last} {made.run(self.r, 12)}"
-        self.assertEqual(cleaned([first, *lines, beside]), [first, *[KEY] * len(lines), beside])
+        # What stands in the line of the end, behind it, and in that of the beginning, before it.
+        beside, before = f"{last} {made.run(self.r, 12)}", f"{made.run(self.r, 12)} {first}"
+        self.assertEqual(cleaned([before, *lines, beside]), [before, *[KEY] * len(lines), beside])
 
     def test_the_last_line_can_be_a_short_one(self):
         first, *lines, last = made.private_key(self.r, 3)
@@ -244,7 +245,7 @@ class PrivateKeys(Case):
         self.assertEqual(found[1:-1], [KEY] * (len(rows) - 2))
 
     def test_words_about_a_private_key_stay(self):
-        self.stays("BEGIN PRIVATE KEY", "How to make a private key", "Begin with your private key",
+        self.stays("# BEGIN PRIVATE KEY", "How to make a private key", "Begin a private key",
                    made.run(self.r, 64))
 
 
@@ -473,6 +474,83 @@ class Accounts(Case):
                    made.account(self.r, "US", 22))
 
 
+class AsTesseractReadsThem(Case):
+    """The engine `tesseract` misreads such a text in ways of its own."""
+
+    def test_the_lines_around_a_private_key_lose_their_dashes(self):
+        first, *lines, last = made.private_key(self.r)
+        for begins, ends in ((first.strip("-"), last.strip("-")), (first[5:], last[5:])):
+            with self.subTest(begins=begins, ends=ends):
+                self.assertEqual(cleaned([begins, *lines, ends]),
+                                 [begins, *[KEY] * len(lines), ends])
+        # Such words count at the beginning of their line alone.
+        self.stays(f"the line {first.strip('-')}", *lines)
+
+    def test_a_line_of_a_private_key_comes_in_pieces(self):
+        first, line, *_, last = made.private_key(self.r)
+        for read in (f"{line[:20]} {line[20:27]} {line[27:]}", f"{line[:20]}@{line[20:]}",
+                     f"{line[:3]} {line[3:40]} {line[40:]}", f"{line[:60]} {line[60:]}=="):
+            with self.subTest(read=read):
+                self.assertEqual(cleaned([first, read, last]), [first, KEY, last])
+        # A line with a word is one of another window, and keeps the word.
+        self.assertEqual(cleaned([first, f"commit {line[:40]}", last]),
+                         [first, f"commit {KEY}", last])
+        self.stays(first, "a b c 12 D", "Notes 14 of 20", last)
+
+    def test_a_key_goes_on_behind_a_piece_that_tells_nothing(self):
+        key = made.keys(self.r)["sk-proj-"]
+        for pieces in ([key[:50], "aB", key[50:]], [key[:50], "aBc", "x", key[50:]],
+                       [key[:40], "Ab", key[40:80], "Ab", "c", key[80:]]):
+            with self.subTest(pieces=len(pieces)):
+                self.assertEqual(one(f"new: {' '.join(pieces)} end"), f"new: {KEY} end")
+        # Not behind three, nor behind the name of something else.
+        rest = made.run(self.r, 20)
+        for between in ("a b c", "and", "old:"):
+            self.assertEqual(one(f"{key} {between} {rest}"), f"{KEY} {between} {rest}")
+
+    def test_a_zero_is_an_at_sign(self):
+        for begins in ("ghp_", "sk-ant-", "pypi-", "npm_"):
+            key = made.keys(self.r)[begins]
+            with self.subTest(begins=begins):
+                self.assertEqual(one(f"new: {key[:20]}@{key[21:]} end"), f"new: {KEY} end")
+        key = made.keys(self.r)["ghp_"]
+        self.assertEqual(one(f"https://{key}@example.com/a/b"), f"https://{KEY}@example.com/a/b")
+
+    def test_a_capital_i_is_a_t(self):
+        key = made.keys(self.r)["ASIA"]
+        self.assertEqual(one(f"id {key[:2]}T{key[3:]} end"), f"id {KEY} end")
+
+    def test_a_name_closes_with_a_curly_quotation_mark(self):
+        value = made.password(self.r)
+        self.assertEqual(one(f"\u201cpassword\u201d: \u201c{value}\u201d,"),
+                         f"\u201cpassword\u201d: \u201c{PASSWORD}\u201d,")
+        self.assertEqual(one(f"\u2018password\u2019: '{value}'"),
+                         f"\u2018password\u2019: '{PASSWORD}'")
+
+    def test_a_blank_comes_into_a_value(self):
+        value = made.password(self.r)       # with a `!` in its middle
+        for read in (value.replace("!", "! "), value.lower().replace("!", "! ")):
+            self.assertEqual(one(f'password = "{read}"'), f'password = "{PASSWORD}"')
+        self.stays('password = "see chapter 12"', 'token = "%Begins: $length"',
+                   'authorization = \'WSSE profile="UsernameToken"\'', 'secret = "in the vault"',
+                   'password = "$ {DB_PASSWORD_2}"', 'password = "ask lantern"')
+
+    def test_a_blank_comes_into_an_address(self):
+        value = made.password(self.r)
+        for read, left in (("https: //app:{}@example.com/x", "https: //app:{}@example.com/x"),
+                           ("https://app: {}@example.com/x", "https://app: {}@example.com/x"),
+                           ("redis://:{} @example.com", "redis://:{} @example.com")):
+            with self.subTest(read=read):
+                self.assertEqual(one(read.format(value)), left.format(PASSWORD))
+                self.assertEqual(one(read.format(value.replace("!", "! "))), left.format(PASSWORD))
+        self.stays("https://example.com: write to@example.com", "https://example.com:8080 a@b.c",
+                   "http://localhost:8080 mail@example.com", "http://localhost: a b c@example.com",
+                   '"https://app:", "@example.com"')
+
+    def test_what_hides_or_replaces_a_value_is_misread_too(self):
+        self.stays("Password: **#**#x*", "PASSWORD=S{DB_PASSWORD}", "PASSWORD=${DB_PASSWORD}")
+
+
 class WhatStays(Case):
     """What a person looks for. It looks like chance too, and has no form of a secret."""
 
@@ -601,8 +679,14 @@ class TheTime(Case):
     LONG = 100_000
 
     def quick(self, lines: list[str]) -> None:
-        begun = time.process_time()
-        cleaned(lines, ["aaaaaaaa", "password"])
+        begun, found = time.process_time(), scrub._found
+
+        def in_time(*given):
+            self.assertLess(time.process_time() - begun, 3.0)
+            return found(*given)
+
+        with mock.patch.object(scrub, "_found", side_effect=in_time):
+            cleaned(lines, ["aaaaaaaa", "password"])
         self.assertLess(time.process_time() - begun, 3.0)
 
     def test_a_line_that_nearly_has_a_form(self):
@@ -624,6 +708,19 @@ class TheTime(Case):
         for piece in pieces:
             with self.subTest(piece=piece):
                 self.quick([(piece * (self.LONG // len(piece) + 1))[:self.LONG]])
+
+    def test_one_that_is_full_of_them(self):
+        """What is found must not have to be taken out before the next one can be."""
+        some = [*made.keys(self.r).values(), made.signed_token(self.r),
+                made.card(self.r, "4", 16), made.grouped(made.card(self.r, "4", 16)),
+                made.account(self.r, "DE", 22), made.grouped(made.account(self.r, "DE", 22)),
+                f"password={made.password(self.r)}", f"api_key: {made.run(self.r, 32)}",
+                f"https://app:{made.password(self.r)}@example.com", "aaaaaaaa", "password"]
+        for one_of_them in some:
+            for between in (" ", ", ", "&", "-", ""):
+                piece = one_of_them + between
+                with self.subTest(begins=one_of_them[:8], between=between):
+                    self.quick([piece * (self.LONG // len(piece))])
 
     def test_one_that_has_a_beginning_and_then_nothing_that_fits(self):
         for front in ("password=", 'token: "', made.keys(self.r)["sk-proj-"], "://a:", "4111 ",

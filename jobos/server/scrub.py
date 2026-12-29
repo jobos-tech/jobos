@@ -10,16 +10,21 @@ Nothing is left out because it looks like chance. The identifier of a commit, th
 the number of an order look like that too, and they are what a person searches for. So a password
 that stands somewhere without its name is not found.
 
-A recognizer misreads such text, because there is no word in it that would help. This is what one
-did with pictures of an editor, a terminal and a page of the web, and what the forms do about it:
+A recognizer misreads such text, because there is no word in it that would help. This is what the
+two built-in ones (`text_engines`) did with pictures of an editor, a terminal and a page of the web,
+and what the forms do about it:
 
-- It takes `O` for `0`, and `I`, `l` and `1` for each other. So a beginning is found with any of
+- They take `O` for `0`, and `I`, `l` and `1` for each other. So a beginning is found with any of
   them (`_alike`), and an account number is tried with these signs put right (`_accounts`).
-- It reads `_` as a blank or a period, in a beginning (`_alike`) and further on (`_end`).
+- They read `_` as a blank or a period, in a beginning (`_alike`) and further on (`_end`).
 - A long key fills its line and goes on in the next one. A line of another window can come between
   the two, and so can the number that an editor gives to a line (`_found`). What goes on there has
   no beginning by which it could be known. It is taken for more of the key where it is as mixed as
   no word, no name of a file and no identifier is (`_mixed`).
+- Tesseract also reads `0` as `@`, puts blanks into a key (`_end`), into a password and behind the
+  `:` of an address (`_ADDRESS`), and loses the dashes around a private key (`_FRAME`). It can lose
+  the first letter of a line and take a small letter for a capital one. Nothing is done about that,
+  and a key whose beginning is misread in this way is not found.
 """
 
 from __future__ import annotations
@@ -28,7 +33,7 @@ import itertools
 import re
 from typing import Callable, Collection, Iterable, Iterator, NamedTuple
 
-FORMS = 1
+FORMS = 2
 """The number of the forms. Whoever changes what is left out raises it by one, and the server then
 goes over the lines that it keeps already (`screen_text.Texts.renew`)."""
 
@@ -40,6 +45,9 @@ SHORT = 8
 
 APART = 3
 """How many lines in a row can come between two parts of one key."""
+
+PIECES = 3
+"""How many pieces of a key are looked at in its line for one that tells that it goes on."""
 
 LONGEST = 1000
 """How many signs behind a quotation mark are looked at for the one that closes it."""
@@ -103,7 +111,8 @@ def _marked(line: str, spans: list[Span]) -> str:
 
 # What a recognizer makes of a sign
 
-_ALIKE = {**dict.fromkeys("Il1", "[Il1]"), **dict.fromkeys("O0Q", "[O0Q]"), "_": "(?:_ ?|[ .])"}
+# Tesseract reads a capital I as T too.
+_ALIKE = {**dict.fromkeys("Il1", "[Il1T]"), **dict.fromkeys("O0Q", "[O0Q]"), "_": "(?:_ ?|[ .])"}
 
 _THREE_KINDS = re.compile(r"(?=[^A-Z]*[A-Z])(?=[^a-z]*[a-z])(?=[^0-9]*[0-9])")
 _TURN = re.compile(r"[A-Z](?=[a-z0-9])|[a-z](?=[A-Z0-9])|[0-9](?=[A-Za-z])")
@@ -174,14 +183,21 @@ _SIGNS = {key.signs: re.compile(f"[{key.signs}]*") for key in _KEYS}
 # sign there. The bound is more than a line of a screen holds. Without it a line of beginnings alone
 # would be read to its end for each of them.
 _MORE = re.compile(r"[\w.+/-]{1,500}+={0,2}+(?![^\s\"'`,;()<&\]}\\])")
-_ODD = re.compile(r"[^\w\"'`:@=&,;()<>\[\]{}/\\\x1f]")
+_WORD = re.compile(r"[a-z]{2,}")
+_ODD = re.compile(r"[^\w\"'`:=&,;()<>\[\]{}/\\\x1f]")
 
 
 def _end(line: str, at: int) -> int:
     """Where a key ends whose signs up to `at` were read. A sign in its middle that was read as a
-    blank, or as one that no key has, does not end it."""
-    while _ODD.match(line, at) and (more := _MORE.match(line, at + 1)) and _mixed(more[0]):
-        at = more.end()
+    blank, or as one that no key has, does not end it. Neither do two pieces that are not mixed,
+    where one that is follows them and none of the two is a word."""
+    reach, passed = at, 0
+    while passed < PIECES and _ODD.match(line, reach) and (more := _MORE.match(line, reach + 1)):
+        reach, passed = more.end(), passed + 1
+        if _mixed(more[0]):
+            at, passed = reach, 0
+        elif _WORD.fullmatch(more[0]):
+            break
     return at
 
 
@@ -216,20 +232,23 @@ def _keys(line: str) -> Iterator[_Start]:
 # A private key in its block
 
 _PRIVATE = Form("private key", KEY)
-_FRAME = re.compile(r"-(?:(?P<begins>BEG[Il1]N)|END) [A-Z0-9 ]{0,30}PR[Il1]VATE KEY"
+_FRAME = re.compile(r"(?:^|-)(?:(?P<begins>BEG[Il1]N)|END) [A-Z0-9 ]{0,30}PR[Il1]VATE KEY"
                     r"(?: BL[O0]CK)?-*")
-_BASE64 = re.compile(r"[A-Za-z0-9+/\\]{8,}={0,2}")
+_BASE64 = re.compile(r"[A-Za-z0-9+/@\\]{8,}={0,2}")
+_IN_PIECES = re.compile(r"(?!.*\b[a-z]{4,}\b)[A-Za-z0-9+/@]+(?: [A-Za-z0-9+/@]+)*={0,2}")
 _LAST = re.compile(r"(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{3}=|[A-Za-z0-9+/]{2}==)")
 
 
 def _of_a_block(line: str, begin: int, end: int) -> Iterator[Span]:
     """What stands of a private key in a line between `begin` and `end`. A file of settings can have
     the whole block in one line, with `\\n` for the ends of its lines."""
-    for part in _BASE64.finditer(line, begin, end):
-        if _mixed(part[0]):
-            yield *part.span(), _PRIVATE
+    parts = [part.span() for part in _BASE64.finditer(line, begin, end) if _mixed(part[0])]
+    if parts and (whole := _IN_PIECES.fullmatch(line, begin, end)):
+        parts = [whole.span()]
     if last := _LAST.fullmatch(line, begin, end):
-        yield *last.span(), _PRIVATE
+        parts.append(last.span())
+    for part in parts:
+        yield *part, _PRIVATE
 
 
 def _private_keys(lines: list[str]) -> Iterator[tuple[int, Span]]:
@@ -269,7 +288,7 @@ _HINTS = ("pass", "pwd", "token", "t0ken", "secret", "key", "auth")
 # value. A recognizer can give a wide `:`. Behind an option of a command stands a blank alone.
 _NAMED = re.compile(
     "(?i)(?:" + "|".join(f"(?P<{kind}>{names})" for kind, names in _NAMES.items()) + ")"
-    r"""(?:(?P<sign>\\?["'`\]]{0,2} ?[=:\uff1a>]{1,3} ?)| )"""
+    r"""(?:(?P<sign>\\?["'`\u201d\u2019\]]{0,2} ?[=:\uff1a>]{1,3} ?)| )"""
     r"""(?:[bfru]{0,2}\\?(?P<quote>["'`\u201c\u2018]))?"""
     r"""(?P<scheme>(?:bearer|bas[il1]c|t[o0]ken|d[il1]gest|ap[il1]key) )?""")
 _CLOSING = {"\u201c": "\u201d", "\u2018": "\u2019"}
@@ -280,10 +299,11 @@ _CREDENTIALS = re.compile(r"[\w.~+/-]+=*")
 _VALUE = re.compile(r"(?:(?![&;]\w[\w ]{0,20}=|</)\S)*")
 
 # What stands in the place of a value: `$NAME`, `${NAME}`, `<password>`, `{{ name }}`, `your-key`.
-_REFERENCE = re.compile(r"\$[({]|\{[{%]|\{[\w.]+[(\[!:}]|[$%*]\w+%?$|[<{(\[][\w$. -]+[>})\]]*$"
-                        r"|(?i:your)[_ -]|[A-Za-z][\w+.-]*://")
-_HIDDEN = re.compile(r"\*{3}|\.{3}|[\u00b7\u2022\u25cf\u2026]")
+_REFERENCE = re.compile(r"\$[({]|\{[{%]|\w?\{[\w.]+(?:[(\[!:}]|$)|[$%*]\w+%?$"
+                        r"|[<{(\[][\w$. -]+[>})\]]*$|(?i:your)[_ -]|[A-Za-z][\w+.-]*://")
+_HIDDEN = re.compile(r"\*{3}|[*#]{5}|\.{3}|[\u00b7\u2022\u25cf\u2026]")
 _NUMBER = re.compile(r"(?=.*\D)[\d.,:/+TZ-]+")
+_DIGIT = re.compile(r"\d")
 _PATH = re.compile(r"(?:~|\.{0,2})/[\w./ -]*|[A-Za-z]:\\.*")
 _MEMBER = re.compile(r"\$?[A-Za-z_]\w*(?:(?:\??\.|->|::)[A-Za-z_]\w*)+!?")
 _CALL = re.compile(r"\$?[A-Za-z_](?:\w*(?:(?:\??\.|->|::)[A-Za-z_]\w*)+|\w{2,})[(\[)]")
@@ -313,8 +333,10 @@ def _is_value(value: str, kind: str, certain: bool) -> bool:
     if (len(value) < SHORT or len(set(value)) < 3 or _HIDDEN.search(value)
             or _NUMBER.fullmatch(value)):
         return False
-    if " " in value:        # a sentence, or a key in which `_` was read as a blank
-        return any(map(_mixed, value.split()))
+    if " " in value:        # a sentence, or a value into which a blank was read
+        parts = value.split()
+        return any(_mixed(part) or len(parts) == 2 and _DIGIT.search(part) is not None
+                   and _is_value(part, kind, False) for part in parts)
     if _mixed(value):
         return True
     if _REFERENCE.match(value) or _PATH.fullmatch(value) or _MEMBER.fullmatch(value):
@@ -357,13 +379,16 @@ def _named(line: str) -> Iterator[Span]:
 
 # The password in an address
 
-_ADDRESS = re.compile(r"[:\uff1a]//[^\s/:\uff1a@]*[:\uff1a]([^\s/]+)@")
+# A recognizer can put a blank behind `:` and into the password. Then the name in front of it has no
+# period, as that of a computer has, and no port and no sentence is taken for a password.
+_ADDRESS = re.compile(r"[:\uff1a] ?//(?:[^\s/:\uff1a@]*[:\uff1a](?P<password>[^\s/]+)"
+                      r"|[^\s/:\uff1a@.]*[:\uff1a] ?(?!\d+ )(?P<pieces>\w[^\s/]*(?: [^\s/]+)?) ?)@")
 
 
 def _addresses(line: str) -> Iterator[Span]:
     for address in _ADDRESS.finditer(line):
-        if not _REFERENCE.match(address[1]) and not _HIDDEN.search(address[1]):
-            yield *address.span(1), Form("address", PASSWORD)
+        if not _REFERENCE.match(found := address[address.lastgroup]) and not _HIDDEN.search(found):
+            yield *address.span(address.lastgroup), Form("address", PASSWORD)
 
 
 # The numbers of cards and accounts
@@ -375,7 +400,8 @@ _NETWORKS = {
     14: re.compile("30[0-59]|3[689]"), 15: re.compile("3[47]"),
     16: re.compile("4|5[1-5]|222[1-9]|22[3-9]|2[3-6]|27[01]|2720|6011|64[4-9]|65|35(?:2[89]|[3-8])"
                    "|62|50(?:18|20|38)|5893|6304|67(?:59|6[1-3])"), 19: re.compile("4|62")}
-_CARD = re.compile(r"(?<![\w.,-])(?<!\d{4} )"
+# One that a group of four digits stands before or behind is a part of something longer.
+_CARD = re.compile(r"(?<![\w.,-])(?<!\D\d{4} )(?<!^\d{4} )"
                    r"(?:\d{4}(?:[ -]?\d{4}){3}(?:[ -]?\d{3})?|\d{4}[ -]?\d{6}[ -]?\d{4,5})"
                    r"(?!\w)(?![ -]\d{4}(?!\d))")
 
