@@ -154,8 +154,8 @@ by what the system calls it:
 jobos client leave-out add Signal --id org.whispersystems.signal-desktop
 ```
 
-On a Mac [the menu of JobOS's icon](icon.md#the-menu) leaves out the application in front with one
-click, and takes one that you have added off the list again.
+[The menu of JobOS's icon](icon.md#the-menu) leaves out the application in front with one click, and
+takes one that you have added off the list again.
 
 A change counts from then on, and nothing has to be started again. What was recorded before stays,
 until you [delete that stretch](privacy.md#deleting-a-stretch).
