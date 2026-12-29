@@ -204,6 +204,25 @@ class Reading(unittest.TestCase):
         self.assertEqual({cells[0].partition("]")[0].strip("[`") for cells in
                           rows(head, "Request")}, set(requests()))
 
+    def test_the_other_documents_name_and_count_every_request_of_a_client(self):
+        """A proxy that is set up by the guide passes on the addresses that stand there and no
+        others, so a computer behind it never reaches one that is missing."""
+        asked = served() - OTHERS
+        guide = " ".join((DOCUMENT.parent / "setup.md").read_text(encoding="utf-8").split())
+        listed = re.search(r"Pass on the addresses of a client, and no others: (.*?)\. ", guide)[1]
+        self.assertEqual(sorted(re.findall("`([^`]+)`", listed)),
+                         sorted(request.split()[1].removesuffix("<name>") for request in asked))
+        counts = "no one two three four five six seven eight nine ten eleven twelve".split()
+        architecture = " ".join((DOCUMENT.parent.parent / "ARCHITECTURE.md")
+                                .read_text(encoding="utf-8").split())
+        for told in (f"A client has {counts[len(asked)]} requests.",
+                     f"describes {counts[len(requests())]} of them one by one",
+                     f"it passes on the {counts[len(asked)]} addresses of a client"):
+            with self.subTest(told):
+                self.assertIn(told, architecture)
+        for request in asked:
+            self.assertIn(request, architecture)
+
     def test_it_describes_no_address_of_the_owner(self):
         for request, section in requests().items():
             self.assertNotIn("/v1/owner", request)

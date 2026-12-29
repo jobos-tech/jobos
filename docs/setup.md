@@ -420,10 +420,10 @@ certificate, which has not been tried against a real proxy yet. A proxy in front
 two things to do:
 
 - Pass on the addresses of a client, and no others: `/v1/health`, `/v1/pair`, `/v1/status`,
-  `/v1/leave`, `/v1/delete`, what is under `/v1/segments/`, and the two for the reader of chats,
-  `/v1/reader/plan` and `/v1/reader/pass`. What the reader delivers comes in one request of at most
-  4 MiB. A recording arrives under `/v1/segments/` in requests of up to 4 MiB, each with a
-  `Content-Length`; the server refuses a body that is sent in chunks.
+  `/v1/leave`, `/v1/delete`, `/v1/front`, what is under `/v1/segments/`, and the two for the
+  reader of chats, `/v1/reader/plan` and `/v1/reader/pass`. What the reader delivers comes in one
+  request of at most 4 MiB. A recording arrives under `/v1/segments/` in requests of up to 4 MiB,
+  each with a `Content-Length`; the server refuses a body that is sent in chunks.
 - Mark what it passes on with an `X-Forwarded-For` or a `Forwarded` header. What is under
   `/v1/owner/` is for the owner alone, and the server answers there only for a request that
   arrives over loopback from the server's own computer and has neither of the two headers. Such a
