@@ -11,6 +11,7 @@ import calendar
 import contextlib
 import hashlib
 import json
+import math
 import re
 import secrets
 import sqlite3
@@ -527,6 +528,8 @@ class Store:
         self.reads = reads.Reads(self)
         self.looks = looks.Looks(self)
         self.front = front.Front(self)
+        self.screen_text.kept["front"] = screen_text.Kept(front.TITLES, [math.inf, ""], 1000,
+                                                          self.front.renewed)
 
     def _person(self, job: str) -> list[str]:
         """The names by which the settings of a job know the person."""

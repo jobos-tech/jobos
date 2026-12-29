@@ -18,6 +18,8 @@ A title is a word that stood on the screen, and goes as such a word does:
 - The rows of a recording go that is turned away because of a deletion (`deletion.let_go`).
 - The setting `screen_text.keep_days`, which limits for how long the words on the screens are kept,
   counts for the log as well (`Front.expire`).
+- What is secret in it is left out before it is kept (`jobos.server.scrub`), and goes from the
+  titles that were kept before (`Front.renewed`).
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ import sqlite3
 from typing import Collection, Iterable, NamedTuple
 
 from jobos import ring
-from jobos.server import notes
+from jobos.server import notes, scrub
 from jobos.server.refused import Refused
 
 REACH = ring.PERIOD + ring.LATE_SECONDS
@@ -57,6 +59,10 @@ CREATE INDEX IF NOT EXISTS front_by_start ON front (start);
 
 _PUT = "INSERT INTO front (client, start, until, app, name, title) VALUES (?, ?, ?, ?, ?, ?)"
 
+TITLES = ("SELECT start, client, title FROM front WHERE title IS NOT NULL "
+          "AND (start, client) < (?, ?) ORDER BY start DESC, client DESC LIMIT ?")
+"""The next titles that are gone over for what is secret in them (`screen_text.Kept`)."""
+
 
 class Stretch(NamedTuple):
     """What one file of the log says: from when to when it was written, in seconds since 1970, and
@@ -66,6 +72,12 @@ class Stretch(NamedTuple):
     first: float
     last: float
     rows: list[tuple[float, str | None, str | None, str | None]]
+
+
+def _cleaned(title: str | None, secret: Collection[str]) -> str | None:
+    """A title without what is secret in it. Each goes by itself: two in one call would count as two
+    lines of one picture."""
+    return title and scrub.cleaned([title], secret)[0]
 
 
 def install(connection: sqlite3.Connection) -> None:
@@ -175,9 +187,11 @@ class Front:
         from jobos.server import deletion
 
         # What is kept of a text is settled before the transaction, for whose lock every delivery
-        # waits.
+        # waits. A title is cleaned before it is cut, because nobody can tell half a key.
+        secret = self._store.variables.secret(client)
         taken = [(first, min(last, first + REACH),
-                  [(at, *(text and text[:LONGEST] for text in window)) for at, *window in rows])
+                  [(at, *(text and text[:LONGEST] for text in (app, name, _cleaned(title, secret))))
+                   for at, app, name, title in rows])
                  for first, last, rows in sorted(stretches, key=lambda stretch: stretch.first)]
         with self._store.transaction() as db:
             passed = [(-math.inf, self._ago(keep_days)), *deletion.passed_over(self._store, client)]
@@ -206,11 +220,25 @@ class Front:
         cut = db.execute(f"SELECT * FROM front WHERE {there} AND (start < ? OR until > ?)",
                          (*its, first, last)).fetchall()
         gone = db.execute(f"DELETE FROM front WHERE {there}", its).rowcount
-        for _, start, until, *window in cut:
+        secret = self._store.variables.secret(client) if cut else []
+        for _, start, until, app, name, title in cut:
+            # The later part has another beginning, and `Texts.renew` can have been there already.
+            title = _cleaned(title, secret)
             for begins, ends in ((start, first), (last, until)):
                 if begins < ends:
-                    db.execute(_PUT, (client, begins, ends, *window))
+                    db.execute(_PUT, (client, begins, ends, app, name, title))
         return gone
+
+    def renewed(self, row: sqlite3.Row, secret: Collection[str]) -> bool:
+        """Leave out of a title that is kept (`TITLES`) what is secret in it. Returns whether that
+        changed it. One that was taken anew since it was read stays as it came."""
+        title = _cleaned(row["title"], secret)
+        if title == row["title"]:
+            return False
+        with self._store.transaction() as db:
+            return db.execute(
+                "UPDATE front SET title = ? WHERE client = ? AND start = ? AND title = ?",
+                (title, row["client"], row["start"], row["title"])).rowcount == 1
 
     def between(self, clients: Collection[str], start: float, end: float) -> list[dict]:
         """The windows that were in front of the computers of these pairings from `start` up to

@@ -2359,9 +2359,12 @@ that day are on their way. The timeline does not call that time recorded.
 
 A title is a word that stood on the screen, and goes as such a word does: with a stretch that a
 person has deleted ([Deleting a stretch](#deleting-a-stretch)), and after as many days as
-`screen_text.keep_days` says. It stays when `keep_video_days` takes the pictures. An older JobOS
-refuses records that have this table, although it could leave it alone. Its deletion would take a
-recording and leave the titles.
+`screen_text.keep_days` says. It stays when `keep_video_days` takes the pictures. What is secret in
+it is left out as it is of a line on a screen ([The words on the
+screens](#the-words-on-the-screens)): before the title is cut and kept, and each title by itself,
+because two of them are not two lines of one picture. The titles that were kept before are gone over
+in the same pass as the words. An older JobOS refuses records that have this table, although it
+could leave it alone. Its deletion would take a recording and leave the titles.
 
 `jobos server front` prints for how long each application was in front of each computer and how
 often it came there, and with `--app` the windows of one (`jobos/server/front_cli.py`). The owner's

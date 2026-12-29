@@ -141,6 +141,8 @@ digit or a sign in it, or a capital letter behind a small one, and is no address
 and no version. A password of ordinary words is found only behind the name and a colon, as in
 `password: sunshine`, where nothing else stands in that line, or in the line below.
 
+The title of a window is treated in the same way, where a computer keeps a log of its windows.
+
 Do not rely on it. These stay among the words:
 
 - A password without its name, as in a table, one that stands in front of its name, and one behind a

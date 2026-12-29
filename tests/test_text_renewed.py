@@ -192,7 +192,7 @@ class HowFarItIs(Case):
         self.addCleanup(self.store.close)
         self.texts = self.store.screen_text
         with mock.patch.object(screen_text.scrub, "cleaned", side_effect=scrub.cleaned) as asked:
-            self.assertEqual(self.renewed(), 2)
+            self.assertEqual(self.renewed(), 3, "the last of them is for the titles")
         self.assertEqual(asked.call_count, 3)
         self.assertEqual(self.clean(recordings), [True] * 5)
 
@@ -209,12 +209,12 @@ class HowFarItIs(Case):
         self.texts.renew()
         later = self.old(9, [line(f"new: {self.key}")])
         with mock.patch.object(scrub, "FORMS", scrub.FORMS + 1):
-            self.assertEqual(self.renewed(), 4, "the last of them finds none")
+            self.assertEqual(self.renewed(), 5, "the last two of them find none")
             self.assertEqual(self.clean([*recordings, later]), [True] * 6)
 
     def test_a_number_of_rows_that_has_no_rest_ends_too(self):
         recordings = self.with_a_key(4)
-        self.assertEqual(self.renewed(), 3)
+        self.assertEqual(self.renewed(), 4, "the last two of them find none")
         self.assertEqual(self.clean(recordings), [True] * 4)
 
     def test_a_new_server_has_nothing_to_go_over_and_does_not_ask_again(self):
@@ -260,24 +260,25 @@ class AnotherTable(Case):
     def test_it_is_gone_over_behind_the_words_in_steps_of_its_own(self):
         self.add()
         steps = []
-        for _ in range(5):
+        for _ in range(6):
             changed = self.texts.renew()
             steps.append((changed, sum(self.clean(self.recordings)), sum(self.titles())))
-        self.assertEqual(steps, [(2, 2, 0), (1, 3, 0), (4, 3, 4), (3, 3, 7), (0, 3, 7)])
-        self.assertEqual(self.noted()["places"], {"screen_text": None, "titles": None})
+        self.assertEqual(steps, [(2, 2, 0), (1, 3, 0), (0, 3, 0), (4, 3, 4), (3, 3, 7), (0, 3, 7)])
+        self.assertEqual(self.noted()["places"],
+                         {"screen_text": None, "front": None, "titles": None})
         self.assertEqual(len(self.given), 7)
 
     def test_the_newest_come_first_and_its_place_is_noted(self):
         self.add()
-        for _ in range(3):
+        for _ in range(4):
             self.texts.renew()
         self.assertEqual(self.titles(), [False] * 3 + [True] * 4)
         self.assertEqual(self.noted()["places"],
-                         {"screen_text": None, "titles": [3.0, self.studio.id]})
+                         {"screen_text": None, "front": None, "titles": [3.0, self.studio.id]})
 
     def test_a_server_that_ended_goes_on_in_it(self):
         self.add()
-        for _ in range(3):
+        for _ in range(4):
             self.texts.renew()
         self.store.close()
         self.store = Store(self.path, clock=lambda: self.now)
