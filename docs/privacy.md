@@ -137,7 +137,7 @@ a job, `jobs/<job>/meetings` the transcripts as files, `jobs/<job>/downloads` th
 were built of a stretch, `passes/<pass>` what a pass of a package keeps, and
 the file `server.db` the records: the jobs and what was set for each, the pairings, the index of the
 recordings, the meetings, the words that were said in them, those that were read on the screens, the
-notes and the statements, the messages of your
+notes and the statements, the pieces of work with their titles and hours, the messages of your
 chats with their tasks, and [the variables of your jobs](job.md#the-variables-of-a-job) with their values.
 It also has a row for each request that a job's agent made to a model ([What the agent's models
 took](agents.md#what-the-agents-models-took)), so a copy of it holds the identifiers of the agent's chats
@@ -197,13 +197,16 @@ While the server runs, at its start and then once an hour, it deletes the pictur
 five-minute periods that ended more than that many days ago. Sound is not deleted for its age, so
 the meetings and their transcripts stay, and the timeline goes on showing when each computer was
 recorded. The words that were read on those pictures stay as well, and what was not read by then is
-not read any more. `jobos server frame` for a moment whose picture was deleted says that the
-picture is no longer kept. `jobos server timeline` counts the pictures that are kept: a stretch
-whose pictures were all deleted reads `picture no longer kept` in place of their megabytes, and one
-that has lost its older pictures reads `2.5 MB picture (older pictures no longer kept)`. `0`, or no
-setting, keeps video for good. A value that is not a whole number of days keeps the server from
-starting, with a line that names the setting. What was recorded in a stretch of time, sound and
-picture, is deleted at your word ([Deleting a stretch](#deleting-a-stretch)).
+not read any more. The names of your work and their hours stay too, also where the words of that
+time are deleted because `keep_days` is set ([The words on the
+screens](screen-words.md#the-words-on-the-screens)). They go when you delete the recordings. `jobos
+server frame` for a moment whose picture was deleted says that the picture is no longer kept. `jobos
+server timeline` counts the pictures that are kept: a stretch whose pictures were all deleted reads
+`picture no longer kept` in place of their megabytes, and one that has lost its older pictures reads
+`2.5 MB picture (older pictures no longer kept)`. `0`, or no setting, keeps video for good. A value
+that is not a whole number of days keeps the server from starting, with a line that names the
+setting. What was recorded in a stretch of time, sound and picture, is deleted at your word
+([Deleting a stretch](#deleting-a-stretch)).
 
 The server stops taking recordings before its disk is full, so that the other programs on that disk
 can go on. It keeps 5 gigabytes free, or as many as `min_free_gb` in `server.json` says, a whole
@@ -371,7 +374,16 @@ that were heard in them, the records that an agent wrote of those meetings and t
 transcript of a meeting, nobody can tell in which recording a word was heard, and the statements
 with later words of that meeting go too. `--keep-notes` keeps the records and the statements. Where
 enough of a meeting is left, it has a new transcript with the words of the
-recordings that are left, and none of these is heard again. The record of a
+recordings that are left, and none of these is heard again.
+
+Where the time of a day has names, as pieces of work with their hours, the pieces lose the minutes
+that these recordings hold. A sentence about the work goes with any of the minutes that it tells of.
+A piece of which no time is left goes with its title. One that has time left, on this day or on
+another, keeps its title. The command says so where that title was given for time that goes, because
+it can have a word that you want to be gone. The hours that go cannot be had back, and
+`--keep-notes` does not keep them.
+
+The record of a
 day is kept, because most of it is about other things, and the command names it. It can say what the
 screens showed in the stretch, and `--day-notes` deletes it too. That goes for each day on which the
 stretch lies, or a meeting began that was heard in it, by the clock of the job or by that of the

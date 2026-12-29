@@ -1418,11 +1418,27 @@ or is none any more. What the person withdrew goes as well, and so does what a s
 a correction. An owner who keeps the records of the meetings keeps their statements too. The plan
 has the text of each statement that goes, and a recorded computer is told their number alone.
 
+The names of the work ([The names of a day's work](#the-names-of-a-days-work)) lose the time that
+the removed recordings hold. That is judged for each pairing and in whole minutes, so a minute of
+which a part was deleted goes, and what is left of its stretch stays. A sentence goes where a minute
+goes on which it rests, also where the piece has other time on that day and where that minute was
+put into another piece since: nobody can say which half of a sentence came from which stretch. A
+piece goes with its last minute and its title with it, and what was joined to it is a piece of its
+own again. One that has time left keeps its title, which stands for its other days too. Where that
+title was given for time that goes, the plan says so, because only the person knows whether it has a
+word that was to disappear. The title that an agent had given such a piece before goes in any case.
+
+An owner who keeps the records of the meetings keeps none of this. An hour whose recording is gone
+is a length that nobody can check. The plan names each piece with the minutes that it loses, and
+says how the hours are printed before. A recorded computer is told the number of these pieces and no
+title.
+
 A server that was started before an update can go on with the code that it loaded while the records
-have the newer schema. One that knows no statements would leave them. So a trigger in the records
-ends every deletion that does not say how many statements it took. That is the first thing that a
-deletion writes, and nothing is removed then. `jobos server delete` says that the server has to be
-started again. The request of a recorded computer waits there until a newer server runs.
+have the newer schema. One that knows no statements or no names of the work would leave them. So two
+triggers in the records end every deletion that does not say both how many statements it took and
+how many pieces of work lost time. That is the first thing that a deletion writes, and nothing is
+removed then. `jobos server delete` says that the server has to be started again. The request of a
+recorded computer waits there until a newer server runs.
 
 A download that is made from a removed recording goes whole, with all of its files, because no file
 can lose a part of itself ([A stretch as a file](#a-stretch-as-a-file)). The names of the recordings
@@ -1438,7 +1454,9 @@ as it is, and the deletion counts as done all the same. The server notes that, a
 the next deletion, after the next change of a variable's value and when it starts. When SQLite moves
 rows from page to page it can leave a copy of one in the unused part of a page, which it does not
 overwrite. So now and then the text of a deleted record can still be read in the file. The text of a
-statement cannot, because the tables of the statements are written anew when one goes.
+statement cannot, because the tables of the statements are written anew when one goes. The same is
+done with the names of the work, and at every deletion: a title that the person had already taken
+back is found by no row any more, and a copy of it could still be there.
 
 These stay on the server: the record of a day, unless the owner has it deleted as well, the brief,
 the facts and the documents, the statements for a day or from a document, what was set for the job,
@@ -2296,6 +2314,70 @@ need no server that runs. What the person quotes is held against the words that 
 that moment. A statement that an agent wrote quotes what somebody else said, so the commands print
 control characters as escapes, and nothing in a statement drives the terminal.
 
+### The names of a day's work
+
+What the time of a day went to is kept as pieces of work (`jobos/server/work.py`). A piece has a
+number, by which a person and an agent call it, a title, its time, and a sentence for each day on
+which it was worked on. It goes on over as many days as it takes. Time that has no name is cut into
+stretches when somebody asks for it and is kept nowhere, because its words are still being read
+while the day goes on.
+
+The time of a piece stands in rows of whole minutes, each with the pairing that recorded them. A row
+is time that counts and nothing else, so a stretch with a gap inside is two rows. That makes the
+length of anything the sum of its rows, and no second number is kept that could differ from it. No
+two rows of a job hold the same minute, so the sums of a day are never longer than the day. A row
+names one pairing because a deletion for one computer takes the time that this one recorded and
+leaves that of the others. The day of a row is worked out by the clock of the job. A job that gets
+another time zone keeps its hours, and some of them move to the day before or after, as its
+recordings do.
+
+Two pieces that turn out to be one are joined. The first keeps its rows, its title and its sentences
+and points to the other, and whoever reads the time follows that. So taking the two apart gives back
+all that joining them took.
+
+A title and a sentence say for which time they were given, because the time of a piece changes
+afterward. A stretch can be put into another piece when a sentence has already told of it, and a
+deletion of that stretch still finds the sentence, by the time that it names ([Deleting a
+stretch](#deleting-a-stretch)). A title that takes the place of an earlier one rests on the time of
+that one as well. A piece goes with its last minute, and a sentence with the last minute of its day,
+also where the minute was only put elsewhere: no deletion would find what has no time.
+
+`jobos/server/work_names.py` has every rule about who may write, and refuses the rest in a sentence
+for whoever asked:
+
+| Who writes | What is taken |
+|---|---|
+| the person | everything: a title, a sentence for a day, whether a piece is work at all, joining two and taking them apart, and time that is put into a piece, out of every piece, or back to what has no name |
+| the daily pass | names for time that has none, while the job's setting `name_work` is on, which it is not as shipped |
+| an agent in a chat or over MCP | the same without that setting, and changes to what an agent wrote |
+| any other run of an agent | nothing |
+
+So nothing that the person did is changed by an agent. Time that the person takes out of a piece
+keeps the number of that piece, by which an agent can be shown what was corrected. Time that the
+daily pass was shown and gave no name is noted too: a pass that was given it again on every evening
+of a week would send the words of a private stretch to the provider of its model each time. Agents
+can begin twelve new pieces for one day, and a title that another piece has or had is refused with
+the number of that piece.
+
+Time is taken only where something was recorded, whoever asks, because a length that no recording
+shows could be checked by nobody. The recordings are looked at in the transaction that writes. If a
+deletion came between the two it would find no name for the time that it takes, and the name would
+be written afterward. Time in which nothing happened on the screen does not count by itself. The
+person can put it into a piece all the same, and it counts from then on.
+
+Of the names that an agent sends at once each is written whole or refused, and one that is refused
+costs the others nothing. A change that finds everything as it is to be writes nothing, so a request
+can be sent again. Every other one leaves a line in the record of what was changed ([The
+page](#the-page)), with the number of the piece or with the day. That the daily pass left time
+without a name is no change of that kind.
+
+Names and hours are not deleted for their age. A piece keeps its time when the pictures or the words
+of it are no longer kept, because its rows do not depend on them. Where the words went before the
+time had a name, it is cut by the recordings and the meetings alone, and more of it can count than
+before: nobody can tell any more whether the screen stood still. An older JobOS refuses records that
+have these tables, as it refuses those with statements that it does not know. Its deletion would
+take a recording and leave a title that was made from it.
+
 ### A job's settings and its clock
 
 A person can set four things of a job: the time zone of its times, the job in one line, the person's
@@ -2833,14 +2915,15 @@ change something.
 
 Each change that the page can make leaves a line in the records, whichever way it was made
 (`jobos/server/changes.py`): the moment, the way, the job, a word for what was changed and the name
-of the thing. The line is written in the transaction that makes the change. A task and a download
-are named by their numbers, a setting or a variable by its name, and a statement by its identifier;
-no text, no value and no description stands in a line. Statements that are accepted together leave
-one line with their number. The server leaves a line as well when it has built a download. A program
-that closes a task because it needs no reply leaves a line too. A task that is closed because its
-draft was read in the chat, or because an agent's card for it has ended, leaves none, and a deletion
-has a list of its own ([Deleting a stretch](#deleting-a-stretch)). `jobos server changes` prints the
-lines. An older JobOS leaves the table alone, and what is changed with that one is missing from it.
+of the thing. The line is written in the transaction that makes the change. A task, a download and a
+piece of work are named by their numbers, a setting or a variable by its name, and a statement by
+its identifier; no text, no value, no title and no description stands in a line. Statements that are
+accepted together leave one line with their number, and names that an agent gives at once leave one
+with their day. The server leaves a line as well when it has built a download. A program that closes
+a task because it needs no reply leaves a line too. A task that is closed because its draft was read
+in the chat, or because an agent's card for it has ended, leaves none, and a deletion has a list of
+its own ([Deleting a stretch](#deleting-a-stretch)). `jobos server changes` prints the lines. An
+older JobOS leaves the table alone, and what is changed with that one is missing from it.
 
 The page is served, a ticket is exchanged and a key is honored only for a browser on the server's
 own computer: the connection comes from a loopback address, no proxy says that it passed the
@@ -3863,6 +3946,7 @@ Speech recognition, which is heavy, then runs only on the stretches that were fo
 | Downloads | a stretch of a day as video files ([A stretch as a file](#a-stretch-as-a-file)): asked for, listed, saved, canceled and deleted with `jobos server download` or on the page, built one after the other while the server runs, and deleted with a recording that they are made from; tried on Debian 13 with ffmpeg 7.1.6 and the files of real recorders on Linux, macOS and Windows 11: every picture was at its place and the sound stayed with it, a change of the screen's size gave a second file, and in Chrome 159 and in Firefox ESR 153 without a window a file played over its borders and ended with its stretch; tried there with a real server and an hour that a Mac had recorded: a file was asked for by a command, built, saved, and fetched with a pass, one was canceled while it was built, and two were deleted with a minute that was in them; a server that was killed at nine places of a build left nothing that the next one did not remove, and the file was built again; a build ended with a sentence where the disk had filled up; of two commands that asked for the last room at the same moment one had it, each of 25 times; four hours, which were that hour four times over, were built in 99 seconds beside a program that recorded 1920 by 1080 pixels, which lost no picture; the page was run in the same two browsers without a window, with a real server and recordings that ffmpeg made: a stretch over midnight with a break and with sound alone at its end, one in two files, one that was canceled and deleted, and one during whose build the server ended; there with 27 minutes that the Mac had recorded and two breaks in them, a file was asked for, built, saved and deleted on the page in Chrome, and at four moments the clock on the recorded screen showed in the saved file the time that the page names; not yet tried with another ffmpeg, on a real desktop, in Safari or in Edge, in the players of the systems, or with a server on macOS or Windows |
 | Meetings and transcripts | built: the server finds meetings from the sound a computer played and makes a transcript of each, with the two sides kept apart; from the command line, the owner API, the plugin and the page; tried with synthetic voices on Debian 13 with Xfce and with GNOME 48, on macOS 27.2 and on Windows 11, with the built-in recognizer installed by uv beside JobOS: what was played to the computer, and on Debian 13 also what was played into a stand-in for its microphone, was found as one meeting, and the transcript held each sentence as one turn of the right side, in the order said; on Windows 11 the recognizer needed Microsoft's Visual C++ runtime, which JobOS named with the line that installs it, and no process of a transcript outlived its server, before `taskkill` was started by its path; a recognizer as `command` was tried on Debian 13 with a program that prints a fixed list; the line that JobOS prints to install the recognizer was run there as printed, for a JobOS from a Git repository with three other packages beside it, and kept all three; with GNOME 48 a talk of three and a half minutes was listed as one meeting a quarter of an hour after its end, that line installed the recognizer for a JobOS from a clone while the server and the recorder ran, and a minute and a half later the transcript was there: 37 lines, all of them of the other side, as they should be, with four wrong words, one of which turned a sentence into its opposite; over two transcripts the server's unit took 1.7 GB of memory at its peak; that each recording of a call is heard while the call goes on was tried on Debian 13 in real time, with the built-in recognizer and 21 minutes of read speech that a program delivered in the place of a recorder, on a computer that was busy with other work: the words of a recording were there 39 to 67 seconds after it had arrived, and the last ones 278 seconds after they were said; of 2,679 words 48 were wrong or added, and 35 were wrong, added or missing where the same sound was heard as a whole; six of the 48 stood within five seconds of a border between two recordings, which had cut a word or a sentence in two; with a recorder, the page and people's voices it was tried on Debian 13 with Xfce, in a virtual machine with four processor threads on which JobOS had been installed a minute before, while the recording of a meeting was played there for six minutes: the call was in the list 3 minutes and 38 seconds after its first word, the server had its first words 5 minutes and 18 seconds after that word, while the call went on, the page showed them within a minute and without a click, by when the call had just ended, and all of its words were there 73 seconds after the last one; the recognizer took 100 seconds for a recording of four and a half minutes during the call, and after it 18 seconds for one of three minutes; the plugin's tools, which a script called there, gave the words so far and refused a record of the meeting; not yet tried with a call in a meeting program or, on macOS and Windows, with anything said at the computer; built and not yet tried on a real system: the lines of the server's log about a transcript, the line that installs the recognizer for a JobOS from a packed archive, and a recognizer of the person's own that is found among winget's links; that a transcript asks nobody once the model is there was tried on Debian 13, in a place without a network where every name and every connection that the process asked for was written down, and has not been tried on macOS or Windows; the search in what was said, with `jobos server search`, a request of the owner and the agent's tool `jobos_said`: tried on Debian 13 with a real server and transcripts written for the trial, where the command, the request and the tool, which a script asked through `jobos mcp`, gave the same place, a page key that only reads was answered too, and the server's log had none of the words; timed there over made-up transcripts of 1,250 meetings of an hour; not yet tried: with the transcripts of real meetings, by a model, and on macOS or Windows |
 | Statements | built: the records, the check of a quote against a transcript or a document, what the person can do with a statement, what a deletion takes, the requests about all of this, the commands of `jobos server statement`, and what an agent does with them: `jobos_recall` gives them beside the notes, `jobos_add_statements` writes them from a meeting or a document that the same chat has read, or for a day, and the daily pass reads the new meetings for them where the job's setting `read_meetings` is on, which it is not as shipped; tried on Debian 13 at a terminal at which a script typed, beside a real server and after it was stopped, with a meeting, a document and a fact that were made for the test and with statements that a script sent over HTTP as an agent would: they were listed, found, shown, accepted, corrected, withdrawn, brought back and removed, two of them were made into a text for a chat, a quote that nobody had said was refused, accepting, correcting, withdrawing and bringing back each left a line in `jobos server changes`, and no word that was looked for stood in the server's log; tried with Hermes Agent 1.1.1 and OpenAI's `gpt-6.2-sol` on one meeting of 25 minutes that a machine spoke from a script with ten things worth keeping: the daily pass read it in four runs from the same records, each time after it had written the records of the meeting and of the day, and wrote 11 or 12 statements, whose 47 quotes the server found at the first try; nine or ten of the ten things were among them, and nothing that was taken back, only named or only asked for in the meeting stood there as settled; chats found them with `jobos_recall` and, since its description asks for it, said while they were unread that nobody has checked them; with the setting off the pass wrote its records and no statement; not yet tried: statements that an agent wrote of a real meeting, a document or a day, the commands in the hands of a person, another model, and anything on macOS or Windows |
+| The names of a day's work | built: the records of the pieces of work and of their time, the answers about a day, about several days and about one piece, who may give and change a name, what a deletion takes of them and what its plan says about that, the job's setting `name_work` and the lines in the record of changes; run with made-up recordings alone, in the tests; no tool of the agent and no daily pass gives a name yet; not yet tried: any of it with the recordings of a real recorder |
 | The words of the screens | built: where a recognizer is installed, the package `rapidocr` or the program Tesseract, the server reads the words on the recorded screens by itself and keeps them, without the keys, the numbers of cards and accounts and the passwords that it knows for what they are; `jobos server search`, `activity` and `text` and three requests of the owner answer from them, and so do the agent's tools `jobos_activity` and `jobos_search`, with which no model has been tried; the view Search of the server's page shows each place with its picture, and beside it what was said in the meetings; an exact moment gives the picture that was read; tried on Debian 13 with Tesseract 5.5.0 and a server that was given recordings of made pages, each of five minutes in 1920 by 1080 pixels with nine pages: the first words were there 31 seconds after the delivery and those of all nine pages after 134, for 28 seconds of one processor, and on a busier computer after 264; a server that was ended in the middle of a picture left none behind, one that was killed there left four until the next start, and the next server read what was missing; a recording that was deleted while it was read was gone half a second later, with its words and its pictures; the two recognizers read pictures made for the test, with RapidOCR 3.10.1 and Tesseract 5.5.0, and with a model of the package missing or damaged nothing was fetched; of about 1,900 invented keys, passwords and numbers on 36 pictures of an editor, a terminal and a page 99.6 of a hundred that RapidOCR had read were left out, and 85 of a hundred that Tesseract had read; the search and the text of a stretch were tried with words written for the test, among them an invented hour, and each place led to the picture that was read, in recordings that ffmpeg made; the first search in the records of a made-up year, with nothing of them in the computer's memory, took between 4 and 29 seconds, and mostly less than one second when it was asked again; the view Search was tried in Chrome 159 and in Firefox ESR 153 on Debian 13 without a window, with a real server, recordings of made pages that Tesseract had read and a transcript that was written for it: from the key `/` to a place and to its moment on the timeline with the keyboard alone, and back to that place, with the first places after less than a tenth of a second and the first picture after 0.2 to 2 seconds, on a computer that was busy with other programs; in the records of a made-up month the first places came after 0.1 to 0.2 seconds, after up to 1.4 where the records were not in the computer's memory yet, and after 0.8 to 1.6 for a word that stood on nearly every screen; and it showed the recordings of a real recorder, of a test pattern in which Tesseract saw letters; not yet tried: that view on a real desktop, in Safari and in Edge, the words of a real screen and a day of them, what is left out of these and what is left out wrongly, what the reading costs of the processor and the disk over a day, `rapidocr` in the server's own reading, the line that installs it, and anything on macOS or Windows |
 | Extension points | a speech-recognition engine, a pass over the recordings and a capture module of the recorder as Python packages (entry-point groups `jobos.engines`, `jobos.passes` and `jobos.capture`, listed by `jobos server engines`, `jobos server passes` and `jobos client modules`), each with an example package; an engine that reads the words on a screen has a group too (`jobos.text_engines`), with an example package: the server reads with the one that its settings name, no command lists the group, and an engine of it that was installed beside a JobOS has not been tried yet; the example engine for speech was installed with uv beside a JobOS on Debian 13 and on macOS 27.2, and the server made transcripts with it, which were empty, because the example put its words into the first second then; it puts them where the sound begins now, and that has not been tried there yet; the example pass and the example capture module were installed with uv beside a JobOS on Debian 13: the pass counted 374 recordings in the first second after the server's start and each later one at its next look, with the seconds that the server's records have, and the capture module recorded for 32 minutes in a second copy of JobOS that had nothing of a desktop's session in its environment, and the page showed its pictures and played its tone; beside a package whose entry points cannot be read the server and the desktop's recorder ran on, without what any package adds, and said so; that such a package costs its own names alone is built since then and not yet tried on a real system; no pass and no capture module of a package has been tried on Windows or macOS; the client's protocol is written down in `docs/protocol.md`, and a script with `wget` that was written from it paired, reported, delivered a file in two pieces and left, on Debian 13 |
 | Hermes plugin | tools for a job's computers, its timeline, what stood on its screens and when, the screen at a moment, its meetings, when words were said in them and their transcripts, its notes (find, read, write) and its statements (find, add), with every time by the clock of the job; the job's name, its description, the person's names and the brief at the start of every chat; a daily pass, one cron job that the plugin keeps in line with a setting, that runs a skill the plugin ships, whose answer Hermes sends where the person chose, and that can be kept from the screens; `jobos hermes remove`, and a list of the agents that have the plugin; tried with Hermes Agent 1.1.1 and OpenAI's `gpt-6.2-sol` on Debian 13 with Xfce, in a terminal, with the agent's tools set to JobOS's and the one that looks at pictures: the model used the seven tools that there were then without being told their names, and a chat began with the job's name and brief; Hermes's gateway was started sixteen times as a service and never gave the plugin up; the daily pass ran by hand and by Hermes's own clock, without the tools of an MCP server that was switched on beside it, and wrote the records of three meetings and of the days, which were true to the transcripts; it sent nothing on a day without a recording, and Hermes noted its other messages as delivered to Hermes's inbox, which nobody opened; another time, `off` and another delivery reached the job when Hermes next loaded the plugin, a job of the earlier plugin was made anew between two of its runs, and `jobos hermes remove` took all of it out again; since that trial `jobos hermes install` switches a plugin that is on off and on again, so that a running gateway loads what was set: by hand, with Hermes's own two commands, that worked each time in the trial, and the command itself has not been tried beside a running gateway; since that trial there are `jobos_activity`, `jobos_search`, `jobos_said` and `jobos_add_statements`: in a second trial, with the same Hermes and model, the model used the last two, and asked the first two in vain, because no text recognizer was installed there; also since the first trial the daily pass reads what stood on the screens or is kept from them, the tools name the day in their answers, tell a failure from a no, remove the pictures of a deleted stretch, and go by the clock of the job and say so, and every chat is told which skill the daily pass is, what the job is in one line and what the person is called, none of which either trial looked at; not tried either: a message through a messaging platform, Hermes's Desktop and Web applications, an agent with all of its tools, another model, a start of the whole computer, and anything on macOS or Windows; no commands, pages or model calls of its own |
