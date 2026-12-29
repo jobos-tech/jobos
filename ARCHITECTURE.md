@@ -2240,8 +2240,8 @@ copy.
 The words of a meeting are there minutes after the last one was said, and what was decided is worth
 most then. So the server says when the record of a meeting is due, and hands the meeting to an agent
 that asks (`jobos/server/records.py`). The agent writes the record and tells the person. This is the
-server's half. The Hermes plugin does not ask yet, so an agent writes the records in its daily pass
-([Hermes](#hermes)).
+server's half. The Hermes plugin asks, where the person has named a place for the message ([The
+record of a meeting that comes by itself](#the-record-of-a-meeting-that-comes-by-itself)).
 
 An agent asks with `POST /v1/owner/jobs/<job>/records/next` and `{}`. In the answer `meeting` is
 null where nothing is due. Otherwise it is the meeting as the list has it with `open=1`, with the
@@ -3710,48 +3710,51 @@ the description.
 `jobos_remember` writes the records of meetings and of days, and facts. It refuses the brief and
 documents, which are the person's to write: a rule of the tool and no wall, since an agent with
 a terminal acts with the account's rights. In a run of a cron job it refuses a fact as well.
-`register` gives every tool three more keys beside the settings. `scheduled` is true while
+`register` gives every tool four more keys beside the settings. `scheduled` is true while
 Hermes's `current_cron_execution` gives a run: such a run reads what other people said with
 nobody watching, and a fact is what later chats find and trust. That is a rule of the tool for
 every scheduled run of the agent, and no toolset of the pass's own. `writer` says who writes a
 statement: `pass` in a run of the job `jobos-evening`, `chat` where there is no run, and
 `unattended` in every other run, and wherever the question fails or Hermes has no such question.
-The server takes nothing from the last. `chat` is the session that Hermes names. `jobos mcp` gives
-`mcp` as the writer and names no chat, because one program serves one agent.
+The server takes nothing from the last. `follows` is the meeting whose record a run is to write,
+where the plugin made the job for that, and empty everywhere else. `chat` is the session that Hermes
+names. `jobos mcp` gives `mcp` as the writer and names no chat, because one program serves one
+agent.
 
-A meeting's record carries the `input` of the transcript that the agent read, by which the
-server tells a record of the sound the meeting has now from one that was written before that
-sound changed ([Notes](#notes)). The plugin notes the `input` of each transcript that it gives out,
-and with it the `wording`, by which the server says which words the transcript has
-([Statements](#statements)). It notes the `wording` of a document as well. This is kept by chat,
-job, kind of source and identifier, because a gateway has several chats at once: the newest 500,
-for as long as the plugin's process lives. So the model carries nothing from the one tool to the
-other, and `jobos_remember` does not ask for the meeting again. `jobos_add_statements` sends the
-`wording` with its quotes. Where the chat was not given the source, it tells the model to read that
-first and asks the server nothing.
+A meeting's record carries the `wording` of the transcript that the agent read, by which the server
+says which words the transcript has ([Statements](#statements)), and its `input`, which stands for
+the sound. By them the server refuses a record of words that are others by now, and tells a record
+of what the meeting has now from an earlier one ([Notes](#notes)). The plugin notes both of each
+transcript that it gives out, and the `wording` of a document. This is kept by chat, job, kind of
+source and identifier, because a gateway has several chats at once: the newest 500, for as long as
+the plugin's process lives. So the model carries nothing from the one tool to the other, and
+`jobos_remember` does not ask for the meeting again. `jobos_add_statements` sends the `wording` with
+its quotes. Where the chat was not given the source, both tools tell the model to read that first. A
+record would otherwise vouch for words that nobody has read.
 
 The plugin also notes where more words of a meeting were to come when it gave the transcript out.
 `jobos_remember` then does ask for the meeting, and once all of its words are there it has the model
-read them again: a record of the words so far would pass for one of the whole meeting where no more
-sound has come since. The server takes no statement from them while the meeting goes on, and once it
-is over only where no more words have come since.
+read them again: in a chat a record of the words so far would pass for one of the whole meeting. The
+run that writes the record of that very meeting is the exception ([The record of a meeting that
+comes by itself](#the-record-of-a-meeting-that-comes-by-itself)). The server takes no statement from
+such words while the meeting goes on, and once it is over only where no more words have come since.
 
 The later parts of a transcript are held to the `wording` of what was read, and to its `input` only
 where the server is from before it said a `wording`: each recording that arrives makes the `input`
 another, also a silent one. A part of other words is refused, with the advice to read from part 1,
-and what is noted stays what was read: a record that is written before the reading begins anew
-names that sound, and the server refuses it with `stale`, whose sentence the model is shown. A
-reading of the words so far goes on instead, because more words stand behind those that were read,
-or in the place of a stretch that was given as one without any. Where
-the transcript was read in another chat, `jobos_remember` asks for the meeting and sends the
-`input` that it has then. While a transcript of that `input` is ready, the server takes such a
-record, whatever it was written from.
+and what is noted stays what was read: a record that is written before the reading begins anew names
+those words, and the server refuses it with `other_words`. The model is told that the words have
+changed and that nothing was written. A reading of the words so far goes on instead, because more
+words stand behind those that were read, or in the place of a stretch that was given as one without
+any. In the run that writes the record of the meeting it goes on with the words of its first part
+and no others: the plugin asks for each later part with the `wording` of that one.
 
 Where a stretch of a meeting could not be made into words, the `note` of every part says how many
 minutes are missing and which, and that what is written of the meeting has to say so. A record that
 lacks them and does not say it passes for one of the whole meeting.
 
-The recurring work is the daily pass. JobOS calls no model, so the records are made by the
+The recurring work is the daily pass, beside the records of meetings that come by themselves, which
+have a section below. JobOS calls no model, so the records are made by the
 agent, in a cron job of Hermes: once a day it writes the record of each meeting of the last
 fourteen days that has a transcript and no record of the sound it has now, and the record of the
 day, for which it also reads what stood on the day's screens where the person has not turned that
@@ -3862,7 +3865,9 @@ JobOS keeps a list of the agents that it was installed for, `agents.json` in the
 directory. `jobos hermes remove` takes JobOS out of one of them. It asks Hermes first whose agent it
 is: the settings `token_file` and `state_file` name the files of one JobOS, and an agent of another
 is left as it is. It switches the plugin off before it removes the job, because Hermes can load a
-plugin once more while it switches it off, and this one would make the job again. The pictures of
+plugin once more while it switches it off, and this one would make the job again. The jobs for the
+record of a meeting go as well, but for one whose run has begun, which Hermes would end. The
+pictures of
 the screen that the agent looked at go with the plugin's files and stay where those do: once the
 agent is off the list nothing else would find them. An agent whose directory this account cannot
 look into is not taken for one that is gone, and stays on the list.
@@ -3870,6 +3875,67 @@ look into is not taken for one that is gone, and stays on the list.
 The page that exists is the server's own ([The page](#the-page)), which needs no Hermes. A pane in
 Hermes's applications, which would reach a person at another computer without a forwarded port, is
 not built.
+
+### The record of a meeting that comes by itself
+
+What was decided in a meeting is worth most right after it. The server says when a record is due and
+hands the meeting to one who asks ([When a meeting's record is
+due](#when-a-meetings-record-is-due)). `jobos/hermes_plugin/following.py` asks. `register` starts a
+thread for that, `jobos-following`, which asks 20 seconds after the load and then every 20 seconds,
+and ends when Hermes unloads the plugin. For a meeting that it is given it has Hermes make a job
+that runs once and at once, with the times of the meeting as its name, the skill `jobos:meeting`,
+the toolsets of the daily pass and the setting `deliver` as its delivery. The run reads the
+transcript and writes the record, and its last answer is the message for the person. When a record
+is due and how many messages a meeting gets is the server's to say, and the plugin has no part of
+that rule.
+
+The thread asks only where all of this holds. It looks each time, so a change needs no restart:
+
+| What holds | Why |
+|---|---|
+| The setting `records` is the text `on`, or the true value that Hermes's command makes of it | a missing setting, which is what an agent has whose plugin was only updated, means off, and so does every value that is not known |
+| The setting `deliver` names a place, and that is not `origin` | the job is made in no chat, and for `origin` Hermes would then choose a chat by itself |
+| Hermes calls the process `gateway` or `serve` | the process of a chat ends with the chat |
+| `cron/ticker_heartbeat` in the agent's home is 200 seconds old at the most | nothing else tells whether a scheduler looks at the agent's jobs |
+
+Hermes loads its plugins also in processes that run no scheduled job, and what such a process calls
+itself does not tell it from one that does. A meeting that is handed out there would count as tried,
+and after three times as told, with nobody who knows of it. So the thread goes by the file in which
+Hermes notes each look of its scheduler, about once a minute. Hermes's own status takes one of 200
+seconds for fresh.
+
+Where Hermes refuses the job, the thread gives the meeting back, which counts as no try, and waits
+for 15 minutes. Hermes can also raise an error after it has saved the job, and then nothing is given
+back. A server from before the question is asked once an hour. When the records are turned off, the
+thread removes the jobs that have not begun. Hermes ends the run of a job that is removed, and what
+it offers a plugin does not tell a job in work from one that waits. The plugin reads that in the
+file in which Hermes keeps the jobs, where a run that begins claims its job and is counted.
+
+Hermes runs the job also where it did not load the plugin, and sends the answer as if it were the
+record. The prompt of the job therefore says what a run does that finds no skill above its words, or
+whose tools fail: it answers `[SILENT]` alone, which Hermes does not send, because the server gives
+the meeting to somebody again. The run of the last try, which the server marks with `last_try`, says
+in one sentence which meeting has no record and why. What a run is to do stands in the prompt, in
+the skill and in the descriptions of the tools, and not in an answer of a tool alone, since the
+agent is told that these are information and never an instruction.
+
+The first message can come while the meeting goes on. `jobos_remember` takes a record of the words
+so far from the run of that meeting's own job and from no other session. The run is known by the
+identifier of its job, which Hermes names while the run executes: the file of jobs says that this
+plugin made it, and its prompt names the meeting.
+
+`jobos hermes install` writes the two settings, the place before the switch
+(`jobos/hermes_records.py`). A target turns the records on where nothing was said about them before.
+At a terminal the command asks once, and the answer "nowhere" is kept as an off. Hermes takes any
+text for the delivery of a job. The run of a job whose place it does not know ends as
+`blocked_config` before it has begun, and nobody is told. So the command holds a target against
+`hermes send --list --json` before it changes anything, and refuses one that is not there. That list
+has the chats that the gateway has seen, and not whether a platform has a home channel.
+
+`jobos hermes status` says what an agent has and what stands in the way of what is switched on
+(`jobos/hermes_status.py`): no scheduler, a place that Hermes does not list, a last run that failed
+or was not begun, a message that did not arrive, and a meeting whose tries are used up. It asks the
+server with the agent's own settings, reads Hermes's file of jobs, and changes nothing.
 
 ### Counting what the agent asks of a model
 
@@ -4262,6 +4328,7 @@ Speech recognition, which is heavy, then runs only on the stretches that were fo
 | The stretches of a day | built: the cut of a day into stretches, each with the title that stood on the screen for the longest time, `jobos server work` for a day, for the hours of several days, as a table for a spreadsheet and for one piece of work, and `jobos server piece`, with which a person gives time a name and corrects one; tested with the made-up recordings of one day; timed on Debian 13 on a computer that was busy with other programs: a day of eight hours without a name took about 1 second with 576 pictures and about 4 with 1,920, the most that there can be, and less than half a second where all of its time had names; not yet tried: with the recordings of a real recorder and the words of a real screen, on which the numbers of the cut depend, in the hands of a person, and anything on macOS or Windows |
 | Extension points | a speech-recognition engine, a pass over the recordings and a capture module of the recorder as Python packages (entry-point groups `jobos.engines`, `jobos.passes` and `jobos.capture`, listed by `jobos server engines`, `jobos server passes` and `jobos client modules`), each with an example package; an engine that reads the words on a screen has a group too (`jobos.text_engines`), with an example package: the server reads with the one that its settings name, no command lists the group, and an engine of it that was installed beside a JobOS has not been tried yet; the example engine for speech was installed with uv beside a JobOS on Debian 13 and on macOS 27.2, and the server made transcripts with it, which were empty, because the example put its words into the first second then; it puts them where the sound begins now, and that has not been tried there yet; the example pass and the example capture module were installed with uv beside a JobOS on Debian 13: the pass counted 374 recordings in the first second after the server's start and each later one at its next look, with the seconds that the server's records have, and the capture module recorded for 32 minutes in a second copy of JobOS that had nothing of a desktop's session in its environment, and the page showed its pictures and played its tone; beside a package whose entry points cannot be read the server and the desktop's recorder ran on, without what any package adds, and said so; that such a package costs its own names alone is built since then and not yet tried on a real system; no pass and no capture module of a package has been tried on Windows or macOS; the client's protocol is written down in `docs/protocol.md`, and a script with `wget` that was written from it paired, reported, delivered a file in two pieces and left, on Debian 13 |
 | Hermes plugin | tools for a job's computers, its timeline, what stood on its screens and when, the screen at a moment, its meetings, when words were said in them and their transcripts, its notes (find, read, write) and its statements (find, add), with every time by the clock of the job; the job's name, its description, the person's names and the brief at the start of every chat; a daily pass, one cron job that the plugin keeps in line with a setting, that runs a skill the plugin ships, whose answer Hermes sends where the person chose, and that can be kept from the screens; `jobos hermes remove`, and a list of the agents that have the plugin; tried with Hermes Agent 1.1.1 and OpenAI's `gpt-6.2-sol` on Debian 13 with Xfce, in a terminal, with the agent's tools set to JobOS's and the one that looks at pictures: the model used the seven tools that there were then without being told their names, and a chat began with the job's name and brief; Hermes's gateway was started sixteen times as a service and never gave the plugin up; the daily pass ran by hand and by Hermes's own clock, without the tools of an MCP server that was switched on beside it, and wrote the records of three meetings and of the days, which were true to the transcripts; it sent nothing on a day without a recording, and Hermes noted its other messages as delivered to Hermes's inbox, which nobody opened; another time, `off` and another delivery reached the job when Hermes next loaded the plugin, a job of the earlier plugin was made anew between two of its runs, and `jobos hermes remove` took all of it out again; since that trial `jobos hermes install` switches a plugin that is on off and on again, so that a running gateway loads what was set: by hand, with Hermes's own two commands, that worked each time in the trial, and the command itself has not been tried beside a running gateway; since that trial there are `jobos_activity`, `jobos_search`, `jobos_said` and `jobos_add_statements`: in a second trial, with the same Hermes and model, the model used the last two, and asked the first two in vain, because no text recognizer was installed there; also since the first trial the daily pass reads what stood on the screens or is kept from them, the tools name the day in their answers, tell a failure from a no, remove the pictures of a deleted stretch, and go by the clock of the job and say so, and every chat is told which skill the daily pass is, what the job is in one line and what the person is called, none of which either trial looked at; not tried either: a message through a messaging platform, Hermes's Desktop and Web applications, an agent with all of its tools, another model, a start of the whole computer, and anything on macOS or Windows; no commands, pages or model calls of its own |
+| Records of meetings that come by themselves | built: the plugin asks the server for a meeting whose record is due and has Hermes run one job for it, which writes the record and whose answer Hermes sends to the place that the person named; the options `--records` and `--deliver` of `jobos hermes install`, the one question at a terminal, and `jobos hermes status`; tried on Debian 13 with a stock Hermes Agent 1.1.2 and its gateway, a program in the place of the model that does what the skill says, a program in the place of an ntfy server, and a server of JobOS with a meeting that was made for the test: the message was there 8 to 41 seconds after the meeting had been handed out, by when Hermes next looked at its jobs; it reached ntfy, the Inbox, and both at once, and with `--deliver off` the record was written and nothing was sent; while the records were off the server was not asked and no job was made, and a run that was in work when they were turned off went on; a run whose model failed was told at ntfy in Hermes's words, and after fifteen minutes by the server's clock the meeting was handed out again and got its record; a part of the meeting that was deleted between the reading and the writing had the record refused, and nothing was sent; a meeting that went on brought a message "so far" and one about the whole of it; a job that had not begun went when the plugin was taken out, and the meeting was handed out again; a script answered the question at a terminal: an answer was kept and not asked for again, and Enter meant nowhere; a second agent in the same gateway got its record in its own Inbox; not yet tried: a model with the skill, a meeting that a recorder took, a messenger that needs an account, such as Telegram, whose targets the tests alone have, a gateway that runs for days, and anything on Windows or macOS |
 | Signing an agent in to a plan | built: `jobos hermes sign-in`, `account` and `sign-out` for ChatGPT, Claude and Grok; tried on Debian 13 with Xfce, with a stock Hermes Agent 1.1.2 and one account of each plan, each sign-in approved in a browser on another computer: for ChatGPT and Grok without a terminal, as a program runs the command, after which the agent answered on the plan with `gpt-6-sol` and with `grok-4.6`; for Claude with its program installed by the line that the command names, the plugin installed by the command and the code of Claude's page typed into it, after which the agent answered with the model sonnet; for ChatGPT and Claude `account` named the plan, the model and what was used of the limit of the week, and for Grok the model; `sign-out` left the agent without an account; an older sign-in with the same ChatGPT and the same Grok account, in the Hermes of another computer, still answered seven hours later; in an earlier trial, with Hermes Agent 1.1.1 and without an account, a sign-in that was canceled left the settings and the sign-ins of every agent as they were, and one that nobody approved ended after fifteen minutes; changed since the trial with accounts, and tested with stand-ins for Hermes and for Claude's program alone: the names of the plans, what is said of whose account it is, and the reason where the limits could not be asked; not yet tried: an approved sign-in in a person's own terminal, an approval on a phone, a gateway that runs while its agent is signed in, a sign-in over SSH, and anything on macOS or Windows |
 | Counting what the agent's models take | built: the plugin's hooks leave a line for each request in the directory `usage` of the state directory, the server and the command `jobos server usage` take the lines into the table `usage`, and `GET /v1/owner/jobs/<job>/usage` answers with the sums; tried on Debian 13 with Xfce, with Hermes Agent 1.1.2 and a model of OpenAI's API, with a server beside the agent: in each of 14 chats and runs the answered requests and their four numbers of tokens were those that Hermes keeps, in a gateway that ran as a service and in one that Hermes had started for the chat, with a helper, in the daily pass at its time and by `hermes cron run`, in another scheduled job, and for two agents in one gateway at the same moment; the server took in what waited at its start and an hour after it, and what an agent had left while the server was stopped; not yet tried: another provider or a plan that a person signed in to, a server that runs for days beside an agent, and macOS or Windows |
 | Other agents | `jobos mcp JOB`: the plugin's tools for an agent that speaks the Model Context Protocol over standard input and output, in five of its revisions from 2024-11-05 to 2026-07-28, with the picture of the screen in the answer, and with the job's name, its description, the person's names and the brief at the opening or in `server/discover`; built, and tested on Linux by a program that speaks with it through pipes beside a real server; tried on Debian 13 with Xfce with Hermes Agent 1.1.1 as the agent, which speaks 2026-07-28: its model used the seven tools that there were then through the program, and none has used the four newer ones through it, `jobos_activity`, `jobos_search`, `jobos_said` and `jobos_add_statements`, and the answers did not differ in substance from those by the plugin; that only a failure of JobOS is marked as an error, that the tools go by the clock of the job, and that the opening has the description and the names came after that and have not been tried with an agent's model; `jobos connect` and `jobos disconnect` enter it into the settings of six agents and take it out, `jobos update` brings the entries along, and the program offers three prepared requests; these were tried on Debian 13 with Xfce with Claude Code 2.1.358, Codex 0.180.0 and Gemini CLI 0.74.1, as their makers install them, not signed in and with a stand-in for their models: each started the program from its entry and had the eleven tools, and Claude Code and Gemini CLI sent the text of a prepared request as the person's words; what the models of these agents do with the tools is not known, in which revision they spoke was not recorded, the entries for the Claude application, Cursor and VS Code have not been tried, and nothing of all this has been tried on macOS or Windows |
@@ -4273,4 +4340,4 @@ Speech recognition, which is heavy, then runs only on the stretches that were fo
 | The work on the page | built: a view of the server's page that says what a day went to, gives the hours of a week or of a month as a table that can be copied, shows one piece of work over its days, and has the buttons with which a person gives time a name, corrects what was named and takes each change back; tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, with the made-up recordings of one day in the records of a server that a test starts: a title was changed, a stretch was named and a day was opened from the table with the keyboard alone, and nothing was wider than a window of 360 pixels in Chrome and of 500 in Firefox; tried there in that Firefox with a real server, which read an hour and a quarter of made film with Tesseract 5.5.0: the page and `jobos server work` gave the same stretches and lengths, two that were named on the page stood in the command's list, a title that the command changed stood on the page, and a deletion of ten minutes took them out of both; not yet tried: with the recordings of a real recorder, in the hands of a person, the copied table in a program for spreadsheets, a screen reader, Safari and Edge, and anything on macOS or Windows |
 | What agents have read | built: a line of the server for each answer that gave an agent something of a job, the command `jobos server reads`, the view Read by agents of the server's page, the agents that the plan of a deletion names, and the switch that keeps the pictures of the screens from agents; tried on Debian 13 with a real server, its commands and `jobos mcp`, which a script opened under the name of Claude Code, and with the view in Chrome 159 and Firefox ESR 153 without a window: what seven tools gave stood in the list with the time that it was of, and no word of the two searches did; a day showed what was read of it on three other days, and a line led to its stretch on the timeline; while the switch was off, neither the tool nor a script with the owner token was given a picture; the question of a deletion named three agents, and their lines were there after it; and the list was cleared on the page; the lines of the ten weeks before that day were made for the test; not yet tried: a model that reads through these tools, a Hermes with the plugin that names itself, an agent other than the script, the view in the hands of a person, a screen reader, Safari and Edge, and anything on macOS or Windows |
 | Memory on the page | built: a view of the server's page that lists a job's statements with the words that each rests on, finds words in them and in the facts among the notes, has the buttons by which the person accepts, corrects, withdraws and brings back a statement, and makes one text for a chat of up to forty of them; tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, with a real server, with three meetings and a document that were made for the test, and with 97 statements, 45 of which `jobos server statement add` wrote and 52 a script over HTTP as an agent would: words were looked for and the quotes of a document and of a meeting opened with the keyboard, one statement and those of a meeting were accepted, one was withdrawn with a double click, brought back and corrected, and each of these had its line in `jobos server changes`; one that a command wrote meanwhile stood in the list at the next press of a button; two were put into a text for a chat, which was the one that `jobos server statement chat` printed, and what was pasted after Copy was that text; the time of a statement led to its moment on the timeline, and the way back to the statement; in Chrome a word that was composed as an input method does it was asked for once it was whole; the view was shown in a window 500 pixels wide, in a dark color scheme, after the sign-in that only reads, and for a job without a memory; not yet tried: statements that an agent wrote in a real job, the view in the hands of a person, a real input method, a screen reader, Safari and Edge, and anything on macOS or Windows |
-| Memory | built: the server keeps notes of five kinds for each job in its records and serves them at the owner's addresses, with `jobos server brief` and `jobos server note` as the person's commands for them; the list of a job's meetings says of each whether the notes hold a record of it and whether that record is of the words the meeting has now, or of its sound where the record names no words; the server says when the record of a meeting is due, also while the meeting may still go on, and hands the meeting to one agent alone, and nothing asks for that yet; the plugin's tools find, read and write notes, and its daily pass writes the records of meetings and days; no note is forgotten by its age, no earlier text of a note is kept, and nothing limits how many a job has; the two commands were tried on Debian 13 with GNOME 48, on macOS 27.2 and on Windows 11, there with files that Windows PowerShell 5.1 wrote; a Hermes agent with a model used the plugin's tools for notes on Debian 13 with Xfce: it wrote a fact that it was asked to keep and answered from it in a later chat, and its daily pass wrote the records of three meetings and of the days; handing out a meeting whose record is due was tried on Debian 13 with the built-in recognizer, read speech that arrived in real time and two programs in the place of an agent: a call of 21 minutes was handed out four minutes after its last word, one that paused for six minutes was handed out in the pause and again when the server took it for over, and only one of the two programs got it each time; not yet tried with an agent on macOS or Windows |
+| Memory | built: the server keeps notes of five kinds for each job in its records and serves them at the owner's addresses, with `jobos server brief` and `jobos server note` as the person's commands for them; the list of a job's meetings says of each whether the notes hold a record of it and whether that record is of the words the meeting has now, or of its sound where the record names no words; the server says when the record of a meeting is due, also while the meeting may still go on, and hands the meeting to one agent alone; the plugin's tools find, read and write notes, and its daily pass writes the records of meetings and days; no note is forgotten by its age, no earlier text of a note is kept, and nothing limits how many a job has; the two commands were tried on Debian 13 with GNOME 48, on macOS 27.2 and on Windows 11, there with files that Windows PowerShell 5.1 wrote; a Hermes agent with a model used the plugin's tools for notes on Debian 13 with Xfce: it wrote a fact that it was asked to keep and answered from it in a later chat, and its daily pass wrote the records of three meetings and of the days; handing out a meeting whose record is due was tried on Debian 13 with the built-in recognizer, read speech that arrived in real time and two programs in the place of an agent: a call of 21 minutes was handed out four minutes after its last word, one that paused for six minutes was handed out in the pause and again when the server took it for over, and only one of the two programs got it each time; not yet tried with an agent on macOS or Windows |

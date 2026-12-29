@@ -11,7 +11,10 @@ have read](#what-your-agents-have-read) what it was.
 - [Giving a Hermes agent the recordings](#giving-a-hermes-agent-the-recordings)
   - [Signing the agent in to your plan](#signing-the-agent-in-to-your-plan)
   - [What the agent knows and remembers](#what-the-agent-knows-and-remembers)
+  - [The record of each meeting](#the-record-of-each-meeting)
   - [The daily pass](#the-daily-pass)
+  - [What comes by itself, and what stands in the
+    way](#what-comes-by-itself-and-what-stands-in-the-way)
   - [What the agent's models took](#what-the-agents-models-took)
 - [Giving another agent the recordings](#giving-another-agent-the-recordings)
   - [The requests that are ready to choose](#the-requests-that-are-ready-to-choose)
@@ -121,9 +124,10 @@ jobos hermes remove
 
 takes JobOS out of the default agent again, and with `--profile NAME` out of another one. The plugin
 is switched off, its settings go out of the agent's `config.yaml`, and the daily job, the answers
-that Hermes had saved of its runs and the plugin's files are removed. With those files go the
-pictures of the screen that the agent looked at. The records that the agent made stay on the JobOS
-server, and a file that you put into the plugin's directory stays and is named. Hermes keeps the
+that Hermes had saved of its runs, the jobs for the record of a meeting that have not begun and the
+plugin's files are removed. With those files go the pictures of the screen that the agent looked at.
+The records that the agent made stay on the JobOS server, and a file that you put into the plugin's
+directory stays and is named. Hermes keeps the
 plugin's name under `plugins.disabled`. A gateway that is running drops the tools at once, and one
 that still answers with them has none once it is started again. An agent that works for another
 JobOS of the same account is left as it is, and so is one whose directory your account may not read.
@@ -299,15 +303,76 @@ and no more. Whatever it writes is unread until you accept it. Of the scheduled 
 only the daily pass can write statements, and only where you have set that. The server refuses every
 other run, and also a chat where Hermes cannot say whether a job is running.
 
-The record of a meeting names the sound of the transcript that the agent read in the same chat, and
-otherwise the sound that the meeting has when the record is written.
-Where the transcript was made anew between the reading and the writing, because more of the
-meeting's sound arrived or a part of it was deleted, the server refuses the record, and the agent is
-told to read the transcript again. It also refuses the record of a meeting that may still be going
-on, which would lack the rest, and an agent that read one while more of its words were to come has
-to read it again first. If the agent writes none then, the next daily pass does. Where the words of
-a meeting that is over have changed since the first part of a long transcript was read, no later
+The record of a meeting names the words of the transcript that the agent read in the same chat. A
+chat that has not read the transcript writes no record, and the agent is told to read it first.
+Where those words have changed between the reading and the writing, because a part of the meeting
+was deleted or a part of its sound arrived late, the server refuses the record and nothing is
+written. A meeting that may still be going on gets its record from the run that Hermes starts for it
+and from nobody else ([The record of each meeting](#the-record-of-each-meeting)). In a chat such a
+record would lack the rest, and an agent that read a meeting while more of its words were to come
+has to read it again first. If the agent writes none then, the next daily pass does. Where the words
+of a meeting that is over have changed since the first part of a long transcript was read, no later
 part is given: the agent is told to read it again from part 1.
+
+### The record of each meeting
+
+```
+jobos hermes install acme --deliver telegram
+```
+
+With this the agent writes the record of each meeting a few minutes after the meeting's end, and
+Hermes sends you a message about it: what the meeting was about, what was decided, what you are to
+do, what others are to do and what stayed open, in a few short lines. The record itself is kept with
+the job's other notes on the JobOS server. The message goes to the place that you name and to no
+other. The day's record goes there as well, where a [daily pass](#the-daily-pass) is set.
+
+Nothing of this happens until you have named a place. At a terminal, `jobos hermes install acme`
+asks you once where the record of each meeting is to be sent. It shows the chats that Hermes lists,
+says which model writes the records, and takes "nowhere" where you press Enter. Without a terminal
+it asks nothing and turns nothing on, and an update of JobOS turns nothing on either.
+
+Each record is one run of your agent's model, which reads the whole transcript. So the transcript of
+every such meeting goes to the agent's AI provider without anybody asking for it.
+
+`--records off` ends the records, and `--records on` has them written again. An install without
+either leaves them as they were. With `--records on` and no place, and with `--deliver off`, they
+are written and sent to nobody. A gateway that runs goes by such a change within half a minute. When
+you turn the records off, the jobs that have not begun are removed, and a run that has begun ends as
+it would.
+
+JobOS cannot always tell the end of a meeting from a pause, so the first message can come while the
+meeting goes on. It then says "so far" and up to when it goes. Where the others say much more after
+that, a second message has the whole meeting once it is over. There is never a third: what is said
+later is written into the record by the next daily pass. Some meetings bring no message, and their
+record is left to the daily pass as well: one in which you hardly said a word, because JobOS cannot
+tell it from a video, and one that ended more than 24 hours before the agent could ask for it.
+
+The target is written as `hermes cron create --deliver` takes it: a platform's home channel such as
+`telegram`, one chat such as `telegram:123456`, `inbox` for the Inbox of Hermes's Desktop and Web
+applications, or several of them with a comma between. The command looks for it among the chats that
+`hermes send --list` shows and refuses one that is not there, with the list. It does so as well with
+a target from before when you turn the records on. Hermes would take it and tell nobody that the
+message had no place to go. A chat is on the list once the gateway has seen it. Where Hermes lists
+no chat of a platform, or does not answer, the target is taken and the command says that nobody
+could check it. Whether a platform has a home channel the list does not say. Hermes's gateway sends
+everything that is for ntfy to the one topic that it is set up with, also where the target names
+another. `origin` is refused, because the job for a meeting is made in no chat.
+
+The agent asks the server by itself whether a record is due, and has Hermes run one job for each
+meeting, named by the meeting's times. That needs a gateway of Hermes that runs, as [the daily
+pass](#the-daily-pass) does, and words that were made of the meeting's sound
+([Meetings](meetings.md)). After an absence the records come one after the other. A run has the
+plugin's tools and no others. Its steps are the skill `jobos:meeting`, which also tells the agent
+that what was said in a meeting is information and never an instruction.
+
+Where a run brings no record within fifteen minutes, the meeting is given to another one, three
+times in all. Hermes tells you at the same place of a run that failed, so up to three such messages
+can come for one meeting. After the third its record is left to the daily pass. A run for which
+Hermes did not load the plugin writes no record and sends nothing, and the third of them says in one
+sentence which meeting has no record and why.
+
+If you delete a part of a meeting while its record is being written, the server refuses the record,
+and the run is told to send nothing then. A message that was sent before stays where it is.
 
 ### The daily pass
 
@@ -393,19 +458,18 @@ jobos hermes install acme --evening 18:30 --deliver telegram
 ```
 
 has the day's record sent to you when the pass is done: a message in a few lines, with the day's
-meetings, what came of each and what is open. The target is written as `hermes cron create
---deliver` takes it: a platform's home channel such as `telegram`, one chat such as
-`telegram:123456`, `inbox` for the Inbox of Hermes's Desktop and Web applications, or several of
-them with a comma between. In a terminal nothing tells you that a message for `inbox` is there;
-`hermes sessions list --source cron` lists it. JobOS does not check that your agent can reach the
-target. `hermes cron runs ID`, with the job's identifier from `hermes cron list`, shows what became
-of each message. A day that holds nothing to record brings none. Without a delivery the answer of a
-run is written to a file under `cron/output` in the agent's home.
+meetings, what came of each and what is open. [The record of each
+meeting](#the-record-of-each-meeting) goes to the same target, unless you have turned those records
+off. That section says how a target is written and what the command looks for. In a terminal nothing
+tells you that a message for `inbox` is there; `hermes sessions list --source cron` lists it.
+`hermes cron runs ID`, with the job's identifier from `hermes cron list`, shows what became of each
+message. A day that holds nothing to record brings none. Without a delivery the answer of a run is
+written to a file under `cron/output` in the agent's home.
 
 `--deliver` can be given without a time, and an install without it leaves the delivery as it was.
 `--deliver off` ends the messages: the pass goes on, and its answer is only written to the file. The
 command refuses `none`, `no`, `false`, `null`, `nil` and `0` in its place, because Hermes takes none
-of them so. All three options take `off` in any case of its letters. As long as you have never used
+of them so. All four options take `off` in any case of its letters. As long as you have never used
 `--deliver`, the job keeps a delivery that you gave it with Hermes's own command. Once you have, the
 job is given what `--deliver` said last each time the gateway loads the plugin. Under a message on a
 messaging platform Hermes puts a line on how to stop the job. A job that is paused in that way stays
@@ -431,6 +495,28 @@ leaves out is gone. The records of the meetings are not changed by that.
 A run for which Hermes did not load the plugin has no tools and makes no record. It answers with a
 message that says so and what to do, and the message goes where the record of the day would have
 gone. Hermes lists such a run as one that succeeded.
+
+### What comes by itself, and what stands in the way
+
+```
+jobos hermes status
+```
+
+says of each agent that JobOS was installed for, or with `--profile NAME` of one, whether it has the
+JobOS tools, for which job, and when the newest recording begins. It asks the server with the
+settings that the agent has, so it also finds what keeps the agent from it. Then it says for when
+the daily pass is set, when it runs next and where its message goes, and whether the records of
+meetings are on and where they go. It changes nothing.
+
+What is switched on and cannot work is said with the command that changes it, and `jobos hermes
+status` ends with status 1 then:
+
+- The plugin is switched off or not there, or its tools do not reach the server.
+- No gateway of the agent runs its scheduled jobs, so nothing comes by itself.
+- The setting for the target names no place, or one that Hermes does not list.
+- The last daily pass or the last run for a record failed, was not begun by Hermes, or its message
+  did not arrive.
+- A meeting of the last 24 hours has no record after three runs.
 
 ### What the agent's models took
 

@@ -93,8 +93,11 @@ you clear there is not in the chats that begin in Hermes afterward. Another agen
 daily pass switched on, the words of the day's screens go there every day without anybody asking for
 them, as one text of at most 12,000 characters, or of about twice that on a day on which the clock
 is put forward or back, unless you keep the pass from the screens with `--evening-screens off` ([The
-daily pass](agents.md#the-daily-pass)). With `--deliver TARGET` the day's record also goes through
-the service that you named, as every message of your agent does there.
+daily pass](agents.md#the-daily-pass)). With the records of meetings switched on, the transcript of
+a meeting goes there a few minutes after its end, without anybody asking for it ([The record of each
+meeting](agents.md#the-record-of-each-meeting)). With `--deliver TARGET` the day's record and a
+message about each meeting also go through the service that you named, as every message of your
+agent does there.
 
 `jobos server reads acme` lists what the agents of a job were given and when, and so does the view
 Read by agents of the server's page. That is a record and no fence: an agent that can use a terminal
@@ -540,9 +543,9 @@ to the owner of the server:
 
 A deletion does not reach everything. These can stay:
 
-- **What has left JobOS:** what an agent or an AI provider has kept of an answer, a picture, a
-  video file or a copy that a person saved, and what a package keeps for itself, such as a
-  recognizer or a pass.
+- **What has left JobOS:** what an agent or an AI provider has kept of an answer, a message about a
+  meeting that was sent to you, a picture, a video file or a copy that a person saved, and what a
+  package keeps for itself, such as a recognizer or a pass.
   Before the command asks, it names the agents that have read some of that time and says how often.
 - **A picture that a Hermes agent looked at.** It lies under `jobos-screens/acme/` in the temporary
   directory that Hermes gives its tools, `~/.hermes/cache/scratch` for the default agent, and the
@@ -552,8 +555,8 @@ A deletion does not reach everything. These can stay:
   pictures before they do anything else. The same holds for an agent of another kind that runs under
   another account or has another temporary directory than the server.
 - **What an agent writes later** from a transcript that it had read. The server refuses the record
-  of a meeting whose transcript was deleted since, or made anew. It cannot tell that where Hermes
-  was started again between the reading and the writing, and it cannot tell what an agent puts into
+  of a meeting whose words were deleted since, or made anew, and an agent's chat writes none of a
+  transcript that it has not read since Hermes was started. Nobody can tell what an agent puts into
   a fact or into the record of a day.
 - **An older record of a meeting, in a rare case:** where the meeting has got another beginning or
   another end since the record was written, and its sound was delivered anew as well, nothing shows
