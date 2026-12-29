@@ -343,7 +343,9 @@ them, and so do the transcripts of the meetings that were heard in them and the 
 written of those meetings. A statement goes as well where its quote was heard in one of them or may
 have been: it is a sentence that was written down about the job, with words of a meeting as its
 quote. A download, which is a stretch that the server's owner keeps as video files, goes whole where
-one of these recordings is in it. What an earlier pairing of the same computer delivered stays: the
+one of these recordings is in it. The time of these recordings is taken out of the pieces of work
+that it was given to, with the sentences that rest on it. What an earlier pairing of the same
+computer delivered stays: the
 server's owner can delete it. What the client delivers of the stretch later
 [is turned away](#what-was-deleted-stays-deleted).
 
@@ -353,7 +355,8 @@ server's owner can delete it. What the client delivers of the stretch later
 
 ```json
 {"number": 7, "removed": {"from": 1773483300, "to": 1773484199}, "recordings": 6,
- "bytes": 5347812, "meetings": 1, "notes": 1, "statements": 3, "downloads": 0, "unfinished": 0}
+ "bytes": 5347812, "meetings": 1, "notes": 1, "statements": 3, "downloads": 0, "work": 1,
+ "unfinished": 0}
 ```
 
 `removed` reaches from the start of the first recording that went to the end of the last, which is
@@ -363,8 +366,9 @@ records, the meetings that lost their transcript, the records of meetings that w
 downloads that went. `unfinished` counts the things that the server has not removed yet, such as a
 file that another program has open or a deleted recording that is being played at that moment. It
 goes on trying by itself. `number` is what the server's owner finds the deletion under. `statements`
-counts the statements that went. It is `null` for a deletion that the server carried out before it
-knew statements. The server of an older JobOS leaves out `statements` and `downloads`.
+counts the statements that went, and `work` the pieces of work that lost time. Each of the two is
+`null` for a deletion that the server carried out before it knew them. The server of an older JobOS
+leaves out `statements`, `downloads` and `work`.
 
 The owner's agent can be writing the record of one of these meetings at that moment. The server
 refuses that record when it comes, because its words are gone, but the message with which the agent

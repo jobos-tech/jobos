@@ -18,7 +18,9 @@ back when the two are taken apart.
 
 A title and a sentence say for which time they were given (`rests`). The time of a piece changes
 afterward, and a name can still have come from what stood on the screen in a stretch that is in
-another piece by now.
+another piece by now. A deletion goes by that (`gone_with`): it takes the time whose recordings go,
+and what rests on it. A piece without a minute is taken out with its title, because no deletion
+would find it afterward.
 
 `Work.day`, `Work.hours` and `Work.piece` say what the time went to: that of a day, that of several,
 and that of one piece. What has a row is given by its row. The rest is cut into stretches at each
@@ -34,6 +36,7 @@ they are read. In every answer a *stretch* has
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from bisect import bisect_right
@@ -41,7 +44,7 @@ from datetime import date, timedelta
 from itertools import pairwise
 from typing import Iterable, Sequence
 
-from jobos.server import digest, text_search, timeline, work_cut
+from jobos.server import digest, statements, text_search, timeline, work_cut
 from jobos.server.clock import Clock
 from jobos.server.notes import compared
 from jobos.server.refused import Refused
@@ -116,9 +119,21 @@ CREATE TABLE IF NOT EXISTS work_sentences (
 """
 
 
+NAMED = """
+CREATE TRIGGER IF NOT EXISTS deletions_name_work BEFORE INSERT ON deletions
+WHEN NEW.work IS NULL BEGIN
+    SELECT RAISE(ABORT, 'this deletion does not say what it did with the names of the work');
+END
+"""
+"""Ends every deletion that does not say how many pieces of work lost time, as `statements.NAMED`
+does for the statements: a server that was started before there were names would leave them."""
+
+
 def install(connection: sqlite3.Connection) -> None:
-    """Create the tables in the file that `connection` has open. Safe to run again."""
-    for statement in filter(None, map(str.strip, TABLES.split(";"))):
+    """Create the tables in the file that `connection` has open, and the trigger on its deletions.
+    Safe to run again."""
+    # The trigger is no part of `TABLES`, because it has a semicolon within.
+    for statement in (*filter(None, map(str.strip, TABLES.split(";"))), NAMED):
         connection.execute(statement)
 
 
@@ -242,6 +257,14 @@ def _minutes(rows: Iterable[dict]) -> int:
     return sum(row["until"] - row["start"] for row in rows) // 60
 
 
+def length(minutes: int) -> str:
+    """So many minutes as a person reads them: `45 min`, `1 h 07 min`, `2 h`."""
+    hours, rest = divmod(minutes, 60)
+    if not hours:
+        return f"{rest} min"
+    return f"{hours} h {rest:02} min" if rest else f"{hours} h"
+
+
 def _state(row: dict, pieces: dict[int, dict]) -> str:
     """Under which of the sums of a day a row counts."""
     if row["counts_to"] is not None:
@@ -293,6 +316,116 @@ def _given(sentences: Iterable[dict], piece: int, first: int, last: int) -> list
     """The sentences for the time from `first` up to `last` that counts to a piece."""
     return [{key: one[key] for key in ("piece", "text", "writer", "at")} for one in sentences
             if one["counts_to"] == piece and first <= one["at"] < last]
+
+
+# What a deletion takes (`jobos.server.deletion`)
+
+def _kept(row: dict, lost: list[list[int]]) -> list[dict]:
+    """What is left of a row where this is lost of it."""
+    ends = [row["start"], *(moment for span in lost for moment in span), row["until"]]
+    return [{**row, "start": start, "until": until}
+            for start, until in zip(ends[::2], ends[1::2]) if start < until]
+
+
+def shorten(db: sqlite3.Connection, job: str, start: int, lost: list[list[int]]) -> None:
+    """Take time out of the row of a job that begins at `start`. What is left of it, in one row or
+    in several, is what it was."""
+    row = dict(db.execute("SELECT * FROM work_times WHERE job = ? AND start = ?",
+                          (job, start)).fetchone())
+    db.execute("DELETE FROM work_times WHERE job = ? AND start = ?", (job, start))
+    db.executemany(f"INSERT INTO work_times VALUES ({', '.join('?' * len(row))})",
+                   [tuple(left.values()) for left in _kept(row, lost)])
+
+
+def end(db: sqlite3.Connection, pieces: Iterable[int]) -> None:
+    """Take out pieces of work of which no time is left, each with its title and its sentences. What
+    was joined to one is a piece of its own again."""
+    gone = [(piece,) for piece in pieces]
+    db.executemany("UPDATE work SET part_of = NULL, joined = NULL WHERE part_of = ?", gone)
+    db.executemany("DELETE FROM work_sentences WHERE work = ?", gone)
+    db.executemany("DELETE FROM work WHERE id = ?", gone)
+
+
+def gone_with(db: sqlite3.Connection, job: str, rows: list[dict], by: Clock) -> dict:
+    """What the names of the work lose with the recordings `rows` of a job, the oldest first.
+
+    Of each recording, of the screen or of the sound, every minute goes of which it may hold a
+    moment (`statements.reaches`), out of the time for which its pairing spoke. A minute that was
+    deleted in part goes whole, and the time of other pairings stays.
+
+    A sentence goes where a minute goes on which it rests, also where the piece has other time on
+    that day, and where that stretch was put into another piece since: nobody can say which half of
+    a sentence came from which stretch. One of which no time of its day is left goes too, and so
+    does a piece of which none is left at all.
+
+    The answer has under `pieces` those that lose time or a sentence, or whose title was given for
+    time that goes: `id`, `title`, `goes`, whether nothing of it is left, `rested`, whether its
+    title was given for such time, `left`, the minutes that stay, and `days`, each day with the
+    minutes that go. Then `minutes`, all that the pieces lose, and `sentences`, those that go, each
+    as its piece and its `at`. `lost` is what is lost of the time of each pairing."""
+    lost: dict[str, list[list[int]]] = {}
+    for row in rows:
+        first = row["start"] // 60 * 60
+        last = int(statements.reaches(db, row)) // 60 * 60 + 60
+        its = lost.setdefault(row["client"], [])
+        if its and first <= its[-1][1]:
+            its[-1][1] = max(its[-1][1], last)
+        else:
+            its.append([first, last])
+
+    def rests(row: dict) -> bool:
+        return any(overlap(lost.get(client, []), first, last)
+                   for client, first, last in json.loads(row["rests"]))
+
+    pieces = {row["id"]: {"id": row["id"], "title": row["title"], "goes": False,
+                          "rested": rests(row), "left": 0, "days": []}
+              for row in map(dict, db.execute("SELECT * FROM work WHERE job = ? ORDER BY id",
+                                              (job,)))}
+    goes: dict[int, list[dict]] = {}
+    stays: dict[int, list[dict]] = {}
+    for row in map(dict, db.execute("SELECT * FROM work_times WHERE job = ? AND work IS NOT NULL "
+                                    "ORDER BY start", (job,))):
+        spans = overlap(lost.get(row["client"], []), row["start"], row["until"])
+        goes.setdefault(row["work"], []).extend(
+            {**row, "start": first, "until": last} for first, last in spans)
+        stays.setdefault(row["work"], []).extend(_kept(row, spans))
+    without = {}        # for each piece the days on which it loses all of its time
+    for number, piece in pieces.items():
+        of_days, left = _by_day(goes.get(number, []), by), _by_day(stays.get(number, []), by)
+        piece["days"] = [[str(day), _minutes(its)] for day, its in of_days.items()]
+        piece["left"] = _minutes(stays.get(number, []))
+        piece["goes"] = not left
+        without[number] = of_days.keys() - left.keys()
+    said = [[row["work"], row["at"]] for row in db.execute(
+                "SELECT s.* FROM work_sentences s JOIN work w ON w.id = s.work WHERE w.job = ? "
+                "ORDER BY s.at, s.work", (job,))
+            if rests(row) or pieces[row["work"]]["goes"]
+            or without[row["work"]] and of_day(by, row["at"])[0] in without[row["work"]]]
+    speechless = {number for number, _ in said}
+    touched = [piece for piece in pieces.values()
+               if piece["days"] or piece["rested"] or piece["id"] in speechless]
+    return {"pieces": touched, "sentences": said, "lost": lost,
+            "minutes": sum(minutes for piece in touched for _, minutes in piece["days"])}
+
+
+def take_out(db: sqlite3.Connection, job: str, gone: dict) -> None:
+    """Take out what `gone_with` found, in the transaction that takes the rows of the recordings
+    out. Time in no piece goes as well, whoever took it out or left it without a name.
+
+    The title that a piece had before goes where it loses time or where its title rests on some
+    that goes: nobody said for which time that one was given.
+
+    The tables are written anew whatever was found in them. A name can have been taken back before,
+    so that no row leads to it any more, and SQLite can still have left a copy of it."""
+    for row in db.execute("SELECT start, until, client FROM work_times WHERE job = ?",
+                          (job,)).fetchall():
+        if spans := overlap(gone["lost"].get(row["client"], []), row["start"], row["until"]):
+            shorten(db, job, row["start"], spans)
+    db.executemany("DELETE FROM work_sentences WHERE work = ? AND at = ?", gone["sentences"])
+    end(db, [piece["id"] for piece in gone["pieces"] if piece["goes"]])
+    db.executemany("UPDATE work SET was = NULL WHERE id = ?",
+                   [(piece["id"],) for piece in gone["pieces"] if piece["days"] or piece["rested"]])
+    statements.write_anew(db, ("work", "work_times", "work_sentences"))
 
 
 class Work:

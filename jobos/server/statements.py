@@ -452,7 +452,7 @@ def install(connection: sqlite3.Connection) -> None:
 
 # What a deletion takes (`jobos.server.deletion`).
 
-def _reaches(db: sqlite3.Connection, row: dict) -> float:
+def reaches(db: sqlite3.Connection, row: dict) -> float:
     """The last moment of which a recording may hold words: the second in which it ended, or the end
     of the sound in which its words were heard, where that is later. The recording is dated by the
     clock of its computer. Where that was set back meanwhile, the sound goes on behind the end."""
@@ -469,7 +469,7 @@ def gone_with(db: sqlite3.Connection, job: str, rows: list[dict], left: list[dic
     its `client` and `wording`. `left` is the meetings that are left then.
 
     A statement goes where the sound of its pairing loses a recording that may hold a moment of its
-    quote (`_reaches`), to which `OFF_SECONDS` count on both sides. One whose words can have been
+    quote (`reaches`), to which `OFF_SECONDS` count on both sides. One whose words can have been
     said earlier (`earliest`) also goes with every recording that began from then on up to the end
     of the quote.
 
@@ -484,7 +484,7 @@ def gone_with(db: sqlite3.Connection, job: str, rows: list[dict], left: list[dic
     # When these recordings of a pairing began, and beside each beginning the last moment that this
     # one or one before it reaches.
     times = {client: ([row["start"] for row in its],
-                      list(accumulate((_reaches(db, row) for row in its), max)))
+                      list(accumulate((reaches(db, row) for row in its), max)))
              for client, its in sound.items()}
 
     def lost(client: str, first: float, last: float, earliest: float | None = None) -> bool:
@@ -518,19 +518,23 @@ def take_out(db: sqlite3.Connection, job: str, gone: dict) -> None:
 
 
 def _remove(db: sqlite3.Connection, job: str, identifiers: list[str]) -> None:
-    """Take statements out for good, each with what it was before.
-
-    SQLite overwrites the row that it deletes (`secure_delete`). It also moves rows from page to
-    page when others come and go, and what it leaves of a moved one in the unused part of a page is
-    overwritten by nothing. So every row is written anew: when a whole table is emptied, each of its
-    pages is. What went is in the log of the records alone then, until `Store.settle` empties it.
-    """
+    """Take statements out for good, each with what it was before."""
     if not identifiers:
         return
     gone = [(job, identifier) for identifier in identifiers]
     db.executemany("DELETE FROM statements WHERE job = ? AND id = ?", gone)
     db.executemany("DELETE FROM statement_changes WHERE job = ? AND statement = ?", gone)
-    for table in ("statements", "statement_changes", "statement_readings"):
+    write_anew(db, ("statements", "statement_changes", "statement_readings"))
+
+
+def write_anew(db: sqlite3.Connection, tables: Iterable[str]) -> None:
+    """Write every row of these tables anew, so that nothing is left of a row that was deleted or
+    changed. What went is in the log of the records alone then, until `Store.settle` empties it.
+
+    SQLite overwrites the row that it deletes (`secure_delete`). It also moves rows from page to
+    page when others come and go, and what it leaves of a moved one in the unused part of a page is
+    overwritten by nothing. When a whole table is emptied, each of its pages is overwritten."""
+    for table in tables:
         rows = db.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall()
         db.execute(f"DELETE FROM {table}")
         for row in rows:

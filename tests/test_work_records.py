@@ -120,18 +120,24 @@ class TheRecordsForm(unittest.TestCase):
         return path
 
     def layout(self, path: Path) -> list[list]:
-        """The columns of each table, and what they refer to."""
+        """The columns of each table, and what they refer to. Of the deletions also the triggers."""
         with contextlib.closing(sqlite3.connect(path)) as raw:
-            return [[raw.execute(f"PRAGMA {about}({table})").fetchall()
-                     for about in ("table_info", "foreign_key_list")] for table in self.TABLES]
+            return [*([raw.execute(f"PRAGMA {about}({table})").fetchall()
+                       for about in ("table_info", "foreign_key_list")] for table in self.TABLES),
+                    [raw.execute("PRAGMA table_info(deletions)").fetchall(),
+                     raw.execute("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' "
+                                 "AND tbl_name = 'deletions'").fetchall()]]
 
     def test_a_file_of_each_earlier_form_gets_the_tables_of_a_new_one(self):
         new = self.path / "new.db"
         Store(new).close()
         wanted = self.layout(new)
-        self.assertEqual([len(columns) for columns, _ in wanted], [12, 8, 6])
-        self.assertEqual([sorted(one[2] for one in refers) for _, refers in wanted],
+        *tables, (deletions, triggers) = wanted
+        self.assertEqual([len(columns) for columns, _ in tables], [12, 8, 6])
+        self.assertEqual([sorted(one[2] for one in refers) for _, refers in tables],
                          [["jobs"], ["clients", "jobs"], []])
+        self.assertIn(("work", "INTEGER"), [column[1:3] for column in deletions])
+        self.assertIn("deletions_name_work", [name for name, _ in triggers])
         for number in range(1, store_module.SCHEMA):
             with self.subTest(form=number):
                 path = self.of_form(number)

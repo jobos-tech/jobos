@@ -138,7 +138,8 @@ CREATE TABLE IF NOT EXISTS deletions (
     notes      INTEGER NOT NULL,
     done_at    REAL,
     statements INTEGER,
-    downloads  INTEGER NOT NULL DEFAULT 0
+    downloads  INTEGER NOT NULL DEFAULT 0,
+    work       INTEGER
 );
 CREATE INDEX IF NOT EXISTS deletions_by_job ON deletions (job, number);
 CREATE UNIQUE INDEX IF NOT EXISTS deletions_by_request ON deletions (asked_by, request);
@@ -285,7 +286,10 @@ _STEPS = {
     ],
     # The names of the work, whose tables are new. A JobOS that does not know them would leave
     # those of a time that it deletes.
-    11: [],
+    11: [
+        # How many pieces of work lost time to a deletion. NULL for one from before there were any.
+        "ALTER TABLE deletions ADD COLUMN work INTEGER",
+    ],
 }
 """What brings a file from the schema before to each later one, in the order it is applied.
 

@@ -1,6 +1,7 @@
 """The list of the tables of the records in `jobos.server.deletion`: it names every table there is,
 and says of each what a deletion does with it."""
 
+import json
 import unittest
 from datetime import datetime
 
@@ -75,6 +76,13 @@ class Tables(Case):
                        "0)")
             db.execute("INSERT INTO download_recordings VALUES (1, ?, ?)",
                        (self.client.id, self.store.segments("acme")[0]["name"]))
+            rests = json.dumps([[self.client.id, first, last]])
+            db.execute("INSERT INTO work (id, job, title, writer, rests, made, changed) "
+                       "VALUES (1, 'acme', 'The plan', 'pass', ?, 1, 1)", (rests,))
+            db.execute("INSERT INTO work_times VALUES ('acme', ?, ?, ?, 1, 'pass', NULL, 1)",
+                       (first, last, self.client.id))
+            db.execute("INSERT INTO work_sentences VALUES (1, ?, ?, 'Made it.', 'pass', 1)",
+                       (first, rests))
         for table in deletion.KEPT:
             if table not in OF_A_DELETION and not self.rows(table):
                 self.filled(table)

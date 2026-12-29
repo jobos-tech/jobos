@@ -201,6 +201,8 @@ class TheRecordsForm(Words):
             raw.execute("ALTER TABLE deletions DROP COLUMN downloads")
             for table in ("handouts", "download_recordings", "downloads"):
                 raw.execute(f"DROP TABLE {table}")
+            raw.execute("DROP TRIGGER deletions_name_work")
+            raw.execute("ALTER TABLE deletions DROP COLUMN work")
             raw.execute("UPDATE meta SET value = '6' WHERE key = 'schema'")
         return meeting
 

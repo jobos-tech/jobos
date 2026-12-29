@@ -39,7 +39,7 @@ class ByAComputer(Case):
         status, answer = self.post({"id": ID, "from": T0 + 4 * P, "to": T0 + 5 * P})
         self.assertEqual((status, answer), (200, {
             "number": 1, "removed": {"from": T0 + 4 * P, "to": T0 + 5 * P - 1}, "recordings": 1,
-            "bytes": 100, "meetings": 1, "notes": 1, "statements": 0, "downloads": 0,
+            "bytes": 100, "meetings": 1, "notes": 1, "statements": 0, "downloads": 0, "work": 0,
             "unfinished": 0}))
 
     def test_a_stretch_of_which_the_server_has_nothing_is_deleted_all_the_same(self):
@@ -210,7 +210,7 @@ class ByTheOwner(Case):
         status, answer = self.ask("GET", OWNERS, OWNER)
         self.assertEqual(status, 200)
         nothing = {"recordings": 0, "bytes": 0, "meetings": 0, "notes": 0, "statements": 0,
-                   "downloads": 0, "unfinished": 0, "left": [], "keep_notes": False,
+                   "downloads": 0, "work": 0, "unfinished": 0, "left": [], "keep_notes": False,
                    "day_notes": [], "state": "done"}
         self.assertEqual(answer["deletions"], [
             {**nothing, "number": 2, "from": T0 + P, "to": T0 + P + 10,

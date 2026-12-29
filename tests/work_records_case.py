@@ -8,9 +8,10 @@ many days before it, of which there is no recording, as `-1 13:20 15:00`."""
 
 import json
 
+from jobos import ring
 from jobos.server import clock
 from tests import care_records_case, work_case
-from tests.care_records_case import T0
+from tests.care_records_case import P, T0
 
 
 def at(minute: float) -> int:
@@ -83,6 +84,14 @@ class Case(Names, care_records_case.Case):
         """A computer that is paired with the job, for the times that name it."""
         self.computers[name] = self.paired(name, **more)
         return self.computers[name]
+
+    def recorded(self, *spans: str, track: str = ring.VIDEO) -> None:
+        """Have the server take the recordings of these times, one for each period. Each ends a
+        second before the next one begins."""
+        clients = {client.id: client for client in self.store.clients()}
+        for client, first, last in self.times(*spans):
+            for start in range(first, last, P):
+                self.deliver(clients[client], start, min(start + P, last) - 1, track)
 
     def times(self, *spans: str) -> list[list]:
         found = []

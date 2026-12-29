@@ -624,6 +624,10 @@ def _what_went_there(answer: dict, now: float) -> str:
     if downloads := answer.get("downloads"):        # an older server counts none
         said.append("1 download made from them is deleted" if downloads == 1 else
                     f"{downloads} downloads made from them are deleted")
+    work = answer.get("work")                   # as `statements`
+    if isinstance(work, int) and work:
+        said.append("1 piece of work loses the time of these recordings" if work == 1 else
+                    f"{work} pieces of work lose the time of these recordings")
     # Which only a server names that hands out meetings, and only where there is one.
     return " ".join(["; ".join(said) + ".", *(
         f"A record of the meeting of {describe.moment(one['from'], now)} to "

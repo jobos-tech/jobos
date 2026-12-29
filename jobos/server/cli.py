@@ -9,6 +9,7 @@ meetings from its work, which only the running server can.
 from __future__ import annotations
 
 import argparse
+import calendar
 import http.client
 import json
 import logging
@@ -33,6 +34,7 @@ from jobos.server import statements_cli
 from jobos.server import job_cli
 from jobos.server import variables_cli
 from jobos.server import downloads_cli
+from jobos.server import work
 from jobos.server.archive import MIN_FREE_GB, Archive, numbers
 from jobos.server.store import Store, StoreError, unusable
 
@@ -625,9 +627,9 @@ def _deletion(dirs: paths.Dirs, job: str, body: dict) -> tuple[int, dict]:
     finally:
         connection.close()
     refusal = answer.get("error")
-    # A server from before there were statements names no number of them. It cannot delete either:
-    # this command has brought the records to the form in which that fails (`statements.NAMED`).
-    if refusal == "not_found" or refusal in (None, "changed") and "statements" not in answer:
+    # A server from before the work had names says nothing of them. It cannot delete either: this
+    # command has brought the records to the form in which that fails (`work.NAMED`).
+    if refusal == "not_found" or refusal in (None, "changed") and "work" not in answer:
         raise ValueError("the server that runs was started from an older JobOS, which cannot "
                          "delete a stretch. Start it again: with `jobos server autostart on` "
                          "where it starts at login, and otherwise with `jobos server stop` and "
@@ -689,6 +691,7 @@ def _planned(answer: dict, args: argparse.Namespace, by: clock.Clock, first: int
         lines.append("These statements from the meetings are deleted:")
         lines += _columns([(one["id"], tasks_cli._line(one["text"]))
                            for one in plan["statements"]])
+    lines += _of_the_work(plan["work"], args.job)
     within = [note for note in plan["day_notes"] if not note.get("near")]
     around = [note for note in plan["day_notes"] if note.get("near")]
     if within:
@@ -729,6 +732,44 @@ def _of_each_computer(clients: list[dict], by: clock.Clock) -> list[str]:
     return lines
 
 
+def _of_the_work(lost: dict, job: str) -> list[str]:
+    """What the pieces of work lose, a line for each that loses time or a sentence, and what the
+    person can still do about it before."""
+    lines, days = [], sorted({day for piece in lost["pieces"] for day, _ in piece["days"]})
+    for piece in lost["pieces"]:
+        sentences = sum(number == piece["id"] for number, _ in lost["sentences"])
+        goes = [_counted(sentences, "sentence")] if sentences else []
+        if piece["days"]:
+            spent = work.length(sum(minutes for _, minutes in piece["days"]))
+            goes.insert(0, f"{spent} of {_weekday(piece['days'][0][0])}" if len(piece["days"]) == 1
+                        else f"{spent} on {len(piece['days'])} days")
+        if goes:
+            rest = ("nothing is left of it, and its title goes" if piece["goes"] else
+                    f"it keeps its title and {work.length(piece['left'])}")
+            lines.append((str(piece["id"]), tasks_cli._line(piece["title"]),
+                          f"{' and '.join(goes)}; {rest}"))
+    if lines:
+        lines = ["These pieces of work lose time or what was said of it:", *_columns(lines)]
+    rested = [str(piece["id"]) for piece in lost["pieces"]
+              if piece["rested"] and not piece["goes"]]
+    if rested:
+        one = len(rested) == 1
+        lines.append(f"The title{'' if one else 's'} of {', '.join(rested)} "
+                     f"{'was' if one else 'were'} given for time that goes. `jobos server piece "
+                     f"set {job} {rested[0] if one else 'NUMBER'} --title \"...\"` changes "
+                     f"{'it' if one else 'one'}.")
+    if days:
+        which = f"--day {days[0]}" if len(days) == 1 else f"--from {days[0]} --to {days[-1]}"
+        lines.append("These hours cannot be had back. "
+                     f"`jobos server work {job} {which} --csv` prints them.")
+    return lines
+
+
+def _weekday(day: str) -> str:
+    """A day as it is printed, `Monday 2026-03-09`."""
+    return f"{calendar.day_name[date.fromisoformat(day).weekday()]} {day}"
+
+
 def _deleted(answer: dict, by: clock.Clock) -> str:
     """What was deleted, as the server counted it. Where something could not be removed yet, only
     the records have lost it, and that is what is said."""
@@ -752,6 +793,7 @@ def _deleted(answer: dict, by: clock.Clock) -> str:
         said.append(f"{_counted(answer['downloads'], 'download')} "
                     f"{'is' if answer['downloads'] == 1 else 'are'} deleted: "
                     + engines._and([str(one["number"]) for one in answer["plan"]["downloads"]]))
+    said += _work_lost(answer["plan"]["work"])
     return " ".join(["; ".join(said) + ".", *_being_written(answer, by)])
 
 
@@ -760,6 +802,22 @@ def _being_written(answer: dict, by: clock.Clock, sure: bool = False) -> list[st
     return [f"A record of the meeting of {by.span(one['from'], one['to'], '%H:%M', sure)} was "
             "being written. It is not kept, but its message may still arrive."
             for one in answer.get("being_written", [])]
+
+
+def _work_lost(lost: dict) -> list[str]:
+    """What the pieces of work have lost, in one part of a sentence."""
+    losing = [piece for piece in lost["pieces"] if piece["days"]]
+    gone, one = sum(piece["goes"] for piece in losing), len(losing) == 1
+    sentences = _counted(len(lost["sentences"]), "sentence") if lost["sentences"] else ""
+    if not losing:
+        return [f"{sentences} about the work {'is' if len(lost['sentences']) == 1 else 'are'} "
+                "deleted"] if sentences else []
+    of = "1 piece of work" if one else f"{len(losing)} pieces of work"
+    if gone == len(losing):
+        return [f"{of} {'is' if one else 'are'} deleted"]
+    loses = " and ".join(filter(None, [work.length(lost["minutes"]), sentences]))
+    return [f"{of} {'loses' if one else 'lose'} {loses}"
+            + (f", and {gone} of them {'is' if gone == 1 else 'are'} deleted" if gone else "")]
 
 
 @_guarded
@@ -799,7 +857,8 @@ def _deletions(args: argparse.Namespace) -> int:
                 f"{by.span(one['removed']['from'], one['removed']['to'])}",
                 *(_counted(one[key], noun) for key, noun in (
                     ("meetings", "meeting"), ("notes", "record"), ("statements", "statement"),
-                    ("downloads", "download")) if one[key])])
+                    ("downloads", "download")) if one[key]),
+                *([f"{_counted(one['work'], 'piece')} of work"] if one["work"] else [])])
         print(f"{'':{wide}}  {said}")
         if one["unfinished"]:
             print(f"{'':{wide}}  not done: {_counted(one['unfinished'], 'thing')} "

@@ -109,11 +109,12 @@ class AtARecordedComputer(Deletes):
 
 class Older(deletion.Deletions):
     """What deletes in a server from before there were statements. `_write_down` is that of then,
-    word for word, and an answer of it names no statements."""
+    word for word, and an answer of it names no statements and no work."""
 
     def by_owner(self, job, body):
         answer = super().by_owner(job, body)
-        del answer["statements"], answer["plan"]["statements"]
+        for key in ("statements", "work"):
+            del answer[key], answer["plan"][key]
         return answer
 
     def _write_down(self, db, plan, job, first, last, clients, keep_notes, asked_by, request):
@@ -162,7 +163,9 @@ class ByAnOlderServer(CommandCase, statements_case.Case):
                                        clock=self.clock)
         # What the step to the form with statements brings is taken out, and brought anew.
         with contextlib.closing(sqlite3.connect(self.store.path)) as raw, raw:
-            for change in ("DROP TRIGGER deletions_name_statements", "DROP TABLE statements",
+            for change in ("DROP TRIGGER deletions_name_work",
+                           "ALTER TABLE deletions DROP COLUMN work",
+                           "DROP TRIGGER deletions_name_statements", "DROP TABLE statements",
                            "DROP TABLE statement_changes", "DROP TABLE statement_readings",
                            "ALTER TABLE deletions DROP COLUMN statements",
                            "ALTER TABLE notes DROP COLUMN wording", "DROP TABLE handouts",
@@ -198,8 +201,9 @@ class ByAnOlderServer(CommandCase, statements_case.Case):
                 "POST", "/v1/owner/jobs/acme/deletions", self.service.owner_token,
                 {"from": first, "to": last, "within": {"from": 0, "to": last + P}}),
                 (500, {"error": "server", "message": "the server failed on this request"}))
-        self.assertIn("this deletion does not say what it did with the statements",
-                      "".join(logged.output))
+        # Of the work it says nothing either, and SQLite does not say which of the two comes first.
+        self.assertRegex("".join(logged.output), "this deletion does not say what it did with the "
+                                                 "(statements|names of the work)")
         self.assertEqual(self.everything(), before)
 
     def test_the_request_of_a_recorded_computer_waits_there_for_the_next_server(self):
@@ -223,6 +227,7 @@ class ByAnOlderServer(CommandCase, statements_case.Case):
         first, last = self.stands()
         with self.store.transaction() as db:
             db.execute("DROP TRIGGER deletions_name_statements")
+            db.execute("DROP TRIGGER deletions_name_work")
         answer = self.service.deletions.by_client(self.client, {
             "id": "0" * 32, "from": first, "to": last})
         self.assertEqual((answer["recordings"], answer["statements"],

@@ -349,7 +349,9 @@ class ARecordThatWasBeingWritten(Deleting):
 class WhatIsPrinted(unittest.TestCase):
 
     ANSWER = {"removed": {"from": T0, "to": T0 + P}, "recordings": 1, "bytes": 0, "meetings": 1,
-              "notes": 0, "statements": 0, "unfinished": 0, **words(T0 + 60, T0 + 1200)}
+              "notes": 0, "statements": 0, "work": 0, "unfinished": 0,
+              "plan": {"work": {"pieces": [], "minutes": 0, "sentences": []}},
+              **words(T0 + 60, T0 + 1200)}
 
     def test_the_one_at_the_server_says_it_behind_what_it_deleted(self):
         by = clock.by_zone("acme", "UTC")

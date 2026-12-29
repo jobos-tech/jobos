@@ -692,9 +692,9 @@ class TheRecordsForm(unittest.TestCase):
         new = self.path / "new.db"
         Store(new).close()
         wanted = self.layout(new)
-        self.assertEqual([len(columns) for _, columns, *_ in wanted], [19, 22, 7, 7])
+        self.assertEqual([len(columns) for _, columns, *_ in wanted], [20, 22, 7, 7])
         self.assertEqual([[name for name, _ in triggers] for *_, triggers in wanted],
-                         [["deletions_name_statements"], [], [], []])
+                         [["deletions_name_statements", "deletions_name_work"], [], [], []])
         for number in range(1, store_module.SCHEMA):
             with self.subTest(form=number):
                 path = self.of_form(number)

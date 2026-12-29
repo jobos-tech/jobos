@@ -138,7 +138,7 @@ class Deleting(Builds, care_records_case.Case):
         answer, _ = self.takes_what_is_made_from_it(
             lambda first, last: self.asks(self.laptop, first, last))
         self.assertEqual(set(answer), {"number", "removed", "recordings", "bytes", "meetings",
-                                       "notes", "statements", "downloads", "unfinished"})
+                                       "notes", "statements", "downloads", "work", "unfinished"})
 
     def test_a_recording_that_came_after_the_build_is_in_no_download(self):
         """Its time lies in the stretch of the download. The names decide and no times."""
@@ -219,7 +219,7 @@ class Deleting(Builds, care_records_case.Case):
             self.delete(T0 + 10, T0 + 20)
         self.assertEqual(logs.records[0].getMessage(),
                          "deletion 1 of acme, asked for by the owner: 1 recordings, 100 bytes, "
-                         "0 meetings, 0 notes, 0 statements, 1 downloads")
+                         "0 meetings, 0 notes, 0 statements, 1 downloads, 0 pieces of work")
 
 
 class Told(Builds, test_care_records_commands.CommandCase):
