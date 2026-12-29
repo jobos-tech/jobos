@@ -881,6 +881,7 @@ class TheRecordsFile(unittest.TestCase):
                  "DROP TABLE heard",
                  *(f"ALTER TABLE meetings DROP COLUMN {column}"
                    for column in ("open", "over_at", "anew_at")),
+                 "ALTER TABLE deletions DROP COLUMN statements",
                  "UPDATE meta SET value = '4' WHERE key = 'schema'")
         store = Store(self.path)
         self.addCleanup(store.close)

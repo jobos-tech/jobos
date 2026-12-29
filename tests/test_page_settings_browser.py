@@ -24,7 +24,7 @@ from unittest import mock
 from jobos.server import app, changes, changes_cli, clock, tasks_cli
 from jobos.server.job_settings import KINDS
 from tests.clock_case import CASES, NOBODYS_ZONE, Hour, signed
-from tests.test_job_settings import READING, SWITCH
+from tests.test_job_settings import READING
 from tests.test_page2_bars import DAY
 from tests.test_page2_sight import Sized
 from tests.test_page_browser import chrome
@@ -774,12 +774,12 @@ class SettingsShown(InSettings):
                          ("Acme Ltd, Settings", "JobOS: Acme Ltd, Settings"))
         self.assertEqual(list(view["fields"].items()), [
             (self.ZONE, NOBODYS_ZONE), (self.LINE, MARKUP), (self.NAME, "Sam Example"),
-            (self.OTHERS, "Sam\nS. Example")])
-        for name, (label, about, *_) in zip(self.SET, self.seen["about"], strict=True):
+            (self.OTHERS, "Sam\nS. Example"), (READING, False)])
+        for name, (label, about, *_) in zip(KINDS, self.seen["about"], strict=True):
             with self.subTest(setting=name):
                 self.assertTrue(about.startswith(KINDS[name].about), about)
         self.assertEqual([tuple(one[2:]) for one in self.seen["about"]],
-                         [("INPUT", None)] * 3 + [("TEXTAREA", 5)])
+                         [("INPUT", None)] * 3 + [("TEXTAREA", 5), ("INPUT", None)])
 
     def test_a_value_with_markup_in_it_is_shown_as_text(self):
         self.assertEqual((self.seen["view"]["fields"][self.LINE], self.seen["markup"]),
@@ -802,7 +802,7 @@ class SettingsShown(InSettings):
         """Each says when it was, by which way, and what, as the command that lists all of them
         does. A name stands in an isolation of its own."""
         view, record = self.seen["view"], self.seen["record"]
-        self.assertEqual(view["heads"], ["What was changed"], "no switch and so no heading for one")
+        self.assertEqual(view["heads"], ["What JobOS does by itself", "What was changed"])
         self.assertEqual((len(record), self.seen["apart"]), (20, 20))
         self.assertEqual(view["changed"], [
             f"{one['when']}, {one['way']}: {tasks_cli._line(changes_cli._said(one))}"
@@ -815,8 +815,8 @@ class SettingsShown(InSettings):
         """It is there where the field is empty, and gives its place to the field."""
         offer = "Use this browser's zone, UTC"
         self.assertEqual(self.seen["view"]["buttons"], ["Save"])
-        self.assertEqual(self.seen["none"]["fields"], dict.fromkeys(
-            (self.ZONE, self.LINE, self.NAME, self.OTHERS), ""))
+        self.assertEqual(self.seen["none"]["fields"], {
+            **dict.fromkeys((self.ZONE, self.LINE, self.NAME, self.OTHERS), ""), READING: False})
         self.assertEqual(self.seen["none"]["buttons"], [offer, "Save"])
         view, place = self.seen["offered"]
         self.assertEqual((view["fields"][self.ZONE], view["buttons"]), ("UTC", ["Save"]))
@@ -884,7 +884,7 @@ class SettingsSaved(InSettings):
     def test_the_fields_have_what_the_server_keeps(self):
         self.assertEqual(self.seen["more"]["fields"], {
             self.ZONE: NOBODYS_ZONE, self.LINE: "Stock of the shelves", self.NAME: "",
-            self.OTHERS: "Sam\nS. Example"})
+            self.OTHERS: "Sam\nS. Example", READING: False})
 
     def test_the_button_says_for_two_seconds_that_it_has_saved(self):
         self.assertEqual([(self.seen[name]["buttons"][-1], self.seen[name]["aloud"])
@@ -1032,7 +1032,8 @@ class SettingsRefused(InSettings):
         view = self.seen["since"]
         self.assertEqual((self.seen["tab"], view["trouble"]), (200, [CHANGED_SINCE]))
         self.assertEqual(view["fields"], {self.ZONE: "UTC", self.LINE: "Typed here",
-                                          self.NAME: "Sam Sample", self.OTHERS: "Sam"})
+                                          self.NAME: "Sam Sample", self.OTHERS: "Sam",
+                                          READING: False})
         self.assertEqual(self.seen["held"]["settings"]["description"], "From the other tab")
         self.assertEqual(view["clock"], "Times are acme's clock (UTC).")
         self.assertTrue(view["changed"][0].endswith(", page: set your name"), view["changed"])
@@ -1182,7 +1183,7 @@ class SettingsTyped(InSettings):
 
     def test_what_was_typed_for_one_job_is_not_there_for_another(self):
         """Nor for the first one when it is chosen again."""
-        self.assertEqual(set(self.seen["other"]["fields"].values()), {""})
+        self.assertEqual(set(self.seen["other"]["fields"].values()), {"", False})
         self.assertEqual((self.seen["first"]["fields"][self.LINE], self.seen["first"]["trouble"]),
                          ("Sent", []))
 
@@ -1192,7 +1193,7 @@ class SettingsTyped(InSettings):
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class SettingsWithASwitch(InSettings):
-    """A server that has a setting which is on or off, one of the test's own."""
+    """The setting that is on or off, on the page and saved from it."""
 
     STEPS = """
     seen.view = settings();
@@ -1208,11 +1209,6 @@ class SettingsWithASwitch(InSettings):
     """
 
     @classmethod
-    def setUpClass(cls):
-        with mock.patch.dict(KINDS, SWITCH):
-            super().setUpClass()
-
-    @classmethod
     def given(cls):
         return {"WORDS": READING}
 
@@ -1220,7 +1216,7 @@ class SettingsWithASwitch(InSettings):
         view = self.seen["view"]
         self.assertEqual(view["heads"], ["What JobOS does by itself", "What was changed"])
         self.assertEqual(list(view["fields"].items())[-1], (READING, False))
-        self.assertEqual(self.seen["box"], ["checkbox", SWITCH["read_meetings"].about])
+        self.assertEqual(self.seen["box"], ["checkbox", KINDS["read_meetings"].about])
 
     def test_a_box_that_was_ticked_is_saved_with_the_others(self):
         self.assertEqual([one["settings"] for one in self.seen["sent"]], [{"read_meetings": True}])
@@ -1258,11 +1254,6 @@ class SettingsOfAPageThatOnlyReads(InSettings):
     seen.sent = sent;
     """
 
-    @classmethod
-    def setUpClass(cls):
-        with mock.patch.dict(KINDS, SWITCH):
-            super().setUpClass()
-
     def test_the_settings_stand_there_as_text_and_there_is_no_control(self):
         """A setting that the job has not is said to be not set."""
         for slug, values in (
@@ -1275,7 +1266,7 @@ class SettingsOfAPageThatOnlyReads(InSettings):
                 self.assertEqual([one[:2] for one in seen["settings"]],
                                  [list(one) for one in zip(names, values, strict=True)])
                 self.assertEqual([one[2] for one in seen["settings"]],
-                                 [kind.about for kind in KINDS_WITH_A_SWITCH.values()])
+                                 [kind.about for kind in KINDS.values()])
                 self.assertEqual((seen["controls"], seen["markup"]), (0, 0))
                 self.assertEqual(seen["heads"], ["What JobOS does by itself", "What was changed"])
         self.assertEqual((self.seen["acme"]["changed"], self.seen["sent"]), (4, []))
@@ -1283,9 +1274,6 @@ class SettingsOfAPageThatOnlyReads(InSettings):
     def test_the_line_under_the_title_does_not_lead_to_where_nothing_can_be_set(self):
         self.assertEqual(self.seen["globex"]["clock"],
                          WITHOUT.format("globex").removesuffix(" Set it"))
-
-
-KINDS_WITH_A_SWITCH = {**KINDS, **SWITCH}
 
 
 if __name__ == "__main__":

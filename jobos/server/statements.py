@@ -2,8 +2,10 @@
 that it rests on.
 
 These words are the statement's quote, and it stands in a source: in the transcript of a meeting or
-in a document. The server looks for it there. That shows that the words were said or written, and
-not that the sentence made of them is true.
+in a document. The server looks for it there before it writes anything. That shows that the words
+were said or written, and not that the sentence made of them is true, so what an agent wrote is
+unread until the person has accepted it. A statement for a day is what the person says themselves.
+There is nothing to look in for it, and it has no quote.
 
 A quote is compared word by word (`words`), because whoever repeats what was said changes its commas
 and capitals. What is compared are whole words: "able to ship" does not stand in "unable to ship".
@@ -21,22 +23,67 @@ The words of a quote stand in the source one after the other, with no other word
 meeting they are said on one side and in one piece: in turns that follow each other with no turn of
 the other side between them, each beginning at most `PIECE_SECONDS` after the end of the one before
 (`place`). A document is one piece (`found`). What is kept as the quote is the source's own text.
+
+Whoever reads a source is given a `wording` with its words, a text that stands for just these. A
+request to write statements names it, and is refused where the source has other words by then. That
+is asked in the transaction that writes. A deletion takes a transcript out of force in the
+transaction that takes the recordings out, so nothing is written of words that went meanwhile.
+
+A statement of a meeting keeps the pairing in whose sound its words were heard, and the stretch of
+time. The identifier of a meeting can change, and so can its beginning and its end. So a statement
+finds its meeting, and a deletion finds the statement, by the pairing and the time alone.
 """
 
 from __future__ import annotations
 
 import difflib
 import functools
+import hashlib
+import math
 import re
+import secrets
+import sqlite3
 import unicodedata
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections import Counter
+from dataclasses import dataclass
+from datetime import date
 from itertools import accumulate
-from typing import Iterator, NamedTuple
+from pathlib import Path
+from typing import Any, Iterable, Iterator, NamedTuple
 
+from jobos import ring
 from jobos.server.clock import Clock
-from jobos.server.notes import compared
+from jobos.server.notes import NotesError, compared, is_day
 from jobos.server.refused import Refused
+
+KINDS = ("decision", "constraint", "commitment", "question", "action", "fact")
+
+SOURCES = ("meeting", "document", "day")
+
+WRITERS = ("pass", "chat", "mcp", "unattended")
+"""Who a request can say that it is from: the daily pass, the agent in a chat, an agent over MCP, or
+any other run. The person is none of them. A command of theirs says it (`Statements.write`), and no
+request can."""
+
+TEXT_LIMIT = 500
+"""How many characters a statement has at the most."""
+
+WHOSE_LIMIT = 80
+"""How many characters the name of whoever a statement is about has at the most."""
+
+AT_ONCE = 20
+"""How many statements a request writes at the most."""
+
+READ_MEETINGS = 8
+"""How many meetings the daily pass is told to read in one run at the most."""
+
+READ_SECONDS = 2 * 3600
+"""How long these last together at the most."""
+
+AGAIN_SECONDS = 12 * 3600
+"""How long after a reading of which nothing could be taken the next one counts as that of another
+day."""
 
 QUOTE_WORDS = 3
 """How many words a quote has at least."""
@@ -50,6 +97,11 @@ it has more, other signs stand between the words than a quote leaves out."""
 
 PIECE_SECONDS = 10
 """How many seconds lie at the most between two turns of one piece."""
+
+OFF_SECONDS = 3.0
+"""By how much the time that a transcript gives a word can be off: so far can the clock of a
+recorder and the sound of one recording lie apart. That much counts to a quote on both sides where a
+recording is deleted, and two moments of a meeting that are no further apart are one."""
 
 SHOWN = 200
 """How many characters of a source a refusal repeats at the most."""
@@ -297,3 +349,613 @@ def no_quote_in_document(identifier: str, text: str, quote: str) -> Refused:
     return Refused(422, "no_quote",
                    f"this quote does not stand in the document {identifier}{has}. Quote the words "
                    "as the document has them, without leaving any out")
+
+
+# The tables. Times are seconds since 1970 by the server's clock. `meeting` is the identifier that
+# the meeting had when the statement was written, and is never looked for. `place` is the number of
+# the turn in which the quote began then, or for a document the place of its first character. It
+# moves with what goes or comes before the quote, so it is not compared. `accepted` is when the
+# person first stood by the statement. A row of `statement_changes` has what a statement was before
+# a change. One of `statement_readings` says that a meeting was read whole for statements, and in
+# `refused` on how many days nothing of that could be taken, 0 once something was.
+TABLES = """
+CREATE TABLE IF NOT EXISTS statements (
+    job       TEXT NOT NULL,
+    id        TEXT NOT NULL,
+    kind      TEXT NOT NULL,
+    whose     TEXT NOT NULL,
+    source    TEXT NOT NULL,
+    meeting   TEXT,
+    client    TEXT,
+    note      TEXT,
+    wording   TEXT,
+    place     INTEGER,
+    side      TEXT,
+    day       TEXT,
+    at        REAL NOT NULL,
+    until     REAL,
+    writer    TEXT NOT NULL,
+    recorded  REAL NOT NULL,
+    changed   REAL NOT NULL,
+    accepted  REAL,
+    withdrawn REAL,
+    quote     TEXT,
+    text      TEXT NOT NULL,
+    PRIMARY KEY (job, id)
+);
+CREATE INDEX IF NOT EXISTS statements_by_job_at ON statements (job, at, id);
+CREATE TABLE IF NOT EXISTS statement_changes (
+    job       TEXT NOT NULL,
+    statement TEXT NOT NULL,
+    at        REAL NOT NULL,
+    what      TEXT NOT NULL,
+    kind      TEXT NOT NULL,
+    whose     TEXT NOT NULL,
+    text      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS statement_changes_by_statement ON statement_changes (job, statement);
+CREATE TABLE IF NOT EXISTS statement_readings (
+    job     TEXT NOT NULL,
+    client  TEXT NOT NULL,
+    first   INTEGER NOT NULL,
+    last    INTEGER NOT NULL,
+    wording TEXT NOT NULL,
+    at      REAL NOT NULL,
+    refused INTEGER NOT NULL,
+    PRIMARY KEY (job, client, wording)
+);
+"""
+
+
+def install(connection: sqlite3.Connection) -> None:
+    """Create the tables in the file that `connection` has open. Safe to run again."""
+    for statement in filter(None, map(str.strip, TABLES.split(";"))):
+        connection.execute(statement)
+
+
+# What a deletion takes (`jobos.server.deletion`).
+
+def gone_with(db: sqlite3.Connection, job: str, rows: list[dict], left: list[dict]) -> dict:
+    """What goes with the recordings `rows` of a job: under `statements` each one with its `id`,
+    `kind` and `text`, in the order of their times, and under `readings` each with its `client` and
+    `wording`. `left` is the meetings that are left then.
+
+    A statement goes where the sound of its pairing loses a recording that may hold a moment of its
+    quote, to which `OFF_SECONDS` count on both sides.
+
+    That a meeting was read goes where such a recording may hold a moment of it and no meeting is
+    left in its time. One that lost a part stays read: the statements whose words are left are still
+    there.
+    """
+    def start(row: dict) -> int:
+        return row["start"]
+
+    sound: dict[str, list[dict]] = {}
+    for row in sorted(rows, key=start):
+        if row["track"] == ring.AUDIO:
+            sound.setdefault(row["client"], []).append(row)
+
+    def lost(client: str, first: float, last: float) -> bool:
+        """Whether one of these recordings may hold a moment from `first` up to `last`."""
+        its = sound.get(client, [])
+        # None reaches further from its start than the end of its period and these seconds.
+        near = its[bisect_left(its, first - ring.PERIOD - ring.LATE_SECONDS, key=start):
+                   bisect_left(its, last, key=start)]
+        return any(ring.may_hold(row["start"], row["ended"], first, last) for row in near)
+
+    return {
+        "statements": [
+            {key: one[key] for key in ("id", "kind", "text")} for one in db.execute(
+                "SELECT * FROM statements WHERE job = ? AND source = 'meeting' ORDER BY at, id",
+                (job,))
+            if lost(one["client"], math.floor(one["at"]) - OFF_SECONDS,
+                    math.floor(one["until"]) + 1 + OFF_SECONDS)],
+        "readings": [
+            {key: one[key] for key in ("client", "wording")} for one in db.execute(
+                "SELECT * FROM statement_readings WHERE job = ?", (job,))
+            if lost(one["client"], one["first"], one["last"])
+            and not any(_is_of(one, meeting) for meeting in left)]}
+
+
+def take_out(db: sqlite3.Connection, job: str, gone: dict) -> None:
+    """Take out what `gone_with` found, with what the statements were before, in the transaction
+    that takes the rows of the recordings out."""
+    db.executemany("DELETE FROM statement_readings WHERE job = ? AND client = ? AND wording = ?",
+                   [(job, one["client"], one["wording"]) for one in gone["readings"]])
+    _remove(db, job, [one["id"] for one in gone["statements"]])
+
+
+def _remove(db: sqlite3.Connection, job: str, identifiers: list[str]) -> None:
+    """Take statements out for good, each with what it was before.
+
+    SQLite overwrites the row that it deletes (`secure_delete`). It also moves rows from page to
+    page when others come and go, and what it leaves of a moved one in the unused part of a page is
+    overwritten by nothing. So every row is written anew: when a whole table is emptied, each of its
+    pages is. What went is in the log of the records alone then, until `Store.settle` empties it.
+    """
+    if not identifiers:
+        return
+    gone = [(job, identifier) for identifier in identifiers]
+    db.executemany("DELETE FROM statements WHERE job = ? AND id = ?", gone)
+    db.executemany("DELETE FROM statement_changes WHERE job = ? AND statement = ?", gone)
+    for table in ("statements", "statement_changes", "statement_readings"):
+        rows = db.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall()
+        db.execute(f"DELETE FROM {table}")
+        for row in rows:
+            db.execute(f"INSERT INTO {table} VALUES ({', '.join('?' * len(row))})", tuple(row))
+
+
+def _is_of(reading: sqlite3.Row, meeting: dict) -> bool:
+    """Whether a meeting was read then, as it is now: one of the same pairing, at a time that both
+    have. Its identifier can be another one by now."""
+    return (reading["client"] == meeting["client"] and reading["first"] < meeting["end"]
+            and reading["last"] > meeting["start"])
+
+
+# What a request holds. A key whose value is None counts as one that is left out.
+
+_REQUEST = ("writer", *SOURCES, "wording", "whole", "statements")
+_STATEMENT = ("kind", "text", "whose", "quote", "at", "side", "day")
+
+_NO_TEXT = re.compile("[\0\ud800-\udfff]")
+"""A NUL, and half of a surrogate pair, which JSON can spell and the file of the records cannot
+hold."""
+
+_NO_DAY = "day is a date that exists, written YYYY-MM-DD"
+_NO_MOMENT = "at is a moment within the meeting, and side is me or them"
+
+
+def _bad(sentence: str) -> Refused:
+    return Refused(400, "bad_statement", sentence)
+
+
+def _taken(given: dict, what: str, takes: tuple[str, ...]) -> dict:
+    """What was given for `what`, a request or a statement, without the keys that are None."""
+    for key in given:
+        if key not in takes:
+            raise _bad(f"{what} has no key {key}: it takes {', '.join(takes)}")
+    given = {key: value for key, value in given.items() if value is not None}
+    for key, value in given.items():
+        if key in ("whole", "statements", "at"):
+            continue
+        if not isinstance(value, str):
+            raise _bad(f"{key} has to be text")
+        if _NO_TEXT.search(value):
+            raise _bad(f"{key} holds a NUL or half of a surrogate pair, which is no text")
+    return given
+
+
+@dataclass(frozen=True)
+class _Request:
+    writer: str
+    source: str             # one of SOURCES
+    name: str               # the identifier of the meeting or of the document, or the day
+    wording: str | None     # None for a day
+    whole: bool
+    statements: list
+
+
+def _request(body: dict, person: bool) -> _Request:
+    """The request that `body` makes, held to every rule that needs no look at the records."""
+    given = _taken(body, "a request", _REQUEST[1:] if person else _REQUEST)
+    writer = "person" if person else given.get("writer")
+    if not person and writer not in WRITERS:
+        raise _bad(f"writer is one of {', '.join(WRITERS)}")
+    if writer == "unattended":
+        raise Refused(403, "unattended",
+                      "JobOS takes statements from the person, from a chat and from its own daily "
+                      "pass. This run is none of these, or Hermes did not say what it is, so "
+                      "nothing was written")
+    named = [source for source in SOURCES if source in given]
+    if len(named) != 1:
+        raise _bad("a request has one source: a meeting, a document or a day")
+    [source] = named
+    if source != "meeting" and writer == "pass":
+        raise _bad("the daily pass writes statements of meetings and of nothing else")
+    if source != "meeting" and writer == "mcp":
+        raise _bad("over MCP a statement is taken from a meeting and from nothing else")
+    if source == "day" and not is_day(given["day"]):
+        raise _bad(_NO_DAY)
+    if source != "day" and "wording" not in given:
+        raise _bad("a request from a meeting or a document names the wording that was read")
+    whole = given.get("whole", False)
+    if not isinstance(whole, bool):
+        raise _bad("whole is true or false")
+    if whole and source != "meeting":
+        raise _bad("only a meeting is read whole")
+    whole = whole or writer == "pass"       # the daily pass reads no meeting otherwise
+    statements, least = given.get("statements", []), 0 if whole else 1
+    if not isinstance(statements, list) or not least <= len(statements) <= AT_ONCE:
+        raise _bad(f"a request writes 1 to {AT_ONCE} statements, or none where the whole meeting "
+                   "was read and nothing in it is one")
+    return _Request(writer, source, given[source], given.get("wording"), whole, statements)
+
+
+def _said(given: dict) -> dict:
+    """The kind, the text and whose it is, those of them that are given, as they are kept."""
+    said = {key: " ".join(given[key].split()) for key in ("kind", "text", "whose") if key in given}
+    if "kind" in given and given["kind"] not in KINDS:
+        raise _bad(f"kind is one of {', '.join(KINDS)}")
+    if said.get("text") == "":
+        raise _bad("the text is empty")
+    for key, name, most in (("text", "the text", TEXT_LIMIT), ("whose", "whose", WHOSE_LIMIT)):
+        if len(said.get(key, "")) > most:
+            raise _bad(f"{name} has {len(said[key])} characters and may have {most}")
+    return said
+
+
+def _checked(given: Any, source: str) -> dict:
+    """A statement of a request from this kind of source, held to every rule that needs no look at
+    the source."""
+    if not isinstance(given, dict):
+        raise _bad("a statement is an object with kind and text")
+    given = _taken(given, "a statement", _STATEMENT)
+    for key in ("kind", "text"):
+        if key not in given:
+            raise _bad(f"a statement needs {key}")
+    given = {"whose": "", **given, **_said(given)}
+    if source == "day" and "quote" in given:
+        raise _bad("a statement for a day has no quote: there is nothing to hold it against")
+    if source != "day":
+        if "quote" not in given:
+            raise _bad("a statement from a meeting or a document needs its quote")
+        wrong = bad_quote(given["quote"])
+        if wrong:
+            raise _bad(wrong)
+    if given.get("side", "me") not in ("me", "them") or (
+            source != "meeting" and ("at" in given or "side" in given)):
+        raise _bad(_NO_MOMENT)
+    if "day" in given and source != "document":
+        raise _bad("only a statement from a document has a day of its own")
+    if "day" in given and not is_day(given["day"]):
+        raise _bad(_NO_DAY)
+    return given
+
+
+# The sources. One is read when it is made, under the wording that the request names. `columns` is
+# what a row of its statements says of it, `find` looks for the quote of a statement, and `same`
+# says whether the source still has the words that were read, for the transaction that writes.
+
+def wording_of(text: str) -> str:
+    """Which words a document has, as `transcribe.wording` says it of a transcript."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _begins(when: Clock, day: str) -> int:
+    """The moment at which a day begins."""
+    try:
+        return when.day(date.fromisoformat(day))[0]
+    except (ValueError, OverflowError):     # the first and the last day of the calendar
+        raise _bad(_NO_DAY) from None
+
+
+class _Meeting:
+    def __init__(self, store, job: str, asked: _Request, root: Path, when: Clock):
+        from jobos.server import transcribe     # which imports the records, and they this module
+
+        self._store, self._job, self._asked, self._root, self._when = store, job, asked, root, when
+        self.meeting = store.meeting(job, asked.name)
+        self._turns = transcribe.read_as(store, root, self.meeting, asked.wording)
+        if self._turns is None:
+            now = store.meeting(job, asked.name)
+            raise self.other() if transcribe.wording(store, root, now) else _no_transcript(now)
+        self.columns = {"meeting": asked.name, "client": self.meeting["client"],
+                        "wording": asked.wording}
+
+    def find(self, given: dict) -> dict:
+        near, side, quote = given.get("at"), given.get("side"), given["quote"]
+        if near is not None and not (isinstance(near, (int, float))
+                                     and self.meeting["start"] <= near <= self.meeting["end"]):
+            raise _bad(_NO_MOMENT)
+        there = place(self._turns, quote, near, side)
+        if there is None:
+            raise no_quote_in_meeting(self._asked.name, self._turns, quote, self._when, side)
+        return {"place": there.turn, "side": there.side, "at": there.at, "until": there.until,
+                "quote": there.passage}
+
+    def same(self) -> bool:
+        from jobos.server import transcribe
+
+        row = self._store._one("SELECT * FROM meetings WHERE job = ? AND id = ?",
+                               (self._job, self._asked.name))
+        return row is not None and (
+            transcribe.wording(self._store, self._root, dict(row)) == self._asked.wording)
+
+    def other(self) -> Refused:
+        return Refused(409, "other_words",
+                       f"the transcript of the meeting {self._asked.name} was made again since it "
+                       "was read. Read it again, and quote it as it is now")
+
+
+def _no_transcript(meeting: dict) -> Refused:
+    """The refusal of a meeting whose words are not given now. Those of one that may still be going
+    on are not, whatever there is of its transcript."""
+    state = "waiting" if meeting["open"] else meeting["state"]
+    why = {"waiting": "it waits for one", "running": "one is being made",
+           "ready": "what is kept of it cannot be read"}.get(state, meeting["reason"])
+    return Refused(409, "no_transcript", f"the meeting {meeting['id']} has no transcript now, so "
+                                         f"its words cannot be quoted: {why}")
+
+
+class _Document:
+    def __init__(self, store, job: str, asked: _Request, root: Path, when: Clock):
+        self._store, self._job, self._asked, self._when = store, job, asked, when
+        self._note = self._now()
+        if wording_of(self._note["text"]) != asked.wording:
+            raise self.other()
+        self.columns = {"note": asked.name, "wording": asked.wording}
+
+    def _now(self) -> dict:
+        note = self._store.notes.note(self._job, self._asked.name)
+        if note["kind"] != "document":
+            raise NotesError("other_kind", f"the note {note['id']} is of the kind {note['kind']} "
+                                           "and not of the kind document")
+        return note
+
+    def find(self, given: dict) -> dict:
+        there, day = found(self._note["text"], given["quote"]), given.get("day")
+        if there is None:
+            raise no_quote_in_document(self._asked.name, self._note["text"], given["quote"])
+        return {"place": there[0], "quote": there[1],
+                "at": self._note["created"] if day is None else _begins(self._when, day)}
+
+    def same(self) -> bool:
+        return self._now()["text"] == self._note["text"]
+
+    def other(self) -> Refused:
+        return Refused(409, "other_words",
+                       f"the document {self._asked.name} was changed since it was read. Read it "
+                       "again, and quote it as it is now")
+
+
+class _Day:
+    def __init__(self, store, job: str, asked: _Request, root: Path, when: Clock):
+        self.columns = {"day": asked.name}
+        self._at = _begins(when, asked.name)
+
+    def find(self, given: dict) -> dict:
+        return {"at": self._at}
+
+    def same(self) -> bool:
+        return True
+
+
+_READ = {"meeting": _Meeting, "document": _Document, "day": _Day}
+
+
+_COLUMNS = ("job", "id", "kind", "whose", "source", "meeting", "client", "note", "wording", "place",
+            "side", "day", "at", "until", "writer", "recorded", "changed", "accepted", "withdrawn",
+            "quote", "text")
+
+_SAME = """
+SELECT id FROM statements AS held
+WHERE job = :job AND at BETWEEN :at - :off AND :at + :off AND source = :source
+AND client IS :client AND note IS :note AND day IS :day AND side IS :side AND quote IS :quote
+AND ((kind, whose, text) = (:kind, :whose, :text) OR EXISTS (
+    SELECT 1 FROM statement_changes AS was WHERE was.job = held.job AND was.statement = held.id
+    AND (was.kind, was.whose, was.text) = (:kind, :whose, :text)))
+ORDER BY recorded, id
+"""
+"""The statements that are the same as another one, as they are now or were before the person
+corrected them. Neither the wording nor the place is compared. Both are others once something else
+in the source went or came, and what the person withdrew would come back beside itself then. Two
+places are told apart without them: in a meeting by the moment and the side, and of a document it is
+always the first place of a quote that counts.
+
+`off` is by how many seconds the moment may be another one: `OFF_SECONDS` in a meeting, and none for
+a document or a day."""
+
+
+class Statements:
+    """The statements of one server, asked for one job at a time. `store` is the server's records,
+    whose one connection and lock everything here goes over. Whether a job exists is for the caller
+    to know.
+
+    A statement is given as a dictionary: `id`, `standing` (`accepted` or `unread`), `kind`, `text`,
+    `whose` and `writer`; `source` with `meeting`, `client` and `began`, with `document` and
+    `title`, or with `day`; `source_now`; `at`, `until`, `side` and `quote`; and `recorded`,
+    `changed`, `accepted`, `withdrawn` and `corrected`. `meeting` is the identifier that the meeting
+    of that time has now, or the one that it had where there is none any more. `source_now` is
+    `same`, `changed` where the source has other words now or none that are given, `gone`, or None
+    for a day.
+    """
+
+    def __init__(self, store):
+        self._store = store
+
+    # Writing
+
+    def write(self, job: str, body: dict, root: Path, when: Clock, person: bool = False) -> dict:
+        """Write statements that rest on one source, and note that a meeting was read.
+
+        `body` has the `writer`, one of `WRITERS`; `meeting`, `document` or `day`; for the first two
+        the `wording` that was read; the `statements`; and `whole` where the whole meeting was read
+        for statements and these are all of them. Each has its `kind`, `text` and `quote`, and
+        `whose` where it names somebody. `at` and `side` say which place of a meeting is meant where
+        the same words were said more than once, and `day` from which day on a statement of a
+        document holds. With `person` it is the person who writes: the body names no writer then,
+        and what is written is accepted. `root` is the server's data directory, and `when` the clock
+        of the job.
+
+        Returns `answers`, one for each statement in their order: `written` or `there` with the
+        statement, or `refused` with `error` and `message`. `there` is one that was written before,
+        and is given as it is now. One that is refused costs the others nothing.
+
+        The whole request is refused, and nothing of it is written, with `bad_statement`,
+        `unattended`, `no_meeting`, `no_transcript`, `no_note` or `other_kind`; with `other_words`
+        where the source has not the words any more that were read, also where they went while the
+        quotes were looked for; and with `reading_off` for the daily pass while the setting
+        `read_meetings` of the job is off.
+        """
+        asked = _request(body, person)
+        source = _READ[asked.source](self._store, job, asked, root, when)
+        drafts: list[dict | Refused] = []
+        for given in asked.statements:
+            try:
+                given = _checked(given, asked.source)
+                drafts.append({**given, **source.find(given)})
+            except Refused as refused:
+                drafts.append(refused)
+        now = self._store.clock()
+        row = {**dict.fromkeys(_COLUMNS), "job": job, "source": asked.source, **source.columns,
+               "writer": asked.writer, "recorded": now, "changed": now,
+               "accepted": now if person else None}
+        with self._store.transaction() as db:
+            if not source.same():
+                raise source.other()
+            if asked.writer == "pass" and not self._store.job_settings.all(job)["read_meetings"]:
+                raise Refused(409, "reading_off",
+                              f"the daily pass reads no meetings of {job} for statements: that is "
+                              "a setting of the job, and it is off")
+            answers = [{"refused": {"error": draft.code, "message": str(draft)}}
+                       if isinstance(draft, Refused) else self._put(db, {**row, **draft})
+                       for draft in drafts]
+            if asked.whole:
+                self._note(db, job, source.meeting, asked.wording, now,
+                           bool(answers) and all("refused" in answer for answer in answers))
+        return {"answers": answers}
+
+    def _put(self, db: sqlite3.Connection, row: dict) -> dict:
+        """Write a statement where it is not there already, and answer with the one that is."""
+        off = OFF_SECONDS if row["source"] == "meeting" else 0
+        there = db.execute(_SAME, {**row, "off": off}).fetchone()
+        if there is None:
+            row = {**row, "id": self._free(db, row["job"])}
+            db.execute(f"INSERT INTO statements ({', '.join(_COLUMNS)}) "
+                       f"VALUES ({', '.join('?' * len(_COLUMNS))})",
+                       [row[column] for column in _COLUMNS])
+        [shown] = self._shown(row["job"], [self._row(row["job"], (there or row)["id"])])
+        return {"there" if there else "written": shown}
+
+    @staticmethod
+    def _free(db: sqlite3.Connection, job: str) -> str:
+        """An identifier that no statement of the job has: `s_` and twelve hexadecimal digits."""
+        while True:
+            identifier = "s_" + secrets.token_hex(6)
+            if db.execute("SELECT 1 FROM statements WHERE job = ? AND id = ?",
+                          (job, identifier)).fetchone() is None:
+                return identifier
+
+    @staticmethod
+    def _note(db: sqlite3.Connection, job: str, meeting: dict, wording: str, now: float,
+              refused: bool) -> None:
+        """Note that a meeting was read whole. `refused` says that nothing which that gave could be
+        taken. One of which something was taken once stays read, whatever comes of it later."""
+        held = db.execute("SELECT at, refused FROM statement_readings WHERE job = ? AND client = ? "
+                          "AND wording = ?", (job, meeting["client"], wording)).fetchone()
+        if refused and held and (not held["refused"] or now - held["at"] <= AGAIN_SECONDS):
+            return
+        days = (held["refused"] if held else 0) + 1 if refused else 0
+        db.execute("INSERT OR REPLACE INTO statement_readings (job, client, first, last, wording, "
+                   "at, refused) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                   (job, meeting["client"], meeting["start"], meeting["end"], wording, now, days))
+
+    # Reading
+
+    def _row(self, job: str, identifier: str) -> sqlite3.Row:
+        row = self._store._one("SELECT * FROM statements WHERE job = ? AND id = ?",
+                               (job, identifier))
+        if row is None:
+            raise Refused(404, "no_statement", f"the job {job} has no statement {identifier}")
+        return row
+
+    def one(self, job: str, identifier: str) -> dict:
+        """A statement of the job. `changes` has what was done with it, the oldest first: `at` and
+        `what`, and the `kind`, `whose` and `text` that it had before."""
+        [shown] = self._shown(job, [self._row(job, identifier)])
+        return {**shown, "changes": [dict(row) for row in self._store._all(
+            "SELECT at, what, kind, whose, text FROM statement_changes WHERE job = ? "
+            "AND statement = ? ORDER BY rowid", (job, identifier))]}
+
+    def every(self, job: str, withdrawn: bool = False) -> list[dict]:
+        """The statements of the job, the newest by their `at` first, and with `withdrawn` also
+        those that were withdrawn."""
+        only = "" if withdrawn else "AND withdrawn IS NULL "
+        return self._shown(job, self._store._all(
+            f"SELECT * FROM statements WHERE job = ? {only}ORDER BY at DESC, id DESC", (job,)))
+
+    def _shown(self, job: str, rows: Iterable[sqlite3.Row]) -> list[dict]:
+        """Statements as they are given."""
+        from jobos.server import transcribe
+
+        corrected = {row["statement"] for row in self._store._all(
+            "SELECT statement FROM statement_changes WHERE job = ? AND what = 'corrected'", (job,))}
+
+        @functools.cache
+        def document(identifier: str) -> tuple[str | None, str | None]:
+            """The title and the wording that a document has now, None twice where it is gone."""
+            note = self._store._one("SELECT title, text FROM notes WHERE job = ? AND id = ?",
+                                    (job, identifier))
+            return (note["title"], wording_of(note["text"])) if note else (None, None)
+
+        shown: list[dict] = []
+        wordings: dict[str, str | None] = {}
+        for row in rows:
+            meeting = title = now = None
+            if row["source"] == "meeting":
+                meeting = self._store._one(
+                    "SELECT * FROM meetings WHERE job = ? AND client = ? AND start <= ? "
+                    'AND "end" > ?', (job, row["client"], row["at"], row["at"]))
+                if meeting is not None and meeting["id"] not in wordings:
+                    # The records lie in the server's data directory (`run.store_path`).
+                    wordings[meeting["id"]] = transcribe.wording(
+                        self._store, self._store.path.parent, dict(meeting))
+                now = ("gone" if meeting is None else
+                       "same" if wordings[meeting["id"]] == row["wording"] else "changed")
+            elif row["source"] == "document":
+                title, wording = document(row["note"])
+                now = ("gone" if wording is None else
+                       "same" if wording == row["wording"] else "changed")
+            shown.append({
+                "id": row["id"], "standing": "unread" if row["accepted"] is None else "accepted",
+                "kind": row["kind"], "text": row["text"], "whose": row["whose"],
+                "writer": row["writer"], "source": row["source"],
+                "meeting": meeting["id"] if meeting else row["meeting"], "client": row["client"],
+                "began": meeting["start"] if meeting else None,
+                "document": row["note"], "title": title, "day": row["day"], "source_now": now,
+                "at": row["at"], "until": row["until"], "side": row["side"], "quote": row["quote"],
+                "recorded": row["recorded"], "changed": row["changed"],
+                "accepted": row["accepted"], "withdrawn": row["withdrawn"],
+                "corrected": row["id"] in corrected})
+        return shown
+
+    def marked(self, job: str, meetings: list[dict]) -> list[dict]:
+        """The job's `meetings`, as `Notes.marked` gives them, each with what is known of its
+        statements in two more keys.
+
+        `statements` is `none` where nobody has read the meeting for statements, `read` where the
+        words that it has now were read, `older` where others were, and `refused` where nothing that
+        a reading gave could be taken.
+
+        `to_read` says whether the daily pass is to read it. While the setting `read_meetings` of
+        the job is on, that is a meeting that began after it was turned on, whose words are given
+        and whose record is current. One that was read is not read again, and one of which nothing
+        could be taken is read once more, on another day. Of all these it is the `READ_MEETINGS`
+        shortest, and no more of them than last `READ_SECONDS` together, so that a run comes to an
+        end.
+        """
+        readings = self._store._all("SELECT * FROM statement_readings WHERE job = ?", (job,))
+        settings, now = self._store.job_settings, self._store.clock()
+        on = settings.changed(job, "read_meetings") if settings.all(job)["read_meetings"] else None
+        marked, waiting = [], []
+        for meeting in meetings:
+            its = [one for one in readings if _is_of(one, meeting)]
+            taken = [one["wording"] for one in its if not one["refused"]]
+            state = ("read" if meeting["wording"] in taken else "older" if taken else
+                     "refused" if its else "none")
+            marked.append({**meeting, "statements": state, "to_read": False})
+            days = sum(one["refused"] for one in its)
+            if (on is not None and meeting["start"] > on and meeting["record"] == "current"
+                    and meeting["wording"] is not None
+                    and (state == "none" or state == "refused" and days == 1
+                         and now - its[0]["at"] > AGAIN_SECONDS)):
+                waiting.append(marked[-1])
+
+        def length(meeting: dict) -> int:
+            return meeting["end"] - meeting["start"]
+
+        left = READ_SECONDS
+        for meeting in sorted(waiting, key=length)[:READ_MEETINGS]:
+            left -= length(meeting)
+            meeting["to_read"] = left >= 0
+        return marked

@@ -63,7 +63,7 @@ from typing import Any, Callable
 
 from jobos import files, ring
 from jobos.hermes_plugin.tools import pictures_dir
-from jobos.server import clock, meetings, play, text_pass, timeline
+from jobos.server import clock, meetings, play, statements, text_pass, timeline
 from jobos.server.archive import Archive
 from jobos.server.store import Client, Store, StoreError
 
@@ -99,6 +99,10 @@ REMOVED = {
                 "that is left",
     "notes": "the records of those meetings go unless the owner keeps them, and the record of a "
              "day where the owner names it; facts, documents and the brief are kept",
+    "statements": "those go whose words were heard in a removed recording, unless the owner keeps "
+                  "the records of the meetings; those for a day or from a document are kept",
+    "statement_changes": "they go with their statement",
+    "statement_readings": "that a meeting was read goes where no meeting is left in its time",
 }
 """The tables of the records that lose what they hold of a deleted stretch, each with what goes."""
 
@@ -262,6 +266,9 @@ class _Plan:
     """The records of the days that the stretch lies in, and of those around it that can hold some
     of it as well (`Deletions._days`): each with whether it `goes`, and whether it is one `near`
     the stretch alone."""
+
+    stated: dict
+    """The statements that go, and that a meeting was read for them (`statements.gone_with`)."""
 
     copies: list[str]
 
@@ -485,7 +492,7 @@ class Deletions:
         for row in rows:
             if row["track"] == ring.AUDIO:
                 sound.setdefault(row["client"], []).append(row)
-        every, noted, judged = self.store.meetings(job, open=True), [], {}
+        every, noted, judged, found = self.store.meetings(job, open=True), [], {}, []
         for client, gone in sound.items():
             starts = [row["start"] for row in gone]
             held = [meeting for meeting in every if meeting["client"] == client
@@ -501,6 +508,7 @@ class Deletions:
             noted += [{**meeting, "becomes": "changed" if meeting["start"] in still else "removed"}
                       for meeting in held]
             judged[client] = span
+            found += [{**meeting, "client": client} for meeting in left]
         notes, days, theirs = [], [], {meeting["id"] for meeting in noted}
         sounds = {meeting["id"]: meeting["sound"] for meeting in every}
         within, around = self._days(job, first, last, [meeting["start"] for meeting in noted])
@@ -514,10 +522,14 @@ class Deletions:
                     sounds.get(note["meeting"]) != note["input"]
                     and self._was_heard(note, sound, noted))):
                 notes.append(dict(note))
+        stated = statements.gone_with(
+            db, job, rows, [*found, *(one for one in every if one["id"] not in theirs)])
+        if keep_notes:
+            stated["statements"] = []
         losing = {row["client"] for row in rows}
         return _Plan([client for client in paired.values()
                       if client.id in (losing if named is None else named)],
-                     rows, noted, judged, notes, days, copies(self.store.path))
+                     rows, noted, judged, notes, days, stated, copies(self.store.path))
 
     def _days(self, job: str, first: int, last: int,
               began: list[int]) -> tuple[set[tuple[str, str]], set[str]]:
@@ -580,12 +592,12 @@ class Deletions:
         days = [note["id"] for note in plan.day_notes if note["goes"]]
         number = db.execute(
             "INSERT INTO deletions (job, clients, first, last, keep_notes, day_notes, asked_by, "
-            "request, asked_at, state, removed, recordings, bytes, meetings, notes) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'started', ?, ?, ?, ?, ?)",
+            "request, asked_at, state, removed, recordings, bytes, meetings, notes, statements) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'started', ?, ?, ?, ?, ?, ?)",
             (job, json.dumps(clients) if clients is not None else None, first, last, keep_notes,
              json.dumps(days), asked_by.id if asked_by else None, request, now,
              json.dumps(plan.removed), counted["recordings"], counted["bytes"],
-             counted["meetings"], counted["notes"])).lastrowid
+             counted["meetings"], counted["notes"], len(plan.stated["statements"]))).lastrowid
         # Every pairing that the deletion covers has its directories looked through, also one
         # that had delivered nothing of the stretch that the records name.
         covered = clients if clients is not None else [
@@ -608,6 +620,7 @@ class Deletions:
             db.executemany(f"DELETE FROM {table} WHERE client = ? AND name = ?", gone)
         db.executemany("DELETE FROM notes WHERE job = ? AND id = ?",
                        [(job, note) for note in (*(one["id"] for one in plan.notes), *days)])
+        statements.take_out(db, job, plan.stated)
         # From here on no transcript of these meetings is given to anybody, until each was looked
         # for again in the sound that is left (`_meetings`). Its row names the sound that was
         # there until then, and a record that was written from the removed words names that too.

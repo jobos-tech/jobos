@@ -195,6 +195,7 @@ class TheRecordsForm(Words):
         with contextlib.closing(sqlite3.connect(self.store.path)) as raw, raw:
             raw.execute("DROP TABLE heard")
             raw.execute("ALTER TABLE meetings DROP COLUMN anew_at")
+            raw.execute("ALTER TABLE deletions DROP COLUMN statements")
             raw.execute("UPDATE meta SET value = '6' WHERE key = 'schema'")
         return meeting
 

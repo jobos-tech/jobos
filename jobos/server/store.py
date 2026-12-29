@@ -25,8 +25,9 @@ from jobos.server import changes, hearing, matching, notes, screen_text, tasks
 from jobos.server import job_settings
 from jobos.server import variables
 from jobos.server import usage
+from jobos.server import statements
 
-SCHEMA = 7
+SCHEMA = 8
 
 PAIRING_SECONDS = 15 * 60
 """How long a pairing code can be used."""
@@ -136,7 +137,8 @@ CREATE TABLE IF NOT EXISTS deletions (
     bytes      INTEGER NOT NULL,
     meetings   INTEGER NOT NULL,
     notes      INTEGER NOT NULL,
-    done_at    REAL
+    done_at    REAL,
+    statements INTEGER
 );
 CREATE INDEX IF NOT EXISTS deletions_by_job ON deletions (job, number);
 CREATE UNIQUE INDEX IF NOT EXISTS deletions_by_request ON deletions (asked_by, request);
@@ -202,6 +204,32 @@ _STEPS = {
     7: [
         # When somebody last asked for the transcript to be made anew.
         "ALTER TABLE meetings ADD COLUMN anew_at REAL",
+    ],
+    # The tables of the statements are new. A JobOS that does not know them would leave the words
+    # of a recording in them that it deletes.
+    8: [
+        # The table as it was before this step, for a file from before there were deletions.
+        """CREATE TABLE IF NOT EXISTS deletions (
+            number     INTEGER PRIMARY KEY,
+            job        TEXT NOT NULL REFERENCES jobs(slug),
+            clients    TEXT,
+            first      INTEGER NOT NULL,
+            last       INTEGER NOT NULL,
+            keep_notes INTEGER NOT NULL,
+            day_notes  TEXT NOT NULL,
+            asked_by   TEXT REFERENCES clients(id),
+            request    TEXT,
+            asked_at   REAL NOT NULL,
+            state      TEXT NOT NULL,
+            removed    TEXT NOT NULL,
+            recordings INTEGER NOT NULL,
+            bytes      INTEGER NOT NULL,
+            meetings   INTEGER NOT NULL,
+            notes      INTEGER NOT NULL,
+            done_at    REAL
+        )""",
+        # How many statements a deletion took. NULL for one from before there were any.
+        "ALTER TABLE deletions ADD COLUMN statements INTEGER",
     ],
 }
 """What brings a file from the schema before to each later one, in the order it is applied.
@@ -351,6 +379,7 @@ class Store:
                                                      self.transaction, clock)
         self.variables = variables.Variables(self)
         self.usage = usage.Usage(self._connection, self._lock, clock)
+        self.statements = statements.Statements(self)
 
     def _prepare(self) -> None:
         """Create what a new file lacks and bring an older file up to date.
@@ -395,6 +424,7 @@ class Store:
             job_settings.install(db)
             variables.install(db)
             usage.install(db)
+            statements.install(db)
             db.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', ?)",
                        (str(SCHEMA),))
             db.execute("UPDATE meta SET value = ? WHERE key = 'schema'", (str(SCHEMA),))

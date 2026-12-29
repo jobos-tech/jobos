@@ -12,10 +12,9 @@ from unittest import mock
 
 from jobos import cli
 from jobos.server import engines
-from jobos.server.job_settings import KINDS
 from tests.clock_case import CASES
 from tests.test_clock import database, own_clock, shown, zone_file, zones
-from tests.test_job_settings import NONE, READING, SWITCH
+from tests.test_job_settings import NONE, READING, switches
 
 CASE = {case.name: case for case in CASES}
 FORWARD, BACK = CASE["forward at 2:00"], CASE["back at 3:00"]
@@ -82,7 +81,8 @@ class Show(CommandCase):
             "time zone    not set: jobos server job set acme --zone ZONE\n"
             "description  not set: jobos server job set acme --description TEXT\n"
             "your name    not set: jobos server job set acme --person NAME\n"
-            "other names  not set: jobos server job set acme --also NAME\n"))
+            "other names  not set: jobos server job set acme --also NAME\n"
+            "the reading of meetings for statements: off\n"))
 
     def test_what_is_set_stands_beside_its_words(self):
         self.set("--zone", "UTC", "--person", "Sam Example", "--also", "Sam",
@@ -92,7 +92,8 @@ class Show(CommandCase):
             "time zone    UTC, where it is 10:21 now\n"
             "description  not set: jobos server job set acme --description TEXT\n"
             "your name    Sam Example\n"
-            "other names  Sam, S. Example\n"))
+            "other names  Sam, S. Example\n"
+            "the reading of meetings for statements: off\n"))
         self.set("--description", "A made-up job")
         self.assertIn("\ndescription  A made-up job\n", self.printed("show", "acme"))
 
@@ -107,13 +108,14 @@ class Show(CommandCase):
                                   self.printed("show", "acme"))
 
     def test_with_json_it_prints_everything_for_a_program(self):
-        self.assertEqual(self.held(), {"slug": "acme", "name": "Acme Ltd", "settings": NONE,
-                                       "switches": [], "revision": 0, "lacking": None})
+        self.assertEqual(self.held(), {
+            "slug": "acme", "name": "Acme Ltd", "settings": NONE, "switches": switches(),
+            "revision": 0, "lacking": None})
         self.set("--zone", "UTC", "--also", "Sam")
         self.assertEqual(self.held(), {
             "slug": "acme", "name": "Acme Ltd",
             "settings": {**NONE, "zone": "UTC", "others": ["Sam"]},
-            "switches": [], "revision": 2, "lacking": None})
+            "switches": switches(), "revision": 2, "lacking": None})
 
     def test_a_job_that_is_not_there_is_said_in_one_line(self):
         for words in (("show", "globex"), ("show", "globex", "--json"),
@@ -226,7 +228,7 @@ class WhereTheZoneIsNotKnown(CommandCase):
             lines = self.printed("show", "acme").splitlines(keepends=True)
             self.assertEqual(lines[1], "time zone    Nowhere/Else, whose rules this computer does "
                                        "not know\n")
-            self.assertEqual("".join(lines[5:]), lacks)
+            self.assertEqual("".join(lines[6:]), lacks)
             self.assertEqual(self.held()["lacking"], lacks.rstrip("\n"))
             self.assertEqual(self.set("--clear", "zone"), "Cleared for acme: the time zone.\n")
             self.assertEqual(self.set("--zone", "UTC"), "Set for acme: the time zone.\n")
@@ -237,19 +239,11 @@ class WhereTheZoneIsNotKnown(CommandCase):
             lines = self.printed("show", "acme").splitlines()
         self.assertEqual(lines[1], "time zone    Nowhere/Town, whose rules this computer does not "
                                    "know")
-        self.assertEqual(lines[5:], ["Times are this computer's clock: its database of time zones "
+        self.assertEqual(lines[6:], ["Times are this computer's clock: its database of time zones "
                                      "does not have Nowhere/Town."])
 
 
 class ASwitch(CommandCase):
-    """JobOS has no switch yet, so the tests add one to the list of settings, and nothing else."""
-
-    def setUp(self):
-        super().setUp()
-        switch = mock.patch.dict(KINDS, SWITCH)
-        switch.start()
-        self.addCleanup(switch.stop)
-
     def test_a_switch_has_an_option_and_says_which_way_it_went(self):
         for words, said, on in (
                 (("--read-meetings", "on"), f"Set for acme: {READING}: on.\n", True),
@@ -263,9 +257,7 @@ class ASwitch(CommandCase):
                 self.assertEqual(self.set(*words), said)
                 self.assertIn(f"\n{READING}: {'on' if on else 'off'}\n",
                               self.printed("show", "acme"))
-                self.assertEqual(self.held()["switches"], [{
-                    "name": "read_meetings", "words": READING, "about": "A switch of the tests.",
-                    "on": on}])
+                self.assertEqual(self.held()["switches"], switches(on))
         self.assertEqual(set(self.held()["settings"]), set(NONE))
 
     def test_a_switch_is_on_or_off(self):

@@ -113,6 +113,12 @@ KINDS = {
                    "person."),
     "others": Kind("the other names", "--also", [], _others,
                    "What colleagues call you beside your name, so that the agent knows you by it."),
+    "read_meetings": Kind(
+        "the reading of meetings for statements", "--read-meetings", False, bool,
+        "The daily pass then reads each new meeting of this job that lasts two hours at most for "
+        "what was decided, promised and left open, and writes statements that wait for you to "
+        "accept them. It takes more of your agent's model each day, which the view AI usage "
+        "counts.", switch=True),
 }
 
 

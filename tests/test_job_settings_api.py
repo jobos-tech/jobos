@@ -3,14 +3,12 @@ program of the owner and the agent's tools ask them."""
 
 import dataclasses
 import unittest
-from unittest import mock
 
 from jobos.server import engines
-from jobos.server.job_settings import KINDS
 from tests import test_page_changes
 from tests import test_server_tasks_api as served
 from tests.test_clock import BACK, DAY, FORWARD, database, own_clock, wall, zone_file, zones
-from tests.test_job_settings import NONE, READING, SWITCH
+from tests.test_job_settings import NONE, READING, switches
 
 SETTINGS = "/v1/owner/jobs/acme/settings"
 CLOCK = "/v1/owner/jobs/acme/clock"
@@ -58,7 +56,7 @@ class SettingsCase(test_page_changes.PageCase):
 
 class Reading(SettingsCase):
     def test_the_settings_are_answered_with_their_revision(self):
-        empty = {"settings": NONE, "switches": [], "revision": 0, "lacking": None}
+        empty = {"settings": NONE, "switches": switches(), "revision": 0, "lacking": None}
         self.assertEqual(self.held(), empty)
         self.store.job_settings.change("acme", {"zone": "UTC", "others": ["Sam"]}, "command")
         self.assertEqual(self.held(), {**empty, "revision": 2,
@@ -89,9 +87,8 @@ class Reading(SettingsCase):
                          {"description": "", "person": "", "others": []})
         settings = {"zone": "UTC", "description": "A made-up job", "person": "Sam Example",
                     "others": ["Sam"]}
-        with mock.patch.dict(KINDS, SWITCH):
-            self.store.job_settings.change("acme", {**settings, "read_meetings": True}, "command")
-            answer = self.ask("GET", BRIEF)
+        self.store.job_settings.change("acme", {**settings, "read_meetings": True}, "command")
+        answer = self.ask("GET", BRIEF)
         del settings["zone"]
         self.assertEqual(answer, (200, {"job": {"slug": "acme", "name": "Acme Ltd"}, "brief": None,
                                         "settings": settings}))
@@ -101,8 +98,8 @@ class Saving(SettingsCase):
     def test_a_save_answers_what_is_there_now_and_what_changed(self):
         status, answer = self.save({"person": "Sam", "zone": "nowhere/town", "description": ""}, 0)
         self.assertEqual((status, answer), (200, {
-            "settings": {**NONE, "zone": "Nowhere/Town", "person": "Sam"}, "switches": [],
-            "revision": 2, "lacking": None, "changed": ["zone", "person"]}))
+            "settings": {**NONE, "zone": "Nowhere/Town", "person": "Sam"},
+            "switches": switches(), "revision": 2, "lacking": None, "changed": ["zone", "person"]}))
         status, answer = self.save({"zone": None, "others": ["S."]}, 2)
         self.assertEqual((status, answer["changed"], answer["revision"]),
                          (200, ["zone", "others"], 4))
@@ -138,7 +135,7 @@ class Saving(SettingsCase):
         self.assertEqual(answer, {
             "error": "changed_since",
             "message": "the settings of acme were changed since they were read",
-            "settings": {**NONE, "person": "Kim"}, "switches": [], "revision": 1})
+            "settings": {**NONE, "person": "Kim"}, "switches": switches(), "revision": 1})
         self.assertEqual(self.save({"person": "Sam"}, answer["revision"])[0], 200)
 
     def test_what_is_refused_has_the_sentence_that_the_command_has(self):
@@ -155,7 +152,7 @@ class Saving(SettingsCase):
                 ("others", ["Sam", "Sam"], "Sam is among the other names twice"),
                 ("others", "Sam", "the other names are a list of texts"),
                 ("color", "red", "there is no setting color; there are zone, description, person, "
-                                 "others")):
+                                 "others, read_meetings")):
             with self.subTest(name=name, value=value):
                 answer = self.unsaved((400, "bad_setting"), {"description": "A job", name: value})
                 self.assertEqual(answer, {"error": "bad_setting", "message": sentence})
@@ -182,20 +179,14 @@ class Saving(SettingsCase):
         self.unsaved((403, "read_only"), {"person": "Kim"}, token=looking)
         self.unsaved((403, "other_origin"), {"person": "Kim"}, headers=None)
 
-    def test_a_switch_of_the_tests_is_listed_with_its_words_and_saved(self):
-        def switch(on):
-            return [{"name": "read_meetings", "words": READING, "about": "A switch of the tests.",
-                     "on": on}]
-
-        with mock.patch.dict(KINDS, SWITCH):
-            self.assertEqual((self.held()["switches"], self.held()["settings"]),
-                             (switch(False), NONE))
-            status, answer = self.save({"read_meetings": True})
-            self.assertEqual((status, answer["changed"], answer["switches"], answer["settings"]),
-                             (200, ["read_meetings"], switch(True), NONE))
-            self.assertEqual(self.lines(), [("page", "setting_set", f"{READING}: on")])
-            answer = self.unsaved((400, "bad_setting"), {"read_meetings": "on"})
-            self.assertEqual(answer["message"], f"{READING} is on or off")
+    def test_a_switch_is_listed_with_its_words_and_saved(self):
+        self.assertEqual((self.held()["switches"], self.held()["settings"]), (switches(), NONE))
+        status, answer = self.save({"read_meetings": True})
+        self.assertEqual((status, answer["changed"], answer["switches"], answer["settings"]),
+                         (200, ["read_meetings"], switches(True), NONE))
+        self.assertEqual(self.lines(), [("page", "setting_set", f"{READING}: on")])
+        answer = self.unsaved((400, "bad_setting"), {"read_meetings": "on"})
+        self.assertEqual(answer["message"], f"{READING} is on or off")
 
     def test_a_job_that_is_not_there_and_another_address_have_no_settings(self):
         body = {"revision": 0, "settings": {"person": "Sam"}}

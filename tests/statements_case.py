@@ -1,5 +1,8 @@
 """What the tests of the statements share: a job with a computer, meetings that are found in its
-sound, and the words that were heard in their recordings, as the server keeps them."""
+sound, and the words that were heard in their recordings, as the server keeps them, and
+requests to write statements."""
+
+from unittest import mock
 
 from jobos import files, ring
 from jobos.server import clock, transcribe
@@ -16,6 +19,15 @@ SAID = (
 """What is said in a meeting: the second after its beginning, how many seconds it takes, the side
 and the words."""
 
+PILOT = {"kind": "decision", "text": "The pilot starts on 23 March in two yards.",
+         "quote": "so we start the pilot on the twenty third"}
+SIGNS = {"kind": "question", "text": "Who signs for parts that arrive early?",
+         "quote": "who signs for parts that arrive early"}
+CREW = {"kind": "action", "text": "Send Ada the crew list by Friday noon.", "whose": "me",
+        "quote": "I\u2019ll send you the crew list"}
+NEVER = {"kind": "fact", "text": "Nobody said this.", "quote": "nobody ever said these words"}
+"""Four statements of that meeting, of which the last one has a quote that nobody said."""
+
 
 def turns(said, start: float = 0) -> list[dict]:
     """The turns of what was `said`, with times from the moment `start` on."""
@@ -29,7 +41,7 @@ class Case(care_records_case.Case):
         self.when = clock.by_zone("acme", "UTC")
         self.client = self.paired()
 
-    # Meetings
+    # Meetings and documents
 
     def met(self, start: int = T0, periods: str = "qqqLLLqqq", client=None, said=SAID) -> dict:
         """A meeting that the pass finds in the sound of a computer from `start` on, one period for
@@ -81,5 +93,40 @@ class Case(care_records_case.Case):
         """The file of a meeting's transcript."""
         return transcribe.kept(self.data, meeting["job"], meeting["id"])[0]
 
+    def its_wording(self, meeting: dict) -> str | None:
+        """The wording that a meeting's transcript has now."""
+        return transcribe.wording(self.store, self.data,
+                                  self.store.meeting("acme", meeting["id"]))
 
-__all__ = ["Case", "P", "SAID", "T0", "turns"]
+    # Statements
+
+    def write(self, person: bool = False, **body) -> list[dict]:
+        """One request to write statements. Its answers."""
+        return self.store.statements.write("acme", body, self.data, self.when, person)["answers"]
+
+    def quoted(self, meeting: dict, *given: dict, writer: str = "chat", **more) -> list[dict]:
+        """An agent writes statements of a meeting, whose words it has just read. The answers."""
+        return self.write(writer=writer, statements=list(given), **{
+            "meeting": meeting["id"], "wording": self.its_wording(meeting), **more})
+
+    def stated(self, meeting: dict, *given: dict, **more) -> list[dict]:
+        """The statements that such a request wrote, all of which were new."""
+        return [answer["written"] for answer in self.quoted(meeting, *given, **more)]
+
+    def rows(self, table: str = "statements") -> list[dict]:
+        return [dict(row) for row in self.store._all(f"SELECT * FROM {table} ORDER BY rowid")]
+
+    def before_the_write(self, change):
+        """While the block runs, `change` is done once a request has found its quotes and before the
+        transaction begins in which it writes them."""
+        begin = self.store.transaction
+
+        def transaction():
+            self.store.transaction = begin
+            change()
+            return begin()
+
+        return mock.patch.object(self.store, "transaction", transaction)
+
+
+__all__ = ["CREW", "Case", "NEVER", "P", "PILOT", "SAID", "SIGNS", "T0", "turns"]

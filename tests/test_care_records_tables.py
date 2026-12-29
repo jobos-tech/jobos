@@ -4,7 +4,7 @@ and says of each what a deletion does with it."""
 import unittest
 from datetime import datetime
 
-from jobos.server import deletion
+from jobos.server import clock, deletion, transcribe
 from tests.care_records_case import P, T0, Case
 
 OF_A_DELETION = {"deletions", "deletion_work", "deleted"}
@@ -38,6 +38,23 @@ class Tables(Case):
         with self.store.transaction() as db:
             db.execute(f"INSERT INTO {table} VALUES ({', '.join('?' * len(row))})", row)
 
+    def stated(self, meeting: dict) -> None:
+        """Have somebody read the meeting for statements and write one, which was another before."""
+        turn = {"start": 5.0, "end": 9.0, "side": "me", "text": "So we start on Monday."}
+        for file in self.store.segments("acme", meeting["start"], meeting["end"]):
+            self.store.heard.write(file, {"turns": [turn], "seconds": 300.0, "engine": "command",
+                                          "model": None, "language": "en"})
+        [answer] = self.store.statements.write("acme", {
+            "writer": "chat", "meeting": meeting["id"], "whole": True,
+            "wording": transcribe.wording(self.store, self.data,
+                                          self.store.meeting("acme", meeting["id"])),
+            "statements": [{"kind": "decision", "text": "It starts on Monday.",
+                            "quote": "we start on Monday"}]}, self.data,
+            clock.by_zone("acme", "UTC"))["answers"]
+        with self.store.transaction() as db:
+            db.execute("INSERT INTO statement_changes VALUES ('acme', ?, 1.0, 'corrected', 'fact', "
+                       "'', 'It starts.')", (answer["written"]["id"],))
+
     def test_the_first_lose_what_the_stretch_holds_and_the_others_nothing(self):
         self.client = self.paired()
         self.day(self.client, T0, "qqqqLLLLqqqq")
@@ -48,6 +65,7 @@ class Tables(Case):
         self.written("day", "Saturday", day=f"{datetime.fromtimestamp(T0):%Y-%m-%d}")
         self.store.screen_text.write(self.store.segments("acme")[0], "example 1.0")
         self.store.heard.failed(self.store.segments("acme")[0], "It could not be read.")
+        self.stated(meeting)
         for table in deletion.KEPT:
             if table not in OF_A_DELETION and not self.rows(table):
                 self.filled(table)

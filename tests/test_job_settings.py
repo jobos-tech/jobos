@@ -21,8 +21,16 @@ SET = {"zone": "Nowhere/Town", "description": "A made-up job", "person": "Sam Ex
        "others": ["Sam", "S. Example"]}
 
 READING = "the reading of meetings for statements"
-SWITCH = {"read_meetings": Kind(READING, "--read-meetings", False, bool, "A switch of the tests.",
-                                switch=True)}
+
+
+def switches(on: bool = False) -> list[dict]:
+    """What is said of the settings of a job that are on or off, of which there is one."""
+    return [{"name": "read_meetings", "words": READING, "about": KINDS["read_meetings"].about,
+             "on": on}]
+
+
+UNSET = {**NONE, "read_meetings": False}
+"""Every setting of a job for which nobody has set any."""
 
 
 class SettingsCase(unittest.TestCase):
@@ -70,22 +78,22 @@ class SettingsCase(unittest.TestCase):
 
 class WhatIsKept(SettingsCase):
     def test_a_job_has_none_of_them_at_first(self):
-        self.assertEqual(self.settings.all("acme"), NONE)
+        self.assertEqual(self.settings.all("acme"), UNSET)
         self.settings.all("acme")["others"].append("Sam")
-        self.assertEqual(self.settings.all("acme"), NONE, "one answer is not the next one's")
+        self.assertEqual(self.settings.all("acme"), UNSET, "one answer is not the next one's")
         self.assertEqual(self.settings.revision("acme"), 0)
-        self.assertEqual([self.settings.changed("acme", name) for name in KINDS], [None] * 4)
+        self.assertEqual([self.settings.changed("acme", name) for name in KINDS], [None] * 5)
 
     def test_a_setting_is_set_changed_cleared_and_each_leaves_one_line_without_its_value(self):
         other = {"zone": "UTC", "description": "Another", "person": "Kim", "others": ["K."]}
         self.clock.step = 0.25          # so that no two questions for the time have one answer
-        for name, kind in KINDS.items():
+        for name, kind in ((name, KINDS[name]) for name in SET):
             for value, what in ((SET[name], "setting_set"), (other[name], "setting_set"),
                                 (None, "setting_cleared")):
                 with self.subTest(name=name, value=value):
                     self.assertEqual(self.change({name: value}, way="page"), [name])
                     kept = kind.empty if value is None else value
-                    self.assertEqual(self.settings.all("acme"), {**NONE, name: kept})
+                    self.assertEqual(self.settings.all("acme"), {**UNSET, name: kept})
                     line = self.store.changes.listed("acme", 1)[0]
                     self.assertEqual((line["way"], line["what"], line["name"]),
                                      ("page", what, kind.words))
@@ -95,14 +103,15 @@ class WhatIsKept(SettingsCase):
         said = repr(self.rows("changes"))
         for value in (*SET.values(), *other.values(), "Sam", "K."):
             self.assertNotIn(str(value), said)
-        self.assertEqual((self.settings.all("globex"), self.settings.revision("globex")), (NONE, 0))
+        self.assertEqual((self.settings.all("globex"), self.settings.revision("globex")),
+                         (UNSET, 0))
 
     def test_each_job_has_settings_of_its_own(self):
         self.change(SET)
         self.clock.now += 60
         self.change({"person": "Kim"}, job="globex")
-        self.assertEqual(self.settings.all("acme"), SET)
-        self.assertEqual(self.settings.all("globex"), {**NONE, "person": "Kim"})
+        self.assertEqual(self.settings.all("acme"), {**UNSET, **SET})
+        self.assertEqual(self.settings.all("globex"), {**UNSET, "person": "Kim"})
         self.assertEqual([self.settings.revision(job) for job in ("acme", "globex")], [4, 5])
         self.assertEqual(self.settings.changed("globex", "person"), self.clock.now)
         self.assertEqual(self.settings.changed("acme", "person"), self.clock.now - 60)
@@ -111,10 +120,10 @@ class WhatIsKept(SettingsCase):
     def test_several_are_set_in_one_go_and_named_in_the_order_in_which_they_are_shown(self):
         asked = dict(reversed(SET.items()))
         self.assertEqual(self.change(asked), ["zone", "description", "person", "others"])
-        self.assertEqual(self.settings.all("acme"), SET)
-        self.assertEqual(self.lines(), [("command", "setting_set", kind.words)
-                                        for kind in KINDS.values()])
-        moments = {self.settings.changed("acme", name) for name in KINDS}
+        self.assertEqual(self.settings.all("acme"), {**UNSET, **SET})
+        self.assertEqual(self.lines(), [("command", "setting_set", KINDS[name].words)
+                                        for name in SET])
+        moments = {self.settings.changed("acme", name) for name in SET}
         self.assertEqual(moments, {line["at"] for line in self.store.changes.listed("acme")})
         self.assertEqual(len(moments), 1)
         self.assertEqual(self.settings.revision("acme"), 4, "the number of the last line")
@@ -123,17 +132,17 @@ class WhatIsKept(SettingsCase):
         for empty in ({"zone": "", "description": "", "person": "  ", "others": []},
                       dict.fromkeys(SET)):
             self.change(SET)
-            self.assertEqual(self.change(empty), list(KINDS))
-            self.assertEqual(self.settings.all("acme"), NONE)
-            self.assertEqual(self.lines()[-4:], [("command", "setting_cleared", kind.words)
-                                                 for kind in KINDS.values()])
+            self.assertEqual(self.change(empty), list(SET))
+            self.assertEqual(self.settings.all("acme"), UNSET)
+            self.assertEqual(self.lines()[-4:], [("command", "setting_cleared", KINDS[name].words)
+                                                 for name in SET])
             self.assertEqual([row[2] for row in self.rows()], [""] * 4)
 
     def test_spaces_at_the_ends_of_a_text_are_no_part_of_it(self):
         self.change({"zone": " UTC ", "description": "  A made-up job ", "person": "\u00a0Sam",
                      "others": ["Sam ", " S.  Example"]})
         self.assertEqual(self.settings.all("acme"), {
-            "zone": "UTC", "description": "A made-up job", "person": "Sam",
+            **UNSET, "zone": "UTC", "description": "A made-up job", "person": "Sam",
             "others": ["Sam", "S.  Example"]})
 
     def test_a_setting_that_is_set_to_what_it_holds_leaves_no_line(self):
@@ -151,7 +160,7 @@ class WhatIsKept(SettingsCase):
         row = ("acme", "of_a_later_jobos", "some value", 5.0, 70)
         with self.store.transaction() as db:
             db.execute("INSERT INTO job_settings VALUES (?, ?, ?, ?, ?)", row)
-        self.assertEqual(self.settings.all("acme"), NONE)
+        self.assertEqual(self.settings.all("acme"), UNSET)
         self.change(SET)
         self.change(dict.fromkeys(SET))
         self.assertIn(row, self.rows())
@@ -169,7 +178,7 @@ class WhatIsRefused(SettingsCase):
                 ("others", ["Sam", "Sam"], "Sam is among the other names twice")):
             with self.subTest(name=name):
                 self.refused({**SET, name: bad}, sentence)
-                self.assertEqual(self.settings.all("acme"), {**NONE, "person": "Kim"})
+                self.assertEqual(self.settings.all("acme"), {**UNSET, "person": "Kim"})
 
     def test_a_text_with_a_line_break_and_one_over_its_bound_are_refused_with_a_sentence(self):
         for sign in "\n\r\t\0\x1b\x7f\x85\u2028\u2029\ud800":
@@ -212,7 +221,8 @@ class WhatIsRefused(SettingsCase):
     def test_a_name_that_is_no_setting_is_refused_with_those_that_are(self):
         for name in ("name", "Zone", ""):
             self.refused({"person": "Sam", name: None}, f"there is no setting {name}; there are "
-                                                        "zone, description, person, others")
+                                                        "zone, description, person, others, "
+                                                        "read_meetings")
 
 
 class FromAnOlderRevision(SettingsCase):
@@ -231,7 +241,7 @@ class FromAnOlderRevision(SettingsCase):
                         self.refused(asked, self.SENTENCE, "changed_since", 409, way="page",
                                      revision=revision),
                         {"settings": {**NONE, "zone": "UTC", "person": "Kim"},
-                         "switches": [], "revision": both + 1})
+                         "switches": switches(), "revision": both + 1})
         self.assertEqual(self.change({"person": "Pat"}, revision=both + 1), ["person"])
 
     def test_the_first_setting_of_a_job_begins_from_0(self):
@@ -252,16 +262,10 @@ class FromAnOlderRevision(SettingsCase):
 
 
 class ASwitch(SettingsCase):
-    """A setting that is on or off. JobOS has none yet, so the tests add one."""
-
-    def setUp(self):
-        super().setUp()
-        switch = mock.patch.dict(KINDS, SWITCH)
-        switch.start()
-        self.addCleanup(switch.stop)
+    """A setting that is on or off, as the reading of meetings for statements is."""
 
     def test_a_switch_is_as_it_was_shipped_until_somebody_sets_it(self):
-        self.assertEqual(self.settings.all("acme"), {**NONE, "read_meetings": False})
+        self.assertIs(self.settings.all("acme")["read_meetings"], False)
         with mock.patch.dict(KINDS, read_meetings=Kind(READING, "", True, bool, "", switch=True)):
             self.assertIs(self.settings.all("acme")["read_meetings"], True)
 
@@ -323,7 +327,7 @@ class InTheRecords(SettingsCase):
                 self.assertRaises(Refused) as caught:
             self.change({"person": None}, revision=0)
         self.assertEqual(caught.exception.more, {"settings": {**NONE, "person": "Kim"},
-                                                 "switches": [], "revision": 1})
+                                                 "switches": switches(), "revision": 1})
 
     def test_a_change_that_comes_while_the_settings_are_read_leaves_the_older_revision(self):
         """Whoever saves from it is refused, and does not write over what was not seen."""
@@ -379,7 +383,7 @@ class InTheRecords(SettingsCase):
         self.store.job_settings.change("acme", {"zone": "UTC"}, "command")
         self.store.close()
         self.store = Store(self.path)
-        self.assertEqual(self.store.job_settings.all("acme"), {**NONE, "zone": "UTC"})
+        self.assertEqual(self.store.job_settings.all("acme"), {**UNSET, "zone": "UTC"})
         self.assertIn(("schema", str(SCHEMA)), self.rows("meta"))
 
     def test_without_a_database_a_zone_is_kept_as_it_was_typed(self):
@@ -395,10 +399,18 @@ class TheWordsOfASetting(unittest.TestCase):
             self.assertEqual(len(set(said)), len(KINDS), said)
         self.assertEqual({name: kind.option for name, kind in KINDS.items()}, {
             "zone": "--zone", "description": "--description", "person": "--person",
-            "others": "--also"})
-        self.assertEqual({name: kind.empty for name, kind in KINDS.items()}, NONE)
-        self.assertFalse(any(kind.switch for kind in KINDS.values()))
+            "others": "--also", "read_meetings": "--read-meetings"})
+        self.assertEqual({name: kind.empty for name, kind in KINDS.items()}, UNSET)
+        self.assertEqual([name for name, kind in KINDS.items() if kind.switch], ["read_meetings"])
         self.assertEqual(job_settings.KINDS["zone"].words, "the time zone")
+
+    def test_the_sentence_about_the_reading_of_meetings_says_what_it_costs(self):
+        self.assertEqual((KINDS["read_meetings"].words, KINDS["read_meetings"].about), (
+            READING,
+            "The daily pass then reads each new meeting of this job that lasts two hours at most "
+            "for what was decided, promised and left open, and writes statements that wait for you "
+            "to accept them. It takes more of your agent's model each day, which the view AI usage "
+            "counts."))
 
 
 if __name__ == "__main__":
