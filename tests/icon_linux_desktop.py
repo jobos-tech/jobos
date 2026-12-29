@@ -1,4 +1,5 @@
-"""A made-up Linux desktop for the tests of `jobos.client.icon_linux`: the panel that shows icons.
+"""A made-up Linux desktop for the tests of `jobos.client.icon_linux`: the panel that shows icons,
+and whoever shows notifications or knows how old the last key is.
 
 `tests/icon_linux_case.py` runs this program with the Python of the distribution, which has `gi`,
 on a bus of the tests' own. No real desktop hears of it, and nothing appears on a screen.
@@ -33,16 +34,30 @@ gi.require_version("Gio", "2.0")
 from gi.repository import Gio, GLib  # noqa: E402
 
 INTERFACES = {
-    "org.kde.StatusNotifierWatcher": ("/StatusNotifierWatcher", """
+    "org.kde.StatusNotifierWatcher": ("/StatusNotifierWatcher", "", """
         <method name="RegisterStatusNotifierItem"><arg type="s" direction="in"/></method>
         <property name="IsStatusNotifierHostRegistered" type="b" access="read"/>"""),
+    "org.freedesktop.Notifications": ("/org/freedesktop/Notifications", "", """
+        <method name="Notify"><arg type="s" direction="in"/><arg type="u" direction="in"/>
+        <arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/>
+        <arg type="as" direction="in"/><arg type="a{sv}" direction="in"/>
+        <arg type="i" direction="in"/><arg type="u" direction="out"/></method>"""),
+    "org.gnome.Mutter.IdleMonitor": ("/org/gnome/Mutter/IdleMonitor/Core", "", """
+        <method name="GetIdletime"><arg type="t" direction="out"/></method>"""),
+    "org.freedesktop.systemd1": ("/org/freedesktop/systemd1", ".Manager", """
+        <property name="Environment" type="as" access="read"/>"""),
+    "org.freedesktop.login1": ("/org/freedesktop/login1/session/auto", ".Session", """
+        <property name="IdleHint" type="b" access="read"/>
+        <property name="IdleSinceHint" type="t" access="read"/>"""),
 }
-"""What this desktop can be on the bus: the path and the methods for each name."""
+"""What this desktop can be on the bus. For each name the path of its object, what the interface has
+behind the name, and what stands in the interface."""
 
 HEARD = ("org.kde.StatusNotifierItem", "com.canonical.dbusmenu")
 """The interfaces of the face whose signals are heard."""
 
-answers = {"RegisterStatusNotifierItem": ["()", []], "IsStatusNotifierHostRegistered": ["b", True]}
+answers = {"RegisterStatusNotifierItem": ["()", []], "IsStatusNotifierHostRegistered": ["b", True],
+           "Notify": ["(u)", [1]]}
 owned = {}
 loop = GLib.MainLoop()
 bus = Gio.bus_get_sync(Gio.BusType.SESSION)
@@ -69,8 +84,8 @@ def asked(_bus, _sender, _path, _interface, name):
 
 
 def own(name):
-    path, methods = INTERFACES[name]
-    text = f'<node><interface name="{name}">{methods}</interface></node>'
+    path, more, has = INTERFACES[name]
+    text = f'<node><interface name="{name}{more}">{has}</interface></node>'
     known = Gio.DBusNodeInfo.new_for_xml(text).interfaces[0]
     number = bus.register_object(path, known, called, asked, None)
     owned[name] = number, Gio.bus_own_name_on_connection(
@@ -100,7 +115,8 @@ def ask(service, path, interface, method, kind, arguments):
 
 
 def emit(name, signal):
-    bus.emit_signal(None, INTERFACES[name][0], name, signal, None)
+    path, more, _has = INTERFACES[name]
+    bus.emit_signal(None, path, name + more, signal, None)
 
 
 def told(line):

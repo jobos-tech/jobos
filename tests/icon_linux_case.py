@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -72,14 +73,16 @@ class Program:
         self.process.stdin.write(data)
         self.process.stdin.flush()
 
-    def next(self, word):
-        """What the next line with this word says. Lines with other words are kept for later."""
+    def next(self, word, until=None):
+        """What the next line with this word says. Lines with other words are kept for later, and do
+        not lengthen the time: some come every few seconds for as long as the program runs."""
+        until = until or time.monotonic() + SECONDS
         for number, line in enumerate(self.kept):
             if word in line:
                 return self.kept.pop(number)[word]
         while True:
             try:
-                line = self.lines.get(timeout=SECONDS)
+                line = self.lines.get(timeout=max(0, until - time.monotonic()))
             except queue.Empty:
                 raise AssertionError(f"no line with {word!r} came; others: {self.kept}") from None
             if line is None:
@@ -137,6 +140,7 @@ class Desktop(Program):
 
     def answer(self):
         """The answer to the question that was told first and has none yet."""
+        until = time.monotonic() + SECONDS
         while True:
             for number, line in enumerate(self.kept):
                 if "answer" in line or "refused" in line:
@@ -144,7 +148,7 @@ class Desktop(Program):
                     if "refused" in line:
                         raise AssertionError(line["refused"])
                     return line["answer"]
-            line = self.lines.get(timeout=SECONDS)
+            line = self.lines.get(timeout=max(0, until - time.monotonic()))
             self.kept.append(line if line is not None else {"refused": "the desktop has ended"})
 
     def called(self, method):
@@ -156,8 +160,9 @@ class Desktop(Program):
         return self._named("signal", name)
 
     def _named(self, word, wanted):
+        until = time.monotonic() + SECONDS
         while True:
-            name, arguments = self.next(word)
+            name, arguments = self.next(word, until)
             if name == wanted:
                 return arguments
 

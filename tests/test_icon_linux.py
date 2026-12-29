@@ -254,7 +254,7 @@ class TheIcon(case.Faced):
         self.desktop.leave(case.WATCHER)
         self.assertIs(self.face.next("place"), False)
         self.assertEqual(self.face.end(), 0)
-        self.assertEqual(self.face.rest(), [])
+        self.assertEqual([line for line in self.face.rest() if "place" in line], [])
 
     def test_there_is_no_icon_before_there_is_something_to_show(self):
         self.desktop.own(case.WATCHER)

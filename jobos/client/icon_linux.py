@@ -3,13 +3,19 @@
 `icon.py` starts it (`command`) and talks with it over pipes, in lines of one JSON object each:
 
     to the face      {"show": {"state": "paused", "menu": [["text", "key", [...]], ...]}}
+                     {"say": {"title": "...", "text": "..."}}
     from the face    {"place": true}    whether the desktop has a place for an icon, once and again
                                         when that changes
                      {"chosen": "page"} the key of what was chosen in the menu. Before the menu is
                                         read it is "open", which a `show` answers
+                     {"idle": 3.2}      the seconds since the last key or movement of the mouse,
+                                        every fifteen seconds, and null where nobody tells them
 
-It knows no word of the menu and no rule. It ends when its input does. It ends after an error of its
-own as well: an icon that stayed there and followed nothing would say for days what is no longer so.
+It knows no word of the menu and no rule. A `say` can have `keep` beside its text, which asks for a
+notification to be kept for as long as the system shows none. No desktop tells whether it has shown
+one, so that is passed over here. The program ends when its input does. It ends after an error of
+its own as well: an icon that stayed there and followed nothing would say for days what is no longer
+so.
 
 The icon is an object on the bus of the session, by the protocol StatusNotifierItem. The panel, or
 an extension of the desktop, is on the bus as the *watcher*, to which a program offers its icon. The
@@ -24,20 +30,26 @@ find the package `jobos`. So this file imports nothing of JobOS, and `gi` only a
 from __future__ import annotations
 
 import collections
+import ctypes
 import functools
 import html
 import json
 import math
 import os
+import runpy
 import subprocess
 import sys
 import textwrap
+import time
+import warnings
 from pathlib import Path
 from typing import Callable
 
 SYSTEM_PYTHON = "/usr/bin/python3"
 """The distribution's interpreter, which can import the distribution's `gi`."""
 
+PROPERTIES = "org.freedesktop.DBus.Properties"
+NOTIFIES = "org.freedesktop.Notifications"
 WATCHER, WATCHER_PATH = "org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher"
 ITEM, ITEM_PATH = "org.kde.StatusNotifierItem", "/StatusNotifierItem"
 ITEM_HAS = f"""<node><interface name="{ITEM}">
@@ -73,8 +85,17 @@ LINE_MOST = 64
 """How many characters of a sentence stand in one line of the menu, which is as wide as its widest
 item."""
 
+MARK = 128
+"""How many pixels wide JobOS's picture beside a notification is. A desktop makes it smaller."""
+
 OPEN_MS = 500
 """How long an opening menu waits for what is new. It comes within some hundredths of a second."""
+
+IDLE_SECONDS = 15
+"""How often the age of the last key is told."""
+
+ASK_MS = 2000
+"""How long somebody who may know it can take to answer."""
 
 
 # -- how it is started ---------------------------------------------------------------------------
@@ -228,6 +249,87 @@ def _properties(text: str, key: str, below: list) -> dict:
     return found
 
 
+# -- the last key --------------------------------------------------------------------------------
+
+def _idle(bus: Gio.DBusConnection) -> float | None:
+    """The seconds since the last key or movement of the mouse, None where nobody tells them."""
+    try:
+        return _asked(bus, "org.gnome.Mutter.IdleMonitor", "/org/gnome/Mutter/IdleMonitor/Core",
+                      "org.gnome.Mutter.IdleMonitor", "GetIdletime")[0] / 1000
+    except GLib.Error:
+        pass        # no GNOME
+    # A program that starts at login is there before the display, and learns of it from the service
+    # manager, which the desktop has told. The X server of a login on Wayland hears of the keys that
+    # are typed into its own windows alone, so what it says is wrong.
+    login = _login(bus)
+    if login.get("DISPLAY") and not login.get("WAYLAND_DISPLAY"):
+        return _idle_by_x(login["DISPLAY"], login.get("XAUTHORITY"))
+    try:
+        [found] = _asked(Gio.bus_get_sync(Gio.BusType.SYSTEM), "org.freedesktop.login1",
+                         "/org/freedesktop/login1/session/auto", PROPERTIES, "GetAll",
+                         "(s)", "org.freedesktop.login1.Session")
+    except GLib.Error:
+        return None
+    return time.time() - found["IdleSinceHint"] / 1_000_000 if found["IdleHint"] else None
+
+
+def _asked(bus: Gio.DBusConnection, name: str, path: str, interface: str, method: str,
+           kind: str = "()", *words: str) -> tuple:
+    """The answer of another program. Raises `GLib.Error` where there is none."""
+    return bus.call_sync(name, path, interface, method, GLib.Variant(kind, words), None,
+                         Gio.DBusCallFlags.NO_AUTO_START, ASK_MS, None).unpack()
+
+
+def _login(bus: Gio.DBusConnection) -> dict[str, str]:
+    """The variables that every program of the login's service manager starts with by now."""
+    try:
+        [found] = _asked(bus, "org.freedesktop.systemd1", "/org/freedesktop/systemd1", PROPERTIES,
+                         "Get", "(ss)", "org.freedesktop.systemd1.Manager", "Environment")
+    except GLib.Error:
+        return {}
+    return dict(one.partition("=")[::2] for one in found)
+
+
+class _Value(ctypes.Structure):
+    _fields_ = [("high", ctypes.c_int), ("low", ctypes.c_uint)]
+
+
+class _Counter(ctypes.Structure):
+    _fields_ = [("name", ctypes.c_char_p), ("number", ctypes.c_ulong), ("step", _Value)]
+
+
+def _idle_by_x(display: str, authority: str | None) -> float | None:
+    """What the X server says, by the counter that its extension SYNC has for it. Each question has
+    a connection of its own. The library for X ends a program whose connection breaks off, and the
+    server ends with each login."""
+    try:
+        x, extensions = ctypes.CDLL("libX11.so.6"), ctypes.CDLL("libXext.so.6")
+    except OSError:
+        return None
+    x.XOpenDisplay.restype = ctypes.c_void_p
+    counters = extensions.XSyncListSystemCounters
+    counters.restype = ctypes.POINTER(_Counter)
+    os.environ["XAUTHORITY"] = authority or os.path.expanduser("~/.Xauthority")
+    connection = ctypes.c_void_p(x.XOpenDisplay(display.encode()))
+    if not connection:
+        return None
+    try:
+        one, other, count, value = ctypes.c_int(), ctypes.c_int(), ctypes.c_int(), _Value()
+        if not (extensions.XSyncQueryExtension(connection, ctypes.byref(one), ctypes.byref(other))
+                and extensions.XSyncInitialize(connection, ctypes.byref(one),
+                                               ctypes.byref(other))):
+            return None
+        found = counters(connection, ctypes.byref(count))
+        numbers = [each.number for each in found[:count.value] if each.name == b"IDLETIME"]
+        extensions.XSyncFreeSystemCounterList(found)
+        if not numbers or not extensions.XSyncQueryCounter(
+                connection, ctypes.c_ulong(numbers[0]), ctypes.byref(value)):
+            return None
+        return ((value.high << 32) + value.low) / 1000
+    finally:
+        x.XCloseDisplay(connection)
+
+
 # -- the program ---------------------------------------------------------------------------------
 
 class Face:
@@ -242,6 +344,10 @@ class Face:
         self.place: bool | None = None      # as it was told
         self.watcher: str | None = None     # who it is on the bus
         self.name = f"{ITEM}-{os.getpid()}-1"
+        # The file that draws the picture needs Python's own modules alone, so it runs by its path.
+        # It runs now, because an update can replace it at any later moment.
+        draw = runpy.run_path(str(Path(__file__).with_name("mark.py")))["rgba"]
+        self.mark = GLib.Variant("(iiibiiay)", (MARK, MARK, 4 * MARK, True, 8, 4, draw(MARK)))
 
     def run(self) -> int:
         sys.excepthook = self.failed        # GLib prints what a call from it raises, and goes on
@@ -250,6 +356,8 @@ class Face:
                                          self.watcher_came, self.watcher_went)
         self.bus.signal_subscribe(WATCHER, WATCHER, None, WATCHER_PATH, None,
                                   Gio.DBusSignalFlags.NONE, self.look_for_a_place)
+        self.tell_idle()
+        GLib.timeout_add_seconds(IDLE_SECONDS, self.tell_idle)
         self.loop.run()
         return self.status
 
@@ -268,11 +376,32 @@ class Face:
         *lines, self.rest = (self.rest + data).split(b"\n")
         for line in lines:
             for word, value in json.loads(line).items():
-                {"show": self.show}[word](value)
+                {"show": self.show, "say": self.say}[word](value)
         return True
 
     def tell(self, **line) -> None:
         os.write(1, json.dumps(line).encode("ascii") + b"\n")
+
+    def tell_idle(self) -> bool:
+        self.tell(idle=_idle(self.bus))
+        return True         # to GLib: once more
+
+    # -- the word of the system --
+
+    def say(self, word: dict) -> None:
+        def answered(bus, result) -> None:
+            try:
+                bus.call_finish(result)
+            except GLib.Error as error:
+                print(f"jobos: the desktop has shown no notification: {error.message}",
+                      file=sys.stderr)
+
+        # By the protocol the text can be marked up as HTML is, and the title cannot.
+        text = html.escape(word["text"], quote=False)
+        self.bus.call(NOTIFIES, "/org/freedesktop/Notifications", NOTIFIES, "Notify",
+                      GLib.Variant("(susssasa{sv}i)", ("JobOS", 0, "", word["title"], text, [],
+                                                       {"image-data": self.mark}, -1)),
+                      None, Gio.DBusCallFlags.NONE, -1, None, answered)
 
     # -- the icon --
 
@@ -283,9 +412,13 @@ class Face:
                                  GLib.Variant("(ui)", (self.menu.revision, 0)))
         self.opened()
         if before is None:
-            for path, has in ((ITEM_PATH, ITEM_HAS), (MENU_PATH, MENU_HAS)):
-                self.bus.register_object(path, Gio.DBusNodeInfo.new_for_xml(has).interfaces[0],
-                                         self.called, self.asked, None)
+            with warnings.catch_warnings():
+                # GLib 2.84 calls this function deprecated, and an older GLib does not have the one
+                # that it names in its place. A newer PyGObject would write that into the log.
+                warnings.simplefilter("ignore", DeprecationWarning)
+                for path, has in ((ITEM_PATH, ITEM_HAS), (MENU_PATH, MENU_HAS)):
+                    self.bus.register_object(path, Gio.DBusNodeInfo.new_for_xml(has).interfaces[0],
+                                             self.called, self.asked, None)
             Gio.bus_own_name_on_connection(self.bus, self.name, Gio.BusNameOwnerFlags.NONE,
                                            None, None)
             self.offer()
@@ -387,7 +520,7 @@ class Face:
             self.has_a_place(there)
 
         if self.watcher:
-            self.bus.call(self.watcher, WATCHER_PATH, "org.freedesktop.DBus.Properties", "Get",
+            self.bus.call(self.watcher, WATCHER_PATH, PROPERTIES, "Get",
                           GLib.Variant("(ss)", (WATCHER, "IsStatusNotifierHostRegistered")), None,
                           Gio.DBusCallFlags.NO_AUTO_START, -1, None, answered)
 
