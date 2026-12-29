@@ -248,6 +248,10 @@ that answers the second one beforehand, beside a second copy of JobOS, and where
 What the plan named went, the recordings that were to stay were unchanged, and System Settings
 listed JobOS no longer. No Hermes agent was on that Mac.
 
-On Windows 11 a second copy of JobOS was removed together with its recordings, while its recorder,
-its server and its icon ran. The ordinary copy beside it stayed, so the last step, the line that
-removes the tool, was not seen there.
+Tried on Windows 11 too, typed in Windows PowerShell: with the same answers, beside a second JobOS
+of the account and beside that of another account, with the recordings behind a junction, and with a
+recorder that was started again meanwhile. What the plan named went, the recordings that were to
+stay and what lay behind the junction were unchanged, and the lines that it printed removed what
+they name and nothing else. After the last one no file, no program and nothing that starts at login
+was left of the JobOS that was removed. Another time a second copy was removed while its recorder,
+its server and its icon ran. No Hermes agent was on that computer.
