@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 import jobos
 from jobos import about, files, paths
 from jobos.server import (deletion, engines, meetings, page, passes, play, retention, text_pass,
-                          transcribe)
+                          transcribe, usage)
 from jobos.server.app import Service, make_server
 from jobos.server.archive import MIN_FREE_GB, Archive
 from jobos.server.store import Store
@@ -28,8 +28,9 @@ DEFAULT_LISTEN = "127.0.0.1:8760"
 
 ENDING = 30.0
 """Seconds that a server which ends waits for the deletion of old video, for the deletions that
-are not finished, for the reading of the screens and for the passes of packages, for all of them
-together. What starts the server at login gives it a minute."""
+are not finished, for the reading of the screens, for the look into what the agent's models took
+and for the passes of packages, for all of them together. What starts the server at login gives it
+a minute."""
 
 log = logging.getLogger("jobos.server")
 
@@ -439,6 +440,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
     watch.start()
     reading = text_pass.start(reader, stop)
     unfinished = deletion.start(service.deletions, stop)
+    counting = usage.start(store.usage, dirs.state, stop)
     # What installed packages add and the settings name, each in a thread of its own.
     added = passes.start(configured, store, service.archive, service.ffmpeg,
                          f"http://{reach(bound_host)}:{bound_port}", service.owner_token, stop)
@@ -459,7 +461,7 @@ def serve(dirs: paths.Dirs, listen: str | None = None,
         play.stop()
         until = time.monotonic() + ENDING
         keeper.join(ENDING)
-        for other in (unfinished, reading):
+        for other in (unfinished, reading, counting):
             other.join(max(0.0, until - time.monotonic()))
         passes.join(added, until - time.monotonic())
         store.close()

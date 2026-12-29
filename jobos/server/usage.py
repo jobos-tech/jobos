@@ -31,6 +31,12 @@ and by a server and a command that look at the same moment. Of what lies in the 
 - a key that is not known is passed over, because a later plugin may write one;
 - a file that is gone when it is opened or removed is no error: another reader took it in.
 
+The server looks when it starts and then every `EVERY` seconds, and `SOON` seconds after a look
+that left lines waiting, in a thread of its own (`start`). That thread also removes the rows that
+are older than `KEEP_DAYS` days, and from the directory the files `ID.tmp` and `ID.odd` that are
+older than `REMAINS` seconds: what the plugin left when it was ended in the middle of a line, and
+what a look set aside. A file that is set aside counts as written then.
+
 `GET /v1/owner/jobs/<job>/usage` answers with the sums of a period (`owner`, `Usage.asked`). Who
 asks names the moments between which the requests are summed, so the server needs to know no
 clock for it. Such a question makes one look before it is answered, and the answer says how many
@@ -70,6 +76,18 @@ DIRECTORY = "usage"
 
 LOOK = 200
 """How many lines one look takes in at the most."""
+
+EVERY = 3600.0
+"""Seconds from one look of the server's thread to the next."""
+
+SOON = 1.0
+"""Seconds to the next look after one that left lines waiting."""
+
+KEEP_DAYS = 400
+"""For how many days a row is kept: a year, with a margin."""
+
+REMAINS = 24 * 3600
+"""After how many seconds a file `ID.tmp` or `ID.odd` is removed from the directory."""
 
 LINE_BYTES = 2048
 """How many bytes a line has at the most."""
@@ -145,6 +163,7 @@ CREATE INDEX IF NOT EXISTS usage_by_job_at ON usage (job, at);
 """
 
 _LINE = re.compile(r"[0-9a-f]{32}\.json")
+_REMAINS = re.compile(r"[0-9a-f]{32}\.(?:tmp|odd)")
 _ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/usage")
 _EDGES = re.compile(r"[0-9]{1,11}(?:,[0-9]{1,11})*")
 
@@ -390,17 +409,23 @@ class Usage:
                         self._connection.execute("ROLLBACK")
                 raise
 
-    def take(self, state: Path | str) -> int:
+    def take(self, state: Path | str, stop: threading.Event | None = None) -> int:
         """One look into the directory `usage` of the state directory `state`: take in `LOOK`
         lines at the most, as the module says. Returns how many lines still wait there for a
         later look, 0 where there is no such directory.
+
+        A look ends where `stop` is set before it has read all of its files, and has then
+        written no row and removed no file, so that a server which ends does not wait for it.
 
         Raises `sqlite3.Error` where the rows cannot be written. Every file is then where it
         was, but for those that were set aside.
         """
         directory = Path(state) / DIRECTORY
         rows, taken, jobs = [], [], None
-        for name in [name for name in _lines(directory) if name not in self._left][:LOOK]:
+        waits = [name for name in _lines(directory) if name not in self._left]
+        for name in waits[:LOOK]:
+            if stop is not None and stop.is_set():
+                return len(waits)
             try:
                 data = _read(directory / name)
                 if data is None:
@@ -551,5 +576,60 @@ class Usage:
         except OSError:
             return self._leave(directory, name, "it is no line of a request and cannot be set "
                                                 "aside")
+        # It is kept for `REMAINS` seconds from now, however long the file has waited.
+        with contextlib.suppress(OSError):
+            os.utime(directory / odd, (self.clock(),) * 2)
         log.warning("%s in %s is no line of a request and was set aside as %s: %s", name,
                     directory, odd, rule)
+
+    def forget(self, state: Path | str) -> None:
+        """Remove the rows that are older than `KEEP_DAYS` days, and from the directory `usage`
+        of the state directory the files `ID.tmp` and `ID.odd` that were written more than
+        `REMAINS` seconds ago. What has such a name and is no file is left."""
+        now = self.clock()
+        oldest = now - KEEP_DAYS * 24 * 3600
+        with self._lock:
+            old = self._connection.execute(
+                "SELECT 1 FROM usage WHERE at < ? LIMIT 1", (oldest,)).fetchone()
+        if old:     # most hours have none, and then nothing is written into the records
+            with self._write() as db:
+                db.execute("DELETE FROM usage WHERE at < ?", (oldest,))
+        directory = Path(state) / DIRECTORY
+        try:
+            with os.scandir(directory) as entries:
+                names = [entry.name for entry in entries if _REMAINS.fullmatch(entry.name)]
+        except OSError:
+            return
+        for name in names:
+            with contextlib.suppress(OSError):
+                found = os.lstat(directory / name)
+                if stat.S_ISREG(found.st_mode) and found.st_mtime < now - REMAINS:
+                    files.remove(directory / name)
+
+    def run(self, stop: threading.Event, state: Path | str, every: float = EVERY,
+            soon: float = SOON) -> None:
+        """Look now and then every `every` seconds, and `soon` seconds after a look that left
+        lines waiting, until `stop` is set. After each look the old rows and the old remains go
+        (`forget`).
+
+        A look that fails, because the records are busy or the disk is away, is logged, and
+        the next one is made all the same.
+        """
+        while not stop.is_set():
+            waits = 0
+            try:
+                waits = self.take(state, stop)
+                self.forget(state)
+            except Exception:
+                log.exception("taking in what the agent's models took failed; the next look "
+                              "tries again")
+            stop.wait(soon if waits else every)
+
+
+def start(used: Usage, state: Path | str, stop: threading.Event) -> threading.Thread:
+    """Run `Usage.run` in a thread of its own. Returns the thread, which ends soon after `stop`
+    is set and which the caller joins before it closes the records."""
+    thread = threading.Thread(target=used.run, args=(stop, state), name="jobos-usage",
+                              daemon=True)
+    thread.start()
+    return thread
