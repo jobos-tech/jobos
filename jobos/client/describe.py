@@ -386,7 +386,8 @@ def _how_long(paused: str, now: float) -> str:
 
 def lines(status: object, now: float, system: str = sys.platform, entry: bool = False,
           held: bool | None = None, installed: str | None = None,
-          paused: bool | None = None, left_out: Iterable[str] = ()) -> list[str]:
+          paused: bool | None = None, left_out: Iterable[str] = (),
+          unheard: str = "") -> list[str]:
     """The state of the recorder in sentences: whether it runs, whether it records and why
     not, what it reports as wrong, what it had to delete, and whether it was started from
     another JobOS than the installed one.
@@ -398,12 +399,14 @@ def lines(status: object, now: float, system: str = sys.platform, entry: bool = 
     paused at this moment. The recorder writes its status once in a pass, so for some seconds
     after a pause was made or ended the status tells of the state before; it is not repeated
     then. With None the caller does not know. `left_out` is what is to be said of the applications
-    that are left out while the recorder records (`leave_out_cli.in_the_status`). The caller says
-    all five, and nothing is asked here.
+    that are left out while the recorder records (`leave_out_cli.in_the_status`). `unheard` is what
+    the system tells of a recorder that its entry has started and that has written no status
+    (`autostart.unheard`). It is said in the place of the command that starts one, which has been
+    given already. The caller says all six, and nothing is asked here.
     """
     start = START_AT_LOGIN if entry else START
     if not isinstance(status, dict) or not status:
-        return [f"The recorder has not run yet. {start}"]
+        return [unheard or f"The recorder has not run yet. {start}"]
     at = written(status)
     when = time.strftime("%Y-%m-%d %H:%M", time.localtime(at)) if at is not None else None
     if _stopped(status):

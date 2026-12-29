@@ -262,6 +262,10 @@ after its start and where what it printed can be read: in the journal for a syst
 role's log on the other systems. The entry stays installed then, and in both cases the command ends
 with status 1. Of a role that is alive, and of one of which the system does not tell, `on` says that
 it has not come up yet. That is no failure, and `status` says later whether the role runs.
+`jobos client status` asks the system as well where an entry starts the recorder and the recorder
+has never written a state. It says that the recorder ended right after its start, or, on Windows
+and of one that is alive, that it was started and nothing shows that it has run, each time with
+where what it printed can be read. It names `on` only where no such start is known.
 
 An entry has to work whichever shell `on` was run in, and a role looks for ffmpeg on the `PATH` that
 it is started with, unless its settings name one by a path. A systemd unit has the `PATH` of the

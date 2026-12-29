@@ -110,8 +110,9 @@ class ARoleThatEndedRightAfterItsStart(stand_ins.Computer):
         self.assertEqual((code, err.splitlines()), (0, [f"jobos: {ENDED}"]))
         self.assertInOrder(out, [
             INSTALLED, "Waiting for the recorder to record.",
-            "The recorder has not run yet. Start it with: jobos client autostart on",
+            "The client ended right after its start, says the stand-in.",
             "The recorder starts at every login."])
+        self.assertNotIn("Start it with", out)
         self.assertNotIn("    jobos client run", out)
 
 

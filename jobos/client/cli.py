@@ -660,9 +660,11 @@ def _status(args: argparse.Namespace) -> int:
     # started from another JobOS. Only then is the system asked whether an entry starts it.
     to_start = not runs or describe.from_another(found["recorder"], installed)
     entry = to_start and _starts_at_login()
+    unheard = autostart.unheard("client") if entry and not found["recorder"] else ""
     for line in describe.lines(found["recorder"], now, entry=entry, held=held,
                                installed=installed, paused=whose is not None,
-                               left_out=leave_out_cli.in_the_status(dirs, found["recorder"], now)):
+                               left_out=leave_out_cli.in_the_status(dirs, found["recorder"], now),
+                               unheard=unheard):
         print(line)
     # Of one that goes on as it is it is said where the next login does not start it.
     off = "" if to_start else _switched_off()

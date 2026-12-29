@@ -64,6 +64,8 @@ class TwoComputers(unittest.TestCase):
         asks = mock.patch.object(autostart, "status", self.autostart_status)
         asks.start()
         self.addCleanup(asks.stop)
+        # Nor does it tell of a start that failed (`tests/test_recorder_unheard.py`).
+        self.enterContext(mock.patch.object(autostart, "unheard", lambda role: ""))
 
         # `jobos client leave` has the ring delivered before it ends the pairing. The tests
         # here leave with recordings that no server has, as a computer does whose server

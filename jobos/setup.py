@@ -191,6 +191,11 @@ class Starter:
         switched it off in the system's settings."""
         return self._status(role, "starts")
 
+    def unheard(self, role: str) -> str:
+        """What became of a role that its entry has started and that has written nothing of
+        itself, as `jobos.autostart.unheard` says it."""
+        return importlib.import_module("jobos.autostart").unheard(role)
+
     def _status(self, role: str, what: str) -> bool:
         autostart = importlib.import_module("jobos.autostart")
         try:
@@ -792,12 +797,14 @@ class Setup:
 
         Where this setup has installed the entry that starts the recorder at login, that
         entry is how a recorder that does not run is started. The setup knows what it did,
-        and the system is not asked."""
+        and does not ask the system for that. What became of a recorder that has written
+        nothing of itself only the system knows."""
         status, now, held, paused = self.status(), self.clock(), self.held(), self.paused()
         entry = self.started.get("client") == "login"
+        unheard = self.starter.unheard("client") if entry and not status else ""
         return (records(status, now, held, paused),
                 describe.lines(status, now, self.system, entry=entry, held=held,
-                               installed=about.version(), paused=paused))
+                               installed=about.version(), paused=paused, unheard=unheard))
 
     def allow(self) -> bool:
         """Step 8: say what the system is about to show, and have it asked as `jobos client

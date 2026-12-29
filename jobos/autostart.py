@@ -95,10 +95,11 @@ it deletes what Windows has noted, which switches the entry on again, and says s
 says where the person does that. `refresh` leaves the switch as the person set it, and `off` deletes
 it with the entry.
 
-Other code calls `on`, `off`, `refresh` and `status`. The first three raise `Unsupported` or
-`Failed` when they cannot do what was asked, and `on` raises `NotRunning` where it has installed
-the entry and the role does not run. `refresh` gives an entry the text that this JobOS writes, and
-changes nothing else.
+Other code calls `on`, `off`, `refresh`, `status` and `unheard`. The first three raise
+`Unsupported` or `Failed` when they cannot do what was asked, and `on` raises `NotRunning` where it
+has installed the entry and the role does not run. `refresh` gives an entry the text that this
+JobOS writes, and changes nothing else. `unheard` says what became of a role that its entry has
+started and that has written nothing of itself.
 """
 
 from __future__ import annotations
@@ -452,6 +453,26 @@ def status(role: str) -> dict:
                  f"`{_switch(role)} on` installs it.")
     return {"installed": installed, "starts": installed and not off, "running": there,
             "how": way.how, "detail": f"{entry}\n{now}"}
+
+
+def unheard(role: str) -> str:
+    """What became of a role whose entry is installed and which has written nothing of itself so
+    far, with where what it printed can be read. `on` has started such a role already, and once
+    more would end the same way, so whoever tells of the role names this in the place of `on`.
+
+    Empty where the system knows of no start that failed and of none that goes on. That is so of an
+    entry that was installed while the role's settings were refused, and `on` is what starts the
+    role there."""
+    way = _way(role)
+    try:
+        failed = way.failed()
+    except Failed:
+        failed = None
+    if failed is None:
+        return ""
+    what = ("ended right after its start" if failed else
+            "was started, and nothing shows that it has run")
+    return f"The {_NOUN[role]} {what}. {way.printed()}"
 
 
 def _of_another_jobos() -> str:
@@ -846,6 +867,17 @@ class _Systemd:
         number = asked.stdout.strip()
         return number != "0" if number.isdecimal() else None
 
+    def failed(self) -> bool | None:
+        """What became of the last start: True where it ended in a failure, False where its process
+        is alive, and None where neither is known. systemd keeps the result of a start until the
+        next one, also while it waits for that. Of a unit that was never started and of one whose
+        program has ended well the result is `success`."""
+        asked = _ask("systemctl", "--user", "show", "-p", "MainPID", "-p", "Result", self.unit)
+        told = dict(line.split("=", 1) for line in asked.stdout.splitlines() if "=" in line)
+        if told.get("MainPID", "0") != "0":
+            return False
+        return True if told.get("Result", "success") != "success" else None
+
     def remove(self) -> None:
         _do("systemctl", "--user", "disable", "--now", self.unit)
         files.remove(self.path)
@@ -1021,6 +1053,14 @@ class _Launchd:
         if re.search(r"^\s*pid = \d", said, re.MULTILINE):
             return True
         return False if re.search(r"^\s*state = ", said, re.MULTILINE) else None
+
+    def failed(self) -> bool | None:
+        """What became of the last start, as `_Systemd.failed` gives it. launchd tells the number
+        of the process while there is one, and the code with which the last one ended."""
+        said = _ask("launchctl", "print", self.service).stdout
+        if re.search(r"^\s*pid = \d", said, re.MULTILINE):
+            return False
+        return True if re.search(r"^\s*last exit code = [1-9]", said, re.MULTILINE) else None
 
     def unload(self) -> None:
         """Have launchd end the agent's program and forget the agent, and wait until it has.
@@ -1212,6 +1252,12 @@ class _RunKey:
     def alive(self) -> bool | None:
         """Whether the process that `install` started is alive. None where it started none."""
         return None if self.process is None else self.process.poll() is None
+
+    def failed(self) -> bool | None:
+        """What became of the last start. Windows does not tell, so this is never True. That there
+        was one is known where a role without a terminal has noted itself beside its log."""
+        log = paths.dirs().state / f"{self.role}.log"
+        return None if logfile.writer(log) is None else False
 
     def remove(self) -> None:
         mine = self.active()

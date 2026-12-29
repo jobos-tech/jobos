@@ -39,7 +39,7 @@ that is refused, FAKE_NO_MANAGER makes `systemctl --user` fail as it does in a l
 a user manager, FAKE_LINGER is what `loginctl` answers, and with FAKE_BOOTOUT at `slow` an
 agent is still loaded for a moment after `launchctl` was told to end it. FAKE_PROCESS is what
 became of the process of a role that was started: it is `alive`, the tool says `nothing` of it
-or gives `a refusal`, and otherwise it has ended, as nothing is started here.
+or gives `a refusal`, it `ended well`, and otherwise it has failed, as nothing is started here.
 """
 import json
 import os
@@ -110,7 +110,11 @@ if tool == "systemctl":
     if verb == "show":
         if process == "a refusal":
             done(1, complaint="Failed to get properties: Transport endpoint is not connected")
-        done(0, {"alive": "4711", "nothing": ""}.get(process, "0"))
+        number = {"alive": "4711", "nothing": ""}.get(process, "0")
+        if "--value" in words:
+            done(0, number)
+        result = "success" if process in ("alive", "ended well") else "exit-code"
+        done(0, f"MainPID={number}\nResult={result}" if number else "")
     done(2, complaint=f"Unknown command verb {verb}.")
 if tool == "loginctl":
     linger = os.environ.get("FAKE_LINGER", "no")
@@ -131,7 +135,8 @@ if tool == "launchctl":
         if label in kept["loaded"]:
             if process == "a refusal":
                 done(5, complaint="Print failed: 5: Input/output error")
-            said = {"alive": "\tstate = running\n\n\tpid = 4711\n", "nothing": ""}.get(
+            said = {"alive": "\tstate = running\n\n\tpid = 4711\n", "nothing": "",
+                    "ended well": "\tstate = not running\n\n\tlast exit code = 0\n"}.get(
                 process, "\tstate = spawn scheduled\n\n\tlast exit code = 1\n")
             done(0, f"{words[1]} = {{\n\tactive count = 1\n{said}}}")
         done(113, complaint=f"Could not find service \"{label}\" in domain for user gui")
