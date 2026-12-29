@@ -5,7 +5,10 @@
 // sound, and reads them from its standard output:
 //
 //   JobOS screen WIDTH HEIGHT FPS       each changed picture of the main screen, as raw NV12:
-//                                       WIDTH x HEIGHT bytes of Y, then half as many of CbCr
+//                                       WIDTH x HEIGHT bytes of Y, then half as many of CbCr.
+//                                       With `front DIRECTORY` behind them a plain gray picture
+//                                       stands in the place of each one that shows a window of
+//                                       the list in that directory (Front.swift)
 //   JobOS sound                         what the Mac plays and the microphone, as packets: one
 //                                       byte for the side (0 played, 1 microphone), the number
 //                                       of samples as 32 bits, little-endian, then that many
@@ -115,10 +118,15 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     let sides = [Side(0), Side(1)]
     // Read and changed on the main queue.
     var stream: SCStream?
+    var filter: SCContentFilter?
     var started = false
     var leaving = false
     // Read and changed on `queue`.
     var quiet = false
+    // Set before the start: what decides which pictures are written, where anything is left out.
+    var film: Film<CVPixelBuffer>?
+    /// Single pictures that macOS was asked for on the main queue and has not brought yet.
+    let singles = DispatchGroup()
 
     /// Write nothing more, stop the stream by macOS's own call, and end the program when that has
     /// returned. A start that is under way is finished first.
@@ -137,8 +145,10 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
         if started { stop() }
     }
 
+    /// To be called on the main queue. A single picture that is under way is finished first, as the
+    /// start of a stream is.
     func stop() {
-        stream?.stopCapture { _ in exit(0) }
+        singles.notify(queue: .main) { self.stream?.stopCapture { _ in exit(0) } }
     }
 
     /// Start a stream of the main screen that delivers `outputs`.
@@ -160,6 +170,7 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
             DispatchQueue.main.async {
                 if self.leaving { exit(0) }
                 self.stream = stream
+                self.filter = filter
                 stream.startCapture { error in
                     if let error { self.refused(error) }
                     DispatchQueue.main.async {
@@ -194,13 +205,21 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
-    /// Write one picture, without the padding at the end of its rows. A buffer whose status
-    /// is not `complete`, as for a screen that did not change, is left out.
+    /// Take one picture of the stream. A buffer whose status is not `complete`, as for a screen
+    /// that did not change, is left out.
     func picture(_ sample: CMSampleBuffer) {
         guard let notes = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
                 as? [[SCStreamFrameInfo: Any]],
               let status = notes.first?[.status] as? Int, SCFrameStatus(rawValue: status) == .complete,
               let pixels = CMSampleBufferGetImageBuffer(sample) else { return }
+        guard let film else { return write(pixels) }
+        // The moment at which the screen showed it. One that does not say so counts as an old one.
+        let shown = (notes.first?[.displayTime] as? UInt64).map(CMClockMakeHostTimeFromSystemUnits)
+        film.arrived(pixels, shown?.seconds ?? -.infinity)
+    }
+
+    /// Write one picture, without the padding at the end of its rows.
+    func write(_ pixels: CVPixelBuffer) {
         CVPixelBufferLockBaseAddress(pixels, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
         for plane in 0..<CVPixelBufferGetPlaneCount(pixels) {
@@ -259,7 +278,7 @@ final class Side {
     }
 }
 
-func screen(_ width: Int, _ height: Int, _ fps: Int) -> Never {
+func screen(_ width: Int, _ height: Int, _ fps: Int, front: String?) -> Never {
     let c = SCStreamConfiguration()
     c.width = width
     c.height = height
@@ -273,6 +292,7 @@ func screen(_ width: Int, _ height: Int, _ fps: Int) -> Never {
     c.scalesToFit = true
     let made = Capture()
     capture = made
+    if let front { made.leaveOut(front, c) }
     made.start(c, [.screen])
     // Another main screen, or another size of it, needs another stream: end, and the capture
     // module starts this program again with the new size.
@@ -459,11 +479,11 @@ case "face" where words.count > 1:
     face(Array(words.dropFirst()))
 case "face":
     exit(0)
-case "screen" where words.count == 4:
+case "screen" where words.count == 4 || (words.count == 6 && words[4] == "front"):
     guard let width = Int(words[1]), let height = Int(words[2]), let fps = Int(words[3]), width > 1, height > 1, fps > 0
     else { fail("screen needs a width, a height and a rate") }
     endWithParent()
-    screen(width, height, fps)
+    screen(width, height, fps, front: words.count == 6 ? words[5] : nil)
 case "sound":
     endWithParent()
     sound()
@@ -487,5 +507,6 @@ default:
     // Finder and launchd can add arguments of their own when a person opens the application, and an
     // older JobOS adds `--for PID`.
     if words[0].hasPrefix("-") { ask() }
-    fail("usage: JobOS [agent PLIST | face PROGRAM ARGUMENT... | judge FILE | run PROGRAM ARGUMENT... | screen WIDTH HEIGHT FPS | sound | state | windows]", 2)
+    fail("usage: JobOS [agent PLIST | face PROGRAM ARGUMENT... | judge FILE | run PROGRAM ARGUMENT... | "
+         + "screen WIDTH HEIGHT FPS [front DIRECTORY] | sound | state | windows]", 2)
 }

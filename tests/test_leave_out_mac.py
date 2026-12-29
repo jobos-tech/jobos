@@ -1,9 +1,9 @@
 """What the helper application for macOS leaves out of the pictures.
 
-The rule itself is written in Swift, so a Mac with Apple's compiler is needed to run it. There the
-application is built from its sources and answers the cases of this module with `JobOS judge`, which
-looks at no screen. On every other system the cases are held against a second way to find their
-answers, and a script stands in for the application.
+The rules are written in Swift, so a Mac with Apple's compiler is needed to run them. There the
+application is built from its sources and answers the cases and the stories of this module with
+`JobOS judge`, which looks at no screen. On every other system the cases are held against a second
+way to find their answers, and a stand-in takes the place of the application.
 """
 
 from __future__ import annotations
@@ -109,6 +109,135 @@ CASES = [
 ]
 
 
+# -- stories: what gets into the film -------------------------------------------------------------
+
+LISTED = {"apps": [VAULT], "titles": []}
+WORK = [window(EDITOR, WHOLE, front=True)]
+OPEN = [window(VAULT, [100, 100, 400, 300], front=True), window(EDITOR, WHOLE)]
+IN_FRONT = {"app": EDITOR, "name": "Editor"}
+
+
+def story(says, steps, film, until, **told):
+    """One story. `steps` are the moment and what happens then, `film` is the moment of each picture
+    in the film and which one it is, and `until` is the end. `told` is what else the application
+    has to answer: the number of its looks (`looks`), or what `now.json` says (`now`)."""
+    return {"case": says, "screen": SCREEN, "until": until, "film": film,
+            "story": [{"at": at, **what} for at, what in sorted(steps, key=lambda one: one[0])],
+            **told}
+
+
+def begin(listed=LISTED, running=(VAULT, EDITOR), windows=WORK):
+    return (0.0, {"list": listed, "running": [*running], "windows": windows})
+
+
+def stream(first, last, late=0.01):
+    """A picture of the stream every tenth of a second, each `late` when it arrives."""
+    return [(at / 100, {"picture": round(at / 100 - late, 3)})
+            for at in range(round(first * 100), round(last * 100) + 1, 10)]
+
+
+def written(first, last, late=0.01):
+    """The same pictures as the film has them, where all of them are written."""
+    return [[at, what["picture"]] for at, what in stream(first, last, late)]
+
+
+STORIES = [
+    story("a picture is written at once and without a look while nothing of the list runs",
+          [begin(running=[EDITOR]), *stream(0.05, 2.95)], written(0.05, 2.95), 2.99, looks=3),
+    story("so it is with an empty list, whatever has a window",
+          [begin({"apps": [], "titles": []}, windows=OPEN), *stream(0.05, 2.95)],
+          written(0.05, 2.95), 2.99, looks=3),
+    story("a look is made with each picture and ten times a second while something of it runs",
+          [begin(), *stream(0.05, 2.95)], written(0.05, 2.95), 2.99, looks=60),
+    story("a window comes up and goes while the screen moves",
+          [begin(), *stream(0.05, 4.05), (1.0, {"windows": OPEN}), (2.0, {"windows": WORK})],
+          written(0.05, 0.95) + [[1.0, "plain"]] + written(2.55, 4.05), 4.09),
+    story("the look is made after the picture has arrived",
+          [begin(), (1.02, {"windows": OPEN}), (1.05, {"picture": 1.04})], [[1.05, "plain"]], 1.09),
+    story("on a screen that stands still a single picture brings the film back",
+          [begin(), (0.05, {"picture": 0.04}), (1.0, {"windows": OPEN}), (1.05, {"picture": 1.04}),
+           (2.0, {"windows": WORK}), (2.05, {"picture": 2.04})],
+          [[0.05, 0.04], [1.0, "plain"], [2.65, "single"]], 9.0),
+    story("the film begins plain where the window is there already, and ends plain with it",
+          [begin(windows=OPEN), *stream(0.15, 2.95)], [[0.0, "plain"]], 2.99),
+    story("a window that came and went between two pictures is known",
+          [begin(), (0.05, {"picture": 0.04}), (1.0, {"windows": OPEN}), (1.25, {"windows": WORK}),
+           (1.6, {"picture": 1.15})],
+          [[0.05, 0.04], [1.0, "plain"], [1.95, "single"]], 9.0),
+    story("a picture that shows the window is never written, however late it comes",
+          [begin(), (0.05, {"picture": 0.04}), (1.0, {"windows": OPEN}), (2.0, {"windows": WORK}),
+           (7.0, {"picture": 1.5}), (8.0, {"picture": 7.95})],
+          [[0.05, 0.04], [1.0, "plain"], [2.65, "single"], [8.0, 7.95]], 9.0),
+    story("a window that comes back meanwhile is left out again",
+          [begin(), *stream(0.05, 4.05), (1.0, {"windows": OPEN}), (2.0, {"windows": WORK}),
+           (2.3, {"windows": OPEN}), (3.0, {"windows": WORK})],
+          written(0.05, 0.95) + [[1.0, "plain"]] + written(3.55, 4.05), 4.09),
+    story("one that comes back while the single picture is taken is not on it",
+          [begin(), (1.0, {"windows": OPEN}), (2.0, {"windows": WORK}), (2.62, {"windows": OPEN}),
+           (4.0, {"windows": WORK})], [[1.0, "plain"], [4.65, "single"]], 9.0),
+    story("a single picture that macOS does not give is asked for again a second later",
+          [begin(), (1.0, {"windows": OPEN, "single": None}), (2.0, {"windows": WORK}),
+           (3.0, {"single": 0.05})], [[1.0, "plain"], [3.65, "single"]], 9.0),
+    story("while one is on its way no other is asked for",
+          [begin(), (1.0, {"windows": OPEN, "single": 2.0}), (2.0, {"windows": WORK})],
+          [[1.0, "plain"], [4.6, "single"]], 9.0),
+    story("a window beside the recorded screen changes nothing",
+          [begin(windows=[window(VAULT, [1920, 0, 400, 300], front=True), *WORK]),
+           *stream(0.05, 0.95)], written(0.05, 0.95), 0.99),
+    story("a word of a title is looked for with each picture, whatever runs",
+          [begin({"apps": [], "titles": ["example bank"]}, running=[]), *stream(0.05, 2.05),
+           (1.0, {"windows": [window(BROWSER, WHOLE, title="Example Bank - Browser")]}),
+           (1.3, {"windows": [window(BROWSER, WHOLE, title="Example news - Browser")]})],
+          written(0.05, 0.95) + [[1.0, "plain"]] + written(1.85, 2.05), 2.09),
+    story("a window whose application macOS did not tell of is found within a second",
+          [begin(running=[]), *stream(0.05, 2.35), (0.42, {"windows": OPEN}),
+           (1.42, {"windows": WORK})],
+          written(0.05, 0.95) + [[1.0, "plain"]] + written(1.95, 2.35), 2.39),
+    story("after an application has ended its last pictures still wait",
+          [begin(), *stream(0.05, 2.05), (1.0, {"windows": OPEN}),
+           (1.41, {"windows": WORK, "running": [EDITOR]})],
+          written(0.05, 0.95) + [[1.0, "plain"]] + written(1.95, 2.05), 2.09),
+    story("an application that comes on the list is left out from then on, and back when it goes",
+          [begin({"apps": [], "titles": []}, windows=OPEN), *stream(0.05, 3.05),
+           (1.0, {"list": LISTED}), (2.0, {"list": {"apps": [], "titles": []}})],
+          written(0.05, 0.95) + [[1.0, "plain"]] + written(2.55, 3.05), 3.09),
+    story("a look that fails while something of the list runs leaves the film plain, and says so",
+          [begin(), *stream(0.05, 12.05), (1.0, {"windows": None})],
+          written(0.05, 0.95) + [[1.0, "plain"]], 12.09,
+          now={"at": 12.09, "front": IN_FRONT, "left_out": [], "how": "plain", "since": 1.0,
+               "seen": 12.05, "error": "macOS gives no list of the windows"}),
+    story("before ten seconds have passed nothing is said of it",
+          [begin(), (1.0, {"windows": None})], [[1.0, "plain"]], 10.89,
+          now={"at": 10.89, "front": IN_FRONT, "left_out": [], "how": "plain", "since": None,
+               "seen": 10.8, "error": ""}),
+    story("a look that fails while nothing of the list runs changes nothing",
+          [begin(running=[EDITOR], windows=None), *stream(0.05, 12.05)],
+          written(0.05, 12.05), 12.09,
+          now={"at": 12.09, "front": None, "left_out": [], "how": "plain", "since": None,
+               "seen": None, "error": ""}),
+    story("without a list that can be read the film is plain",
+          [(0.0, {"windows": WORK}), *stream(0.05, 12.05)], [[0.0, "plain"]], 12.09,
+          now={"at": 12.09, "front": IN_FRONT, "left_out": [], "how": "plain", "since": 0.0,
+               "seen": 12.05, "error": "the list of what is left out cannot be read"}),
+    story("a list that cannot be read any more counts on",
+          [begin(windows=OPEN), (1.0, {"list": None})], [[0.0, "plain"]], 2.05,
+          now={"at": 2.05, "front": {"app": VAULT, "name": "Vault"}, "left_out": ["Vault"],
+               "how": "plain", "since": 0.0, "seen": 2.0, "error": ""}),
+    story("what is left out is told by its name, with the moments",
+          [begin(), (1.0, {"windows": [*OPEN, window(VAULT, [0, 0, 50, 50])]})], [[1.0, "plain"]],
+          3.09, now={"at": 3.09, "front": {"app": VAULT, "name": "Vault"}, "left_out": ["Vault"],
+                     "how": "plain", "since": 1.0, "seen": 3.0, "error": ""}),
+    story("the last application in front stays for a minute while there is none",
+          [begin(running=[]), (1.0, {"windows": []})], [], 60.5,
+          now={"at": 60.5, "front": IN_FRONT, "left_out": [], "how": "plain", "since": None,
+               "seen": None, "error": ""}),
+    story("and no longer",
+          [begin(running=[]), (1.0, {"windows": []})], [], 61.5,
+          now={"at": 61.5, "front": None, "left_out": [], "how": "plain", "since": None,
+               "seen": None, "error": ""}),
+]
+
+
 def by_the_pixels(one):
     """The places of the windows that can be seen, found by laying them on the screen piece by
     piece. The edges of all windows divide the screen into pieces that are each of one kind."""
@@ -137,7 +266,8 @@ class TheCases(unittest.TestCase):
                 self.assertLessEqual(set(one["left_out"]), set(one["seen"]))
 
     def test_no_two_cases_have_one_name(self):
-        self.assertEqual(len({one["case"] for one in CASES}), len(CASES))
+        named = [one["case"] for one in CASES + STORIES]
+        self.assertEqual(len(set(named)), len(named))
 
 
 @unittest.skipUnless(sys.platform == "darwin" and shutil.which("swiftc"),
@@ -172,6 +302,14 @@ class TheHelperItself(unittest.TestCase):
         for one, answer in zip(CASES + shared, self.judged(CASES + shared)):
             with self.subTest(one["case"]):
                 self.assertEqual(answer, {name: one[name] for name in ("seen", "left_out")})
+
+    def test_each_story_has_its_film(self):
+        """The pictures, the looks and what is told, on a clock that nobody waits for."""
+        for one, answer in zip(STORIES, self.judged(STORIES)):
+            with self.subTest(one["case"]):
+                for name in ("film", "looks", "now"):
+                    if name in one:
+                        self.assertEqual(answer[name], one[name], name)
 
     def test_a_file_that_holds_no_cases_is_refused_with_a_sentence(self):
         with tempfile.TemporaryDirectory() as directory:
