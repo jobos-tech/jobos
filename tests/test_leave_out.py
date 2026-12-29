@@ -78,8 +78,9 @@ class OfJobOS(Case):
         for system, names in (
                 ("mac", "1Password, Bitwarden, Enpass, Keeper, KeePassXC, Keychain Access, "
                         "LastPass, MacPass, NordPass, Passwords, Proton Pass, RoboForm"),
-                ("windows", "Bitwarden, KeePassXC, Proton Pass"),
-                ("linux", "Bitwarden, KeePassXC, Passwords and Keys, Proton Pass, Secrets")):
+                ("windows", "1Password, Bitwarden, KeePassXC, NordPass, Proton Pass"),
+                ("linux", "1Password, Bitwarden, Enpass, Keeper, KeePassXC, NordPass, "
+                          "Passwords and Keys, Proton Pass, Secrets")):
             with self.subTest(system):
                 self.on(system)
                 self.assertEqual(", ".join(self.names()), names)
@@ -87,6 +88,25 @@ class OfJobOS(Case):
                 self.assertEqual((found.added, found.taken_off), ((), ()))
                 self.assertEqual([one.app for one in found.brought if one.name == "KeePassXC"],
                                  KEEPASSXC[system])
+
+    def test_a_program_beside_the_application_that_can_show_a_password_is_on_the_list(self):
+        """On a Mac the small window under an icon in the menu bar, what macOS opens to fill a
+        password in and a helper of the browser can be programs with identifiers of their own."""
+        self.on("mac")
+        for name, app in (("Passwords", "com.apple.passwords.menubarextra"),
+                          ("1Password", "com.1password.1password.autofill-extension"),
+                          ("1Password", "2bua8c4s2c.com.1password.browser-helper"),
+                          ("Bitwarden", "com.bitwarden.desktop.autofill-extension"),
+                          ("Enpass", "in.sinew.enpass-desktop.app.autofill"),
+                          ("Proton Pass", "me.proton.pass.electron.autofill"),
+                          ("RoboForm", "com.sibersystems.roboformmac.rfcredentialprovider"),
+                          ("RoboForm", "com.sibersystems.roboform.roboformservice")):
+            with self.subTest(app):
+                self.assertIn(Listed(app, name), leave_out.current(self.dirs).brought)
+                [found] = leave_out.find(name, [])
+                self.assertNotEqual(found.app, app, "the application stands first")
+        leave_out.remove(self.dirs, "Passwords")
+        self.assertFalse([app for app in self.in_force()["apps"] if "apple.passwords" in app])
 
     def test_each_entry_can_be_compared_with_a_window(self):
         """In small letters, and no name of an application or of the system twice."""
@@ -248,10 +268,12 @@ class InForce(Case):
         self.writes({"add": [{"app": "Signal.exe", "name": "Signal"},
                              {"app": "KeePassXC.exe", "name": "KeePassXC"}],
                      "remove": ["bitwarden"]})
-        self.put()
+        with mock.patch.object(leave_out, "_own", lambda: (
+                {"name": "Bitwarden", "windows": ["bitwarden.exe"]},
+                {"name": "KeePassXC", "windows": ["keepassxc.exe"], "linux": ["keepassxc"]})):
+            self.put()
         self.assertEqual(self.in_force(), {
-            "apps": ["keepassxc.exe", "protonpass.exe", "signal.exe"], "titles": [],
-            "keep_titles": True})
+            "apps": ["keepassxc.exe", "signal.exe"], "titles": [], "keep_titles": True})
 
     def test_a_list_that_says_the_same_is_left_alone(self):
         """Whoever goes by it reads another file anew."""

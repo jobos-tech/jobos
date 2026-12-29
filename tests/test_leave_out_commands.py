@@ -25,6 +25,12 @@ from tests import test_recorder_change_of_files as recorder
 
 NOW = support.NOW
 SIGNAL = "org.whispersystems.signal-desktop"
+OWN = ({"name": "Bitwarden", "windows": ["bitwarden.exe"]},
+       {"name": "KeePassXC", "windows": ["keepassxc.exe"]},
+       {"name": "Proton Pass", "windows": ["protonpass.exe"]})
+"""JobOS's own list in these tests, so that another name on the real one changes none of them."""
+
+THE_REAL_ONE = leave_out._own
 PLAIN = """\
 An application on this list is in no picture and in no word that JobOS takes from your screen,
 from the moment its window comes up until it has gone.
@@ -65,6 +71,7 @@ class Computer(support.Computer):
         self.how, self.windows, self.asked = "plain", None, 0
         self.enterContext(mock.patch.object(S, "capture_module", self.module))
         self.enterContext(mock.patch.object(leave_out, "SYSTEM", "windows"))
+        self.enterContext(mock.patch.object(leave_out, "_own", lambda: OWN))
         self.file = leave_out.settings_file(self.dirs)
 
     def module(self):
@@ -86,6 +93,11 @@ class Computer(support.Computer):
     def on(self, system, kind=None):
         self.enterContext(mock.patch.object(leave_out, "SYSTEM", system))
         self.enterContext(mock.patch.object(linux, "local_session", lambda: ("2", kind, False)))
+
+    def on_a_mac(self):
+        """With the real list, as the document shows it."""
+        self.enterContext(mock.patch.object(leave_out, "SYSTEM", "mac"))
+        self.enterContext(mock.patch.object(leave_out, "_own", THE_REAL_ONE))
 
     def seen(self, *names, how="plain", error="", ago=3):
         """What the last look at the windows has found."""
@@ -112,7 +124,7 @@ class Computer(support.Computer):
 
 class TheList(Computer):
     def test_it_says_what_is_left_out_why_and_what_that_means(self):
-        self.enterContext(mock.patch.object(leave_out, "SYSTEM", "mac"))
+        self.on_a_mac()
         leave_out.add(self.dirs, SIGNAL, "Signal")
         self.seen("KeePassXC")
         self.assertEqual(self.says(), """Left out of what this computer records:
