@@ -532,12 +532,14 @@ class TheMeetings(Asked):
         """Whoever asks for such meetings too is told so of each of them, also where there is a
         transcript of what was said so far and a record of that."""
         self.recorded(self.meeting)
+        [over] = self.get(address=f"{JOB}/meetings")["meetings"]
+        self.assertIs(over["to_read"], True)
         with self.store.transaction() as db:
             db.execute("UPDATE meetings SET open = 1")
         self.assertEqual(self.get(address=f"{JOB}/meetings")["meetings"], [])
         [listed] = self.get(address=f"{JOB}/meetings", open=1)["meetings"]
         self.assertEqual((listed["so_far"], listed["record"], listed["wording"], listed["to_read"]),
-                         (True, "current", None, False))
+                         (True, "current", over["wording"], False))
         for more in ({}, {"open": 1}):
             one = self.get(f"/{self.meeting['id']}", f"{JOB}/meetings", **more)["meeting"]
             self.assertIs(one["to_read"], False)

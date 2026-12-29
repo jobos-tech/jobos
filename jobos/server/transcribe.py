@@ -56,6 +56,7 @@ from jobos import files, paths, programs, ring
 from jobos.client import describe, pairing
 from jobos.server import clock, engines, hearing, meetings
 from jobos.server.archive import Archive, ffmpeg_input
+from jobos.server.refused import Refused
 from jobos.server.store import Store
 
 log = logging.getLogger("jobos.server")
@@ -211,7 +212,7 @@ def text(document: dict, by: clock.Clock) -> str:
 
 
 def published(store: Store, root: Path | str, meeting: dict, open: bool = False,
-              lacks: str | None = None) -> dict | None:
+              lacks: str | None = None, named: str | None = None) -> dict | None:
     """The transcript of a meeting as the records have it now, None where there is none to
     give.
 
@@ -221,10 +222,19 @@ def published(store: Store, root: Path | str, meeting: dict, open: bool = False,
 
     An asker who says with `open` that it knows of meetings that may still be going on is given the
     words that are there, whatever is missing, with `said_until`. Everybody else is given those of
-    a meeting that is over and of which no file waits."""
+    a meeting that is over and of which no file waits.
+
+    With `named`, a wording that somebody was given before, it is the transcript of the words that
+    this stands for, whatever was said since. It is refused with `other_words` where the meeting
+    has others now (`has`)."""
     if not open and (meeting["open"] or meeting["state"] != "ready"):
         return None
-    document = store.heard.transcript(meeting, lacks)
+    if named is not None and not has(store, root, meeting, named):
+        raise Refused(409, "other_words",
+                      f"the meeting {meeting['id']} has other words now than those that were read: "
+                      "a recording of it was deleted, replaced or heard anew since, or one came "
+                      "late. Read its transcript again from the beginning")
+    document = store.heard.transcript(meeting, lacks, named)
     if document is not None:
         if not open:
             del document["said_until"]
@@ -266,22 +276,30 @@ def _digest(root: Path | str, meeting: dict) -> tuple[str | None, str | None]:
         return None, None
 
 
-def wording(store: Store, root: Path | str, meeting: dict) -> str | None:
+def wording(store: Store, root: Path | str, meeting: dict, open: bool = False) -> str | None:
     """Which words the transcript of a meeting has, as a text that stands for just these. Whoever is
     given the words is given it with them, and names it for what is kept of them. None while no
-    transcript is given (`published`).
+    transcript is given (`published`). With `open` it is that of the words so far, and None where
+    there are none yet.
 
     It is made of the words and not of the sound: a deletion can leave other words of sound that
     reads as before. The words are those of the meeting's files as the records have them
     (`hearing.Heard.wording`). Only a transcript that was made as a whole has its words in no other
     place than its own file."""
-    if meeting["state"] != "ready" or meeting["open"]:
+    if not open and (meeting["state"] != "ready" or meeting["open"]):
         return None
     of_files = store.heard.wording(meeting)
-    if of_files is not None:
+    if of_files is not None or meeting["state"] != "ready":
         return of_files
     digest, sound = _digest(root, meeting)
     return digest if sound == meeting["sound"] else None
+
+
+def has(store: Store, root: Path | str, meeting: dict, named: str) -> bool:
+    """Whether the words that the wording `named` stands for are still those with which the meeting
+    begins. More can have been said since."""
+    return (store.heard.up_to(meeting, named) is not None
+            or named == wording(store, root, meeting, True))
 
 
 def read_as(store: Store, root: Path | str, meeting: dict, named: str) -> list[dict] | None:
@@ -296,24 +314,32 @@ def read_as(store: Store, root: Path | str, meeting: dict, named: str) -> list[d
 
 
 def shown(store: Store, root: Path | str, job: str, identifier: str,
-          settings: dict | None = None, open: bool = False) -> dict:
+          settings: dict | None = None, open: bool = False, named: str | None = None) -> dict:
     """A meeting with the turns of its transcript, as the owner's address gives it. A
     meeting whose transcript is not ready has no turns, and `meeting` says where it stands.
     Without `open` one that may still be going on is answered for in the same way, whatever
     there is of it (`meetings.shown`). With `open` the turns are those that are there.
 
     `missing` has the stretches between them whose sound has no words, each with its `start`, its
-    `end`, whether it `waits` to be made into words, and the `reason`."""
+    `end`, whether it `waits` to be made into words, and the `reason`.
+
+    With the wording `named` the turns and the stretches are those of the words that it stands for.
+    `meeting` is as it is now all the same, and `read` has what is to be said of these words in the
+    place of its `wording` and its `said_until`."""
     lacks = engines.choose(settings or {})[1]
     store.job(job)
     with store.transaction():       # the meeting and its words as they are at one moment
         meeting = store.meeting(job, identifier)
-        document = published(store, root, meeting, open, lacks) or {}
+        document = published(store, root, meeting, open, lacks, named) or {}
         given = meetings.given(store, meeting, lacks, open)
-    return {"meeting": given,
-            "engine": document.get("engine"), "model": document.get("model"),
-            "language": document.get("language"), "made_at": document.get("made_at"),
-            "turns": document.get("turns") or [], "missing": document.get("missing") or []}
+    answer = {"meeting": given,
+              "engine": document.get("engine"), "model": document.get("model"),
+              "language": document.get("language"), "made_at": document.get("made_at"),
+              "turns": document.get("turns") or [], "missing": document.get("missing") or []}
+    if named is not None and document:
+        answer["read"] = {"wording": named, **{key: document[key] for key in ("said_until",)
+                                               if key in document}}
+    return answer
 
 
 # The sound of a segment

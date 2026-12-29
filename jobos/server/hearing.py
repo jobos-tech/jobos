@@ -16,6 +16,11 @@ in the sound of the file. So no other file moves it, whatever sound the others h
 of them goes or arrives late. Where two files meet, the recognizer had begun anew. What it wrote on
 both sides of that border is mended here, in the text (`_mend`).
 
+Which words a transcript has is said by its wording (`Heard.wording`), a text that stands for the
+words of the files up to the last one that was heard. While a meeting goes on, words are added
+behind those that somebody was given. The files that a wording stands for are found again by the
+text alone (`Heard.up_to`), for as long as nothing in them is another.
+
 Where a transcript stands follows from the files as well (`stands`). It is written with the meeting
 in every transaction that changes a file of the meeting or what is kept of one (`Heard.restate`),
 and where its stretch changed, once the transcript of the old one is removed.
@@ -141,18 +146,48 @@ def _said_until(files: list[sqlite3.Row]) -> int | None:
     return next((int(_end(file)) for file in reversed(files) if not _waits(file)), None)
 
 
+def _so_far(files: list[sqlite3.Row]) -> list[sqlite3.Row]:
+    """The files of a meeting up to the last one that was heard or has failed for good."""
+    return files[:max((count for count, file in enumerate(files, 1) if not _waits(file)),
+                      default=0)]
+
+
 def _missing(files: list[sqlite3.Row], lacks: str | None) -> list[dict]:
     """The stretches before `_said_until` that have no words, each with its `start`, its `end`,
     whether it `waits` to be heard, and the `reason`."""
-    last = max((place for place, file in enumerate(files) if not _waits(file)), default=-1)
     holes = []
-    for place, file in enumerate(files[:last + 1]):
+    for place, file in enumerate(_so_far(files)):
         if not file["heard"]:
             following = [int(_end(file)), *(one["start"] for one in files[place + 1:place + 2])]
             waits = _waits(file)
             holes.append({"start": file["start"], "end": min(following), "waits": waits,
                           "reason": (lacks or BEING_MADE) if waits else file["reason"]})
     return holes
+
+
+def _wording(files: list[sqlite3.Row], meeting: dict | sqlite3.Row) -> str:
+    """The text that stands for what these files of a meeting have: the SHA-256 over the start of
+    each in which somebody spoke, with the digest of the words, and over the start of each that has
+    no words, with whether it waits to be heard or has failed. Whoever reads the words is told of
+    such a stretch as well.
+
+    A file in which nobody spoke changes nothing. Where there is no other, the text is made of the
+    meeting's start, because no two meetings of a computer may have one wording."""
+    said = [[file["start"], file["digest"] if file["heard"] else
+             "waits" if _waits(file) else "failed"]
+            for file in files if file["digest"] or not file["heard"]]
+    return hashlib.sha256(json.dumps(said or [[meeting["start"], None]],
+                                     separators=(",", ":")).encode()).hexdigest()
+
+
+def _named(files: list[sqlite3.Row], meeting: dict | sqlite3.Row,
+           wording: str) -> list[sqlite3.Row] | None:
+    """The most of a meeting's `files`, from the first one on, for which `wording` stands. None
+    where it stands for no such run of them."""
+    for count in range(len(files), 0, -1):
+        if not _waits(files[count - 1]) and _wording(files[:count], meeting) == wording:
+            return files[:count]
+    return None
 
 
 def _plain(word: str) -> str:
@@ -255,9 +290,11 @@ class Heard:
             _FILES.format(turns=", h.turns" if words else ""),
             (meeting["job"], meeting["client"], ring.AUDIO, meeting["start"], meeting["end"]))
 
-    def transcript(self, meeting: dict, lacks: str | None = None) -> dict | None:
-        """The transcript of a meeting, as far as its files were heard. None where nothing is kept
-        of any of them, as of a meeting whose transcript was made as a whole.
+    def transcript(self, meeting: dict, lacks: str | None = None,
+                   wording: str | None = None) -> dict | None:
+        """The transcript of a meeting, as far as its files were heard, or as far as `wording` goes
+        (`up_to`). None where nothing is kept of any of them, as of a meeting whose transcript was
+        made as a whole, and where the wording stands for none of its words.
 
         Beside what a kept transcript has (`transcribe.make`) it has `said_until`, the moment up to
         which the words go, and `missing`, the stretches before that moment that have none
@@ -270,6 +307,10 @@ class Heard:
         files = self._files(meeting, words=True)
         if not any(file["known"] for file in files):
             return None
+        if wording is not None:
+            files = _named(files, meeting, wording)
+            if files is None:
+                return None
         turns: list[dict] = []
         before = None
         for file in files:
@@ -304,16 +345,18 @@ class Heard:
         return "".join(file["turns"] for file in files if file["heard"])
 
     def wording(self, meeting: dict | sqlite3.Row) -> str | None:
-        """Which words the files of a meeting have: the SHA-256 over the start and the digest of
-        each that has some, in the order of time. Where nobody said a word it is made of the
-        meeting's start, because no two meetings of a computer may have one wording. None where
-        nothing is kept of any file, as of a meeting whose transcript was made as a whole."""
-        files = self._files(meeting)
-        if not any(file["known"] for file in files):
-            return None
-        said = ([[file["start"], file["digest"]] for file in files if file["digest"]]
-                or [[meeting["start"], None]])
-        return hashlib.sha256(json.dumps(said, separators=(",", ":")).encode()).hexdigest()
+        """Which words the files of a meeting have, up to the last one that was heard or has failed
+        for good (`_wording`). None where there is no such file, as of a meeting whose transcript
+        was made as a whole."""
+        files = _so_far(self._files(meeting))
+        return _wording(files, meeting) if files else None
+
+    def up_to(self, meeting: dict | sqlite3.Row, wording: str) -> list[sqlite3.Row] | None:
+        """The files of a meeting whose words `wording` stands for, from the first one on, and
+        behind them those in which nobody spoke. What is there behind these does not matter. None
+        where the words are others by now: one of the files was deleted, replaced or heard anew
+        since, or one came late."""
+        return _named(self._files(meeting), meeting, wording)
 
     def said_until(self, meeting: dict) -> int | None:
         """Up to when the words of a meeting go, None where there are none yet. Those of one whose

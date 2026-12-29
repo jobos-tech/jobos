@@ -42,7 +42,9 @@ For the owner, with the owner token and from this computer only:
                                               have no words; with `open=1` as in the list
                                               and with the turns that are there, and without
                                               it no turns as long as the meeting may be going
-                                              on or a recording of it waits to be heard
+                                              on or a recording of it waits to be heard; with
+                                              the `wording` of an earlier answer the words that
+                                              it stands for, whatever was said since
     GET  /v1/owner/jobs/<job>/notes           the notes of a job, newest change first, and
                                               those that hold the `words` asked for
     POST /v1/owner/jobs/<job>/notes           write a note, or replace the one it stands for
@@ -547,12 +549,17 @@ class Service:
 
         With `open=1` the asker says that it knows of meetings that may still be going on. A
         program that does not would drop the key that marks one, and take it for a meeting that
-        is over: an older copy of the plugin in an agent's home, or a script of the person's."""
+        is over: an older copy of the plugin in an agent's home, or a script of the person's.
+
+        With `wording` the transcript is that of the words which it stands for, so that a reading
+        in parts stays the same while the meeting goes on. The answer says of these words what
+        their `wording` is and up to when they go. The marks are of all words of the meeting."""
         open = query.get("open") == ["1"]
         if identifier is not None:
             answer = transcribe.shown(self.store, self.archive.root, job, identifier,
-                                      self.settings, open)
-            [answer["meeting"]] = self._marked(job, [answer["meeting"]])
+                                      self.settings, open, query.get("wording", [None])[0])
+            [meeting] = self._marked(job, [answer["meeting"]])
+            answer["meeting"] = {**meeting, **answer.pop("read", {})}
             return answer
         found = meetings.listed(self.store, job, _number(query, "start"),
                                 _number(query, "end"), self.settings, open)

@@ -1206,10 +1206,13 @@ class Statements:
             state = ("none" if not its else "refused" if all(one["refused"] for one in its) else
                      "older")
             marked.append({**meeting, "statements": state, "to_read": False})
+            # A meeting that goes on, or of which a file waits to be heard, has a wording as well,
+            # for its words so far.
+            whole = meeting.get("transcript", "ready") == "ready" and not meeting.get("so_far")
             # Words are looked up only of a meeting that was going on when the setting was turned
             # on. No word lies before the start of its meeting.
             if (on is not None and meeting["end"] > on and meeting["record"] == "current"
-                    and meeting["wording"] is not None
+                    and meeting["wording"] is not None and whole
                     and (state == "none" or state == "refused"
                          and sum(one["refused"] for one in its) == 1
                          and now - its[0]["at"] > AGAIN_SECONDS)
