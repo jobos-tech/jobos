@@ -373,6 +373,22 @@ class Place(unittest.TestCase):
         with self.on("linux", UV_TOOL_DIR=str(self.elsewhere), UV_TOOL_BIN_DIR="/opt/bin"):
             self.assertNamed(self.elsewhere)
 
+    def test_in_uvs_own_directory_they_are_named_to_a_terminal_that_names_another(self):
+        """Typed there, a line without them reaches the JobOS in that other directory."""
+        other = self.tmp / "other tools"
+        other.mkdir()
+        for system, env in (("linux", {}), ("darwin", {}), ("win32", {"APPDATA": str(self.data)})):
+            data = self.data if env else self.home / ".local" / "share"
+            tools = data / "uv" / "tools"
+            self.install(tools, receipt().replace("/opt/bin", "C:/opt/bin") if env else receipt())
+            for named, there in ((str(other), True), (str(self.tmp / "not there yet"), True),
+                                 (str(tools), False), (str(tools / ".." / "tools"), False),
+                                 ("", False)):
+                with self.subTest(system=system, named=named), \
+                        self.on(system, UV_TOOL_DIR=named, **env):
+                    self.assertEqual(about.named_places(), about.tool_places() if there else {})
+                    self.assertEqual(len(about.tool_places()), 2)
+
     def test_a_link_to_uvs_own_directory_is_that_directory(self):
         """And so is the directory that uv's own is a link to, as one on a larger disk."""
         own, other = self.data / "uv" / "tools", self.tmp / "other" / "uv" / "tools"

@@ -162,18 +162,23 @@ def named_places() -> dict[str, str]:
     """The variables of `tool_places` that a line for a person's terminal has to name. There are
     none where uv works in the right directory without them, which is so for nearly everybody.
 
-    Whether this process has `UV_TOOL_DIR` in its environment is no part of it, because the
-    terminal in which the line is typed can lack it. Where the usual directory cannot be told
-    the variables are named: the line is longer then, and does the right thing.
+    A JobOS in another directory than the usual one names them always, also where this process
+    has them in its environment, because the terminal in which the line is typed can lack them.
+    One in the usual directory names them only where `UV_TOOL_DIR` of this process leads to
+    another: typed in the terminal that has it, the line would reach the JobOS there. Where the
+    usual directory cannot be told the variables are named: the line is longer then, and does
+    the right thing.
     """
     places, usual = tool_places(), _usual_place()
+    told = os.environ.get("UV_TOOL_DIR") or usual       # an empty one is none to uv
     try:
         # The file system knows one directory under two spellings: through a link, and on
         # Windows in upper and in lower case.
-        if places and usual and os.path.samefile(places["UV_TOOL_DIR"], usual):
+        if places and usual and all(os.path.samefile(places["UV_TOOL_DIR"], one)
+                                    for one in (usual, told)):
             return {}
     except OSError:
-        pass        # the usual directory is not there, so this one is another
+        pass        # one of the two is not there, so it is another than this one
     return places
 
 

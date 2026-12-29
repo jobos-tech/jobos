@@ -8,6 +8,7 @@ import contextlib
 import io
 import json
 import os
+import shlex
 import subprocess
 import sys
 import unittest
@@ -89,6 +90,15 @@ class Place(Computer):
             self.assertEqual(lines.splitlines()[:3], [
                 f"Set-Content -LiteralPath '{self.tmp}' -Value $PID",
                 f"$env:UV_TOOL_DIR = '{tools}'", "$env:UV_TOOL_BIN_DIR = 'C:\\bin'"])
+
+    def test_in_the_usual_place_the_install_line_names_it_to_a_terminal_that_names_another(self):
+        self.keep(self.usual)
+        plain = f"curl -LsSf {SH} | sh"
+        with self.on("linux"):
+            self.assertEqual(update._install_line(), plain)
+            with mock.patch.dict(os.environ, {"UV_TOOL_DIR": str(self.tools)}):
+                self.assertEqual(update._install_line(), plain.replace("| sh", (
+                    f"| UV_TOOL_DIR={shlex.quote(str(self.usual))} UV_TOOL_BIN_DIR=/opt/bin sh")))
 
     def test_the_install_line_names_the_place(self):
         place = f"UV_TOOL_DIR='{self.tools}' UV_TOOL_BIN_DIR=/opt/bin"

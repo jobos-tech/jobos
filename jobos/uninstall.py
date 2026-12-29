@@ -2876,15 +2876,13 @@ def _may_remove_the_tool(plan: Plan, keep_tool: bool, report: Report) -> bool:
 def _uninstall_lines(tool: Tool) -> list[str]:
     """The line with which a person has uv remove the tool. It names the uv that was found, if one
     was: a terminal can find another one, or none. It also names the directories where uv keeps
-    this JobOS, unless uv looks there in every terminal of the account and in this one. In
-    PowerShell each of them is set in a line of its own, as `jobos update` has it."""
+    this JobOS, unless uv looks there by itself (`about.named_places`). In PowerShell each of them
+    is set in a line of its own, as `jobos update` has it."""
     windows = autostart._system() == "win32"
     called = "uv" if not tool.uv else (
         "& " + about.for_powershell(tool.uv[0]) if windows else _quoted(*tool.uv))
     line = f"{called} tool uninstall {TOOL}"
     places = about.named_places()
-    if not places and os.environ.get("UV_TOOL_DIR"):
-        places = about.tool_places()
     if windows:
         return [*about.powershell_lines(places), line]
     return [" ".join([*(f"{name}={_quoted(place)}" for name, place in places.items()), line])]

@@ -357,9 +357,9 @@ def line_for(*packages: str, anew: str | None = None) -> str:
     every package that uv holds as installed beside it (`_beside`); where that cannot be
     told, `_left_out` says so. A package that is there already is named as uv has it, unless
     `packages` gives it with a version. The line names `PYTHON` as well, for which the
-    packages of the recognizer are built. Where uv keeps this JobOS elsewhere than usual, the
-    line begins with that place (`about.line_start`), without which uv would install the
-    packages beside another JobOS.
+    packages of the recognizer are built. Where uv keeps this JobOS elsewhere than it looks by
+    itself, the line begins with that place (`about.line_start`), without which uv would install
+    the packages beside another JobOS.
 
     Both leave a package as it is that is there in the version asked for, also where one of
     its files is missing or damaged. `anew` names the one that is to be installed again.
