@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 SECONDS = {
-    "test_reader_chromeuse": 146,
+    "test_reader_chromeuse": 133,
     "test_accounts": 93,
     "test_macos_sign_build": 54,
     "test_macos_sign": 50,

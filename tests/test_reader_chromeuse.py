@@ -29,7 +29,7 @@ from unittest import mock
 from jobos import paths
 from jobos.client.reader import browser, redraw
 from jobos.client.reader.browser import Browser, BrowserError, ChromeUse, Tab
-from tests import reader_chrome
+from tests import forked, reader_chrome
 
 FAKE = r'''"""A stand-in for the browser tool.
 
@@ -493,6 +493,8 @@ class Listening:
     def close(self):
         if not self._over.is_set():
             self._over.set()
+            with contextlib.suppress(OSError):      # which ends its wait for a connection
+                socket.create_connection(("127.0.0.1", self.port), 1).close()
             self._thread.join()
             self.socket.close()
 
@@ -545,9 +547,10 @@ class Tool(unittest.TestCase):
                         JOBOS_TEST_MARK="of the test's own environment",
                         AGENT_BROWSER_SESSION="another", CHROME_USE_AUTO_UPGRADE="1")
         self.installed = True
-        patch = mock.patch.object(browser, "program", self.program)
-        patch.start()
-        self.addCleanup(patch.stop)
+        for patch in (mock.patch.object(browser, "program", self.program),
+                      mock.patch.object(subprocess, "Popen", forked.popen("fake_tool.py"))):
+            patch.start()
+            self.addCleanup(patch.stop)
         self.addCleanup(self.nothing_forbidden)
         self.table()
         self.browser()
