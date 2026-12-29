@@ -475,8 +475,8 @@ class WhatTheTextIsMadeOf(Reading):
         self.assertEqual([(one["client"], one["name"]) for one in asked["computers"]],
                          sorted([(self.made.studio, "studio"), (self.made.laptop, "laptop")]))
         self.assertEqual({tuple(sorted(one)) for one in asked["computers"]}, {tuple(sorted((
-            "client", "name", "recorded", "deleted", "unread", "failed", "pictures", "around",
-            "meetings")))})
+            "client", "name", "recorded", "deleted", "unread", "in_part", "failed", "pairings",
+            "pictures", "around", "meetings")))})
 
     def test_the_pictures_are_in_their_order_and_their_stretches_do_not_overlap(self):
         start, end = self.at(9, 40) + 7, self.at(10, 20) + 3
@@ -552,12 +552,12 @@ class WhatTheTextIsMadeOf(Reading):
                                    one["lines"][0]["text"]) for one in laptop["pictures"]],
                                  [(first, 0, 302, "one"), (second, 302, 600, "three")])
 
-    def test_the_four_lists_are_those_of_the_reading(self):
+    def test_the_five_lists_are_those_of_the_reading(self):
         start, end = self.at(9), self.at(17, 5)
         told = {one["client"]: one for one in text_search.reading(
             self.store, "acme", {}, start, end)["computers"]}
         for one in self.asked(start, end)["computers"]:
-            for name in ("recorded", "deleted", "unread", "failed"):
+            for name in ("recorded", "deleted", "unread", "in_part", "failed"):
                 self.assertEqual(one[name], told[one["client"]][name], name)
         studio = told[self.made.studio]
         self.assertEqual(studio["deleted"], [[self.at(11, 20) + 4, self.at(11, 40) + 2]])
@@ -591,8 +591,9 @@ class WhatTheTextIsMadeOf(Reading):
     def test_a_stretch_that_holds_nothing_has_its_computers(self):
         for one in self.asked(self.at(3), self.at(4))["computers"]:
             self.assertEqual({name: one[name] for name in one if name not in ("client", "name")},
-                             {name: [] for name in ("recorded", "deleted", "unread", "failed",
-                                                    "pictures", "around", "meetings")})
+                             {name: [] for name in (
+                                 "recorded", "deleted", "unread", "in_part", "failed", "pairings",
+                                 "pictures", "around", "meetings")})
 
     def test_the_text_of_the_stretch_begins_with_what_stood_there(self):
         """The mail until some seconds after 14:45, and then the call."""

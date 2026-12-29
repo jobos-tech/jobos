@@ -99,7 +99,9 @@ def told(store: Store, job: str, settings: dict, start: float, end: float, now: 
         raise TextError("bad_query", "a text begins in 1970 at the earliest")
     asked = text_search.asked(store, job, settings, start, end, now, offset, clients)
     return {"start": start, "end": end, "now": now, "text": digest.tell(asked),
-            "meetings": sorted((meeting for computer in asked["computers"]
+            "meetings": sorted(({key: value for key, value in meeting.items()
+                                 if key not in text_search.FOR_THE_CUT}
+                                for computer in asked["computers"]
                                 for meeting in computer["meetings"]),
                                key=lambda meeting: meeting["start"]),
             "reading": text_search.reading(store, job, settings, start, end, clients)}

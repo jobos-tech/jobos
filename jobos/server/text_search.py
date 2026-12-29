@@ -41,7 +41,7 @@ from typing import Collection, Iterable, Iterator
 
 from jobos import ring
 from jobos.server import (digest, engines, meetings, notes, screen_text, text_engines,
-                          timeline)
+                          timeline, transcribe)
 from jobos.server.screen_text import DAY, REACH, Texts
 from jobos.server.store import Client, Store
 
@@ -61,6 +61,9 @@ are learned, such as a panel (`digest`)."""
 
 BACK_DAYS = 7
 """How many days back recordings are read where `screen_text.back_days` does not say."""
+
+FOR_THE_CUT = ("said", "sound")
+"""What `asked` has of a meeting for the cut of a day alone. No request answers with it."""
 
 LATEST = 32_503_680_000
 """The beginning of the year 3000. Windows has no date for a moment much later than this."""
@@ -202,12 +205,19 @@ def asked(store: Store, job: str, settings: dict, start: float, end: float, now:
     The `meetings` of a computer are those that overlap the stretch, as `meetings.shown` gives them,
     without one that may still be going on.
     `around` has the pictures of the `AROUND` seconds before the stretch and after it.
+
+    More of it is for the cut of a day into stretches of work, which counts minutes: `in_part`, as
+    `reading` has it; `pairings`, the stretches in which each pairing of the computer recorded the
+    screen, as `[client, from, to]` in the order of time; and of each meeting `said`, the beginning
+    of its first turn and the end of its last as a pair, None where there are no words, and `sound`,
+    the stretches in which its sound was recorded.
     """
     missing = engines.choose(settings)[1]
     # The records give the meetings that begin in a stretch, so those of the day before are asked
     # for as well.
-    there = [meetings.shown(meeting, missing) for meeting in store.meetings(job, start - DAY, end)
-             if meeting["end"] > start]
+    there = [{**meetings.shown(meeting, missing), "said": _said(store, meeting),
+              "sound": _sound(store, meeting)}
+             for meeting in store.meetings(job, start - DAY, end) if meeting["end"] > start]
     computers = []
     for computer, pairings in _computers(store, job, clients):
         held = _held(store, job, pairings, start, end)
@@ -218,10 +228,40 @@ def asked(store: Store, job: str, settings: dict, start: float, end: float, now:
             (pictures if inside else around).append(picture)
         computers.append({
             "client": computer.id, "name": computer.name,
-            **{name: held[name] for name in ("recorded", "deleted", "unread", "failed")},
+            **{name: held[name] for name in ("recorded", "deleted", "unread", "in_part", "failed")},
+            "pairings": _by_pairing(store, job, pairings, held["recorded"], start, end),
             "pictures": pictures, "around": around,
             "meetings": [meeting for meeting in there if meeting["client"] in pairings]})
     return {"start": start, "end": end, "now": now, "offset": offset, "computers": computers}
+
+
+def _said(store: Store, meeting: dict) -> list[float] | None:
+    """When the first turn of a meeting begins, and when the last one to end does. None where it has
+    no transcript yet, and where nobody said a word."""
+    # The records lie in the server's data directory (`run.store_path`).
+    document = transcribe.published(store, store.path.parent, meeting) or {}
+    turns = document.get("turns")
+    if not turns:
+        return None
+    return [min(turn["start"] for turn in turns), max(turn["end"] for turn in turns)]
+
+
+def _sound(store: Store, meeting: dict) -> list[list[int]]:
+    """The stretches of a meeting in which its sound was recorded."""
+    files = store.segments(meeting["job"], meeting["start"], meeting["end"], ring.AUDIO)
+    return _joined((file["start"], ring.period_end(file["start"]) if file["ended"] is None
+                    else file["ended"]) for file in files if file["client"] == meeting["client"])
+
+
+def _by_pairing(store: Store, job: str, pairings: list[str], recorded: list[list[float]],
+                start: float, end: float) -> list[list]:
+    """The stretches in which the pairings of one computer recorded its screen, each with its
+    pairing. `recorded` are those of all of them together."""
+    if len(pairings) == 1:
+        return [[*pairings, *span] for span in recorded]
+    return sorted(([pairing, *span] for pairing in pairings
+                   for span in _held(store, job, [pairing], start, end)["recorded"]),
+                  key=lambda one: (one[1:], one[0]))
 
 
 # What was asked for
