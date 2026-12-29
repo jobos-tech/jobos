@@ -2438,9 +2438,12 @@ def _system_keeps(dirs: paths.Dirs, settings: dict | None,
             "System Settings can go on listing JobOS under Privacy & Security and, for what "
             "started at login, under General, Login Items. There a row is selected and removed "
             "with the minus sign. A recorder that was started in a terminal has recorded with the "
-            "terminal's permissions, which are the terminal's and stay."
-            + (" It can also stand under Notifications."
-               if any(role.name == "icon" for role in roles) else "")))
+            "terminal's permissions, which are the terminal's and stay."))
+        if any(role.name == "icon" for role in roles):
+            said.append((
+                "your answer to whether JobOS may give notifications",
+                "macOS remembers whether JobOS may give notifications, and does not ask again when "
+                "JobOS is installed anew."))
     return said
 
 

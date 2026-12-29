@@ -232,13 +232,15 @@ class OnAMac(Computer):
             "The icon runs: it was started after this command had looked for one. "))
 
     def test_what_macos_keeps_of_the_notifications_is_said(self):
-        rows = "It can also stand under Notifications."
+        """A person who had said no would wait for the question after a new installation."""
         self.app(self.place)
         self.entry("client")
-        [(_, said)] = uninstall.look(self.dirs).system
-        self.assertNotIn(rows, said)
+        [rows] = uninstall.look(self.dirs).system
         self.entry("icon")
-        self.assertIn(rows, str(uninstall.look(self.dirs).system))
+        self.assertEqual(list(uninstall.look(self.dirs).system), [rows, (
+            "your answer to whether JobOS may give notifications",
+            "macOS remembers whether JobOS may give notifications, and does not ask again when "
+            "JobOS is installed anew.")])
 
 
 class OnTheOtherSystems(Computer):
