@@ -1236,6 +1236,11 @@ class Others(Plan):
                 for listed, said in (
                         ([uninstall.Process(4711, 1, "server", None),
                           uninstall.Process(4712, 4711, "server", None)], self.PLAIN),
+                        # The one that a role of the other kind has started is told as well.
+                        ([uninstall.Process(4712, 1, "server", None),
+                          uninstall.Process(4715, 4712, "client", None)],
+                         f"{self.PLAIN} and a JobOS whose home cannot be told (its recorder runs "
+                         "as process 4715)"),
                         ([uninstall.Process(4715, 1, "server", theirs)], self.PLAIN),
                         ([uninstall.Process(4715, 1, "server", None)],
                          "a JobOS whose home cannot be told (its server runs as process 4715)"),

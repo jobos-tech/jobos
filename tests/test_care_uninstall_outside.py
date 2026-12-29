@@ -412,10 +412,12 @@ class Application(Shared):
                 self.app()
                 self.assertEqual(self.step().left, [])
         self.app()
+        self.put(self.home / "Library" / "Preferences" / "tech.jobos.recorder.plist")
         with mock.patch.dict(os.environ, {"FAKE_REFUSES": "defaults", "FAKE_REFUSAL": "no."}):
-            self.assertEqual(self.step().left, [
-                "The application's preferences: `defaults delete tech.jobos.recorder` failed: no. "
-                "`defaults delete tech.jobos.recorder` removes them."])
+            report = self.step()
+        self.assertEqual((report.left, report.kept), ([
+            "The application's preferences: `defaults delete tech.jobos.recorder` failed: no. "
+            "`defaults delete tech.jobos.recorder` removes them."], []), "it is said once")
         self.assertFalse(self.place.exists())
 
     def test_the_file_of_its_preferences_goes_once_nothing_is_in_it(self):
@@ -453,6 +455,7 @@ class Application(Shared):
         for name in ("tech.jobos.asking", "tech.jobos.asking.12a", "a.tech.jobos.asking.12",
                      "tech.jobos.asking.12/x", "tech.jobos.asking.13"):
             self.neighbor(made[0], name)
+        self.put(self.temp / "tech.jobos.asking.12a", 0)
         thing = uninstall.Thing("empty files that the application left behind", self.temp)
         self.assertIn(thing, uninstall.look(self.dirs).removed)
         self.listed = self.another_home()
