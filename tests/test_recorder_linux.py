@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -82,7 +83,8 @@ class Writer:
     supervisor's work that follows the capture module's answers.
 
     A writer is an ffmpeg process, fed by a second one where the capture module names a
-    feeder. It starts again for each file unless the capture module says that its feeder lasts.
+    feeder. It starts again for each file unless the capture module says that the writer lasts,
+    and where the module asks for it.
     """
 
     def __init__(self, name, cfg):
@@ -96,7 +98,8 @@ class Writer:
         self.next_start_at = 0.0
         self.started_at = 0.0
         self.segment_started_at = 0.0
-        self.restarts = 0
+        self.renew = False
+        self.restarts = self.renewed = 0
 
     def alive(self):
         return (self.proc is not None and self.proc.poll() is None
@@ -139,9 +142,12 @@ class Writer:
             self.stop()
             return
         period = self.cfg["segment_seconds"]
-        if (self.alive() and self.name not in self.capture.lasting
-                and time.time() // period != self.segment_started_at // period):
+        over = (self.name not in self.capture.lasting
+                and time.time() // period != self.segment_started_at // period)
+        if self.alive() and (over or self.renew):
             ended = self.proc, self.feeder
+            self.renewed += self.renew
+            self.renew = False
             self.start()
             self.end(*ended)
         if not self.alive():
@@ -206,7 +212,7 @@ class OnEverySystem(unittest.TestCase):
 
     def test_on_x11_ffmpeg_reads_the_display_itself(self):
         self.capture.session = ("5", "x11")
-        self.assertEqual(self.capture.lasting, ())
+        self.assertEqual(self.capture.lasting, ("audio",))
         self.assertIsNone(self.capture.video_arguments())
         self.assertIsNone(self.capture.feeder_command("video"))
         self.assertIsNone(self.capture.feeder_command("audio"))
@@ -214,7 +220,7 @@ class OnEverySystem(unittest.TestCase):
     def test_on_wayland_one_feeder_hands_ffmpeg_the_picture_already_encoded(self):
         self.capture.session = ("5", "wayland")
         self.capture.socket = Path("holder.sock")
-        self.assertEqual(self.capture.lasting, ("video",))
+        self.assertEqual(self.capture.lasting, ("video", "audio"))
         self.assertEqual(self.capture.video_arguments(), ("x264enc", [
             "-fpsprobesize", "0", "-analyzeduration", "100000", "-fflags", "+genpts",
             "-f", "h264", "-framerate", "30", "-i", "-", "-c", "copy"]))
@@ -306,6 +312,7 @@ class Desktop(unittest.TestCase):
             case "$1" in
                 get-default-sink) cat sink ;;
                 get-default-source) cat source ;;
+                list) test "$2" = short && cat "$3" ;;
                 *) exit 1 ;;
             esac""")
         self.sound("headset", "microphone")
@@ -321,9 +328,15 @@ class Desktop(unittest.TestCase):
     def fact(self, name, text):
         (self.facts / name).write_text(text)
 
-    def sound(self, output, source):
+    def sound(self, output, source, output_number=3, source_number=4):
+        """The default devices, "" for none, among others of the sound server."""
         self.fact("sink", output)
         self.fact("source", source)
+        for listed, name, number in (("sinks", output, output_number),
+                                     ("sources", source, source_number)):
+            self.fact(listed, "".join(
+                f"{line}\tmodule-alsa-card.c\ts16le 2ch 48000Hz\tRUNNING\n" for line in (
+                    "1\tanother", f"2\t{name}.2", *([f"{number}\t{name}"] if name else []))))
 
     def session(self, sid, **properties):
         """What logind says about one session: a local login of a user on a seat, in front of
@@ -534,17 +547,17 @@ class Recording(Desktop):
         self.assertEqual(self.answer(consent="granted")["gate"], "recording")
         return self.capture.holder
 
-    def test_on_x11_both_writers_start_again_for_each_file(self):
+    def test_on_x11_the_picture_starts_again_for_each_file_and_the_sound_goes_on(self):
         self.tick()
-        self.assertEqual(self.capture.lasting, ())
-        before = [writer.proc for writer in self.writers]
+        picture, sound = (writer.proc for writer in self.writers)
         for writer in self.writers:
             self.assertIsNone(writer.feeder)
             writer.segment_started_at -= 301
         self.tick()
-        for old, writer in zip(before, self.writers):
-            self.assertIsNot(writer.proc, old)
-            self.assertEqual(old.signals, [signal.SIGINT])
+        self.assertIsNot(self.video.proc, picture)
+        self.assertEqual(picture.signals, [signal.SIGINT])
+        self.assertIs(self.audio.proc, sound)
+        self.assertEqual(sound.signals, [])
         self.assertTrue(self.recording())
 
     def test_an_x11_login_behind_another_session_stops_both_writers_until_it_is_in_front(self):
@@ -665,9 +678,7 @@ class Recording(Desktop):
         self.assertIn(":4", self.video.proc.args)
 
     def test_sound_follows_the_default_devices_and_a_missing_one_is_paced_silence(self):
-        before = time.monotonic()
         self.tick()
-        after = time.monotonic()
         command = self.audio.proc.args
         self.assertIn("@DEFAULT_MONITOR@", command)
         self.assertIn("@DEFAULT_SOURCE@", command)
@@ -675,31 +686,65 @@ class Recording(Desktop):
         self.assertEqual(command[-5:-1], ["-map", "0:a", "-map", "1:a"])
         self.sound("speakers", "microphone")
         self.tick()
-        # The devices are compared every 30 seconds, not on every pass: the next look is
-        # still the one that the first pass set, 30 seconds after the writer's start.
-        self.assertEqual(self.audio.restarts, 1)
-        self.assertGreaterEqual(self.capture.check_at, before + 30)
-        self.assertLessEqual(self.capture.check_at, after + 30)
-        self.capture.check_at = 0
-        self.tick()
-        self.assertEqual(self.audio.restarts, 2)
-        self.capture.check_at = 0
-        self.tick()
-        self.assertEqual(self.audio.restarts, 2)
+        self.assertEqual(self.audio.renewed, 0, "the devices are not compared on every pass")
+        self.look()
+        self.assertEqual(self.audio.renewed, 1)
+        self.look()
+        self.assertEqual(self.audio.renewed, 1)
         # The default input is the monitor of the output: there is no microphone.
         self.sound("speakers", "speakers.monitor")
-        self.capture.check_at = 0
-        self.tick()
-        self.assertEqual(self.audio.restarts, 3)
+        self.look()
+        self.assertEqual(self.audio.renewed, 2)
         self.assertEqual(self.audio.proc.args.count("-re"), 1)
         self.assertNotIn("@DEFAULT_SOURCE@", self.audio.proc.args)
         self.sound("", "")
-        self.capture.check_at = 0
-        self.tick()
-        self.assertEqual(self.video.restarts, 1)
+        self.look()
+        self.assertEqual([writer.restarts for writer in self.writers], [1, 1])
+        self.assertEqual((self.video.renewed, self.audio.renewed), (0, 3))
         command = self.audio.proc.args
         self.assertEqual(command.count("anullsrc=r=48000:cl=mono"), 2)
         self.assertEqual(command.count("-re"), 2)
+
+    def look(self):
+        """A pass in which the capture module looks at the default devices."""
+        self.capture.check_at = 0
+        self.tick()
+
+    def test_a_device_that_was_away_and_has_its_name_back_is_read_anew(self):
+        """What read from it was moved to another device meanwhile, or has lost its sound."""
+        self.tick()
+        for changed in ({"output_number": 9}, {"output_number": 9, "source_number": 10}):
+            self.sound("headset", "microphone", **changed)
+            before = self.audio.renewed
+            self.look()
+            self.assertEqual(self.audio.renewed, before + 1, changed)
+            self.look()
+            self.assertEqual(self.audio.renewed, before + 1, "the same devices again")
+
+    def test_the_devices_are_looked_at_every_thirty_seconds_and_when_a_period_ends(self):
+        """At the end of a period too, where the sound had a new writer for its next file once:
+        whoever puts on a headset in a call loses no more of it than then."""
+        clock = [T0 + 0.0]
+        self.enterContext(mock.patch.object(linux, "time", types.SimpleNamespace(
+            **{**vars(time), "time": lambda: clock[0], "monotonic": lambda: clock[0] - T0})))
+        looks, defaults = [], linux.defaults
+        self.enterContext(mock.patch.object(
+            linux, "defaults", lambda: looks.append(clock[0] - T0) or defaults()))
+        self.capture.signal(self.desktop_signal)
+        self.audio.start()
+        for passed in range(5, 620, 5):
+            clock[0] = T0 + passed
+            self.capture.signal(self.desktop_signal)
+        self.assertEqual(looks[:11], [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300])
+        self.assertEqual(self.audio.renew, False)
+        # A look between two others, as at the start of a writer, moves those after it.
+        clock[0] = T0 + 885
+        self.capture.audio_inputs()
+        looks.clear()
+        for passed in range(890, 945, 5):
+            clock[0] = T0 + passed
+            self.capture.signal(self.desktop_signal)
+        self.assertEqual(looks, [900, 930])
 
     def test_a_token_that_needs_the_dialog_is_tried_once_even_across_a_restart(self):
         self.wayland()
@@ -823,7 +868,7 @@ class Recording(Desktop):
         # A feeder of its own for the next file would have no picture until the screen changes.
         self.assertIs(self.video.feeder, feeder)
         self.assertEqual(feeder.signals, [])
-        self.assertIsNot(self.audio.proc, sound)
+        self.assertIs(self.audio.proc, sound)
         self.assertIs(self.capture.holder, holder)
         self.assertEqual(holder.signals, [])
         self.capture.pause.touch()
@@ -1795,7 +1840,7 @@ class SegmentFiles(Encoders):
             "-frames:v", "30", "-c:v", "libx264", "-tune", "zerolatency", "-f", "h264", "-"])
         self.assertEqual(sum(len(file) for file in self.cut(stream)), 30)
 
-        with mock.patch.object(linux, "defaults", return_value=("", "")):
+        with mock.patch.object(linux, "defaults", return_value=(("", ""), ("", ""))):
             inputs = self.capture.audio_inputs()
         far, near = self.capture.audio_maps
         sound = self.ring / ring.segment_name("a", T0)

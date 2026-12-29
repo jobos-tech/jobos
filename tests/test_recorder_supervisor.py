@@ -1320,6 +1320,109 @@ class CaptureSeam(Case):
         clock[0] += 30
         self.assertEqual((audio.tick(True)["restarts"], len(children)), (2, 4))
 
+    def writing_sound(self, second, lasting=("audio",)):
+        """A sound writer that was started at this second of a period and has begun its file.
+        Returns the writer, a clock that it reads, and what it does from now on: `start` for new
+        programs and `end` for the end of the old ones."""
+        self.launcher()
+        made = self.capturing_ring()
+        made.capture.lasting = lasting
+        audio, clock, done = made.writers[1], [float(T0 + second)], []
+        self.enterContext(mock.patch.object(S, "now", side_effect=lambda: clock[0]))
+        audio.tick(True)
+        put(self.root, "a", T0 + second, 100, mtime=clock[0])
+        start, end = audio.start, audio._stop_pair
+        self.enterContext(mock.patch.object(audio, "start", lambda: (
+            done.append("start"), start())))
+        self.enterContext(mock.patch.object(audio, "_stop_pair", lambda *pair: (
+            done.append("end"), end(*pair))))
+        return audio, clock, done
+
+    def test_new_programs_that_are_asked_for_begin_before_the_old_ones_end(self):
+        audio, clock, done = self.writing_sound(100)
+        clock[0] += 5
+        self.assertEqual((audio.tick(True)["state"], done), ("running", []))
+        old = audio.feeder, audio.proc
+        audio.renew = True
+        clock[0] += 5
+        state = audio.tick(True)
+        self.assertEqual(done, ["start", "end"])
+        self.assertNotIn(audio.proc, old)
+        for child in old:
+            child.send_signal.assert_called_once()
+        self.assertEqual((state["state"], state["alive"], state["restarts"]),
+                         ("running", True, 1), "a new file is no restart")
+        self.assertIn("audio: a new file with new programs, because they are asked for",
+                      self.log_text())
+        clock[0] += 5
+        audio.tick(True)
+        self.assertEqual(done, ["start", "end"], "it was asked for once")
+
+    def test_two_encoders_that_name_their_files_never_begin_one_in_the_same_second(self):
+        """So the old one ends first where it can make its cut meanwhile, and where it has just
+        begun a file. `begun` is when it began the newest of its files."""
+        audio, clock, done = self.writing_sound(100)
+        for second, begun, first in ((289.9, 100, "start"), (290.0, 100, "end"),
+                                     (299.9, 100, "end"), (300.1, 100, "end"),
+                                     (300.9, 300, "end"), (301.0, 300, "start")):
+            with self.subTest(second=second, begun=begun):
+                for name in segment_files(self.root):
+                    os.remove(os.path.join(self.root, name))
+                put(self.root, "a", T0 + begun, 100)
+                audio.encoders = [(audio.proc, ring.segment_name("a", T0 + 100))]
+                clock[0] = T0 + second
+                done.clear()
+                audio.renew = True
+                audio.tick(True)
+                self.assertEqual(done, ["start", "end"] if first == "start" else ["end", "start"])
+                self.assertTrue(audio.alive())
+
+    def test_an_encoder_that_has_begun_no_file_so_far_ends_before_the_next_one_starts(self):
+        audio, clock, done = self.writing_sound(100)
+        os.remove(os.path.join(self.root, ring.segment_name("a", T0 + 100)))
+        clock[0] += 5
+        audio.renew = True
+        audio.tick(True)
+        self.assertEqual(done, ["end", "start"])
+
+    def test_a_writer_of_one_file_gets_new_programs_at_any_moment(self):
+        """The recorder names its file."""
+        audio, clock, done = self.writing_sound(100, lasting=())
+        clock[0] = T0 + 299.5
+        audio.renew = True
+        audio.tick(True)
+        self.assertEqual(done, ["start", "end"])
+        self.assertEqual(os.path.basename(audio.proc.args[-1]), ring.segment_name("a", T0 + 299))
+
+    def test_a_cut_of_the_sound_that_ffmpeg_does_not_make_is_made_with_new_programs(self):
+        """It cuts by the packets of its first input, and none come where that has ended. And
+        where the computer slept from one period into a later part of another, it sees no
+        boundary."""
+        audio, clock, done = self.writing_sound(100)
+        clock[0] = T0 + 310.0
+        self.assertEqual((audio.tick(True)["state"], done), ("running", []))
+        clock[0] = T0 + 310.1
+        self.assertEqual(audio.tick(True)["state"], "running")
+        self.assertEqual(done, ["end", "start"])
+        self.assertIn("because ffmpeg has not begun one for this period", self.log_text())
+        # The next writer has begun no file so far, and is left to it.
+        clock[0] += 5
+        audio.tick(True)
+        self.assertEqual(done, ["end", "start"])
+
+    def test_a_cut_of_the_picture_is_waited_for(self):
+        """It comes with a key frame, and how far those are apart is a setting."""
+        self.launcher()
+        made = self.capturing_ring()
+        made.capture.lasting = ("video",)
+        video, clock = made.writers[0], [T0 + 100.0]
+        self.enterContext(mock.patch.object(S, "now", side_effect=lambda: clock[0]))
+        video.tick(True)
+        put(self.root, "v", T0 + 100, 100, mtime=clock[0])
+        encoder, clock[0] = video.proc, T0 + 340.0
+        video.tick(True)
+        self.assertIs(video.proc, encoder)
+
     def test_a_feeder_is_started_first_and_its_output_given_to_the_encoder(self):
         children = self.launcher()
         made = self.capturing_ring()

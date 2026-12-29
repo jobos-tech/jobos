@@ -412,6 +412,32 @@ class ASoundThatFfmpegCuts(Recording):
         # Until the recorder has ended: then no encoder has a file open.
         self.assertEqual(sorted(self.uploader.run_once(quiet=0.0).sent), new)
 
+    def test_an_encoder_that_could_not_be_ended_still_has_the_newest_of_its_files_open(self):
+        """The one that was started in its place has begun a file as well by then."""
+        said = []
+
+        @staticmethod
+        def hangs(_encoder, _feeder):
+            """`_stop_pair` with a program that no signal ends."""
+
+        def new_programs():
+            self.moment += 100
+            self.made.writers[1].renew = True
+
+        def begins():
+            self.assertEqual(len(self.encoders), 3)
+            recorders.put(self.root, "a", T0 + 110)
+
+        def look(finish=False):
+            said.append(self.says()["a"])
+            if finish:
+                self.encoders[1].finish()
+
+        with mock.patch.object(S.Writer, "_stop_pair", hangs):
+            self.record(lambda: self.begins(T0 + 10), new_programs, begins, lambda: look(True),
+                        look)
+        self.assertEqual(said, [ring.segment_name("a", T0 + 10), ring.segment_name("a", T0 + 110)])
+
 
 class WhoIsBelieved(unittest.TestCase):
     """What a pass goes by: the status that it finds and the lock on the ring."""

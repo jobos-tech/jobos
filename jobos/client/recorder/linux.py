@@ -286,9 +286,20 @@ def display_environment() -> dict:
     return env
 
 
-def defaults() -> tuple[str, str]:
-    """The sound server's default output and default input, each "" when there is none."""
-    return _output("pactl", "get-default-sink"), _output("pactl", "get-default-source")
+def defaults() -> tuple[tuple[str, str], tuple[str, str]]:
+    """The sound server's default output and default input, each as its name and its number, both
+    "" when there is none.
+
+    The server gives a device its number when it appears. A headset that was unplugged and is
+    there again has its name back, but not its number, and what read from it before was moved to
+    another device meanwhile or has lost its sound.
+    """
+    found = []
+    for name, kind in ((_output("pactl", "get-default-sink"), "sinks"),
+                       (_output("pactl", "get-default-source"), "sources")):
+        listed = [line.split("\t") for line in _output("pactl", "list", "short", kind).splitlines()]
+        found.append((name, next((line[0] for line in listed if line[1:2] == [name]), "")))
+    return found[0], found[1]
 
 
 def _size_and_time(segment) -> tuple[int, float]:
@@ -418,12 +429,12 @@ class Capture:
     def audio_inputs(self) -> list[str]:
         """ffmpeg's input arguments for the far and the near side, in that order.
 
-        The default devices are looked up at every start of the sound writer, also when it only
-        starts its next file. A side without a device gets silence, so that every file has both
+        The default devices are looked up at every start of the sound writer, and from then on by
+        `_follow_devices`. A side without a device gets silence, so that every file has both
         tracks.
         """
-        self.devices = sink, source = defaults()
-        self.check_at = time.monotonic() + 30
+        self.devices = (sink, _), (source, _) = defaults()
+        self._look_later()
         # Without a microphone the default input can be the monitor of the output, which would
         # record the far side twice.
         microphone = source and not source.endswith(".monitor")
@@ -450,12 +461,15 @@ class Capture:
 
     @property
     def lasting(self) -> tuple[str, ...]:
-        """The writers whose feeder serves the whole session while ffmpeg cuts the files.
+        """The writers whose programs serve the whole session while ffmpeg cuts the files.
 
-        On Wayland that is the picture: a second reader of a share has no picture for as long
-        as the screen stands still, so a feeder per file would leave a gap at the start of each.
+        One is the sound. An ffmpeg takes about half a second to connect to the two devices and
+        to begin its file, and the one before it can end sooner. With one for each file up to 0.4
+        seconds were in neither, and up to 0.3 in both. On Wayland the picture is one as well: a
+        second reader of a share has no picture for as long as the screen stands still, so a
+        feeder per file would leave a gap at the start of each.
         """
-        return ("video",) if self.wayland else ()
+        return ("video", "audio") if self.wayland else ("audio",)
 
     def video_arguments(self):
         """What encodes the picture, for the status, and the arguments by which the writer's
@@ -743,11 +757,22 @@ class Capture:
                 if writer.proc or writer.feeder:
                     writer.stop()
             return ""
-        if self.audio.alive() and time.monotonic() >= self.check_at:
-            self.check_at = time.monotonic() + 30
-            if defaults() != self.devices:
-                self.audio.stop()
+        self._follow_devices()
         return display
+
+    def _look_later(self) -> None:
+        """Set the time of the next look at the default devices: in thirty seconds, or at the end
+        of the period where that comes first."""
+        period = self.cfg["segment_seconds"]
+        self.check_at = time.monotonic() + min(30, period - time.time() % period)
+
+    def _follow_devices(self) -> None:
+        """Have the sound's writer replaced where a default device has changed. The writer reads
+        the devices that were the default ones when it was started."""
+        if self.audio.alive() and time.monotonic() >= self.check_at:
+            self._look_later()
+            if defaults() != self.devices:
+                self.audio.renew = True
 
     def report(self, segments) -> dict:
         """The state of capture for the status file. `segments` are the ring's video segments,

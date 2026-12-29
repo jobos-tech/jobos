@@ -114,6 +114,16 @@ file of the sound that is begun within this time after a boundary is ended at on
 file has its name and replaces it: what it held of the sound, less than a tenth of a second, is in
 no file."""
 
+NEAR_A_CUT_SECONDS = 10
+"""How close to a boundary the recorder leaves a writer whose files ffmpeg cuts to that cut.
+
+Before the boundary such a writer is not replaced by starting the next one first
+(`Writer.may_overlap`). Both name their files by the second in which they begin them, so the new one
+could begin its first file in the second in which the old one makes its cut, and the two would write
+one file. An encoder that is told to end has ended eight seconds later at the latest
+(`Writer._stop_pair`). After the boundary the cut of the sound has this long to be made
+(`Writer.cut_missed`)."""
+
 VAAPI_FILTERS = ("crop=trunc(iw/2)*2:trunc(ih/2)*2,hwupload,"
                  "scale_vaapi=format=nv12:out_range=tv:out_color_matrix=bt709:"
                  "out_color_primaries=bt709:out_color_transfer=bt709")
@@ -765,6 +775,9 @@ class Writer:
         self.idle_since: float | None = None
         self.next_start_at = 0.0
         self.segment_started_at = 0.0
+        # Whether the next pass is to give this writer new programs and with them a new file,
+        # although the present one is not over: the capture module asks for it here.
+        self.renew = False
         # Video only: the encoder this run has settled on (None until the first start), and
         # how many times in a row it ended soon after starting.
         self.encoder: str | None = None
@@ -866,7 +879,7 @@ class Writer:
                 self.pattern()]
 
     def cut_by_ffmpeg(self) -> bool:
-        """Whether this writer's feeder goes on from file to file, so that ffmpeg cuts them."""
+        """Whether this writer's programs go on from file to file, so that ffmpeg cuts them."""
         return bool(self.capture) and self.name in self.capture.lasting
 
     def feeder_command(self) -> list[str] | None:
@@ -942,6 +955,7 @@ class Writer:
 
     def start(self) -> None:
         """Start the encoder on a new file, and before it the feeder if this writer has one."""
+        self.renew = False
         target = self.target()
         command = self.video_command(target) if self.name == "video" else self.audio_command(target)
         feed = self.feeder_command()
@@ -1014,14 +1028,53 @@ class Writer:
                 except (OSError, subprocess.TimeoutExpired):
                     pass
 
-    def roll_due(self) -> bool:
-        """Whether this writer's file is over: the wall clock has passed a period's boundary
-        since the file was opened. Never for a writer whose files ffmpeg cuts, which it does
-        on the same boundaries."""
-        if self.cut_by_ffmpeg() or not self.alive():
+    def roll_due(self, listing: Listing | None = None) -> bool:
+        """Whether this writer is to begin a file with new programs: `renew` asks for it, or the
+        wall clock has passed a period's boundary since the file was opened. ffmpeg cuts the files
+        of a writer that lasts on the same boundaries, so there it is only where that cut has not
+        been made."""
+        if not self.alive():
             return False
+        if self.renew:
+            return True
+        if self.cut_by_ffmpeg():
+            return self.name == "audio" and self.cut_missed(listing)
         period = self.cfg["segment_seconds"]
         return int(now() // period) != int(self.segment_started_at // period)
+
+    def cut_missed(self, listing: Listing | None = None) -> bool:
+        """Whether an ffmpeg that cuts the files of the sound still writes one of an earlier
+        period, `NEAR_A_CUT_SECONDS` after the boundary.
+
+        It makes the cut with the first packet of its first stream after the boundary. None comes
+        any more where that input has ended, as with a device that is gone. And where the computer
+        has slept, ffmpeg sees that a boundary has passed only if the present period is less far
+        on than the one was in which it fell asleep. What it would go on to write is beyond the
+        end that a file of that name can have.
+        """
+        t, period, began = now(), self.cfg["segment_seconds"], self.began(listing)
+        return (began is not None and began < t // period * period
+                and t % period > NEAR_A_CUT_SECONDS)
+
+    def began(self, listing: Listing | None = None) -> int | None:
+        """The second in the name of the file that this writer has open, None where it has none."""
+        name = self.writing(listing or Listing(self.cfg["root"], [self.prefix]))
+        return ring.parse_name(name)[1] if name else None
+
+    def may_overlap(self, listing: Listing | None = None) -> bool:
+        """Whether the next encoder may begin its file while this one still writes.
+
+        The supervisor names the file of an encoder that writes one, so it may. An encoder that
+        cuts its files itself names them itself, by the second in which it begins each. The next
+        one may be started beside it only where the two cannot begin a file in the same second:
+        this one has made its cut for the present period, in an earlier second, and the next cut
+        is more than `NEAR_A_CUT_SECONDS` away.
+        """
+        if not self.cut_by_ffmpeg():
+            return True
+        t, period, began = now(), self.cfg["segment_seconds"], self.began(listing)
+        return (began is not None and t // period * period <= began < int(t)
+                and period - t % period > NEAR_A_CUT_SECONDS)
 
     def alive(self) -> bool:
         """Whether the encoder runs and, where this writer has one, the feeder as well."""
@@ -1058,15 +1111,17 @@ class Writer:
         At a change of files two encoders run, and the file is that of the older one until it
         has ended, also where it could not be ended in time (`_stop_pair`). Where ffmpeg cuts the
         files, it ends one before it opens the next, so the newest that this encoder has begun is
-        the open one. `listing` is the pass's read of the ring.
+        the open one: the newest of the track, or of those before the first that the next encoder
+        can have begun. `listing` is the pass's read of the ring.
         """
         self.encoders = [one for one in self.encoders if one[0].poll() is None]
         if not self.encoders:
             return None
-        _encoder, name = self.encoders[0]
+        (_encoder, name), later = self.encoders[0], self.encoders[1:2]
         if self.cut_by_ffmpeg():
             begun = (os.path.basename(path) for path, *_ in listing.segments(self.prefix))
-            return max((one for one in begun if one >= name), default=None)
+            return max((one for one in begun if one >= name
+                        and all(one < next_name for _encoder, next_name in later)), default=None)
         return name
 
     # -- supervision -----------------------------------------------------------------------
@@ -1098,19 +1153,27 @@ class Writer:
             return self._state("no_signal", alive=False)
         if self.stopped():
             return self._state("waiting")
-        if self.roll_due():
+        if self.roll_due(listing):
             # The next file is opened before this one is closed: closing first would lose all of
             # the time that a new writer takes to start. Where that takes longer than the end of
             # the old one, the rest of it is lost all the same, and a module whose source is like
-            # that names its writers in `lasting`, as macOS's does for the picture. Where it does
-            # not, the two files overlap by less than a second, and a reader joins them there
-            # anyway.
+            # that names its writers in `lasting`, as macOS's does for the picture, and Linux's for
+            # the sound. Where it does not, the two files overlap by less than a second, and a
+            # reader joins them there anyway.
             old_proc, old_feeder = self.proc, self.feeder
             self._account_segment(old_proc)
             self.encoder_failures = 0       # this one ran a whole period
+            if self.cut_by_ffmpeg():
+                log(self.logfh, f"{self.name}: a new file with new programs, because "
+                                + ("they are asked for" if self.renew else
+                                   "ffmpeg has not begun one for this period"))
+            overlap = self.may_overlap(listing)
+            if not overlap:
+                self._stop_pair(old_proc, old_feeder)
             self.start()
             self.restarts -= 1              # a new file is not a restart
-            self._stop_pair(old_proc, old_feeder)
+            if overlap:
+                self._stop_pair(old_proc, old_feeder)
             # The old feeder can tell only now that the person has stopped the recording, where the
             # module names codes for that (`stop_codes`). No module is told of any other end here.
             # A feeder that was killed because it did not end has said nothing.
