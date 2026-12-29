@@ -736,7 +736,8 @@ Nothing is started for a meeting. A recorded computer delivers its sound as two 
 plays and its microphone, and the running server takes a stretch in which the computer played
 sound for a meeting, whatever the microphone heard. It works in the five-minute periods of the
 recordings: a meeting begins and ends with a period, has one period added at each end, and is
-listed some ten minutes after the last period with sound has ended.
+listed when two periods without sound have followed its last one with sound. That is some ten
+minutes after that one ended, or some twelve where the computer has delivered nothing more.
 
 Two limits follow from that. A call that is taken on another device plays nothing on the recorded
 computer and is not found. And any sound that the computer plays for about a minute, a video for

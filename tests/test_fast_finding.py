@@ -583,5 +583,24 @@ class TheRecordsForm(unittest.TestCase):
         self.assertEqual([one["open"] for one in store.meetings("acme")], [0, 0])
 
 
+class WhatTheDocumentsSay(unittest.TestCase):
+    def test_the_times_of_the_rule_are_those_of_the_code(self):
+        root = Path(__file__).resolve().parents[1]
+        readme, architecture, protocol = (
+            " ".join((root / document).read_text(encoding="utf-8").split())
+            for document in ("README.md", "ARCHITECTURE.md", "docs/protocol.md"))
+        late, clock = ring.LATE_SECONDS, meetings.DELIVERY
+        self.assertIn(f"reaches the period's end to within {late} seconds, or once {clock} seconds "
+                      "have passed since that end", protocol)
+        self.assertIn(f"once its sound reaches its end to within {late} seconds, and otherwise "
+                      f"{clock} seconds after its end by the server's clock", architecture)
+        self.assertIn(f"{P} seconds at the most; {P} seconds for as long as it is not over",
+                      architecture)
+        silence = (meetings.GAP_PERIODS + 1) * P
+        self.assertEqual((silence, silence + clock), (10 * 60, 12 * 60))
+        self.assertIn("some ten minutes after that one ended, or some twelve where the computer "
+                      "has delivered nothing more", readme)
+
+
 if __name__ == "__main__":
     unittest.main()

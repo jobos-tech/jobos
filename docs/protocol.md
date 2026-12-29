@@ -480,7 +480,9 @@ The server relies on this in three places:
 - The picture of a moment is cut from the `v` file that was being written then, at as many
   seconds into the file as the moment lies after the start in the file's name. So the time
   stamps inside a file count from the moment in its name.
-- Meetings are found from the sound of whole periods, one period against the others.
+- Meetings are found from the sound of each period, against that of the others. The server awaits
+  no more sound of a period once what it has, counted from the moment in the file's name, reaches
+  the period's end to within 10 seconds, or once 120 seconds have passed since that end.
 
 ### What the file holds
 

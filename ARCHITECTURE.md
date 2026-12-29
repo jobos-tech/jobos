@@ -627,8 +627,10 @@ GET  /v1/owner/jobs/<job>/timeline        stretches of recording; with sound=1, 
 GET  /v1/owner/jobs/<job>/frame?at=...    the screen at a moment, as a JPEG; with a fraction of a
                                           second, the picture that was read at that moment
 GET  /v1/owner/jobs/<job>/meetings        the meetings found in the recordings, each with
-                                          whether the job's notes hold a record of it
-GET  /v1/owner/jobs/<job>/meetings/<id>   one meeting with the turns of its transcript
+                                          whether the job's notes hold a record of it; with
+                                          open=1, also those that may still be going on
+GET  /v1/owner/jobs/<job>/meetings/<id>   one meeting with the turns of its transcript; one that
+                                          may still be going on has them only with open=1
 GET  /v1/owner/jobs/<job>/notes           POST /v1/owner/jobs/<job>/notes
 GET  /v1/owner/jobs/<job>/notes/<id>      POST /v1/owner/jobs/<job>/notes/<id>/remove
 GET  /v1/owner/jobs/<job>/brief           what the job is about: the note of that kind, the
@@ -1080,8 +1082,8 @@ can show another picture than the one that was read.
 
 Meetings are the first pipeline that writes data of its own; the timeline is read from the index
 as it is. Nothing is started for a meeting: a computer is recorded all day, and a pass in the
-running server, about once a minute, finds the conversations afterward in the sound that was
-delivered. It takes three steps:
+running server finds the conversations in the sound that is delivered, whenever a sound file
+arrives and about once a minute. It takes three steps:
 
 1. **Measure.** A sound segment holds two mono streams, `far` and `near`. Opus spends next to
    nothing on silence, so the bytes of a stream say whether there was sound in it, and nothing is
@@ -1091,8 +1093,9 @@ delivered. It takes three steps:
 2. **Judge.** A five-minute period has sound when its far side holds more than a factor times
    what a silent stream of its length holds. Only the far side is judged: a person who talks in
    the room with nothing playing fills the microphone's side, and is not in a meeting.
-3. **Join.** Periods with sound that follow each other are a run, and a run that has ended
-   becomes a meeting, widened at each end.
+3. **Join.** Periods with sound that follow each other are a run, and a run is a meeting,
+   widened at each end. It is one from its first period on, and is marked as open until the run
+   has ended.
 
 | What | Value | Why |
 |---|---|---|
@@ -1101,7 +1104,9 @@ delivered. It takes three steps:
 | A segment counts toward the floor | if it is at least nine tenths of a period long | a writer that is restarted leaves short files, whose sizes say nothing about silence |
 | A pause inside a run | one period without sound | a conversation has pauses; two such periods end the run |
 | Widening | one period before the run and one after | people greet each other before a period reaches the factor |
-| A run has ended | once its last period with sound ended more than ten minutes ago | a run that may still be going is left, with all that follows it, so that half a meeting is never taken for a whole one |
+| A period is over | once its sound reaches its end to within 10 seconds, and otherwise 120 seconds after its end by the server's clock | the next file can open 10 seconds late, and a recorder that was stopped or cannot reach the server delivers nothing that would say it |
+| The length that a period is judged by | what its files hold together, 300 seconds at the most; 300 seconds for as long as it is not over | files that follow each other overlap, and some talk in a file that was closed early is no sound of a period whose rest is quiet |
+| A run has ended | once the two periods after its last one with sound are over and have none | the file of a quiet period can turn out to have sound, and the meeting then goes on |
 | A long meeting | more than 90 minutes; kept whole and marked | it may be two that followed each other, and sizes cannot tell where the first ended |
 | What a pass judges again | the last seven days | what is older is judged again only when a segment for that time arrives |
 
@@ -1116,6 +1121,16 @@ A meeting is known by its start. Its identifier is the minute it begins, in UTC,
 digits of its client's identifier, as in `20260314T1015-4998`. The pass brings the meetings in the
 index in line with what it finds, and what it finds can change: a segment that arrives late, from
 a computer that was offline, extends a meeting or joins it with the next.
+
+A meeting that is marked as open may still be going on. It is given only to those who ask with
+`open=1`, because a program that does not know of such meetings would take what there is of one for
+the whole. With `open=1` every meeting has `so_far`, which is true for one that is marked. Without
+it the list leaves that one out, and the answer for it alone gives no turns and says that its
+transcript waits. The `end` that is given for it is where the sound of it that is there ends. A
+transcript that is made stays as it is when the mark goes or comes back.
+
+No transcript is begun of a meeting that is marked, nor while sound files arrive one closely after
+the other, as from a computer that was offline: it would be the transcript of half a meeting.
 
 Each meeting gets a transcript. Its sound segments are decoded one by one and laid on one clock,
 each side into a mono file at 16 kHz; a segment follows the one before without a seam unless it
