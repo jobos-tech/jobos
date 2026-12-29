@@ -1256,7 +1256,8 @@ class TheSetup(first_runs.Computer):
                                  f"\n    {shlex.quote(str(self.program))}\n",
                                  "The recorder is recording the screen and the sound."])
         self.assertNotIn("jobos client allow", out)
-        self.assertNotIn("helper application", out)
+        # What is left out of the pictures is said before, and there an older application is named.
+        self.assertNotIn("helper application", out[out.index("macOS has to be asked"):])
 
     def test_a_person_who_leaves_the_terminal_without_a_permission_is_told_how_it_stands(self):
         self.serve()

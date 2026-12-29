@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from jobos import about, autostart, files, logfile, newer, paths, ring
-from jobos.client import deletions, describe, leaving, pairing, run
+from jobos.client import deletions, describe, leave_out_cli, leaving, pairing, run
 from jobos.client.api import NOT_KNOWN, NOT_TOLD, TOLD, Api, Refused, Unreachable, computer_name
 from jobos.client.leaving import LEAVE_SECONDS
 from jobos.client.reader import cli as reader_cli
@@ -90,6 +90,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     listing.add_argument("--json", action="store_true")
     listing.set_defaults(run=_modules)
     macos_build.add_parser(actions)
+    leave_out_cli.add_parser(actions)
 
     upload = actions.add_parser("upload", help="send finished recordings to the server")
     upload.add_argument("--once", action="store_true",
@@ -659,7 +660,8 @@ def _status(args: argparse.Namespace) -> int:
     to_start = not runs or describe.from_another(found["recorder"], installed)
     entry = to_start and _starts_at_login()
     for line in describe.lines(found["recorder"], now, entry=entry, held=held,
-                               installed=installed, paused=whose is not None):
+                               installed=installed, paused=whose is not None,
+                               left_out=leave_out_cli.in_the_status(dirs, found["recorder"], now)):
         print(line)
     # Of one that goes on as it is it is said where the next login does not start it.
     off = "" if to_start else _switched_off()

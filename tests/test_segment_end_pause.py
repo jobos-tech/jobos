@@ -17,7 +17,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from jobos import autostart, files, ring
-from jobos.client import deletions, leaving, pairing
+from jobos.client import deletions, leave_out_cli, leaving, pairing
 from jobos.client import run as client_run
 from jobos.client.recorder import supervisor as S
 from tests import care_client_support as support
@@ -73,6 +73,7 @@ class Recorded(support.Computer):
                 (S, "process_start", lambda pid: "a start"),
                 (S.programs, "find", lambda name: None), (S.subprocess, "Popen", self.launch),
                 (S, "capture_module", lambda: SimpleNamespace(Capture=recorders.FakeCapture)),
+                (leave_out_cli, "in_the_status", lambda *_asked: []),
                 (autostart, "runs", lambda role: role == "client"),
                 (client_run, "Uploader", functools.partial(client_run.Uploader,
                                                            clock=self.clock.time))):

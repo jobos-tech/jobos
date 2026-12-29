@@ -105,6 +105,10 @@ CAPTURE_FILES = ("capture.json", "portal-token", "allow-screen.request")
 """What the recorder's capture module keeps in the directory that the setting `state_dir` names:
 its last report, the desktop's permission to go on without asking, and a request to ask."""
 
+FRONT_FILES = ("list.json", "now.json")
+"""What the recorder and the program with the pictures keep in the directory `front` there: what is
+left out, and what the last look at the windows has found."""
+
 _UNFINISHED = re.compile(own_files.UNFINISHED)
 
 _SOCKET = re.compile(r"jobos-ring-([0-9]+)\.sock")
@@ -1811,6 +1815,7 @@ def _moved_files(settings: dict | None, dirs: paths.Dirs) -> list[str]:
     found = _by_name(moved["root"], RING_FILES) if "root" in moved else []
     if "state_dir" in moved:
         found += _by_name(moved["state_dir"], CAPTURE_FILES)
+        found += _by_name(moved["state_dir"] / "front", FRONT_FILES)
     for key in ("status_path", "log_path"):
         if key in moved:
             found += _by_name(moved[key].parent, (moved[key].name,))

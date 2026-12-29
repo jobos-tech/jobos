@@ -50,7 +50,7 @@ from typing import Callable
 
 from jobos import about, files, paths, programs, ring
 from jobos.client import leave_out, pairing
-from jobos.client.recorder import AlreadyRunning, helper_environment, modules, needs, shared
+from jobos.client.recorder import AlreadyRunning, front, helper_environment, modules, needs, shared
 from jobos.client.recorder.listening import Listening
 
 VERSION = "1"
@@ -1360,8 +1360,9 @@ class Ring:
         # The word for the gate where the last pass recorded nothing although the capture
         # module allowed it (`allowed`), "" where the module's own word stands.
         self.overruled = ""
-        # Why the list of what is left out is not what it should be, as the log has it.
-        self.list_trouble = ""
+        # Why the list of what is left out is not what it should be, as the log has it, and what
+        # a person is told where there is none in force either.
+        self.list_trouble = self.no_list = ""
         self.started_at = now()
         # With the process's number in the status, what `jobos client stop` knows it by.
         self.started = process_start(os.getpid())
@@ -1528,12 +1529,29 @@ class Ring:
             # computer is not paired (`desktop_signal`). The client reports a pause by itself.
             gate = "ring_away" if self.away() else "recording" if self.signal_text else "no_session"
             status["capture"] = {"gate": gate}
+        report, left_out = status["capture"], self.left_out()
+        if left_out is not None:
+            status["capture"] = dict(report if isinstance(report, dict) else {}, front=left_out)
         sentences = getattr(type(self.capture), "sentences", None)
         if sentences:
             status["sentences"] = sentences
         if self.away():
             status["ring_away"] = pairing.not_found(cfg["root"], cfg["settings_path"])
         return status
+
+    def left_out(self) -> dict | None:
+        """The part `front` of the capture module's report: whether something is left out of the
+        recording at this moment, `how`, and as `error` a sentence where nobody can tell the
+        windows. None where nobody judges the pictures.
+
+        It names no application, because the server is sent the status. `jobos client status` has
+        the names from `front/now.json`, which stays on this computer."""
+        seen = leave_out.seen_now(Path(self.cfg["state_dir"]), now())
+        if not seen:
+            return None
+        error = seen.get("error")
+        return {"left_out": bool(seen.get("left_out")), "how": seen.get("how"),
+                "error": error and (self.no_list or front.cannot_tell(error)) or ""}
 
     def write_status(self, status: dict) -> None:
         """Replace the status file in one step. A status that cannot be written is skipped:
@@ -1565,12 +1583,14 @@ class Ring:
 
         Where the person's list cannot be read, the one that is in force stays. The log has the
         reason once, and the next pass looks again."""
-        person, trouble = self.cfg.get("leave_out_path"), ""
+        person, trouble, self.no_list = self.cfg.get("leave_out_path"), "", ""
         try:
             if person:
                 leave_out.put_in_force(Path(person), Path(self.cfg["state_dir"]))
         except leave_out.Unreadable as unreadable:
             trouble = str(unreadable)
+            if not leave_out.list_file(Path(self.cfg["state_dir"])).exists():
+                self.no_list = unreadable.without_a_list()
         except OSError as error:
             trouble = f"the list of what is left out could not be written: {error}"
         if trouble and trouble != self.list_trouble:

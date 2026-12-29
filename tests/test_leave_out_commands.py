@@ -1,0 +1,550 @@
+"""`jobos client leave-out ...`, and what the status, the recorder's report and the setup say of
+what is left out.
+
+A test says what the capture module answers and which windows are open. Neither the windows of this
+computer nor what is installed on it are looked at."""
+
+import json
+import re
+import unittest
+from datetime import date
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from jobos import about, files, setup, uninstall
+from jobos.client import cli as client_cli
+from jobos.client import describe, leave_out, leave_out_cli
+from jobos.client import run as client_run
+from jobos.client.recorder import front, linux
+from jobos.client.recorder import supervisor as S
+from jobos.client.recorder.front import Window
+from tests import care_client_support as support
+from tests import test_client_describe as described
+from tests import test_recorder_change_of_files as recorder
+
+NOW = support.NOW
+SIGNAL = "org.whispersystems.signal-desktop"
+PLAIN = """\
+An application on this list is in no picture and in no word that JobOS takes from your screen,
+from the moment its window comes up until it has gone.
+The sound goes on, so that a call does not end because you look up a password; a call in an
+application on the list is recorded with the rest of the sound, so pause JobOS for it.
+JobOS goes by the application's own window: what another program shows of it, such as its name
+in the Dock or the task bar, a notification, a page in the browser or a text that you copied,
+is recorded, and what was recorded before stays.
+"""
+NOT_YET = """\
+This JobOS leaves nothing out on this system yet: your password manager is recorded like
+everything else. Pause the recording before you open it: `jobos client pause --for 5m`.
+"""
+COMMANDS = ("\n`jobos client leave-out add NAME` puts an application on the list, `remove NAME` "
+            "takes one off.\n")
+
+
+class Today(date):
+    @classmethod
+    def today(cls):
+        return cls(2026, 12, 29)
+
+
+def window(app, name, box=(0, 0, 900, 600), title="a title", solid=True):
+    return Window(app, name, title, box, solid, False)
+
+
+class Computer(support.Computer):
+    """A computer on which the capture module leaves applications out with plain pictures."""
+
+    def setUp(self):
+        super().setUp()
+        for module in (leave_out, leave_out_cli):
+            self.enterContext(mock.patch.object(module, "date", Today))
+        self.enterContext(mock.patch.object(leave_out_cli, "time", self.clock))
+        self.enterContext(mock.patch.object(client_cli, "_starts_at_login", lambda: False))
+        self.enterContext(mock.patch.object(leave_out, "_installed", return_value=[]))
+        self.how, self.windows, self.asked = "plain", None, 0
+        self.enterContext(mock.patch.object(S, "capture_module", self.module))
+        self.enterContext(mock.patch.object(leave_out, "SYSTEM", "windows"))
+        self.file = leave_out.settings_file(self.dirs)
+
+    def module(self):
+        """The capture module of this computer, which can tell the windows where there are some."""
+        said = SimpleNamespace(Capture=SimpleNamespace(leaves_out=self.leaves_out))
+        if self.windows is not None:
+            said.look = self.look
+        return said
+
+    def leaves_out(self, _cfg):
+        self.asked += 1
+        return self.how
+
+    def look(self, _cfg):
+        if isinstance(self.windows, Exception):
+            raise self.windows
+        return self.windows, (1920, 1080)
+
+    def on(self, system, kind=None):
+        self.enterContext(mock.patch.object(leave_out, "SYSTEM", system))
+        self.enterContext(mock.patch.object(linux, "local_session", lambda: ("2", kind, False)))
+
+    def seen(self, *names, how="plain", error="", ago=3):
+        """What the last look at the windows has found."""
+        files.write_json(self.dirs.state / "front/now.json", {
+            "at": self.clock.now - ago, "front": None, "since": None, "seen": None,
+            "left_out": list(names), "how": how, "error": error})
+
+    def says(self, *words):
+        """What `jobos client leave-out` prints with these words."""
+        code, out, err = self.command("leave-out", *words)
+        self.assertEqual((code, err), (0, ""))
+        return out
+
+    def refuses(self, *words):
+        code, out, err = self.command("leave-out", *words)
+        self.assertEqual((code, out), (1, ""))
+        return err
+
+    def listed(self):
+        found = leave_out.current(self.dirs)
+        return {part: list(dict.fromkeys(one.name for one in getattr(found, part)))
+                for part in ("added", "taken_off")}
+
+
+class TheList(Computer):
+    def test_it_says_what_is_left_out_why_and_what_that_means(self):
+        self.enterContext(mock.patch.object(leave_out, "SYSTEM", "mac"))
+        leave_out.add(self.dirs, SIGNAL, "Signal")
+        self.seen("KeePassXC")
+        self.assertEqual(self.says(), """Left out of what this computer records:
+  Signal                  you put it on the list on 29 December
+  1Password, Bitwarden, Enpass, Keeper, KeePassXC, Keychain Access, LastPass, MacPass,
+  NordPass, Passwords, Proton Pass, RoboForm
+                          password managers, which JobOS brings
+KeePassXC can be seen now, so no picture is recorded until its window has gone.
+
+""" + PLAIN + COMMANDS)
+
+    def test_where_the_picture_is_cut_the_rest_is_recorded(self):
+        self.how = "cut"
+        self.seen("KeePassXC", how="cut")
+        said = self.says()
+        self.assertIn("\nKeePassXC is left out of the picture now, and the rest is recorded.\n\n",
+                      said)
+        self.assertIn(front.PROMISE["sound_mac"], " ".join(said.split()))
+        self.assertNotIn("pause JobOS for it.", " ".join(said.split()))
+
+    def test_where_nothing_is_left_out_it_says_so_first_and_keeps_the_list(self):
+        self.how = ""
+        leave_out.add(self.dirs, "signal.exe", "Signal")
+        self.assertEqual(self.says(), NOT_YET + """
+On the list for when it does:
+  Signal                  you put it on the list on 29 December
+  Bitwarden, KeePassXC, Proton Pass
+                          password managers, which JobOS brings
+""" + COMMANDS)
+        self.on("linux", "wayland")
+        said = " ".join(self.says().split())
+        self.assertTrue(said.startswith(front.NO_WINDOWS + " On the list for when it does:"), said)
+        self.assertNotIn(front.PROMISE["picture"], said)
+
+    def test_with_an_older_helper_application_the_promise_is_not_made(self):
+        self.how = "older"
+        self.assertTrue(" ".join(self.says().split()).startswith(front.OLDER))
+
+    def test_the_line_about_this_moment(self):
+        for names, more, said in (
+                (["Signal", "KeePassXC", "Bitwarden"], {},
+                 "Signal, KeePassXC and Bitwarden can be seen now, so no picture is recorded until "
+                 "their windows have gone."),
+                (["Signal", "KeePassXC"], {"how": "cut"},
+                 "Signal and KeePassXC are left out of the picture now, and the rest is recorded."),
+                ([], {"error": "access denied"}, front.cannot_tell("access denied")),
+                ([], {}, None), (["Signal"], {"ago": 31}, None), (["Signal"], {"ago": -31}, None)):
+            with self.subTest(names=names, **more):
+                self.seen(*names, **more)
+                found = self.says().partition("which JobOS brings\n")[2]
+                self.assertEqual(" ".join(found.partition("An application on")[0].split()),
+                                 said or "")
+
+    def test_the_day_of_an_entry(self):
+        self.file.write_text(json.dumps({"add": [
+            {"app": str(number), "name": name, "since": since} for number, (name, since) in
+            enumerate({"Old": "2025-03-04", "Unknown": "", "Odd": "yesterday",
+                       "A name that is shorter": "2026-01-02",
+                       "A name that is too long": "2026-01-02"}.items())]}))
+        self.assertIn("""
+  Old                     you put it on the list on 4 March 2025
+  Unknown                 you put it on the list
+  Odd                     you put it on the list
+  A name that is shorter  you put it on the list on 2 January
+  A name that is too long
+                          you put it on the list on 2 January
+""", self.says())
+
+    def test_what_was_taken_off_is_said_to_be_recorded(self):
+        leave_out.remove(self.dirs, "KeePassXC")
+        self.assertIn("\nKeePassXC is recorded, because you took it off the list.\n", self.says())
+        leave_out.remove(self.dirs, "Bitwarden")
+        self.assertIn("\nBitwarden and KeePassXC are recorded, because you took them off the "
+                      "list.\n", self.says())
+        leave_out.remove(self.dirs, "Proton Pass")
+        self.assertNotIn("password managers", self.says())
+
+    def test_a_program_is_given_the_same(self):
+        leave_out.add(self.dirs, "signal.exe", "Signal")
+        leave_out.remove(self.dirs, "Bitwarden")
+        self.seen("Signal", error="access denied")
+        found = json.loads(self.says("--json"))
+        self.assertEqual(found, {
+            "how": "plain", "sentences": front.sentences("plain", True), "seen_now": ["Signal"],
+            "error": "access denied",
+            "added": [{"app": "signal.exe", "name": "Signal", "since": "2026-12-29"}],
+            "brought": [{"app": app, "name": name, "since": ""} for app, name in (
+                ("keepassxc.exe", "KeePassXC"), ("protonpass.exe", "Proton Pass"))],
+            "taken_off": [{"app": "bitwarden.exe", "name": "Bitwarden", "since": ""}]})
+        files.remove(self.dirs.state / "front/now.json")
+        self.how = ""
+        found = json.loads(self.says("--json"))
+        self.assertEqual((found["how"], found["sentences"], found["seen_now"], found["error"]),
+                         ("", [front.NOT_YET], [], ""))
+
+    def test_a_damaged_list_and_damaged_settings_are_named(self):
+        for file, said in ((self.file, "jobos: The list of what is left out cannot be read ("),
+                           (self.dirs.config / "recorder.json", "jobos: cannot read ")):
+            file.write_text("{")
+            for words in ((), ("--json",), ("add", "Signal", "--id", "signal"),
+                          ("remove", "KeePassXC"), ("windows",)):
+                self.windows = []
+                with self.subTest(file=file.name, words=words):
+                    error = " ".join(self.refuses(*words).split())
+                    self.assertTrue(error.startswith(said), error)
+                    self.assertIn(str(file), error)
+            self.assertEqual(file.read_text(), "{")
+            file.unlink()
+
+    def test_in_a_terminal_a_row_ends_between_words_and_never_in_a_command(self):
+        self.how = ""
+        for columns in (40, 60, 96, 200):
+            with self.subTest(columns), mock.patch.object(
+                    leave_out_cli.shutil, "get_terminal_size",
+                    return_value=SimpleNamespace(columns=columns)), \
+                    mock.patch.object(leave_out_cli, "sys", SimpleNamespace(
+                        stdout=SimpleNamespace(isatty=lambda: True))):
+                rows = [leave_out_cli._rows(front.NOT_YET), leave_out_cli._rows(front.NO_WINDOWS)]
+            for row in "\n".join(rows).splitlines():
+                self.assertLessEqual(len(row), min(columns - 1, 95))
+            self.assertEqual("\n".join(rows).count("`jobos client pause --for 5m`"), 2)
+            self.assertEqual([" ".join(row.split()) for row in rows],
+                             [front.NOT_YET, front.NO_WINDOWS])
+
+    def test_a_terminal_that_tells_no_width_ends_no_command(self):
+        with mock.patch.object(leave_out_cli.shutil, "get_terminal_size",
+                               return_value=SimpleNamespace(columns=0)), \
+                mock.patch.object(leave_out_cli, "sys", SimpleNamespace(
+                    stdout=SimpleNamespace(isatty=lambda: True))):
+            self.assertEqual(leave_out_cli._rows("one two three four five"),
+                             "one two three four\nfive")
+
+
+class Adding(Computer):
+    def test_an_application_that_has_a_window_is_left_out_from_now_on(self):
+        self.windows = [window("Signal.exe", "Signal")]
+        self.assertEqual(self.says("add", "signal"),
+                         "Signal (Signal.exe) is left out from now on.\n"
+                         "What was recorded of it before stays. `jobos client delete` deletes a "
+                         "stretch of time.\n")
+        self.assertEqual(self.listed()["added"], ["Signal"])
+        self.assertEqual(self.says("add", "Signal"), "Signal (Signal.exe) is left out already.\n")
+        self.assertEqual(self.says("add", "KeePassXC"),
+                         "KeePassXC (keepassxc.exe) is left out already.\n")
+
+    def test_one_of_jobos_own_that_was_taken_off_comes_back(self):
+        leave_out.remove(self.dirs, "KeePassXC")
+        self.assertIn("KeePassXC (keepassxc.exe) is left out from now on.",
+                      self.says("add", "keepassxc"))
+        self.assertEqual(self.listed(), {"added": [], "taken_off": []})
+
+    def test_where_nothing_is_left_out_the_list_is_kept_and_nothing_is_promised(self):
+        self.how, self.windows = "", [window("Signal.exe", "Signal")]
+        self.assertEqual(self.says("add", "Signal"),
+                         "Signal (Signal.exe) is on the list.\n" + NOT_YET)
+        self.assertEqual(self.says("add", "Signal"),
+                         "Signal (Signal.exe) is on the list already.\n" + NOT_YET)
+
+    def test_a_name_that_no_application_has_shows_those_that_have_a_window(self):
+        self.windows = [window(app, name) for app, name in (
+            ("soffice.bin", "LibreOffice Calc"), ("firefox.exe", "Firefox"),
+            ("firefox.exe", "Firefox"), ("odd.exe", ""), ("finder", "finder"))]
+        self.assertEqual(
+            self.refuses("add", "Signl"),
+            "jobos: no application with the name Signl has a window now or is installed where "
+            "JobOS looks.\nOpen it and run this again. These have a window now: finder, Firefox, "
+            "LibreOffice Calc.\n")
+        self.windows = []
+        self.assertTrue(self.refuses("add", "Signl").endswith("\nOpen it and run this again.\n"))
+        self.assertFalse(self.file.exists())
+
+    def test_where_the_windows_cannot_be_looked_at_it_says_how_else_to_name_it(self):
+        for system, what in (("mac", "its bundle identifier"),
+                             ("windows", "the file of its program"),
+                             ("linux", "the class of its window")):
+            with self.subTest(system):
+                self.on(system, "x11")
+                self.assertEqual(
+                    self.refuses("add", "My", "Chat"),
+                    "jobos: no application with the name My Chat is installed where JobOS looks.\n"
+                    f"If you know what the system calls it, here {what}:\n"
+                    "`jobos client leave-out add My Chat --id IDENTIFIER`.\n")
+        self.on("windows")
+        self.windows = OSError("the helper application is older")
+        self.assertIn("JobOS cannot look at the windows: the helper application is older.",
+                      " ".join(self.refuses("add", "Chat").split()))
+        self.assertIn("is left out from now on", self.says("add", "Chat", "--id", "chat.exe"),
+                      "and this way it needs no look")
+
+    def test_what_the_system_calls_it_can_be_given(self):
+        self.windows = [window("other.exe", "My Chat")]
+        self.assertIn("My Chat (Chat.exe) is left out from now on.",
+                      self.says("add", "My", "Chat", "--id", "Chat.exe"))
+        [one] = leave_out.current(self.dirs).added
+        self.assertEqual((one.app, one.name), ("Chat.exe", "My Chat"))
+
+    def test_of_two_with_one_name_the_person_chooses(self):
+        self.windows = [window("one.exe", "Chat"), window("two.exe", "Chat")]
+        self.assertEqual(" ".join(self.refuses("add", "Chat").split()),
+                         "jobos: 2 applications have the name Chat: one.exe and two.exe. Say which "
+                         "one you mean: `jobos client leave-out add Chat --id IDENTIFIER`.")
+        self.assertFalse(self.file.exists())
+
+
+class Removing(Computer):
+    def test_a_password_manager_is_recorded_again_and_the_command_says_what_that_means(self):
+        self.assertEqual(
+            self.says("remove", "keepassxc"),
+            "KeePassXC is recorded again from now on. It is a password manager: what its window "
+            "shows will\nbe in the pictures and in the words. `jobos client leave-out add "
+            "KeePassXC` undoes this.\n")
+        self.assertEqual(self.listed()["taken_off"], ["KeePassXC"])
+
+    def test_one_that_the_person_has_added(self):
+        leave_out.add(self.dirs, "chat.exe", "My Chat")
+        self.assertEqual(self.says("remove", "my", "chat"),
+                         "My Chat is recorded again from now on.\n")
+        self.assertEqual(self.listed()["added"], [])
+
+    def test_where_nothing_is_left_out_nothing_is_said_to_change(self):
+        self.how = ""
+        self.assertEqual(self.says("remove", "KeePassXC"), "KeePassXC is off the list.\n" + NOT_YET)
+
+    def test_what_is_not_on_the_list(self):
+        self.assertEqual(self.refuses("remove", "Signl"),
+                         "jobos: Signl is not on the list of what is left out.\n")
+
+
+class TheWindows(Computer):
+    def test_each_with_what_jobos_makes_of_it_and_without_its_title(self):
+        self.windows = [
+            window("firefox.exe", "Firefox", (0, 0, 900, 600), "My bank"),
+            window("KeePassXC.exe", "KeePassXC", (800, 0, 400, 600), "Passwords.kdbx"),
+            window("KeePassXC.exe", "KeePassXC", (100, 100, 400, 300), "Passwords.kdbx"),
+            *[window("notepad.exe", "Notepad", (0, 700, 100, 100), "notes") for _ in range(2)]]
+        rows = """The windows from front to back:
+  Firefox (firefox.exe): can be seen
+  KeePassXC (KeePassXC.exe): can be seen and is left out
+  KeePassXC (KeePassXC.exe): cannot be seen
+  Notepad (notepad.exe): can be seen
+  Notepad (notepad.exe): cannot be seen
+"""
+        self.assertEqual(self.says("windows"), rows)
+        self.how = ""
+        self.assertEqual(self.says("windows"), rows.replace("is left out", "is on the list"))
+
+    def test_none(self):
+        self.windows = []
+        self.assertEqual(self.says("windows"), "No window is open.\n")
+
+    def test_where_they_cannot_be_looked_at(self):
+        self.assertEqual(self.refuses("windows"), "jobos: JobOS cannot look at the windows here.\n")
+        self.how = ""
+        self.assertEqual(self.refuses("windows"),
+                         "jobos: JobOS cannot look at the windows here.\n" + NOT_YET)
+        self.windows = OSError("the helper application gave no list of the windows")
+        self.assertEqual(self.refuses("windows"),
+                         "jobos: the helper application gave no list of the windows.\n")
+
+    def test_what_the_system_says_of_a_file_is_said_as_everywhere(self):
+        self.windows = PermissionError(13, "Permission denied", "/a/file")
+        self.assertEqual(self.refuses("windows"),
+                         "jobos: /a/file cannot be used: Permission denied\n")
+
+
+class TheStatus(Computer):
+    RECORDS = "The recorder is recording the screen and the sound."
+
+    def status(self, gate="recording", **capture):
+        files.write_json(self.root / "status.json", dict(
+            described.status(gate, written=self.clock.now, **capture), jobos=about.version()))
+        code, out, err = self.command("status")
+        self.assertEqual((code, err), (0, ""))
+        rows = out.splitlines()
+        return rows[1:next(number for number, row in enumerate(rows) if " in the ring at " in row)]
+
+    def test_each_state_has_its_sentence(self):
+        for names, more, said in (
+                ([], {}, []),
+                (["1Password"], {}, ["A window of 1Password can be seen, so no picture is recorded "
+                                     "until it has gone. The sound goes on."]),
+                (["1Password", "Signal"], {}, [
+                    "Windows of 1Password and Signal can be seen, so no picture is recorded until "
+                    "they have gone. The sound goes on."]),
+                (["1Password"], {"how": "cut"}, ["1Password is left out of the picture."]),
+                (["1Password", "Signal"], {"how": "cut"},
+                 ["1Password and Signal are left out of the picture."])):
+            with self.subTest(names=names, **more):
+                self.seen(*names, **more)
+                self.assertEqual(self.status(), [self.RECORDS, *said])
+        self.assertEqual(self.asked, 0, "whoever looks at the windows leaves something out")
+
+    def test_a_look_that_is_older_than_thirty_seconds_says_nothing(self):
+        self.seen("1Password", ago=30)
+        self.assertEqual(len(self.status()), 2)
+        self.seen("1Password", ago=31)
+        self.assertEqual(self.status(), [self.RECORDS])
+
+    def test_where_nobody_can_tell_the_windows_it_gives_the_recorders_sentence(self):
+        self.seen(error="access denied")
+        self.assertEqual(
+            self.status(front={"left_out": False, "how": "plain", "error": "It is so."}),
+            [self.RECORDS, "It is so."])
+
+    def test_where_nothing_is_left_out_it_says_so(self):
+        for how, said in (("", front.NOT_YET), ("older", front.OLDER)):
+            self.how = how
+            self.assertEqual(self.status(), [self.RECORDS, said])
+        self.on("linux", "wayland")
+        self.how = ""
+        self.assertEqual(self.status(), [self.RECORDS, front.NO_WINDOWS])
+        (self.dirs.config / "recorder.json").write_text("{")
+        self.assertEqual(leave_out_cli.in_the_status(self.dirs, described.status(), NOW), [])
+
+    def test_while_nothing_is_recorded_nothing_is_asked(self):
+        self.how = ""
+        self.assertEqual(self.status("locked"), [
+            "The recorder runs. The screen is locked, so nothing is recorded."])
+        for status in (None, {}, [], {"capture": None}, {"capture": {}}):
+            self.assertEqual(leave_out_cli.in_the_status(self.dirs, status, NOW), [])
+        self.assertEqual(self.asked, 0)
+
+
+class TheRecordersReport(recorder.InTheLoop):
+    """What the recorder writes into its status, which the server is sent."""
+
+    def setUp(self):
+        super().setUp()
+        self.front = Path(self.cfg["state_dir"], "front")
+        self.person = Path(self.cfg["leave_out_path"])
+        self.person.parent.mkdir(parents=True, exist_ok=True)
+
+    def report(self, damaged=False, **now):
+        """The part `front` after a pass, with what the last look at the windows has found."""
+        files.write_json(self.front / "now.json", {"at": self.now - 3, **now})
+        self.person.write_text("{" if damaged else "{}")
+        found = []
+        self.passes(lambda: found.append(self.says(self.named)))
+        self.assertNotIn("1Password", json.dumps(found))
+        return found[0]["capture"].get("front", "there is none")
+
+    def test_it_says_that_something_is_left_out_and_not_what(self):
+        self.assertEqual(self.report(left_out=["1Password"], how="plain", error=""),
+                         {"left_out": True, "how": "plain", "error": ""})
+        sent = client_run.report(self.dirs)
+        self.assertNotIn("1Password", json.dumps(sent))
+        self.afresh()
+        self.assertEqual(self.report(left_out=[], how="cut"),
+                         {"left_out": False, "how": "cut", "error": ""})
+        self.afresh()
+        for now in ({"at": self.now - 31, "left_out": ["1Password"], "how": "plain"}, {"at": "now"},
+                    {"at": None}):
+            self.assertEqual(self.report(**now), "there is none")
+            self.afresh()
+
+    def test_a_module_whose_report_is_none_ends_no_recorder(self):
+        """That of a package can answer anything."""
+        self.enterContext(mock.patch.object(self.made.capture, "report", lambda _segments: None))
+        self.assertEqual(self.report(left_out=[], how="cut")["how"], "cut")
+
+    def test_a_last_look_that_cannot_be_read_is_none(self):
+        now = self.front / "now.json"
+        self.front.mkdir(parents=True)
+        for text in ("[]", "{", ""):
+            now.write_text(text)
+            self.assertEqual(leave_out.seen_now(self.front.parent, self.now), {})
+        now.unlink()
+        now.mkdir()
+        self.assertEqual(leave_out.seen_now(self.front.parent, self.now), {})
+
+    def test_why_nobody_can_tell_the_windows_is_a_sentence(self):
+        self.assertEqual(self.report(left_out=[], how="plain", error="access denied"), {
+            "left_out": False, "how": "plain", "error": front.cannot_tell("access denied")})
+
+    def test_a_damaged_list_is_named_where_none_is_in_force(self):
+        error = "the list cannot be read"
+        found = self.report(damaged=True, left_out=[], how="plain", error=error)["error"]
+        self.assertTrue(found.startswith(
+            f"The list of what is left out cannot be read ({self.person}: "), found)
+        self.assertTrue(found.endswith("), so no picture is recorded. Correct the file or delete "
+                                       "it; without it JobOS's own list counts."), found)
+        # The person has corrected it, and the next pass has put it in force.
+        found, self.made.stop_flag = [], False
+        self.passes(lambda: found.append(self.made.left_out()),
+                    lambda: self.person.write_text("{}"),
+                    lambda: found.append(self.made.left_out()))
+        self.assertEqual([one["error"] == front.cannot_tell(error) for one in found], [False, True])
+        # One that is in force goes on, so what nobody can tell has another reason then.
+        self.afresh()
+        files.write_json(self.front / "list.json", {})
+        self.assertEqual(self.report(damaged=True, left_out=[], how="plain", error=error)["error"],
+                         front.cannot_tell(error))
+
+
+class TheSetup(Computer):
+    def explained(self):
+        said = []
+        made = setup.Setup(SimpleNamespace(say=lambda text="": said.append(text),
+                                           interactive=lambda: False), None)
+        made.dirs = self.dirs
+        made.explain()
+        self.assertEqual(said[-1], "")
+        return said[3:-1]
+
+    def test_it_promises_what_the_module_does_and_nothing_else(self):
+        self.assertEqual(self.explained(), [
+            "Password managers are left out of the pictures from the start, and you can add other "
+            "applications: `jobos client leave-out`."])
+        for how, said in (("", front.NOT_YET), ("older", front.OLDER)):
+            self.how = how
+            self.assertEqual(self.explained(), [said])
+        self.on("linux", "wayland")
+        self.how = ""
+        self.assertEqual(self.explained(), [front.NO_WINDOWS])
+        (self.dirs.config / "recorder.json").write_text("{")
+        self.assertEqual(self.explained(), [])
+
+
+class TheUninstall(Computer):
+    def test_where_the_settings_keep_the_state_elsewhere_both_files_are_named(self):
+        """They stay there as the recorder's other files do. Files of the person beside them are
+        not JobOS's."""
+        front_dir = self.home / "elsewhere" / "front"
+        front_dir.mkdir(parents=True)
+        for name in ("list.json", "now.json", "now.json.ab_9xy01.tmp", "notes.txt"):
+            (front_dir / name).write_text("{}")
+        (front_dir.parent / "now.json").write_text("{}")
+        [said] = uninstall._moved_files({"state_dir": str(front_dir.parent)}, self.dirs)
+        self.assertTrue(said.endswith(
+            f"can have the name: {front_dir / 'list.json'}, {front_dir / 'now.json'} and "
+            f"{front_dir / 'now.json.ab_9xy01.tmp'}."), said)
+
+
+if __name__ == "__main__":
+    unittest.main()

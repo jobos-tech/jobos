@@ -30,7 +30,7 @@ from urllib.parse import urlsplit
 
 from jobos import about, files, hermes, newer, paths, ring
 from jobos.client import cli as client_cli
-from jobos.client import describe, pairing
+from jobos.client import describe, leave_out, pairing
 from jobos.client.api import Api, Refused, Unreachable
 from jobos.server import run, running, timeline
 from jobos.server.archive import Archive
@@ -452,7 +452,20 @@ class Setup:
         self.terminal.say("To stop it later: `jobos client pause` stops the recording, and "
                           "`jobos client autostart off` keeps the recorder from starting at "
                           "login.")
+        self.what_is_left_out()
         self.terminal.say()
+
+    def what_is_left_out(self) -> None:
+        """Whether password managers are left out here. It is promised only where the capture module
+        of this system says so. Nothing is said where the recorder's settings cannot be read, for
+        which the setup stops before it records."""
+        try:
+            how, said = leave_out.asked(self.dirs)
+        except ValueError:
+            return
+        self.terminal.say("Password managers are left out of the pictures from the start, and you "
+                          "can add other applications: `jobos client leave-out`." if how
+                          else " ".join(said))
 
     def paired(self, known: pairing.Pairing) -> int:
         """Step 2, on a computer that is paired already. The pairing stays as it is. Where the

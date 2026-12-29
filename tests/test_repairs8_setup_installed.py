@@ -16,7 +16,7 @@ from unittest import mock
 
 from jobos import about, autostart, paths
 from jobos.client import cli as client_cli
-from jobos.client import describe, pairing
+from jobos.client import describe, leave_out_cli, pairing
 from tests import test_install_scripts as scripts
 from tests import test_setup as first_runs
 
@@ -92,6 +92,8 @@ class TheCommand(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.entry, self.asked = True, []
         for patch in (mock.patch.dict(os.environ, {"JOBOS_HOME": tmp.name}),
+                      # What is said of applications that are left out is that of this system.
+                      mock.patch.object(leave_out_cli, "in_the_status", return_value=[]),
                       mock.patch.object(about, "version", self.version),
                       mock.patch.object(autostart, "status", self.installed)):
             patch.start()

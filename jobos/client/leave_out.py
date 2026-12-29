@@ -27,11 +27,14 @@ from typing import Iterator
 from xml.parsers.expat import ExpatError
 
 from jobos import files, paths
-from jobos.client.recorder.front import Window
-from jobos.client.recorder.front import sentences as _sentences
+from jobos.client.recorder import front
 
 SYSTEM = {"darwin": "mac", "win32": "windows"}.get(sys.platform, "linux")
 """The key under which JobOS's own list has what this system calls an application."""
+
+SEEN_SECONDS = 30
+"""For how long the last look at the windows counts (`seen_now`). Whoever looks writes it down at
+least every ten seconds."""
 
 
 @dataclass(frozen=True)
@@ -64,9 +67,16 @@ class Unreadable(ValueError):
     put on it would be recorded then."""
 
     def __init__(self, path: Path, reason: str) -> None:
-        super().__init__(f"The list of what is left out cannot be read ({path}: {reason}). Correct "
-                         "the file or delete it; without it JobOS's own list counts.")
         self.path, self.reason = path, reason
+        super().__init__(self._says(""))
+
+    def _says(self, then: str) -> str:
+        return (f"The list of what is left out cannot be read ({self.path}: {self.reason}){then}. "
+                "Correct the file or delete it; without it JobOS's own list counts.")
+
+    def without_a_list(self) -> str:
+        """What is said where no list is in force either, and so no picture is recorded."""
+        return self._says(", so no picture is recorded")
 
 
 # -- the lists -------------------------------------------------------------------------------------
@@ -147,12 +157,33 @@ def put_in_force(person: Path, state: Path) -> None:
     A file that says so already is left alone, because whoever goes by it reads another one anew.
     Raises `Unreadable`, and the file stays as it is then, and `OSError` where it cannot be
     written."""
-    found = _merged(_read(person))
-    said = {"apps": sorted({one.app.lower() for one in (*found.added, *found.brought)}),
-            "titles": [], "keep_titles": True}
-    path = state / "front" / "list.json"
+    said = in_force(_merged(_read(person)))
+    path = list_file(state)
     if files.read_json(path) != said:
         files.write_json(path, said)
+
+
+def list_file(state: Path) -> Path:
+    return state / "front" / "list.json"
+
+
+def in_force(found: List) -> dict:
+    """What `put_in_force` writes for these lists, by which `front.left_out` goes."""
+    return {"apps": sorted({one.app.lower() for one in (*found.added, *found.brought)}),
+            "titles": [], "keep_titles": True}
+
+
+def seen_now(state: Path, now: float) -> dict:
+    """What was seen at the last look at the windows, as whoever judges the pictures has written it
+    into `front/now.json` in the directory `state`: `left_out`, the names of the applications on the
+    list that can be seen, `how` they are left out and, as `error`, why nobody can tell the windows.
+    Empty where nobody has looked for `SEEN_SECONDS`."""
+    try:
+        found = files.read_json(state / "front" / "now.json")
+    except OSError:
+        return {}
+    at = found.get("at") if isinstance(found, dict) else None
+    return found if isinstance(at, (int, float)) and abs(now - at) <= SEEN_SECONDS else {}
 
 
 def _read(path: Path) -> dict:
@@ -184,7 +215,7 @@ def _said(value: object) -> bool:
 
 # -- how a name leads to an application ------------------------------------------------------------
 
-def find(name: str, windows: list[Window]) -> list[Listed]:
+def find(name: str, windows: list[front.Window]) -> list[Listed]:
     """The applications of this name, which is compared without regard to case, from the first place
     that has it: JobOS's own list, also where the person has taken it off, then `windows`, those of
     a look, and then what is installed. The person has to choose where there is more than one."""
@@ -263,19 +294,25 @@ def how(dirs: paths.Dirs) -> str:
     a recorder without a module, for a module that cannot be used and for one that gives no such
     answer, because nothing can be promised of them.
 
-    Raises `OSError` or `ValueError` where the recorder's settings cannot be read."""
-    return _how(_settings(dirs))
+    Raises `ValueError` where the recorder's settings cannot be read."""
+    return asked(dirs)[0]
 
 
 def sentences(dirs: paths.Dirs) -> list[str]:
     """What a person is told of leaving applications out on this computer (`front.sentences`).
     Raises what `how` does."""
+    return asked(dirs)[1]
+
+
+def asked(dirs: paths.Dirs) -> tuple[str, list[str]]:
+    """`how` and `sentences`, for whoever needs both. The module and the desktop are asked once."""
     cfg = _settings(dirs)
     answer = _how(cfg)
-    return _sentences(answer, bool(answer) or _tells_windows(cfg))
+    said = front.sentences(answer, bool(answer) or _tells_windows(cfg))
+    return answer if answer in front.PROMISED else "", said
 
 
-def look(dirs: paths.Dirs) -> tuple[list[Window], tuple[int, int]] | None:
+def look(dirs: paths.Dirs) -> tuple[list[front.Window], tuple[int, int]] | None:
     """The windows that are on the screen at this moment, from front to back, and the size of that
     screen, for a command. None where JobOS cannot look at them, or the desktop does not tell them.
 
@@ -290,14 +327,18 @@ def look(dirs: paths.Dirs) -> tuple[list[Window], tuple[int, int]] | None:
         return module.look(cfg) if hasattr(module, "look") else None
     if not hasattr(module, "windows"):
         return None
-    return ([Window(**{**one, "box": tuple(one["box"])})
+    return ([front.Window(**{**one, "box": tuple(one["box"])})
              for one in module.windows(module.app_program(cfg))], module.screen_pixels())
 
 
 def _settings(dirs: paths.Dirs) -> dict:
     from jobos.client.recorder import supervisor
 
-    return supervisor.load_config(dirs.config / "recorder.json")
+    path = dirs.config / "recorder.json"
+    try:
+        return supervisor.load_config(path)
+    except (OSError, ValueError) as error:
+        raise ValueError(f"cannot read {path}: {error}") from error
 
 
 def _built_in(cfg: dict) -> bool:
@@ -312,10 +353,9 @@ def _how(cfg: dict) -> str:
     try:
         # A recorder that uses no module (`modules.NONE`) has none that can be loaded.
         capture = supervisor.capture_module().Capture if _built_in(cfg) else modules.load(cfg)
-        answer = capture.leaves_out(cfg)
+        return capture.leaves_out(cfg)
     except Exception:       # the code of a package can raise anything
         return ""
-    return answer if answer in ("cut", "plain") else ""
 
 
 def _tells_windows(cfg: dict) -> bool:

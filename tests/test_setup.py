@@ -607,7 +607,8 @@ class OnOneComputer(Computer):
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.clock.now, T0 + 600 + setup.DELIVERY_SECONDS)
         self.assertIn("The first recording has not arrived", out)
-        self.assertNotIn("picture", out, "nothing was shown, and nothing was tried")
+        self.assertNotRegex(out, "This is your screen|The first recording has arrived",
+                            "nothing was shown, and nothing was tried")
         self.assertEqual(list(self.dirs.state.glob("*.jpg")), [])
 
     def test_an_older_recording_of_this_computer_is_not_the_first_of_this_setup(self):
@@ -618,7 +619,8 @@ class OnOneComputer(Computer):
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.clock.now, T0 + 600 + setup.DELIVERY_SECONDS)
         self.assertIn("The first recording has not arrived", out)
-        self.assertNotIn("picture", out, "nothing was shown, and nothing was tried")
+        self.assertNotRegex(out, "This is your screen|The first recording has arrived",
+                            "nothing was shown, and nothing was tried")
 
     def test_recordings_of_an_earlier_pairing_that_cannot_be_moved_end_the_setup(self):
         """The server has made the pairing by then, and is told that it has ended. This

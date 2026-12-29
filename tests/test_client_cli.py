@@ -19,7 +19,7 @@ from unittest import mock
 from jobos import about, autostart, cli, files, paths, ring
 from jobos.client import api as client_api
 from jobos.client import cli as client_cli
-from jobos.client import deletions, pairing
+from jobos.client import deletions, leave_out_cli, pairing
 from jobos.client import run as client_run
 from jobos.client.api import Refused, Unreachable
 from jobos.client.recorder import AlreadyRunning, helper_environment
@@ -1341,8 +1341,12 @@ class TwoComputers(unittest.TestCase):
     def test_status_says_of_a_recorder_that_runs_where_the_next_login_does_not_start_it(self):
         """A person can switch its entry off in the settings of macOS and of Windows, and alone
         there is the system asked: once, also where the recorder was started from another JobOS
-        and the command that starts it is named."""
-        says = "The recorder is recording the screen and the sound.\nThe entry says this.\n"
+        and the command that starts it is named. What is left out of the recording comes before
+        that."""
+        says = ("The recorder is recording the screen and the sound.\nThis is left out.\n"
+                "The entry says this.\n")
+        self.enterContext(mock.patch.object(leave_out_cli, "in_the_status",
+                                            return_value=["This is left out."]))
         for system in ("darwin", "win32", "linux"):
             for entry, off, more in ((True, True, {}), (True, False, {}), (False, False, {}),
                                      (True, True, {"jobos": "0.0.1 (0000000)"})):

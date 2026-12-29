@@ -12,7 +12,7 @@ import unittest
 from unittest import mock
 
 from jobos import files
-from jobos.client import pairing
+from jobos.client import leave_out_cli, pairing
 from jobos.client import run as client_run
 from jobos.client.api import Refused
 from jobos.server.archive import Archive
@@ -184,7 +184,8 @@ class TheStatus(Case):
 
     def test_it_stands_where_the_line_about_a_silence_does(self):
         self.line()
-        lines = self.status()
+        with mock.patch.object(leave_out_cli, "in_the_status", return_value=[]):
+            lines = self.status()
         [at] = [number for number, line in enumerate(lines) if line.startswith("The server at ")]
         self.assertEqual(lines[at - 1][:13], "The recorder ")
         self.assertIn(" in the ring at ", lines[at + 1])

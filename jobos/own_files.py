@@ -173,7 +173,7 @@ TABLE: dict[str, tuple[Row, ...]] = {
         _replaced(r"reader-status\.json", Class.WORKING),
         _directory("reader", Class.WORKING, _filled(f"jobos-{_JOB}", Class.WORKING)),
         _replaced(r"capture\.json", Class.WORKING),
-        _directory("front", Class.WORKING, _replaced(r"list\.json", Class.WORKING)),
+        _directory("front", Class.WORKING, _replaced(r"(?:list|now)\.json", Class.WORKING)),
         _replaced(r"allow-screen\.request", Class.WORKING),
         _replaced("portal-token", Class.WORKING),
         _replaced(r"deletions\.json", Class.WORKING),

@@ -14,8 +14,10 @@ import errno
 import sys
 import time
 from calendar import timegm
+from typing import Iterable
 
 from jobos.client.deletions import WAITING, Deletion, Unreadable
+from jobos.client.recorder.front import named
 
 STALE_SECONDS = 60
 """A recorder writes its status every few seconds. One whose status is older than this has
@@ -82,6 +84,16 @@ def paused_for_a_time(until: float, now: float, how: str = "") -> list[str]:
     lasts, and what ends it now. `how` is what a command has to add about how it came to be."""
     return [f"Recording is paused until {moment(until, now)}{how}, and goes on by itself then.",
             "`jobos client resume` allows it again now."]
+
+
+def can_be_seen(names: list[str], how: str | None) -> str:
+    """What is said while windows of the applications `names` can be seen, which are left out as
+    `how` says (`leave_out.seen_now`)."""
+    who, one = named(names), len(names) == 1
+    if how == "cut":
+        return f"{who} {'is' if one else 'are'} left out of the picture."
+    return (f"{'A window' if one else 'Windows'} of {who} can be seen, so no picture is recorded "
+            f"until {'it has' if one else 'they have'} gone. The sound goes on.")
 
 
 def _records_nothing(status: dict, gate: str) -> str:
@@ -284,7 +296,7 @@ def by_other_settings(at: object, named: object) -> str:
 
 def lines(status: object, now: float, system: str = sys.platform, entry: bool = False,
           held: bool | None = None, installed: str | None = None,
-          paused: bool | None = None) -> list[str]:
+          paused: bool | None = None, left_out: Iterable[str] = ()) -> list[str]:
     """The state of the recorder in sentences: whether it runs, whether it records and why
     not, what it reports as wrong, what it had to delete, and whether it was started from
     another JobOS than the installed one.
@@ -295,8 +307,9 @@ def lines(status: object, now: float, system: str = sys.platform, entry: bool = 
     of the installed JobOS, as `from_another` takes it. `paused` is whether recording is
     paused at this moment. The recorder writes its status once in a pass, so for some seconds
     after a pause was made or ended the status tells of the state before; it is not repeated
-    then. With None the caller does not know. The caller says all four, and nothing is asked
-    here.
+    then. With None the caller does not know. `left_out` is what is to be said of the applications
+    that are left out while the recorder records (`leave_out_cli.in_the_status`). The caller says
+    all five, and nothing is asked here.
     """
     start = START_AT_LOGIN if entry else START
     if not isinstance(status, dict) or not status:
@@ -337,7 +350,7 @@ def lines(status: object, now: float, system: str = sys.platform, entry: bool = 
             said = ["The recorder has started, and no picture of the screen has been written "
                     "yet."]
         else:
-            said = ["The recorder is recording the screen and the sound."]
+            said = ["The recorder is recording the screen and the sound.", *left_out]
     elif gate == "consent_needed":
         missing = ("macOS does not let it record the screen" if system == "darwin"
                    else "the desktop has not been allowed to share the screen")

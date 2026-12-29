@@ -1,0 +1,286 @@
+"""`jobos client leave-out ...`: the person sees and changes what is left out of the recording, and
+looks at the windows of the moment as JobOS tells them apart.
+
+Whether anything is left out on this system is for the capture module to say (`leave_out.asked`).
+Where it leaves nothing out the list is kept all the same, and every command says so: whoever put
+their password manager on a list would trust in it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+import sys
+import textwrap
+import time
+from dataclasses import asdict
+from datetime import date
+from typing import Callable
+
+from jobos import paths
+from jobos.client import describe, leave_out
+from jobos.client.recorder import front
+
+WIDTH = 95
+"""How long a row of text is at the most. In a narrower terminal it is as long as that has room."""
+
+NOTE = 26
+"""The column in which the list says how an application came on it."""
+
+IDENTIFIERS = {"mac": "its bundle identifier, such as org.mozilla.firefox",
+               "windows": "the file of its program, such as firefox.exe",
+               "linux": "the class of its window, such as firefox"}
+"""What each system calls an application."""
+
+
+def add_parser(actions: argparse._SubParsersAction) -> None:
+    """Register `jobos client leave-out` among the actions of the client."""
+    listing = actions.add_parser(
+        "leave-out", help="see and change what is left out of the recording, such as your "
+                          "password manager")
+    listing.add_argument("--json", action="store_true")
+    listing.set_defaults(run=_answers(_list))
+    verbs = listing.add_subparsers(dest="verb", metavar="VERB")
+
+    add = verbs.add_parser("add", help="put an application on the list")
+    add.add_argument("name", nargs="+", metavar="NAME", help="what you call it, such as Signal")
+    add.add_argument("--id", dest="identifier", metavar="IDENTIFIER",
+                     help="what the system calls it, where JobOS does not find it by its name: "
+                          "here " + IDENTIFIERS[leave_out.SYSTEM])
+    add.set_defaults(run=_answers(_add))
+
+    remove = verbs.add_parser("remove", help="take an application off the list")
+    remove.add_argument("name", nargs="+", metavar="NAME")
+    remove.set_defaults(run=_answers(_remove))
+
+    windows = verbs.add_parser("windows", help="show the windows that are open now, without their "
+                                               "titles, and which of them are left out")
+    windows.set_defaults(run=_answers(_windows))
+
+
+def _answers(command: Callable[[argparse.Namespace, paths.Dirs], int]):
+    """The command, with one sentence for a list or settings that cannot be read, and for a system
+    that does not answer. What the system says of a file is said by the program itself."""
+    def run(args: argparse.Namespace) -> int:
+        try:
+            return command(args, paths.dirs())
+        except ValueError as error:
+            return _refused(str(error))
+        except OSError as error:
+            if error.filename is not None:
+                raise
+            return _refused(f"{error}.")
+
+    return run
+
+
+def _refused(*sentences: str) -> int:
+    print(_rows(f"jobos: {sentences[0]}"), *map(_rows, sentences[1:]), sep="\n", file=sys.stderr)
+    return 1
+
+
+# -- the list --------------------------------------------------------------------------------------
+
+def _list(args: argparse.Namespace, dirs: paths.Dirs) -> int:
+    found, (how, said) = leave_out.current(dirs), leave_out.asked(dirs)
+    now = leave_out.seen_now(dirs.state, time.time())
+    if args.json:
+        print(json.dumps({
+            "how": how, "sentences": said, "seen_now": now.get("left_out") or [],
+            "error": now.get("error") or "",
+            **{part: [asdict(one) for one in getattr(found, part)]
+               for part in ("added", "brought", "taken_off")}}, indent=2))
+        return 0
+    if how:
+        print("Left out of what this computer records:")
+        _print_the_list(found)
+        _print(*_at_this_moment(now))
+        print()
+        _print(*said)
+    else:
+        _print(*said)
+        print("\nOn the list for when it does:")
+        _print_the_list(found)
+    print()
+    _print("`jobos client leave-out add NAME` puts an application on the list, `remove NAME` takes "
+           "one off.")
+    return 0
+
+
+def _print_the_list(found: leave_out.List) -> None:
+    for one in dict.fromkeys((one.name, one.since) for one in found.added):
+        _print_entry(one[0], f"you put it on the list{_on(one[1])}")
+    if found.brought:
+        _print_entry(", ".join(_names(found.brought)), "password managers, which JobOS brings")
+    if found.taken_off:
+        names = _names(found.taken_off)
+        _print(f"{front.named(names)} {'is' if len(names) == 1 else 'are'} recorded, because you "
+               f"took {'it' if len(names) == 1 else 'them'} off the list.")
+
+
+def _print_entry(name: str, note: str) -> None:
+    """An entry of the list, with the note beside it, or below it where the name is too long."""
+    if len(name) < NOTE - 3:
+        print(f"  {name:{NOTE - 2}}{note}")
+    else:
+        print(_rows(name, "  "), " " * NOTE + note, sep="\n")
+
+
+def _names(of: tuple[leave_out.Listed, ...]) -> list[str]:
+    return list(dict.fromkeys(one.name for one in of))
+
+
+def _on(since: str) -> str:
+    """The day on which an entry was made, for the end of a sentence."""
+    try:
+        day = date.fromisoformat(since)
+    except ValueError:
+        return ""
+    year = "" if day.year == date.today().year else f" {day.year}"
+    return f" on {day.day} {day:%B}{year}"
+
+
+def _at_this_moment(now: dict) -> list[str]:
+    """What the last look at the windows has to do with the list."""
+    if now.get("error"):
+        return [front.cannot_tell(now["error"])]
+    names = now.get("left_out")
+    if not names:
+        return []
+    one = len(names) == 1
+    if now.get("how") == "cut":
+        return [f"{front.named(names)} {'is' if one else 'are'} left out of the picture now, and "
+                "the rest is recorded."]
+    return [f"{front.named(names)} can be seen now, so no picture is recorded until "
+            f"{'its window has' if one else 'their windows have'} gone."]
+
+
+# -- adding and removing ---------------------------------------------------------------------------
+
+def _add(args: argparse.Namespace, dirs: paths.Dirs) -> int:
+    name, (how, said) = " ".join(args.name), leave_out.asked(dirs)
+    if args.identifier:
+        one = leave_out.Listed(args.identifier, name)
+    else:
+        there, why = None, ""
+        try:
+            there = leave_out.look(dirs)
+        except OSError as error:
+            why = f" JobOS cannot look at the windows: {error}."
+        windows = [] if there is None else there[0]
+        found = leave_out.find(name, windows)
+        if not found:
+            return _refused(*_not_found(name, windows, looked=there is not None, why=why))
+        if len(found) > 1:
+            return _refused(
+                f"{len(found)} applications have the name {name}: "
+                f"{front.named([other.app for other in found])}. Say which one you mean: `jobos "
+                f"client leave-out add {name} --id IDENTIFIER`.")
+        [one] = found
+    was = leave_out.current(dirs)
+    there_already = one.app.lower() in leave_out.in_force(was)["apps"]
+    leave_out.add(dirs, one.app, one.name)
+    who = f"{one.name} ({one.app})"
+    if not how:
+        _print(f"{who} is on the list{' already' if there_already else ''}.", *said)
+    elif there_already:
+        _print(f"{who} is left out already.")
+    else:
+        _print(f"{who} is left out from now on.",
+               "What was recorded of it before stays. `jobos client delete` deletes a stretch of "
+               "time.")
+    return 0
+
+
+def _not_found(name: str, windows: list[front.Window], looked: bool, why: str) -> list[str]:
+    if looked:
+        names = sorted({one.name for one in windows if one.name}, key=str.lower)
+        have = f" These have a window now: {', '.join(names)}." if names else ""
+        return [f"no application with the name {name} has a window now or is installed where JobOS "
+                "looks.", f"Open it and run this again.{have}"]
+    what, _, _ = IDENTIFIERS[leave_out.SYSTEM].partition(",")
+    return [f"no application with the name {name} is installed where JobOS looks.{why}",
+            f"If you know what the system calls it, here {what}: `jobos client leave-out add "
+            f"{name} --id IDENTIFIER`."]
+
+
+def _remove(args: argparse.Namespace, dirs: paths.Dirs) -> int:
+    name, (how, said) = " ".join(args.name), leave_out.asked(dirs)
+    was = leave_out.current(dirs)
+    own, added = ([one.name for one in part if one.name.lower() == name.lower()]
+                  for part in (was.brought, was.added))
+    leave_out.remove(dirs, name)
+    name = (own + added)[0]
+    if not how:
+        _print(f"{name} is off the list.", *said)
+    elif own:
+        _print(f"{name} is recorded again from now on. It is a password manager: what its window "
+               "shows will be in the pictures and in the words. `jobos client leave-out add "
+               f"{name}` undoes this.")
+    else:
+        _print(f"{name} is recorded again from now on.")
+    return 0
+
+
+# -- the windows -----------------------------------------------------------------------------------
+
+def _windows(args: argparse.Namespace, dirs: paths.Dirs) -> int:
+    how, said = leave_out.asked(dirs)
+    there = leave_out.look(dirs)
+    if there is None:
+        return _refused("JobOS cannot look at the windows here.", *([] if how else said))
+    windows, screen = there
+    listed = leave_out.in_force(leave_out.current(dirs))
+    seen, left_out = front.seen(windows, screen), front.left_out(windows, screen, listed)
+    print("The windows from front to back:" if windows else "No window is open.")
+    for one in windows:
+        # By the object and not by its fields: two windows can be alike.
+        state = "can be seen" if any(one is other for other in seen) else "cannot be seen"
+        if any(one is other for other in left_out):
+            state += " and is left out" if how else " and is on the list"
+        print(f"  {one.name} ({one.app}): {state}")
+    return 0
+
+
+# -- what the status says --------------------------------------------------------------------------
+
+def in_the_status(dirs: paths.Dirs, status: object, now: float) -> list[str]:
+    """What `jobos client status` says of what is left out while the recorder records, by the
+    recorder's `status` and by the last look at the windows. The names of the applications are in
+    the second alone, because the server is sent the first."""
+    capture = status.get("capture") if isinstance(status, dict) else None
+    if not isinstance(capture, dict) or capture.get("gate") != "recording":
+        return []
+    part = capture.get("front")
+    if isinstance(part, dict) and part.get("error"):
+        return [str(part["error"])]
+    seen = leave_out.seen_now(dirs.state, now)
+    if seen.get("left_out"):
+        return [describe.can_be_seen(seen["left_out"], seen.get("how"))]
+    if seen:
+        return []
+    try:
+        how, said = leave_out.asked(dirs)
+    except ValueError:          # `jobos client check` says what is wrong with the settings
+        return []
+    return [] if how else said
+
+
+# -- rows ------------------------------------------------------------------------------------------
+
+def _print(*sentences: str) -> None:
+    for sentence in sentences:
+        print(_rows(sentence))
+
+
+def _rows(text: str, indent: str = "") -> str:
+    """`text` in rows that end between two words. A command between backticks stays in one row, so
+    that it can be copied."""
+    room = WIDTH
+    if sys.stdout.isatty():
+        room = max(20, min(WIDTH, shutil.get_terminal_size().columns - 1))
+    whole = re.sub("`[^`]*`", lambda found: found[0].replace(" ", "\0"), text)
+    return textwrap.fill(whole, room, initial_indent=indent, subsequent_indent=indent,
+                         break_long_words=False, break_on_hyphens=False).replace("\0", " ")

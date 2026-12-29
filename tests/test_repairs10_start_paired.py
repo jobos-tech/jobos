@@ -39,6 +39,8 @@ class Paired(stand_ins.Computer):
             job={"slug": "acme", "name": "Acme Ltd"})
         pairing.save(self.dirs, self.made)
         self.recorder(state="stopped")
+        # What is said of applications that are left out is that of the system of these tests.
+        self.enterContext(mock.patch.object(setup.Setup, "what_is_left_out"))
         for step in OF_A_FIRST_RUN:
             self.enterContext(mock.patch.object(setup.Setup, step, side_effect=AssertionError(
                 f"the step {step} of a first run was taken")))

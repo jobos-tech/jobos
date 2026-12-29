@@ -101,8 +101,8 @@ PROMISE = {
     "sound_silent": "The sound goes on, so that a call does not end because you look up a "
                     "password, and is silent only while the application itself plays or listens.",
     "window": "JobOS goes by the application's own window: what another program shows of it, such "
-              "as its title in the task bar, a notification, a page in the browser or a text that "
-              "you copied, is recorded, and what was recorded before stays.",
+              "as its name in the Dock or the task bar, a notification, a page in the browser or a "
+              "text that you copied, is recorded, and what was recorded before stays.",
 }
 """What is promised of an application that is left out, and what is not: the first sentence, the one
 about the sound that is so on this system, and the last. A person reads the same words wherever they
@@ -118,6 +118,13 @@ NOT_YET = ("This JobOS leaves nothing out on this system yet: your password mana
            "--for 5m`.")
 """What is said where JobOS could leave something out and does not do so yet."""
 
+OLDER = ("The helper application is older than this JobOS and leaves nothing out of the picture. "
+         "`jobos client helper build` builds it anew.")
+"""What is said on a Mac where the application that has the pictures does not know the list."""
+
+PROMISED = ("cut", "plain")
+"""The answers of a capture module by which something is left out."""
+
 
 def sentences(how: str, tells: bool) -> list[str]:
     """What a person is told of leaving applications out: the three sentences of `PROMISE`, or the
@@ -126,8 +133,22 @@ def sentences(how: str, tells: bool) -> list[str]:
     `how` is the answer of the capture module (`shared.Capture.leaves_out`), and it alone decides
     whether anything is promised. `tells` is whether the desktop tells which windows are open, and
     is looked at only where nothing is left out."""
-    if how:
+    if how == "older":
+        return [OLDER]
+    if how in PROMISED:
         # Where the picture is cut, the system leaves out the application, with its sound.
         return [PROMISE["picture"], PROMISE["sound_mac" if how == "cut" else "sound"],
                 PROMISE["window"]]
     return [NOT_YET if tells else NO_WINDOWS]
+
+
+def named(names: list[str]) -> str:
+    """Names as a sentence has them: A, B and C."""
+    return " and ".join(filter(None, [", ".join(names[:-1]), names[-1]]))
+
+
+def cannot_tell(reason: str) -> str:
+    """What a person is told while nobody can tell which windows are open. A plain picture stands in
+    the place of every one then, because a password manager can be among those windows."""
+    return (f"JobOS cannot tell which windows are open ({reason}), so no picture is recorded. The "
+            "sound goes on. `jobos client leave-out` says what is left out.")
