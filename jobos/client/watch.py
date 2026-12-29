@@ -48,13 +48,16 @@ from being recorded. That is what the list is for, and not a fault. But a passwo
 stays open in a corner would cost the picture of the whole day."""
 
 TEXT_MOST = 255
-"""How many characters the text of a notification has room for on Windows. A longer one would lose
-its end, which says what to do."""
+"""How many characters the text of a notification may have. A longer one would lose its end, which
+says what to do. This is for the desktops of Linux, which have shown one of 253 whole."""
+
+TEXT_MOST_ON_WINDOWS = 180
+"""The same on Windows, which takes 255 characters and shows four lines of them. How much that is
+depends on where they break: Windows 11 has cut one text after 206."""
 
 TEXT_MOST_ON_A_MAC = 160
-"""The same on a Mac, which gives it four lines. How much that is depends on where they break: macOS
-27.2 has cut texts after 152 to 173 characters. It is the length of the longest text of the watch
-whose lines all end well."""
+"""The same on a Mac, which gives it four lines too. macOS 27.2 has cut texts after 152 to 173
+characters. It is the length of the longest text of the watch whose lines all end well."""
 
 RECORDS = "The recorder is recording the screen and the sound."
 """What `describe.lines` says of a recorder by whose own account nothing is missing."""
@@ -84,7 +87,8 @@ class Watch:
 
     def __init__(self, dirs: paths.Dirs, system: str = sys.platform) -> None:
         self.dirs, self.system = dirs, system
-        self.text_most = TEXT_MOST_ON_A_MAC if system == "darwin" else TEXT_MOST
+        self.text_most = {"win32": TEXT_MOST_ON_WINDOWS,
+                          "darwin": TEXT_MOST_ON_A_MAC}.get(system, TEXT_MOST)
         self.recordings = _Recordings()
         self.there = 0          # seconds at the computer so far, by which the hours are counted
         self.told: dict[str, int] = {}      # when each kind of word was last said, by these seconds
@@ -415,8 +419,9 @@ def _size(text: str) -> int:
 
 
 def _some(names: list) -> list[str]:
-    """The names of applications for a notification, three at the most."""
-    short = [_short(str(name), 40) for name in names]
+    """The names of applications for a notification, three at the most, and each so short that the
+    text has room for three on Windows."""
+    short = [_short(str(name), 30) for name in names]
     return short if len(short) <= 3 else [*short[:2], f"{len(short) - 2} more"]
 
 

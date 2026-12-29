@@ -437,7 +437,7 @@ class TheReason(Desk):
         self.assertEqual(self.said_after(picture=True, sound=True, front=front), (
             "JobOS is not recording the picture",
             since(T0 + 60, "No picture") + "`jobos client status` says why."))
-        self.watch = watch.Watch(self.dirs, "win32")
+        self.watch = watch.Watch(self.dirs, "linux")
         self.assertEqual(self.said_after(picture=True, sound=True, front=front).text, (
             since(T0 + 60 + 300 + 60, "No picture") + (
                 "JobOS cannot tell which windows are open (macOS answers nothing), so no picture "
@@ -907,11 +907,11 @@ class NotShown(Desk):
 
 
 class ItsSize(Desk):
-    """Windows and macOS cut a longer notification off, and the end of it says what to do. Every
+    """The systems cut a longer notification off, and the end of it says what to do. Every
     word is tried at its longest: with the moment of another day, and with names that have no
     end."""
 
-    ROOM = {"win32": 255, "linux": 255, "darwin": 160}
+    ROOM = {"win32": 180, "linux": 255, "darwin": 160}
     NAME = "\N{GRINNING FACE} An application with a long name" * 5
     AWAY = RING_AWAY.replace("/a/volume", "/" + "a directory with a long name/" * 9)
 
@@ -945,9 +945,11 @@ class ItsSize(Desk):
                  "status` says more."),
                 ("darwin", None, {"capture": {"gate": "x"}, "sentences": {"x": sentence * 4}},
                  None, "`jobos client status` says why."),
-                ("win32", None, {}, {"error": "Windows answers nothing"}, "what is left out."),
-                ("win32", None, {}, {"error": "Windows says that it has no answer to this now, "
-                                              "and the next look has none either"},
+                ("linux", None, {}, {"error": "the desktop answers nothing"}, "what is left out."),
+                ("linux", None, {}, {"error": "the desktop says that it has no answer to this "
+                                              "now, and the next look has none either"},
+                 "is recorded. `jobos client status` says more."),
+                ("win32", None, {}, {"error": "Windows answers nothing"},
                  "is recorded. `jobos client status` says more."),
                 ("darwin", None, {}, {"error": "macOS answers nothing"},
                  "`jobos client status` says why."),
@@ -994,7 +996,7 @@ class ItsSize(Desk):
         whole = "Nothing has been recorded since 2026-03-14, while you were at the computer. "
         less = "Nothing has been recorded since 2026-03-14. "
         more, why = " `jobos client status` says more.", "`jobos client status` says why."
-        for system in ("win32", "darwin"):
+        for system in self.ROOM:
             with self.subTest(system):
                 room, gained = self.ROOM[system] - len(whole), len(whole) - len(less)
                 for sentence, text in (
@@ -1012,10 +1014,17 @@ class ItsSize(Desk):
                     self.assertEqual(said(system, sentence), text)
 
     def test_a_pause_of_a_deletion(self):
+        """Its sentence is the longest of all. On Windows it has no room beside a date."""
+        whole = describe.PAUSED_FOR_A_DELETION
+        less = "Recording is paused for a deletion. `jobos client status` says more."
         files.write_atomic(self.flag, DELETION)
-        self.watch = watch.Watch(self.dirs, "win32")
-        self.look(picture=False, sound=False)
-        self.assertIn(describe.PAUSED_FOR_A_DELETION, self.fits(self.nothing(300)[0]))
+        for system, self.moment, says in (("linux", "2026-03-14", whole),
+                                          ("win32", "yesterday", whole),
+                                          ("win32", "2026-03-14", less)):
+            with self.subTest(self.moment, system=system):
+                self.watch = watch.Watch(self.dirs, system)
+                self.look(picture=False, sound=False)
+                self.assertIn(says, self.fits(self.nothing(300)[0], system))
 
     def test_what_was_forgotten(self):
         files.write_atomic(self.flag, "")
@@ -1035,8 +1044,8 @@ class ItsSize(Desk):
                 self.assertIn("and the picture goes on.", found.text)
 
     def test_a_name_that_just_fits_is_whole(self):
-        [found] = self.seen(900, "n" * 40, "m" * 41)
-        self.assertIn(f"Windows of {'n' * 40} and {'m' * 39}\N{HORIZONTAL ELLIPSIS} can be seen.",
+        [found] = self.seen(900, "n" * 30, "m" * 31)
+        self.assertIn(f"Windows of {'n' * 30} and {'m' * 29}\N{HORIZONTAL ELLIPSIS} can be seen.",
                       found.text)
 
 
