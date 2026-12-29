@@ -94,6 +94,9 @@ For the owner, with the owner token and from this computer only:
     GET  /v1/owner/jobs/<job>/usage?edges=... what the models of the job's agent took between the
                                               moments that `edges` names, by what it was for, by
                                               model and by bar
+    GET  /v1/owner/jobs/<job>/pieces?start=...&end=...&client=...
+                                              what a computer has to play of a stretch: its picture
+                                              files in order, and why there is none in between
 
 For the page, to a browser on this computer (`jobos.server.page` has the rules):
 
@@ -101,7 +104,7 @@ For the page, to a browser on this computer (`jobos.server.page` has the rules):
     POST /v1/page/session          exchange a ticket for a page key; `changes` says whether
                                    that key may change something
 
-A page key is a bearer token as the others are. It reads the jobs, the clients, and a job's
+A page key is a bearer token as the others are. It reads the jobs, the clients, and a job's pieces,
 timeline, frame, play, meetings, transcripts, tasks, the state of its readers, the search, how far
 its screens are read, what was changed of it, its settings, what the models of its agent took and
 the list of its variables, which has no value. One that may change something closes a task as well,
@@ -156,6 +159,7 @@ from jobos.server import changes
 from jobos.server import job_settings
 from jobos.server import variables
 from jobos.server import usage
+from jobos.server import pieces
 from jobos.server.archive import Archive, ArchiveError
 from jobos.server.refused import Refused
 from jobos.server.store import PAIRING_SECONDS, Client, Store, StoreError, out_of_reach
@@ -193,14 +197,14 @@ _STATUS = {
 
 
 OWNERS = (tasks_api.owner, text_api.owner, changes.owner, job_settings.owner, variables.owner,
-          usage.owner)
+          usage.owner, pieces.owner)
 """The functions of other modules that answer the owner's addresses, in the order in which they are
 asked: for a job's tasks and its readers, for the words of its recorded screens, for what was
-changed of it, for its settings and its clock, for its variables, and for what the models of its
-agent took. Each takes the handler, the method, the path and the query of a request that was let
-through. It gives the status and the body of the answer, or None for a request that is not its own,
-and the first answer holds. A refusal is raised, as `Refused` where the module has no error of its
-own."""
+changed of it, for its settings and its clock, for its variables, for what the models of its agent
+took, and for what a stretch of it has to play. Each takes the handler, the method, the path and
+the query of a request that was let through. It gives the status and the body of the answer, or
+None for a request that is not its own, and the first answer holds. A refusal is raised, as
+`Refused` where the module has no error of its own."""
 
 
 class Refusal(Exception):
