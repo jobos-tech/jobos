@@ -161,10 +161,11 @@ def _same_place(one: list[int], other: list[int]) -> bool:
             and abs(top + height - its_top - its_height) <= MOVED)
 
 
-def _cleaned(found: list[dict]) -> list[dict]:
-    """The lines of one picture without what is secret in them. They are looked at together, because
-    a key that is longer than its line goes on in the next one."""
-    texts = scrub.cleaned([line["text"] for line in found])
+def _cleaned(found: list[dict], secret: Collection[str]) -> list[dict]:
+    """The lines of one picture without what is secret in them, by its form or as one of the values
+    `secret`. They are looked at together, because a key that is longer than its line goes on in the
+    next one."""
+    texts = scrub.cleaned([line["text"] for line in found], secret)
     return [{**line, "text": text} for line, text in zip(found, texts)]
 
 
@@ -229,14 +230,16 @@ class Texts:
     every delivery needs it as well.
 
     A recording is given with its times in seconds since 1970. Whether a job exists is for the
-    caller to know.
+    caller to know. `secret` gives the values that are left out of the words of a pairing.
     """
 
     def __init__(self, connection: sqlite3.Connection, lock: threading.RLock,
-                 clock: Callable[[], float] = time.time):
+                 clock: Callable[[], float] = time.time,
+                 secret: Callable[[str], Collection[str]] = lambda client: ()):
         self._connection = connection
         self._lock = lock
         self.clock = clock
+        self._secret = secret
 
     @contextlib.contextmanager
     def _write(self):
@@ -469,7 +472,9 @@ class Texts:
         each time.
         """
         # Every delivery waits for the lock of the records, so the lines are looked at before it.
-        read = [[at, _cleaned(what) if isinstance(what, list) else what] for at, what in read]
+        secret = self._secret(begun["client"])
+        read = [[at, _cleaned(what, secret) if isinstance(what, list) else what]
+                for at, what in read]
         with self._write() as db:
             there = db.execute(
                 "SELECT start FROM segments WHERE client = ? AND name = ? AND sha256 = ?",
@@ -520,21 +525,23 @@ class Texts:
         rows = self._all(
             "SELECT start, client, name, seen FROM screen_text WHERE (start, client, name) < "
             "(?, ?, ?) ORDER BY start DESC, client DESC, name DESC LIMIT ?", (*before, RENEWED))
-        changed = sum(map(self._renewed, rows))
+        secret = {client: self._secret(client) for client in {row["client"] for row in rows}}
+        changed = sum(self._renewed(row, secret[row["client"]]) for row in rows)
         before = [*rows[-1]][:3] if len(rows) == RENEWED else None
         with self._write() as db:
             db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
                        (_FORMS, json.dumps({"forms": scrub.FORMS, "before": before})))
         return changed, before is not None
 
-    def _renewed(self, row: sqlite3.Row) -> bool:
+    def _renewed(self, row: sqlite3.Row, secret: Collection[str]) -> bool:
         """Leave out of one row what is secret in it. Returns whether that changed it."""
         try:
             was = _opened(row["seen"])
         except (zlib.error, ValueError):
             return False        # it is damaged, and nobody can read it
         seen = _merged(was, [
-            [at, _cleaned([dict(zip(("text", *_BOX), was["lines"][number])) for number in state])]
+            [at, _cleaned([dict(zip(("text", *_BOX), was["lines"][number])) for number in state],
+                          secret)]
             for at, _, _, state in was["pictures"] if isinstance(state, list)])
         if seen == was:
             return False

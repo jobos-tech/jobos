@@ -16,8 +16,9 @@ follows the change (`jobos.server.store.Store.settle`).
 
 The values lie in the file of the records as they were written. Before one is written there, the
 directory and the files of the records are closed to the other accounts of the computer. A value
-leaves here where that one value or an environment is asked for, and nowhere else. No list, no
-sentence and no line of the record holds any of one. They name the variable and the rule.
+leaves here where that one value or an environment is asked for, and those that are secret for the
+one function that leaves them out of the words on the screens of the job (`Variables.secret`). No
+list, no sentence and no line of the record holds any of one. They name the variable and the rule.
 
 The variables of an environment can come from a file of lines `NAME=value` and be written as one.
 `read` gives what such a file holds and `Variables.take` imports it, all or nothing. `written` gives
@@ -37,7 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from jobos import files
-from jobos.server import changes
+from jobos.server import changes, scrub
 from jobos.server.refused import Refused
 
 DEFAULT = "default"
@@ -61,6 +62,9 @@ their log. The server answers nobody else meanwhile."""
 # those of every script.
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,127}")
 _ENVIRONMENT = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
+
+# The names of the variables whose values no word of a screen is to give away.
+_SECRET = re.compile(r"(?i)(?:.*_)?(?:password|token|secret|key)")
 
 # A value of these signs is the same to every reader of a file of variables.
 _PLAIN = re.compile(r"[A-Za-z0-9_./:@%+,=-]*")
@@ -291,6 +295,16 @@ class Variables:
                  "description": row["description"], "changed_at": row["changed_at"],
                  "revision": row["revision"], "empty": not row["value"]}
                 for row in self._given(job, environment)]
+
+    def secret(self, client: str) -> list[str]:
+        """The values that are left out of the words on the screens of a pairing (`scrub.cleaned`),
+        and are for that alone: those of its job, in every environment, that have `scrub.SHORT`
+        characters or more and a name that ends in `password`, `token`, `secret` or `key`, with a
+        `_` or nothing in front of it."""
+        return [row["value"] for row in self._store._all(
+            "SELECT v.name, v.value FROM clients c JOIN variables v ON v.job = c.job "
+            "WHERE c.id = ? AND length(v.value) >= ?", (client, scrub.SHORT))
+                if _SECRET.fullmatch(row["name"])]
 
     def _given(self, job: str, environment: str) -> list[sqlite3.Row]:
         """What a tool gets which asks for this environment: the variables of `default` and its own,

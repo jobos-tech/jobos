@@ -427,7 +427,8 @@ class Store:
             raise
         self.notes = notes.Notes(self._connection, self._lock, clock, self)
         self.tasks = tasks.Tasks(self._connection, self._lock, clock, matching.answered)
-        self.screen_text = screen_text.Texts(self._connection, self._lock, clock)
+        self.screen_text = screen_text.Texts(self._connection, self._lock, clock,
+                                             lambda client: self.variables.secret(client))
         self.heard = hearing.Heard(self)
         self.changes = changes.Changes(self._connection, self._lock)
         self.job_settings = job_settings.JobSettings(self._connection, self._lock,
