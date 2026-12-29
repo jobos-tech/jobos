@@ -477,6 +477,8 @@ class TurnedOff(Agent):
             with self.subTest(text=text):
                 self.hermes.cron.file.write_text(text, encoding="utf-8")
                 self.assertEqual(following.waiting(self.home), [])
+                # Who reads the jobs for the status of an agent has nothing around that.
+                self.assertEqual(following.jobs(self.home), [])
                 self.looks = following.Looks(self.hermes, self.hermes.read)
                 self.once()
         self.hermes.cron.file.unlink()
