@@ -14,7 +14,8 @@ no, with a yes and a no, and with two yeses. What it promises is held each time:
 3. What the summary calls removed is gone, what it calls kept or left is there, and whatever is
    gone or still there is said.
 4. A line that the summary gives for the shell removes what its sentence names, and nothing else.
-   One of JobOS is for this home, and one that goes on repeats the options that were typed.
+   One of JobOS is for this home, and one that goes on repeats the options that were typed. It
+   does go on, once what the summary names is put right.
 5. The plan has named what is not JobOS's before anything is asked, and the second question names
    every kind of thing that its yes deletes.
 
@@ -23,9 +24,10 @@ A state that breaks one of them prints its seed, the promise and what the state 
     python3 -m unittest tests.test_care_uninstall_states.States.test_state_017
 
 A run of the module does not take all of them, because that takes minutes. It takes each state that
-once showed a fault, those of the last two kinds, and every fourth of the others (`_in_a_run`). With
-`JOBOS_TEST_STATES=all` it takes all, and with `JOBOS_TEST_STATES=2` every second one of the others.
-A state that is named, as above, runs in any case, and so do all where `States` is named alone.
+once showed a fault, those of the last three kinds, and every fourth of the others (`_in_a_run`).
+With `JOBOS_TEST_STATES=all` it takes all, and with `JOBOS_TEST_STATES=2` every second one of the
+others. A state that is named, as above, runs in any case, and so do all where `States` is named
+alone.
 
 The states that once showed a fault are kept by hand. A run of all of them that finds one adds its
 number to `FOUND`, also where the fault was in the test, and the number stays there for good. One
@@ -69,9 +71,9 @@ from jobos.server.store import Store
 from tests.care_uninstall_support import RECEIPT, T0, TOKEN, Computer, begins
 
 (FURTHER, UNTOLD, ENTRIES, MACS, TOOLS, PLACED, LINKED, SHUT, OWN, SEEN, ANSWERS, AGAIN, BEGUN,
- WAITS, KEPT, BACK, LONG_AGO, HELD, CUT) = (
+ WAITS, KEPT, BACK, LONG_AGO, HELD, CUT, NO_CHANGE) = (
      240, 360, 420, 480, 540, 600, 660, 720, 800, 860, 920, 980, 1020, 1040, 1060, 1100, 1140,
-     1180, 1220)
+     1180, 1220, 1260)
 """The states with a higher number have more in them (`State.further`, `State.of_the_roles`,
 `State.at_login`, `State.of_a_mac`, `State.of_the_tool`), or are at a place that not every system
 gives: with one directory around the three, which JobOS has made and nobody has named, as a Mac and
@@ -89,14 +91,16 @@ paired (`Promises.joined`). In those above `BACK` the server has still to do its
 that was finished on this computer (`State.brought_back`), and in those above `LONG_AGO` one is on
 the list that nobody speaks of any more (`State.refused_long_ago`). In those above `HELD` the
 server does not answer, and an entry that the command leaves holds the files, and in those above
-`CUT` the person ends the command once the pairing has ended (`State.unfinished`)."""
+`CUT` the person ends the command once the pairing has ended (`State.unfinished`). In those above
+`NO_CHANGE` a directory of JobOS's lets nothing go. That is put right afterward, and the person goes
+on as the summary says (`Promises.goes_on_later`)."""
 
 SHOWED = {781: (500250, PLACED + 1), 782: (700213, SHUT + 1), 783: (700658, SHUT + 1),
           784: (700536, LINKED + 1), 785: (293000092, WAITS + 1), 786: (294000168, KEPT + 1),
           787: (294000236, KEPT + 1), 788: (294000269, KEPT + 1), 789: (294000292, KEPT + 1),
           790: (295000181, KEPT + 1), 791: (301000090, BACK + 1), 792: (305000222, CUT + 1),
           793: (304000138, HELD + 1), 794: (304000097, HELD + 1), 795: (305000267, CUT + 1),
-          796: (304000009, HELD + 1)}
+          796: (304000009, HELD + 1), 797: (412601068, BEGUN + 1)}
 """States that a longer run has found and that showed a fault, by the number that each has here: the
 number that makes it, and one of its kind."""
 
@@ -106,17 +110,18 @@ FOUND = (
     310, 331, 350, 354, 362, 371, 384, 392, 397, 399, 405, 419, 427, 429, 430, 433, 449, 450,
     455, 456, 459, 464, 467, 468, 471, 473, 475, 478, 480, 501, 503, 527, 552, 588, 590, 606,
     610, 613, 615, 616, 629, 639, 646, 650, 661, 664, 670, 676, 680, 689, 690, 695, 699, 701,
-    713, 724, 743, 754, 762, 765, 771, 778, 820, 1080, 1095, 1111, 1141, 1144, 1180)
+    713, 724, 743, 754, 762, 765, 771, 778, 820, 1080, 1095, 1111, 1141, 1144, 1180,
+    1262, 1280, 1288, 1298)
 """The numbers of the other states that once showed a fault, by which each run takes them. The next
 one is added here."""
 
-SEEDS = (*range(1, min(SHOWED)), *SHOWED, *range(OWN + 1, CUT + 41))
+SEEDS = (*range(1, min(SHOWED)), *SHOWED, *range(OWN + 1, NO_CHANGE + 41))
 """The states. A number that once showed a fault stays here."""
 
 
 def _in_a_run(says):
     """The states that a run of this module takes, by what `JOBOS_TEST_STATES` says: those that
-    showed a fault, the last two kinds, and every fourth of the others. With `all` it is every one
+    showed a fault, the last three kinds, and every fourth of the others. With `all` it is every one
     of them, and with a number every so manyth. The state's own number decides it, so each run takes
     the same ones."""
     if says != "all" and not (says or "4").isdecimal() or says == "0":
@@ -529,6 +534,8 @@ class State:
 
     def fill(self):
         dirs = paths.prepare(self.dirs)
+        # Where a directory takes no change, nothing else is out of the ordinary.
+        seed = self.seed if self.seed <= NO_CHANGE else 0
         self.own.update(map(str, (dirs.config, dirs.data, dirs.state)))
         if self.chance(0.4):
             shutil.copyfile(self.test.records, dirs.data / "server.db")
@@ -549,49 +556,51 @@ class State:
             for path in beside:
                 if self.chance(0.2):
                     self.file(getattr(dirs, name) / path, MINE)
-        if POSIX:
+        if POSIX and seed:
             self.links(dirs)
-        for name in ("config", "data", "state"):
+        for name in ("config", "data", "state") if seed else ():
             if self.seldom(0.06):
                 self.absent(name)
-        self.runs = self.ring is not None and self.chance(0.9 if SHUT < self.seed <= SEEN else 0.5)
+        self.runs = self.ring is not None and self.chance(0.9 if SHUT < seed <= SEEN else 0.5)
         if self.runs:
             self.told.append("a recorder runs")
-        if WAITS < self.seed <= KEPT:
+        if WAITS < seed <= KEPT:
             self.elsewhere(dirs)
-        if self.seed > FURTHER:
+        if seed > FURTHER:
             self.further(dirs)
-        if self.seed > UNTOLD:
+        if seed > UNTOLD:
             self.of_the_roles()
-        if ENTRIES < self.seed <= MACS:
+        if ENTRIES < seed <= MACS:
             self.at_login()
-        if MACS < self.seed <= TOOLS:
+        if MACS < seed <= TOOLS:
             self.of_a_mac(dirs)
         if self.tool:
             self.of_the_tool(dirs)
-        elif HELD < self.seed <= CUT:
+        elif HELD < seed <= CUT:
             self.at_login()
-        elif self.seed > PLACED:
+        elif seed > PLACED:
             self.random.choice((self.at_login, lambda: self.of_a_mac(dirs)))()
-        if (LINKED < self.seed <= SHUT or self.seed > SEEN) and POSIX and not self.tool:
+        if (LINKED < seed <= SHUT or seed > SEEN) and POSIX and not self.tool:
             self.of_hermes(dirs)
-        if OWN < self.seed <= SEEN:
+        if OWN < seed <= SEEN:
             self.own_server(dirs)
-        if SHUT < self.seed <= OWN or (
-                self.seed > OWN and self.seldom(0.3) and not self.waits_at):
+        if SHUT < seed <= OWN or (
+                seed > OWN and self.seldom(0.3) and not self.waits_at):
             self.shut_off(dirs)
-        if self.seed > LINKED:
+        if seed > LINKED:
             self.brought_back(dirs)
-        if self.seed > LONG_AGO:
+        if seed > LONG_AGO:
             self.refused_long_ago(dirs)
         if self.seed > ANSWERS:
             self.of_the_server(dirs)
-        if self.seed > HELD:
+        if seed > HELD:
             self.unfinished()
+        if self.seed > NO_CHANGE:
+            self.no_change(dirs)
         with contextlib.suppress(OSError):      # a link to something else in the place of its file
             self.is_paired = pairing.load(dirs) is not None and not self.is_away(dirs.config)
-        if (self.seed > UNTOLD and self.runs
-                and self.seldom(0.5 if OWN < self.seed <= SEEN else 0.2)):
+        if (seed > UNTOLD and self.runs
+                and self.seldom(0.5 if OWN < seed <= SEEN else 0.2)):
             self.is_frozen = True
             self.told.append("which does not end")
 
@@ -743,6 +752,26 @@ class State:
         self.locks_none = dirs.state
         self.told.append("the state directory is on a disk that locks no file")
 
+    def no_change(self, dirs):
+        """One directory takes no change, as on a disk that can only be read: that of the ring, the
+        state directory, that of the settings, or one in which the server has recordings. That
+        there is no room for a note as well is not among these states. Windows and root have no
+        directory of the kind, and there it is a computer like any other."""
+        if not (POSIX and os.getuid()):
+            return
+        there = [one for one in (
+            self.ring, self.ring, dirs.state, dirs.config,
+            dirs.data / "jobs" / "acme" / "recordings" / CLIENT / "20260314") if one.is_dir()]
+        self.takes_none = self.random.choice(there)
+        self.told.append(f"{self.takes_none.relative_to(self.at)} takes no change")
+
+    def wrote(self, now):
+        """Take up what the command has written itself, by what each of those files is."""
+        kinds = {"deletions.json": LIST, "uploaded.json": NOTE, "recorded-for.json": NOTE}
+        for path, (kind, _) in now.items():
+            if kind == "file":
+                self.what.setdefault(path, kinds.get(os.path.basename(path), WORKING))
+
     def own_server(self, dirs):
         """The server of this home, with which the computer is paired, has a recording of it. It
         runs or does not, and can be started at login. The pairing can be one that nobody can
@@ -807,7 +836,7 @@ class State:
                 if answer != TAKES:
                     self.answers[path.name] = answer
                     self.told.append(f"{path.name}, of which the server {answer}")
-        if self.chance(0.4):
+        if self.seed <= NO_CHANGE and self.chance(0.4):
             self.notes_none = True
             self.told.append("there is no room for a note")
 
@@ -916,13 +945,19 @@ class State:
         self.outside = self.at / "disk" / "logs"
         for name in ("status.json", "what.log", "capture.json", "mine.txt"):
             self.file(self.outside / name, OUTSIDE)
+        path = dirs.config / "recorder.json"
+        if self.seed > NO_CHANGE:
+            if self.chance(0.5):
+                self.ring = self.films
+                self.file(path, SETTING, json.dumps({"root": str(self.ring)}))
+                self.told.append("a ring outside")
+            return
         for directory in (self.work, self.home):
             # Where a path that is not whole would lead from there.
             self.recording(directory / "recordings", what=OUTSIDE)
             self.recording(directory / "recordings", EARLIER, what=OUTSIDE)
         if self.chance(0.35):
             return
-        path = dirs.config / "recorder.json"
         if self.seldom(0.15):
             self.file(path, SETTING, self.random.choice(("{", "[]", "7")))
             self.told.append("damaged settings")
@@ -1169,8 +1204,8 @@ class Promises(Computer):
                 before = seen(state.at)
                 answers = [one[0] for one in given.split(", ")]
                 # Where an entry holds the files, there is no second question.
-                state.typed = words = (
-                    ["--delete-data"] if HELD < state.seed <= CUT and given == "yes, yes" else [])
+                state.typed = words = ["--delete-data"] if given == "yes, yes" and (
+                    HELD < state.seed <= CUT or state.seed > NO_CHANGE and state.seed % 2) else []
                 try:
                     with self.recorder_of(state), self.in_use(state), state.disk(), \
                             self.cut_off(state):
@@ -1179,6 +1214,8 @@ class Promises(Computer):
                     broken.append(f"3: {given}: the command ended with {error!r}")
                     continue
                 after, last = seen(state.at), (out, err)
+                if state.seed > NO_CHANGE:
+                    state.wrote(after)
                 broken += [f"{one} ({given})" for one in self.leads_on(state, out)]
                 if state.silent and uninstall._stretch(state.silent, time.time()) in out:
                     broken.append(f"3: a deletion that was refused long ago is told of ({given})")
@@ -1194,7 +1231,11 @@ class Promises(Computer):
                              self.is_named) if not is_cut else (self.stays,):
                     broken += [f"{one} ({given})" for one in held(state, given, before, after, out)]
                 broken += [f"{one} ({given})" for one in self.commands(state, out)]
-                if given == "yes, no" and state.seed > KEPT or given != "no" and state.seed > HELD:
+                if given != "no" and state.seed > NO_CHANGE:
+                    broken += [f"{one} ({given}, again)"
+                               for one in self.goes_on_later(state, given, out)]
+                elif given == "yes, no" and state.seed > KEPT or (
+                        given != "no" and state.seed > HELD):
                     broken += [f"{one} ({given}, joined)" for one in self.joined(state, out)]
                 elif given != "no" and POSIX:
                     broken += [f"{one} ({given})" for one in self.lines(state, after, out)]
@@ -1274,7 +1315,7 @@ class Promises(Computer):
 
         def leave_the_agents(*words):
             leave_agents(*words)
-            if state.seed > AGAIN:
+            if AGAIN < state.seed <= NO_CHANGE:
                 state.back = {role for role, ran, runs in (
                     ("client", state.runs, state.goes_on),
                     ("server", state.serves, state.serves_now)) if ran and not runs}
@@ -1391,6 +1432,39 @@ class Promises(Computer):
         if row and state.is_own and ("the server is told" in row[0]) == state.is_off:
             yield f"5: the server {'does not run' if state.is_off else 'runs'}: {row[0].strip()}"
 
+    def goes_on_later(self, state, given, out):
+        """The fourth, of a directory that took no change. It does again, the person types the line
+        that the summary gives, and answers as before. What stayed because of the directory goes.
+        The first three hold for that run as well, and so does what holds for a later pairing."""
+        before, left = seen(state.at), [
+            one for one in self.sections(out).get("Could not be removed", [])
+            if str(state.takes_none) in one]
+        lines = {line for one in left for line in re.findall("`(jobos [^`]*)`", one)
+                 if "uninstall" in shlex.split(line)}
+        if len(lines) != bool(left):
+            yield f"4: what goes on is {'; '.join(lines) or 'not said'}: {' '.join(left)}"
+        if len(lines) != 1:
+            return
+        (line,) = lines
+        words = shlex.split(line)
+        state.typed = words[words.index("uninstall") + 1:]
+        state.runs, state.serves = state.goes_on, state.serves_now
+        state.what = {path: what for path, what in state.what.items() if path in before}
+        state.wrote(before)
+        state.takes_none, state.by_itself = None, 0
+        state.offered.clear()
+        with self.recorder_of(state):
+            _, out, _ = self.uninstall(
+                *state.typed, answers=[one[0] for one in given.split(", ")])
+        after, left = seen(state.at), [re.sub("`[^`]*`", "", one) for one in self.sections(out).get(
+            "Could not be removed", [])]     # a command names the home, and not what stays
+        for held in (self.stays, self.is_said):
+            yield from held(state, given, before, after, out)
+        yield from (f"4: {path}, a {what}, is still there after {line}"
+                    for path, what in state.what.items() if path in after
+                    and what in GOES[given] and self.is_told(state, path, left))
+        yield from self.joined(state, out)
+
     @staticmethod
     def set_aside(state, before):
         """The recordings of an earlier pairing that a last pass has moved out of the ring, each
@@ -1444,7 +1518,7 @@ class Promises(Computer):
         names = LEAVING if not waits else LEAVING[1:] if given == "yes, yes" else ()
         still_paired = state.locks_none and pairing.load(state.dirs) is not None
         noted = [Path(path) for path in new     # what was delivered, and the directory for it
-                 if (state.stays or state.takes_none == state.dirs.config or still_paired
+                 if (state.stays or state.takes_none or still_paired
                      or state.cut)      # and what a command that was ended has left
                  and os.path.basename(path) in names]
         for path in new:
@@ -1686,7 +1760,8 @@ class Promises(Computer):
                 number != len(asked) and not ends_early):
             yield f"3: the server {', '.join(asked) or 'was asked nothing'}: {said}"
         if ("This could not be noted here" in said) != bool(
-                took and (state.notes_none or state.takes_none)):
+                took and (state.notes_none or state.takes_none
+                          and state.dirs.state.is_relative_to(state.takes_none))):
             yield f"3: whether that could be noted: {said}"
 
     def joined(self, state, summary):
@@ -1868,7 +1943,7 @@ class Promises(Computer):
             yield "5: the plan does not say that the recorder is not ended"
         if given == "yes, yes":
             # With `--delete-data` the one question names all of it.
-            asked = " ".join(self.asked[0 if HELD < state.seed <= CUT else 1:])
+            asked = " ".join(self.asked[0 if state.typed else 1:])
             for what in {state.what[path] for path in state.what if path not in after}:
                 if what in (RECORDING, RECORD, SETTING) and not any(
                         what in self.kinds(word) for word in asked.split()):
@@ -2034,7 +2109,7 @@ class InARun(unittest.TestCase):
     def test_an_everyday_one_takes_what_showed_a_fault_and_a_fourth_of_the_others(self):
         taken = _in_a_run("")
         self.assertLess(len(taken), len(SEEDS) / 2)
-        self.assertLessEqual({*FOUND, *SHOWED, *range(HELD + 1, CUT + 41)}, taken)
+        self.assertLessEqual({*FOUND, *SHOWED, *range(HELD + 1, NO_CHANGE + 41)}, taken)
         others = {seed for seed in SEEDS if seed <= HELD} - {*FOUND, *SHOWED}
         self.assertEqual(others & taken, {seed for seed in others if seed % 4 == 0})
 

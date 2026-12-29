@@ -847,7 +847,7 @@ class Mac(Ends):
 
         with mock.patch.object(files, "remove", refuses), \
                 mock.patch.object(uninstall, "_remove_whole", but_that):
-            self.fails("data", named=f"{refused} cannot be used: Permission denied. ")
+            self.fails("data", named=f"{refused} stays, because the system does not let it be ")
         self.goes_on()
 
     def test_the_agent_of_another_home_keeps_the_application_and_the_tool(self):

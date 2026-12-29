@@ -354,8 +354,9 @@ class Leaving(Steps):
                 said = (f"\nThis computer stays paired with Acme Ltd, because {path} is a link, "
                         "and this command changes nothing at a link or behind one. JobOS's "
                         "directories and the recordings stay as they are until the pairing has "
-                        f"ended. `{uninstall._jobos('client', 'leave')}` ends it, and "
-                        f"`{uninstall._jobos('uninstall', '--delete-data')}` then goes on.\n")
+                        f"ended. `{uninstall._jobos('client', 'leave', '--delete-recordings')}` "
+                        f"ends it, and `{uninstall._jobos('uninstall', '--delete-data')}` then "
+                        "goes on.\n")
                 self.assertTrue(out.startswith("Nothing of JobOS can be removed from this "
                                                "computer now.\n"), out)
                 self.assertIn(said, out)
@@ -531,8 +532,7 @@ class Leaving(Steps):
         self.assertFalse(self.left)
         self.assertEqual(report.left, [
             f"This computer is still paired: {self.dirs.config / 'client.json'} cannot be used: "
-            "Permission denied. `jobos client leave` ends the pairing, and `jobos uninstall` then "
-            "goes on."])
+            "Permission denied. Once that is put right, `jobos uninstall` goes on."])
         self.assertEqual(report.removed, ["Nothing starts the recorder at login any more: the "
                                           "systemd user unit jobos-client.service is removed."])
 
@@ -828,14 +828,15 @@ class Unheld(Steps):
                     self.goes_on(first, "client stop")
                     self.assertEqual((recorder.poll(), has()), (0, []))
                     disk.rename(away)
-                    self.goes_on(then, "client leave", again)
+                    self.goes_on(then, "client leave" + " --delete-recordings" * bool(words), again)
                 else:
                     self.goes_on(stays, "client stop", again)
                 self.assertEqual((recorder.poll(), pairing.load(self.dirs)), (0, None))
                 # A deletion does not go on behind a link. What it is for stays with the list, and
-                # goes where the recordings were to be deleted.
+                # goes where the recordings were to be deleted. Then no server is offered one.
                 self.assertEqual((has(), deleted.exists(), kept.exists()),
-                                 ([kept.name], not words, False) if leave else ([], True, True))
+                                 ([] if words else [kept.name], not words, False) if leave else (
+                                     [], True, True))
 
     @unittest.skipUnless(os.name == "posix" and os.getuid() != 0, "needs a directory that is shut")
     def test_a_state_directory_that_takes_no_file(self):
@@ -1812,8 +1813,9 @@ class Command(Steps):
                 self.assertEqual((status, running.find(self.dirs)), (0, None), out)
                 self.assertNotIn("could not be told", out)
                 self.assertEqual(self.its_server_knows(), [True])
-                self.assertEqual(sorted(path.name for path in archive.rglob("*.mkv")),
-                                 [before, *names[1:]])
+                # `jobos client leave --delete-recordings` offers the server none of them first.
+                self.assertEqual(sorted(path.name for path in archive.rglob("*.mkv")), [
+                    before, *(names[1:] if cause != "a link" or not words else [])])
 
     def test_a_server_that_does_not_run_is_to_be_started_before_the_pairing_ends(self):
         """It is the one that the last recordings are for."""

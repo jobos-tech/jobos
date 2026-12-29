@@ -148,7 +148,7 @@ the line to run, because Windows removes no program that is running.
 
 The command ends with what was removed, what was kept and where, and what it could not remove, with
 the line that removes it by hand where there is one. Where something could not be removed, put that
-right as it says and run the command again: it goes on from there. What you keep lies in the three
+right as it says and type the line given: it goes on from there. What you keep lies in the three
 directories that `jobos paths` names, but for recordings that your settings place elsewhere. Run
 `jobos paths` before, because it goes with the tool.
 
@@ -169,7 +169,9 @@ can meet:
   ended. Beside a recorder that has not ended the computer stays paired: that recorder goes on to
   deliver, and what the server has then leaves this computer. Where nothing can go now, the command
   asks nothing and says what comes first. Once the pairing has ended, no later one sends the
-  recordings that stay, also where you had asked for them to be deleted.
+  recordings that stay, also where you had asked for them to be deleted. That needs a note in the
+  state directory. Where none can be written, the command says so, and a later pairing for the same
+  job on the same server does send them.
 - **The computer is its own server.** Where the pairing cannot end yet, that server runs on, because
   the last recordings need it. Where you have ended it yourself before, the plan says what it leaves
   undone, and how to have that done first.
@@ -219,6 +221,7 @@ with a link in the place of the state directory, and with one to a disk that was
 agents; beside a second copy of JobOS; and ended with Ctrl-C at several of its steps and run again.
 That was before its last changes, among them what stays noted of a deletion while the disk with the
 recordings is away, the counts of an agent's requests, what keeps a later pairing from sending
-recordings where the command does not come to its end, and the line that deletes the recordings of a
-disk that is not attached. On macOS and Windows its tests ran, with
+recordings where the command does not come to its end, the line that deletes the recordings of a
+disk that is not attached, and what stays because a directory takes no change, with the line that
+goes on there. On macOS and Windows its tests ran, with
 stand-ins for the systems' own tools, and nobody has removed JobOS with it there yet.

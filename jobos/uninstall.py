@@ -262,6 +262,11 @@ class Plan:
     """Why the plugin stays in `agents`, as sentences (`_not_taken_out`)."""
     typed: tuple[str, ...] = ()
     """The options of this run that the line to go on with repeats (`_go_on`)."""
+    agreed: bool = False
+    """Whether the `--delete-data` in `typed` stands for a yes to the second question."""
+    since: int = 0
+    """From which second on what is in the ring was recorded for the pairing `known` (`_begins`).
+    The note that says so can go in this run before the rest is counted (`_keep_the_ring`)."""
 
     @property
     def waits(self) -> bool:
@@ -318,7 +323,8 @@ def look(dirs: paths.Dirs, typed: tuple[str, ...] = ()) -> Plan:
     in_agents = _not_taken_out(dirs, agents, sharing, again)
     theirs = [(agent, *_whose_plugin(dirs, agent)) for agent in agents]
     go = [] if in_agents else [(agent, daily) for agent, another, daily in theirs if not another]
-    unsent, earlier = _unsent(dirs, ring_, known)
+    since = _begins(dirs, known)
+    unsent, earlier = _unsent(dirs, ring_, since)
     # Where no recorder runs, every recording has its end.
     unfinished = _unfinished(dirs, noted, closed=recorder is None) if ring_.place else []
     # What the person has had deleted goes with the first yes, and is not among what is kept.
@@ -383,7 +389,7 @@ def look(dirs: paths.Dirs, typed: tuple[str, ...] = ()) -> Plan:
                *(_not_carried_out(blocked) if blocked and unfinished and not (stuck or held)
                  else [])),
         stuck=stuck, blocked=blocked, unused=unused, unheld=unheld, untold=untold,
-        in_agents=in_agents, typed=typed)
+        in_agents=in_agents, typed=typed, since=since)
 
 
 def _and(words: Iterable[str]) -> str:
@@ -607,11 +613,20 @@ def _of_what_is_here(dirs: paths.Dirs, noted: list[deletions.Deletion], ring_: R
     return [one for one, held in found if held or not (said and one.is_silent(now))]
 
 
-def _unsent(dirs: paths.Dirs, ring_: Ring, known: pairing.Pairing | None
+def _begins(dirs: paths.Dirs, known: pairing.Pairing | None) -> int:
+    """From which second on what is in the ring was recorded for the pairing `known`. All of it was
+    where nothing tells, as `client_run.unsent` and `client_run.of_an_earlier_pairing` have it."""
+    try:
+        return 0 if known is None else pairing.recorded_since(dirs, known)
+    except OSError:
+        return 0
+
+
+def _unsent(dirs: paths.Dirs, ring_: Ring, since: int
             ) -> tuple[list[ring.Segment], list[ring.Segment]]:
     """What of the ring no server has and no deletion covers. First what was recorded for the
-    pairing `known`, which a pass delivers, and then what an earlier pairing has left, which none
-    does. While `known` is in force and the end of each deletion is written down
+    pairing that began at `since`, which a pass delivers, and then what an earlier one has left,
+    which none does. While that pairing is in force and the end of each deletion is written down
     (`_note_the_ends`), that is `client_run.unsent` and `client_run.of_an_earlier_pairing`. Nothing
     where the place of the ring is not known, or where the list of deletions cannot be used."""
     noted, unused = _deletions(dirs)
@@ -624,10 +639,6 @@ def _unsent(dirs: paths.Dirs, ring_: Ring, known: pairing.Pairing | None
         if held.path.parent == there}
     found = [one for one in ring.list_segments(there)
              if one.name not in have and not ring.holds_nothing(there / one.name)]
-    try:
-        since = 0 if known is None else pairing.recorded_since(dirs, known)
-    except OSError:
-        since = 0       # as those two have it
     return ([one for one in found if one.start >= since],
             [one for one in found if one.start < since])
 
@@ -1499,8 +1510,10 @@ def _stuck(dirs: paths.Dirs, known: pairing.Pairing | None, unheld: Unheld | Non
     link = known is not None and _link_in_the_way(dirs, _for_leaving(dirs))
     if not (link or unheld):
         return ""
-    stop, leave = (f"`{_jobos('client', word)}`" for word in ("stop", "leave"))
-    again = _go_on(typed)
+    stop, again = f"`{_jobos('client', 'stop')}`", _go_on(typed)
+    # After that a later pairing for the same job goes on with the ring. So what was to go goes.
+    deletes = ["--delete-recordings"] if "--delete-data" in typed else []
+    leave = f"`{_jobos('client', 'leave', *deletes)}`"
     stays, then = "JobOS's directories and the recordings stay as they are", f"{again} goes on."
     lost = link and _lost(dirs)
     needs = [*([f"files can be made in {unheld.refuses}"] if unheld and unheld.refuses else []),
@@ -2444,6 +2457,9 @@ def _command(args: argparse.Namespace) -> int:
         _let_go(pressed)
         terminal.say(NOTHING)
         return 1
+    if delete and not args.delete_data:
+        # A run that finds nothing but recordings asks nothing. So the line to go on with says it.
+        plan = replace(plan, typed=(*plan.typed, "--delete-data"), agreed=True)
     return _remove(plan, delete, args.keep_tool, terminal)
 
 
@@ -2601,7 +2617,8 @@ def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> in
             still = _end_roles(plan, report, terminal)
         if has_left and not still:
             terminal.say("Removing the files.")
-            _remove_files(plan, delete, report)
+            if _remove_files(plan, delete, report):
+                plan = _as_typed(plan)
         else:
             there = [str(one) for one in dict.fromkeys(_three(plan.dirs)) if one.exists()]
             went = _went_with_the_pairing(plan, delete)
@@ -2671,6 +2688,12 @@ def _go_on(typed: Iterable[str], *more: str) -> str:
     had `typed`, so that it does no less and no more than was asked for, and with `more`. A `--yes`
     is not repeated, because the next plan can name something else."""
     return f"`{_jobos('uninstall', *dict.fromkeys((*typed, *more)))}`"
+
+
+def _as_typed(plan: Plan) -> Plan:
+    """The plan with the options that the person typed. A yes to the second question was for what
+    that had named. Where something else has come, the line to go on with does not say it."""
+    return replace(plan, typed=plan.typed[:-1], agreed=False) if plan.agreed else plan
 
 
 def _again(plan: Plan) -> str:
@@ -2894,9 +2917,9 @@ def _leave(plan: Plan, delete: bool, report: Report, terminal: Terminal) -> bool
             before_it_ends=(lambda: _keep_the_ring(plan.dirs)) if plan.known else None)
     except OSError as error:
         if plan.known is None or _is_paired(plan.dirs):
-            report.left.append(
-                f"This computer is still paired: {_why(error)}. `{_jobos('client', 'leave')}` ends "
-                f"the pairing, and {_go_on(plan.typed)} then goes on.")
+            # `jobos client leave` would note nothing of what is to become of the ring.
+            report.left.append(f"This computer is still paired: {_why(error)}. {_once(error)}, "
+                               f"{_go_on(plan.typed)} goes on.")
             return False
         report.removed.append(f"This computer no longer records for {_job(plan.known)}.")
         report.left.append(f"What was noted of the pairing is not all removed: {_why(error)}. "
@@ -2954,7 +2977,7 @@ def _waits_for_the_recorder(plan: Plan, delete: bool) -> str:
     """That the pairing waits for a recorder which was asked to end and has not, as sentences. When
     this command ends, nothing keeps that recorder from the ring any more, and it removes what it
     has delivered. A person who keeps the recordings has to know that."""
-    (unsent, _), again = _unsent(plan.dirs, plan.ring, plan.known), _go_on(plan.typed)
+    (unsent, _), again = _unsent(plan.dirs, plan.ring, plan.since), _go_on(plan.typed)
     return (f"This computer stays paired with {_job(plan.known)} until the recorder has ended."
             + (f" {_recordings(len(unsent))} that no server has {_is(unsent)} offered to it when "
                f"{again} goes on." if unsent else "")
@@ -3421,21 +3444,21 @@ DATA = (Class.RECORDINGS, Class.RECORDS, Class.SETTINGS)
 """What goes with a yes to the second question alone."""
 
 
-def _remove_files(plan: Plan, delete: bool, report: Report) -> None:
+def _remove_files(plan: Plan, delete: bool, report: Report) -> bool:
     """Remove the files of this home, of which no role runs any more: the logs, the working files
     and the pairing, and with `delete` the recordings, the records and the settings. Each goes by
     its entry on the list, and a directory that JobOS has made goes when nothing is in it any more.
     What is kept is named with where it is. What a step that failed has to find again
-    (`Report.needed`) stays too.
+    (`Report.needed`) stays too. Returns whether something stays that came after the plan was shown.
 
     Where the recorder keeps its recordings is read from its settings, so they go last. On the list
     of the deletions is what no later JobOS may deliver, so it goes after every recording.
     """
     dirs, goes = plan.dirs, (Class.WORKING, Class.PAIRING, *(DATA if delete else ()))
-    if not delete:
-        _finish_deletions(plan, report)
+    again = _go_on(plan.typed)
+    unfinished = {} if delete else _finish_deletions(plan, report)
     # As the state directory tells, and the server itself of the last ones.
-    unsent, earlier = _unsent(dirs, plan.ring, plan.known)
+    unsent, earlier = _unsent(dirs, plan.ring, plan.since)
     undelivered = _undelivered(
         dirs, plan.ring, [one for one in unsent if one.name not in report.taken], earlier)
     listed = hermes.agents_file(dirs)
@@ -3443,7 +3466,7 @@ def _remove_files(plan: Plan, delete: bool, report: Report) -> None:
         why = _why_no_list(dirs, hermes.known_agents(dirs))
         report.kept.append(f"JobOS's list of agents stays in {listed}, " + (
             f"because it cannot be used ({why}) and can name an agent that has the plugin. Once it "
-            f"is put right or deleted, {_go_on(plan.typed)} goes on." if why
+            f"is put right or deleted, {again} goes on." if why
             else "for the agents in which something is left."))
 
     def is_needed(path: str) -> bool:
@@ -3457,8 +3480,15 @@ def _remove_files(plan: Plan, delete: bool, report: Report) -> None:
     covered = _covered(dirs, found, plan.ring) if lasting and delete else None
     going, gone = _that_go(plan, found, goes)
     going = [one for one in _without(going, notes) if not is_needed(one.path)]
-    refused = {one.path: why for one in going if not _is_the_list(dirs, one)
-               and (why := _take(one))}
+    refused, settings = {}, dirs.config / "recorder.json"
+    for one in going:
+        if one.path == str(settings) and (
+                there := _ring(dirs, plan.settings, found)).outside:
+            report.needed.append(settings)
+            report.kept.append(f"The recorder's settings stay in {settings}, because {again} finds "
+                               f"{there.place} by them.")
+        elif not _is_the_list(dirs, one) and (why := _take(one)):
+            refused[one.path] = why
     if covered is not None and not any(map(os.path.lexists, covered)):
         lasting = None
     going = _without(going, lasting)
@@ -3466,12 +3496,9 @@ def _remove_files(plan: Plan, delete: bool, report: Report) -> None:
                    and (why := _take(one)))
     directories = [one for one in (*plan.found, *found) if one.kind is Kind.DIRECTORY]
     report.removed += [said for group in _groups(dirs, [*directories, *gone, *going], plan.ring)
-                       if (said := _went(group, refused))]
-    report.left += list(refused.values())[:NAMED]
-    if len(refused) > NAMED:
-        report.left.append(f"{len(refused) - NAMED} more files were refused as well. "
-                           f"{_go_on(plan.typed)} names them once these are put right.")
-    _remove_named(_sockets(), "The recorder's working files", report)
+                       if (said := _went(group, {*refused, *map(str, report.needed)}))]
+    report.left += _why_they_stay({**unfinished, **refused}, again)
+    _remove_named(_sockets(), "The recorder's working files", report, again)
     _remove_temporary(plan, report)
     if delete:
         for one in undelivered:
@@ -3488,7 +3515,7 @@ def _remove_files(plan: Plan, delete: bool, report: Report) -> None:
     came = [one.path for one in _without(
         [*_files(now, *goes), *(there.outside if delete else ())], lasting, notes)
             if one.path not in refused and not is_needed(one.path)]
-    report.left += _came_since(came, _go_on(plan.typed))
+    report.left += _came_since(came, _go_on(_as_typed(plan).typed))
     for thing, group in _kept(dirs, now, there, undelivered, notes, lasting):
         # With `delete` what is left was refused or came since, but for what a pass keeps and the
         # list of the deletions.
@@ -3501,6 +3528,7 @@ def _remove_files(plan: Plan, delete: bool, report: Report) -> None:
         if one.error:
             (report.left if one.what in goes else report.kept).extend(_unread([one]))
     report.foreign += [f"{said}." for said in _others(now)] + _links_there(dirs, now)
+    return bool(came)
 
 
 def _that_go(plan: Plan, now: Iterable[Entry],
@@ -3535,8 +3563,9 @@ def _that_go(plan: Plan, now: Iterable[Entry],
     return sorted(going, key=lambda one: goes.index(one.what)), gone
 
 
-def _take(one: Entry) -> str:
-    """Remove a file of the list. Returns in a sentence why it stays, and nothing where it is gone.
+def _take(one: Entry) -> OSError | str:
+    """Remove a file of the list. Returns why it stays, the error of the system or a sentence, and
+    nothing where it is gone.
 
     It is looked at once more, because other programs run on: it has to be what it was, and no link
     may be on the way down to it."""
@@ -3549,7 +3578,7 @@ def _take(one: Entry) -> str:
     except FileNotFoundError:
         pass
     except OSError as error:
-        return _refused(Path(one.path), error)
+        return error
     return ""
 
 
@@ -3572,10 +3601,10 @@ def _groups(dirs: paths.Dirs, found: Iterable[Entry], ring_: Ring) -> list[Group
         *_recorded(dirs, found, replace(ring_, outside=outside)), *_settings(found)]
 
 
-def _went(group: Group, refused: dict[str, str]) -> str:
-    """The sentence about the files of a group that are gone. Each that is not has its own. Empty
-    where none is gone."""
-    gone = [one for one in group.files if one.path not in refused]
+def _went(group: Group, stay: Iterable[str]) -> str:
+    """The sentence about the files of a group that are gone. Those that `stay` have their own.
+    Empty where none is gone."""
+    gone = [one for one in group.files if one.path not in stay]
     if not gone:
         return ""
     size, all_of_them = describe.size(sum(one.size for one in gone)), len(group.files)
@@ -3697,12 +3726,12 @@ def _is_all_of(dirs: paths.Dirs, now: Iterable[Entry], group: Group) -> bool:
                for one in now if Path(one.path).is_relative_to(here))
 
 
-def _finish_deletions(plan: Plan, report: Report) -> None:
+def _finish_deletions(plan: Plan, report: Report) -> dict[str, OSError]:
     """Remove what is still here of the stretches that the person has had deleted. The recorder,
     which would do that, has ended. Where the recordings are not known, or something keeps this
     command from the list, no deletion goes on, and that is said of each of which something is
-    here or can be."""
-    dirs, why = plan.dirs, plan.ring.why or plan.blocked
+    here or can be. Returns the recordings that the system refused to remove, with its error."""
+    dirs, why, refused = plan.dirs, plan.ring.why or plan.blocked, {}
     noted, _ = _deletions(dirs)
     if not plan.ring.place and not plan.ring.behind:
         why = "where the recorder keeps its recordings is not known"
@@ -3713,7 +3742,7 @@ def _finish_deletions(plan: Plan, report: Report) -> None:
                else f"{_recordings(len(one.names))} {_whose(one, 'had had')}")
             + f" stays, because {why}."
             for one in _of_what_is_here(dirs, noted, plan.ring, said=True)]
-        return
+        return {}
     for one, held in _unfinished(dirs, noted):
         try:
             done = deletions.clear(dirs, one, closed=True)
@@ -3726,8 +3755,8 @@ def _finish_deletions(plan: Plan, report: Report) -> None:
         if gone:
             report.removed.append(f"{_recordings(len(gone))} {_whose(one, 'had had')}"
                                   f"{',' if one.names is None else ''} went now.")
-        for recording, error in failed:
-            report.left.append(_refused(recording.path, error))
+        refused.update((str(recording.path), error) for recording, error in failed)
+    return refused
 
 
 def _remove_temporary(plan: Plan, report: Report) -> None:
@@ -3744,36 +3773,92 @@ def _remove_temporary(plan: Plan, report: Report) -> None:
         report.kept += [f"{_capital(one.what)} stay in {one.path} for {shared_with}."
                         for one in _about_temporary(plan.agents)]
         return
-    _remove_named(played, "The copies of recordings that were made to be played", report)
+    again = _go_on(plan.typed)
+    _remove_named(played, "The copies of recordings that were made to be played", report, again)
     if directories:
-        _remove_pictures(here, report)
+        _remove_pictures(here, report, again)
 
 
-def _remove_pictures(temporary: Path, report: Report) -> None:
+def _remove_pictures(temporary: Path, report: Report, again: str) -> None:
     """Remove the pictures that agents looked at from this temporary directory, and what is empty
     then of the directories that the plugin has made for them."""
     directories = _screens(temporary)
-    _remove_named(_looked_at(temporary), "The pictures that an agent looked at", report)
+    _remove_named(_looked_at(temporary), "The pictures that an agent looked at", report, again)
     _drop_empty(*directories)
 
 
-def _remove_named(found: Iterable[Path], what: str, report: Report) -> None:
-    """Remove these files, each a name of JobOS's own. A link is removed as a link."""
+def _remove_named(found: Iterable[Path], what: str, report: Report, again: str) -> None:
+    """Remove these files, each a name of JobOS's own. A link is removed as a link. `again` is the
+    line that goes on (`_go_on`)."""
     places: dict[Path, None] = {}
+    refused = {}
     for path in dict.fromkeys(found):
         try:
             if files.remove(path):
                 places[path.parent] = None
         except OSError as error:
-            report.left.append(_refused(path, error))
+            refused[str(path)] = error
+    report.left += _why_they_stay(refused, again)
     if places:
         report.removed.append(f"{what} are removed from {_and(map(str, places))}.")
 
 
+def _why_they_stay(refused: dict[str, OSError | str], again: str) -> list[str]:
+    """Why files are still there that this command was to remove, by their paths, as sentences, the
+    first `NAMED` of them. What the system refuses because of a directory is said once for that.
+    No command of the shell is given there, because it would be refused as well: `again` goes on
+    with the files once that is put right (`_go_on`)."""
+    said: dict[tuple[str, str], list[str]] = {}
+    for path, why in refused.items():
+        if not isinstance(why, OSError):
+            of = (path, why)
+        elif _is_of_the_directory(why):
+            of = (os.path.dirname(path), "")
+        else:
+            of = (path, _refused(Path(path), why))
+        said.setdefault(of, []).append(path)
+    sentences, more = [], 0
+    for number, ((at, sentence), those) in enumerate(said.items()):
+        if number >= NAMED:
+            more += len(those)
+        elif sentence:
+            sentences.append(sentence)
+        else:
+            why, one = refused[those[0]], len(those) == 1
+            sentences.append(
+                (f"{those[0]} stays, because the system does not let it be removed from its " if one
+                 else f"{len(those)} files in {at} stay, because the system does not let them be "
+                      "removed from that ")
+                + f"directory: {_reason(why)}. Once that is put right, {again} goes on with "
+                + ("it." if one else "them."))
+    if more:
+        sentences.append(f"{more} more files were refused as well. {again} names them once these "
+                         "are put right.")
+    return sentences
+
+
+def _is_of_the_directory(error: OSError) -> bool:
+    """Whether a file was not removed because of the directory that it is in, or of its disk: these
+    take no change. On Windows the reason lies in the file, which another program can have open."""
+    return (error.errno in (errno.EACCES, errno.EPERM, errno.EROFS)
+            and getattr(error, "winerror", None) is None)
+
+
+def _once(error: OSError) -> str:
+    """What has to be put right before a step goes on that ended with this error."""
+    there = os.path.dirname(error.filename) if isinstance(error.filename, str) else ""
+    return (f"Once files can be made in {there}"
+            if there and _is_of_the_directory(error) and not os.access(there, os.W_OK | os.X_OK)
+            else "Once that is put right")
+
+
+def _reason(error: OSError) -> str:
+    return (error.strerror or str(error)).rstrip(".")
+
+
 def _refused(path: Path, error: OSError) -> str:
     """The file is named as it is there, and not by what it was to be (`paths.refused`)."""
-    said = (error.strerror or str(error)).rstrip(".")
-    return f"{path} cannot be used: {said}. `{_by_hand(path)}` removes it."
+    return f"{path} cannot be used: {_reason(error)}. `{_by_hand(path)}` removes it."
 
 
 def _drop_empty(*directories: Path) -> None:

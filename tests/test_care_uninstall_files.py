@@ -788,7 +788,7 @@ class Whole(Files):
         self.assertTrue((self.dirs.data / "ring" / "v-20260314T101500.mkv").exists())
 
     @unittest.skipUnless(os.name == "posix" and os.getuid() != 0, "needs a directory that is shut")
-    def test_what_the_system_refuses_is_named_with_the_line_and_the_rest_goes(self):
+    def test_what_the_system_refuses_is_named_and_the_rest_goes(self):
         self.everything()
         shut = self.dirs.state / "transcribe" / "acme-20260314T1015-0123"
         shut.chmod(0o500)
@@ -796,8 +796,9 @@ class Whole(Files):
         out = self.removed("--delete-data")
         self.assertEqual([path for path in self.dirs.state.rglob("*") if path.is_file()],
                          [shut / "far.wav"])
-        self.assertIn(f"  {shut / 'far.wav'} cannot be used: Permission denied. "
-                      f"`{uninstall._by_hand(shut / 'far.wav')}` removes it.\n", out)
+        self.assertIn(f"  {shut / 'far.wav'} stays, because the system does not let it be removed "
+                      "from its directory: Permission denied. Once that is put right, `jobos "
+                      "uninstall --delete-data` goes on with it.\n", out)
         self.assertFalse(self.dirs.data.exists() or self.dirs.config.exists())
 
     def test_a_file_by_name_that_the_system_refuses_is_named_and_the_others_go(self):
@@ -812,8 +813,9 @@ class Whole(Files):
         with mock.patch.object(files, "remove", refuses):
             out = self.removed()
         self.assertEqual([path.exists() for path in found], [False, True, False])
-        self.assertIn(f"  {found[1]} cannot be used: Permission denied. "
-                      f"`{uninstall._by_hand(found[1])}` removes it.\n", out)
+        self.assertIn(f"  {found[1]} stays, because the system does not let it be removed from its "
+                      "directory: Permission denied. Once that is put right, `jobos uninstall` "
+                      "goes on with it.\n", out)
         self.assertNotIn("came after the plan was shown", out)
 
     def test_of_many_files_that_the_system_refuses_the_first_are_named_and_the_rest_counted(self):
@@ -825,7 +827,7 @@ class Whole(Files):
 
         def refuses(path):
             if str(path).endswith(".jpg"):
-                raise PermissionError(13, "Permission denied", str(path))
+                raise OSError(errno.EIO, "Input/output error", str(path))
             return remove(path)
 
         with mock.patch.object(files, "remove", refuses):
@@ -1075,7 +1077,8 @@ class Since(Files):
         self.assertTrue(came[0].exists())
         self.assertFalse(self.dirs.config.exists() or self.dirs.state.exists())
         self.assertIn(f"  {came[0].name} in {came[0].parent} came after the plan was shown, and "
-                      "stays. `jobos uninstall` goes on with it.\n", out)
+                      "stays. `jobos uninstall` goes on with it.\n"
+                      "  The tool stays, so that `jobos uninstall` can go on ", out)
         self.assertEqual(status, 1)
 
     def test_a_file_that_is_another_thing_now_stays(self):
@@ -1799,7 +1802,7 @@ class Notes(Files):
         note = pairing.recorded_for_file(self.dirs)
         out = self.kept(0, before=lambda: self.enterContext(self.refused(note.name)))
         self.assertIn(f"  This computer is still paired: {note} cannot be used: Permission denied. "
-                      "`jobos client leave` ends the pairing, ", out)
+                      "Once that is put right, `jobos uninstall` goes on.\n", out)
         self.assertEqual((pairing.load(self.dirs) is None, pairing.is_kept(self.dirs)),
                          (False, False))
         self.tells.assert_not_called()
@@ -2130,7 +2133,7 @@ class Covered(Files):
         with mock.patch.object(files, "remove", refuses):
             out = self.removed()
         self.assertIn(f"T{self.sentence()[1:]}.", " ".join(self.group(out, "Kept:")))
-        self.assertIn(f"{covered} cannot be used: Permission denied.",
+        self.assertIn(f"{covered} stays, because the system does not let it be removed",
                       " ".join(self.group(out, "Could not be removed:")))
         self.removed()
         self.assertEqual((covered.exists(), other.exists(), self.dirs.state.exists()),
@@ -2570,7 +2573,7 @@ class Covered(Files):
                 deletions.note(self.dirs, self.finished(), here=here)
                 self.assertEqual(len(client_run.unsent(self.dirs)), unsent)
                 ring_ = uninstall.look(self.dirs).ring
-                self.assertEqual(len(uninstall._unsent(self.dirs, ring_, None)[0]), unsent)
+                self.assertEqual(len(uninstall._unsent(self.dirs, ring_, 0)[0]), unsent)
 
 
 @unittest.skipUnless(os.name == "posix", "makes links")
@@ -2903,6 +2906,145 @@ class Asked(Files):
         [said] = [line for line in self.told()[1].splitlines() if " has not deleted what " in line]
         self.assertTrue(said.endswith(": this computer is no longer paired with it. What it has of "
                                       "that time is with the records on this computer."), said)
+
+
+class Shut(Files):
+    """A directory lets nothing go, as on a disk that takes no change. Once that is put right the
+    person types the line that the summary gives, and it goes on with what is left."""
+
+    def shut(self, directory):
+        directory.chmod(0o500)
+        self.addCleanup(lambda: directory.exists() and directory.chmod(0o700))
+
+    def goes_on(self, out):
+        """Type what is given of JobOS where something could not be removed. Returns the status."""
+        lines = {*re.findall("`(jobos [^`]*)`", " ".join(self.group(out, self.LEFT)))}
+        self.assertEqual(len(lines), 1, lines)
+        words = shlex.split(*lines)
+        return self.uninstall("--yes", *words[words.index("uninstall") + 1:])[0]
+
+    LEFT = "Could not be removed:"
+    SHUTS = unittest.skipUnless(os.name == "posix" and os.getuid() != 0,
+                                "needs a directory that is shut")
+
+    @SHUTS
+    def test_what_stays_in_it_is_said_once(self):
+        """No command of the shell is given for it, which the system refuses as well."""
+        for number, (typed, count) in enumerate((((), 2), (("--delete-data",), 4))):
+            with self.subTest(typed), self.copy(self.tmp / f"copy {number}"):
+                paths.prepare(self.dirs)
+                made = [self.recording(start=T0 + 300 * one) for one in range(2)]
+                there = made[0].parent
+                files_ = [*made, *(self.put(there / name) for name in uninstall.RING_FILES[:2])]
+                self.shut(there)
+                left = self.group(out := self.removed(*typed), self.LEFT)
+                self.assertEqual(left[0], (
+                    f"{count} files in {there} stay, because the system does not let them be "
+                    "removed from that directory: Permission denied. Once that is put right, "
+                    f"{uninstall._go_on(typed)} goes on with them."))
+                self.assertNotIn("`rm ", left[0])
+                there.chmod(0o700)
+                self.assertEqual(self.goes_on(out), 0)
+                self.assertEqual([path.exists() for path in files_], [not typed] * 2 + [False] * 2)
+
+    def test_which_reasons_lie_in_the_directory(self):
+        """Any other lies in the file, as each does on Windows, and the line for that is given."""
+        for number, (code, windows, lies) in enumerate((
+                (errno.EACCES, None, True), (errno.EPERM, None, True), (errno.EROFS, None, True),
+                (errno.EIO, None, False), (errno.EACCES, 32, False))):
+            with self.subTest(errno.errorcode[code], windows=windows), \
+                    self.copy(self.tmp / f"copy {number}"):
+                paths.prepare(self.dirs)
+                made = [self.recording(start=T0 + 300 * one) for one in range(2)]
+                remove = files.remove
+
+                def refuses(path):
+                    if Path(path) in made:
+                        error = OSError(code, os.strerror(code), str(path))
+                        error.winerror = windows
+                        raise error
+                    return remove(path)
+
+                with mock.patch.object(files, "remove", refuses):
+                    left = self.group(self.removed("--delete-data"), self.LEFT)
+                self.assertEqual([one for one in left if str(made[0].parent) in one], [
+                    f"2 files in {made[0].parent} stay, because the system does not let them be "
+                    f"removed from that directory: {os.strerror(code)}. Once that is put right, "
+                    f"{uninstall._go_on(['--delete-data'])} goes on with them."] if lies else [
+                    f"{path} cannot be used: {os.strerror(code)}. `{uninstall._by_hand(path)}` "
+                    "removes it." for path in made])
+
+    def test_of_many_directories_the_first_are_named_and_the_files_in_the_others_counted(self):
+        archive = paths.prepare(self.dirs).data / "jobs/acme/recordings/c_0123456789ab"
+        for day in range(20260301, 20260301 + uninstall.NAMED + 3):
+            for track in "av":
+                self.recording(track, where=archive / str(day))
+        with mock.patch.object(uninstall, "_take", lambda one: PermissionError(
+                errno.EACCES, "Permission denied", one.path)):
+            left = self.group(self.removed("--delete-data"), self.LEFT)
+        self.assertEqual(sum(one.startswith("2 files in ") for one in left), uninstall.NAMED)
+        self.assertIn("6 more files were refused as well. `jobos uninstall --delete-data` names "
+                      "them once these are put right.", left)
+
+    @SHUTS
+    def test_the_settings_stay_that_tell_where_a_ring_outside_is(self):
+        """Nothing else does, and the line to go on with has to find what is left there: what the
+        system refused, and what came since."""
+        for came in (False, True):
+            with self.subTest(came=came), self.copy(self.tmp / f"copy {came}"):
+                there = self.tmp / f"films {came}"
+                settings = paths.prepare(self.dirs).config / "recorder.json"
+                files.write_json(settings, {"root": str(there)})
+                self.server_is_here()
+                made = [self.recording()]
+                if came:
+                    with self.meanwhile(lambda: made.append(self.recording(start=T0 + 300))):
+                        out = self.removed("--delete-data")
+                else:
+                    self.shut(there)
+                    out = self.removed("--delete-data")
+                    there.chmod(0o700)
+                self.assertEqual([path.exists() for path in made], [False, True][not came:])
+                self.assertEqual(list(self.dirs.config.iterdir()), [settings])
+                self.assertIn(f"The recorder's settings stay in {settings}, because "
+                              f"{uninstall._go_on(['--delete-data'])} finds {there} by them.",
+                              self.group(out, "Kept:"))
+                self.assertRegex(out, "  The settings: 2 of 3 are removed from ")
+                self.assertEqual(self.goes_on(out), 0)
+                self.assertFalse(any(path.exists() for path in (*made, self.dirs.config)))
+
+    @SHUTS
+    def test_a_yes_to_the_second_question_is_in_the_line(self):
+        """Nothing but recordings is there then, and a run without the option asks about nothing."""
+        self.server_is_here()
+        archive = self.dirs.data / "jobs/acme/recordings/c_0123456789ab/20260301"
+        self.shut((kept := self.recording(where=archive)).parent)
+        out = self.uninstall("--keep-tool", answers=["y", "y"])[1]
+        archive.chmod(0o700)
+        self.assertIn("goes on with it.", out)
+        self.assertEqual((self.goes_on(out), kept.exists()), (0, False))
+
+    @SHUTS
+    def test_a_computer_that_cannot_leave_goes_on_with_the_same_line(self):
+        """`jobos client leave` is not named. It would end the pairing without a note of what is to
+        become of the ring, and a later pairing for the same job would send that."""
+        for number, typed in enumerate(((), ("--delete-data",))):
+            with self.subTest(typed), self.copy(self.tmp / f"copy {number}"), \
+                    mock.patch.multiple(api.Api, leave=mock.Mock(return_value=api.TOLD),
+                                        upload_stands=mock.Mock(side_effect=api.Unreachable("x")),
+                                        status=mock.Mock(side_effect=api.Unreachable("x"))):
+                self.paired()
+                made, state = self.recording(), self.dirs.state
+                self.shut(state)
+                out = self.removed(*typed)
+                self.assertEqual(self.group(out, self.LEFT)[0], (
+                    f"This computer is still paired: {pairing.recorded_for_file(self.dirs)} cannot "
+                    f"be used: Permission denied. Once files can be made in {state}, "
+                    f"{uninstall._go_on(typed)} goes on."))
+                state.chmod(0o700)
+                self.assertEqual(self.goes_on(out), 0)
+                self.assertEqual((pairing.load(self.dirs), made.exists()), (None, not typed))
+                self.assertTrue(uninstall._is_never_sent(self.dirs))
 
 
 class Held(Files):
