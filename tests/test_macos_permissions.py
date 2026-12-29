@@ -50,7 +50,7 @@ APPLICATION, TERMINAL = "JobOS", "Terminal"
 """The names in macOS's questions: that of the application, and that of the terminal in which
 the person types a command."""
 
-LINKED = ("sh", "dirname", "rm", "mkdir", "cp")
+LINKED = ("sh", "dirname", "rm", "mkdir", "cp", "env")
 """The programs of the system that the build script uses besides the Mac's tools."""
 
 PROGRAMS = ("open", "tccutil", "defaults", "codesign", "xcode-select", "swiftc", "uname",
@@ -76,8 +76,14 @@ STAND_IN_MAC names:
     allows      which of the two the person allows when asked
     told        every command that `security` was given on its standard input
     open        the keychain files that are open. A login locks them all
-    listed      the account's own list of keychains
+    home        the account's home directory
+    listed      the account's own list of keychains. That of another home is in a file there
     default     its default one, or none, as a list
+    set         how often one of these two was set
+    mute        whether `security` writes no list into another home directory
+    newer       whether `codesign` finds a certificate in the file that `--keychain` names, as on
+                macOS 27. That of macOS 15 and 26 finds it only where the list of the home directory
+                that it was started with has the file
     mild        whether `security -i` ends well whatever became of its commands
     shuts       whether a keychain is locked once it was made
     adopts      whether macOS puts a new keychain into the list, and takes it for the default one
@@ -102,6 +108,8 @@ FILE = Path(os.environ["STAND_IN_MAC"])
 tool, words = sys.argv[1], sys.argv[2:]
 mac = json.loads(FILE.read_text())
 IDENTIFIER = "tech.jobos.recorder"
+HOME = os.environ.get("HOME", "")
+PREFERENCES = Path(HOME, "Library", "Preferences", "com.apple.security.plist")
 
 
 def end(status=0, said="", complaint=""):
@@ -129,6 +137,25 @@ def keychain(path):
         return None
 
 
+def lists():
+    """The list of keychains and the default one of the home directory that the program was started
+    with: the account's own, or those of another home."""
+    if HOME == mac["home"]:
+        return mac
+    try:
+        return json.loads(PREFERENCES.read_text())
+    except (OSError, ValueError):
+        return {"listed": [], "default": []}
+
+
+def stand():
+    """Not end by itself, and say that it has begun."""
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    FILE.write_text(json.dumps(mac))
+    FILE.with_name("begun").touch()
+    time.sleep(120)
+
+
 def wants(who, what):
     """Have macOS ask the person for the password of a keychain. Nobody knows it."""
     mac["asked"].append([who, what])
@@ -150,12 +177,19 @@ def security(words):
         return 1, "", f"security: the stand-in for {name} fails"
     if name in ("list-keychains", "default-keychain"):
         which = {"list-keychains": "listed", "default-keychain": "default"}[name]
-        if "-s" in given:
+        if "-s" in given and HOME == mac["home"]:
+            mac["set"] += 1
             mac[which] = rest if not mac["clings"] else mac[which]
             return 0, "", ""
-        if which == "default" and not mac["default"]:
+        if "-s" in given:
+            # Where it cannot write, as in a home without the directory, it says nothing of it.
+            if PREFERENCES.parent.is_dir() and not mac["mute"]:
+                PREFERENCES.write_text(json.dumps(
+                    {**lists(), which: [os.path.realpath(path) for path in rest]}))
+            return 0, "", ""
+        if which == "default" and not lists()["default"]:
             return 1, "", f"security: {name}: A default keychain could not be found."
-        return 0, "\n".join(f'    "{path}"' for path in mac[which]), ""
+        return 0, "\n".join(f'    "{path}"' for path in lists()[which]), ""
     path = given["-k"] if name == "import" else rest[0]
     held = keychain(path)
     if name == "create-keychain":
@@ -222,11 +256,7 @@ if tool != "JobOS":
     if tool in mac["fails"]:
         end(1, complaint=f"the stand-in for {tool} fails")
     if tool in mac["stands"] and "state" not in words:
-        # It does not end by itself, and says that it has begun.
-        signal.signal(signal.SIGINT, signal.SIG_DFL)
-        FILE.write_text(json.dumps(mac))
-        FILE.with_name("begun").touch()
-        time.sleep(120)
+        stand()
 
 if tool == "JobOS":
     program, words = words[0], words[1:]
@@ -320,12 +350,17 @@ if tool == "security" and words == ["-i"]:
     for line in sys.stdin:
         mac["told"].append(line)
         status, said, complaint = security(shlex.split(line))
+        if f"security {line.split()[0]}" in mac["stands"]:
+            stand()
         print(said, end="")
         if status:
             print(complaint, f"{line.split()[0]}: returned {status}", sep="\n", file=sys.stderr)
     end(0 if mac["mild"] else status)
 if tool == "security":
-    end(*security(words))
+    done = security(words)
+    if f"security {words[0]}" in mac["stands"]:
+        stand()
+    end(*done)
 if tool == "openssl":
     def after(option):
         return Path(words[words.index(option) + 1].removeprefix("file:"))
@@ -349,7 +384,8 @@ if tool == "codesign" and words[0] == "--force":
     if "--keychain" in words:
         path = words[words.index("--keychain") + 1]
         found = [one for one in (keychain(path) or {"identities": []})["identities"]
-                 if one["sha1"] == identity]
+                 if one["sha1"] == identity
+                 and (mac["newer"] or os.path.realpath(path) in lists()["listed"])]
         if not found or identity in mac["refuses"]:
             end(1, complaint=f"{identity}: no identity found")
         if path not in mac["open"] or "codesign:" not in found[0]["partitions"] \
@@ -390,9 +426,10 @@ end(2, complaint=f"no stand-in for {tool} {words}")
 
 class Mac:
     """The stand-in Mac: its programs in a directory that is to be the whole `PATH`, and what
-    it keeps about permissions, which a test reads and changes as `kept`."""
+    it keeps about permissions, which a test reads and changes as `kept`. The account's home
+    directory is `home`."""
 
-    def __init__(self, root):
+    def __init__(self, root, home):
         self.root, self.bin = root, root / "bin"
         self.bin.mkdir()
         self.file, self.fake = root / "mac.json", root / "mac.py"
@@ -400,9 +437,10 @@ class Mac:
         login = [str(root / "Library" / "Keychains" / "login.keychain-db")]
         self.put({"calls": [], "asked": [], "screen": {}, "microphone": {}, "noted": False,
                   "known": False, "tools": True, "allows": ["microphone", "screen"],
-                  "fails": [], "stands": [], "told": [], "open": [], "listed": login,
-                  "default": login, "mild": False, "shuts": False, "adopts": False,
-                  "clings": False,
+                  "fails": [], "stands": [], "told": [], "open": [], "home": str(home),
+                  "listed": login, "default": login, "set": 0, "mute": False, "newer": False,
+                  "mild": False,
+                  "shuts": False, "adopts": False, "clings": False,
                   "refuses": [], "sessions": [], "made": 0})
         for name in PROGRAMS:
             self.script(self.bin / name, name)
@@ -446,11 +484,13 @@ class Mac:
     def standing(self, name):
         """The program `name` does not end where JobOS gives it a time. That is made short here, and
         the time of the others is not: a slow computer needs it. The build script gives none, and
-        the program ends there: the moment is over by then."""
-        run = subprocess.run
+        the program ends there: the moment is over by then. One command of `security`, such as
+        `security import`, has done its work by the time that it stands still."""
+        run, (program, _, command) = subprocess.run, name.partition(" ")
 
         def hurries(words, **options):
-            if words[0] != name or "timeout" not in options:
+            if words[0] != program or "timeout" not in options or \
+                    not (command in words or options["input"].startswith(command)):
                 return run(words, **options)
             self.change(stands=[name])
             try:
@@ -482,7 +522,7 @@ class OnAMac(unittest.TestCase):
         self.home, self.temporary = self.tmp / "home", self.tmp / "temporary"
         self.home.mkdir()
         self.temporary.mkdir()
-        self.mac = Mac(self.tmp)
+        self.mac = Mac(self.tmp, self.home)
         self.terminal = True
         self.app = self.home / "Applications" / "JobOS.app"
         self.openssl_of_macos = macos_sign.OPENSSL

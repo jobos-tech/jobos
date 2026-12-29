@@ -101,11 +101,12 @@ where the kind of signature changes, as at the first build with the certificate.
 JobOS keeps its certificate, with the key, in a keychain file of its own,
 `jobos-signing.keychain-db` in the directory `~/Library/Application Support/JobOS/config/signing`.
 The password of that file lies beside it, and only your account can open the directory. The file is
-not in your list of keychains. Where it cannot be used any more JobOS makes another certificate, and
-macOS asks once more. Where it cannot be used at the moment only, as on a full disk, an application
-that is signed with a certificate stays as it is, and the command says why and ends with status 1.
-If that does not pass, delete the directory: the next build then makes another certificate, and
-macOS asks once more.
+not in your list of keychains. `codesign` finds it in the list of a home directory that it alone
+gets, `home` in the same directory. Where the file cannot be used any more JobOS makes another
+certificate, and macOS asks once more. Where it cannot be used at the moment only, as on a full
+disk, an application that is signed with a certificate stays as it is, and the command says why and
+ends with status 1. If that does not pass, delete the directory: the next build then makes another
+certificate, and macOS asks once more.
 
 That key has a price. Another program that runs as you can use it too and sign itself as JobOS, and
 macOS then gives it the screen and the microphone without asking you. Such a program can already

@@ -194,7 +194,8 @@ def build(to: str | None, system: str, ask: Callable[[dict], object] | None = No
         return 1
     own, why = certificate()
     signing = {} if own is None else {
-        "JOBOS_SIGN_IDENTITY": own.sha1, "JOBOS_SIGN_KEYCHAIN": str(own.keychain)}
+        "JOBOS_SIGN_IDENTITY": own.sha1, "JOBOS_SIGN_KEYCHAIN": str(own.keychain),
+        "JOBOS_SIGN_HOME": str(own.home)}
     if own is None and _stays(target):
         print("jobos: the helper application was not built again, because the certificate with "
               f"which JobOS signs it cannot be used at this moment ({why}). Without it macOS would "

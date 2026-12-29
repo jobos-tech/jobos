@@ -565,9 +565,12 @@ and until somebody at the Mac has given them nothing is recorded. For an applica
 with a certificate macOS goes by the certificate, also by one that nobody trusts. So JobOS makes one
 on the Mac, once, with macOS's own `openssl` and `security`, and signs every build with it. The
 certificate and its key are in a keychain file in the directory `signing` of the configuration
-directory, which only the account can open. That file is in no list of keychains: macOS locks it at
-every login, and any program that looks through the list could then have macOS ask for its password.
-Nobody knows that password. It lies beside the file, and JobOS unlocks the file with it before each
+directory, which only the account can open. That file is not in the account's list of keychains:
+macOS locks it at every login, and any program that looks through the list could then have macOS ask
+for its password. But the `codesign` of macOS 15 and 26 finds a certificate only in a file that is
+in the list, and the list belongs to the home directory that a program runs in. So `codesign` gets
+one of its own for the signing, `home` beside the file, whose list has this one file. Nobody knows
+the password of the file. It lies beside the file, and JobOS unlocks the file with it before each
 build, in the session of the build. A program that wants the key of a locked file brings up a
 question on the screen, which stays there after the program has ended. So nothing that could ask is
 started unless the unlocking went well. A certificate that cannot be used any more is replaced. It

@@ -33,7 +33,7 @@ SOURCES = ROOT / "jobos" / "client" / "recorder" / "macos_app"
 FILES = ("JobOS.swift", "Info.plist", "JobOS.entitlements", "build.sh")
 
 SH = shutil.which("sh")
-LINKED = ("sh", "dirname", "rm", "mkdir", "cp")
+LINKED = ("sh", "dirname", "rm", "mkdir", "cp", "env")
 """The programs of the system that the build script uses besides the Mac's tools."""
 
 # The shells that stand behind the name `sh` on most computers, where they are installed.
@@ -49,6 +49,7 @@ for word in "$@"; do
     note="$note <$word>"
 done
 echo "$note" >> "$STAND_IN_CALLS"
+echo "{name} $1 in ${{HOME-no home}}" >> "${{STAND_IN_HOMES:-/dev/null}}"
 if [ "${{STAND_IN_FAILS:-}}" = {name} ]; then
     echo "the stand-in for {name} fails" >&2
     exit 1
@@ -90,7 +91,8 @@ class Tools:
 
     `swiftc` and `codesign` note every call in one file, a line each, and the one that
     STAND_IN_FAILS names fails. What `swiftc` writes as the program is the text in
-    STAND_IN_BUILD, so that one build can be told from another.
+    STAND_IN_BUILD, so that one build can be told from another. In the file that STAND_IN_HOMES
+    names stands the home directory of each call.
     """
 
     def __init__(self, root):
@@ -233,6 +235,22 @@ class BuildScript(unittest.TestCase):
                     self.assertEqual(self.tools.calls(), built(
                         self.sources, named / "JobOS.app", sha1,
                         ("--keychain", file) if file else ()))
+
+    def test_the_home_directory_that_is_named_is_that_of_the_signing_alone(self):
+        """`codesign` looks into the list of keychains there, and nothing else needs it."""
+        noted = self.tmp / "homes.txt"
+        for name, shell in SHELLS:
+            for own in ("/a place/with \"two\"  blanks", ""):
+                for account in ({"HOME": "/the account's"}, {}):
+                    with self.subTest(name, own=own, account=account):
+                        code, _, err = self.build(str(self.tmp / "out"), shell=shell, **account,
+                                                  JOBOS_SIGN_HOME=own, STAND_IN_HOMES=str(noted))
+                        self.assertEqual((code, err), (0, ""))
+                        theirs = account.get("HOME", "no home")
+                        self.assertEqual(noted.read_text(encoding="utf-8").splitlines(), [
+                            f"swiftc -O in {theirs}", f"codesign --force in {own or theirs}",
+                            f"codesign --verify in {theirs}"])
+                        noted.unlink()
 
     def test_an_identity_that_is_empty_means_the_ad_hoc_signature(self):
         named = self.tmp / "out"

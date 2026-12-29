@@ -30,18 +30,45 @@ class Killed(BaseException):
     """What the end of the program from outside is here."""
 
 
+def on_both_kinds_of_mac(case):
+    """Have the tests of `case` run on a stand-in Mac with the `codesign` of macOS 15 and 26, which
+    finds a certificate only by the list of keychains of its home directory, and once more, as a
+    class with `On27` behind its name, on one with that of macOS 27."""
+    newer = type(f"{case.__name__}On27", (case,),
+                 {"NEWER": True, "__doc__": case.__doc__, "__module__": case.__module__})
+    globals()[newer.__name__] = on_a_stand_in_mac(newer)
+    return on_a_stand_in_mac(case)
+
+
 class Signing(OnAMac):
     """An account on a Mac for which no certificate was made yet."""
 
+    NEWER = False
+
     def setUp(self):
         super().setUp()
+        self.mac.change(newer=self.NEWER)
+        self.person_has(self.mac.kept["listed"], self.mac.kept["default"])
         self.dirs = paths.prepare(paths.dirs())
         self.place = self.dirs.config / "signing"
         self.keychain = self.place / "jobos-signing.keychain-db"
         self.password = self.place / "password"
 
+    def person_has(self, listed, default):
+        """The account's own list of keychains and its default one. No test may leave others."""
+        self.of_the_person = listed, default
+        self.mac.change(listed=listed, default=default)
+
+    def of_the_account(self):
+        return self.mac.kept["listed"], self.mac.kept["default"]
+
     def tearDown(self):
-        self.assertEqual(self.mac.kept["asked"], [], "macOS asked the person for a password")
+        kept = self.mac.kept
+        self.assertEqual(kept["asked"], [], "macOS asked the person for a password")
+        self.assertEqual(self.of_the_account(), self.of_the_person,
+                         "the account's own list of keychains or its default one is another")
+        if not kept["adopts"]:
+            self.assertEqual(kept["set"], 0, "one of the two was set for a moment")
 
     def identity(self):
         return macos_sign.identity(self.dirs)
@@ -92,13 +119,14 @@ class Signing(OnAMac):
         """An application, signed with the certificate `signed` or else ad hoc."""
         app = self.home / name
         self.mac.install(app)
-        words = (["--keychain", str(signed.keychain), "-s", signed.sha1] if signed
-                 else ["-s", "-"])
-        macos_sign._run("codesign", "--force", *words, str(app))
+        if signed:
+            macos_sign._sign(signed, str(app))
+        else:
+            macos_sign._ask("codesign", "--force", "-s", "-", str(app))
         return app
 
 
-@on_a_stand_in_mac
+@on_both_kinds_of_mac
 class TheCertificate(Signing):
     def test_it_is_made_once_and_is_the_same_from_then_on(self):
         first = self.identity()
@@ -114,7 +142,8 @@ class TheCertificate(Signing):
             os.umask(umask)
         self.assertEqual({path.name: stat.S_IMODE(path.stat().st_mode)
                           for path in (self.place, *self.place.iterdir())},
-                         {"signing": 0o700, "jobos-signing.keychain-db": 0o600, "password": 0o600},
+                         {"signing": 0o700, "jobos-signing.keychain-db": 0o600, "password": 0o600,
+                          "home": 0o700},
                          "and nothing else, such as the key as it was made, is left there")
 
     def test_the_password_stands_in_no_command_line(self):
@@ -168,7 +197,7 @@ class TheCertificate(Signing):
         self.assertIn(own.sha1.lower(), macos_sign.requirement(one))
 
 
-@on_a_stand_in_mac
+@on_both_kinds_of_mac
 class ALaterBuild(Signing):
     """The certificate is there, and macOS has locked its file, as after every login."""
 
@@ -183,7 +212,7 @@ class ALaterBuild(Signing):
         self.assertEqual((second.keychain, self.made()), (self.keychain, 2))
         self.assertEqual(self.identity(), second)
         self.assertEqual(sorted(path.name for path in self.place.iterdir()),
-                         ["jobos-signing.keychain-db", "password"])
+                         ["home", "jobos-signing.keychain-db", "password"])
 
     def test_the_file_is_opened_before_anything_is_wanted_of_it(self):
         self.assertEqual(self.identity(), self.first)
@@ -257,12 +286,12 @@ class ALaterBuild(Signing):
                 self.identity()
                 self.assertEqual(self.mac.kept["asked"], [])
                 self.assertEqual(sorted(path.name for path in self.place.iterdir()),
-                                 ["jobos-signing.keychain-db", "password"])
+                                 ["home", "jobos-signing.keychain-db", "password"])
                 # Once the password stands there, the certificate is whole.
                 self.assertEqual(self.made(), 2 if command == "find-identity" else 3)
 
 
-@on_a_stand_in_mac
+@on_both_kinds_of_mac
 class TheListOfKeychains(Signing):
     """The account's own list of keychains and its default one are the person's."""
 
@@ -270,16 +299,13 @@ class TheListOfKeychains(Signing):
         super().setUp()
         self.mac.change(adopts=True)
 
-    def of_the_account(self):
-        return self.mac.kept["listed"], self.mac.kept["default"]
-
     def test_they_are_the_same_afterward_as_before(self):
         login = str(self.tmp / "Library" / "Keychains" / "login.keychain-db")
         other = str(self.tmp / "a second one" / "work.keychain-db")
         for listed, default in (([login], [login]), ([other, login], [login]), ([login], []),
                                 ([], [])):
             with self.subTest(listed=listed, default=default):
-                self.mac.change(listed=listed, default=default)
+                self.person_has(listed, default)
                 own = self.identity()
                 self.assertEqual(self.of_the_account(), (listed, default))
                 self.identity()
@@ -287,10 +313,31 @@ class TheListOfKeychains(Signing):
                 self.assertTrue(own.keychain.exists())
                 shutil.rmtree(self.place)
 
-    def test_they_are_not_set_where_macos_has_left_them_alone(self):
+    def test_they_are_the_same_at_every_moment_where_macos_leaves_them_alone(self):
+        """A JobOS that is ended halfway, whenever that is, leaves nothing of its own in them."""
         self.mac.change(adopts=False)
-        self.identity()
-        self.assertEqual([call for call in self.mac.calls("security") if "-s" in call], [])
+        run, seen = macos_sign._run, []
+
+        def looks(*words, **options):
+            done = run(*words, **options)
+            seen.append(self.of_the_account())
+            return done
+
+        with mock.patch.object(macos_sign, "_run", looks):
+            self.application(signed=self.identity())
+            self.identity()
+            macos_sign.remove(self.dirs)
+        self.assertGreater(len(seen), 15)
+        self.assertEqual([one for one in seen if one != self.of_the_person], [])
+        self.assertEqual(self.mac.kept["set"], 0)
+
+    def test_where_a_program_does_not_end_they_are_the_same_too(self):
+        """Also where macOS has put the new file there by then."""
+        for name in ("security create-keychain", "security import", "security list-keychains",
+                     "codesign"):
+            with self.subTest(name), self.mac.standing(name):
+                self.assertIn("did not end within", self.refused())
+            self.assertEqual(self.of_the_account(), self.of_the_person)
 
     def test_where_macos_does_not_take_the_file_out_again_it_is_given_up(self):
         kept = self.of_the_account()
@@ -302,10 +349,10 @@ class TheListOfKeychains(Signing):
         """`security` prints a path that is not plain in another form, and a list that was set to
         what was understood of it would lack a keychain of the person's."""
         listed = [str(self.tmp / 'a "login".keychain-db')]
-        self.mac.change(listed=listed)
+        self.person_has(listed, self.mac.kept["default"])
         self.assertIn("list of keychains", self.refused())
         self.assertEqual(self.mac.kept["listed"], listed)
-        self.assertEqual([call for call in self.mac.calls("security") if "-s" in call], [])
+        self.assertEqual(self.mac.kept["set"], 0)
 
     def test_a_list_that_cannot_be_read_is_not_put_at_risk(self):
         self.mac.change(fails=["security list-keychains"])
@@ -331,7 +378,66 @@ class TheListOfKeychains(Signing):
         return told
 
 
-@on_a_stand_in_mac
+@on_both_kinds_of_mac
+class TheHomeOfCodesign(Signing):
+    """`codesign` runs in a home directory of its own, whose list of keychains has the one file. So
+    it finds the certificate on every macOS, and the account's own list has nothing of it."""
+
+    def setUp(self):
+        super().setUp()
+        self.first = self.identity()
+
+    def assert_finds_it(self, own):
+        self.assertEqual((own.sha1, self.made()), (self.first.sha1, 1))
+        self.assertEqual(macos_sign._ask("security", "list-keychains", "-d", "user",
+                                         home=own.home).splitlines(), [f'    "{own.keychain}"'])
+        self.assertTrue(own.has_signed(self.application(signed=own)))
+
+    def test_it_is_beside_the_file_and_its_list_has_that_file_alone(self):
+        self.assertEqual(self.first.home, self.place / "home")
+        self.assert_finds_it(self.first)
+
+    def test_one_that_is_gone_or_has_another_list_is_put_right(self):
+        """A JobOS from before made the certificate without one."""
+        [file] = [path for path in self.first.home.rglob("*") if path.is_file()]
+        for number, spoils in enumerate((lambda: shutil.rmtree(self.first.home),
+                                         lambda: shutil.rmtree(file.parent), file.unlink,
+                                         lambda: file.write_text('{"listed": ["another"]}'))):
+            with self.subTest(number=number):
+                spoils()
+                self.assert_finds_it(self.identity())
+
+    def test_its_list_follows_a_directory_that_was_moved(self):
+        (self.tmp / "jobos").rename(self.tmp / "moved")
+        with mock.patch.dict(os.environ, {"JOBOS_HOME": str(self.tmp / "moved")}):
+            own = macos_sign.identity(paths.dirs())
+        self.assertEqual(own.keychain, self.tmp / "moved" / self.keychain.relative_to(
+            self.tmp / "jobos"))
+        self.assert_finds_it(own)
+
+    def test_a_path_that_leads_through_a_link_is_the_same_file(self):
+        """`security` prints where a path leads. On a Mac the temporary files are behind a link."""
+        (self.tmp / "link").symlink_to(self.tmp / "jobos")
+        with mock.patch.dict(os.environ, {"JOBOS_HOME": str(self.tmp / "link")}):
+            own = macos_sign.identity(paths.dirs())
+        self.assertEqual((own.sha1, self.made()), (self.first.sha1, 1))
+        self.assertIn(str(self.tmp / "link"), str(own.keychain))
+
+    def test_a_path_that_security_prints_in_another_form_is_taken_for_the_file(self):
+        """One with an umlaut stands there in figures."""
+        run = macos_sign._run
+
+        def in_figures(*words, **options):
+            done = run(*words, **options)
+            if "list-keychains" in words and options.get("home") and "-s" not in words:
+                done.stdout = "    0x2F55C3BC  \"/U\\303\\274\"\n"
+            return done
+
+        with mock.patch.object(macos_sign, "_run", in_figures):
+            self.assertEqual(self.identity(), self.first)
+
+
+@on_both_kinds_of_mac
 class Keeping(Signing):
     """A certificate that works is there. A new one would have macOS ask the person again, so it is
     not given up where nothing can be written at this moment, or where a program says nothing."""
@@ -343,13 +449,16 @@ class Keeping(Signing):
 
     def kept(self):
         """Why the certificate cannot be used now. It is there as it was, and nothing beside it."""
-        before = {path: path.read_bytes() for path in self.place.iterdir()}
+        before = self.held()
         with self.assertRaises(macos_sign.Unusable) as why:
             self.identity()
-        self.assertEqual({path: path.read_bytes() for path in self.place.iterdir()}, before)
+        self.assertEqual(self.held(), before)
         self.assertEqual(list(self.dirs.config.iterdir()), [self.place])
         self.assertNotIn("delete-keychain", sum(self.mac.calls("security"), []))
         return str(why.exception)
+
+    def held(self):
+        return {path: path.read_bytes() for path in self.place.rglob("*") if path.is_file()}
 
     def assert_works_again(self):
         self.assertEqual((self.identity(), self.made()), (self.first, 1))
@@ -400,6 +509,30 @@ class Keeping(Signing):
                         self.kept(), f"`{name}` did not end within {macos_sign.SECONDS} seconds")
                 self.assert_works_again()
 
+    def test_a_home_for_codesign_that_cannot_be_made_says_nothing_of_it(self):
+        self.mac.change(fails=["security list-keychains"])
+        self.assertEqual(self.kept(), "`security` said: the stand-in for list-keychains fails")
+        self.mac.change(fails=[])
+        self.assert_works_again()
+        shutil.rmtree(self.first.home)
+        self.first.home.write_text("a file is in the way", encoding="utf-8")
+        self.assertEqual(self.kept(), f"{self.first.home} cannot be used: File exists")
+        self.first.home.unlink()
+        self.assert_works_again()
+
+    def test_a_list_that_security_did_not_write_says_nothing_of_it(self):
+        """`security` ends well then. No list is there, or that from before the directory moved."""
+        [file] = [path for path in self.first.home.rglob("*") if path.is_file()]
+        for left in ('{"listed": [], "default": []}',
+                     json.dumps({"listed": [str(self.tmp / "before" / self.keychain.name)]})):
+            with self.subTest(left):
+                file.write_text(left, encoding="utf-8")
+                self.mac.change(mute=True)
+                self.assertEqual(self.kept(), "`security` wrote no list of keychains for "
+                                              f"`codesign` in {self.first.home}")
+                self.mac.change(mute=False)
+                self.assert_works_again()
+
     def test_with_room_one_that_signs_nothing_is_replaced(self):
         self.mac.change(refuses=[self.first.sha1])
         with self.disk_with(macos_sign.ROOM):
@@ -415,7 +548,7 @@ class Keeping(Signing):
         self.assertEqual(self.made(), 2)
 
 
-@on_a_stand_in_mac
+@on_both_kinds_of_mac
 class WhereNoneCanBeMade(Signing):
     def test_the_reason_is_what_the_program_said(self):
         for fails, said in (("openssl", "the stand-in for openssl fails"),
@@ -502,7 +635,7 @@ class WhereNoneCanBeMade(Signing):
                 self.assertEqual(self.mac.kept["told"], [])
 
 
-@on_a_stand_in_mac
+@on_both_kinds_of_mac
 class WhoHasSigned(Signing):
     """A build now keeps what macOS allows an application that this certificate has signed."""
 
@@ -526,7 +659,7 @@ class WhoHasSigned(Signing):
             self.assertEqual(macos_sign.requirement(app), "")
 
 
-@on_a_stand_in_mac
+@on_both_kinds_of_mac
 class Removing(Signing):
     def test_the_key_its_file_and_the_directory_are_gone_and_the_application_stays(self):
         own = self.identity()
@@ -560,7 +693,7 @@ class Removing(Signing):
         self.assertTrue(self.keychain.exists())
 
 
-@on_a_stand_in_mac
+@on_both_kinds_of_mac
 class TheReadme(Signing):
     """The README of the helper application tells a person how to be rid of the certificate."""
 

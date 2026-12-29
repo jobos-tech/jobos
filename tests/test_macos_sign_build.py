@@ -85,11 +85,18 @@ class Signed(Building):
 @on_a_stand_in_mac
 class ABuild(Signed):
     def test_it_is_signed_with_the_certificate_in_its_own_keychain_file(self):
-        self.builds("the second build")
-        words = self.signature()
-        own = self.certificate()
-        self.assertEqual(words, ["--keychain", str(own.keychain), "-s", own.sha1])
-        self.assertTrue(own.has_signed(self.app))
+        """By the `codesign` of macOS 26, which has to find that file in a list, and of macOS 27."""
+        lists = self.mac.kept["listed"], self.mac.kept["default"]
+        for newer in (False, True):
+            with self.subTest(newer=newer):
+                self.mac.change(newer=newer, calls=[])
+                self.builds(f"the second build, {newer}")
+                words = self.signature()
+                own = self.certificate()
+                self.assertEqual(words, ["--keychain", str(own.keychain), "-s", own.sha1])
+                self.assertTrue(own.has_signed(self.app))
+        kept = self.mac.kept
+        self.assertEqual(((kept["listed"], kept["default"]), kept["set"]), (lists, 0))
 
     def test_the_change_to_the_certificate_has_macos_ask_once_and_no_later_build_does(self):
         out = self.builds("the second build")

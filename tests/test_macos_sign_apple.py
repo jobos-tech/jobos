@@ -42,6 +42,9 @@ class WithApplesOwnPrograms(unittest.TestCase):
         self.addCleanup(macos_sign.remove, self.dirs)
         self.kept = self.keychains()
 
+    def tearDown(self):
+        self.assertEqual(self.keychains(), self.kept, "the account's own keychains are others")
+
     def keychains(self):
         """The account's own list of keychains and its default one, as `security` prints them."""
         return [macos_sign._run("security", name, "-d", "user").stdout
@@ -64,8 +67,7 @@ class WithApplesOwnPrograms(unittest.TestCase):
         (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps({
             "CFBundleIdentifier": "tech.jobos.test", "CFBundlePackageType": "APPL",
             "CFBundleExecutable": Path(macos.PROGRAM).name}))
-        macos_sign._ask("codesign", "--force", "--timestamp=none", "--keychain", str(own.keychain),
-                        "-s", own.sha1, str(app))
+        macos_sign._sign(own, str(app))
         return app
 
     def built(self, own, name, more=""):
@@ -82,7 +84,8 @@ class WithApplesOwnPrograms(unittest.TestCase):
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, errors="replace",
                               stderr=subprocess.STDOUT, timeout=600, env={
                                   **os.environ, "JOBOS_SIGN_IDENTITY": own.sha1,
-                                  "JOBOS_SIGN_KEYCHAIN": str(own.keychain)})
+                                  "JOBOS_SIGN_KEYCHAIN": str(own.keychain),
+                                  "JOBOS_SIGN_HOME": str(own.home)})
         self.assertEqual(done.returncode, 0, done.stdout)
         return place / "out" / macos.BUNDLE
 
@@ -120,8 +123,10 @@ class WithApplesOwnPrograms(unittest.TestCase):
         self.assertLess(4 * max(taken), macos_sign.ROOM)
 
     def test_the_file_is_opened_again_after_macos_has_locked_it(self):
+        """Also for one that a JobOS from before has made, without a home for `codesign`."""
         own = self.identity()
         macos_sign._ask("security", "lock-keychain", str(own.keychain))
+        shutil.rmtree(own.home)
         self.assertEqual(self.identity(), own)
         self.assertTrue(own.has_signed(self.small(own, "true")))
 

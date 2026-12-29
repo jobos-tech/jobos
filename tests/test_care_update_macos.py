@@ -63,7 +63,7 @@ class OnAMac(Finishing):
         self.system = "darwin"
         (self.tmp / "mac").mkdir()
         with mock.patch.dict(os.environ, {"PATH": PATH}):
-            self.mac = Mac(self.tmp / "mac")
+            self.mac = Mac(self.tmp / "mac", self.home)
         os.environ.update(self.mac.environment(), STAND_IN_BUILD="the second build",
                           JOBOS_SIGN_IDENTITY="-")
         self.app = self.home / "Applications" / "JobOS.app"

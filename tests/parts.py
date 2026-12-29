@@ -17,12 +17,12 @@ import sys
 from pathlib import Path
 
 SECONDS = {
+    "test_macos_sign": 200,
     "test_reader_chromeuse": 146,
     "test_accounts": 139,
     "test_install_scripts": 97,
     "test_hermes_install_switch": 92,
     "test_macos_sign_build": 87,
-    "test_macos_sign": 69,
     "test_macos_permissions": 50,
     "test_page_search_browser": 49,
     "test_server_transcribe": 48,

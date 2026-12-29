@@ -17,6 +17,12 @@ outlives the program that brought it up, so a limit of time is no help against i
 asks as well where it is to tell whether a file is open. An unlocking asks nothing and says at once
 whether it went well. So the file is unlocked each time before it is used, in the session in which
 it is used, and whatever could ask is started only after an unlocking without a complaint.
+
+The file is not in the account's list of keychains, because any program that looks through that list
+could then have macOS ask for the password. But the `codesign` of macOS 15 and 26 finds a
+certificate only in a file that is in the list, also where it is told the file. The list belongs to
+the home directory that a program runs in. So `codesign` gets one of its own, `home` beside the
+file, whose list has this one file, and the account's list is left alone.
 """
 
 from __future__ import annotations
@@ -35,6 +41,9 @@ from jobos import files, paths
 DIRECTORY, KEYCHAIN, PASSWORD = "signing", "jobos-signing.keychain-db", "password"
 """The directory of all this in JobOS's configuration, and its two files. The password is written
 last, so a keychain without one is one whose making was broken off."""
+
+HOME = "home"
+"""The directory beside these two files that is the home directory of `codesign`."""
 
 OPENSSL = "/usr/bin/openssl"
 """The one of macOS. Another one, which can come first on the `PATH`, can write the key in a form
@@ -72,7 +81,8 @@ class Unusable(Exception):
 
 
 class _NoAnswer(Unusable):
-    """A program could not be started or did not end, which says nothing about the certificate."""
+    """A program could not be started or did not end, or `codesign` could not be given its home
+    directory. That says nothing about the certificate."""
 
 
 class Identity(NamedTuple):
@@ -80,6 +90,12 @@ class Identity(NamedTuple):
 
     sha1: str
     keychain: Path
+
+    @property
+    def home(self) -> Path:
+        """The home directory for the `codesign` that signs with this certificate, and for no other
+        program. `identity` has brought it in order."""
+        return self.keychain.with_name(HOME)
 
     def has_signed(self, app: Path) -> bool:
         """Whether the application at `app` is signed with this certificate. What macOS allows such
@@ -162,13 +178,39 @@ def _opened(place: Path) -> Identity:
     found = re.search(r"\) ([0-9A-F]{40}) ", listed)
     if not found:
         raise Unusable("its keychain holds no certificate")
+    own = Identity(found[1], keychain)
+    _give_home(own)
     # A build fails with its signature. So whether the certificate signs anything is tried on a
     # small file before, while another certificate can still be made.
     with _directory(place) as work:
         Path(work, "trial").write_text("JobOS\n", encoding="utf-8")
-        _ask("codesign", "--force", "--timestamp=none", "--keychain", str(keychain), "-s",
-             found[1], "trial", cwd=work)
-    return Identity(found[1], keychain)
+        _sign(own, "trial", cwd=work)
+    return own
+
+
+def _give_home(own: Identity) -> None:
+    """Bring the home directory of `codesign` in order: its list of keychains has the file of `own`
+    alone. That is done before each use, because the directory of all this can have been moved, and
+    a JobOS from before has made none. Raises `_NoAnswer` or `OSError` where it fails."""
+    own.home.mkdir(mode=0o700, exist_ok=True)
+    (own.home / "Library" / "Preferences").mkdir(parents=True, exist_ok=True)
+    listing = "security", "list-keychains", "-d", "user"
+    try:
+        _ask(*listing, "-s", str(own.keychain), home=own.home)
+        listed = _ask(*listing, home=own.home).strip()
+    except Unusable as error:
+        raise _NoAnswer(str(error)) from None
+    # Where `security` cannot write the list, it says nothing of it. It prints the path without the
+    # links in it, and one that is not plain in another form, which is taken for that of the file.
+    plain = re.fullmatch(r'"([^"\\]*)"', listed)
+    if not listed or plain and os.path.realpath(plain[1]) != os.path.realpath(own.keychain):
+        raise _NoAnswer(f"`security` wrote no list of keychains for `codesign` in {own.home}")
+
+
+def _sign(own: Identity, what: str, cwd: str | None = None) -> None:
+    """Sign the file or the application `what` with `own`. Raises `Unusable` where that fails."""
+    _ask("codesign", "--force", "--timestamp=none", "--keychain", str(own.keychain), "-s", own.sha1,
+         what, cwd=cwd, home=own.home)
 
 
 def _find_room(place: Path) -> None:
@@ -264,23 +306,26 @@ def _directory(place: Path) -> tempfile.TemporaryDirectory:
     return tempfile.TemporaryDirectory(dir=files.private_dir(place), prefix=".new-")
 
 
-def _run(*words: str, told: str = "", cwd: str | None = None) -> subprocess.CompletedProcess:
-    """Run a program, which reads `told` and has no terminal to ask in. The files that it makes are
-    this account's alone. Raises `_NoAnswer` where it cannot be started or does not end."""
+def _run(*words: str, told: str = "", cwd: str | None = None,
+         home: Path | None = None) -> subprocess.CompletedProcess:
+    """Run a program, which reads `told` and has no terminal to ask in, with the home directory
+    `home` or else the account's. The files that it makes are this account's alone. Raises
+    `_NoAnswer` where it cannot be started or does not end."""
     name = os.path.basename(words[0])
     try:
         return subprocess.run(words, input=told, capture_output=True, encoding="utf-8",
                               errors="replace", cwd=cwd, timeout=SECONDS, umask=0o077,
-                              start_new_session=True)
+                              start_new_session=True,
+                              env={**os.environ, "HOME": str(home)} if home else None)
     except subprocess.TimeoutExpired:
         raise _NoAnswer(f"`{name}` did not end within {SECONDS} seconds") from None
     except OSError as error:
         raise _NoAnswer(f"`{name}` could not be started: {error.strerror}") from None
 
 
-def _ask(*words: str, told: str = "", cwd: str | None = None) -> str:
+def _ask(*words: str, told: str = "", cwd: str | None = None, home: Path | None = None) -> str:
     """What a program prints. Raises `Unusable` with its last complaint where it fails."""
-    name, done = os.path.basename(words[0]), _run(*words, told=told, cwd=cwd)
+    name, done = os.path.basename(words[0]), _run(*words, told=told, cwd=cwd, home=home)
     said = done.stderr.strip().splitlines()
     complaints = [line for line in said if line.startswith(f"{name}: ")]
     # Of a command that it has read, `security` ends with the status. A complaint about it counts by
