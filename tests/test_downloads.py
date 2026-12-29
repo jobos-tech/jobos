@@ -665,19 +665,22 @@ class Requests(PageCase):
             with self.subTest(method=method, path=path):
                 self.refused((404, "not_found"), method, path, token=OWNER)
 
-    def test_a_read_only_key_gets_the_list_and_no_plan_and_no_download(self):
+    def test_a_read_only_key_gets_no_plan_no_download_and_no_pass(self):
+        """It reads the list."""
         self.ask("POST", DOWNLOADS, self.asks, token=OWNER)
         by = {"token": self.looking(), "headers": self.own}
         status, answer = self.ask("GET", DOWNLOADS, **by)
         self.assertEqual((status, [one["number"] for one in answer["downloads"]]), (200, [1]))
         for path, body in ((DOWNLOADS, DRY), (DOWNLOADS, {**self.asks, "request": "1" * 32}),
-                           (f"{DOWNLOADS}/1/cancel", {}), (f"{DOWNLOADS}/1/delete", {})):
+                           (f"{DOWNLOADS}/1/cancel", {}), (f"{DOWNLOADS}/1/delete", {}),
+                           (f"{DOWNLOADS}/1/pass", {"file": 1})):
             self.refused((403, "read_only"), "POST", path, body, **by)
         self.assertEqual([one["state"] for one in self.downloads.listed("acme")], ["waiting"])
 
     def test_the_page_sends_nothing_that_its_list_has_not(self):
         for path, body in ((DOWNLOADS, {**DRY, "name": "x"}), (f"{DOWNLOADS}/1/cancel", {"a": 1}),
-                           (f"{DOWNLOADS}/1/delete", {"a": 1})):
+                           (f"{DOWNLOADS}/1/delete", {"a": 1}),
+                           (f"{DOWNLOADS}/1/pass", {"file": 1, "name": "x"})):
             self.refused((403, "page_sends"), "POST", path, body, **self.by["page"])
 
 

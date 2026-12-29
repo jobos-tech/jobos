@@ -557,7 +557,8 @@ class EveryAddress(PageCase):
         *(f"/v1/owner/jobs/acme/variables{what}" for what in ("", "/remove", "/value")),
         *(f"/v1/owner/jobs/acme/statements/{what}" for what in (
             "accept", "1/correct", "1/withdraw", "1/restore")),
-        *(f"/v1/owner/jobs/acme/downloads{what}" for what in ("", "/1/cancel", "/1/delete")),
+        *(f"/v1/owner/jobs/acme/downloads{what}"
+          for what in ("", "/1/cancel", "/1/delete", "/1/pass")),
     }
     PROOF = "/v1/owner/proof"
     """What asks nobody for a token: a program learns by it whether to send one."""

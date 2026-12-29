@@ -137,6 +137,8 @@ For the owner, with the owner token and from this computer only:
                                               take back one that is not ready
     POST /v1/owner/jobs/<job>/downloads/<number>/delete
                                               delete one that has ended, with its files
+    POST /v1/owner/jobs/<job>/downloads/<number>/pass
+                                              a way to one of its files, for a browser
 
 For the page, to a browser on this computer (`jobos.server.page` has the rules):
 
@@ -229,7 +231,7 @@ LINGER_SECONDS = 10.0
 """How long the rest of a request that was answered early is still taken."""
 
 _RANGE = re.compile(r"^bytes (?:(\d+)-(\d+)|\*)/(\d+)$")
-_SEARCH = re.compile(r"(/(?:search|notes|said|statements)\?).*")
+_KEPT_OUT = re.compile(r"(/(?:search|notes|said|statements)\?|" + page.DOWNLOAD + ").*")
 
 # How refusals of the records and of the archive are answered.
 _STATUS = {
@@ -638,9 +640,9 @@ def _logged(text: str) -> str:
     """An address, or a line that has one, as the log gets it. What follows the `?` of an address
     that ends in `/search`, `/said`, `/notes` or `/statements` is left out: these are words that
     somebody looks for on recorded screens, in what was said, in the notes of a job or in its
-    statements. It is left out up to the end, because an address that was not written right can hold
-    blanks."""
-    return _SEARCH.sub(r"\1", text)
+    statements. So is the pass in the address of a file that a browser saves. It is left out up to
+    the end, because an address that was not written right can hold blanks."""
+    return _KEPT_OUT.sub(r"\1", text)
 
 
 def _bearer(authorization: str | None) -> str:
@@ -885,14 +887,15 @@ class Handler(BaseHTTPRequestHandler):
         that does not take its answer. Nothing is written of these either, as `_handle`
         writes nothing of a peer that falls silent in the body of a request.
 
-        Of a request for a search, for notes or for statements that the library refused it is
-        written that this was so and not why: its sentence can repeat a word of the address without
-        the address. The line of the request comes next in the log and has the status.
+        Of a request for a search, for notes, for statements or for a file that the library refused
+        it is written that this was so and not why: its sentence can repeat a word of the address
+        without the address. The line of the request comes next in the log and has the status.
         """
         if any(isinstance(arg, TimeoutError) for arg in args):
             return
-        if _SEARCH.search(self.requestline):
-            format = "a request for a search, for notes or for statements could not be read"
+        if _KEPT_OUT.search(self.requestline):
+            format = ("a request for a search, for notes, for statements or for a file could not "
+                      "be read")
             args = ()
         super().log_error(format, *args)
 

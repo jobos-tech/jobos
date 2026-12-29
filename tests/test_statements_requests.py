@@ -659,7 +659,8 @@ class TheLog(test_text_api.Asked):
     def test_a_question_with_a_blank_in_its_address(self):
         """The library that reads the request complains of such a line and repeats it, or its last
         word where it takes that for the version."""
-        said = "a request for a search, for notes or for statements could not be read"
+        said = ("a request for a search, for notes, for statements or for a file could not "
+                "be read")
         for request_line in (f"GET {STATEMENTS}?words={' '.join(self.WORDS)} HTTP/1.1",
                              f"GET {STATEMENTS}?words={' '.join(self.WORDS)}",
                              f"BREW {self.PATH} HTTP/1.1"):

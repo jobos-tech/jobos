@@ -297,6 +297,7 @@ class Files(unittest.TestCase):
         sent_later = (
             "/v1/owner/jobs/acme/downloads",
             "/v1/owner/jobs/acme/downloads/3/cancel", "/v1/owner/jobs/acme/downloads/3/delete",
+            "/v1/owner/jobs/acme/downloads/3/pass",
         )
         self.assertTrue(all(page.reads("GET", address) for address in later))
         lists = {"ask": list(page.READS), "change": [change.path for change in page.CHANGES]}

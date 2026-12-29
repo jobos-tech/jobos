@@ -46,10 +46,11 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import BinaryIO
 
 from jobos import files, ring
 from jobos.client import describe
-from jobos.server import building, changes, clock, pieces, play, timeline
+from jobos.server import building, changes, clock, page, pieces, play, timeline
 from jobos.server.archive import GIGABYTE, Archive
 from jobos.server.building import BuildError, Made, Piece
 from jobos.server.refused import Refused
@@ -80,7 +81,8 @@ _SHOWN = ("number", "clients", "first", "last", "state", "bytes", "count", "done
 _LISTS = ("clients", "files", "pieces")
 """Those of them that hold a list as JSON."""
 
-_ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/downloads(?:/([1-9][0-9]{0,17})/(cancel|delete))?")
+_ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/downloads"
+                      r"(?:/([1-9][0-9]{0,17})/(cancel|delete|pass))?")
 
 _REQUEST = re.compile(r"[0-9a-f]{32}")
 
@@ -92,7 +94,7 @@ _OFF = "this server builds no downloads: downloads_gb in its server.json is 0"
 _FAILED = "the server could not build it: its log says more"
 
 _IS = {"waiting": "waits", "running": "is being built", "ready": "is finished",
-       "failed": "has failed"}
+       "failed": "has failed", "canceled": "was canceled"}
 """How the sentences say of a download that it is in a state."""
 
 log = logging.getLogger("jobos.server")
@@ -177,10 +179,12 @@ class Downloads:
         are being built."""
         return self.store._one("SELECT COALESCE(SUM(bytes), 0) FROM downloads")[0]
 
-    def _row(self, job: str, number: int) -> sqlite3.Row:
+    def _row(self, job: str, number: int, removing: bool = False) -> sqlite3.Row:
+        """A download of the job. One that is being removed is there for no one any more but for
+        whoever says that it may be."""
         row = self.store._one("SELECT * FROM downloads WHERE job = ? AND number = ?",
                               (job, number))
-        if row is None:
+        if row is None or row["state"] == "removing" and not removing:
             raise Refused(404, "no_download", f"{job} has no download {number}")
         return row
 
@@ -323,6 +327,31 @@ class Downloads:
                                           "server's disk while it is built, and "
                                           + (f"{kept} GB stay free there for recordings" if kept
                                              else "that much is not free there"))
+
+    # Saving
+
+    def file(self, job: str, number: int, file: int) -> tuple[Path, str]:
+        """Where a file of a finished download lies, and the name under which it is saved. `file`
+        is 1 for the first. Raises `Refused` where there is none."""
+        row = self._row(job, number)
+        if row["state"] != "ready":
+            raise _not_so(row, "only a finished one has a file")
+        found = json.loads(row["files"])
+        if not 1 <= file <= len(found):
+            raise Refused(404, "no_download", f"download {number} has no file {file}")
+        begins = clock.of(self.store, job).at(found[file - 1]["begins"])
+        which = f"-{file}" if len(found) > 1 else ""
+        return (self._where(job) / found[file - 1]["name"],
+                f"{job}-{begins:%Y-%m-%d-%H%M%S}{which}.mp4")
+
+    def opened(self, job: str, number: int, file: int) -> tuple[BinaryIO, str] | None:
+        """A file of a finished download, open for reading, and the name under which it is saved.
+        None where there is none now, for whatever reason."""
+        try:
+            path, name = self.file(job, number, file)
+            return files.patiently(open, path, "rb"), name
+        except (Refused, OSError):
+            return None
 
     # Building
 
@@ -531,8 +560,6 @@ class Downloads:
                 db.execute("UPDATE downloads SET state = 'canceled', bytes = 0, ended_at = ? "
                            "WHERE number = ?", (now, number))
                 changes.made(db, now, way, "download_canceled", job, str(number))
-            elif row["state"] == "removing":
-                raise Refused(404, "no_download", f"{job} has no download {number}")
             elif row["state"] != "canceled":
                 raise _not_so(row, "delete it")
         return _shown(self._row(job, number))
@@ -544,7 +571,7 @@ class Downloads:
         Windows. Its bytes count until that is gone too.
         """
         with self.store.transaction() as db:
-            row = self._row(job, number)
+            row = self._row(job, number, removing=True)
             if row["state"] in ("waiting", "running"):
                 raise _not_so(row, "cancel it first")
             if row["state"] != "removing":
@@ -623,6 +650,8 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
         POST .../downloads/<number>/cancel  `{"download"}`
         POST .../downloads/<number>/delete  `{"deleted", "left"}`: its number, and whether a file
                                             of it is still to be removed
+        POST .../downloads/<number>/pass    201 with `{"pass", "expires_in"}`: a browser fetches
+                                            the file `file` with it once (`page.route`)
     """
     match = _ADDRESS.fullmatch(path)
     if not match or method != "POST" and (method != "GET" or match[2]):
@@ -633,8 +662,16 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
         return 200, {"downloads": kept.listed(job), "taken": kept.taken(), "most": kept.limit}
     body = handler._json()
     if match[2]:
-        _takes(body, ())
+        _takes(body, ("file",) if match[3] == "pass" else ())
         number = int(match[2])
+        if match[3] == "pass":
+            file = body.get("file")
+            if not isinstance(file, int) or isinstance(file, bool):
+                raise Refused(400, "bad_request", "file is the number of one of its files, 1 for "
+                                                  "the first")
+            kept.file(job, number, file)
+            return 201, {"pass": handler.service.page.pass_for((job, number, file)),
+                         "expires_in": page.PASS_SECONDS}
         if match[3] == "cancel":
             return 200, {"download": kept.cancel(job, number, handler.way)}
         return 200, {"deleted": number, "left": kept.delete(job, number, handler.way)}

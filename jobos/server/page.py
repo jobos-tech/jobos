@@ -39,6 +39,12 @@ come from the server's own page besides, which the browser says in `Origin`. The
 bearer token and never a cookie: a cookie belongs to a host and not to a port, so a browser
 would send it to any other program that listens on this computer.
 
+A file of a download is saved by the browser itself, which cannot send the key with a link. So
+the script asks for a **pass** (`POST .../downloads/<number>/pass`, one of the changes): 32 random
+bytes that are good once, for a minute and for this one file. It stands in the address of a link
+(`/v1/page/download/<pass>`) and is all that this address asks for. A pass is held as the tickets
+are, and the log is written without it.
+
 No answer carries a header that lets a page of another origin read it, and every answer
 to the page carries `HEADERS`.
 """
@@ -61,7 +67,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any, BinaryIO, Callable, Iterable
 
 from jobos.server import play
 from jobos.server.refused import Refused
@@ -71,6 +77,12 @@ TICKET_SECONDS = 120
 
 KEY_SECONDS = 12 * 3600
 """How long a page key is honored: a working day. The page says how to get a new one."""
+
+PASS_SECONDS = 60
+"""How long a browser can fetch a file with a pass. The page's script uses it at once."""
+
+DOWNLOAD = "/v1/page/download/"
+"""The address of a file that a browser saves, before the pass."""
 
 ASK_SECONDS = 5.0
 """How long the running server has to answer `jobos server page`."""
@@ -136,14 +148,15 @@ CHANGES = (
            ("from", "to", "clients", "request", "dry")),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/downloads/[^/]+/cancel"), (), {}),
     Change(re.compile(r"/v1/owner/jobs/[^/]+/downloads/[^/]+/delete"), (), {}),
+    Change(re.compile(r"/v1/owner/jobs/[^/]+/downloads/[^/]+/pass"), ("file",)),
 )
 """What a page key that may change something can ask, each with `POST`: a task is dismissed,
 settings of a job are set or cleared, a variable of a job is set or removed, statements of its
 memory are accepted, corrected, withdrawn and brought back, and a download is asked for, canceled or
-deleted. No statement is added there and none removed. The value of a variable is asked for here
-too, although that changes nothing: a key that only looks is given to a page which others see, and
-is given no value. This is the whole list, and the one place where it is held. An address or a body
-that is not here is refused."""
+deleted. No statement is added there and none removed. The value of a variable and the pass for a
+file are asked for here too, although they change nothing: a key that only looks is given to a page
+which others see, and is given no value and no file. This is the whole list, and the one place where
+it is held. An address or a body that is not here is refused."""
 
 HEADERS = {
     # What the page shows is recorded screens and what was said. No browser and no program
@@ -216,14 +229,15 @@ def load() -> dict[str, bytes]:
 
 class Access:
     """The tickets and page keys of one server, each with the moment until which it is
-    good and with whether it only reads. Kept in memory alone, and as digests: what is held
-    here signs nobody in."""
+    good and with whether it only reads, and the passes, each with the file that it is for. Kept in
+    memory alone, and as digests: what is held here signs nobody in."""
 
     def __init__(self, clock: Callable[[], float] = time.time):
         self.clock = clock
         self._lock = threading.Lock()
         self._tickets: dict[bytes, tuple[float, bool]] = {}
         self._keys: dict[bytes, tuple[float, bool]] = {}
+        self._passes: dict[bytes, tuple[float, tuple[str, int, int]]] = {}
 
     def ticket(self, read_only: bool = False) -> str:
         """A new ticket. With `read_only` the key that it is exchanged for changes nothing."""
@@ -259,9 +273,24 @@ class Access:
             held = _held(self._keys, key)
             return held is not None and not self._keys[held][1]
 
+    def pass_for(self, file: tuple[str, int, int]) -> str:
+        """A new pass for a file: the job, the number of the download and that of the file."""
+        given = secrets.token_urlsafe(32)
+        with self._lock:
+            self._forget()
+            self._passes[_digest(given)] = self.clock() + PASS_SECONDS, file
+        return given
+
+    def passed(self, given: str) -> tuple[str, int, int] | None:
+        """The file that a pass is for, which is used up by it. None for anything else."""
+        with self._lock:
+            self._forget()
+            held = _held(self._passes, given)
+            return None if held is None else self._passes.pop(held)[1]
+
     def _forget(self) -> None:
         now = self.clock()
-        for kept in (self._tickets, self._keys):
+        for kept in (self._tickets, self._keys, self._passes):
             for digest in [digest for digest, (until, _) in kept.items() if until < now]:
                 del kept[digest]
 
@@ -441,6 +470,17 @@ def route(handler, method: str, path: str) -> tuple[int, Any] | None:
         name, kind = FILES[path]
         held = handler.service.page_files.get(name)
         return 200, Answer(kind, file(name) if held is None else held)
+    if method == "GET" and path.startswith(DOWNLOAD):
+        handler.of_page = True
+        _local(handler)
+        asked = handler.service.page.passed(path.removeprefix(DOWNLOAD))
+        found = asked and handler.service.downloads.opened(*asked)
+        if not found:
+            raise Refused(403, "bad_pass", "this way to the file was used, or is older than a "
+                                           "minute: press Save again")
+        opened, name = found
+        return 200, Answer("video/mp4", opened=opened, headers={
+            "Content-Disposition": f'attachment; filename="{name}"'})
     return None
 
 
@@ -459,12 +499,12 @@ def _gone(connection: socket.socket) -> bool:
 class Answer:
     """An answer that is neither JSON nor a picture: its kind, the headers it adds, and
     its body. The body is `data`, or the file at `path`, which is removed once it is sent
-    or cannot be."""
+    or cannot be, or a file that is `opened` already, which is closed then and stays."""
 
     def __init__(self, kind: str, data: bytes = b"", path: Path | None = None,
-                 headers: dict[str, str] | None = None):
+                 headers: dict[str, str] | None = None, opened: BinaryIO | None = None):
         self.kind, self.data, self.path = kind, data, path
-        self.headers = headers or {}
+        self.headers, self.opened = headers or {}, opened
 
 
 def send(handler, status: int, body: Any) -> None:
@@ -475,14 +515,14 @@ def send(handler, status: int, body: Any) -> None:
     sent ends the sending and nothing else.
     """
     more: dict[str, str] = {}
-    path = None
+    path = source = None
     if isinstance(body, Answer):
         kind, data, path, more = body.kind, body.data, body.path, body.headers
+        source = body.opened
     elif isinstance(body, bytes):
         kind, data = "image/jpeg", body
     else:
         kind, data = "application/json", json.dumps(body).encode("utf-8")
-    source = None
     try:
         if path is not None:
             try:
