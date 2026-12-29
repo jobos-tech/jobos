@@ -61,8 +61,9 @@ class AgentInstall(unittest.TestCase):
         cls.text = FILE.read_text(encoding="utf-8")
         cls.codes = codes(cls.text)
         cls.commands = [code for code in cls.codes if code.split()[0] == "jobos"]
-        # The guide without the file itself, which its list names as well.
-        cls.guide = [name for name in guide() if name != "docs/agent-install.md"]
+        # The pages of the guide without the file itself, which their list names as well. What the
+        # README repeats of them does not count: a page could then differ from the file unnoticed.
+        cls.guide = [name for name in guide()[1:] if name != "docs/agent-install.md"]
         cls.given = {code for name in cls.guide for code in codes(read(name))}
         # The one command of the file that starts a recording.
         [cls.records] = [line for line in fenced(cls.text)[0] if "jobos setup" in line]
