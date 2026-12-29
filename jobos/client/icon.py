@@ -18,6 +18,8 @@ of JobOS. The two talk over pipes, in lines of one JSON object each:
                                                  tells them
                      {"place": true}             whether the desktop has a place for an icon, once
                                                  and again when that changes
+                     {"notifications": "asked"}  on a Mac, how macOS stands on the notifications of
+                                                 JobOS, likewise (`NOTIFICATIONS`)
 
 On a Mac the face is the helper application, because macOS shows the icons and the notifications of
 applications alone. launchd starts it, and it has this program as its child. On another system this
@@ -61,6 +63,19 @@ LOCK, NOTE = "icon.lock", "icon.json"
 """The files of the icon in the directory `front` of the state directory: the lock that it holds for
 as long as it runs, and what it says of itself."""
 
+NOTIFICATIONS = {
+    "allowed": "",
+    "asked": ("macOS asks whether JobOS may give notifications, at the top right of the screen. "
+              "Put the mouse on the question, choose Options, and then Allow. A question that "
+              "nobody has answered counts as a no once the icon ends."),
+    "refused": ("macOS shows no notifications of JobOS, so its icon alone says when nothing is "
+                "recorded. To change that, open System Settings, Notifications, JobOS, and switch "
+                "on Allow notifications."),
+}
+"""What the person has to know in each state that the face of a Mac tells. macOS asks once for each
+application. The question is a banner that shows its two answers only under the mouse. It stays for
+as long as the application runs, and macOS never asks again after that."""
+
 NONE_HERE = "JobOS has no icon on this system yet."
 THERE = "JobOS's icon is there, and starts at login from now on."
 GONE = ("JobOS's icon is gone and does not come back at login. Nobody tells you now when the "
@@ -98,6 +113,7 @@ class Face:
 
     def __init__(self, reads: int, writes: int, process: subprocess.Popen | None = None) -> None:
         self.place: bool | None = None      # whether the desktop has one for an icon, once told
+        self.notifications: str | None = None       # a key of `NOTIFICATIONS`, once told
         self._writes, self._process = writes, process
         self._idle: float | None = None
         self._idle_at = 0.0
@@ -128,6 +144,8 @@ class Face:
                 self._idle, self._idle_at = told["idle"], time.monotonic()
             if isinstance(told.get("place"), bool):
                 self.place = told["place"]
+            if isinstance(told.get("notifications"), str):
+                self.notifications = told["notifications"]
             if isinstance(told.get("chosen"), str):
                 return told["chosen"]
 
@@ -274,10 +292,10 @@ class Icon:
             return None
 
     def note(self) -> None:
-        """Say in a file which process this is, of which JobOS, and whether the desktop has a place
-        for its icon. A disk that is full does not end the process, which is there to say that
-        nothing is recorded."""
-        now = {**self.me, "place": self.face.place}
+        """Say in a file which process this is, of which JobOS, whether the desktop has a place for
+        its icon, and how macOS stands on its notifications. A disk that is full does not end the
+        process, which is there to say that nothing is recorded."""
+        now = {**self.me, "place": self.face.place, "notifications": self.face.notifications}
         if now != self.noted:
             try:
                 files.write_json(_front(self.dirs) / NOTE, now)
@@ -369,7 +387,20 @@ def on() -> str:
         said = autostart.on("icon")
     except autostart.NotRunning as kept:
         raise autostart.Failed(f"{kept.installed} But {kept}") from None
-    return THERE if _stands() else said
+    if not _stands():
+        return said
+    # An icon that was started a moment ago has not told of it yet. Only that of a Mac ever does.
+    known = notifications(autostart.STARTED_SECONDS if autostart._system() == "darwin" else 0)
+    return f"{THERE}\n{known}" if known else THERE
+
+
+def notifications(seconds: float = 0) -> str:
+    """What the person has to know of the notifications, empty where that is nothing. An icon that
+    has not told of them yet is waited for, for so many seconds at the most."""
+    until = time.monotonic() + seconds
+    while (state := told(paths.dirs()).get("notifications")) is None and time.monotonic() < until:
+        time.sleep(autostart.POLL_SECONDS)
+    return NOTIFICATIONS.get(state, "")
 
 
 def off() -> str:

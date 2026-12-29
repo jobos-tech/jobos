@@ -66,7 +66,7 @@ class TheLines(unittest.TestCase):
 
     def test_the_two_programs_for_a_face_take_the_same_lines(self):
         self.assertEqual({kind for line in LINES for kind in line},
-                         {"show", "say", "chosen", "idle", "place"})
+                         {"show", "say", "chosen", "idle", "place", "notifications"})
         self.assertEqual({shown["state"] for shown in of("show")},
                          {"recording", "left_out", "paused", "cannot", "stopped"})
         for shown in of("show"):
@@ -87,6 +87,12 @@ class TheLines(unittest.TestCase):
             self.tell({"place": place}, {"chosen": "open"})
             self.assertEqual(self.face.chosen(PATIENCE), "open")
             self.assertIs(self.face.place, place)
+        self.assertIsNone(self.face.notifications)
+        for state in of("notifications"):
+            self.tell({"notifications": state}, {"chosen": "open"})
+            self.assertEqual(self.face.chosen(PATIENCE), "open")
+            self.assertEqual(self.face.notifications, state)
+            self.assertIn(state, icon.NOTIFICATIONS)
 
     def test_a_line_comes_in_pieces_and_two_come_in_one(self):
         os.write(self.tells, b'{"chosen": "pau')
@@ -97,9 +103,10 @@ class TheLines(unittest.TestCase):
 
     def test_what_is_no_line_of_these_is_passed_over(self):
         os.write(self.tells, b'\n[]\n7\n"open"\n{\n\xff\n{"chosen": 7}\n{"idle": "long"}\n'
-                             b'{"place": 1}\n{"chosen": "page"}\n')
+                             b'{"place": 1}\n{"notifications": true}\n{"chosen": "page"}\n')
         self.assertEqual(self.face.chosen(PATIENCE), "page")
-        self.assertEqual((self.face.idle(), self.face.place), (None, None))
+        self.assertEqual((self.face.idle(), self.face.place, self.face.notifications),
+                         (None, None, None))
 
     def test_an_age_counts_for_a_minute(self):
         """A face that hangs would have the person away, or there, for good."""
@@ -137,7 +144,8 @@ class Shows:
     goes on by as much as it is waited for."""
 
     def __init__(self):
-        self.now, self.given, self.keys, self.place, self.age = 1000.0, [], [], None, 0.0
+        self.now, self.given, self.keys, self.age = 1000.0, [], [], 0.0
+        self.place = self.notifications = None
 
     def show(self, shown):
         self.given.append(shown)
@@ -323,13 +331,14 @@ class ThePasses(unittest.TestCase):
         made = self.made()
         made.step()
         said = icon.told(self.dirs)
-        self.assertEqual((said["pid"], said["jobos"], said["place"]),
-                         (os.getpid(), about.version(), None))
-        self.face.place = False
-        with mock.patch.object(icon.files, "write_json", wraps=files.write_json) as written:
-            self.passes(made, 30)
-        self.assertEqual(written.call_count, 1)
-        self.assertIs(icon.told(self.dirs)["place"], False)
+        self.assertEqual((said["pid"], said["jobos"], said["place"], said["notifications"]),
+                         (os.getpid(), about.version(), None, None))
+        for name, value in (("place", False), ("notifications", "asked")):
+            setattr(self.face, name, value)
+            with mock.patch.object(icon.files, "write_json", wraps=files.write_json) as written:
+                self.passes(made, 30)
+            self.assertEqual(written.call_count, 1)
+            self.assertEqual(icon.told(self.dirs)[name], value)
 
     def test_a_disk_that_is_full_ends_nothing(self):
         made = self.made()

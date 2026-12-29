@@ -19,6 +19,9 @@
 //                                       at login: "on", "off" when the person switched it off
 //                                       under Login Items in System Settings, or "unknown"
 //   JobOS run PROGRAM ARGUMENT...       run a program, and pass a request to stop on to it
+//   JobOS face PROGRAM ARGUMENT...      the same with the program of JobOS's icon, which this one
+//                                       shows (Face.swift). Without a program it ends well, by
+//                                       which JobOS knows that this application has the word
 //
 // `run` is for starting the recorder itself. macOS holds the program that launchd started
 // responsible for everything that program starts. When launchd starts this application with
@@ -411,14 +414,15 @@ func askForTheScreen() {
 
 // MARK: - running a program
 
-/// Run `command` as a child and end with its exit code, or with 128 plus the number of the
-/// signal that ended it.
-func run(_ command: [String]) -> Never {
+/// Start `command` as a child, with the pipes that `files` gives it. Once it has ended, this program
+/// ends with its exit code, or with 128 plus the number of the signal that ended it. That is seen on
+/// the main queue, which the caller has to run.
+func start(_ command: [String], _ files: UnsafePointer<posix_spawn_file_actions_t?>? = nil) {
     // posix_spawn and not Process: the child then stays in this program's process group, which
     // launchd ends as a whole.
     var pid: pid_t = 0
     let arguments: [UnsafeMutablePointer<CChar>?] = command.map { strdup($0) } + [nil]
-    let error = posix_spawn(&pid, command[0], nil, nil, arguments, environ)
+    let error = posix_spawn(&pid, command[0], files, nil, arguments, environ)
     if error != 0 { fail("\(command[0]) does not start: \(String(cString: strerror(error)))") }
     func ended(_ options: Int32) {
         var status: Int32 = 0
@@ -441,13 +445,17 @@ func run(_ command: [String]) -> Never {
     kept.append(watch)
     // It may have ended before the watch began.
     ended(WNOHANG)
-    dispatchMain()
 }
 
 let words = Array(CommandLine.arguments.dropFirst())
 switch words.first {
 case "run" where words.count > 1:
-    run(Array(words.dropFirst()))
+    start(Array(words.dropFirst()))
+    dispatchMain()
+case "face" where words.count > 1:
+    face(Array(words.dropFirst()))
+case "face":
+    exit(0)
 case "screen" where words.count == 4:
     guard let width = Int(words[1]), let height = Int(words[2]), let fps = Int(words[3]), width > 1, height > 1, fps > 0
     else { fail("screen needs a width, a height and a rate") }
@@ -470,5 +478,5 @@ default:
     // Finder and launchd can add arguments of their own when a person opens the application, and an
     // older JobOS adds `--for PID`.
     if words[0].hasPrefix("-") { ask() }
-    fail("usage: JobOS [agent PLIST | run PROGRAM ARGUMENT... | screen WIDTH HEIGHT FPS | sound | state]", 2)
+    fail("usage: JobOS [agent PLIST | face PROGRAM ARGUMENT... | run PROGRAM ARGUMENT... | screen WIDTH HEIGHT FPS | sound | state]", 2)
 }

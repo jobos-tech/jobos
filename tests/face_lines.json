@@ -135,5 +135,8 @@
 {"idle": 86400.5},
 {"idle": null},
 {"place": true},
-{"place": false}
+{"place": false},
+{"notifications": "asked"},
+{"notifications": "allowed"},
+{"notifications": "refused"}
 ]

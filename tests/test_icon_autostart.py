@@ -23,6 +23,12 @@ ON = "JobOS's icon is there, and starts at login from now on.\n"
 OFF = ("JobOS's icon is gone and does not come back at login. Nobody tells you now when the "
        "recording stops. `jobos client icon on` brings it back.\n")
 STANDS = "The icon runs, and starts at login.\n"
+ASKS = ("macOS asks whether JobOS may give notifications, at the top right of the screen. Put the "
+        "mouse on the question, choose Options, and then Allow. A question that nobody has "
+        "answered counts as a no once the icon ends.\n")
+SHOWS_NONE = ("macOS shows no notifications of JobOS, so its icon alone says when nothing is "
+              "recorded. To change that, open System Settings, Notifications, JobOS, and switch on "
+              "Allow notifications.\n")
 
 HELPER = """
 import os, sys
@@ -40,12 +46,17 @@ class Account(stand_ins.Fixture):
 
     def setUp(self):
         super().setUp()
-        self.by_hand = False
+        self.by_hand, self.notes = False, [{"pid": 4711, "notifications": "allowed"}]
         os.environ.pop("FAKE_HELPER", None)
         for change in (mock.patch.object(icon, "runs", lambda dirs: self.by_hand or self.up()),
+                       mock.patch.object(icon, "told", self.told),
                        mock.patch.object(autostart, "POLL_SECONDS", 0.01)):
             change.start()
             self.addCleanup(change.stop)
+
+    def told(self, dirs):
+        """What the icon has said of itself: one of the notes after the other, and then the last."""
+        return self.notes.pop(0) if len(self.notes) > 1 else self.notes[0]
 
     def icon(self, *words):
         return self.run_command("client", "icon", *words)
@@ -108,6 +119,19 @@ class OnAMac(Account):
             "EnvironmentVariables": {"PATH": f"{self.bin}:/usr/bin:/bin:/usr/sbin:/sbin"},
         })
         self.assertEqual(self.changes(), [self.loads()])
+
+    def test_on_says_where_macos_asks_about_the_notifications(self):
+        """The icon has told of it a moment after its start."""
+        self.notes = [{}, {"notifications": None}, {"notifications": "asked"}]
+        self.assertEqual(self.icon("on"), self.tells(0, ON + ASKS))
+        self.assertEqual(len(self.notes), 1)
+        self.notes = [{"notifications": "refused"}]
+        self.assertEqual(self.icon("on"), self.tells(0, ON + SHOWS_NONE))
+
+    def test_on_waits_no_longer_than_for_the_icon_itself(self):
+        self.notes = [{"notifications": None}] * 200 + [{"notifications": "asked"}]
+        with mock.patch.object(autostart, "STARTED_SECONDS", 0.05):
+            self.assertEqual(self.icon("on"), self.tells(0, ON))
 
     def test_a_second_copy_has_an_icon_of_its_own(self):
         with self.copy(self.tmp / "a copy"):
@@ -296,6 +320,7 @@ class OnLinux(Account):
 
     def setUp(self):
         super().setUp()
+        self.notes = [{"notifications": None}]
         change = mock.patch.dict(icon._FACES, {"linux": None})
         change.start()
         self.addCleanup(change.stop)
@@ -304,7 +329,9 @@ class OnLinux(Account):
         return self.UNIT in (self.manager() or {"active": []})["active"]
 
     def test_on_has_systemd_start_it(self):
-        self.assertEqual(self.icon("on"), self.tells(0, ON))
+        with mock.patch.object(icon.time, "sleep", side_effect=AssertionError(
+                "no icon here ever tells of its notifications")):
+            self.assertEqual(self.icon("on"), self.tells(0, ON))
         unit = self.home / ".config" / "systemd" / "user" / self.UNIT
         self.assertEqual(unit.read_text(encoding="utf-8"), """[Unit]
 Description=JobOS icon
@@ -364,6 +391,7 @@ class OnWindows(Account):
     def setUp(self):
         super().setUp()
         self.registry, self.asked, self.pid = stand_ins.Registry(), 0, None
+        self.notes = None
         folder = self.tmp / "Program Files"
         folder.mkdir()
         self.python = str(folder / "python.exe")
@@ -382,6 +410,9 @@ class OnWindows(Account):
 
     def up(self):
         return self.pid is not None
+
+    def told(self, dirs):
+        return autostart._wrote(dirs.state / "front" / "icon.json")
 
     def start(self, words, pid=4711, terminal=False):
         """The icon notes its process, and beside its log too where it has no terminal."""

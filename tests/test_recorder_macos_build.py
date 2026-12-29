@@ -31,7 +31,9 @@ from jobos.client.recorder import macos, macos_build, needs, supervisor
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ROOT / "jobos" / "client" / "recorder" / "macos_app"
-FILES = ("main.swift", "Info.plist", "JobOS.entitlements", "JobOS.icns", "build.sh")
+FILES = ("main.swift", "Face.swift", "Info.plist", "JobOS.entitlements", "JobOS.icns", "build.sh")
+SWIFT = tuple(sorted(name for name in FILES if name.endswith(".swift")))
+"""Those of them that are compiled, in the order in which the shell names them."""
 
 SH = shutil.which("sh")
 LINKED = ("sh", "dirname", "rm", "mkdir", "cp", "env")
@@ -107,7 +109,9 @@ class Tools:
             os.symlink(shutil.which(name), self.bin / name)
 
     def environment(self):
-        return {"PATH": str(self.bin), "STAND_IN_CALLS": str(self.noted)}
+        # The shell sorts `*.swift` as the language of the account does, and `SWIFT` is in the order
+        # of the bytes.
+        return {"PATH": str(self.bin), "STAND_IN_CALLS": str(self.noted), "LC_ALL": "C"}
 
     def calls(self):
         """What the stand-ins were asked, in order. The notes are then begun anew."""
@@ -124,7 +128,7 @@ def tree(root):
             for path in sorted(root.rglob("*")) if path.is_file()}
 
 
-def built(sources, app, identity="-", keychain=(), swift=("main.swift",)):
+def built(sources, app, identity="-", keychain=(), swift=SWIFT):
     """The calls that build the application at `app` from the files `swift` of `sources` and sign
     it."""
     return [
@@ -138,7 +142,7 @@ def built(sources, app, identity="-", keychain=(), swift=("main.swift",)):
 class Sources(unittest.TestCase):
     """The files that the application is built from, as the package holds and ships them."""
 
-    def test_the_package_holds_the_four_files(self):
+    def test_the_package_holds_the_files(self):
         self.assertEqual(sorted(macos_build.SOURCES), sorted(FILES))
         for name in FILES:
             with self.subTest(name):
@@ -263,7 +267,7 @@ class BuildScript(unittest.TestCase):
         code, _, err = self.build(str(named))
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.tools.calls(), built(self.sources, named / "JobOS.app",
-                                                   swift=("Another.swift", "main.swift")))
+                                                   swift=("Another.swift", *SWIFT)))
 
     def test_an_identity_that_is_empty_means_the_ad_hoc_signature(self):
         named = self.tmp / "out"
