@@ -244,6 +244,21 @@ class Stays(Entries):
         self.assertEqual((file.read_bytes(), there.read_bytes()), before)
         self.assertTrue(listed.is_symlink())
 
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_where_nothing_else_can_go_it_is_said_what_comes_first(self):
+        """The state directory is on another disk, with a link in its place, and uv has no tool."""
+        self.enters("cursor")
+        self.dirs.state.rename(self.tmp / "disk")
+        self.dirs.state.symlink_to(self.tmp / "disk")
+        (self.prefix / "uv-receipt.toml").unlink()
+        status, out, _ = self.uninstall(answers=["y"])
+        self.assertEqual((status, self.asked), (1, []))
+        self.assertTrue(out.startswith("Nothing of JobOS can be removed from this computer now.\n"))
+        self.assertIn(f"and {self.dirs.state} is a link. `jobos disconnect acme cursor` takes it "
+                      "out.\n", out)
+        self.assertTrue(out.endswith("Nothing was removed. Once what stands above is put right, "
+                                     "`jobos uninstall` goes on.\n"), out)
+
     @unittest.skipUnless(os.name == "posix" and os.geteuid(), "the rights of a directory")
     def test_the_list_alone_where_its_directory_takes_no_change(self):
         """The entry is out then, and the summary does not say that it is not."""

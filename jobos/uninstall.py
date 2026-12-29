@@ -3884,7 +3884,7 @@ def _remove_files(plan: Plan, delete: bool, report: Report) -> bool:
             f"is put right or deleted, {again} goes on." if why
             else "for the agents in which something is left."))
     entered = connect.entries_file(dirs)
-    if entered in report.needed and os.path.lexists(entered):
+    if entered in report.needed:
         report.kept.append(f"JobOS's list of its entries in AI agents stays in {entered}, for "
                            "those that are still there.")
 
