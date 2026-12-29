@@ -8,6 +8,7 @@ the tests' own, which stop writing, write without end or fill their error output
 import contextlib
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -24,6 +25,10 @@ from jobos.server.building import BuildError
 from jobos.server.store import Store
 
 T0 = 1773483300  # 2026-03-14 10:15:00 UTC, the start of a period
+
+FFMPEG = shutil.which("ffmpeg")
+FFPROBE = shutil.which("ffprobe")
+needs_ffmpeg = unittest.skipUnless(FFMPEG and FFPROBE, "needs ffmpeg and ffprobe")
 
 LIMIT = 60
 """Seconds a test waits at most for what is due at once."""
@@ -52,6 +57,18 @@ class Case(unittest.TestCase):
 
     def rows(self, track):
         return self.store.segments("acme", track=track)
+
+    def picture(self, start, seconds=6, keys=(0,), size="160x120", ended=None, more=()):
+        """An archived picture recording of ten pictures a second, each unlike the others, with
+        key frames at the seconds `keys`. Returns its row."""
+        path = self.place("v", start, ended)
+        subprocess.run(
+            [FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i",
+             f"testsrc=size={size}:rate=10:duration={seconds}", "-c:v", "libx264", "-preset",
+             "veryfast", "-pix_fmt", "yuv420p", "-g", "9999", "-keyint_min", "9999",
+             "-sc_threshold", "0", "-force_key_frames", ",".join(map(str, keys)), *more,
+             "-f", "matroska", str(path)], check=True, stdin=subprocess.DEVNULL)
+        return self.store.segment(self.one.id, path.name)
 
 
 PROBE = ("/programs/ffprobe -v error -show_entries stream=codec_type -of json "
@@ -297,6 +314,135 @@ class Runner(unittest.TestCase):
                          ("no_ffmpeg", "ffmpeg was not found on the server"))
         with self.assertRaises(FileNotFoundError):
             building.worked([sys.executable, "-c", ""], self.root / "nowhere", 1, 1, lambda: False)
+
+
+@needs_ffmpeg
+class Cut(Case):
+    """Where a file begins, by the key frames of a recording that lies in the archive."""
+
+    def setUp(self):
+        super().setUp()
+        # What is made in the system's temporary directory is made here, to be seen.
+        self.work = self.root / "work"
+        self.work.mkdir()
+        patch = mock.patch.object(tempfile, "tempdir", str(self.work))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def cut(self, picture, first):
+        """The second of the recording at which a file for a stretch from `T0 + first` begins."""
+        try:
+            return round(building.cut(self.archive, "acme", picture, T0 + first, FFMPEG)
+                         - picture["start"], 4)
+        finally:
+            self.assertEqual(list(self.work.iterdir()), [], "a look leaves something behind")
+
+    def refused(self, code, picture, first):
+        with self.assertRaises(BuildError) as caught:
+            self.cut(picture, first)
+        self.assertEqual(caught.exception.code, code)
+        return caught.exception
+
+    def test_it_begins_with_the_last_key_frame_at_or_before_the_stretch(self):
+        picture = self.picture(T0, seconds=12, keys=(0, 2.3, 5, 9.9))
+        self.assertEqual({first: self.cut(picture, first) for first in (0, 2, 3, 4, 5, 6, 9, 10)},
+                         {0: 0.0, 2: 0.0, 3: 2.3, 4: 2.3, 5: 5.0, 6: 5.0, 9: 5.0, 10: 9.9})
+        self.assertEqual(building.cut(self.archive, "acme", picture, T0 + 6, FFMPEG), T0 + 5)
+
+    def test_a_recording_that_begins_later_is_taken_from_its_first_key_frame(self):
+        self.assertEqual(self.cut(self.picture(T0 + 4), 0), 0.0)
+        self.assertEqual(self.cut(self.picture(T0 + 40), -600), 0.0)
+
+    def test_a_beginning_that_is_more_than_ten_seconds_from_a_key_frame_is_refused_with_both_places(
+            self):
+        """The two places are whole seconds, by which a stretch is asked for, and asking from
+        either is taken: a key frame between two seconds is before the later one."""
+        picture = self.picture(T0, seconds=50, keys=(0, 3.4, 27.2, 33))
+        error = self.refused("no_cut", picture, 14)
+        self.assertEqual(error.more, {"before": T0 + 4, "after": T0 + 28})
+        self.assertEqual(str(error), "the picture cannot be cut within 10 seconds before that "
+                                     "moment")
+        self.assertEqual((self.cut(picture, 4), self.cut(picture, 28)), (3.4, 27.2))
+        self.assertEqual(self.refused("no_cut", picture, 48).more,
+                         {"before": T0 + 33, "after": None}, "no key frame follows")
+
+    def test_ten_seconds_before_the_stretch_are_near_enough(self):
+        picture = self.picture(T0, seconds=20, keys=(0, 6))
+        self.assertEqual(self.cut(picture, 16), 6.0)
+        self.refused("no_cut", picture, 17)
+
+    def test_a_recording_that_had_ended_before_the_stretch_holds_nothing_of_it(self):
+        """Its computer did not say when it ended, and the file does: the last picture is the one
+        of the second 5.9."""
+        picture = self.picture(T0, seconds=6, keys=(0, 5))
+        self.assertEqual(self.cut(picture, 5), 5.0)
+        error = self.refused("nothing", picture, 6)
+        self.assertEqual(str(error), "nothing of that time is left to build it from")
+
+    def test_the_seconds_are_counted_from_the_first_picture(self):
+        """The times of a file can begin elsewhere than at nothing. The player's file, which a
+        piece is, begins with the first picture all the same."""
+        picture = self.picture(T0, seconds=8, keys=(0, 4), more=("-output_ts_offset", "2.5"))
+        self.assertEqual({first: self.cut(picture, first) for first in (0, 3, 4, 7)},
+                         {0: 0.0, 3: 0.0, 4: 4.0, 7: 4.0})
+        self.refused("nothing", picture, 8)
+
+    def test_a_recording_that_is_a_playlist_is_read_as_no_other_file(self):
+        """A paired computer decides what bytes an archived file holds. One that begins like a
+        playlist names another file, which ffprobe opens when it is left to guess."""
+        real = self.archive.path("acme", self.one.id, self.picture(T0 + 3000)["name"])
+        listed = self.place("v", T0)
+        shutil.copy(real, listed.with_name("other.mkv"))
+        listed.write_text("ffconcat version 1.0\nfile other.mkv\n", encoding="utf-8")
+        row = self.store.segment(self.one.id, listed.name)
+        self.refused("nothing", row, 1)
+        listed.unlink()
+        self.refused("nothing", row, 1)     # and one that has gone
+
+    def test_a_look_has_a_bound_of_its_own(self):
+        """A file of many small packets makes ffprobe write without end. Its words are read into
+        the memory of the server, so they are few."""
+        picture = self.picture(T0)
+        with mock.patch.object(building, "LOOK_BYTES", 100):
+            self.refused("too_large", picture, 1)
+        asked, worked = [], building.worked
+
+        def noted(command, where, seconds, most, gone):
+            asked.append((seconds, most, gone()))
+            return worked(command, where, seconds, most, gone)
+
+        with mock.patch.object(building, "worked", noted):
+            self.cut(picture, 1)
+        self.assertEqual(asked, [(play.PROBE_SECONDS, 4_000_000, False)])
+
+    def test_what_a_look_wrote_before_it_failed_is_no_answer(self):
+        """As one that the system ended for want of memory: its times stop anywhere."""
+        picture = self.picture(T0)
+
+        def fails(command, where, *_):
+            (where / "out").write_text("0.000000,K__\n5.900000,___\n", encoding="utf-8")
+            return -9
+
+        with mock.patch.object(building, "worked", fails):
+            self.refused("nothing", picture, 1)
+
+    def test_a_missing_ffprobe_is_said_plainly(self):
+        picture = self.picture(T0)
+        with mock.patch.object(building.programs, "ffprobe_for", lambda _: "no-such-ffprobe"):
+            self.refused("no_ffmpeg", picture, 1)
+
+
+class Programs(unittest.TestCase):
+
+    def test_a_program_named_from_the_servers_directory_is_found_from_another_one(self):
+        """The programs of a build run in its directory."""
+        relative = os.path.join("bin", "ffprobe")
+        with mock.patch.object(building.programs, "ffprobe_for", lambda _: relative):
+            build = building._Build(None, "acme", Path("somewhere"), "ffmpeg", lambda: False)
+        self.assertEqual(build.ffprobe, os.path.join(os.getcwd(), relative))
+        with mock.patch.object(building.programs, "ffprobe_for", lambda _: "ffprobe"):
+            build = building._Build(None, "acme", Path("somewhere"), "ffmpeg", lambda: False)
+        self.assertEqual(build.ffprobe, "ffprobe", "a bare name is looked up on the PATH")
 
 
 if __name__ == "__main__":
