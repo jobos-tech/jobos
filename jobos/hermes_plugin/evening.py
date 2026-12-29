@@ -96,7 +96,7 @@ PAUSED = ("JobOS turned the daily pass off, because the setting `evening` of its
 """The reason this plugin pauses the job with. A job that is paused with any other reason,
 or with none, was paused by the person and stays paused."""
 
-SCREENS = ("jobos_activity", "jobos_search", "jobos_screen", "jobos_work")
+SCREENS = ("jobos_activity", "jobos_search", "jobos_screen", "jobos_work", "jobos_name_work")
 """The tools that give an agent something of a recorded screen, its words or its picture. Every
 tool that does has to stand here, which a test holds to the source of the plugin."""
 

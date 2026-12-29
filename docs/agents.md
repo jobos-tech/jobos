@@ -38,7 +38,7 @@ Hermes gateway that is running loads a plugin when it is switched on. Where the 
 already, the command switches it off and on again for that, and the gateway has what was set. One
 gateway serves all agents. If it still answers without the tools, start it again with `hermes -p
 default gateway restart`, or with `hermes -p NAME gateway restart` where that agent has a gateway of
-its own. A session started afterward has twelve tools:
+its own. A session started afterward has thirteen tools:
 
 | Tool | What the agent learns |
 |---|---|
@@ -54,6 +54,7 @@ its own. A session started afterward has twelve tools:
 | `jobos_remember` | writes a note of the job: the record of a meeting, the record of a day, or a fact |
 | `jobos_add_statements` | writes down what was decided, promised or left open: from a meeting or a document, each with its quote, or what you ask it in a chat to keep |
 | `jobos_work` | what a day or several days went to: the pieces of work with their hours, and for one day their times and what has no name yet, with what stood on the screens; or one piece of work, and where you left it |
+| `jobos_name_work` | gives the time of a day that has no name yet to pieces of work, and in a chat changes what an agent has named, as you ask for it |
 
 `jobos_activity` and `jobos_search` answer from the words that the server has read on the recorded
 screens, so they need a recognizer on the server's computer ([The words on the
@@ -97,8 +98,10 @@ plugin reads it without them. Where the setting holds a number or a switch all t
 says so and names that command, which writes the name so that it stays text.
 
 Ten of the tools read what the server has and change nothing there. `jobos_remember` writes notes
-of the job and nothing else, and `jobos_add_statements` adds statements
-([What was decided and promised](memory.md)) and changes none that is there. All of the tools ask
+of the job and nothing else, `jobos_add_statements` adds statements
+([What was decided and promised](memory.md)) and changes none that is there, and `jobos_name_work`
+says what the time of a day went to ([What the time went to](work.md)) and changes nothing that you
+have named without an agent. All of the tools ask
 the server on this computer and no other: the
 plugin sends the owner token to a loopback address only, and only after the listener there has shown
 that it holds the same token ([What is recorded, and where it
@@ -420,8 +423,8 @@ jobos hermes install acme --evening 18:30 --evening-screens off
 ```
 
 keeps the pass from the screens. In a run of the pass `jobos_activity`, `jobos_search`,
-`jobos_screen` and `jobos_work` then give the agent nothing, whatever it asks for, and the server is
-not asked.
+`jobos_screen`, `jobos_work` and `jobos_name_work` then give the agent nothing, whatever it asks
+for, and the server is not asked.
 `jobos_said` still answers, because it looks into the transcripts alone. The
 records of the meetings are written as before, and the record of the day from the times of the
 recordings and from the meetings. `--evening-screens on` gives the pass the screens back, and an
@@ -694,7 +697,7 @@ and anything on macOS or Windows.
 
 ## Giving another agent the recordings
 
-An agent other than Hermes can have the same twelve tools, if it takes tools by the Model Context
+An agent other than Hermes can have the same thirteen tools, if it takes tools by the Model Context
 Protocol from a program that it starts. For Claude Code, the Claude application, Codex, Cursor, VS
 Code and Gemini CLI one command sets that up. On the computer that runs the server, and as the
 account that runs it:
@@ -862,9 +865,9 @@ tools that there were then through the program. Claude Code 2.1.358, Codex 0.180
 each, each started the program from its entry and had the eleven tools of that day, and `jobos
 disconnect` took the entries out. No model of theirs was asked, so what these agents do with the
 tools in a chat is not known. No model at all has used `jobos_activity`, `jobos_search`,
-`jobos_said`, `jobos_add_statements` or `jobos_work` through the program. The entries for the Claude
-application, Cursor and VS Code are made as their makers' documentation says, and have not been
-tried.
+`jobos_said`, `jobos_add_statements`, `jobos_work` or `jobos_name_work` through the program. The
+entries for the Claude application, Cursor and VS Code are made as their makers' documentation says,
+and have not been tried.
 
 ## What your agents have read
 

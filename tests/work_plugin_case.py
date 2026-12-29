@@ -64,6 +64,7 @@ class Case(work_records_case.Tuesday):
         self.context = Telling({"job": "acme", "token_file": str(token),
                                 "server": f"http://127.0.0.1:{server.server_address[1]}"})
         load(self.context)
+        self.enterContext(mock.patch.dict(work.LISTED, clear=True))
         self._asked, ask = [], tools.Server._ask
 
         def noting(server, method, target, body=None, **more):
@@ -82,6 +83,11 @@ class Case(work_records_case.Tuesday):
     def work(self, run=None, chat="s1", **args) -> dict:
         """What `jobos_work` answers."""
         return json.loads(self.said("jobos_work", run, chat, **args))
+
+    def name(self, *entries: dict, run=None, chat="s1", day="2026-03-10", **args) -> dict:
+        """What `jobos_name_work` answers to these entries."""
+        return json.loads(self.said("jobos_name_work", run, chat, day=day, work=list(entries),
+                                    **args))
 
     def asked(self) -> list[tuple]:
         """What the job's addresses were asked since this was last looked at: the method, what

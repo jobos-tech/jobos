@@ -19,6 +19,7 @@ provides_tools:
   - jobos_remember
   - jobos_add_statements
   - jobos_work
+  - jobos_name_work
 config_schema:
   job:
     type: str

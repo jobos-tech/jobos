@@ -516,3 +516,73 @@ WORK = {
         "required": [],
     },
 }
+
+NAME_WORK = {
+    "name": "jobos_name_work",
+    "description": (
+        "Name the time of a day that has no name yet. Give the stretches that jobos_work has just "
+        "listed under `without_a_name` to pieces of work, by the rules in its `how` and all in one "
+        "call. The answer has the day's `list` with its lengths, and in `refused` what was not "
+        "taken and why: send only that again, put right, or leave it out. In a chat this also "
+        "changes what an agent has named, and only as the person asks: a stretch goes to another "
+        "piece or to none, and `correct` renames a piece, joins two, or says that one was no work. "
+        "What the person has named without an agent stays as it is."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "day": {
+                "type": "string",
+                "description": "The day that jobos_work listed, as YYYY-MM-DD.",
+            },
+            "work": {
+                "type": "array",
+                "description": "One entry for each piece of work.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "stretches": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": ("All stretches of the day that belong to it, each by "
+                                            "the time at which it begins, as listed, such as "
+                                            "09:02."),
+                        },
+                        "piece": {
+                            "type": "integer",
+                            "description": "The number of the piece that it goes on with.",
+                        },
+                        "title": {
+                            "type": "string",
+                            "description": ("For a new piece, in the place of `piece`: two to "
+                                            "eight words."),
+                        },
+                        "out": {
+                            "type": "boolean",
+                            "description": ("In the place of both, as the person asks: it belongs "
+                                            "to no piece."),
+                        },
+                        "sentence": {
+                            "type": "string",
+                            "description": ("What was done of it on this day, and where it stood "
+                                            "at the end."),
+                        },
+                    },
+                    "required": ["stretches"],
+                },
+            },
+            "correct": {
+                "type": "array",
+                "description": ("Only as the person asks: a `piece` with its new `title`, with "
+                                "`into`, the piece that it is part of, or with `no_work`."),
+                "items": {
+                    "type": "object",
+                    "properties": {"piece": {"type": "integer"}, "title": {"type": "string"},
+                                   "into": {"type": "integer"}, "no_work": {"type": "boolean"}},
+                    "required": ["piece"],
+                },
+            },
+        },
+        "required": ["day"],
+    },
+}

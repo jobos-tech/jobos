@@ -28,7 +28,8 @@ from tests.test_hermes_plugin_words_search import found, place
 SOURCE = Path(hermes_plugin.__file__).parent
 
 SCREENS = {"jobos_activity": {}, "jobos_search": {"words": "QF-20817"},
-           "jobos_screen": {"at": "2026-03-14T14:58:15"}, "jobos_work": {}}
+           "jobos_screen": {"at": "2026-03-14T14:58:15"}, "jobos_work": {},
+           "jobos_name_work": {"day": "2026-03-14"}}
 """These tools, each with arguments that it takes."""
 
 OFF = "without"
@@ -94,6 +95,7 @@ class InHermes(Beside):
             JOB + "/meetings": (200, {"meetings": [MEETING]}),
             JOB + "/meetings/m": (200, {"meeting": MEETING, "turns": []}),
             JOB + "/notes": (200, {"notes": [], "more": False}), JOB + "/work": worked(),
+            ("POST", JOB + "/work/names"): (200, {"names": [], "day": worked()[1]}),
             JOB + "/settings": (200, {"switches": [{"name": "name_work", "on": True}]})}
         self.now = T + 0.75
         patch = mock.patch.object(tempfile, "tempdir", str(self.where))
@@ -123,11 +125,11 @@ class InHermes(Beside):
         return self.call(self.loaded(says=None), name, args)
 
     def has_the_screens(self, context, name, args):
-        """Hold a tool to answer in this context as it does in a chat. `jobos_work` gives a run that
-        can name nothing less than a chat (`tests/test_work_plugin.py`), and is held to answer."""
+        """Hold a tool to answer in this context as it does in a chat. The two for a day's work go
+        by who asks (`tests/test_work_plugin.py`), and are held to answer."""
         answer, today = self.call(context, name, args), self.as_today(name, args)
-        if name == "jobos_work":
-            answer, today = ({key: one[key] for one in [said[0]] for key in ("day", "note")}
+        if name in ("jobos_work", "jobos_name_work"):
+            answer, today = ([said[0].get(key) for key in ("day", "error", "note")]
                              for said in (answer, today))
         self.assertEqual(answer, today)
 
@@ -140,7 +142,8 @@ class TheBarrier(InHermes):
                 answer, asked = self.as_today(name, args)
                 self.assertNotIn("error", answer)
                 self.assertIn(JOB + {"jobos_activity": "/activity", "jobos_search": "/search",
-                                     "jobos_screen": "/frame", "jobos_work": "/work"}[name], asked)
+                                     "jobos_screen": "/frame", "jobos_work": "/work",
+                                     "jobos_name_work": "/work/names"}[name], asked)
         self.assertEqual(self.as_today("jobos_activity", {})[0]["text"], TEXT)
 
     def test_in_a_run_of_the_pass_each_refuses_and_the_server_is_asked_for_nothing(self):
@@ -380,7 +383,8 @@ class TheList(unittest.TestCase):
                 "jobos_recall": {"notes", "statements"},
                 "jobos_remember": {"meetings", "notes"},
                 "jobos_add_statements": {"statements"},
-                "jobos_work": {"work", "clients", "settings", "text"}}.items():
+                "jobos_work": {"work", "clients", "settings", "text"},
+                "jobos_name_work": {"work", "clients", "settings", "text"}}.items():
             with self.subTest(tool=name):
                 self.assertEqual(asks[name], expected | {"clock"})
 

@@ -1,0 +1,629 @@
+"""`jobos_name_work` (`jobos.hermes_plugin.work`): how an agent gives the time of a day its names,
+who may do it, and what becomes of what is refused, beside the server that has the invented
+Tuesday."""
+
+import json
+import unittest
+from unittest import mock
+
+from jobos import mcp, paths, ring
+from jobos.hermes_plugin import evening, tools, work
+from jobos.server import work_names
+from tests import work_plugin_case
+from tests.test_work_cli import CommandCase
+from tests.work_case import DESK, NOW, at
+from tests.work_plugin_case import CLOCK, OTHER, PASS
+
+SAID = {"today": "2026-03-10", "clock": CLOCK, "job": "acme"}
+"""What every answer has."""
+
+BEGINS = ["09:02", "10:09", "10:25", "11:00", "12:25", "13:20", "13:45", "14:10", "15:05", "15:48",
+          "16:12"]
+"""The times at which the stretches of the day begin."""
+
+NAMED = [
+    {"stretches": ["09:02", "10:09", "11:00", "14:10"], "piece": 14,
+     "sentence": "Wrote the exception for damaged goods into the rules and sent it to be "
+                 "reviewed."},
+    {"stretches": ["10:25"], "title": "Weekly planning",
+     "sentence": "Agreed on who counts which shelves this week."},
+    {"stretches": ["12:25", "13:20"], "title": "Count of the north shelves",
+     "sentence": "Entered the count into the ledger and sorted the photographs."},
+    {"stretches": ["15:05", "15:48"], "title": "Update of the test server"},
+    {"stretches": ["16:12"], "piece": 9, "sentence": "Answered three requests about delivery "
+                                                     "notes."}]
+"""What an agent makes of the day. The private mail at 13:45 it leaves out."""
+
+PERSONS = ("The person has set {} himself, and no agent changes it. He can do so in the view Work "
+           "of JobOS's page, or with `jobos server piece`.")
+
+
+class Case(work_plugin_case.Case, CommandCase):
+    def setUp(self):
+        super().setUp()
+        self.store.job_settings.change("acme", {"name_work": True}, "command")
+        self.piece("Booking rules for returns", "-1 13:20 15:00", id=14)
+        self.piece("Mail and small requests", "-1 16:00 16:42", id=9)
+        self.asked()
+
+    def has(self, *spans: str) -> dict:
+        """What the records say of these times: the piece of each, or None where it has no row."""
+        rows = self.held("work_times")
+        return {span: next(((row["work"], row["writer"]) for row in rows
+                            if row["start"] <= at(span) < row["until"]), None) for span in spans}
+
+    def records(self) -> list:
+        return [self.held(table) for table in ("work", "work_times", "work_sentences")]
+
+    def unchanged(self, answer: dict, before: list) -> dict:
+        self.assertEqual(self.records(), before)
+        return answer
+
+    def why(self, *entries, **args) -> list[str]:
+        """Why each entry is refused, of which none may leave anything."""
+        before = self.records()
+        answer = self.unchanged(self.name(*entries, **args), before)
+        self.assertEqual(answer["named"], [])
+        return [one["why"] for one in answer["refused"]]
+
+
+class ADay(Case):
+    def test_the_names_of_a_day_that_was_listed(self):
+        self.work()
+        self.asked()
+        answer = self.name(*NAMED)
+        [(method, what, body)] = self.asked()
+        self.assertEqual((method, what), ("POST", "work/names"))
+        self.assertEqual({key: body[key] for key in ("writer", "day", "left")},
+                         {"writer": "chat", "day": "2026-03-10", "left": []})
+        self.assertEqual(body["names"][1], {
+            "title": "Weekly planning", "times": [[DESK, at("10:25"), at("11:00")]],
+            "sentence": "Agreed on who counts which shelves this week."})
+        self.assertEqual({key: value for key, value in answer.items() if key != "list"}, {
+            **SAID, "day": "2026-03-10", "refused": [], "named": [
+                {"piece": 14}, {"piece": 15, "new": True}, {"piece": 16, "new": True},
+                {"piece": 17, "new": True}, {"piece": 9}]})
+        self.assertEqual(answer["list"].splitlines(), self.printed().splitlines()[:-1])
+        self.assertIn("acme: 6 h 10 min of work in 5 pieces.\n", answer["list"])
+        self.assertIn("\nWithout a name: 9 min\n      13:45 to 13:54  Mail - user@example.com\n",
+                      answer["list"])
+        self.assertEqual({row["writer"] for row in self.held("work_times") if row["start"] >=
+                          at("00:00")}, {"chat"})
+
+    def test_a_day_that_was_not_listed_is_named_by_how_it_is_now(self):
+        answer = self.name(*NAMED)
+        self.assertEqual(len(answer["named"]), 5)
+        self.assertEqual([(method, what) for method, what, _ in self.asked()],
+                         [("GET", "work"), ("POST", "work/names")])
+
+    def test_an_answer_without_entries_changes_nothing(self):
+        before = self.records()
+        for args in ({}, {"correct": []}, {"correct": None}):
+            answer = self.unchanged(self.name(**args), before)
+            self.assertEqual((answer["named"], answer["refused"]), ([], []))
+            self.assertIn("6 h 19 min without a name.", answer["list"])
+
+    def test_a_day_without_time(self):
+        self.assertEqual(self.name({"stretches": ["09:02"], "piece": 14}, day="2026-03-05"), {
+            **SAID, "day": "2026-03-05", "named": [],
+            "list": "Nothing was recorded on 2026-03-05.",
+            "refused": [{"stretches": ["09:02"], "why": "No stretch of 2026-03-05 that has no name "
+                                                        "begins at 09:02."}]})
+
+    def test_arguments_that_are_none(self):
+        for args, said in (
+                ({"day": "tuesday"}, "`day` is 'tuesday', which is not a day like 2026-03-14."),
+                ({"correct": {"piece": 14}},
+                 "`work` and `correct` are lists of objects, one for each piece of work.")):
+            self.assertEqual(self.name(**args), {"error": said, "today": "2026-03-10",
+                                                 "clock": CLOCK})
+        self.assertEqual(json.loads(self.said("jobos_name_work", day="2026-03-10", work="x")), {
+            "error": "`work` and `correct` are lists of objects, one for each piece of work.",
+            "today": "2026-03-10", "clock": CLOCK})
+
+    def test_the_list_of_a_day_with_very_many_names_has_a_bound(self):
+        day = self.day()
+        day["pieces"] = [{"id": number, "title": "x " * 20, "counts": True, "writer": "pass",
+                          "minutes": 9, "before": None, "sentences": [{"text": "x" * 290}],
+                          "stretches": [{"from": at("05:00"), "to": at("05:09"), "minutes": 9,
+                                         "clients": [DESK], "gaps": [],
+                                         "times": [[DESK, at("05:00"), at("05:09")]]}]}
+                         for number in range(90)]
+        day["sums"]["work"] = 9 * 90
+        with mock.patch.object(type(self.store.work), "day", return_value=day):
+            told = self.name()["list"]
+        self.assertLessEqual(len(json.dumps(told)), 12_000)
+        self.assertRegex(told, r"\n\(no room here for \d\d more of this day\)$")
+
+
+class WhatWasListed(Case):
+    """A name is for the time that the agent was shown, however the day is cut by then."""
+
+    def cut_anew(self):
+        """Have more of the day be there than when it was listed: a computer delivers late."""
+        for start in range(at("16:30"), at("16:40"), 60):
+            self.store.record_segment(DESK, "acme", ring.segment_name("v", start), "v", start, 10,
+                                      f"{start:064x}", start + 59)
+        self.now += 900
+
+    def test_the_time_that_is_named_is_that_of_the_list(self):
+        self.work(chat="s1")
+        self.cut_anew()
+        self.name({"stretches": ["16:12"], "piece": 9}, chat="s1")
+        self.assertEqual(self.has("16:12", "16:29", "16:30"),
+                         {"16:12": (9, "chat"), "16:29": (9, "chat"), "16:30": None})
+
+    def test_another_chat_and_one_without_a_name_go_by_the_day_as_it_is(self):
+        self.work(chat="s1")
+        self.work(chat="")
+        self.assertEqual({chat for chat, *_ in work.LISTED}, {"s1"})
+        for chat in ("s2", ""):
+            with self.subTest(chat=chat):
+                with mock.patch.object(tools.Server, "about_job", autospec=True,
+                                       side_effect=tools.Server.about_job) as asked:
+                    self.name({"stretches": ["09:00"], "piece": 9}, chat=chat)
+                self.assertIn(mock.call(mock.ANY, "work", handed_on=True, day="2026-03-10"),
+                              asked.mock_calls)
+
+    def test_the_newest_fifty_days_are_kept(self):
+        for number in range(52):
+            self.work(chat=f"s{number}")
+        self.work(chat="s2")
+        self.work(chat="s52")
+        self.assertEqual([chat for chat, *_ in work.LISTED],
+                         [f"s{number}" for number in range(4, 52)] + ["s2", "s52"])
+
+    def test_a_job_and_a_day_have_a_list_each(self):
+        self.work()
+        self.assertEqual([*work.LISTED], [("s1", "acme", "2026-03-10")])
+        self.assertEqual(len(self.why({"stretches": ["09:02"], "piece": 14}, day="2026-03-09")), 1)
+
+    def test_a_part_of_a_stretch_can_still_be_called_by_when_it_began(self):
+        """The two are one stretch once they have the same name, and the list shows one."""
+        self.work()
+        answer = self.name({"stretches": ["09:02", "10:09"], "piece": 14})
+        self.assertIn("\n      09:02 to 10:25 (1 h 15 min)\n", answer["list"])
+        self.name({"stretches": ["10:09"], "title": "Review of pull requests"})
+        self.assertEqual(self.has("09:02", "10:09"), {"09:02": (14, "chat"), "10:09": (15, "chat")})
+
+    def test_what_begins_there_in_the_last_list_is_what_is_meant(self):
+        self.work()
+        self.name({"stretches": ["09:02", "10:09"], "piece": 14})
+        self.name({"stretches": ["09:02"], "piece": 9})
+        self.assertEqual(self.has("09:02", "10:09"), {"09:02": (9, "chat"), "10:09": (9, "chat")})
+
+    def test_a_time_that_comes_twice_is_called_with_its_offset(self):
+        listing = work.Listing("2026-10-25", {"02:30 +02:00": [["c", 0, 60]],
+                                              "02:30 +01:00": [["c", 3600, 3660]]},
+                               ["02:30 +02:00", "02:30 +01:00"], {})
+        entry = work._entry({"stretches": ["  02:30  +01:00"], "piece": 1}, listing, "chat")
+        self.assertEqual(entry, {"times": [["c", 3600, 3660]], "piece": 1})
+        with self.assertRaisesRegex(tools.No, r"begins at 02:30\. Those that do begin at 02:30 "
+                                              r"\+02:00 and 02:30 \+01:00\.$"):
+            work._entry({"stretches": ["02:30"], "piece": 1}, listing, "chat")
+
+
+class Refusals(Case):
+    """What is refused reaches the agent as a sentence, and costs the other entries nothing."""
+
+    def test_a_time_at_which_no_stretch_begins(self):
+        self.work()
+        self.asked()
+        answer = self.name({"stretches": ["09:02", "09:00", "10:10"], "piece": 14},
+                           {"stretches": ["16:12"], "piece": 9})
+        self.assertEqual(answer["refused"], [{
+            "stretches": ["09:02", "09:00", "10:10"],
+            "why": "No stretch of 2026-03-10 that has no name begins at 09:00 or 10:10. Those that "
+                   "do begin at 09:02, 10:09, 10:25, 11:00, 12:25, 13:20, 13:45, 14:10, 15:05, "
+                   "15:48 and 16:12."}])
+        self.assertEqual(answer["named"], [{"piece": 9}])
+        self.assertEqual(len(self.asked()[0][2]["names"]), 1, "nothing is sent of the other one")
+        self.assertEqual(self.has("09:02", "16:12"), {"09:02": None, "16:12": (9, "chat")})
+
+    def test_a_chat_is_told_too_where_the_others_begin_and_the_pass_is_not(self):
+        self.work()
+        self.name(*NAMED)
+        [why] = self.why({"stretches": ["09:00"], "piece": 14})
+        self.assertEqual(why, "No stretch of 2026-03-10 that has no name begins at 09:00. Those "
+                              "that do begin at 13:45. Those that have one begin at 09:02, 10:09, "
+                              "10:25, 11:00, 12:25, 13:20, 14:10, 15:05, 15:48 and 16:12.")
+        [why] = self.why({"stretches": ["09:00"], "piece": 14}, run=PASS, chat="s2")
+        self.assertEqual(why, "No stretch of 2026-03-10 that has no name begins at 09:00. Those "
+                              "that do begin at 13:45.")
+
+    def test_an_entry_that_is_none(self):
+        for entry in (None, "09:02", [], {}, {"stretches": "09:02", "piece": 14},
+                      {"stretches": [], "piece": 14}, {"piece": 14}):
+            with self.subTest(entry=entry):
+                self.assertEqual(self.why(entry), [
+                    "Each entry of `work` has `stretches`, a list of the times at which they "
+                    "begin, such as 09:02."])
+
+    def test_the_server_refuses_in_its_own_words(self):
+        self.work()
+        one = {"stretches": ["09:02"]}
+        for entry, said in (
+                (one, "Give either `piece` or `title` with the stretches that belong to it."),
+                (one | {"piece": 14, "title": "Another"},
+                 "Give either `piece` or `title` with the stretches that belong to it."),
+                (one | {"piece": "the rules"},
+                 "Give either `piece` or `title` with the stretches that belong to it."),
+                (one | {"piece": 41},
+                 "This job has no piece of work 41. Its pieces are listed under `pieces`."),
+                (one | {"title": "Wrote it down."},
+                 "`Wrote it down.` is not a title. A title is two to eight words for what was "
+                 "worked on, such as `Booking rules for returns`, without a period at its end. "
+                 "What was done belongs into `sentence`."),
+                (one | {"title": "booking RULES for returns"},
+                 "Piece 14 has this title already: `Booking rules for returns`. Give its number if "
+                 "this goes on with it, or another title."),
+                (one | {"piece": 14, "sentence": "x" * 301},
+                 "The sentence has 301 characters, and 300 are the most. Say in one what was done "
+                 "and where it stood.")):
+            with self.subTest(entry=entry):
+                self.assertEqual(self.why(entry), [said])
+
+    def test_time_that_was_deleted_since_it_was_listed(self):
+        self.work()
+        self.delete(at("11:00"), at("11:10"))
+        self.assertEqual(self.why({"stretches": ["11:00"], "piece": 14}), [
+            "Nothing is recorded from 11:00 to 11:10, or it was deleted since. JobOS counts only "
+            "what was recorded."])
+
+    def test_a_stretch_that_two_entries_name(self):
+        answer = self.name({"stretches": ["09:02"], "piece": 14}, {"stretches": ["09:02"],
+                                                                   "piece": 9})
+        self.assertEqual((answer["named"], [one["why"] for one in answer["refused"]]), (
+            [{"piece": 14}], ["The time from 09:02 has a name by now: 14, `Booking rules for "
+                              "returns`. Leave it out."]))
+
+    def test_more_new_pieces_than_a_day_can_have(self):
+        with mock.patch.object(work_names, "NEW", 1):
+            answer = self.name({"stretches": ["09:02"], "title": "One"},
+                               {"stretches": ["10:09"], "title": "Two"})
+        self.assertEqual((answer["named"], [one["stretches"] for one in answer["refused"]]),
+                         ([{"piece": 15, "new": True}], [["10:09"]]))
+        self.assertIn("were begun for this day already.", answer["refused"][0]["why"])
+
+    def test_those_that_were_taken_and_those_that_were_not_keep_their_order(self):
+        answer = self.name({"stretches": ["09:02"], "title": "One"},
+                           {"stretches": ["09:00"], "piece": 14},
+                           {"stretches": ["10:09"], "out": True},
+                           {"stretches": ["10:25"], "title": "No."},
+                           {"stretches": ["11:00"], "piece": 9},
+                           correct=[{"piece": 41, "title": "Four"},
+                                    {"piece": 14, "title": "Rules"}])
+        self.assertEqual(answer["named"], [{"piece": 15, "new": True}, {"out": True}, {"piece": 9}])
+        self.assertEqual(answer["corrected"], [14])
+        self.assertEqual([one.get("stretches") or one["piece"] for one in answer["refused"]],
+                         [["09:00"], ["10:25"], 41])
+
+    def test_what_a_model_fills_in_without_a_need_does_no_harm(self):
+        answer = self.name(
+            {"stretches": ["09:02"], "piece": "14", "title": "", "out": False, "sentence": None},
+            {"stretches": ["10:09", "10:09"], "piece": 0, "title": "Review of pull requests",
+             "minutes": 16})
+        self.assertEqual((answer["named"], answer["refused"]),
+                         ([{"piece": 14}, {"piece": 15, "new": True}], []))
+
+
+class ThePass(Case):
+    def left(self) -> list[str]:
+        """The times that the server was last told of as left without a name."""
+        [*_, body] = [body for _, what, body in self.asked() if what == "work/names"]
+        return [f"{self.by.written(begins, '%H:%M')} {self.by.written(ends, '%H:%M')}"
+                for _, begins, ends in body["left"]]
+
+    def test_what_it_was_shown_and_does_not_name_is_not_shown_to_it_again(self):
+        self.work(PASS)
+        answer = self.name(*NAMED, run=PASS)
+        self.assertEqual(len(answer["named"]), 5)
+        self.assertEqual(self.left(), ["13:45 13:54"])
+        self.assertEqual(self.has("09:02", "13:45"), {"09:02": (14, "pass"),
+                                                      "13:45": (None, "pass")})
+        self.assertIn("  Mail - user@example.com (the daily pass did not say what this was)",
+                      answer["list"])
+        self.assertNotIn("without_a_name", self.work(PASS))
+
+    def test_what_is_refused_is_not_left_out_yet_and_is_when_it_is_not_put_right(self):
+        self.work(PASS)
+        first = [{"stretches": ["09:02"], "title": "No."}, {"stretches": ["10:09"], "title": "No."},
+                 {"stretches": ["10:25", "10:26"], "piece": 14}]
+        self.assertEqual(len(self.name(*first, run=PASS)["refused"]), 3)
+        self.assertEqual(self.left(), [
+            "11:00 11:40", "12:25 13:20", "13:20 13:45", "13:45 13:54", "14:10 15:05",
+            "15:05 15:48", "15:48 16:12", "16:12 16:30"])
+        self.assertEqual(self.has("09:02", "10:09", "10:25"),
+                         dict.fromkeys(("09:02", "10:09", "10:25")))
+        answer = self.name({"stretches": ["09:02"], "piece": 14}, run=PASS)
+        self.assertEqual(answer["named"], [{"piece": 14}])
+        self.assertEqual(self.has("09:02", "10:09", "10:25"), {
+            "09:02": (14, "pass"), "10:09": (None, "pass"), "10:25": (None, "pass")})
+
+    def test_what_has_no_words_is_not_left_out_because_it_can_get_some(self):
+        self.forget("15:50", "16:30")
+        self.assertIn("15:50 to 16:30  40 min  recorded, not read yet",
+                      self.work(PASS)["without_a_name"])
+        self.name(run=PASS)
+        self.assertEqual(self.left()[-1], "15:05 15:50")
+        self.assertIsNone(self.has("15:50")["15:50"])
+
+    def test_what_had_no_room_in_the_answer_is_not_left_out(self):
+        with mock.patch.object(work, "MOST", 2_400):
+            told = self.work(PASS)["without_a_name"]
+        self.assertRegex(told, r"\n\(no room here for \d more of the stretches\)$")
+        shown = [line[:5] for line in told.splitlines() if line[2:3] == ":"]
+        self.assertLess(len(shown), 11)
+        self.name(run=PASS)
+        # The first stretch has two parts, because a time that was not recorded lies in it.
+        self.assertEqual([one[:5] for one in self.left()], ["09:02", "09:56", *shown[1:]])
+
+    def test_what_came_since_the_list_is_not_left_out(self):
+        self.work(PASS)
+        [listing] = work.LISTED.values()
+        del listing.shown["16:12"]
+        self.name(run=PASS)
+        self.assertEqual(self.left()[-1], "15:48 16:12")
+
+    def test_where_nothing_was_listed_nothing_is_left_out(self):
+        self.name({"stretches": ["09:02"], "piece": 14}, run=PASS)
+        self.assertEqual(self.left(), [])
+
+    def test_a_chat_and_an_agent_over_mcp_leave_nothing_out(self):
+        self.work()
+        self.name({"stretches": ["09:02"], "piece": 14})
+        self.assertEqual(self.left(), [])
+
+    def test_it_names_and_changes_nothing(self):
+        """Neither what the person did, nor what an agent did before."""
+        self.timed(14, "09:02 09:48", "09:56 10:09", "10:09 10:25", writer="chat")
+        self.timed(9, "10:25 11:00", writer="person")
+        before = self.records()
+        nothing = "The daily pass gives names to time that has none, and changes nothing."
+        answer = self.unchanged(self.name(
+            {"stretches": ["09:02"], "piece": 9}, {"stretches": ["09:02"], "out": True},
+            {"stretches": ["10:25"], "piece": 9}, run=PASS,
+            correct=[{"piece": 14, "title": "Rules"}, {"piece": 14, "into": 9},
+                     {"piece": 14, "no_work": True}]), before)
+        self.assertEqual([one["why"] for one in answer["refused"]], [
+            "The time from 09:02 has a name by now: 14, `Booking rules for returns`. Leave it out.",
+            nothing, "The time from 10:25 has a name by now: 9, `Mail and small requests`. Leave "
+                     "it out.", nothing, nothing, nothing])
+        self.assertNotIn("corrected", answer)
+
+    def test_with_the_switch_off_it_names_nothing(self):
+        self.store.job_settings.change("acme", {"name_work": False}, "command")
+        before = self.records()
+        answer = self.unchanged(self.name(*NAMED, run=PASS, correct=[
+            {"piece": 14, "title": "Rules"}]), before)
+        self.assertEqual(answer, {**SAID, "note": work.SWITCHED_OFF})
+        self.assertEqual([what for _, what, _ in self.asked()], ["settings"])
+        self.assertEqual(len(self.name(*NAMED)["named"]), 5, "the switch holds the pass alone")
+
+    def test_with_the_switch_turned_off_while_it_runs_the_server_refuses(self):
+        self.store.job_settings.change("acme", {"name_work": False}, "command")
+        before = self.records()
+        with mock.patch.object(work, "_names_work", return_value=True):
+            answer = self.unchanged(self.name(*NAMED, run=PASS), before)
+        self.assertEqual(answer, {
+            "today": "2026-03-10", "clock": CLOCK, "code": "naming_off",
+            "error": "The daily pass does not name the work of this job. `jobos server job set "
+                     "acme --name-work on` has it do so."})
+
+    def test_a_pass_without_the_screens_does_not_get_the_tool(self):
+        self.context.settings["evening_screens"] = "without"
+        before = self.records()
+        self.assertEqual(self.unchanged(self.name(*NAMED, run=PASS), before),
+                         {"error": evening.REFUSED})
+        self.assertEqual(self.asked(), [])
+
+
+class AnotherRun(Case):
+    def test_no_scheduled_run_but_the_pass_writes_anything(self):
+        """Nor does one of which Hermes does not say what it is. The person is told of no reading:
+        the agent is given nothing of the day."""
+        self.timed(14, "09:02 09:48", writer="chat")
+        before = self.records()
+        for run in (OTHER, {}, 0, RuntimeError("Hermes does not say")):
+            for args in ({"entries": NAMED}, {"entries": [{"stretches": ["09:02"], "out": True}]},
+                         {"correct": [{"piece": 14, "title": "Rules"}]},
+                         {"correct": [{"piece": 14, "into": 9}]},
+                         {"correct": [{"piece": 14, "no_work": True}]}, {}):
+                with self.subTest(run=run, args=args):
+                    given = dict(args)
+                    answer = self.unchanged(self.name(*given.pop("entries", ()), run=run, **given),
+                                            before)
+                    self.assertEqual(answer, {
+                        "today": "2026-03-10", "clock": CLOCK, "code": "unattended",
+                        "error": "JobOS takes names from the person, from a chat and from its own "
+                                 "daily pass. This run is none of these, or Hermes did not say "
+                                 "what it is, so nothing was written"})
+        with mock.patch.object(tools.Server, "about_job", autospec=True,
+                               side_effect=tools.Server.about_job) as asked:
+            self.name(run=OTHER)
+        self.assertIn(mock.call(mock.ANY, "work", handed_on=False, day="2026-03-10"),
+                      asked.mock_calls)
+
+
+class InAChat(Case):
+    """What the person asks an agent to change."""
+
+    def setUp(self):
+        super().setUp()
+        self.work()
+        self.name(*NAMED)
+
+    def test_a_stretch_goes_to_another_piece_or_to_a_new_one(self):
+        answer = self.name({"stretches": ["10:09"], "piece": 9},
+                           {"stretches": ["13:20"], "title": "Photographs of the shelves"})
+        self.assertEqual((answer["named"], answer["refused"]),
+                         ([{"piece": 9}, {"piece": 18, "new": True}], []))
+        self.assertEqual(self.has("09:02", "10:09", "12:25", "13:20"), {
+            "09:02": (14, "chat"), "10:09": (9, "chat"), "12:25": (16, "chat"),
+            "13:20": (18, "chat")})
+
+    def test_a_stretch_goes_to_no_piece(self):
+        self.asked()
+        answer = self.name({"stretches": ["16:12", "10:09"], "out": True})
+        self.assertEqual(self.asked()[0], ("POST", "work/put", {"writer": "chat", "out": True,
+                                                                "times": [
+            [at("10:09"), at("10:25")], [at("16:12"), at("16:30")]]}))
+        self.assertEqual((answer["named"], answer["refused"]), ([{"out": True}], []))
+        self.assertEqual(self.has("10:09", "16:12"),
+                         {"10:09": (None, "chat"), "16:12": (None, "chat")})
+        self.assertIn("\nIn no piece: 34 min\n", answer["list"])
+
+    def test_what_belongs_to_no_piece_has_nothing_beside_it(self):
+        for more in ({"piece": 14}, {"title": "News and mail"}, {"sentence": "Read the news."}):
+            with self.subTest(more=more):
+                self.assertEqual(self.why({"stretches": ["16:12"], "out": True, **more}), [
+                    "Time that belongs to no piece has `out` alone beside its `stretches`."])
+
+    def test_the_sentence_of_a_piece_for_the_day_is_another(self):
+        self.name({"stretches": ["15:05"], "piece": 17, "sentence": "The nightly import runs."})
+        self.assertIn("The nightly import runs.", self.said_of(17))
+
+    def said_of(self, piece: int) -> list[str]:
+        return [row["text"] for row in self.held("work_sentences") if row["work"] == piece]
+
+    def test_a_piece_is_renamed_joined_and_no_work(self):
+        answer = self.name(correct=[
+            {"piece": 14, "title": "Rules for returned goods"}, {"piece": 15, "into": 9},
+            {"piece": 17, "no_work": True},
+            {"piece": 16, "title": "Shelves in the north", "no_work": True}])
+        self.assertEqual((answer["corrected"], answer["refused"], answer["named"]),
+                         ([14, 15, 17, 16], [], []))
+        self.assertTrue(answer["list"].startswith(
+            "Tuesday 2026-03-10, acme: 3 h 43 min of work in 2 pieces.\n\n"
+            "  14  Rules for returned goods "), answer["list"])
+        self.assertIn("\nNo work: 2 h 27 min\n", answer["list"])
+        self.assertEqual({row["id"]: (row["title"], row["part_of"], row["counts"])
+                          for row in self.held("work")}[16], ("Shelves in the north", None, 0))
+        self.name(correct=[{"piece": 17, "no_work": False}])
+        self.assertEqual({row["id"]: row["counts"] for row in self.held("work")}[17], 1)
+
+    def test_a_no_work_that_a_model_filled_in_says_nothing(self):
+        self.name(correct=[{"piece": 17, "no_work": True}])
+        for more in ({"title": "Update of the server for tests"}, {"into": 14}):
+            self.asked()
+            self.name(correct=[{"piece": 17, "no_work": False, **more}])
+            self.assertEqual([body for _, _, body in self.asked()][:-1],
+                             [{"writer": "chat", "piece": 17, **more}])
+
+    def test_a_correction_that_is_none(self):
+        for one in (None, "14", {}, {"piece": 14}, {"piece": "the rules", "title": "Rules"},
+                    {"piece": 14, "title": ""}, {"title": "Rules"}, {"piece": 14, "no_work": None}):
+            with self.subTest(one=one):
+                self.assertEqual(self.why(correct=[one]), [
+                    "Each entry of `correct` has `piece`, a number, and what is to change: "
+                    "`title`, `into` or `no_work`."])
+
+    def test_the_server_refuses_a_correction_in_its_own_words(self):
+        for one, said in (
+                ({"piece": 41, "title": "Four"},
+                 "This job has no piece of work 41. Its pieces are listed under `pieces`."),
+                ({"piece": 14, "into": 14}, "A piece of work cannot be joined to itself."),
+                ({"piece": 14, "title": "weekly planning"},
+                 "Piece 15 has this title already: `Weekly planning`. Give its number if this goes "
+                 "on with it, or another title.")):
+            with self.subTest(one=one):
+                before = self.records()
+                answer = self.unchanged(self.name(correct=[one]), before)
+                self.assertEqual(answer["refused"], [{"piece": one["piece"], "why": said}])
+
+
+class WhatThePersonDid(Case):
+    def test_no_agent_changes_it(self):
+        """Neither in a chat nor over MCP, and the answer says how the person can."""
+        self.timed(14, "09:02 09:48", "09:56 10:09", writer="person")
+        self.timed(None, "16:12 16:30", writer="person")
+        self.sentence(14, "Read the rules.", "09:02 09:48", writer="person")
+        self.piece("Shelves", "11:00 11:40", id=20, writer="person", counted="person", counts=0)
+        self.piece("Count", "12:25 13:20", id=21, writer="chat", part_of=20, joined="person")
+        persons = {"stretches": ["10:09"], "piece": 14, "sentence": "Something else."}
+        for writer in ("chat", "mcp"):
+            self.work()
+            before = self.records()
+            with self.subTest(writer=writer), mock.patch.dict(self.context.settings,
+                                                              {"writer": writer}):
+                answer = self.unchanged(self.as_writer(
+                    writer, {"stretches": ["09:02"], "piece": 9},
+                    {"stretches": ["09:02"], "out": True}, {"stretches": ["16:12"], "piece": 9},
+                    {"stretches": ["11:00"], "title": "Another"}, persons, correct=[
+                        {"piece": 20, "title": "Another"}, {"piece": 20, "no_work": False},
+                        {"piece": 21, "into": 14}]), before)
+                self.assertEqual([one["why"] for one in answer["refused"]], [
+                    PERSONS.format("the time from 09:02"), PERSONS.format("the time from 09:02"),
+                    PERSONS.format("the time from 16:12"), PERSONS.format("the time from 11:00"),
+                    PERSONS.format("the sentence of piece 14 for this day")
+                    + " Without `sentence` the time is taken.",
+                    *[PERSONS.format("this")] * 3])
+                self.assertEqual(answer["named"], [])
+                self.assertNotIn("failed", answer)
+
+    def as_writer(self, writer: str, *entries, **more) -> dict:
+        """The answer to an agent that writes as this one."""
+        settings = {**self.context.settings, "writer": writer, "chat": "s1"}
+        return json.loads(work.name(settings, {"day": "2026-03-10", "work": list(entries), **more}))
+
+
+class TwoComputers(Case):
+    SECOND = True
+
+    def test_a_stretch_of_two_computers_is_named_with_the_parts_of_each(self):
+        self.work()
+        self.asked()
+        self.name({"stretches": ["15:05"], "piece": 14})
+        [(_, _, body)] = self.asked()[:1]
+        self.assertEqual(len({client for client, *_ in body["names"][0]["times"]}), 2)
+        self.name({"stretches": ["15:05"], "out": True})
+        self.assertEqual(self.has("15:05", "15:47"), dict.fromkeys(("15:05", "15:47"),
+                                                                   (None, "chat")))
+
+
+class ByMcp(Case):
+    def call(self, name: str, **args) -> dict:
+        answer = mcp._call("acme", {"name": name, "arguments": args})
+        return json.loads(answer["content"][0]["text"])
+
+    def test_an_agent_over_mcp_names_a_day_and_is_said_to_write(self):
+        paths.prepare(paths.dirs())
+        with mock.patch.object(mcp.hermes, "settings", lambda dirs, job: self.context.settings):
+            self.assertIn("without_a_name", self.call("jobos_work"))
+            answer = self.call("jobos_name_work", day="2026-03-10", work=NAMED)
+        self.assertEqual((len(answer["named"]), answer["refused"]), (5, []))
+        self.assertEqual(self.has("09:02"), {"09:02": (14, "mcp")})
+        self.assertEqual(work.LISTED, {}, "one program can have several conversations")
+        [tool] = [one for one in mcp._list("acme", {})["tools"] if one["name"] == "jobos_name_work"]
+        self.assertEqual(tool["annotations"], {"readOnlyHint": False})
+
+
+class WhereSomethingFails(Case):
+    def test_an_older_server_is_told_in_one_sentence(self):
+        ask = tools.Server._ask
+
+        def older(server, method, target, body=None, **more):
+            if "/work" in target or "/settings" in target:
+                raise tools.No("there is nothing at this address", code="not_found")
+            return ask(server, method, target, body, **more)
+
+        self.work()
+        with mock.patch.object(tools.Server, "_ask", older):
+            for chat in ("s1", "s2"):
+                for run in (None, PASS):
+                    with self.subTest(chat=chat, run=run):
+                        self.assertEqual(self.name(*NAMED, run=run, chat=chat, correct=[
+                            {"piece": 14, "title": "Rules"}]), {
+                                "today": "2026-03-10", "clock": CLOCK, "error": work.OLDER})
+
+    def test_a_server_that_fails_is_a_failure_and_no_refusal(self):
+        self.work()
+        with mock.patch.object(work_names, "set_piece", side_effect=RuntimeError("broken")), \
+                self.assertLogs("jobos.server", "ERROR"):
+            answer = self.name(correct=[{"piece": 14, "title": "Rules"}])
+        self.assertIs(answer["failed"], True)
+        self.assertNotIn("refused", answer)
+
+
+if __name__ == "__main__":
+    unittest.main()

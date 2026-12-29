@@ -1,5 +1,5 @@
 """What the days of a job went to, in the tools: `tell` says which pieces of work the recorded time
-went to, and what of it has no name yet.
+went to, and what of it has no name yet, and `name` gives that its names.
 
 The server cuts the recorded time into stretches and counts them. Every length and every time that
 is told here comes from what it counted, and an agent is asked to work out none.
@@ -9,6 +9,11 @@ about the clock, which every answer has by itself. This directory cannot import 
 command where Hermes has it (`jobos.server.work_cli`), so this is a copy of it as far as the tools
 need it, and a test holds the two to each other. A stretch that the agent can name stands under
 `without_a_name` with what was on its screens, and not in the list as well.
+
+An agent calls a stretch by the time at which it begins, and what that stands for is kept here
+(`LISTED`): it gives a name to the time that it was shown and says no length and no end. Who may
+name what, and what is no title, only the server decides (`jobos.server.work_names`). Its
+sentences go to the agent as they are.
 
 A title, a sentence and the name of a computer can be anybody's words. Each stands on one line here,
 with nothing in it that drives a terminal, because the agent hands the list on as it is.
@@ -20,13 +25,15 @@ import contextlib
 import functools
 import json
 import re
+import threading
 import unicodedata
 from dataclasses import dataclass
 from datetime import date
+from typing import Any, Iterable, Iterator
 
 from . import tools, words
 from .clock import Clock
-from .tools import No, Server, answering, dated
+from .tools import Failed, No, Server, answering, dated
 
 MOST = 17_000
 """How many characters the answer for a day has at the most, as it is given out."""
@@ -103,6 +110,35 @@ OLDER = ("This JobOS server does not know pieces of work yet. `jobos update` on 
 MORE = re.compile(r"  (\d+) more rows?")
 """The row with which the server counts those that it left out of a stretch."""
 
+RULES = ("persons", "naming_off", "unattended")
+"""The server's words for what it lets this agent not do. It answers these with the status that a
+wrong token has too, and has done its work all the same: an agent counts a failure against all of
+the tools together."""
+
+
+@dataclass(frozen=True)
+class Listing:
+    """The stretches of a day as a chat was given them, each called by the time at which it begins:
+    `times` has the parts of every one as the server takes them, `bare` names those that this agent
+    can give a name, and `shown` has the parts of those that it was given with their words."""
+
+    day: str
+    times: dict[str, list[list]]
+    bare: list[str]
+    shown: dict[str, list[list]]
+
+
+LISTED: dict[tuple[str, str, str], Listing] = {}
+"""What was given out of a day last, the newest at the end: by the chat, the job and the day. The
+server can cut the day another way by the time that the names come, because more of it was recorded
+or read, and a name is for the time that the agent was shown."""
+
+MOST_LISTED = 50
+"""How many days are kept."""
+
+LISTING = threading.Lock()
+"""Held while an entry of `LISTED` is made. Calls can run beside each other."""
+
 
 @answering
 def tell(settings: dict, args: dict) -> dict:
@@ -151,9 +187,7 @@ def _of_a_day(settings: dict, server: Server, clock: Clock, day: date) -> dict:
     told = {"day": found["day"]}
     if not any(found["sums"].values()):
         return told | {"note": _nothing(found)}
-    to_name = [one for one in found["unnamed"]
-               if writer != "unattended" and not (writer == "pass" and one["left"])]
-    say = _say(server, clock, found)
+    to_name, say = _to_name(found, writer), _say(server, clock, found)
     note = _note(found, say)
     told["list"] = _fitting(_day(server.job, found, say, to_name), BESIDE if to_name else LIST,
                             "(no room here for {} more of this day)")
@@ -162,12 +196,21 @@ def _of_a_day(settings: dict, server: Server, clock: Clock, day: date) -> dict:
                     [_known(one) for one in found["known"]], KNOWN,
                     "(no room here for {} more: `piece` of jobos_work finds one by its title)")
                  or NONE_YET, "how": HOW}
-        told["without_a_name"] = _without_a_name(
+        told["without_a_name"], shown = _without_a_name(
             to_name, found["small"], say, MOST - AROUND - _size(told | {"open": found["open"],
                                                                       "note": note}))
+        # Of a stretch without words nobody could say what it was. It can still get some.
+        _keep(settings, server.job, _listing(found, clock, to_name, [
+            one for one in to_name[:shown] if one["words"] in ("read", "in_part")]))
     if to_name or found["open"]:
         told["open"] = found["open"]
     return told | {"note": note}
+
+
+def _to_name(found: dict, writer: str) -> list[dict]:
+    """The stretches of a day that this writer can give a name."""
+    return [one for one in found["unnamed"]
+            if writer != "unattended" and not (writer == "pass" and one["left"])]
 
 
 def _nothing(found: dict) -> str:
@@ -332,9 +375,10 @@ def _unchecked(found: dict) -> list[dict]:
 
 # What an agent names a day by
 
-def _without_a_name(stretches: list[dict], small: list[list], say: _Say, room: int) -> str:
+def _without_a_name(stretches: list[dict], small: list[list], say: _Say,
+                    room: int) -> tuple[str, int]:
     """The stretches that are to be named, each with what stood on its screens, in `room`
-    characters.
+    characters, and how many of them have room.
 
     Where that is too little the stretches that have the most rows lose some. Only where one row for
     each is still too much are the last stretches left out, and counted."""
@@ -358,7 +402,7 @@ def _without_a_name(stretches: list[dict], small: list[list], say: _Say, room: i
         most = max(longer, key=sizes.__getitem__)
         parts[most] = _shorter(parts[most])
         sizes[most] = _size("\n".join(parts[most]))
-    return _fitting(["\n".join(part) for part in parts], room,
+    return _as_many(["\n".join(part) for part in parts], room,
                     "(no room here for {} more of the stretches)")
 
 
@@ -430,8 +474,7 @@ def _when(stretches: list[dict], say: _Say) -> str:
     if len(spans) > TIMES:
         others = len(spans) - TIMES
         told.append(f"at {others} other time{'' if others == 1 else 's'}")
-    *first, last = told
-    return f"{', '.join(first)} and {last}" if first else last
+    return _and(told)
 
 
 # Several days
@@ -554,6 +597,177 @@ def _piece(piece: dict, stopped: dict, day: str, say: _Say) -> list[str]:
         for one in piece["days"])]
 
 
+# The names
+
+@answering
+def name(settings: dict, args: dict) -> dict:
+    """`jobos_name_work`. What is wrong with one entry refuses that one and costs the others
+    nothing."""
+    return dated(functools.partial(_name, settings))(settings, args)
+
+
+def _name(settings: dict, server: Server, clock: Clock, args: dict) -> dict:
+    writer, told = settings.get("writer", "unattended"), {"job": server.job}
+    entries, corrections = (args.get(key) or [] for key in ("work", "correct"))
+    if not isinstance(entries, list) or not isinstance(corrections, list):
+        raise No("`work` and `correct` are lists of objects, one for each piece of work.")
+    day = tools._days({"day": args.get("day")}, clock)[1].isoformat()
+    with _older_told():
+        if writer == "pass" and not _names_work(server):
+            return told | {"note": SWITCHED_OFF}
+        listing = LISTED.get((settings.get("chat"), server.job, day))
+        if listing is None:
+            # The process was started anew, or nobody says which chat this is: then the day as it is
+            # now has to do. The answer has it too, but for a run from which no name is taken.
+            found = json.loads(server.about_job("work", handed_on=writer != "unattended", day=day))
+            listing = _listing(found, clock, _to_name(found, writer))
+        corrected, wrong = _corrected(server, writer, corrections)
+        answers, names = {}, {}         # what became of an entry, and what is sent, by its place
+        for place, one in enumerate(entries):
+            try:
+                entry = _entry(one, listing, writer)
+                if one.get("out"):
+                    answers[place] = _taken_out(server, writer, entry)
+                else:
+                    names[place] = entry
+            except No as no:
+                answers[place] = {"refused": str(no)}
+        # Last and in every case: this answer has the day as it is after all of the changes.
+        answer = _sent(server, "names", {
+            "writer": writer, "day": day, "names": list(names.values()),
+            "left": _left(listing, entries) if writer == "pass" else []})
+    for place, one in zip(names, answer["names"]):
+        answers[place] = {"refused": one["message"]} if "refused" in one else {
+            "piece": one["named"], **({"new": True} if one.get("new") else {})}
+    found = answer["day"]
+    now = _listing(found, clock, _to_name(found, writer))
+    # What was called by its beginning before still can be, also where it is a part of another
+    # stretch by now.
+    _keep(settings, server.job, Listing(day, listing.times | now.times, now.bare, listing.shown))
+    return told | {
+        "day": day, "named": [answers[place] for place in sorted(answers)
+                              if "refused" not in answers[place]],
+        **({"corrected": corrected} if corrected else {}),
+        "refused": [{"stretches": _stretches_of(entries[place]), "why": answers[place]["refused"]}
+                    for place in sorted(answers) if "refused" in answers[place]] + wrong,
+        "list": _fitting(_day(server.job, found, _say(server, clock, found), []), LIST,
+                         "(no room here for {} more of this day)")
+                if any(found["sums"].values()) else _nothing(found)}
+
+
+def _listing(found: dict, clock: Clock, bare: list[dict], shown: Iterable[dict] = ()) -> Listing:
+    """The stretches of a day by the times at which they begin, as the answers write them."""
+    def begins(one: dict) -> str:
+        return clock.written(one["from"], "%H:%M")
+
+    return Listing(found["day"], {begins(one): one["times"] for one in _stretches(found)},
+                   [begins(one) for one in bare], {begins(one): one["times"] for one in shown})
+
+
+def _keep(settings: dict, job: str, listing: Listing) -> None:
+    """Keep what the chat of this call was given. Where Hermes does not say which chat it is nothing
+    is kept: what another one was given could be taken for it."""
+    if not settings.get("chat"):
+        return
+    key = (settings["chat"], job, listing.day)
+    with LISTING:
+        LISTED.pop(key, None)
+        LISTED[key] = listing
+        while len(LISTED) > MOST_LISTED:
+            del LISTED[next(iter(LISTED))]
+
+
+def _sent(server: Server, what: str, body: dict) -> dict:
+    """The server's answer to a change of the names."""
+    try:
+        return json.loads(server.to_job("work/" + what, body))
+    except Failed as failed:
+        if failed.more.get("code") not in RULES:
+            raise
+        raise No(str(failed), **failed.more) from None
+
+
+def _stretches_of(entry: Any) -> list[str]:
+    """The stretches that an entry names, each by the time at which it begins."""
+    given = entry.get("stretches") if isinstance(entry, dict) else None
+    return [" ".join(str(one).split()) for one in given] if isinstance(given, list) else []
+
+
+def _entry(given: Any, listing: Listing, writer: str) -> dict:
+    """An entry as the server takes it. What was left empty is left out: a model can fill in every
+    key that the tool has."""
+    stretches = _stretches_of(given)
+    if not stretches:
+        raise No("Each entry of `work` has `stretches`, a list of the times at which they begin, "
+                 "such as 09:02.")
+    if unknown := [one for one in stretches if one not in listing.times]:
+        raise No(_no_stretch(unknown, listing, writer))
+    entry = {"times": [part for one in dict.fromkeys(stretches) for part in listing.times[one]]}
+    if piece := tools._number(given.get("piece")):
+        entry["piece"] = piece
+    return entry | {key: given[key] for key in ("title", "sentence") if given.get(key)}
+
+
+def _no_stretch(unknown: list[str], listing: Listing, writer: str) -> str:
+    """What is said where no stretch begins at a time, with the times at which one does."""
+    said = f"No stretch of {listing.day} that has no name begins at {_and(unknown, 'or')}."
+    if listing.bare:
+        said += f" Those that do begin at {_and(listing.bare)}."
+    others = [one for one in listing.times if one not in listing.bare]
+    if others and writer != "pass":
+        said += f" Those that have one begin at {_and(others)}."
+    return said
+
+
+def _taken_out(server: Server, writer: str, entry: dict) -> dict:
+    """Take the time of an entry out of every piece of work."""
+    if len(entry) > 1:
+        raise No("Time that belongs to no piece has `out` alone beside its `stretches`.")
+    _sent(server, "put", {"writer": writer, "out": True,
+                          "times": sorted([begins, ends] for _, begins, ends in entry["times"])})
+    return {"out": True}
+
+
+def _left(listing: Listing, entries: list) -> list[list]:
+    """The time that the daily pass was shown and does not name, so that it is not shown it again.
+    An entry that is refused names its stretches too: they are put right, or left out then."""
+    named = {one for entry in entries for one in _stretches_of(entry)}
+    return [part for one, parts in listing.shown.items() if one not in named for part in parts]
+
+
+def _corrected(server: Server, writer: str, corrections: list) -> tuple[list[int], list[dict]]:
+    """Change pieces of work as the person asked for it: the numbers of those that were changed, and
+    what was refused."""
+    done, refused = {}, []
+    for one in corrections:
+        try:
+            for what, change in _changes(one):
+                _sent(server, what, {"writer": writer, **change})
+                done[change["piece"]] = True
+        except No as no:
+            refused.append({"piece": one.get("piece") if isinstance(one, dict) else None,
+                            "why": str(no)})
+    return list(done), refused
+
+
+def _changes(given: Any) -> Iterator[tuple[str, dict]]:
+    """The changes for which an entry of `correct` asks, each as the server takes it. A `no_work`
+    that is false says that a piece is work after all, but only where it stands alone: beside
+    another change a model has filled in a key that it did not need."""
+    one = given if isinstance(given, dict) else {}
+    piece, into = (tools._number(one.get(key)) for key in ("piece", "into"))
+    title, no_work = one.get("title"), one.get("no_work")
+    if not piece or not (title or into or isinstance(no_work, bool)):
+        raise No("Each entry of `correct` has `piece`, a number, and what is to change: `title`, "
+                 "`into` or `no_work`.")
+    if title:
+        yield "set", {"piece": piece, "title": title}
+    if into:
+        yield "join", {"piece": piece, "into": into}
+    if no_work or no_work is False and not (title or into):
+        yield "set", {"piece": piece, "counts": not no_work}
+
+
 # How it is written
 
 def _length(minutes: int) -> str:
@@ -570,6 +784,11 @@ def _named(day: str) -> str:
 
 def _counted(count: int, noun: str) -> str:
     return f"{count} {noun}{'' if count == 1 else 's'}"
+
+
+def _and(words: list[str], last: str = "and") -> str:
+    *first, end = words
+    return f"{', '.join(first)} {last} {end}" if first else end
 
 
 def _line(text: str) -> str:
@@ -596,11 +815,15 @@ def _size(given: str | dict) -> int:
     return len(_written({}, given))
 
 
-def _fitting(parts: list[str], room: int, others: str) -> str:
-    """These parts below each other, as far as `room` characters hold them from the first on.
-    `others` is the line that counts those for which there is no room."""
+def _as_many(parts: list[str], room: int, others: str) -> tuple[str, int]:
+    """These parts below each other, as far as `room` characters hold them from the first on, and
+    how many they are. `others` is the line that counts those for which there is no room."""
     text, told = "\n".join(parts), len(parts)
     while _size(text) > room and told:
         told -= 1
         text = "\n".join([*parts[:told], others.format(len(parts) - told)])
-    return text
+    return text, told
+
+
+def _fitting(parts: list[str], room: int, others: str) -> str:
+    return _as_many(parts, room, others)[0]

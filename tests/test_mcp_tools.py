@@ -158,9 +158,10 @@ class Calls(Served):
                  "jobos_recall": ({"words": "recorded"}, "notes"),
                  "jobos_remember": (record, "replaced")}
         # An agent over MCP can name the time of a day, and a tool of Hermes that does not say who
-        # calls it cannot. So `jobos_work` differs, as `tests/test_work_plugin.py` has it.
-        self.assertEqual({*asked, "jobos_screen", "jobos_add_statements", "jobos_work"},
-                         {*registered({})}, "a tool is not asked")
+        # calls it cannot. So these two differ, as `tests/test_work_plugin.py` and
+        # `tests/test_work_plugin_names.py` have it.
+        self.assertEqual({*asked, "jobos_screen", "jobos_add_statements", "jobos_work",
+                          "jobos_name_work"}, {*registered({})}, "a tool is not asked")
         program = self.program()
         # The first record of a day is a new note, and each one after it replaces that.
         self.by_the_plugin(program, "jobos_remember", record)

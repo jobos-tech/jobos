@@ -13,7 +13,7 @@ from datetime import date, timedelta
 from unittest import mock
 
 from jobos import hermes_plugin
-from jobos.hermes_plugin import schemas, words
+from jobos.hermes_plugin import schemas, words, work
 from jobos.server import clock as server_clock
 from jobos.server import digest, text_search
 from tests.clock_case import CASES, NOBODYS_ZONE, signed
@@ -91,6 +91,9 @@ def each_tool(case, now):
     days = {"today": today, "job": "acme", "from_day": today, "to_day": today}
     between = {"from": at(AT), "to": at(AT + HOUR)}
     asked = {"start": [str(AT)], "end": [str(AT + HOUR)]}
+    listed = (f"{date.fromisoformat(today):%A %Y-%m-%d}, acme: 1 h without a name.\n\n"
+              f"  {shown(case, AT, '%H:%M')} to {shown(case, AT + HOUR, '%H:%M')}  "
+              "ledger.csv - Table\n\nNobody has named this day yet.")
     return {
         "jobos_computers": (
             {}, clients | {"/v1/owner/jobs": (200, {"jobs": [{"slug": "acme"}]})}, {},
@@ -162,10 +165,15 @@ def each_tool(case, now):
             {"job": "acme", "day": today, "added": 1, "answers": ["s_1"], "note": mock.ANY}),
         "jobos_work": (
             {}, clients | {JOB + "/work": worked(today, AT, AT + HOUR)}, {"work": {"day": [today]}},
-            {"today": today, "job": "acme", "day": today, "note": None,
-             "list": f"{date.fromisoformat(today):%A %Y-%m-%d}, acme: 1 h without a name.\n\n"
-                     f"  {shown(case, AT, '%H:%M')} to {shown(case, AT + HOUR, '%H:%M')}  "
-                     "ledger.csv - Table\n\nNobody has named this day yet."})}
+            {"today": today, "job": "acme", "day": today, "note": None, "list": listed}),
+        "jobos_name_work": (
+            {"day": today}, clients | {
+                JOB + "/work": worked(today, AT, AT + HOUR), ("POST", JOB + "/work/names"): (
+                    200, {"names": [], "day": worked(today, AT, AT + HOUR)[1]})},
+            {"work": {"day": [today]},
+             "written": {"writer": "unattended", "day": today, "names": [], "left": []}},
+            {"today": today, "job": "acme", "day": today, "named": [], "refused": [],
+             "list": listed})}
 
 
 class Clocks(Noting, Beside):
@@ -190,7 +198,9 @@ class Clocks(Noting, Beside):
         self.addCleanup(patch.stop)
 
     def anew(self, answers):
-        """Forget what was asked, and have the server answer this beside what it answers."""
+        """Forget what was asked, and have the server answer this beside what it answers. Nor does
+        the plugin know any more what it has listed of a day."""
+        work.LISTED.clear()
         self.answers = {CLOCK: self.answers[CLOCK]} | answers
         del self.queries[:], self.written[:]
 
@@ -319,9 +329,9 @@ class TheHourThatComesTwice(Clocks):
             more = {"jobos_activity": {"from": at, "to": JOBS.written(moment + 60, ISO)},
                     "jobos_screen": {"at": at}}
             for name, args in EVERY_TOOL:
-                if name in ("jobos_add_statements", "jobos_work"):
-                    # The one answers with a day and with no time. The other writes its times into a
-                    # text, which `tests/test_work_plugin.py` holds.
+                if name in ("jobos_add_statements", "jobos_work", "jobos_name_work"):
+                    # The first answers with a day and with no time. The others write their times
+                    # into a text, which `tests/test_work_plugin.py` holds.
                     continue
                 with self.subTest(tool=name, at=at):
                     given = self.by_the_plugin(name, more.get(name, args))

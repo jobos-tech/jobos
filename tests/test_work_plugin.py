@@ -523,7 +523,7 @@ class HowLong(Case):
         day["pieces"] = [{"id": number, "title": title, "counts": True, "writer": "pass",
                           "minutes": 20, "before": None, "stretches": [
                               {"from": at("05:00"), "to": at("05:20"), "minutes": 20,
-                               "gaps": []}],
+                               "gaps": [], "times": [[DESK, at("05:00"), at("05:20")]]}],
                           "sentences": [{"text": letter * 290}]} for number in range(pieces)]
         day["sums"].update(work=20 * pieces, unnamed=14 * stretches)
         day["known"] = [{"id": number, "title": title, "was": title, "last": "2026-03-09",
