@@ -130,10 +130,12 @@ class Starts(AmongNamesakes):
         self.assertEqual(self.loaded(), [])
 
     def test_the_programs_of_the_recorder(self):
+        """That of macOS is told to start an application which is not there. Windows does not say in
+        its error which one that is."""
         env = recorder.helper_environment(dict(os.environ))
         gone = self.tmp / "gone"
         for module, words, said in (("linux", (), "usage: "), ("windows", (), "usage: "),
-                                    ("macos", ("screen", gone, 2, 2, 1), str(gone))):
+                                    ("macos", ("screen", gone, 2, 2, 1), "FileNotFoundError: ")):
             with self.subTest(module):
                 code, errors = self.runs(recorder.helper(module, *words), env)
                 self.assertEqual((code != 0, said in errors), (True, True), errors)
