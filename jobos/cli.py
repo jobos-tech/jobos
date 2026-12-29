@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import errno
+import io
 import json
 import os
 import sqlite3
@@ -109,9 +112,72 @@ def _escape_what_the_output_lacks() -> None:
             stream.reconfigure(errors="backslashreplace")
 
 
+class _Unread(BrokenPipeError):
+    """The program that read the standard output or the standard error has ended."""
+
+
+@contextlib.contextmanager
+def _watched(stream):
+    """Have a write to `stream`, the standard output or the standard error, raise `_Unread` where
+    its reader has ended. At the end what is still held back is written out, and where nobody
+    reads that, nothing is raised any more: the command has done its work.
+
+    The system has one error for every pipe without a reader, that of a connection and of another
+    program's input among them, and it does not say which it was. The stream cannot be asked for
+    it later either: a write that fails has taken its text with it, and the next one, of nothing,
+    succeeds. So the error gets its name where it arises, in the file under the stream. A stream
+    that a test or another program put in the place of Python's own is left as it is.
+
+    Python writes out both streams once more when it ends, and has a complaint and a status of
+    its own for a failure. So a stream without a reader leads to the null device afterward.
+    """
+    buffer = getattr(stream, "buffer", None)
+    file = getattr(buffer, "raw", buffer)       # `python -u` has no buffer between the two
+    if not isinstance(file, io.RawIOBase):
+        yield
+        return
+    write, unread = file.write, False
+
+    def named(data):
+        nonlocal unread
+        try:
+            return write(data)
+        except OSError as error:
+            # Windows can say EINVAL of such a pipe.
+            if error.errno not in (errno.EPIPE, errno.EINVAL):
+                raise
+            unread = True
+            raise _Unread(error.errno, error.strerror) from None
+
+    file.write = named
+    try:
+        yield
+    finally:
+        with contextlib.suppress(OSError):      # any other error is raised again at Python's end
+            stream.flush()
+        vars(file).pop("write", None)
+        if unread:
+            nowhere = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(nowhere, file.fileno())
+            os.close(nowhere)
+
+
 def main(argv: list[str] | None = None) -> int:
+    """Run the command that `argv` or the command line names. Returns its exit status."""
     _write_utf8_where_windows_would_not()
     _escape_what_the_output_lacks()
+    with _watched(sys.stderr), _watched(sys.stdout):
+        try:
+            return _run(argv)
+        except _Unread:
+            # Said, because a command that changes something can have been in the middle of it.
+            with contextlib.suppress(OSError):
+                print("jobos: the program that read this output has ended, and this command with "
+                      "it, before it was done.", file=sys.stderr)
+            return 1
+
+
+def _run(argv: list[str] | None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.home:
