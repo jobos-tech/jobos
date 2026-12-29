@@ -39,8 +39,8 @@ SIZES = {
     "settings.js": 12_000,
     "tasks.js": 21_000,
     "timeline.js": 53_000,
-    "memory.css": 2_000,
-    "memory.js": 20_000,
+    "memory.css": 3_000,
+    "memory.js": 23_000,
     "computers.js": 8_000,
     "computers.css": 1_000,
     "search.css": 5_000,
@@ -55,7 +55,8 @@ NAMES = sorted(SIZES)
 SCRIPTS = [name for name in NAMES if name.endswith(".js")]
 
 # What stands for the parts of an address that the script fills in.
-PARTS = {"{job}": "acme", "{meeting}": "20260314T1015-ab12", "{task}": "12"}
+PARTS = {"{job}": "acme", "{meeting}": "20260314T1015-ab12", "{task}": "12",
+         "{statement}": "s_4b1c09d2e7a3"}
 
 # Elements that have no end tag.
 VOID = frozenset("area base br col embed hr img input link meta source track wbr".split())

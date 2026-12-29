@@ -11,7 +11,7 @@
    words of `jobos server statement` has these from the command. */
 
 import { byId, empty, joined, line, make, ordered, put, quoted, sentence } from "./common.js";
-import { dayOf, daysBetween, longDay, minute } from "./clock.js";
+import { dayOf, daysBetween, longDay, minute, when } from "./clock.js";
 
 /* The buttons over the list, one of which is chosen: the word of each in the address, what it says,
    and what a statement of that kind is called. The first one stands for all, and `UNREAD` for those
@@ -65,6 +65,11 @@ const SINCE = {
     changed: "This document was changed since; the quote is of its earlier text.",
     gone: "This document was removed since; the quote is of its text."
   }
+};
+
+/* Where the words of a meeting were heard, by the side that the transcript has them on. */
+const HEARD = {
+  me: "From the computer's microphone", them: "From what the computer played"
 };
 
 /* What the entry module gives this view (`init`). */
@@ -210,7 +215,7 @@ async function further() {
   held = held.concat(found.statements);
   listed(found.more);
   if (within && !found.more) {
-    page.focus(items.get((found.statements[0] || last).id).item);
+    page.focus(items.get((found.statements[0] || last).id).block);
   }
 }
 
@@ -323,7 +328,7 @@ function listed(more) {
     ordered(under.list, Array.from(sources, function ([source, statements]) {
       const own = block(day + " " + source, madeSource);
       headed(own, statements[0]);
-      ordered(own.list, statements.map(function (one) { return items.get(one.id).item; }));
+      ordered(own.list, statements.map(function (one) { return items.get(one.id).block; }));
       return own.block;
     }));
     return under.block;
@@ -388,23 +393,34 @@ function watched(client, at) {
   return page.link("timeline", { client: client, at: at, kind: kind });
 }
 
-/* A statement: whether it is unread, its kind, whose it is and its moment, then its text, and what
-   is said of it. The names and the texts are what a person or a model wrote. */
+/* A statement: whether it is unread, its kind, whose it is and its moment, then its text, what is
+   said of it, and what opens below it. The names and the texts are what a person or a model wrote.
+   `one` is the statement as the server gave it last. */
 function madeItem(id) {
-  const one = { item: make("li", "statement"), unread: make("strong", "unread", "Unread"),
-                kind: quoted("kind"), whose: quoted(""), at: make("a"), text: quoted("text"),
-                marks: make("p", "hint marks") };
-  one.named = make("span", "whose", "whose: ");
-  one.named.appendChild(one.whose);
-  one.item.tabIndex = -1;
-  one.item.append(joined(make("p", "about"), [one.unread, one.kind, one.named, one.at]),
-    make("p"), one.marks);
-  one.item.children[1].appendChild(one.text);
-  one.at.addEventListener("click", function () { place = id; });
-  return one;
+  const item = { block: make("li", "statement"), unread: make("strong", "unread", "Unread"),
+                 kind: quoted("kind"), named: owner(""), at: make("a"), text: quoted("text"),
+                 marks: make("p", "hint marks"), one: null };
+  item.whose = item.named.lastChild;
+  item.quote = opens("quote", "The quote", function (body) { return showWords(item, body); });
+  item.before = opens("before", "The earlier wordings", function (body) {
+    return showBefore(item, body);
+  });
+  item.block.tabIndex = -1;
+  item.block.append(joined(make("p", "about"), [item.unread, item.kind, item.named, item.at]),
+    joined(make("p"), [item.text]), item.marks, item.quote, item.before);
+  item.at.addEventListener("click", function () { place = id; });
+  return item;
+}
+
+/* Whose a statement is. */
+function owner(whose) {
+  const named = make("span", "whose", "whose: ");
+  named.appendChild(quoted("", whose));
+  return named;
 }
 
 function filled(item, one) {
+  item.one = one;
   item.unread.hidden = one.standing !== UNREAD;
   put(item.kind, called(one.kind));
   item.named.hidden = !one.whose;
@@ -416,6 +432,71 @@ function filled(item, one) {
   }
   put(item.text, one.text);
   put(item.marks, marks(one));
+  item.quote.hidden = one.quote === null;
+  item.before.hidden = !one.corrected;
+}
+
+/* What opens below a statement */
+
+/* A line that opens what stands below it. `fill` writes that each time it is opened, and what goes
+   wrong with its request stands there too. */
+function opens(className, says, fill) {
+  const block = make("details", className);
+  const body = make("div");
+  const trouble = make("p", "trouble");
+  trouble.setAttribute("role", "alert");
+  block.append(make("summary", "", says), body, trouble);
+  block.addEventListener("toggle", async function () {
+    trouble.textContent = "";
+    if (block.open) {
+      try {
+        await fill(body);
+      } catch (found) {
+        trouble.textContent = sentence(found);
+      }
+    }
+  });
+  return block;
+}
+
+/* The words that were checked. Around those of a document stands the passage that has them, where
+   the document is still the one that they were found in. The page has none of its text, so the
+   passage is asked for, and the words stand there alone until it comes. Its places count code
+   points, of which a text of the script can have two units for one. */
+async function showWords(item, body) {
+  const one = item.one;
+  const words = quoted("", one.quote);
+  body.replaceChildren(make("p", "hint", HEARD[one.side] || "From the document"),
+    joined(make("p", "words"), [words]));
+  if (one.source !== "document") {
+    return;
+  }
+  const asked = { job: page.job().slug, statement: one.id };
+  const found = await (await page.ask("passage", asked)).json();
+  one.source_now = found.source_now;
+  put(item.marks, marks(one));
+  if (found.text !== null) {
+    const signs = Array.from(found.text);
+    const mark = make("mark", "", signs.slice(found.first, found.last).join(""));
+    words.replaceChildren(signs.slice(0, found.first).join(""), mark,
+      signs.slice(found.last).join(""));
+    mark.scrollIntoView({ block: "nearest" });
+  }
+}
+
+/* What the statement was before each correction, the newest first. */
+async function showBefore(item, body) {
+  const asked = { job: page.job().slug, statement: item.one.id };
+  const found = await (await page.ask("statement", asked)).json();
+  body.replaceChildren(...found.statement.changes.filter(function (was) {
+    return was.what === "corrected";
+  }).reverse().map(function (was) {
+    const about = [make("span", "", "Until " + when(was.at)), quoted("kind", called(was.kind))];
+    const block = make("div", "was");
+    block.append(joined(make("p", "about"), was.whose ? about.concat(owner(was.whose)) : about),
+      joined(make("p", "words"), [quoted("", was.text)]));
+    return block;
+  }));
 }
 
 /* Making the view */

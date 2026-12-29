@@ -96,6 +96,8 @@ READS = tuple(re.compile(pattern) for pattern in (
     r"/v1/owner/jobs/[^/]+/said",
     r"/v1/owner/jobs/[^/]+/activity",
     r"/v1/owner/jobs/[^/]+/statements",
+    r"/v1/owner/jobs/[^/]+/statements/[^/]+",
+    r"/v1/owner/jobs/[^/]+/statements/[^/]+/source",
 ))
 """What a page key may ask, each with `GET`: the jobs, the paired computers, a job's
 timeline, the screen at a moment, a recording to play, a job's meetings and one meeting's

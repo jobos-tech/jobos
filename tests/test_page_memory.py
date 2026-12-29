@@ -169,6 +169,27 @@ class InMemory(Settled):
       await sleep(300);
       return [event.defaultPrevented, words().view, document.activeElement.id];
     }
+    /* What opens below a statement: "quote" or "before". */
+    function below(text, what) {
+      return item(text).querySelector("details." + what);
+    }
+    /* Press its first line, and say what is seen of it then. */
+    async function unfold(text, what) {
+      await after(function () { below(text, what).querySelector("summary").click(); });
+      return within(below(text, what));
+    }
+    function within(block) {
+      const marks = Array.from(block.querySelectorAll("mark"));
+      return { says: sees(block, "summary").join(), from: sees(block, ".hint").join(),
+               words: sees(block, ".words").join(), trouble: sees(block, ".trouble"),
+               marked: marks.map(function (mark) {
+                 return [mark.previousSibling.textContent, mark.textContent];
+               }),
+               was: Array.from(block.querySelectorAll(".was")).filter(visible).map(function (one) {
+                 return [one.querySelector(".about").innerText.split(/\\s+/).filter(Boolean)
+                   .join(" "), sees(one, ".words").join()];
+               }) };
+    }
     /* Type into a field as a person does, a key every hundred milliseconds. */
     async function types(text, field) {
       const into = field || byId("memory-words");
@@ -610,11 +631,10 @@ class Marked(InMemory):
     def test_a_source_that_is_gone_has_no_name_and_no_link(self):
         """The moment leads to the timeline all the same, because the recording is there."""
         for text, line in (("no meeting", "a meeting"), ("no document", "a document"),
-                           ("changed document", MARKUP), ("corrected", None),
+                           ("changed document", MARKUP), ("was corrected", ""),
                            ("by pass", f"{self.minute('2026-03-14 10:15')}, a meeting")):
-            if line:
-                with self.subTest(statement=text):
-                    self.assertEqual(self.statement(text)[0], line)
+            with self.subTest(statement=text):
+                self.assertEqual(self.statement(text)[0], line)
         self.assertEqual(len(self.statement("no meeting")[1]["at"]), 1)
 
     def test_one_that_is_for_a_day_stands_under_that_day(self):
@@ -835,6 +855,202 @@ class LeftAndUnanswered(InMemory):
     def test_the_key_of_the_search_works_from_the_box(self):
         """Nobody types into a box, so the key is the page's there."""
         self.assertEqual(self.seen["key"], [True, "search", "looked-for"])
+
+
+BRICKS = "\U0001F9F1 " * 30
+"""Signs outside the first 65,536, which a text of the script counts twice."""
+
+HANDBOOK = (f"{BRICKS}\n\nDeliveries\n\nNo delivery is taken after 16:00 on a Friday.\n"
+            "Whoever comes later waits outside until Monday. "
+            + "Every truck is weighed twice. " * 40)
+TAKEN = "No delivery is taken after 16:00 on a Friday"
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Opened(InMemory):
+    """What a statement rests on: the words that were checked, the passage of the document around
+    them, the moment on the timeline, and what the statement said before it was corrected."""
+
+    MOMENTS = tuple(at(text) for text in ("2026-03-14 19:00", "2026-03-15 08:10"))
+
+    @classmethod
+    def remembers(cls):
+        cls.recorded("desk", "22:00", "23:30")
+        meeting = cls.meeting(
+            "desk", "2026-03-14 10:15", 60, (60, "them", "We start with the two northern yards."),
+            (968, "me", "I'll send you the crew list by Friday noon."), (1200, "me", MARKUP + " x"))
+        cls.stated("2026-03-14 18:00",
+                   says("decision", "yards", "we start with the two northern yards"),
+                   says("action", "crew", "i'll send you the crew list by friday noon",
+                        whose="me"),
+                   says("fact", "markup", "b Ada b i more i x"), meeting=meeting)
+        texts = {"handbook": HANDBOOK, "changes": HANDBOOK, "changed": HANDBOOK,
+                 "marked": f"One {MARKUP} two.", "removed": HANDBOOK}
+        cls.notes = {name: cls.document(name, text, "2026-03-14 23:00")
+                     for name, text in texts.items()}
+        for name, identifier in cls.notes.items():
+            quote = "b Ada b i more i" if name == "marked" else TAKEN.lower()
+            cls.stated("2026-03-14 23:10", says("constraint", name, quote), document=identifier)
+        cls.changed("changed")
+        cls.store.notes.remove("acme", cls.notes["removed"])
+        cls.who["note"] = cls.notes["handbook"]
+        [one] = cls.stated("2026-03-14 18:00", says("fact", "first"), day="2026-03-12", writer=None)
+        for when, what, *said in (
+                ("2026-03-14 19:00", "correct", {"text": MARKUP, "whose": MARKUP}),
+                ("2026-03-14 20:00", "withdraw"), ("2026-03-14 21:00", "restore"),
+                ("2026-03-15 08:10", "correct",
+                 {"text": "third", "kind": "decision", "whose": ""})):
+            cls.done(when, what, one, *said)
+
+    @classmethod
+    def changed(cls, name):
+        cls.store.notes.write("acme", {"kind": "document", "id": cls.notes[name], "title": name,
+                                       "text": HANDBOOK + " And one more line."})
+
+    @classmethod
+    def beside(cls, what):
+        cls.changed("changes")
+
+    STEPS = """
+    asked.splice(0);
+    seen.closed = ["yards", "handbook", "third"].map(function (text) {
+      return [within(below(text, "quote")), within(below(text, "before"))];
+    });
+    seen.yards = await unfold("yards", "quote");
+    seen.crew = await unfold("crew", "quote");
+    seen.markup = await unfold("markup", "quote");
+    seen.unasked = asked.splice(0);
+
+    /* A passage below the lower edge of the window. */
+    const line = below("handbook", "quote").querySelector("summary");
+    line.scrollIntoView({ block: "end" });
+    seen.edge = line.getBoundingClientRect().bottom <= innerHeight + 1;
+    seen.handbook = await unfold("handbook", "quote");
+    const [lies] = Array.from(below("handbook", "quote").querySelectorAll("mark")).map(
+      function (mark) { return mark.getBoundingClientRect(); });
+    seen.sight = [lies.top, lies.bottom - innerHeight];
+    seen.asked = asked.splice(0);
+    seen.marked = await unfold("marked", "quote");
+    for (const name of ["changed", "removed"]) {
+      seen[name] = await unfold(name, "quote");
+    }
+    await beside("");
+    seen.before = stated(item("changes")).marks;
+    seen.changes = [await unfold("changes", "quote"), stated(item("changes")).marks];
+    const answer = await real.call(window, "/v1/owner/jobs/acme/notes/" + WHO.note,
+      { headers: { Authorization: "Bearer " + JSON.parse(kept()).key } });
+    seen.note = answer.status;
+
+    /* No answer comes, and one at the next press. */
+    await unfold("handbook", "quote");
+    gone = "/source";
+    seen.none = await unfold("handbook", "quote");
+    gone = "";
+    await unfold("handbook", "quote");
+    seen.again = await unfold("handbook", "quote");
+
+    asked.splice(0);
+    gone = "/statements/s_";
+    seen.unknown = await unfold("third", "before");
+    gone = "";
+    await unfold("third", "before");
+    seen.wordings = await unfold("third", "before");
+    seen.asks = asked.splice(0).length;
+    seen.tags = holder.querySelectorAll(".remembered b, .remembered i").length;
+    seen.alerts = holder.querySelectorAll("details .trouble:not([role=alert])").length;
+
+    /* The list comes again, and what is open stays so. */
+    await press("Next actions");
+    await press("All");
+    seen.open = [below("crew", "quote").open, below("handbook", "quote").open];
+    await after(function () { item("crew").querySelector(".about a").click(); });
+    const turn = document.querySelector("#turns [aria-current]");
+    seen.timeline = [words(), turn && turn.textContent, asked.filter(function (one) {
+      return one[0] === "frame";
+    }).slice(-1)];
+    """
+
+    def test_the_words_of_a_meeting_open_and_say_on_which_side_they_were_heard(self):
+        """They were given with the statement, so nothing is asked for."""
+        for name, side, words in (
+                ("yards", "From what the computer played", "We start with the two northern yards"),
+                ("crew", "From the computer's microphone",
+                 "I'll send you the crew list by Friday noon")):
+            with self.subTest(statement=name):
+                self.assertEqual(self.seen[name], {
+                    "says": "The quote", "from": side, "words": words, "trouble": [],
+                    "marked": [], "was": []})
+        self.assertEqual(self.seen["unasked"], [])
+
+    def test_a_statement_opens_what_it_has_and_nothing_else(self):
+        """One for a day has no quote, and one that nobody corrected no earlier wording."""
+        self.assertEqual([[one["says"] for one in pair] for pair in self.seen["closed"]], [
+            ["The quote", ""], ["The quote", ""], ["", "The earlier wordings"]])
+        self.assertEqual([one["words"] for pair in self.seen["closed"] for one in pair], [""] * 6)
+
+    def test_the_passage_of_a_document_opens_with_the_quote_marked(self):
+        """And brings it into sight. The server cuts the passage where white space is."""
+        seen, first = self.seen["handbook"], HANDBOOK.index(TAKEN)
+        self.assertEqual(seen["marked"], [[HANDBOOK[:first], TAKEN]])
+        self.assertTrue(HANDBOOK.startswith(seen["words"]))
+        self.assertTrue(250 < len(seen["words"]) - first - len(TAKEN) <= 300, seen["words"])
+        self.assertEqual((seen["from"], seen["trouble"]), ("From the document", []))
+        self.assertEqual(self.seen["asked"], [["source", {}]])
+        self.assertTrue(self.seen["edge"], "the line that was pressed stood at the lower edge")
+        above, below = self.seen["sight"]
+        self.assertTrue(above > -1 and below < 1, self.seen["sight"])
+
+    def test_a_document_of_another_wording_shows_the_quote_alone_and_a_page_key_reads_no_note(self):
+        for name in ("changed", "removed"):
+            with self.subTest(document=name):
+                seen = self.seen[name]
+                self.assertEqual((seen["words"], seen["marked"], seen["trouble"]), (TAKEN, [], []))
+        self.assertEqual(self.seen["note"], 403)
+
+    def test_a_document_that_was_changed_since_the_list_came_is_said_to_be_another_one(self):
+        chat = "Written by the agent in a chat."
+        self.assertEqual(self.seen["before"], [chat])
+        seen, marks = self.seen["changes"]
+        self.assertEqual((seen["words"], seen["marked"]), (TAKEN, []))
+        self.assertEqual(marks, [
+            f"{chat} This document was changed since; the quote is of its earlier text."])
+
+    def test_a_passage_without_an_answer_shows_the_quote_and_is_asked_for_at_the_next_press(self):
+        none = self.seen["none"]
+        self.assertEqual((none["words"], none["marked"], none["trouble"]),
+                         (TAKEN, [], [UNREACHABLE]))
+        self.assertEqual(self.seen["again"], self.seen["handbook"])
+        self.assertEqual(self.seen["alerts"], 0, "a screen reader reads out what went wrong")
+
+    def test_the_earlier_wordings_are_asked_for_and_stand_below_the_newest_first(self):
+        """Each with the kind and the name that it had until then. That the statement was withdrawn
+        and brought back in between gave it no other wording."""
+        until = [f"Until {self.seen['writes'][str(moment)]['when']}" for moment in self.MOMENTS]
+        self.assertEqual((self.seen["unknown"]["trouble"], self.seen["unknown"]["was"]),
+                         ([UNREACHABLE], []))
+        self.assertEqual(self.seen["wordings"]["was"], [
+            [f"{until[1]} Fact whose: {MARKUP}", MARKUP], [f"{until[0]} Fact", "first"]])
+        self.assertEqual(self.seen["wordings"]["trouble"], [])
+        self.assertEqual(self.seen["asks"], 1, "closing them asks for nothing")
+
+    def test_markup_is_shown_as_it_was_written(self):
+        """In a quote, in a passage and in an earlier wording."""
+        self.assertEqual(self.seen["markup"]["words"], MARKUP[1:] + " x")
+        self.assertEqual(self.seen["marked"]["words"], f"One {MARKUP} two.")
+        self.assertEqual(self.seen["tags"], 0)
+
+    def test_what_is_open_stays_open_where_the_statement_stays(self):
+        self.assertEqual(self.seen["open"], [True, False])
+
+    def test_the_source_of_a_meeting_opens_the_timeline_at_its_moment(self):
+        """With the screen of that computer, and what was said then among the rest."""
+        address, turn, frames = self.seen["timeline"]
+        moment = str(at("2026-03-14 10:15") + 968)
+        self.assertEqual((address["view"], address["client"], address["at"]),
+                         ("timeline", self.who["desk"], moment))
+        self.assertIn("I'll send you the crew list by Friday noon.", turn)
+        self.assertEqual([(name, asked["client"], asked["at"]) for name, asked in frames],
+                         [("frame", self.who["desk"], moment)])
 
 
 NOTE = "A note, not a statement."
@@ -1104,9 +1320,11 @@ class Placed(InMemory, Sized):
 
     @classmethod
     def remembers(cls):
-        early = cls.meeting("desk", "2026-02-14 23:50", 5, (60, "them", "The gate opens at seven."))
-        cls.stated("2026-03-14 18:00", {**OPENS, "text": UNBROKEN, "whose": UNBROKEN[:80]},
-                   meeting=early)
+        early = cls.meeting("desk", "2026-02-14 23:50", 5, (60, "them", f"One {UNBROKEN} two."))
+        [long] = cls.stated("2026-03-14 18:00", says("fact", "x", f"one {UNBROKEN} two"),
+                            meeting=early)
+        cls.done("2026-03-14 19:00", "correct", long, {"text": "y", "whose": UNBROKEN[:80]})
+        cls.done("2026-03-14 20:00", "correct", long, {"text": UNBROKEN})
         cls.said(early, (60, "them", "The gate opens at eight."))
         title = cls.document(UNBROKEN, "The gate opens at seven.", "2026-03-14 09:00")
         [identifier] = cls.stated("2026-03-14 18:00", {**OPENS, "text": "The gate opens. " * 30},
@@ -1164,6 +1382,11 @@ class Placed(InMemory, Sized):
     seen.holds = [holder.querySelectorAll(".statement").length, sees(holder, ".marks").length];
     await press("More");
     seen.more = placed();
+    await after(function () {
+      Array.from(holder.querySelectorAll("details")).forEach(function (one) { one.open = true; });
+    });
+    seen.opened = placed();
+    seen.holds.push(sees(holder, ".words").length);
     await types("break");
     await sleep(500);
     seen.facts = placed();
@@ -1173,8 +1396,8 @@ class Placed(InMemory, Sized):
     """
 
     def test_nothing_is_cut_and_nothing_lies_outside_the_window_or_over_a_control(self):
-        self.assertEqual(self.seen["holds"], [20, 20, 1])
-        for name in ("list", "more", "facts", "begin"):
+        self.assertEqual(self.seen["holds"], [20, 20, 28, 1])
+        for name in ("list", "more", "opened", "facts", "begin"):
             with self.subTest(step=name):
                 seen = self.seen[name]
                 self.assertFalse(seen["wide"], "the page cannot be moved to the side")

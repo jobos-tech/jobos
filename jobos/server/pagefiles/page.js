@@ -82,7 +82,9 @@ const ADDRESSES = {
   set: "/v1/owner/jobs/{job}/variables",
   remove: "/v1/owner/jobs/{job}/variables/remove",
   usage: "/v1/owner/jobs/{job}/usage",
-  statements: "/v1/owner/jobs/{job}/statements"
+  statements: "/v1/owner/jobs/{job}/statements",
+  statement: "/v1/owner/jobs/{job}/statements/{statement}",
+  passage: "/v1/owner/jobs/{job}/statements/{statement}/source"
 };
 
 /* The name under which the storage of this tab keeps the key. */
