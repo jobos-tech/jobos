@@ -160,7 +160,7 @@ def put_in_force(person: Path, state: Path) -> None:
     said = in_force(_merged(_read(person)))
     path = list_file(state)
     if files.read_json(path) != said:
-        files.write_json(path, said)
+        files.write_json(path, said, private=True)
 
 
 def kept_in(dirs: paths.Dirs) -> Path:

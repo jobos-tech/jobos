@@ -211,7 +211,8 @@ class OfThePerson(Case):
     @unittest.skipUnless(os.name == "posix", "Windows has no such rights")
     def test_nobody_else_on_the_computer_can_read_it(self):
         leave_out.add(self.dirs, SIGNAL, "Signal")
-        self.assertEqual(self.file.stat().st_mode & 0o777, 0o600)
+        for path in (self.file, leave_out.list_file(self.dirs.state)):
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600, path)
 
 
 class ADamagedList(Case):
