@@ -17,7 +17,7 @@ from pathlib import Path, PureWindowsPath
 from unittest import mock
 
 import jobos
-from jobos import autostart, files, paths, programs, uninstall
+from jobos import autostart, files, paths, programs, ring, uninstall
 from jobos.client import deletions
 from jobos.client import run as client_run
 from jobos.client.describe import moment
@@ -82,6 +82,37 @@ class Look(Plan):
         before = listing(self.dirs.data)
         self.assertIn("desk (acme)", self.look().notes[0])
         self.assertEqual(listing(self.dirs.data), before, "SQLite made no file there for a moment")
+
+    def test_a_pairing_with_this_homes_own_server_is_known_without_its_records(self):
+        """By the directory in which the server keeps what this computer delivered, or by where it
+        says that it listens."""
+        [(own, token)] = self.server_is_here(["desk"])
+        records, wrote = server_run.store_path(self.dirs), running.state_file(self.dirs)
+        self.put(records.with_name(records.name + "-wal"))
+        kept = self.dirs.data / "jobs" / "acme" / "recordings" / own.id / "20260314"
+        for server, listens, is_there, own_server in (
+                ("http://desk.example:8760", None, True, True),
+                ("http://desk.example:8760", None, False, False),
+                ("http://127.0.0.1:8760", {"host": "0.0.0.0", "port": 8760}, False, True),
+                ("http://192.0.2.10:8760", {"host": "192.0.2.10", "port": 8760}, False, True),
+                ("http://192.0.2.11:8760", {"host": "192.0.2.10", "port": 8760}, False, False),
+                ("http://127.0.0.1:8760", {"host": "127.0.0.1", "port": 8761}, False, False),
+                ("http://localhost", {"host": "127.0.0.1", "port": 80}, False, True),
+                ("https://localhost", {"host": "127.0.0.1", "port": 443}, False, True),
+                ("http://127.0.0.1:x", {"host": "127.0.0.1", "port": 80}, False, False),
+                ("http://127.0.0.1:8760", "damaged", False, False)):
+            with self.subTest(server=server, listens=listens, is_there=is_there):
+                self.paired(server, client=own.id, token=token)
+                if listens is None:
+                    wrote.unlink(missing_ok=True)
+                else:
+                    files.write_json(wrote, {**listens, "pid": 2**22 + 1}
+                                     if isinstance(listens, dict) else [])
+                if is_there:
+                    self.put(kept / ring.segment_name("v", T0))
+                elif kept.exists():
+                    uninstall.shutil.rmtree(kept.parent)
+                self.assertEqual(self.look().own_server, own_server)
 
     def test_a_client_alone(self):
         self.paired()

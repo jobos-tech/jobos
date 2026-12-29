@@ -13,27 +13,35 @@ role that runs (`_sharing`).
 
 What goes from the three directories is what JobOS itself writes there, by the names and forms of
 names in the table of `jobos.own_files`. One list of what is there (`own_files.walk`) is what the
-plan and the second question are made from. A file that the table does not know and a link are the
-person's: they are named, and stay.
+plan, the second question, the removal, the summary and the lines for the hand are made from. A
+file that the table does not know and a link are the person's: they are named, and stay. A
+directory goes when JobOS has made it and nothing is in it any more.
 
 What lies outside the three directories is known by its name as well. Every such name stands in a
 list below, and a name with a part that changes is matched as a whole by the form in which JobOS
 writes it, so that no file of the person's is taken for one of JobOS's. Of the places that the
 recorder's settings name there, only the recordings in its ring are removed.
 
-This JobOS only shows what it would remove. It says so after the questions, and removes nothing.
+The removal (`_remove`) takes its steps in an order in which each still finds what it needs. A step
+that fails is noted and ends nothing by itself, but what depends on it is not done. One dependency
+is for the person's data: as long as a role of this home runs, or what starts it at login is there,
+everything that the role uses stays, which are the three directories and the tool.
 """
 
 from __future__ import annotations
 
 import argparse
 import contextlib
+import errno
+import io
 import json
 import os
 import plistlib
 import re
 import shlex
 import shutil
+import signal
+import socket
 import sqlite3
 import stat
 import subprocess
@@ -42,14 +50,18 @@ import tempfile
 import textwrap
 import time
 import traceback
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Iterable
+from typing import Callable, Iterable
+from urllib.parse import urlsplit
 
 from jobos import autostart, files, hermes, own_files, paths, programs, ring
+from jobos.client import cli as client_cli
 from jobos.client import deletions, describe, leaving, pairing
 from jobos.client import run as client_run
+from jobos.client.api import Api, Refused as ServerRefused, Unreachable
 from jobos.client.reader import browser
+from jobos.client.reader import run as reader_run
 from jobos.own_files import Class, Entry, Kind
 from jobos.server import run as server_run
 from jobos.server import running
@@ -66,6 +78,11 @@ TOOL = "jobos"
 
 ASK_SECONDS = 60
 """How long a program that is asked something may take to answer."""
+
+GONE_SECONDS = 10
+"""How long a role that has been ended is looked for before it counts as one that still runs. A
+server is told to have ended by its state file, which it removes some moments before its process
+ends."""
 
 
 # -- the names of what lies outside the three directories ------------------------------------
@@ -172,6 +189,18 @@ class Ring:
 
 
 @dataclass(frozen=True)
+class Unheld:
+    """Why the recorder is not ended where its recordings stay: nothing would keep it from taking
+    some out of the ring at its end (`client_run.ring_kept`)."""
+
+    why: str
+    """What keeps the lock from being made, as the end of a sentence."""
+    refuses: Path | None = None
+    """The state directory, where that is there and no file can be made in it or removed from it.
+    The pairing cannot end then either, with a recorder or without one."""
+
+
+@dataclass(frozen=True)
 class Plan:
     """What `look` has found on this computer."""
 
@@ -185,6 +214,9 @@ class Plan:
     roles: tuple[Role, ...]
     """The roles that run now or are started at login."""
     known: pairing.Pairing | None
+    own_server: bool
+    """Whether the server that this computer is paired with is that of this home. What it keeps is
+    then among what the plan names already."""
     waiting: tuple[deletions.Deletion, ...]
     """The deletions for which the server is asked once more."""
     pids: frozenset[int]
@@ -206,10 +238,14 @@ class Plan:
     """What the system goes on keeping: each by its name, and in a sentence that says where."""
     notes: tuple[str, ...]
     """What else a person has to know before the answer, in sentences."""
+    stuck: str = ""
+    """Why this command does not end the pairing, as sentences. The files stay then."""
     blocked: str = ""
     """What keeps this command from working on the list of deletions, as the end of a sentence."""
     unused: str = ""
     """Why nothing on the list of deletions goes on otherwise (`_deletions`)."""
+    unheld: Unheld | None = None
+    """Why the recorder is not ended, as far as a look tells (`_no_lock`)."""
 
     @property
     def held(self) -> bool:
@@ -221,7 +257,7 @@ class Plan:
     def set_up(self) -> bool:
         """Whether there is anything of this home on the computer beside the tool, or may be: at
         the end of a link in the place of one of its directories, or in one that cannot be read."""
-        return bool(self.removed or self.kept or self.held or any(
+        return bool(self.removed or self.kept or self.stuck or self.held or any(
             one.error or one.kind is Kind.LINK and one.path == one.top for one in self.found))
 
 
@@ -244,17 +280,24 @@ def look(dirs: paths.Dirs) -> Plan:
     waiting = tuple(one for one in noted if one.request == deletions.WAITING)
     recorder = next((role for role in roles if role.name == "client" and role.runs is not False),
                     None)
-    link = _link_in_the_way(dirs, _for_deletions(dirs))
-    blocked = f"{link} is a link" if link else ""
+    shut, link = _no_lock(dirs), _link_in_the_way(dirs, _for_deletions(dirs))
+    unheld = shut if known is not None and recorder else None
+    stuck = _stuck(dirs, known, unheld)
+    blocked = f"{link} is a link" if link else shut.why if shut else ""
     held = {role.name for role in roles if role.stays}
     server = next((role for role in roles if role.name == "server"), Role("server", False, ""))
     computers, unread = _computers(dirs, server.runs)
+    own_server = known is not None and _is_own_server(dirs, known, computers, found)
+    serves_on = own_server and bool(stuck)
+    ends = [role for role in roles
+            if not (unheld and role is recorder or serves_on and role is server)]
     tool, sharing = _tool(dirs, settings), _sharing(dirs, pids, listed)
     unsent, earlier = _unsent(dirs, ring_, known)
     # Where no recorder runs, every recording has its end.
     unfinished = _unfinished(dirs, noted, closed=recorder is None) if ring_.place else []
     # What the person has had deleted goes with the first yes, and is not among what is kept.
-    deleted = {str(one.path) for _, those in unfinished if not blocked for one in those}
+    deleted = {str(one.path) for _, those in unfinished if not (stuck or blocked)
+               for one in those}
     stays = [one for one in found if one.path not in deleted]
     ringed = replace(ring_, outside=tuple(
         one for one in ring_.outside if one.path not in deleted))
@@ -262,29 +305,39 @@ def look(dirs: paths.Dirs) -> Plan:
                else _list_that_stays(dirs, found, ring_))
     # Where the place of the recordings is not known, none there goes with a yes either.
     asked = lasting if ring_.place or ring_.listed else None
-    shared = () if held else tuple(_about_temporary())
+    shared = () if stuck or held else tuple(_about_temporary())
     return Plan(
-        dirs, found, settings, ring_, roles, known, waiting, pids, sharing, tool,
+        dirs, found, settings, ring_, roles, known, own_server, waiting, pids,
+        sharing, tool,
         shared if sharing else (),
-        removed=(*_about_roles(roles), *_about_pairing(dirs, found, known, unsent, waiting),
-                 *(() if blocked or held else _about_deletions(unfinished)),
-                 *_about_stale_links(ROLES),
-                 *(() if held else
+        removed=(*_about_roles(ends),
+                 *(() if stuck else _about_pairing(dirs, found, known, unsent, waiting)),
+                 *(() if stuck or blocked or held else _about_deletions(unfinished)),
+                 *_about_stale_links(name for name in ROLES if not (
+                     name == "client" and unheld or name == "server" and serves_on)),
+                 *(() if stuck or held else
                    (*_about_files(_without(found, lasting)), *_about_sockets())),
                  *(() if sharing else shared)),
-        kept=() if held else tuple(thing for thing, _ in _kept(
+        kept=() if stuck or held else tuple(thing for thing, _ in _kept(
             dirs, stays, ringed,
             _undelivered(dirs, ring_, [] if known else unsent, earlier, deleted), lasting)),
-        data=() if held else _data(stays, ringed, asked),
+        data=() if stuck or held else _data(stays, ringed, asked),
         foreign=_foreign(settings, roles, tool), others=tuple(_others(found)),
         system=tuple(_system_keeps(dirs, settings, roles)),
-        notes=(*unread, *_still_paired(computers or [], known),
-               *_about_entries(dirs, roles, known is not None),
+        notes=(*([] if serves_on else unread),
+               *([_not_ended(unheld, recorder.runs, recorder.entry)] if unheld else []),
+               *([stuck] if stuck else []),
+               *([_serves_on(server.runs, server.entry)] if serves_on
+                 else _still_paired(computers or [], known)),
+               *_about_entries(dirs, roles, known is not None and not stuck),
                *_unknown_places(settings, ring_),
                *_moved_files(settings, dirs), *_about_links(dirs, found), *_unread(found),
-               *([_not_used(dirs, unused)] if unused else []),
-               *(_not_carried_out(blocked) if blocked and unfinished and not held else [])),
-        blocked=blocked, unused=unused)
+               # A recorder that goes on, because the same disk is away, delivers.
+               *([_not_used(dirs, unused)] if unused and not (unheld and unheld.why == unused)
+                 else []),
+               *(_not_carried_out(blocked) if blocked and unfinished and not (stuck or held)
+                 else [])),
+        stuck=stuck, blocked=blocked, unused=unused, unheld=unheld)
 
 
 def _and(words: Iterable[str]) -> str:
@@ -464,9 +517,9 @@ def _unsent(dirs: paths.Dirs, ring_: Ring, known: pairing.Pairing | None
             ) -> tuple[list[ring.Segment], list[ring.Segment]]:
     """What of the ring no server has and no deletion covers. First what was recorded for the
     pairing `known`, which a pass delivers, and then what an earlier pairing has left, which none
-    does. While `known` is in force and the end of each deletion is written down, that is
-    `client_run.unsent` and `client_run.of_an_earlier_pairing`. Nothing where the place of the ring
-    is not known, or where the list of deletions cannot be used."""
+    does. While `known` is in force and the end of each deletion is written down
+    (`_note_the_ends`), that is `client_run.unsent` and `client_run.of_an_earlier_pairing`. Nothing
+    where the place of the ring is not known, or where the list of deletions cannot be used."""
     noted, unused = _deletions(dirs)
     if unused or not ring_.place:
         return [], []
@@ -1119,6 +1172,79 @@ def _for_deletions(dirs: paths.Dirs) -> list[Path]:
             client_run.uploaded_file(dirs)]
 
 
+def _for_leaving(dirs: paths.Dirs) -> list[Path]:
+    """What is written or removed where a pairing ends, beside the recordings (`leaving.leave`)."""
+    return [pairing.settings_file(dirs), pairing.paired_flag(dirs), pairing.paused_flag(dirs),
+            client_run.unanswered_file(dirs), client_run.request_file(dirs),
+            client_run.kept_dir(dirs) / "recorder.lock", reader_run.switch_file(dirs),
+            reader_run.status_file(dirs), *_for_deletions(dirs)]
+
+
+def _no_lock(dirs: paths.Dirs) -> Unheld | None:
+    """What keeps the lock from being made that has the ring stay as it is while the recorder ends,
+    as far as a look tells: it makes no file to find that out. The lock is made in the state
+    directory. Its disk can have been taken away since the recorder started, and it can take no
+    file. Windows does not say so of a directory, and no system says whether a disk locks files.
+    That is seen when the lock is made (`_end_recorder`)."""
+    state, away = dirs.state, _out_of_reach(dirs.state)
+    if away:
+        return Unheld(away)
+    there = _nearest(state)
+    if not os.access(there, os.W_OK | os.X_OK):
+        return Unheld(f"no file can be made in {there}", state if there == state else None)
+    return None
+
+
+def _not_ended(unheld: Unheld, runs: bool | None, entry: str) -> str:
+    """Why the recorder is not ended, as sentences. `entry` is what starts it at login."""
+    return ("The recorder" + (", if it runs, which cannot be told," if runs is None else "")
+            + " is not ended" + (f", and {entry} stays, which starts it at login" if entry else "")
+            + ". At its end it delivers once more, which can take recordings out of the ring that "
+              f"stay, and the lock that keeps them there cannot be made: {unheld.why}.")
+
+
+def _serves_on(runs: bool | None, entry: str) -> str:
+    """Why the server of this home is not ended as long as this computer stays paired with it, as
+    sentences. `entry` is what starts it at login. Whoever ends the pairing needs it: once it has
+    ended nobody can deliver the last recordings, and it goes on listing this computer."""
+    stays = f"{entry} stays, which starts " if entry else ""
+    needs = "it takes the last recordings and is told that the computer leaves."
+    if runs is False:
+        return ((f"{_capital(stays)}the server at login. " if entry else "")
+                + "The server that this computer is paired with does not run now. Start it before "
+                  f"the pairing ends, with `{_jobos('server', 'run')}` in a terminal of its own, "
+                  f"so that {needs}")
+    return ("The server" + (", if it runs, which cannot be told," if runs is None else "")
+            + " is not ended" + (f", and {stays}it at login" if entry else "")
+            + ". This computer is paired with it. Leave it running until the pairing has ended, "
+              f"so that {needs}")
+
+
+def _stuck(dirs: paths.Dirs, known: pairing.Pairing | None, unheld: Unheld | None) -> str:
+    """Why the pairing `known` is not ended by this command, as sentences, with the commands that go
+    on, in their order. Empty where it is. `unheld` is why the recorder goes on, where it does: no
+    pairing ends beside a recorder that nothing keeps from the ring."""
+    link = known is not None and _link_in_the_way(dirs, _for_leaving(dirs))
+    if not (link or unheld):
+        return ""
+    stop, leave, again = (f"`{_jobos(*words)}`" for words in (
+        ("client", "stop"), ("client", "leave"), ("uninstall",)))
+    stays, then = "JobOS's directories and the recordings stay as they are", f"{again} goes on."
+    once = (f"Once files can be made in {unheld.refuses}, " if unheld and unheld.refuses
+            else "")
+    if link:
+        said = (f", because {link} is a link, and this command changes nothing at a link or behind "
+                f"one. {stays} until the pairing has ended.")
+        if not unheld:
+            then = f"{leave} ends it, and {again} then goes on."
+            return f"This computer stays paired with {_job(known)}{said} {then}"
+        then = f"{leave} ends the pairing, and {again} then goes on."
+    else:
+        said = f", and {stays}{'' if unheld.refuses else ' until the recorder has ended'}."
+    return (f"This computer stays paired with {_job(known)}{said} {stop} ends the recorder. "
+            f"{once or 'After that '}{then}")
+
+
 def _not_used(dirs: paths.Dirs, unused: str) -> str:
     return (f"Nothing on {LIST} goes on, because {deletions.deletions_file(dirs)} cannot be used: "
             f"{unused}. No server is asked for a deletion on it, and no recording is delivered any "
@@ -1662,6 +1788,24 @@ def _computers(dirs: paths.Dirs, runs: bool | None) -> tuple[list[dict] | None, 
                   "and can no longer deliver, and `jobos client leave` there ends that."]
 
 
+def _is_own_server(dirs: paths.Dirs, known: pairing.Pairing, computers: list[dict] | None,
+                   found: Iterable[Entry]) -> bool:
+    """Whether this computer is paired with the server of this home. Where the records of that one
+    are not read, the pairing is held against what it wrote elsewhere: the directory in which it
+    keeps what this computer delivered, and where it says that it listens."""
+    if computers is not None:
+        return any(row["id"] == known.client for row in computers)
+    if any(known.client in Path(one.path).parts for one in found):
+        return True
+    try:
+        wrote, there = files.read_json(running.state_file(dirs)), urlsplit(known.server)
+        port = there.port or {"https": 443}.get(there.scheme, 80)
+    except (OSError, ValueError):
+        return False
+    return (isinstance(wrote, dict) and wrote.get("port") == port and there.hostname in (
+        "localhost", "127.0.0.1", "::1", wrote.get("host"), socket.gethostname().lower()))
+
+
 def _still_paired(computers: Iterable[dict], known: pairing.Pairing | None) -> list[str]:
     """What there is to say of the computers whose pairing with the server of this home is in
     force. This computer is none of them: it leaves."""
@@ -1755,7 +1899,7 @@ def _agrees(terminal: Terminal, question: str) -> bool:
 
 
 def _tool_goes(plan: Plan, keep: bool) -> bool:
-    return not (keep or plan.tool.stays or plan.sharing or plan.held)
+    return not (keep or plan.tool.stays or plan.sharing or plan.stuck or plan.held)
 
 
 def _told(plan: Plan, delete: bool, keep_tool: bool) -> list[str]:
@@ -1806,17 +1950,59 @@ def _about_tool(tool: Tool) -> Thing:
 
 # -- the removal ---------------------------------------------------------------------------------
 
+@dataclass
+class Report:
+    """What became of the removal, in sentences for the person."""
+
+    others: str = field(default="", compare=False)
+    """For whom what all homes share stays, as the last look for another home said."""
+    removed: list[str] = field(default_factory=list)
+    kept: list[str] = field(default_factory=list)
+    left: list[str] = field(default_factory=list)
+    """What could not be removed, each with how to remove it by hand. As long as there is one, the
+    tool stays: it is what goes on with the rest."""
+    server: list[str] = field(default_factory=list)
+    """What the server keeps of this computer."""
+    own_server: list[str] = field(default_factory=list)
+    """The same of the server of this home. It is said no more once its records are deleted."""
+    unheld: Unheld | None = None
+    """Why the recorder was not ended (`_end_recorder`)."""
+
 
 def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> int:
-    """Remove what `plan` names. Returns the status of the command."""
-    terminal.say("Nothing was removed: this JobOS only shows what it would remove.")
-    return 1
+    """Remove what `plan` names, step by step, and say what became of it. `delete` is whether the
+    recordings, the records and the settings go as well. Returns the status of the command."""
+    report, delete = Report(plan.sharing), delete and not plan.held
+    # Whatever was answered, the recordings stay where the plan says that the pairing does, and
+    # where their place is not known. None is delivered where nobody can tell which may not be.
+    keeps = not delete or bool(plan.stuck or plan.unused) or plan.ring.place is None
+    held = contextlib.ExitStack()
+    try:
+        plan = replace(plan, blocked=_note_the_ends(plan))
+        still = _end_recorder(plan, keeps, report, terminal, held)
+        has_left = _leave(plan, delete, report, terminal)
+        still |= _end_server(plan, has_left, report, terminal)
+        report.left.append("JobOS's directories and its tool are still there: this JobOS removes "
+                           "neither yet.")
+    except KeyboardInterrupt as pressed:
+        print()         # below the sign that the terminal wrote for the Ctrl-C
+        _let_go(pressed)
+        report.left.append(f"The command was ended before it was done. {_again()}")
+    except OSError as error:
+        # Every step notes what is refused in it. This is for what none of them expects: the person
+        # still reads what was done, and the tool stays.
+        report.left.append(f"The command could not go on: {_why(error)}. {_again()}")
+    finally:
+        held.close()
+    for line in _summary(plan, report):
+        terminal.say(line)
+    return 1 if report.left else 0
 
 
 def _let_go(pressed: KeyboardInterrupt) -> None:
     """Drop what was at work when the person pressed Ctrl-C, without a word of Python's about it. An
     answer of a server that Python had begun to read is an object without its file then, and Python
-    prints a traceback where such a one goes."""
+    prints a traceback where such a one goes. What was done is in the summary."""
     told = sys.unraisablehook
     sys.unraisablehook = lambda _: None
     try:
@@ -1825,12 +2011,35 @@ def _let_go(pressed: KeyboardInterrupt) -> None:
         sys.unraisablehook = told
 
 
+def _again() -> str:
+    """What a further run does. It cannot make up for what is gone without its step being done: a
+    pairing that is forgotten is not there to be ended."""
+    return f"Run again, `{_jobos('uninstall')}` removes what is still there."
+
+
 def _uninstall(tool: Tool) -> str:
     """The line with which a person has uv remove the tool. It names the uv that was found, if one
     was: a terminal can find another one, or none."""
     called = "uv" if not tool.uv else (
         "& " + _in_quotes(tool.uv[0]) if autostart._system() == "win32" else _quoted(*tool.uv))
     return f"{called} tool uninstall {TOOL}"
+
+
+def _summary(plan: Plan, report: Report) -> list[str]:
+    """What the person reads at the end, line by line."""
+    said = ["JobOS is not wholly removed from this computer." if report.left
+            else "JobOS is removed from this computer."]
+    foreign = [f"{', '.join(plan.foreign)}."] if plan.foreign else []
+    for heading, sentences in (("Removed:", report.removed), ("Kept:", report.kept),
+                               ("Could not be removed:", report.left),
+                               ("What the system keeps:", [how for _, how in plan.system]),
+                               ("What the server keeps of this computer:",
+                                [*report.server, *report.own_server]),
+                               ("Not JobOS's, and left:",
+                                foreign)):
+        if sentences:
+            said += [heading, *map(_item, sentences)]
+    return said
 
 
 def _item(text: str) -> str:
@@ -1849,6 +2058,371 @@ def _why(error: Exception) -> str:
     and its own words, where there is a path."""
     refused = paths.refused(error) if isinstance(error, OSError) else None
     return str(refused or getattr(error, "strerror", None) or error).rstrip(".")
+
+
+# The pairing
+
+def _at(path: Path, error: OSError) -> str:
+    """`_why` of an error of a file at `path`, which a refused lock does not name."""
+    return paths.refused(error) or f"{path} cannot be used: {_why(error)}"
+
+
+def _note_the_ends(plan: Plan) -> str:
+    """Write down of each deletion that reached to the present that it ends when it was asked for
+    (`_deletions`), before anything is delivered and before a server is asked for it. Returns what
+    keeps the list from being written, which a look does not always tell. The lock on it is tried
+    for the other deletions too: a recording that goes is noted there."""
+    if plan.stuck or plan.blocked or plan.unused:
+        return plan.blocked
+    try:
+        for one in deletions.entries(plan.dirs):
+            deletions.note(plan.dirs, one, **({"last": one.asked} if one.last is None else {}))
+    except OSError as error:
+        return _at(deletions.deletions_file(plan.dirs), error)
+    return ""
+
+
+def _leave(plan: Plan, delete: bool, report: Report, terminal: Terminal) -> bool:
+    """End the pairing of this computer, as `jobos client leave` does, while a server on this
+    computer still runs. Returns whether that is done. Where it is not, the files that say what
+    waits for the server have to stay.
+
+    The last recordings are delivered first, now that the recorder has ended and closed them. With
+    `delete` what the server has then leaves the ring, as in a leaving of its own. Without it no
+    recording leaves this computer's ring. Nothing is delivered from a ring whose place is not
+    known, or where the list of deletions cannot be used.
+
+    Beside a recorder that has not ended, or of which that cannot be told, nothing can be
+    delivered, and the pairing stays: what the plan says of the recordings is done when the
+    recorder has ended and the command goes on.
+
+    A server that is away, or that does not take a deletion, keeps nobody from leaving. What it was
+    not told is said."""
+    stuck = plan.stuck or report.unheld and _stuck(plan.dirs, plan.known, report.unheld)
+    if not stuck and plan.known and _running("client", plan)[0] is not False:
+        stuck = _waits_for_the_recorder(plan, delete)
+    if stuck:
+        report.left.append(stuck)
+        return False
+    def still_there(undone: Iterable[deletions.Deletion]) -> None:
+        for one in undone:
+            is_own = plan.own_server and one.server == plan.known.server
+            (report.own_server if is_own else report.server).extend(
+                describe.undeleted([replace(one, here=False)], time.time()))
+
+    if plan.known is None and (plan.blocked or not plan.waiting):
+        still_there(replace(one, request=deletions.CLOSED, reason=deletions.UNPAIRED,
+                            closed=int(time.time())) for one in plan.waiting if one.answer is None)
+        return True
+    of_the_server = report.own_server if plan.own_server else report.server
+
+    def offer(dirs: paths.Dirs, sends: Callable[[paths.Dirs], bool | None]) -> bool | None:
+        """Have the server offered what it does not have, and note how much of that it took."""
+        terminal.say("Offering the last recordings to the server first, for at most "
+                     f"{leaving.LEAVE_SECONDS} seconds.")
+        offered = client_run.unsent(dirs)
+        paused = sends(dirs)
+        with contextlib.suppress(OSError):
+            # By what still waits, and not by what is noted as delivered: a pass removes some of
+            # what it has delivered, and takes that off the note.
+            of_the_server.append(_took(offered, {one.name for one in client_run.unsent(dirs)}))
+        return paused
+
+    try:
+        delivers = plan.ring.place is not None and not plan.unused
+        if delete and delivers:
+            left = leaving.leave(plan.dirs,
+                                 deliver=lambda dirs: offer(dirs, leaving.deliver_the_last))
+        else:
+            if plan.known and delivers and client_run.unsent(plan.dirs):
+                offer(plan.dirs, lambda dirs: _send(dirs, plan.known))
+            left = leaving.leave(plan.dirs, keep_ring=True, keep_list=bool(plan.unused))
+    except OSError as error:
+        if plan.known is None or _is_paired(plan.dirs):
+            report.left.append(
+                f"This computer is still paired: {_why(error)}. `{_jobos('client', 'leave')}` ends "
+                f"the pairing, and `{_jobos('uninstall')}` then goes on.")
+            return False
+        report.removed.append(f"This computer no longer records for {_job(plan.known)}.")
+        report.left.append(f"What was noted of the pairing is not all removed: {_why(error)}. "
+                           f"{_again()}")
+        return False
+    if left.known is not None:
+        report.removed.append(f"This computer no longer records for {_job(left.known)}.")
+        if not plan.own_server:
+            report.server.append(f"The server at {left.known.server} keeps the recordings that it "
+                                 "has, the name of this computer, and what was read of chats. "
+                                 "They are its owner's to delete.")
+        said = client_cli._SERVER[left.server]
+        if said:
+            # The line is typed where the server is: here for this home, or on another computer.
+            words = ("server", "revoke", left.known.client)
+            line = _jobos(*words) if plan.own_server else _quoted("jobos", *words)
+            of_the_server.append(said.replace("`jobos server revoke`", f"`{line}`"))
+    still_there(left.deletions)
+    return True
+
+
+def _took(offered: list[ring.Segment], left: set[str]) -> str:
+    """How many of these recordings the server took. `left` has the names of those that it did
+    not."""
+    took, number = [one for one in offered if one.name not in left], len(offered)
+    whole, last = _size_of(offered), "recording" if number == 1 else _recordings(number)
+    if len(took) == number:
+        return f"The server took the last {last}, {whole}."
+    if number == 1:
+        return f"The server did not take the last {last}, {whole}."
+    if not took:
+        return f"The server took none of the last {last}, {whole}."
+    return f"The server took {len(took)} of the last {last}, {_size_of(took)} of {whole}."
+
+
+def _size_of(recordings: Iterable[ring.Segment]) -> str:
+    return describe.size(sum(one.size for one in recordings))
+
+
+def _waits_for_the_recorder(plan: Plan, delete: bool) -> str:
+    """That the pairing waits for a recorder which was asked to end and has not, as sentences. When
+    this command ends, nothing keeps that recorder from the ring any more, and it removes what it
+    has delivered. A person who keeps the recordings has to know that."""
+    (unsent, _), again = _unsent(plan.dirs, plan.ring, plan.known), _jobos("uninstall")
+    return (f"This computer stays paired with {_job(plan.known)} until the recorder has ended."
+            + (f" {_recordings(len(unsent))} that no server has {_is(unsent)} offered to it when "
+               f"`{again}` goes on." if unsent else "")
+            + ("" if delete else " As long as it runs it delivers as before, and what the server "
+                                 "has then leaves this computer."))
+
+
+def _is_paired(dirs: paths.Dirs) -> bool:
+    """Whether the pairing is there after a step of its end has failed. One that cannot be read
+    is."""
+    try:
+        return pairing.load(dirs) is not None
+    except OSError:
+        return True
+
+
+def _send(dirs: paths.Dirs, known: pairing.Pairing) -> None:
+    """Deliver the ring to the server of `known`, as a recorder does at its end, and leave it as it
+    is. What a deletion covers is not delivered. What the server does not have after that is said
+    with what is kept."""
+    api = Api(known.server, known.token)
+    try:
+        with client_run.ring_kept(dirs):
+            client_run.uploader_for(dirs, api).run_once(leaving.LEAVE_SECONDS, quiet=0.0)
+    except (Unreachable, ServerRefused, OSError):
+        pass
+    finally:
+        api.close()
+
+
+# The roles
+
+def _end_recorder(plan: Plan, keeps: bool, report: Report, terminal: Terminal,
+                  held: contextlib.ExitStack) -> set[str]:
+    """End the recorder, as `_end_roles` does, while it is kept from the ring: at its end it would
+    deliver for a time of its own and remove what the server has. So it makes no pass any more, as
+    on a computer that is not paired, and the command delivers afterward. A recorder that does not
+    end, or not in time, makes none until `held` is closed.
+
+    Where the lock for that cannot be made, a recorder whose recordings stay (`keeps`) is not asked
+    to end, and goes on with all that it has (`Report.unheld`). The others all go in any case, so
+    it ends without the lock."""
+    lock = client_run.kept_dir(plan.dirs) / "recorder.lock"
+    if (plan.known is not None and (runs := _running("client", plan)[0]) is not False
+            and not any(map(own_files.is_link, (lock, lock.parent)))):
+        unheld = plan.unheld or _hold(plan.dirs, held)
+        if unheld and keeps:
+            report.unheld, (entry, _) = unheld, _at_login("client", plan.dirs)
+            report.left.append(_not_ended(report.unheld, runs, entry))
+            return {"client"}
+    still = _end_roles(plan, report, terminal, ("client",))
+    if not still or _running("client", plan)[0] is False:
+        held.close()
+    return still
+
+
+def _hold(dirs: paths.Dirs, held: contextlib.ExitStack) -> Unheld | None:
+    """Have nothing taken out of the ring until `held` is closed. Returns why that cannot be done,
+    where the system refuses the lock. One that is held by another program ends this command: a
+    second `jobos uninstall` is at work."""
+    try:
+        held.enter_context(client_run.ring_kept(dirs))
+    except OSError as error:
+        if error.errno == errno.EBUSY:
+            raise
+        refused = error.errno in (errno.EACCES, errno.EPERM, errno.EROFS)
+        return Unheld(_at(client_run.kept_dir(dirs), error), dirs.state if refused else None)
+    return None
+
+
+def _end_server(plan: Plan, has_left: bool, report: Report, terminal: Terminal) -> set[str]:
+    """End the server, as `_end_roles` does, unless this computer is still paired with it. Whatever
+    has kept the pairing, the way on needs a server that answers (`_serves_on`). All that it uses
+    stays with it: without a leaving nothing goes from the three directories. `has_left` is what
+    `_leave` has returned."""
+    if has_left or not (plan.own_server and _is_paired(plan.dirs)):
+        return _end_roles(plan, report, terminal, ("server",))
+    report.left.append(_serves_on(_running("server", plan)[0], _at_login("server", plan.dirs)[0]))
+    return {"server"}
+
+
+def _end_roles(plan: Plan, report: Report, terminal: Terminal,
+               roles: Iterable[str] = ROLES) -> set[str]:
+    """End these roles of this home and remove what starts them at login. Returns those that are
+    still there, because they run or because their entry is there."""
+    return {role for role in roles if not _end(role, plan, report, terminal)}
+
+
+def _end(role: str, plan: Plan, report: Report, terminal: Terminal) -> bool:
+    """End one role and look for it again. Returns whether nothing of it is left: what was asked to
+    end it can fail and the role be gone, and it can go well and the role still be there. A role of
+    which nobody can tell whether it runs is treated as one that does. An entry that this command
+    leaves (`_at_login`) can start the role again, so then something of it is left too."""
+    noun, (entry, stays), why = _NOUN[role], _at_login(role, plan.dirs), []
+    if link := _stale_link(role):
+        _remove_stale_link(link, noun, report)
+    ran, _ = _running(role, plan)
+    if ran is False and not (entry or stays):
+        return True
+    if entry or ran is not False:
+        terminal.say(f"Removing what starts the {noun} at login." if ran is False else
+                     f"Ending the {noun}.")
+    if entry:
+        try:
+            if role == "client" and not plan.ring.whole:
+                autostart._way(role).remove()       # without a look at the ring for its words
+            else:
+                autostart.off(role)
+        except (autostart.Unsupported, autostart.Failed, OSError) as error:
+            why.append(_why(error))
+    if _running(role, plan)[0] is not False:
+        why += _stop(role, plan.dirs, plan.ring)
+        until = time.monotonic() + GONE_SECONDS
+        while _running(role, plan)[0] is not False and time.monotonic() < until:
+            time.sleep(0.25)
+    (runs, pid), (still, stays) = _running(role, plan), _at_login(role, plan.dirs)
+    has_ended = [f"The {noun} has ended." if ran else f"The {noun} does not run."] * (
+        ran is not False and runs is False)
+    if runs is False and not (still or stays):
+        if why:
+            # It is gone, and the system may not have taken note of it.
+            report.left.append(f"Of what started the {noun} at login something may be left: "
+                               f"{'; '.join(why)}.")
+        elif not entry:
+            report.removed += has_ended
+        else:
+            report.removed.append((f"The {noun} has ended, and nothing" if ran else "Nothing")
+                                  + f" starts {'it' if ran else f'the {noun}'} at login any more: "
+                                    f"{entry} is removed.")
+        return True
+    report.removed += has_ended
+    if entry and not still:
+        report.removed.append(f"{_capital(entry)} is removed. It started the {noun} at login.")
+    said = []
+    if runs:
+        said.append(f"The {noun} still runs. End it with Ctrl-C in the terminal that it runs in"
+                    + _or_with(role, pid, plan))
+    elif runs is None:
+        said.append(f"Whether the {noun} runs cannot be told. End it with Ctrl-C in the terminal "
+                    "that it runs in." + (
+                        f" It says that it does in {running.state_file(plan.dirs)}, and nothing "
+                        "answers for it in time. If it does not run, delete that file."
+                        if role == "server" else ""))
+    if still:
+        there = ("is still there" if _starts() is not None else
+                 "can still be there, because this system does not say what is")
+        said.append(f"What starts the {noun} at login {there}: {still}. {_own_by_hand(role)}")
+    if why:
+        said.append(f"The reason: {'; '.join(why)}.")
+    report.left.append(" ".join([*said, *stays, _until(role)]))
+    return False
+
+
+def _remove_stale_link(link: Path, noun: str, report: Report) -> None:
+    did = f"With that link systemd started the {noun} at login"
+    try:
+        files.remove(link)
+    except OSError as error:
+        report.left.append(f"{_at(link, error)}. {did}. `{_by_hand(link)}` removes it.")
+    else:
+        report.removed.append(f"{link} is removed. {did}, and the unit that it leads to is not "
+                              "there any more.")
+
+
+def _or_with(role: str, pid: int | None, plan: Plan) -> str:
+    """The end of the sentence that says how a role is ended in its terminal, with the line that
+    ends it from another one, where the number of its process is known.
+
+    None is given that has been tried in vain: except on Windows, `_stop` sends the recorder that
+    its status file names the signal that `kill` sends. A recorder is not to be killed outright: on
+    a Mac what writes its files goes on then, and nothing ends it."""
+    try:
+        tried = (autostart._system() != "win32" and role == "client" and plan.ring.whole
+                 and client_cli._recorder_pid(plan.dirs) == pid)
+    except OSError:
+        tried = False
+    return "." if tried else _or_by_number(pid)
+
+
+def _or_by_number(pid: int | None) -> str:
+    if not pid:
+        return "."
+    ends = f"taskkill /T /F /PID {pid}" if autostart._system() == "win32" else f"kill {pid}"
+    return f", or with `{ends}`."
+
+
+def _running(role: str, plan: Plan) -> tuple[bool | None, int | None]:
+    """Whether the role of this home runs now, None where that cannot be told, and the number of
+    its process for a line that ends it.
+
+    A process whose home the system does not tell is known by the number that the role wrote down,
+    which can be another program's by now. So it is named only where the role has answered for it:
+    the server at its address, and the recorder by when its process started."""
+    listed = _processes()
+    pids = plan.pids | _own_pids(plan.dirs, plan.ring, listed)
+    ours = [one for one in listed or [] if one.role == role and _is_ours(one, plan.dirs, pids)]
+    number = next((one.pid for one in ours if one.dirs is not None), None)
+    if ours and number is None:
+        try:
+            wrote = ((running.find(plan.dirs) or {}).get("pid") if role == "server"
+                     else client_cli._recorder_pid(plan.dirs) if plan.ring.whole else None)
+        except OSError:
+            wrote = None
+        number = ours[0].pid if wrote in [one.pid for one in ours] else None
+    return _runs(role, plan.dirs, plan.ring, pids, listed), number
+
+
+def _stop(role: str, dirs: paths.Dirs, ring_: Ring) -> list[str]:
+    """End a role that runs without its entry, as `jobos client stop` and `jobos server stop` do.
+    Returns what kept it from ending, if something did."""
+    try:
+        if role == "server":
+            if running.stop(dirs) is False:
+                return [f"the server did not end within {running.STOP_SECONDS} seconds"]
+            return []
+        if not ring_.whole:
+            return ["it is found by its ring, for which its settings give no whole path"]
+        said = io.StringIO()
+        if autostart._system() != "win32" and (pid := client_cli._recorder_pid(dirs)):
+            # A recorder that Ctrl-Z has stopped in its terminal takes the signal that ends it only
+            # when it goes on. One that was not stopped takes no note of this one.
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGCONT)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(said):
+            client_cli._stop(argparse.Namespace())
+        refused = said.getvalue().strip().removeprefix("jobos: ")
+        return [refused] if refused else []
+    except (running.Refused, OSError) as error:
+        return [_why(error)]
+
+
+def _own_by_hand(role: str) -> str:
+    """`_entry_by_hand` for the entry of this home."""
+    way = autostart._way(role)
+    if isinstance(way, autostart._RunKey):
+        return _entry_by_hand(way.name, None)
+    return _entry_by_hand(way.label if isinstance(way, autostart._Launchd) else way.unit, way.path)
 
 
 def _entry_by_hand(name: str, path: Path | None) -> str:

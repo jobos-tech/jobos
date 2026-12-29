@@ -78,7 +78,8 @@ class Uploader:
                  aside: Callable[[ring.Segment], bool] | None = None,
                  covered: Callable[[], set[str]] | None = None,
                  deleting: Callable[[str, int | None], bool] | None = None,
-                 delete: Callable[[str], bool] | None = None):
+                 delete: Callable[[str], bool] | None = None,
+                 kept: Callable[[], bool] | None = None):
         self.api = api
         self.ring_dir = Path(ring_dir)
         self.state_file = Path(state_file)
@@ -109,6 +110,9 @@ class Uploader:
         self.delete = delete if delete is not None else lambda name: False
         """Deletes the segment of this name, because its stretch was deleted on the server, and
         says whether it is gone. Without it the segment stays, and the next pass asks again."""
+        self.kept = kept if kept is not None else lambda: False
+        """Says whether the ring is kept as it is now. While it is, a pass sends and takes nothing
+        out, also one that had begun before. Without it the ring is not kept."""
 
     def run_once(self, budget_seconds: float | None = None,
                  quiet: float = ring.QUIET) -> Pass:
@@ -274,8 +278,10 @@ class Uploader:
 
     def _delete(self, segment: ring.Segment) -> bool:
         """Delete a segment whose stretch was deleted on the server, the newest of its track as
-        well. False where it could not be deleted. It is not noted as delivered. The log does not
-        name it, because a name says when this computer recorded."""
+        well. False where it could not be deleted, or the ring is kept. It is not noted as
+        delivered. The log does not name it, because a name says when this computer recorded."""
+        if self.kept():
+            return False
         gone = self.delete(segment.name)
         log.info("the server had deleted the stretch of a recording, which "
                  + ("is deleted here as well" if gone else
@@ -284,8 +290,8 @@ class Uploader:
         return gone
 
     def _set_aside(self, segment: ring.Segment) -> bool:
-        """Take a segment of an earlier pairing out of the ring (`aside`)."""
-        return self.aside(segment)
+        """Take a segment of an earlier pairing out of the ring (`aside`), unless it is kept."""
+        return not self.kept() and self.aside(segment)
 
     def _remove(self, segments: list[ring.Segment], finished: list[ring.Segment],
                 delivered: dict) -> list[str]:
@@ -298,6 +304,8 @@ class Uploader:
         looks finished: a writer that was only held up, by a suspended computer for one, goes on
         writing the file it has open.
         """
+        if self.kept():
+            return []
         newest: dict[str, int] = {}
         for segment in segments:
             newest[segment.track] = max(newest.get(segment.track, segment.start), segment.start)

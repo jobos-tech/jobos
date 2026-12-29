@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import logging
 import os
@@ -210,6 +211,57 @@ def ask_for_a_pass(dirs: paths.Dirs) -> None:
         files.write_json(request_file(dirs), {"id": secrets.token_hex(8)})
     except OSError:
         pass
+
+
+def kept_dir(dirs: paths.Dirs) -> Path:
+    """The directory whose lock says that the ring is kept as it is (`ring_kept`)."""
+    return dirs.state / "ring-kept"
+
+
+@contextlib.contextmanager
+def ring_kept(dirs: paths.Dirs) -> Iterator[None]:
+    """Have nothing taken out of the ring of this home while the block runs: no recorder begins a
+    pass, not the last one at its end either, and one that had begun takes nothing out. For
+    `jobos uninstall`, where the person keeps the recordings. A pass removes what the server has,
+    and sets aside what an earlier pairing has left.
+
+    This is a lock, as a recorder takes one on its ring, and no flag. The system gives it up when
+    the process ends, however it ends, so none is left behind that would keep a later recorder
+    from delivering. Its file goes with the block, or with the working files after a process that
+    was killed. Raises `OSError` where the lock cannot be made, and leaves nothing of it then, and
+    that of `errno.EBUSY` where another program holds it.
+    """
+    from jobos.client.recorder import AlreadyRunning, supervisor
+
+    directory = kept_dir(dirs)
+    missing = [path for path in (directory, *directory.parents) if not path.exists()]
+
+    def put_away() -> None:
+        with contextlib.suppress(OSError):
+            files.remove(directory / supervisor.LOCK)
+            for path in missing:
+                path.rmdir()
+
+    try:
+        files.private_dir(directory)
+        held = supervisor.claim(str(directory))
+    except AlreadyRunning:
+        raise OSError(errno.EBUSY, "another program holds it", str(directory)) from None
+    except OSError:
+        put_away()
+        raise
+    try:
+        with held:
+            yield
+    finally:
+        put_away()
+
+
+def ring_is_kept(dirs: paths.Dirs) -> bool:
+    """Whether a program has the ring kept as it is now."""
+    from jobos.client.recorder import supervisor
+
+    return supervisor.claimed(kept_dir(dirs)) is True
 
 
 def report(dirs: paths.Dirs, last: Pass | None = None) -> dict:
@@ -425,8 +477,9 @@ def _stopped_for_a_pause(dirs: paths.Dirs) -> Iterator[dict]:
 
 
 def uploader_for(dirs: paths.Dirs, api: Api) -> Uploader:
-    """What delivers this computer's ring to the server behind `api`: every pass is one of its,
-    and none sends what a deletion covers or what was recorded under an earlier pairing."""
+    """What delivers this computer's ring to the server behind `api`: every pass is one of its.
+    None sends what a deletion covers or what was recorded under an earlier pairing, and none takes
+    anything out of a ring that is kept as it is (`ring_kept`)."""
     from jobos.client import deletions      # which uses this module itself
 
     return Uploader(api, pairing.ring_dir(dirs), uploaded_file(dirs), ffprobe=_ffprobe,
@@ -434,7 +487,8 @@ def uploader_for(dirs: paths.Dirs, api: Api) -> Uploader:
                     aside=_sets_aside(dirs),
                     covered=lambda: deletions.covered(dirs),
                     deleting=lambda name, ended: deletions.holds(dirs, name, ended),
-                    delete=lambda name: deletions.remove_named(dirs, name))
+                    delete=lambda name: deletions.remove_named(dirs, name),
+                    kept=lambda: ring_is_kept(dirs))
 
 
 def _since(dirs: paths.Dirs, api: Api) -> int:
@@ -486,10 +540,11 @@ def deliver_the_rest(dirs: paths.Dirs, budget_seconds: float = LAST_PASS_BUDGET)
     until it has been still for a while. A recorder that has ended has closed its files, so
     there is nothing to wait for. The server is then told how this computer stands: the loop
     reports once a minute, and its last report said that the recorder ran. None when this
-    computer is not paired. Raises what a pass raises; the files stay in the ring then.
+    computer is not paired, or while the ring is kept as it is (`ring_kept`). Raises what a pass
+    raises; the files stay in the ring then.
     """
     current = pairing.load(dirs)
-    if current is None:
+    if current is None or ring_is_kept(dirs):
         return None
     api = Api(current.server, current.token)
     try:
@@ -592,13 +647,16 @@ class _Loop:
         self.unmoved: str | None = None     # why the last pass could not set something aside
 
     def step(self) -> float:
-        """One pass. Returns the seconds to wait before the next.
+        """One pass, or none while the ring is kept as it is (`ring_kept`). Returns the seconds to
+        wait before the next.
 
         A pass that ends in an error has not failed where its pairing has ended by then, or is
         another one: the person has left the job while it was under way. The next step goes by the
         pairing that is in force, and comes at once.
         """
         dirs = self.dirs
+        if ring_is_kept(dirs):
+            return self.interval
         current = pairing.load(dirs)
         if current != self.known:
             self.close()

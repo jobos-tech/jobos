@@ -1,0 +1,1327 @@
+"""`jobos uninstall`: the computer leaves its server, and the roles end with what starts them."""
+
+import contextlib
+import errno
+import http.client
+import io
+import itertools
+import json
+import os
+import re
+import shlex
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import unittest
+from pathlib import Path, PureWindowsPath
+from unittest import mock
+
+from jobos import autostart, cli, files, paths, ring, uninstall
+from jobos.client import api, deletions, leaving, pairing, uploader
+from jobos.client import cli as client_cli
+from jobos.client import run as client_run
+from jobos.client.reader import run as reader_run
+from jobos.client.recorder import supervisor
+from jobos.server import running
+from jobos.server import run as server_run
+from jobos.server.store import Store
+from tests.care_uninstall_support import T0, TOKEN, Computer, listing, words_in_windows_powershell
+
+UNITS = {"client": "jobos-client.service", "server": "jobos-server.service"}
+
+DELETED = {"number": 1, "recordings": 2, "bytes": 4000, "meetings": 0, "notes": 0,
+           "unfinished": 0, "removed": {"from": T0, "to": T0 + 600}}
+"""What a server answers that has carried out a deletion."""
+
+
+def disabled(role):
+    return [["systemctl", "--user", "disable", "--now", UNITS[role]],
+            ["systemctl", "--user", "daemon-reload"]]
+
+
+class Steps(Computer):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch.object(uninstall, "GONE_SECONDS", 0))
+
+    def report(self, delete=True):
+        """What the first three steps of a removal note, without a word to the person. `delete` is
+        whether the recordings go."""
+        plan, report = uninstall.look(self.dirs), uninstall.Report()
+        terminal = mock.Mock()
+        self.still = uninstall._end_roles(plan, report, terminal, ("client",))
+        self.left = uninstall._leave(plan, delete, report, terminal)
+        self.still |= uninstall._end_server(plan, self.left, report, terminal)
+        self.said = [call.args[0] for call in terminal.say.mock_calls]
+        return report
+
+
+class Leaving(Steps):
+    def answers(self, *answers):
+        """The server answers the computer's requests for `POST /v1/leave` with these words."""
+        return mock.patch.object(api.Api, "leave", side_effect=list(answers))
+
+    KEEPS = ("The server at http://192.0.2.10:8760 keeps the recordings that it has, the name of "
+             "this computer, and what was read of chats. They are its owner's to delete.")
+
+    def test_the_computer_leaves_and_what_the_server_was_told_is_said(self):
+        for answer, said in (
+                (api.TOLD, []),
+                (api.NOT_TOLD, ["The server could not be told, so it still lists this computer as "
+                                "paired; `jobos server revoke c_0123456789ab` ends the pairing "
+                                "there."]),
+                (api.NOT_KNOWN, ["The server no longer knows this computer: the pairing had "
+                                 "already ended there."])):
+            with self.subTest(answer=answer), self.answers(answer) as asked:
+                self.paired()
+                report = self.report()
+                asked.assert_called_once_with("http://192.0.2.10:8760", TOKEN)
+                self.assertTrue(self.left)
+                self.assertIsNone(pairing.load(self.dirs))
+                self.assertFalse(pairing.paired_flag(self.dirs).exists())
+                self.assertEqual(report.removed, ["This computer no longer records for Acme Ltd."])
+                self.assertEqual(report.server, [self.KEEPS, *said])
+                self.assertEqual(report.left, [], "a server that is away keeps nobody")
+
+    def test_the_last_recordings_are_delivered_first_and_the_person_is_told(self):
+        self.paired()
+        self.recording()
+        with self.answers(api.TOLD), \
+                mock.patch.object(leaving, "deliver_the_last", return_value=False) as delivers:
+            self.report()
+        delivers.assert_called_once_with(self.dirs)
+        self.assertEqual(self.said, ["Offering the last recordings to the server first, for at "
+                                     "most 30 seconds."])
+
+    def test_what_came_of_the_offer_is_said_where_the_pairing_stays_after_it(self):
+        self.paired()
+        self.recording()
+        with mock.patch.object(api.Api, "upload_stands", return_value={"complete": True}), \
+                mock.patch.object(leaving, "leave", side_effect=PermissionError(13, "x", "/x")):
+            report = self.report(delete=False)
+        self.assertEqual((self.left, report.server),
+                         (False, ["The server took the last recording, 2.0 KB."]))
+
+    def test_what_came_of_the_offer_is_said(self):
+        """How many the server took of those that it did not have, and how many it did not."""
+        taken, away = {"complete": True}, api.Unreachable("away")
+        for number, (delete, (answers, had, said)) in enumerate(itertools.product((True, False), (
+                ([taken, taken], 0, "The server took the last 2 recordings, 4.0 KB."),
+                ([taken], 1, "The server took the last recording, 2.0 KB."),
+                ([away] * 3, 0, "The server took none of the last 2 recordings, 4.0 KB."),
+                ([away] * 3, 1, "The server did not take the last recording, 2.0 KB."),
+                ([taken, *[away] * 3], 0, "The server took 1 of the last 2 recordings, 2.0 KB of "
+                                          "4.0 KB."),
+                ([], 2, None)))):
+            with self.subTest(said, delete=delete), self.copy(self.tmp / f"copy {number}"), \
+                    self.answers(api.TOLD), \
+                    mock.patch.object(api.Api, "status", return_value={"time": 0}), \
+                    mock.patch.object(api.Api, "upload_stands", side_effect=answers):
+                self.paired()
+                for at in range(2):
+                    self.recording(start=T0 + 300 * at)
+                files.write_json(client_run.uploaded_file(self.dirs), {
+                    one.name: uploader._mark(one) for one in ring.list_segments(
+                        pairing.ring_dir(self.dirs))[:had]})
+                self.assertEqual(self.report(delete).server,
+                                 [*([said] if said else []), self.KEEPS])
+
+    def ring(self):
+        """What is in the ring, each file with its contents."""
+        return {path.name: path.read_bytes() for path in pairing.ring_dir(self.dirs).iterdir()}
+
+    def has_one_of_three(self):
+        """Of three recordings in the ring the server has the first. Returns their names."""
+        names = [self.recording(start=T0 + 300 * number).name for number in range(3)]
+        files.write_json(client_run.uploaded_file(self.dirs), {
+            one.name: uploader._mark(one) for one in ring.list_segments(
+                pairing.ring_dir(self.dirs)) if one.name == names[0]})
+        return names
+
+    def test_a_person_who_keeps_the_recordings_keeps_what_the_server_has_too(self):
+        """Whether the server had it before or takes it now, and whether it says that it has
+        deleted that stretch itself."""
+        self.paired()
+        for answer in ({"complete": True}, {"complete": True, "deleted": True}):
+            with self.subTest(answer=answer):
+                self.paired()
+                _, *waiting = self.has_one_of_three()
+                self.put(pairing.ring_dir(self.dirs) / "a-20260314T101500.mkv", 0)
+                before = self.ring()
+                with self.answers(api.TOLD) as told, mock.patch.object(
+                        api.Api, "upload_stands", return_value=answer) as asked, \
+                        mock.patch.object(leaving, "deliver_the_last") as usual:
+                    report = self.report(delete=False)
+                self.assertEqual([call.args[0] for call in asked.mock_calls], waiting)
+                self.assertEqual((self.ring(), usual.mock_calls), (before, []))
+                told.assert_called_once()
+                self.assertEqual(report.removed, ["This computer no longer records for Acme Ltd."])
+                self.assertEqual(self.said, ["Offering the last recordings to the server first, "
+                                             "for at most 30 seconds."])
+                self.assertEqual("The server took none of the last 2 recordings, 4.0 KB."
+                                 in report.server, "deleted" in answer, report.server)
+
+    def test_a_recording_that_a_deletion_covers_is_not_delivered(self):
+        """Something of the stretch is still here, and the server would take it. The person had it
+        deleted, so no server gets it now either."""
+        for delete in (False, True):
+            with self.subTest(delete=delete), self.copy(self.tmp / f"copy {delete}"), \
+                    self.answers(api.TOLD), \
+                    mock.patch.object(api.Api, "delete", side_effect=api.Unreachable("away")), \
+                    mock.patch.object(api.Api, "status", return_value={"time": 0}), \
+                    mock.patch.object(api.Api, "upload_stands",
+                                      return_value={"complete": True}) as asked:
+                known = self.paired()
+                covered, *others = [self.recording(start=T0 + 300 * number) for number in range(3)]
+                deletions.add(self.dirs, T0, T0 + 300, known)
+                self.report(delete)
+                self.assertEqual([call.args[0] for call in asked.mock_calls],
+                                 [path.name for path in others])
+                self.assertTrue(covered.exists(), "its removal is another step")
+
+    def test_with_nothing_to_deliver_nothing_is_said_of_it(self):
+        self.paired()
+        with self.answers(api.TOLD), mock.patch.object(api.Api, "upload_stands") as asked:
+            self.report(delete=False)
+        self.assertEqual((self.said, asked.mock_calls), ([], []))
+
+    def test_a_server_that_refuses_or_is_away_keeps_nobody_from_leaving(self):
+        for error in (api.Unreachable("away"), api.Refused(507, {"error": "full"})):
+            with self.subTest(error=error), self.answers(api.NOT_TOLD), \
+                    mock.patch.object(api.Api, "upload_stands", side_effect=error):
+                self.paired()
+                self.recording()
+                before = self.ring()
+                self.report(delete=False)
+                self.assertTrue(self.left)
+                self.assertEqual(self.ring(), before)
+
+    def test_nothing_is_delivered_or_removed_where_the_place_of_the_ring_is_not_known(self):
+        self.paired()
+        self.has_one_of_three()
+        before = self.ring()
+        for root in ("recordings", 7):
+            for delete in (True, False):
+                with self.subTest(root=root, delete=delete), self.answers(api.TOLD), \
+                        mock.patch.object(api.Api, "upload_stands") as asked, \
+                        mock.patch.object(leaving, "deliver_the_last") as usual:
+                    self.paired()
+                    files.write_json(self.dirs.config / "recorder.json", {"root": root})
+                    self.report(delete)
+                    self.assertTrue(self.left)
+                    self.assertIsNone(pairing.load(self.dirs))
+                    self.assertEqual((asked.mock_calls, usual.mock_calls, self.said), ([], [], []))
+                    (self.dirs.config / "recorder.json").unlink()
+                    self.assertEqual(self.ring(), before)
+
+    def test_leave_does_as_before_where_the_ring_is_not_to_be_kept(self):
+        for keep in (False, True):
+            with self.subTest(keep=keep), self.answers(api.TOLD):
+                self.paired()
+                first, *others = self.has_one_of_three()
+                left = leaving.leave(self.dirs, deliver=lambda dirs: False, keep_ring=keep)
+                self.assertEqual(sorted(self.ring()), sorted([first, *others] if keep else others))
+                self.assertEqual([one.name for one in left.recordings], [] if keep else others)
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_where_a_link_is_in_the_way_the_pairing_stays_and_nothing_changes(self):
+        """In the place of each file that a leaving writes or removes, and of the directories."""
+        away = self.tmp / "elsewhere"
+        elsewhere = self.put(away / "x", 7)
+        names = [("config", name) for name in ("client.json", "reader.json")] + [
+            ("state", name) for name in (
+                "paired", "paused", "uploaded.json", "unanswered.json", "deliver-now.request",
+                "reader-status.json", "deletions.json", "deletions", "ring-kept")]
+        for number, (group, name) in enumerate([*names, ("config", ""), ("state", "")]):
+            with self.subTest(group=group, name=name), self.copy(self.tmp / f"copy {number}"):
+                self.paired()
+                self.recording()
+                path = getattr(self.dirs, group) / name
+                if name == "deletions.json":
+                    files.write_json(path, [])
+                if path.exists():
+                    elsewhere = away / str(number)
+                    path.rename(elsewhere)
+                os.symlink(elsewhere, path)
+                before = listing(self.tmp / f"copy {number}", away)
+                with mock.patch.object(api.Api, "leave") as told:
+                    status, out, _ = self.uninstall("--yes", "--delete-data")
+                self.assertEqual(listing(self.tmp / f"copy {number}", away), before)
+                self.assertEqual((told.mock_calls, status), ([], 1))
+                said = (f"  This computer stays paired with Acme Ltd, because {path} is a link, "
+                        "and this command changes nothing at a link or behind one. JobOS's "
+                        "directories and the recordings stay as they are until the pairing has "
+                        f"ended. `{uninstall._jobos('client', 'leave')}` ends it, and "
+                        f"`{uninstall._jobos('uninstall')}` then goes on.\n")
+                plan, _, summary = out.partition("JobOS is not wholly removed from this computer.")
+                self.assertIn(said[2:], plan)
+                self.assertIn(said, summary)
+                for untrue in ("the pairing with", "logs and working files", "the recordings, ",
+                               "the tool `jobos` of uv"):
+                    self.assertNotIn(untrue, plan)
+                self.assertNotIn("Removing the files.", out)
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_an_error_once_the_pairing_is_forgotten_is_not_said_as_still_paired(self):
+        """The files stay, and the next run removes what is left of it."""
+        self.paired()
+        with self.answers(api.TOLD), mock.patch.object(
+                reader_run, "forget", side_effect=PermissionError(13, "Permission denied", "/x/y")):
+            report = self.report()
+        self.assertEqual((self.left, pairing.load(self.dirs)), (False, None))
+        self.assertEqual(report.removed, ["This computer no longer records for Acme Ltd."])
+        self.assertEqual(report.left, [
+            "What was noted of the pairing is not all removed: /x/y cannot be used: Permission "
+            "denied. Run again, `jobos uninstall` removes what is still there."])
+
+    def test_a_pairing_that_cannot_be_read_after_an_error_is_taken_to_be_there(self):
+        self.paired()
+        plan, report = uninstall.look(self.dirs), uninstall.Report()
+        with mock.patch.object(pairing, "load", side_effect=PermissionError(13, "x")):
+            self.assertFalse(uninstall._leave(plan, True, report, mock.Mock()))
+        self.assertTrue(report.left[0].startswith("This computer is still paired: "))
+
+    def test_the_line_for_a_server_on_another_computer_names_no_home_of_this_one(self):
+        with self.copy(self.tmp / "named"), self.answers(api.NOT_TOLD):
+            self.paired()
+            self.assertIn("; `jobos server revoke c_0123456789ab` ends the pairing there.",
+                          str(self.report().server))
+
+    @unittest.skipUnless(os.name == "posix", "makes a link")
+    def test_a_deletion_that_waits_is_given_up_without_a_change_at_a_link(self):
+        """On a computer that is not paired, so that nobody can be asked. Of one that the server
+        has carried out, and of which it has something left to remove, nothing is said."""
+        known = self.paired()
+        deletions.add(self.dirs, T0, T0 + 600, known)
+        deletions.note(self.dirs, deletions.add(self.dirs, T0 + 900, T0 + 1200, known),
+                       answer={**DELETED, "unfinished": 1})
+        pairing.clear(self.dirs)
+        path = deletions.deletions_file(self.dirs)
+        path.rename(self.tmp / "elsewhere.json")
+        os.symlink(self.tmp / "elsewhere.json", path)
+        before = (self.tmp / "elsewhere.json").read_bytes()
+        for delete in (True, False):
+            [said] = self.report(delete).server
+            self.assertIn("has not deleted what this computer recorded from", said)
+            self.assertTrue(self.left)
+            self.assertEqual(os.readlink(path), str(self.tmp / "elsewhere.json"))
+            self.assertEqual((self.tmp / "elsewhere.json").read_bytes(), before)
+
+    def test_a_deletion_that_the_server_did_not_take_is_said_with_its_stretch(self):
+        known = self.paired()
+        deletions.add(self.dirs, T0, T0 + 600, known)
+        with self.answers(api.NOT_TOLD), \
+                mock.patch.object(api.Api, "delete", side_effect=api.Unreachable("away")):
+            report = self.report()
+        [said] = report.server[2:]
+        self.assertRegex(said, r"\AThe server at http://192\.0\.2\.10:8760 has not deleted what "
+                               r"this computer recorded from .+ to .+: this computer is no longer "
+                               r"paired with it\. What it has of that time stays there until its "
+                               r"owner deletes it\.\Z")
+
+    def test_of_a_deletion_only_the_servers_part_is_said_at_the_end(self):
+        """What was still here of the stretch goes with the recorder's files."""
+        known = self.paired()
+        self.recording()
+        self.assertTrue(deletions.add(self.dirs, T0, T0 + 600, known).here)
+        with self.answers(api.NOT_TOLD), \
+                mock.patch.object(api.Api, "delete", side_effect=api.Unreachable("away")):
+            [said] = self.report().server[2:]
+        self.assertTrue(said.endswith("What it has of that time stays there until its owner "
+                                      "deletes it."), said)
+
+    def test_a_deletion_that_the_server_takes_now_is_not_said_to_be_left(self):
+        """Nor is one of which something is left to be removed there: the server goes on with it."""
+        for unfinished in (0, 2):
+            with self.subTest(unfinished=unfinished), self.answers(api.TOLD), \
+                    mock.patch.object(api.Api, "delete", return_value={
+                        **DELETED, "unfinished": unfinished}) as asked:
+                deletions.add(self.dirs, T0, T0 + 600, self.paired())
+                self.assertEqual(self.report().server, [self.KEEPS])
+                self.assertEqual(asked.call_args.args[1:], (T0, T0 + 600))
+
+    def test_a_deletion_that_waits_on_a_computer_that_is_not_paired_is_given_up(self):
+        known = self.paired()
+        deletions.add(self.dirs, T0, T0 + 600, known)
+        pairing.clear(self.dirs)
+        report = self.report()
+        self.assertEqual((report.removed, len(report.server)), ([], 1))
+
+    def test_a_computer_that_is_not_paired_leaves_nobody(self):
+        self.server_is_here()
+        with mock.patch.object(leaving, "leave") as leave:
+            report = self.report()
+        self.assertEqual((leave.mock_calls, report.server, self.left), ([], [], True))
+
+    def test_a_leaving_that_fails_is_noted_and_the_roles_end_all_the_same(self):
+        self.paired()
+        self.entry("client")
+        refused = PermissionError(13, "Permission denied", str(self.dirs.config / "client.json"))
+        with mock.patch.object(leaving, "leave", side_effect=refused):
+            report = self.report()
+        self.assertFalse(self.left)
+        self.assertEqual(report.left, [
+            f"This computer is still paired: {self.dirs.config / 'client.json'} cannot be used: "
+            "Permission denied. `jobos client leave` ends the pairing, and `jobos uninstall` then "
+            "goes on."])
+        self.assertEqual(report.removed, ["Nothing starts the recorder at login any more: the "
+                                          "systemd user unit jobos-client.service is removed."])
+
+
+class Keeping(Steps):
+    """The recorder ends for a person who keeps the recordings."""
+
+    def setUp(self):
+        super().setUp()
+        self.known, self.kept = self.paired(), []
+        self.covered = self.recording()
+        self.names = [self.recording(start=T0 + 300 * number).name for number in (1, 2)]
+        self.waits = deletions.add(self.dirs, T0, T0 + 300, self.known)
+        self.before = self.there()
+
+    def there(self):
+        """The ring, the pairing and the list of deletions, to the byte. The lock that keeps the
+        ring is not looked at: Windows lets nobody read a file while it is locked."""
+        found = listing(self.dirs.data, self.dirs.config, self.dirs.state,
+                        but=client_run.kept_dir(self.dirs))
+        return {path: known[1:] for path, known in found.items() if path != str(self.dirs.state)}
+
+    def ends(self, runs=True, ending=lambda: None):
+        """End the recorder. `ending` is what happens in that moment. Returns what is still
+        there."""
+        runs, held = [runs], contextlib.ExitStack()
+
+        def stop(*_):
+            self.kept.append(client_run.ring_is_kept(self.dirs))
+            self.assertEqual(self.there(), self.before, "a kill now would leave it so")
+            ending()
+            runs.clear()
+            return []
+
+        with mock.patch.object(autostart, "runs", lambda role: role == "client" and any(runs)), \
+                mock.patch.object(uninstall, "_stop", stop):
+            return uninstall._end_recorder(uninstall.look(self.dirs), True, uninstall.Report(),
+                                           mock.Mock(), held)
+
+    def test_no_pass_is_made_and_every_file_is_in_its_place(self):
+        """Neither the last one of a recorder that ends nor one of its loop."""
+        def passes():
+            loop = client_run._Loop(self.dirs, 15.0, 0.0)
+            self.assertEqual((client_run.deliver_the_rest(self.dirs), loop.step()), (None, 15.0))
+            loop.close()
+
+        with mock.patch.object(api, "Api", side_effect=AssertionError("a server is asked")), \
+                mock.patch.object(client_run, "Api", side_effect=AssertionError("as well")):
+            self.assertEqual(self.ends(ending=passes), set())
+        self.assertEqual((self.kept, client_run.ring_is_kept(self.dirs)), ([True], False))
+        self.assertEqual(self.there(), self.before)
+        self.assertFalse(client_run.kept_dir(self.dirs).exists())
+
+    def test_a_pass_that_had_begun_takes_nothing_out(self):
+        """The answer can come while the recorder delivers. At the end of the pass the server has
+        the recordings, or it says of their stretch that it has deleted it. What an earlier pairing
+        has left is set aside by a pass, and stays in the ring as well."""
+        older = self.recording(start=T0 - 2 * 86400)
+        for answer in ({"complete": True}, {"complete": True, "deleted": True}):
+            with self.subTest(answer=answer), contextlib.ExitStack() as held:
+                asked = []
+
+                def stands(_, name, *more):
+                    if not asked:
+                        held.enter_context(client_run.ring_kept(self.dirs))
+                    asked.append(name)
+                    return answer
+
+                with mock.patch.object(api.Api, "status", return_value={"time": 0}), \
+                        mock.patch.object(api.Api, "upload_stands", stands):
+                    client_run.deliver_the_rest(self.dirs)
+                self.assertEqual(asked, self.names)
+                self.assertEqual([one.name for one in ring.list_segments(self.covered.parent)],
+                                 [older.name, self.covered.name, *self.names])
+            files.remove(client_run.uploaded_file(self.dirs))
+
+    def test_passes_are_made_again_after_an_interruption(self):
+        def interrupted():
+            raise KeyboardInterrupt
+
+        with self.assertRaises(KeyboardInterrupt):
+            self.ends(ending=interrupted)
+        self.assertFalse(client_run.ring_is_kept(self.dirs))
+        self.assertEqual(self.there(), self.before)
+
+    def test_a_command_that_is_killed_leaves_nothing_that_keeps_a_later_recorder_from_it(self):
+        """The recorder that runs later delivers, and none of what the person had deleted."""
+        holds = ("import time\nfrom jobos import paths\nfrom jobos.client import run\n"
+                 "with run.ring_kept(paths.dirs()):\n    print('ready', flush=True)\n"
+                 "    time.sleep(60)\n")
+        command = subprocess.Popen([sys.executable, "-c", holds], stdout=subprocess.PIPE,
+                                   cwd=Path(__file__).parent.parent)
+        self.addCleanup(self.ended, command)
+        self.assertEqual(command.stdout.readline().strip(), b"ready")
+        self.assertTrue(client_run.ring_is_kept(self.dirs))
+        self.ended(command)
+        self.assertEqual(self.there(), self.before)
+        with mock.patch.object(api.Api, "status", return_value={"time": 0}), mock.patch.object(
+                api.Api, "upload_stands", return_value={"complete": True}) as asked:
+            client_run.deliver_the_rest(self.dirs)
+        self.assertEqual([call.args[0] for call in asked.mock_calls], self.names)
+
+    @unittest.skipUnless(os.name == "posix", "makes a link")
+    def test_no_pass_is_made_over_a_ring_behind_a_link_whatever_was_answered(self):
+        """The plan says that nothing there is delivered or deleted. So the recorder ends before the
+        server is told, and makes no pass."""
+        away, order = self.tmp / "films", []
+        self.covered.parent.rename(away)
+        os.symlink(away, self.covered.parent)
+
+        def stop(*_):
+            order.append(client_run.ring_is_kept(self.dirs))
+            self.assertIsNone(client_run.deliver_the_rest(self.dirs))
+            return []
+
+        def leave(*_):
+            order.append("told")
+            return api.TOLD
+
+        with mock.patch.object(autostart, "runs", lambda role: role == "client" and not order), \
+                mock.patch.object(uninstall, "_stop", stop), \
+                mock.patch.object(api.Api, "leave", side_effect=leave), \
+                mock.patch.object(api.Api, "delete", return_value={"number": 1}), \
+                mock.patch.object(api.Api, "upload_stands") as asked:
+            self.uninstall("--yes", "--delete-data")
+        self.assertEqual((order, asked.mock_calls), ([True, "told"], []))
+        self.assertEqual([one.name for one in ring.list_segments(away)],
+                         [self.covered.name, *self.names])
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_a_link_in_the_place_of_the_lock_is_not_followed(self):
+        """The pairing stays then, and the recorder ends as it does without this command."""
+        kept, away = client_run.kept_dir(self.dirs), self.tmp / "elsewhere"
+        away.mkdir()
+        kept.mkdir()
+        for path, target in ((kept / "recorder.lock", away / "x"), (kept, away)):
+            with self.subTest(path.name):
+                if path == kept:
+                    files.remove(kept / "recorder.lock")
+                    kept.rmdir()
+                os.symlink(target, path)
+                self.kept.clear()
+                self.assertEqual((self.ends(), self.kept), (set(), [False]))
+                self.assertEqual((os.readlink(path), os.listdir(away)), (str(target), []))
+
+    def test_the_lock_leaves_no_directory_that_was_not_there(self):
+        """Somebody can have removed the state directory while the recorder runs."""
+        shutil.rmtree(self.dirs.state)
+        with client_run.ring_kept(self.dirs):
+            self.assertTrue(client_run.ring_is_kept(self.dirs))
+        self.assertFalse(self.dirs.state.exists())
+
+    def test_a_lock_that_cannot_be_made_leaves_nothing_behind(self):
+        """On a disk that locks no file, with a state directory there and without one."""
+        for there in (True, False):
+            with self.subTest(there):
+                if not there:
+                    shutil.rmtree(self.dirs.state)
+                before = self.there()
+                with mock.patch.object(supervisor, "_lock", side_effect=OSError(
+                        errno.ENOLCK, "No locks available")), \
+                        self.assertRaisesRegex(OSError, "No locks available"), \
+                        client_run.ring_kept(self.dirs):
+                    self.fail("the ring is not kept")
+                self.assertEqual(self.there(), before)
+                self.assertFalse(client_run.kept_dir(self.dirs).exists())
+                self.assertEqual(self.dirs.state.exists(), there)
+
+    def test_a_second_command_leaves_the_lock_of_the_first(self):
+        with client_run.ring_kept(self.dirs):
+            with self.assertRaisesRegex(OSError, "another program holds it"), \
+                    client_run.ring_kept(self.dirs):
+                self.fail("the ring is kept twice")
+            self.assertTrue(client_run.ring_is_kept(self.dirs))
+
+    def test_two_commands_at_once_do_not_both_go_on(self):
+        with client_run.ring_kept(self.dirs):
+            with self.assertRaisesRegex(OSError, "another program holds it"):
+                self.ends()
+
+    def test_without_a_recorder_that_runs_nothing_is_made_for_it(self):
+        self.assertEqual((self.ends(runs=False), self.kept), (set(), []))
+        self.assertFalse(client_run.kept_dir(self.dirs).exists())
+
+
+class Unheld(Steps):
+    """A recorder runs whose recordings stay, and the lock that keeps them in the ring while it ends
+    cannot be made. It is not ended, and the computer stays paired as long as it runs."""
+
+    NOT_ENDED = ("At its end it delivers once more, which can take recordings out of the ring that "
+                 "stay, and the lock that keeps them there cannot be made: ")
+    HEAD = "JobOS is not wholly removed from this computer.\n"
+
+    def refused(self, recorder, home, *words):
+        """Run the command beside this recorder. Returns the plan and the summary, after a look at
+        what it must not have changed below `home`: everything, and that the recorder runs."""
+        before = listing(home)
+        status, out, _ = self.uninstall("--yes", *words)
+        self.assertEqual((status, recorder.poll(), listing(home)), (1, None, before))
+        plan, _, summary = out.partition(self.HEAD)
+        self.assertTrue(plan.startswith("Nothing of JobOS can be removed from this computer now."))
+        self.assertNotIn("could not go on", summary)
+        self.assertIn("\nCould not be removed:\n  The recorder is not ended", summary)
+        self.assertRegex(summary, r"\n  JobOS's directories stay as they are: /.+\n")
+        self.assertIn("\n  The tool stays, so that ", summary)
+        for untrue in ("the recorder, which runs now", "the pairing with", "working files",
+                       "the tool `jobos` of uv"):
+            self.assertNotIn(untrue, plan)
+        return plan, summary
+
+    def goes_on(self, said, *expected):
+        """Do what a sentence says: run the commands of JobOS in it, in their order."""
+        lines = re.findall("`(jobos [^`]*)`", said)
+        self.assertEqual([line.partition(uninstall._jobos())[2].strip() for line in lines],
+                         list(expected))
+        for line in lines:
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.chdir(self.here):
+                words = shlex.split(line)[1:]
+                status = cli.main([*words, *["--yes"] * (words[-1] == "uninstall")])
+            self.assertEqual(status, 0, f"{line}\n{out.getvalue()}")
+
+    def refuses(self, error, *words, runs=True):
+        """Run the command where the system refuses the lock with `error`, which no look tells.
+        Returns the plan and the summary."""
+        with mock.patch.object(uninstall, "_runs", lambda role, *_: role == "client" and runs), \
+                mock.patch.object(supervisor, "_lock", side_effect=error), \
+                mock.patch.object(uninstall, "_stop", return_value=[]) as self.stopped, \
+                mock.patch.object(api.Api, "leave", return_value=api.TOLD) as self.told:
+            status, out, _ = self.uninstall("--yes", *words)
+        self.assertEqual(status, 1)
+        plan, _, summary = out.partition(self.HEAD)
+        self.assertNotIn("The recorder is not ended", plan)
+        return plan, summary
+
+    @unittest.skipUnless(os.name == "posix", "makes a link, and ends a program with a signal")
+    def test_a_recorder_of_a_computer_that_is_not_paired_ends(self):
+        """It delivers nothing at its end, so nothing has to keep it from the ring."""
+        paths.prepare(self.dirs)
+        kept, recorder = self.recording(), self.recorder()
+        self.dirs.state.rename(self.tmp / "disk")
+        os.symlink(self.tmp / "away", self.dirs.state)
+        _, out, _ = self.uninstall("--yes")
+        self.assertIsNotNone(recorder.poll())
+        self.assertTrue(kept.exists())
+        self.assertNotIn("is not ended", out)
+
+    def test_who_has_the_recordings_deleted_too_needs_no_lock(self):
+        """What the recorder takes out of the ring at its end was to go. It ends as before."""
+        self.paired()
+        self.recording()
+        with mock.patch.object(leaving, "deliver_the_last", return_value=False):
+            _, summary = self.refuses(OSError(errno.ENOLCK, "No locks available"), "--delete-data")
+        self.assertEqual(len(self.stopped.mock_calls), 1)
+        self.assertNotIn("The recorder is not ended", summary)
+
+    def test_a_recorder_of_which_it_cannot_be_told_is_not_ended_either(self):
+        self.paired()
+        _, summary = self.refuses(OSError(errno.ENOLCK, "No locks available"), runs=None)
+        self.assertEqual(self.stopped.mock_calls, [])
+        self.assertIn("  The recorder, if it runs, which cannot be told, is not ended. "
+                      f"{self.NOT_ENDED}", summary)
+
+
+class StillRuns(Steps):
+    """A recorder has not ended, for whatever reason. Its files are open, so nothing of the ring can
+    be offered to the server, and the computer stays paired until it has ended."""
+
+    WAITS = "\n  This computer stays paired with Acme Ltd until the recorder has ended. "
+    LATE = (" As long as it runs it delivers as before, and what the server has then leaves this "
+            "computer.")
+
+    def runs_beside(self, *words):
+        """The command, beside a server that takes everything. Returns its status and its output,
+        what was offered to the server and how often it was told that the computer leaves."""
+        with mock.patch.object(api.Api, "leave", return_value=api.TOLD) as told, \
+                mock.patch.object(api.Api, "status", return_value={"time": 0}), \
+                mock.patch.object(api.Api, "upload_stands",
+                                  return_value={"complete": True}) as asked:
+            status, out, _ = self.uninstall("--yes", *words)
+        return status, out, [call.args[0] for call in asked.mock_calls], len(told.mock_calls)
+
+    def test_a_recorder_of_which_it_cannot_be_told_keeps_it_as_well(self):
+        self.paired()
+        self.recording()
+        for words in ((), ("--delete-data",)):
+            with self.subTest(words), mock.patch.object(
+                    uninstall, "_runs", lambda role, *_: None if role == "client" else False):
+                status, out, asked, told = self.runs_beside(*words)
+                self.assertEqual((status, asked, told), (1, [], 0))
+                self.assertIsNotNone(pairing.load(self.dirs))
+                self.assertIn(f"{self.WAITS}1 recording that no server has is offered to it when "
+                              f"`jobos uninstall` goes on.{'' if words else self.LATE}\n", out)
+
+    def test_a_recorder_that_has_ended_does_not_keep_it_whatever_can_start_it_again(self):
+        """It is asked to end while the computer is still paired, and while it can make no pass of
+        its own, whatever was answered."""
+        for number, words in enumerate(((), ("--delete-data",))):
+            with self.subTest(words), self.copy(self.tmp / f"copy {number}"):
+                self.paired()
+                recorded, ended = self.recording(), []
+
+                def stop(*_):
+                    ended.append((pairing.load(self.dirs) is not None,
+                                  client_run.ring_is_kept(self.dirs)))
+                    return []
+
+                # Not in the look, after which no answer has the recordings removed.
+                with mock.patch.object(uninstall, "_stop", stop), mock.patch.object(
+                        uninstall, "_at_login", lambda *_: (
+                            "", ("Mine starts it.",) if ended else ())), \
+                        mock.patch.object(uninstall, "_runs", lambda role, *_: (
+                            role == "client" and not ended)):
+                    status, out, asked, told = self.runs_beside(*words)
+                self.assertEqual((status, ended, asked, told),
+                                 (1, [(True, True)], [recorded.name], 1))
+                self.assertIsNone(pairing.load(self.dirs))
+                self.assertNotIn("This computer stays paired", out)
+
+    def test_on_windows_no_signal_is_sent_to_it(self):
+        """That system has none that one program can send another."""
+        ring_ = uninstall.look(self.dirs).ring
+        goes_on = [mock.call(4711, signal.SIGCONT)] if os.name == "posix" else None
+        with mock.patch.object(client_cli, "_recorder_pid", return_value=4711), \
+                mock.patch.object(client_cli, "_stop", return_value=0) as asked, \
+                mock.patch.object(os, "kill") as sent:
+            for system, signals in (("win32", []), *(
+                    [("darwin", goes_on), ("linux", goes_on)] if goes_on else [])):
+                with self.subTest(system), \
+                        mock.patch.object(autostart, "_system", return_value=system):
+                    self.assertEqual(uninstall._stop("client", self.dirs, ring_), [])
+                    self.assertEqual((sent.mock_calls, len(asked.mock_calls)), (signals, 1))
+                sent.reset_mock(), asked.reset_mock()
+
+    def test_a_line_that_nobody_has_tried_is_given(self):
+        """The list of the programs shows the recorder. It has not been sent the signal of `kill`
+        yet where no status file names it, or where its settings do not say in which directory that
+        file is. On Windows no signal is sent at all, and none to a server on any system."""
+        self.listed = [uninstall.Process(4711, 1, "client", self.dirs)]
+        way = ("The recorder still runs. End it with Ctrl-C in the terminal that it runs in, or "
+               "with `kill 4711`. ")
+        self.assertTrue(self.report().left[0].startswith(f"{way}Until then "))
+        plan = uninstall.look(self.dirs)
+        with mock.patch.object(client_cli, "_recorder_pid", return_value=4711):
+            self.assertEqual(uninstall._or_with("client", 4711, plan), ".")
+            self.assertEqual(uninstall._or_with("server", 4711, plan), ", or with `kill 4711`.")
+            with mock.patch.object(autostart, "_system", return_value="win32"):
+                self.assertEqual(uninstall._or_with("client", 4711, plan),
+                                 ", or with `taskkill /T /F /PID 4711`.")
+            files.write_json(self.dirs.config / "recorder.json", {"root": "recordings"})
+            self.assertTrue(self.report().left[0].startswith(f"{way}The reason: "))
+
+
+class Roles(Steps):
+    def test_a_role_that_does_not_run_loses_what_starts_it(self):
+        ways = [self.entry(role) for role in uninstall.ROLES]
+        other = self.neighbor(ways[0].path, "mine.service")
+        before = len(self.changes())
+        report = self.report()
+        self.assertEqual(report.removed, [
+            "Nothing starts the recorder at login any more: the systemd user unit "
+            "jobos-client.service is removed.",
+            "Nothing starts the server at login any more: the systemd user unit "
+            "jobos-server.service is removed."])
+        self.assertEqual((report.left, self.still), ([], set()))
+        self.assertEqual(self.said, ["Removing what starts the recorder at login.",
+                                     "Removing what starts the server at login."])
+        self.assertEqual(self.changes()[before:], disabled("client") + disabled("server"))
+        self.assertEqual(os.listdir(other.parent), [other.name])
+        self.whole(other)
+
+    LINK = "the link {}, with which systemd started the {} at login and whose unit is gone, in {}"
+
+    def wanted(self, role, to=None):
+        """The link that systemd makes for the unit of this role where it starts it at login. It
+        leads to that unit, or to `to`."""
+        path = autostart._Systemd(role).path
+        link = path.parent / "default.target.wants" / path.name
+        link.parent.mkdir(parents=True, exist_ok=True)
+        os.symlink(to or path, link)
+        return link
+
+    @unittest.skipUnless(os.name == "posix", "makes links")
+    def test_the_link_of_a_role_that_is_not_ended_is_left_with_it(self):
+        """A server that this computer is still paired with, or a recorder that is not ended. The
+        next run finds the link."""
+        for role, other in (("server", "client"), ("client", "server")):
+            with self.subTest(role), self.copy(self.tmp / f"of the {role}"):
+                [(own, token)] = self.server_is_here(["desk"])
+                self.paired(client=own.id, token=token)
+                left, goes = self.wanted(role), self.wanted(other)
+                shut = mock.patch.object(uninstall, "_no_lock", lambda dirs: uninstall.Unheld(
+                    "x", dirs.state))
+                if role == "server":
+                    self.dirs.state.rename(self.tmp / "disk")
+                    os.symlink(self.tmp / "disk", self.dirs.state)
+                    shut = contextlib.nullcontext()
+                else:
+                    self.recorder()
+                    self.server_runs()
+                with shut:
+                    removed = str(uninstall.look(self.dirs).removed)
+                    self.uninstall("--yes")
+                self.assertEqual((left.name in removed, left.is_symlink()), (False, True))
+                if role == "server":
+                    self.assertEqual((goes.name in removed, goes.is_symlink()), (True, False))
+
+    @unittest.skipUnless(os.name == "posix" and os.getuid() != 0, "shuts a directory")
+    def test_a_link_of_systemd_that_cannot_be_removed_is_named_with_its_line(self):
+        link = self.wanted("server")
+        link.parent.chmod(0o500)
+        self.addCleanup(link.parent.chmod, 0o700)
+        status, out, _ = self.uninstall("--yes")
+        self.assertEqual(status, 1)
+        self.assertIn(f"  {link} cannot be used: Permission denied. With that link systemd started "
+                      f"the server at login. `rm {shlex.quote(str(link))}` removes it.\n", out)
+        self.assertNotIn("is removed. With that link", out)
+
+    def test_with_nothing_there_nothing_is_ended_and_nothing_is_said(self):
+        report = self.report()
+        self.assertEqual((report, self.still, self.said), (uninstall.Report(), set(), []))
+        self.assertIsNone(self.manager())
+
+    @unittest.skipUnless(os.name == "posix", "ends a program with a signal")
+    def test_a_recorder_that_its_entry_started_ends_with_the_entry(self):
+        recorder = self.recorder()
+        self.entry("client")
+        self.tool("systemctl", "--user", "restart", UNITS["client"])
+        asked = autostart._do
+
+        def systemd(name, *words):
+            if "--now" in words:
+                recorder.terminate()
+                recorder.wait()
+            asked(name, *words)
+
+        with mock.patch.object(autostart, "_do", systemd), \
+                mock.patch.object(client_cli, "_stop") as stop:
+            report = self.report()
+        self.assertEqual(stop.mock_calls, [], "there was nothing left to end")
+        self.assertEqual(report.removed, [
+            "The recorder has ended, and nothing starts it at login any more: the systemd user "
+            "unit jobos-client.service is removed."])
+        self.assertEqual((report.left, self.still), ([], set()))
+
+    @unittest.skipUnless(os.name == "posix", "ends a program with a signal")
+    def test_roles_that_a_person_started_are_ended_as_the_stop_commands_end_them(self):
+        recorder, server = self.recorder(), self.server_runs()
+        self.entry("server")
+        report = self.report()
+        self.assertEqual(recorder.poll(), -signal.SIGTERM)
+        self.assertFalse(server.is_alive() and running.find(self.dirs))
+        self.assertEqual(report.removed, [
+            "The recorder has ended.",
+            "The server has ended, and nothing starts it at login any more: the systemd user unit "
+            "jobos-server.service is removed."])
+        self.assertEqual(self.said, ["Ending the recorder.", "Ending the server."])
+        self.assertEqual((report.left, self.still), ([], set()))
+
+    @unittest.skipUnless(os.name == "posix", "ends a program with a signal")
+    def test_a_recorder_that_does_not_end_is_named_with_the_way_to_end_it(self):
+        recorder = self.recorder(minds=False)
+        self.listed = [uninstall.Process(recorder.pid, 1, "client", self.dirs)]
+        with mock.patch.object(client_cli, "STOP_SECONDS", 0.5):
+            report = self.report()
+        self.assertIsNone(recorder.poll())
+        self.assertEqual(self.still, {"client"})
+        self.assertEqual(report.removed, [])
+        self.assertEqual(report.left, [
+            "The recorder still runs. End it with Ctrl-C in the terminal that it runs in. The "
+            "reason: the recorder did not end within 0.5 seconds. Until then everything that the "
+            "recorder uses stays. `jobos uninstall` then goes on with it."])
+
+    def test_a_server_that_does_not_end_is_named(self):
+        self.server_runs()
+        for ended, why in ((False, "the server did not end within 15 seconds"),
+                           (running.Refused("what answers did not show it"),
+                            "what answers did not show it"),
+                           (PermissionError(13, "Permission denied", "/x/owner-token"),
+                            "/x/owner-token cannot be used: Permission denied")):
+            with self.subTest(why=why), mock.patch.object(
+                    running, "stop", side_effect=[ended]):
+                report = self.report()
+                self.assertEqual(self.still, {"server"})
+                self.assertEqual(report.left, [
+                    "The server still runs. End it with Ctrl-C in the terminal that it runs in. "
+                    f"The reason: {why}. Until then everything that the server uses stays. `jobos "
+                    "uninstall` then goes on with it."])
+
+    def wrote(self, held, name="server.json"):
+        """The file in which the server says of itself that it runs."""
+        path = paths.prepare(self.dirs).state / name
+        path.write_text(held if isinstance(held, str) else json.dumps(held), encoding="utf-8")
+        return path
+
+    def test_whether_a_server_runs_is_told_or_not(self):
+        ended = subprocess.Popen([sys.executable, "-c", ""])
+        ended.wait()
+        self.assertIs(running.runs(self.dirs), False)
+        with socket.create_server(("127.0.0.1", 0)) as silent, \
+                mock.patch.object(running, "ANSWER_SECONDS", 0.2):
+            port = silent.getsockname()[1]
+            for held, told in (({"pid": ended.pid, "port": port}, False),
+                               ({"pid": os.getpid(), "port": port}, None),
+                               ({"pid": os.getpid()}, None), ("{", None), ("[]", None), ({}, None),
+                               ({"pid": "x", "port": port}, None)):
+                with self.subTest(held):
+                    self.wrote(held)
+                    self.assertIs(running.runs(self.dirs), told)
+                    self.assertIsNone(running.find(self.dirs))
+        self.server_runs()
+        self.assertIs(running.runs(self.dirs), True)
+        with mock.patch.object(files, "read_json", side_effect=PermissionError(13, "x")):
+            self.assertIsNone(running.runs(self.dirs))
+
+    def test_a_server_that_does_not_answer_is_told_by_the_list_of_the_programs(self):
+        """A number can belong to another program by now, which holds nothing. Where the list shows
+        none, or shows no command line under the number, everything stays."""
+        path = self.wrote({"pid": os.getpid(), "port": 1})
+        untold = ("Whether the server runs cannot be told. End it with Ctrl-C in the terminal that "
+                  f"it runs in. It says that it does in {path}, and nothing answers for it in "
+                  "time. If it does not run, delete that file.")
+        runs = "The server still runs. End it with Ctrl-C in the terminal that it runs in."
+        for listed, said in (
+                ([], None), ([uninstall.Process(os.getpid(), 1, "client", None)], None),
+                ([uninstall.Process(os.getpid() + 1, 1, "", None)], None),
+                (None, untold), ([uninstall.Process(os.getpid(), 1, "", None)], untold),
+                ([uninstall.Process(os.getpid(), 1, "server", None)], runs)):
+            with self.subTest(listed):
+                self.listed = listed
+                report = self.report()
+                self.assertEqual(self.still, {"server"} if said else set())
+                self.assertEqual(self.said, ["Ending the server."] if said else [])
+                self.assertEqual(report.left, [] if said is None else [
+                    f"{said} Until then everything that the server uses stays. `jobos uninstall` "
+                    "then goes on with it."])
+
+    def test_a_role_that_cannot_be_told_and_then_does_not_run_is_said_as_that(self):
+        path, looks = self.wrote("{"), []
+
+        def processes():
+            looks.append(1)
+            if len(looks) == 7:
+                path.unlink()
+            return None
+
+        with mock.patch.object(uninstall, "_processes", processes), \
+                mock.patch.object(uninstall, "GONE_SECONDS", 30), \
+                mock.patch.object(uninstall.time, "sleep") as waits:
+            report = self.report()
+        self.assertEqual((report.removed, self.still), (["The server does not run."], set()))
+        self.assertTrue(waits.mock_calls)
+
+    def test_a_recorder_that_cannot_be_told_is_treated_as_one_that_runs(self):
+        """Its ring is kept while it is asked to end, and what keeps it from being asked is said."""
+        self.paired("http://127.0.0.1:1")
+        plan, report, kept = uninstall.look(self.dirs), uninstall.Report(), []
+
+        def stop(*_):
+            kept.append(client_run.ring_is_kept(self.dirs))
+            return []
+
+        with mock.patch.multiple(uninstall, _stop=stop, _runs=lambda role, *_: None), \
+                contextlib.ExitStack() as held:
+            self.assertEqual(uninstall._end_recorder(plan, True, report, mock.Mock(), held),
+                             {"client"})
+            kept.append(client_run.ring_is_kept(self.dirs))
+        self.assertEqual(kept, [True, True])
+        self.assertEqual(report.left, [
+            "Whether the recorder runs cannot be told. End it with Ctrl-C in the terminal that it "
+            "runs in. Until then everything that the recorder uses stays. `jobos uninstall` then "
+            "goes on with it."])
+        files.write_json(self.dirs.config / "recorder.json", {"root": "recordings"})
+        self.listed = None
+        self.assertIn(" The reason: it is found by its ring, for which its settings give no whole "
+                      "path. ", self.report().left[0])
+
+    def test_a_process_whose_home_is_not_told_is_in_no_line_that_ends_one(self):
+        """Unless the role has answered for the number: by now it can be another program's."""
+        plan = uninstall.look(self.dirs)
+        for listed, number in ((uninstall.Process(4711, 1, "server", self.dirs), 4711),
+                               (uninstall.Process(4711, 1, "server", None), None),
+                               (uninstall.Process(4712, 1, "server", None), None)):
+            with self.subTest(listed):
+                self.wrote({"pid": 4711, "port": 1})
+                self.listed = [listed]
+                self.assertEqual(uninstall._running("server", plan)[1], number)
+        self.listed = [uninstall.Process(4700, 1, "server", None),
+                       uninstall.Process(4711, 4700, "server", None)]
+        with mock.patch.object(running, "find", return_value={"pid": 4711}):
+            self.assertEqual(uninstall._running("server", plan), (True, 4700))
+
+    @unittest.skipUnless(os.name == "posix", "ends a program with a signal")
+    def test_a_recorder_is_named_by_when_its_process_started(self):
+        recorder = self.recorder()
+        plan = uninstall.look(self.dirs)
+        self.listed = [uninstall.Process(recorder.pid, 1, "client", None)]
+        self.assertEqual(uninstall._running("client", plan), (True, recorder.pid))
+        status = pairing.ring_dir(self.dirs) / "status.json"
+        files.write_json(status, {**files.read_json(status), "started": "another"})
+        self.assertEqual(uninstall._running("client", plan), (True, None))
+
+    def test_a_server_whose_process_takes_a_moment_to_go_has_ended(self):
+        """A server removes its state file before its process has ended."""
+        self.server_is_here()
+        files.write_json(self.dirs.state / "server.json", {"pid": 4711, "port": 1})
+        looks = []
+
+        def processes():
+            looks.append(1)
+            if len(looks) == 3:
+                (self.dirs.state / "server.json").unlink()
+            return [uninstall.Process(4711, 1, "server", None)] if len(looks) < 6 else []
+
+        with mock.patch.object(uninstall, "GONE_SECONDS", 30), \
+                mock.patch.object(uninstall, "_processes", processes), \
+                mock.patch.object(uninstall.time, "sleep"):
+            report = self.report()
+        self.assertEqual((report.removed, self.still), (["The server has ended."], set()))
+
+    def test_an_entry_that_cannot_be_removed_is_named_with_the_way_to_remove_it(self):
+        way = self.entry("server")
+        with mock.patch.dict(os.environ, {"FAKE_FAILS": "disable"}):
+            report = self.report()
+        self.assertEqual(self.still, {"server"})
+        self.assertTrue(way.exists())
+        self.assertEqual(report.removed, [])
+        self.assertEqual(report.left, [
+            "What starts the server at login is still there: the systemd user unit "
+            "jobos-server.service. `systemctl --user disable --now jobos-server.service` and then "
+            f"`{uninstall._by_hand(way.path)}` remove it. The reason: `systemctl --user disable "
+            "--now jobos-server.service` failed: Failed to disable unit: Access denied. Until then "
+            "everything that the server uses stays. `jobos uninstall` then goes on with it."])
+
+    def test_an_entry_that_went_is_said_where_its_role_runs_on(self):
+        self.entry("server")
+        self.server_runs()
+        with mock.patch.object(running, "stop", side_effect=running.Refused("no")):
+            report = self.report()
+        self.assertEqual((report.removed, self.still), ([
+            "The systemd user unit jobos-server.service is removed. It started the server at "
+            "login."], {"server"}))
+
+    def test_a_role_that_has_ended_is_said_where_its_entry_stays(self):
+        self.entry("server")
+        self.server_runs()
+        with mock.patch.dict(os.environ, {"FAKE_FAILS": "disable"}):
+            report = self.report()
+        self.assertEqual((report.removed, self.still), (["The server has ended."], {"server"}))
+
+    def test_an_entry_that_is_gone_although_a_step_failed_is_said_and_holds_nothing(self):
+        self.entry("server")
+        with mock.patch.dict(os.environ, {"FAKE_FAILS": "daemon-reload"}):
+            report = self.report()
+        self.assertEqual((self.still, report.removed), (set(), []))
+        self.assertEqual(report.left, [
+            "Of what started the server at login something may be left: `systemctl --user "
+            "daemon-reload` failed: Failed to daemon-reload unit: Access denied."])
+
+    def test_a_role_that_was_started_after_the_look_is_ended_too(self):
+        plan, report = uninstall.look(self.dirs), uninstall.Report()
+        self.assertEqual(plan.roles, ())
+        self.server_runs()
+        self.entry("client")
+        self.assertEqual(uninstall._end_roles(plan, report, mock.Mock()), set())
+        self.assertIsNone(running.find(self.dirs))
+        self.assertEqual(len(report.removed), 2)
+
+    def test_the_entry_and_the_role_of_another_home_are_left(self):
+        other = self.tmp / "another"
+        with self.copy(other):
+            theirs = self.entry("server")
+            self.server_runs()
+        self.entry("server")
+        self.report()
+        self.assertEqual(self.still, set())
+        with self.copy(other):
+            self.assertTrue(theirs.exists())
+            self.assertIsNotNone(running.find(paths.dirs()))
+
+
+class ByHand(Steps):
+
+    def test_each_command_of_jobos_is_for_the_home_of_this_run(self):
+        self.assertEqual(uninstall._jobos("client", "leave"), "jobos client leave")
+        home = self.tmp / "a home"
+        for system, quoted in (("linux", f"'{home}'"), ("darwin", f"'{home}'"),
+                               ("win32", f"'{home}'")):
+            with self.copy(home), mock.patch.object(autostart, "_system", lambda: system):
+                self.assertEqual(uninstall._jobos("uninstall"), f"jobos --home {quoted} uninstall")
+
+    def test_a_home_that_is_named_from_where_the_command_starts_is_given_with_its_whole_path(self):
+        """The line works from any directory. The system tells where a program was started by the
+        real place, also where a link has led there, as to a Mac's temporary directory."""
+        way, home = self.tmp, self.tmp / "a home"
+        home.mkdir()
+        if os.name == "posix":
+            way = self.tmp / "way"
+            os.symlink(self.tmp, way)
+        with contextlib.chdir(way), self.copy("a home"):
+            line, dirs = uninstall._jobos("uninstall"), paths.dirs()
+            self.assertEqual(line, f"jobos --home '{Path.cwd() / 'a home'}' uninstall")
+        named = Path(shlex.split(line)[2] if os.name == "posix" else line.split("'")[1])
+        self.assertTrue(named.is_absolute())
+        self.assertTrue(os.path.samefile(named, home))
+        with self.copy(named):
+            self.assertEqual((uninstall._jobos("uninstall"), paths.dirs().config.resolve()),
+                             (line, dirs.config.resolve()), "the same home, under the same names")
+
+    def test_a_home_on_windows_is_read_as_it_was_named(self):
+        """Also in Windows PowerShell 5.1, which every Windows has. Python writes the path of a
+        whole share with a backslash at its end, in whichever way a person has named it."""
+        for named, line in (
+                ("C:\\a home\\", "jobos --home 'C:\\a home' uninstall"),
+                ("D:\\", "jobos --home D:\\ uninstall"),
+                ("\\\\?\\D:\\", "jobos --home '\\\\?\\D:\\' uninstall"),
+                ("\\\\nas\\films$", "jobos --home '\\\\nas\\films$\\' uninstall"),
+                ("\\\\nas\\my share\\a", "jobos --home '\\\\nas\\my share\\a' uninstall"),
+                ("\\\\nas\\my share", "jobos --home '\\\\nas\\my share' uninstall"),
+                ("\\\\nas\\my\u00a0share", "jobos --home '\\\\nas\\my\u00a0share' uninstall"),
+                ("\\\\?\\UNC\\nas\\my share\\",
+                 "jobos --home '\\\\?\\UNC\\nas\\my share' uninstall")):
+            home = str(PureWindowsPath(named))
+            with self.subTest(home), mock.patch.object(autostart, "_system", lambda: "win32"), \
+                    mock.patch.object(autostart, "_home", lambda: home):
+                said = uninstall._jobos("uninstall")
+                words = words_in_windows_powershell(said)
+                self.assertEqual((said, len(words), words[1], str(PureWindowsPath(words[2]))),
+                                 (line, 4, "--home", home))
+
+    @unittest.skipUnless(os.name == "posix", "the line of Linux and of a Mac")
+    def test_a_name_that_begins_with_a_hyphen_is_no_option(self):
+        path = uninstall.Path("-r f")
+        self.assertEqual(uninstall._by_hand(path), "rm -- '-r f'")
+        self.assertEqual(uninstall._by_hand(self.tmp, path, whole=True),
+                         f"rm -r -- {self.tmp} '-r f'")
+
+    def test_the_steps_by_hand_are_those_of_the_system(self):
+        path = self.tmp / "it's here"
+        for system, whole, line in (
+                ("linux", False, "rm '{}'"), ("darwin", True, "rm -r '{}'"),
+                ("win32", False, "Remove-Item -Force -LiteralPath '{}'"), ("win32", True, "")):
+            with self.subTest(system=system), \
+                    mock.patch.object(autostart, "_system", lambda: system):
+                quoted = str(path).replace("'", "''" if system == "win32" else "'\"'\"'")
+                self.assertEqual(uninstall._by_hand(path, whole=whole), line.format(quoted))
+                self.assertEqual(uninstall._by_hand(path, path, whole=whole), line.replace(
+                    "'{}'", "'{0}', '{0}'" if system == "win32" else "'{0}' '{0}'").format(quoted))
+        self.assertEqual(uninstall._by_hand(uninstall.Path("/x/y")),
+                         f"rm {uninstall.Path('/x/y')}" if os.name == "posix" else
+                         f"rm '{uninstall.Path('/x/y')}'")
+
+    @unittest.skipUnless(os.name == "posix", "runs a shell")
+    def test_a_line_by_hand_removes_what_it_names(self):
+        path = self.put(self.tmp / "it's $HOME" / "a b")
+        subprocess.run(uninstall._by_hand(path.parent, whole=True), shell=True, check=True,
+                       env={"PATH": "/usr/bin:/bin"})
+        self.assertFalse(path.parent.exists())
+
+    def test_the_entries_of_a_mac_and_of_windows_are_named_in_the_words_of_their_tools(self):
+        with mock.patch.object(autostart, "_system", lambda: "darwin"):
+            plist = self.home / "Library" / "LaunchAgents" / "tech.jobos.client.plist"
+            self.assertEqual(uninstall._own_by_hand("client"),
+                             "`launchctl bootout gui/4242/tech.jobos.client` and then "
+                             f"`{uninstall._by_hand(plist)}` remove it.")
+        with mock.patch.object(autostart, "_system", lambda: "win32"):
+            self.assertEqual(
+                uninstall._own_by_hand("server"),
+                "In PowerShell, `Remove-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\"
+                "CurrentVersion\\Run' -Name 'JobOS server'` removes it.")
+
+
+class Command(Steps):
+    """The whole command, as far as it goes."""
+
+    @unittest.skipUnless(os.name == "posix", "ends a program with a signal")
+    def test_a_computer_leaves_the_server_that_runs_on_it_and_both_roles_end(self):
+        """The recorder is asked to deliver while the server can still take it, and the server is
+        told before it is ended."""
+        [(own, token)] = self.server_is_here(["desk"])
+        self.server_runs()
+        address = running.find(self.dirs)
+        self.paired(f"http://127.0.0.1:{address['port']}", own.id, token)
+        recorder = self.recorder()
+        status, out, _ = self.uninstall("--yes")
+        self.assertIsNotNone(recorder.poll())
+        self.assertIsNone(running.find(self.dirs))
+        store = Store(server_run.store_path(self.dirs))
+        self.addCleanup(store.close)
+        self.assertIsNotNone(store.client(own.id).left_at)
+        self.assertNotIn("could not be told", out)
+        said = re.sub(r"(?s).*(Removed:.*)", r"\1", out).splitlines()
+        self.assertEqual(said[:4], ["Removed:", "  The recorder has ended.",
+                                    "  This computer no longer records for Acme Ltd.",
+                                    "  The server has ended."])
+
+    def its_own_server_has_one_of_two(self):
+        """The server of this computer runs, and the computer is paired with it. Of the two
+        recordings in the ring the server has the first. Returns their names, and the directory
+        for this computer in the server's archive."""
+        [(own, token)] = self.server_is_here(["desk"])
+        self.server_runs()
+        address = running.find(self.dirs)
+        self.paired(f"http://127.0.0.1:{address['port']}", own.id, token)
+        names = [self.recording(start=T0 + 300 * number).name for number in range(2)]
+        [first, _] = ring.list_segments(pairing.ring_dir(self.dirs))
+        files.write_json(client_run.uploaded_file(self.dirs), {first.name: uploader._mark(first)})
+        return names, self.dirs.data / "jobs" / "acme" / "recordings" / own.id
+
+    def test_a_server_that_does_not_run_is_to_be_started_before_the_pairing_ends(self):
+        """It is the one that the last recordings are for."""
+        [(own, token)] = self.server_is_here(["desk"])
+        self.paired("http://127.0.0.1:9", own.id, token)
+        self.recording()
+        for there in (False, True):
+            stays = ""
+            if there:
+                stays = (f"{uninstall._capital(self.entry('server').how)} stays, which starts the "
+                         "server at login. ")
+            with self.subTest(there=there), mock.patch.object(
+                    leaving, "leave", side_effect=PermissionError(13, "Permission denied", "/x")):
+                status, out, _ = self.uninstall("--yes")
+                self.assertEqual(status, 1)
+                self.assertIn(
+                    f"\n  {stays}The server that this computer is paired with does not run now. "
+                    "Start it before the pairing ends, with `jobos server run` in a terminal of "
+                    "its own, so that it takes the last recordings and is told that the computer "
+                    "leaves.\n", out)
+                self.assertNotIn("The server is not ended", out)
+
+    @unittest.skipUnless(os.name == "posix", "makes a link")
+    def test_a_server_that_this_computer_is_not_paired_with_ends_all_the_same(self):
+        """The pairing with another one stays."""
+        for number, link in enumerate((False, True)):
+            with self.subTest(link=link), self.copy(self.tmp / f"copy {number}"), \
+                    mock.patch.object(leaving, "leave",
+                                      side_effect=PermissionError(13, "x", "/x")):
+                self.server_is_here(["laptop"])
+                self.server_runs()
+                self.paired(client="c_ba9876543210")
+                self.entry("server")
+                if link:
+                    self.dirs.state.rename(self.tmp / "disk")
+                    os.symlink(self.tmp / "disk", self.dirs.state)
+                status, out, _ = self.uninstall("--yes")
+                self.assertEqual((status, running.find(self.dirs)), (1, None))
+                self.assertIn("This computer stays paired" if link else
+                              "This computer is still paired: ", out)
+                self.assertIn("\n  the server, which runs now, and what starts it at login\n", out)
+                self.assertIn("  The server has ended, and nothing starts it at login any more: ",
+                              out)
+                self.assertNotIn("The server is not ended", out)
+
+    def test_the_server_ends_once_the_pairing_has_although_something_of_it_is_left(self):
+        [(own, token)] = self.server_is_here(["desk"])
+        self.server_runs()
+        self.paired(f"http://127.0.0.1:{running.find(self.dirs)['port']}", own.id, token)
+        with mock.patch.object(reader_run, "forget",
+                               side_effect=PermissionError(13, "Permission denied", "/x/y")):
+            status, out, _ = self.uninstall("--yes")
+        self.assertEqual((status, running.find(self.dirs)), (1, None))
+        self.assertIn("\n  The server has ended.\n", out)
+        self.assertNotIn("The server is not ended", out)
+
+    @unittest.skipUnless(os.name == "posix", "makes a link")
+    def test_of_a_server_that_runs_on_nothing_is_said_that_is_so_once_it_has_ended(self):
+        """Of the other computers that are paired with it: they go on delivering."""
+        [(own, token), _] = self.server_is_here(["desk", "laptop"])
+        self.paired("http://127.0.0.1:9", own.id, token)
+        self.recording(where=self.dirs.data / "jobs" / "acme" / "recordings" / own.id / "20260314")
+        self.dirs.state.rename(self.tmp / "disk")
+        told = "laptop (acme). It goes on recording and can no longer deliver."
+        for link in (False, True):
+            if link:
+                os.symlink(self.tmp / "disk", self.dirs.state)
+            for runs in (False, True):
+                with self.subTest(link=link, runs=runs), mock.patch.object(
+                        uninstall, "_runs", lambda role, *_: role == "server" and runs):
+                    notes = "\n".join(uninstall.look(self.dirs).notes)
+                    self.assertEqual(told in notes, not (link or runs))
+                    self.assertEqual("Whether other computers are paired with this server is not "
+                                     "told here" in notes, runs and not link)
+
+    @unittest.skipUnless(os.name == "posix", "makes a link, and ends a program with a signal")
+    def test_where_the_pairing_stays_the_ring_stays_as_it_is(self):
+        """The plan says so for every answer. The recorder ends all the same."""
+        for number, words in enumerate((["--yes"], ["--yes", "--delete-data"])):
+            with self.subTest(words), self.copy(self.tmp / f"copy {number}"):
+                names, archive = self.its_own_server_has_one_of_two()
+                away = self.tmp / f"disk {number}"
+                self.dirs.state.rename(away)
+                os.symlink(away, self.dirs.state)
+                self.recorder(delivers=True)
+                _, out, _ = self.uninstall(*words)
+                self.assertIn("This computer stays paired with Acme Ltd, because ", out)
+                self.assertIn("  The recorder has ended.\n", out)
+                self.assertEqual([one.name for one in ring.list_segments(self.dirs.data / "ring")],
+                                 names)
+                self.assertEqual([*archive.rglob("*.mkv")], [])
+                self.assertFalse((away / "ring-kept").exists())
+
+    def test_a_ctrl_c_in_the_middle_says_what_was_done_and_how_to_go_on(self):
+        self.entry("client")
+        self.entry("server")
+        off = autostart.off
+        with mock.patch.object(autostart, "off", side_effect=lambda role: off(
+                role) if role == "client" else self.interrupted()):
+            status, out, _ = self.uninstall("--yes")
+        self.assertEqual(status, 1)
+        self.assertIn(
+            "Removed:\n  Nothing starts the recorder at login any more: the systemd user unit "
+            "jobos-client.service is removed.\nCould not be removed:\n  The command was ended "
+            "before it was done. Run again, `jobos uninstall` removes what is still there.\n",
+            out)
+
+    def started(self, role):
+        """Somebody starts a role of this home. A program that does nothing stands for it, which
+        the list of the programs shows."""
+        process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"],
+                                   stdout=subprocess.PIPE)
+        self.addCleanup(self.ended, process)
+        self.listed = [uninstall.Process(process.pid, 1, role, self.dirs)]
+        return process
+
+    def test_a_ctrl_c_while_a_server_answers_prints_no_traceback(self):
+        """Python has begun to make an object for the answer then. It has no file yet, and when it
+        goes Python prints a traceback of its own about that."""
+        broken_off = mock.Mock(makefile=mock.Mock(side_effect=KeyboardInterrupt))
+
+        def asks(*_):
+            http.client.HTTPResponse(broken_off)
+
+        self.server_is_here()
+        for step in ("look", "_end_server"):
+            with self.subTest(step), mock.patch.object(uninstall, step, asks):
+                hook = sys.unraisablehook
+                status, _, err = self.uninstall("--yes")
+                self.assertEqual((status, err, sys.unraisablehook), (1, "", hook))
+
+    @staticmethod
+    def interrupted():
+        raise KeyboardInterrupt
+
+    def test_a_long_line_is_broken_between_words_and_what_is_copied_is_not(self):
+        text = ("Something is still there. " * 3
+                + "`rm -r '/a b/c d/e f/g h/i j/k l/m n'` removes it.")
+        self.assertEqual(uninstall._item(text), f"  {text}")
+        with mock.patch.object(uninstall.sys, "stdout") as out, mock.patch.object(
+                uninstall.shutil, "get_terminal_size", return_value=os.terminal_size((60, 20))):
+            out.isatty.return_value = True
+            rows = uninstall._item(text).split("\n")
+        self.assertEqual([len(row) - len(row.lstrip(" ")) for row in rows],
+                         [2] + [4] * (len(rows) - 1))
+        self.assertLess(max(map(len, rows)), 60)
+        self.assertTrue(any("`rm -r '/a b/c d/e f/g h/i j/k l/m n'`" in row for row in rows))
+        self.assertEqual(" ".join(row.strip() for row in rows), text)
+
+
+if __name__ == "__main__":
+    unittest.main()

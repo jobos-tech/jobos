@@ -45,7 +45,8 @@ class Left:
 
 
 def leave(dirs: paths.Dirs, delete_recordings: bool = False,
-          deliver: Callable[[paths.Dirs], bool] | None = None) -> Left:
+          deliver: Callable[[paths.Dirs], bool] | None = None, keep_ring: bool = False,
+          keep_list: bool = False) -> Left:
     """End the pairing of this computer, and say what became of it.
 
     What the ring holds is delivered first, unless `delete_recordings` says that it is deleted
@@ -58,17 +59,25 @@ def leave(dirs: paths.Dirs, delete_recordings: bool = False,
     It is for a caller that has something to say first, and is called only where something waits
     to be delivered.
 
+    With `keep_ring` the ring is left as it is, with what the server has of it. Nothing of it is
+    delivered, removed or looked at, and `Left.recordings` is empty. That is for a caller that has
+    delivered by itself, and for one that does not know where the ring is.
+
+    With `keep_list` the list of the deletions is neither read nor changed: the server is asked for
+    none of them, and `Left.deletions` is empty. That is for a caller that has found that the list
+    cannot be used. Without it such a list keeps the computer paired.
+
     Leaving does not depend on the server. One that is away, or that refuses, costs its part of
     the answer and raises nothing.
     """
     known = pairing.load(dirs)
     deliver = deliver_the_last if deliver is None else deliver
-    paused = (known is not None and not delete_recordings and bool(run.unsent(dirs))
-              and deliver(dirs))
+    paused = (known is not None and not (delete_recordings or keep_ring)
+              and bool(run.unsent(dirs)) and deliver(dirs))
     try:
         # The server is asked and told while this computer still has the token to do it with.
         # The pairing is forgotten here whatever the answers are.
-        undeleted = deletions.ask_before_leaving(dirs, known)
+        undeleted = [] if keep_list else deletions.ask_before_leaving(dirs, known)
         server = None if known is None else Api.leave(known.server, known.token)
         # Why recordings may stay behind is noted of this pairing, and is read before it goes.
         still = None if known is None else run.standstill(dirs, known)
@@ -78,6 +87,8 @@ def leave(dirs: paths.Dirs, delete_recordings: bool = False,
         if paused:
             files.remove(pairing.paused_flag(dirs))
     undeleted = deletions.give_up(dirs, undeleted)
+    if keep_ring:
+        return Left(known, server, undeleted, [], still, paused)
     # Asked here: a volume that has come back meanwhile is looked into by what follows.
     unknown = pairing.ring_unknown(dirs)
     run.drop_delivered(dirs)
