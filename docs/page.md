@@ -16,7 +16,8 @@ and a link under its head leads to each. Timeline shows the last twelve hours or
 each computer, on which you see what was recorded, where the computer played sound and which
 meetings there were, the screen at any moment, the recording played from there with its sound, and
 the transcript of a meeting beside the player ([Meetings and
-transcripts](meetings.md#meetings-and-transcripts)). Tasks shows what awaits your answer. Environment
+transcripts](meetings.md#meetings-and-transcripts)). Search finds when words stood on a screen or
+were said in a meeting. Tasks shows what awaits your answer. Environment
 variables lists the variables of the job, shows a value when you ask for it, and lets you change
 them ([The variables of a job](job.md#the-variables-of-a-job)). AI usage shows what the models of the
 job's agent took, for each day or hour ([What the agent's models
@@ -109,6 +110,28 @@ line Keys under the bars opens a table of the keys.
 On a recorded computer the sound that the page plays is recorded like any other sound, so about a
 minute of it is listed as a meeting. Turn the player's sound off where you do not want that.
 
+Search has one field and two lists: the places at which your words stood on the recorded screens,
+and those at which they were said in the meetings, the newest first. The key `/` leads to the field
+from every view, unless you are typing in another one. The words are found as the command `jobos
+server search` finds them ([The words on the screens](screen-words.md#the-words-on-the-screens)). A
+place on a screen has its times, its computer where the job has more than one, a small picture of
+that screen with a frame around each line that was found, its title, and the lines with your words
+marked. A place in a meeting has up to three of its turns, with `me` and `them` as in the
+transcript, and of a turn with more than 500 letters the part around the first of your words. A
+click on a place shows its moment on the timeline, and the browser's Back button leads back to the
+place that you opened. Under each list stands what could not be searched: how far the screens are
+read, and how many meetings have no transcript.
+
+You can search all that was recorded, one day, or the stretch of time that a link to this view
+names. For a day and for a stretch the line What stood on the screens then opens the text that
+`jobos server activity` prints, of 25 hours at the most. A line above it says from when to when it
+goes and how far the clock is from UTC, and a button copies all of this, so that you can paste it
+where you ask an assistant what you did.
+
+What you search for is not in the address, because a browser keeps the addresses in its history. It
+stays while you look at another view, and is gone when you choose another job or load the page
+again.
+
 Tasks lists the messages of the job's chats that you owe an answer to ([Tasks](tasks.md#tasks)), and its
 link says how many drafts are ready. A click on a message opens it in place, with what was said
 before it and after it. Under an open task stands the button Dismiss, which does what `jobos server
@@ -189,4 +212,6 @@ watched to its end over a break, and the view Computers, beside which a real rec
 picture was paused, resumed and stopped. In Safari on macOS 27.2 the page signed in, and the button
 as it was before its last change dismissed a task when a script pressed it. Nobody has clicked it in
 a window yet, and none of this was tried on Windows. The page has not been tried through a forwarded
-port.
+port. The view Search has run without a window as well, in the same two browsers on Debian 13 and
+with recordings of made pages, whose words Tesseract had read. Nobody has searched the words of a
+real desktop with it yet.

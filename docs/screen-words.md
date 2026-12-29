@@ -106,6 +106,9 @@ same recording again with other content, which is then read anew, and when they 
 `state`, for your account alone. A server that is killed leaves them there until it is started
 again.
 
+The view Search of the server's page finds the words and shows a picture of each place ([Looking at
+a day](page.md#looking-at-a-day)). In a terminal
+
 ```
 jobos server search acme found stock
 ```
@@ -205,10 +208,9 @@ and `/v1/owner/jobs/acme/text` ([Asking for the words](../ARCHITECTURE.md#asking
 place has `client` and `moment` there, and `/v1/owner/jobs/acme/frame?client=...&at=...` gives its
 picture when it is given the two as they stand. Each of its lines has a `box`: its left, its top,
 its width and its height in a picture of the place's `size`. With `--said` beside `--json` the
-search prints the
-answer of `/v1/owner/jobs/acme/said?words=found%20stock`. The server's page has no search yet. An
-agent has three tools for the words, `jobos_activity`, `jobos_search` and `jobos_said`, in the
-Hermes plugin and through `jobos mcp` ([Giving a Hermes agent the
+search prints the answer of `/v1/owner/jobs/acme/said?words=found%20stock`. An agent has three tools
+for the words, `jobos_activity`, `jobos_search` and `jobos_said`, in the Hermes plugin and through
+`jobos mcp` ([Giving a Hermes agent the
 recordings](agents.md#giving-a-hermes-agent-the-recordings)).
 
 A Python package can add another recognizer. It names its engine in the entry-point group
