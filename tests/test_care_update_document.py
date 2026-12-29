@@ -59,6 +59,13 @@ class Document(Computer):
         self.assertIn("\nInstalled as before: JobOS ", self.update(self.installed))
         self.assertIn("`Installed as before:`", flat(self.guide))
 
+    def test_the_line_that_counts_names_both_after_an_update_and_after_the_install_line(self):
+        for words in ("What counts is the line that follows: `Installed:` with the JobOS that is "
+                      "installed now and the one whose place it took, or `Installed as before:`",
+                      "says `Installed:` with the version and the one whose place it took, or "
+                      "`JobOS was up to date already:`"):
+            self.assertIn(words, flat(self.guide))
+
     def test_it_names_the_notice_of_macos_that_wants_no_answer(self):
         """It comes while macOS also asks what does want one, and the command says nothing of it."""
         self.assertIn(

@@ -116,7 +116,7 @@ class TheQuestion(OnAMac):
 
         with mock.patch.object(update._Finish, "end", ends):
             out = self.finish()
-        self.assertEqual(said[0], f"Installed: JobOS {NEW}.\n{STAYS}")
+        self.assertEqual(said[0], f"Installed: JobOS {NEW}, in the place of {OLD}.\n{STAYS}")
         at = [out.find(part) for part in (
             STAYS, "Building the JobOS helper application.", "It is a different build ",
             "The server and the recorder were started again ", "Up to date already: ",

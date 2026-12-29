@@ -185,13 +185,15 @@ class AScript:
         self.assertEqual(code, 0, err)
         self.assertNotIn("jobos: ", err)
         self.assertNotIn("damaged environment", err)
-        [version] = re.finditer(r"\n\n(Installed|JobOS was up to date already): jobos ", out)
+        [version] = re.finditer(r"\n\n(Installed|JobOS was up to date already): (jobos|JobOS) ",
+                                out)
         return " ".join(out[version.start():].split())
 
     def test_a_newer_jobos_is_named_with_the_command_that_brings_it_into_use(self):
         self.stage.install_before(holds="5c4e977")
         said = self.ends(JOBOS_SOURCE=None, STAND_IN_SOURCE_HOLDS="3767854")
-        self.assertEqual(said, f"Installed: jobos {INSTALLED}{self.last}")
+        self.assertEqual(said, f"Installed: JobOS {INSTALLED}, in the place of 0.0.1 (5c4e977)."
+                               f"{self.last}")
         self.assertNotIn("logging out", said)
 
     def test_a_jobos_that_was_up_to_date_is_said_to_be(self):

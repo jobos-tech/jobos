@@ -19,7 +19,7 @@ after the second:
 ```
 JobOS 0.0.1 (4b066ec) is installed. The server and the recorder run and were started by their entries; both are started again after the update, and the recorder stops for a moment.
 Asking uv for the newest ...
-Installed: JobOS 0.0.1 (a27b6a9).
+Installed: JobOS 0.0.1 (a27b6a9), in the place of 0.0.1 (4b066ec).
 The server and the recorder were started again from the installed JobOS (the recorder had stopped for 9 s, and the recording begins some seconds after its start).
 The Hermes agent at /home/you/.hermes has the plugin of this JobOS. A gateway that is running has it after `hermes -p default gateway restart`.
 Up to date already: the systemd user unit jobos-server.service and the systemd user unit jobos-client.service.
@@ -28,8 +28,8 @@ Up to date already: the systemd user unit jobos-server.service and the systemd u
 - uv upgrades JobOS with `uv tool upgrade jobos --reinstall-package jobos`. That keeps what JobOS
   was installed from, the Python, and what was installed beside it, the speech recognizer for one.
   uv can end its own output with `Nothing to upgrade` where it has just installed the newer JobOS.
-  What counts is the line that follows: `Installed:` with the JobOS that is installed now, or
-  `Installed as before:` where that is the one from before.
+  What counts is the line that follows: `Installed:` with the JobOS that is installed now and the
+  one whose place it took, or `Installed as before:` where that is the one from before.
 - What an entry started is ended and started again, and nothing else ([Starting at
   login](setup.md#starting-at-login)). A server or a recorder that you started in a terminal goes on with
   the older version, and the command names the two commands that start it again. One that does not
@@ -96,12 +96,13 @@ and on a Linux desktop that has `wget` and no `curl`:
 wget -qO- https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh
 ```
 
-It has uv upgrade JobOS in the same way, and says `Installed:` with the version, or `JobOS was up to
-date already:`. It ends and starts nothing: run `jobos update --finish` after it for the rest. Where
-the upgrade fails, the script says so and installs JobOS anew from the archive of the main branch,
-whatever it was installed from before. What was installed beside it then has to be installed again,
-as it has after a run with `JOBOS_SOURCE` set, which installs from that source over the JobOS that
-is there. [ARCHITECTURE.md](../ARCHITECTURE.md#install-and-upgrade) says why the script takes each of
+It has uv upgrade JobOS in the same way, and says `Installed:` with the version and the one whose
+place it took, or `JobOS was up to date already:`. It ends and starts nothing: run `jobos update
+--finish` after it for the rest. Where the upgrade fails, the script says so and installs JobOS anew
+from the archive of the main branch, whatever it was installed from before. What was installed
+beside it then has to be installed again, as it has after a run with `JOBOS_SOURCE` set, which
+installs from that source over the JobOS that is there.
+[ARCHITECTURE.md](../ARCHITECTURE.md#install-and-upgrade) says why the script takes each of
 these steps. On Windows the install line changes nothing while the server or the recorder runs, or
 an agent that has the tools of `jobos mcp`. It says so and names the steps: end both with `jobos
 client stop` and `jobos server stop`, close the agent, run the install line again, and start both

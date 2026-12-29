@@ -79,7 +79,7 @@ class EndsAndStarts(Finishing):
                 self.assertEqual(self.events, BOTH)
                 self.assert_in_line()
                 self.assertEqual(out, (
-                    f"Installed: JobOS {NEW}.\n"
+                    f"Installed: JobOS {NEW}, in the place of {OLD}.\n"
                     "The server and the recorder were started again from the installed JobOS (the "
                     "recorder had stopped for 5 s, and the recording begins some seconds after its "
                     "start).\n"
@@ -236,6 +236,13 @@ class EndsAndStarts(Finishing):
         out = self.finish()
         self.assertTrue(out.startswith("Installed: JobOS 0.0.1.\n"), out)
         self.assertEqual(self.events, BOTH)
+
+    def test_a_journal_that_does_not_name_the_jobos_before_the_update(self):
+        self.updated()
+        journal = self.journal()
+        del journal["jobos"]
+        files.write_json(update.journal_file(self.dirs), journal)
+        self.assertTrue(self.finish().startswith(f"Installed: JobOS {NEW}.\n"))
 
 
 class WithoutAJournal(Finishing):

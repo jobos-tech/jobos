@@ -34,9 +34,7 @@
             $found = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue |
                 Select-Object -First 1
             if ($found) { return $found.Source }
-        } finally {
-            $env:PATH = $path
-        }
+        } finally { $env:PATH = $path }
     }
 
     # The paths of the programs that run from the directory $root. Windows does not tell
@@ -166,7 +164,9 @@
         # A version that names no commit is that of every state of a directory or a clone.
         $same = $version -ceq $before -and $version -clike "* (*)"
         if ($same) { Write-Host "JobOS was up to date already: $version" }
-        else { Write-Host "Installed: $version" }
+        elseif (-not $before -or $version -ceq $before) { Write-Host "Installed: $version" }
+        else { Write-Host ("Installed: JobOS {0}, in the place of {1}." -f
+            ($version, $before -creplace "^jobos ")) }
         if ($had -and -not $upgraded) {
             Write-Host "What was installed beside JobOS, such as the speech recognizer, has to be"
             Write-Host "installed again."

@@ -155,6 +155,8 @@ main() {
     echo
     if [ -n "$same" ]; then
         echo "JobOS was up to date already: $version"
+    elif [ -n "$before" ] && [ "$version" != "$before" ]; then
+        echo "Installed: JobOS ${version#jobos }, in the place of ${before#jobos }."
     else
         echo "Installed: $version"
     fi

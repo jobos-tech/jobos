@@ -230,7 +230,7 @@ class TakingOver(unittest.TestCase):
         self.assertEqual(done.stdout, (
             f"JobOS {OLD} is installed. Neither the server nor the recorder runs, and the update "
             "starts neither.\nAsking uv for the newest ...\nuv has installed the newer one\n"
-            f"Installed: JobOS {NEW}.\n"))
+            f"Installed: JobOS {NEW}, in the place of {OLD}.\n"))
         self.assertEqual(self.journals(), [])
 
     def test_the_older_jobos_reads_nothing_of_its_package_once_uv_has_begun(self):

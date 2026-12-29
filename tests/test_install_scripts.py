@@ -347,7 +347,9 @@ class SecondRun:
         code, out, err = self.run_script(JOBOS_SOURCE=None, STAND_IN_SOURCE_HOLDS="4567def")
         self.assertEqual(code, 0, err)
         self.assertEqual(self.calls(), HAD + [UPGRADE, "jobos --version"])
-        self.assertTrue(out.endswith(f"\nInstalled: jobos 0.0.1 (4567def)\n{self.last}"), out)
+        self.assertTrue(out.endswith(
+            "\nInstalled: JobOS 0.0.1 (4567def), in the place of 0.0.1 (0123abc).\n"
+            f"{self.last}"), out)
 
     def test_an_install_over_an_installed_jobos_brings_what_the_source_holds_by_then(self):
         self.stand_in("uv", self.bin)
@@ -357,16 +359,18 @@ class SecondRun:
             self.assertEqual(code, 0, err)
             self.assertEqual(self.calls(), HAD + ["jobos --version", self.install,
                                                   "jobos --version"])
-            self.assertTrue(
-                out.endswith(f"\nInstalled: jobos 0.0.1 (4567def)\n{BESIDE}{self.last}"), out)
+            self.assertTrue(out.endswith(
+                "\nInstalled: JobOS 0.0.1 (4567def), in the place of 0.0.1 (0123abc).\n"
+                f"{BESIDE}{self.last}"), out)
         with self.subTest("after an upgrade that failed"):
             code, out, err = self.run_script(JOBOS_SOURCE=None, STAND_IN_FAILS=UPGRADE,
                                              STAND_IN_SOURCE_HOLDS="89abcde")
             self.assertEqual(code, 0, err)
             self.assertEqual(self.calls(), HAD + [UPGRADE, "jobos --version",
                                                   INSTALL + REPOSITORY, "jobos --version"])
-            self.assertTrue(
-                out.endswith(f"\nInstalled: jobos 0.0.1 (89abcde)\n{BESIDE}{self.last}"), out)
+            self.assertTrue(out.endswith(
+                "\nInstalled: JobOS 0.0.1 (89abcde), in the place of 0.0.1 (4567def).\n"
+                f"{BESIDE}{self.last}"), out)
 
     def test_only_a_version_with_its_commit_tells_that_nothing_was_changed(self):
         """An install from a directory or from a clone has no commit in its version, so two
@@ -386,14 +390,15 @@ class SecondRun:
 
     def test_a_commit_that_only_one_of_the_two_versions_names_is_a_change(self):
         self.stand_in("uv", self.bin)
-        for before, after in ((COMMIT, ""), ("", COMMIT)):
+        for before, after, said in (
+                (COMMIT, "", "0.0.1, in the place of 0.0.1 (0123abc)"),
+                ("", COMMIT, "0.0.1 (0123abc), in the place of 0.0.1")):
             with self.subTest(before=before, after=after):
                 self.forget()
                 self.install_before(holds=before)
                 code, out, err = self.run_script(JOBOS_SOURCE=None, STAND_IN_SOURCE_HOLDS=after)
                 self.assertEqual(code, 0, err)
-                version = f"jobos 0.0.1 ({after})" if after else "jobos 0.0.1"
-                self.assertTrue(out.endswith(f"\nInstalled: {version}\n{self.last}"), out)
+                self.assertTrue(out.endswith(f"\nInstalled: JobOS {said}.\n{self.last}"), out)
 
     def test_a_second_run_asks_for_the_upgrade_and_installs_nothing(self):
         self.stand_in("uv", self.bin)

@@ -724,7 +724,11 @@ class _Finish:
             # It was the newest, or uv did not get so far, as in the window on Windows.
             print(f"Installed as before: JobOS {installed}.")
         else:
-            print(f"Installed: JobOS {installed}.")
+            # Beside the older one: uv can have ended with `Nothing to upgrade` right before this,
+            # because every commit carries one version of the package.
+            before = earlier.get("jobos")
+            print(f"Installed: JobOS {installed}"
+                  + ("" if before in (None, installed) else f", in the place of {before}") + ".")
         ends = [role for role in self.found.by_entry if self.is_behind(role)]
         if ends and earlier is None:
             print(_again(ends, "now"))
