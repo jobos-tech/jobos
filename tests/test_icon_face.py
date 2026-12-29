@@ -85,8 +85,8 @@ class OnAMac(unittest.TestCase):
         self.assertEqual(self.start("mask").wait(PATIENCE), 2)
 
     def test_it_ends_with_its_program_every_time(self):
-        """macOS tells of the end of a process a moment before that can be waited for. An application
-        that misses it goes on without its program, and launchd starts neither again."""
+        """macOS tells of the end of a process a moment before the process can be waited for. An
+        application that misses it goes on without its program, and launchd starts neither again."""
         for number in range(100):
             process = self.start("run", "/bin/sh", "-c", f"exit {number}")
             self.assertEqual(process.wait(PATIENCE), number)

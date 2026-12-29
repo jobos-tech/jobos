@@ -402,7 +402,7 @@ class OnWindows(Account):
                 mock.patch.dict(icon._FACES, {"win32": None}),
                 mock.patch.object(autostart, "_winreg", lambda: self.registry),
                 mock.patch.object(autostart, "_detached", self.start),
-                mock.patch.object(icon, "END_SECONDS", 0.2),
+                mock.patch.object(icon, "STOP_SECONDS", 0.2),
                 mock.patch.dict(sys.modules, {"jobos.client.icon_windows": types.SimpleNamespace(
                     request_stop=self.request_stop)})):
             change.start()

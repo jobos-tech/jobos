@@ -57,7 +57,10 @@ IDLE_SECONDS = 60.0
 seconds."""
 
 END_SECONDS = 10
-"""How long an icon, or the face that it has started, may take to end."""
+"""How long the face that the icon has started may take to end."""
+
+STOP_SECONDS = END_SECONDS + 5
+"""How long the icon may take, which waits for its face."""
 
 LOCK, NOTE = "icon.lock", "icon.json"
 """The files of the icon in the directory `front` of the state directory: the lock that it holds for
@@ -78,6 +81,10 @@ as long as the application runs, and macOS never asks again after that."""
 
 NONE_HERE = "JobOS has no icon on this system yet."
 THERE = "JobOS's icon is there, and starts at login from now on."
+IS_FOR = ("JobOS's icon is in the menu bar now. It says whether JobOS records, and lets you pause "
+          "it. It also tells you with a notification when nothing is recorded although you are at "
+          "the computer.")
+"""The same for somebody who has just set JobOS up and does not know of it."""
 GONE = ("JobOS's icon is gone and does not come back at login. Nobody tells you now when the "
         "recording stops. `jobos client icon on` brings it back.")
 
@@ -340,16 +347,35 @@ def told(dirs: paths.Dirs) -> dict:
     return autostart._wrote(_front(dirs) / NOTE)
 
 
-def stop(dirs: paths.Dirs) -> bool:
-    """Have the icon of this copy end on Windows, where no program can ask another one to by a
-    signal: its face is asked, and the process ends with its face. Returns whether it is gone."""
-    from jobos.client import icon_windows
+def pid(dirs: paths.Dirs) -> int | None:
+    """The number of the process of this copy's icon. None where none runs, and where the note is of
+    another one: the system gives a number out again, so the process has to have started when the
+    note says, too. Windows does not tell that."""
+    from jobos.client.recorder import supervisor
 
-    until = time.monotonic() + END_SECONDS
+    now = told(dirs)
+    number = now.get("pid")
+    if not isinstance(number, int) or number <= 1 or not runs(dirs):
+        return None
+    return number if supervisor.process_start(number) == now.get("started") else None
+
+
+def stop(dirs: paths.Dirs) -> bool:
+    """End the icon of this copy, whatever has started it, and return whether it is gone. On Windows
+    no program can ask another one by a signal. There its face is asked, and the process ends with
+    its face. Raises `OSError` where the system refuses the signal."""
+    until = time.monotonic() + STOP_SECONDS
+    signals = autostart._system() != "win32"
+    if signals and (number := pid(dirs)) is not None:
+        # Once: a second signal would break off what the first one has begun.
+        os.kill(number, signal.SIGTERM)
     while runs(dirs):
         if time.monotonic() >= until:
             return False
-        icon_windows.request_stop()
+        if not signals:
+            from jobos.client import icon_windows
+
+            icon_windows.request_stop()
         time.sleep(autostart.POLL_SECONDS)
     return True
 
@@ -380,9 +406,10 @@ def _command(args: argparse.Namespace) -> int:
     return 0
 
 
-def on() -> str:
+def on(there: str = THERE) -> str:
     """Install the entry that starts the icon at login, and start an icon where none runs. Returns
-    the sentences to print. Raises `autostart.Unsupported` or `autostart.Failed`."""
+    the sentences to print, which begin with `there` once it runs and comes back at each login.
+    Raises `autostart.Unsupported` or `autostart.Failed`."""
     try:
         said = autostart.on("icon")
     except autostart.NotRunning as kept:
@@ -391,7 +418,7 @@ def on() -> str:
         return said
     # An icon that was started a moment ago has not told of it yet. Only that of a Mac ever does.
     known = notifications(autostart.STARTED_SECONDS if autostart._system() == "darwin" else 0)
-    return f"{THERE}\n{known}" if known else THERE
+    return f"{there}\n{known}" if known else there
 
 
 def notifications(seconds: float = 0) -> str:

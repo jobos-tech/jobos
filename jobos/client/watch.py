@@ -243,7 +243,7 @@ class _Seen:
         self.written = recordings.look(self.root)
         self.whose = _whose_pause(dirs)
         self.status = _read(self.root / "status.json")
-        self.front = _read(dirs.state / "front" / "now.json")
+        self.front = _front(dirs)
         at = self.front.get("at")
         if not isinstance(at, (int, float)) or now - at > FRONT_SECONDS:
             self.front = {}
@@ -353,6 +353,19 @@ def _recorder_dir(dirs: paths.Dirs) -> Path:
         return pairing.recorder_dir(dirs)
     except OSError:
         return dirs.data / "ring"
+
+
+def _front(dirs: paths.Dirs) -> dict:
+    """What was seen at the last look at the windows. The recorder keeps it in the directory that
+    its settings name as `state_dir`. Where they cannot be read no recorder starts, so nobody
+    looks."""
+    from jobos.client.recorder import supervisor
+
+    try:
+        state = supervisor.load_config(dirs.config / "recorder.json")["state_dir"]
+        return _read(Path(state) / "front" / "now.json")
+    except (OSError, ValueError, TypeError):
+        return {}
 
 
 def _whose_pause(dirs: paths.Dirs) -> str | None:

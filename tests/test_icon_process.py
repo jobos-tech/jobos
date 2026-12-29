@@ -470,7 +470,7 @@ class TheProcess(unittest.TestCase):
             self.assertEqual(icon.told(self.dirs())["pid"], process.pid)
             process.send_signal(number)
             process.wait(PATIENCE)
-            self.assertEqual(self.heard.read_text(encoding="utf-8"), "the end\n")
+            self.assertTrue(self.heard.read_text(encoding="utf-8").endswith("the end\n"))
             self.assertEqual(self.has_ended(process), (0, ""))
             self.assertIs(icon.runs(self.dirs()), False)
             self.assertEqual(icon.told(self.dirs()), {})
@@ -489,7 +489,7 @@ class TheProcess(unittest.TestCase):
         process.communicate()
         self.assertIs(icon.runs(self.dirs()), False)
         self.assertEqual(held(), before)
-        self.until(lambda: self.heard.read_text(encoding="utf-8") == "the end\n")
+        self.until(lambda: self.heard.read_text(encoding="utf-8").endswith("the end\n"))
         self.start()
         self.comes_up()
 

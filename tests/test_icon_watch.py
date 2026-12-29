@@ -422,6 +422,22 @@ class TheReason(Desk):
                 "is recorded. The sound goes on. `jobos client leave-out` says what is left "
                 "out.")))
 
+    def test_what_is_said_of_the_windows_is_where_the_recorders_settings_have_it(self):
+        """In the directory that they name as `state_dir`. Without settings that can be read no
+        recorder runs, and what was said there is of no moment."""
+        said, elsewhere = {"at": 0, "error": "macOS answers nothing"}, self.dirs.data / "elsewhere"
+        settings = self.dirs.config / "recorder.json"
+        files.write_json(settings, {"state_dir": str(elsewhere)})
+        for _ in range(24):
+            files.write_json(elsewhere / "front" / "now.json", {**said, "at": self.now + 15})
+            self.look()
+        self.assertEqual([found.title for _at, found in self.said],
+                         ["JobOS is not recording the picture"])
+        for text in ("{", '{"state_dir": 5}'):
+            with self.subTest(text):
+                files.write_atomic(settings, text)
+                self.assertEqual(self.passes(2 * HOUR), [])
+
     def test_such_an_error_that_is_older_than_thirty_seconds_says_nothing(self):
         self.passes(60)
         self.front(error="macOS answers nothing")

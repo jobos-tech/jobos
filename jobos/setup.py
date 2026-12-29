@@ -168,6 +168,19 @@ class Starter:
         except autostart.NotRunning as kept:
             raise NotRunning(kept.installed, str(kept), kept.started) from None
 
+    def icon(self) -> str:
+        """Put JobOS's icon there, now and at every login. Returns what there is to say of it,
+        with where macOS asks about its notifications, and nothing on a system that has no icon.
+        Raises `Unsupported` or `Failed` as `start` does."""
+        autostart = importlib.import_module("jobos.autostart")
+        icon = importlib.import_module("jobos.client.icon")
+        try:
+            return icon.on(icon.IS_FOR) if icon.has_face() else ""
+        except autostart.Unsupported as error:
+            raise Unsupported(str(error)) from None
+        except autostart.Failed as error:
+            raise Failed(str(error)) from None
+
     def installed(self, role: str) -> bool:
         """Whether the entry that starts `role` at login is installed. A system that cannot
         be asked reads as one without the entry."""
@@ -433,7 +446,9 @@ class Setup:
         if not self.pair(remote):
             return 1
         self.record()
-        if self.recording() and local:
+        recording = self.recording()
+        self.icon()
+        if recording and local:
             self.first_recording()
         self.agent(local)
         self.summary(local)
@@ -487,6 +502,7 @@ class Setup:
                 return 1
             self.record()
             self.recording()
+            self.icon()
             return 0 if self.recorder_runs() else 1
         more = ""
         if self.join is None and self.autostart and self.starter.installed("client") \
@@ -754,6 +770,20 @@ class Setup:
             self.terminal.say("`jobos client status` says later how it stands, and `jobos "
                               "client check` whether something that it needs is missing.")
         return recording
+
+    def icon(self) -> None:
+        """After step 9: JobOS's icon, which comes and goes with what starts the recorder at login.
+        It comes now because macOS asks about its notifications: the person is there to answer, and
+        has no other question of macOS before them. What keeps the icon away is said, and the setup
+        goes on, as the recorder does without it."""
+        if self.started.get("client") != "login":
+            return
+        try:
+            said = self.starter.icon()
+        except (Unsupported, Failed) as error:
+            said = str(error)
+        if said:
+            self.terminal.say(said)
 
     def look(self) -> tuple[bool, list[str]]:
         """Whether this computer records at this moment, and what `jobos client status` would

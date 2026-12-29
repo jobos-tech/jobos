@@ -59,7 +59,7 @@ from urllib.parse import urlsplit
 
 from jobos import about, autostart, files, hermes, own_files, paths, programs, ring
 from jobos.client import cli as client_cli
-from jobos.client import deletions, describe, leaving, pairing
+from jobos.client import deletions, describe, icon, leaving, pairing
 from jobos.client import run as client_run
 from jobos.client.api import NOT_TOLD, Api, Refused as ServerRefused, Unreachable
 from jobos.client.reader import browser
@@ -75,7 +75,7 @@ ROLES = ("client", "server")
 """In the order in which they are named and ended: the recorder delivers to a server that may run
 on this computer."""
 
-_NOUN = {"server": "server", "client": "recorder"}
+_NOUN = {"server": "server", "client": "recorder", "icon": "icon"}
 
 TOOL = "jobos"
 """The name under which uv keeps JobOS as a tool."""
@@ -148,7 +148,7 @@ class Thing:
 
 @dataclass(frozen=True)
 class Role:
-    """The server or the recorder of this home."""
+    """The server, the recorder or the icon of this home."""
 
     name: str
     runs: bool | None
@@ -317,7 +317,7 @@ def look(dirs: paths.Dirs, typed: tuple[str, ...] = ()) -> Plan:
     ring_ = _ring(dirs, settings, found)
     listed = _processes()
     pids = _own_pids(dirs, ring_, listed)
-    roles = tuple(role for role in (_role(name, dirs, ring_, pids, listed) for name in ROLES)
+    roles = tuple(role for role in (_role(name, dirs, ring_, pids, listed) for name in _roles())
                   if role.runs is not False or role.entry or role.stays)
     known, (noted, unused) = pairing.load(dirs), _deletions(dirs)
     waiting = tuple(one for one in noted if one.request == deletions.WAITING)
@@ -362,7 +362,7 @@ def look(dirs: paths.Dirs, typed: tuple[str, ...] = ()) -> Plan:
     data = () if stuck else _data(stays, ringed, asked)
     sessions = _sessions(dirs, known if on else None)
     shared = (*(() if unheld else _about_reader(dirs, on, sessions)),
-              *([] if unheld or "client" in held else _about_application(settings)),
+              *([] if unheld or held & {"client", "icon"} else _about_application(settings)),
               *([] if stuck or held else _about_temporary(agents)))
     return Plan(
         dirs, found, settings, ring_, roles, known, own_server, waiting, agents, pids,
@@ -371,7 +371,7 @@ def look(dirs: paths.Dirs, typed: tuple[str, ...] = ()) -> Plan:
         removed=(*_about_roles(ends),
                  *(() if stuck else _about_pairing(dirs, found, known, unsent, waiting, away)),
                  *(() if stuck or blocked or held else _about_deletions(unfinished)),
-                 *_about_stale_links(name for name in ROLES if not (
+                 *_about_stale_links(name for name in _roles() if not (
                      name == "client" and unheld or name == "server" and serves_on)),
                  *_about_agents(go), *_pictures_of(agent for agent, _ in go),
                  *(() if stuck or held else
@@ -399,7 +399,8 @@ def look(dirs: paths.Dirs, typed: tuple[str, ...] = ()) -> Plan:
                *_pictures_elsewhere(agents), *untold,
                *unlisted, *_unknown_places(settings, ring_, any(one.here for one in noted)),
                *_moved_files(settings, dirs), *_about_links(dirs, found), *_unread(found),
-               *_builds()[1], *([] if sharing or "client" in held else _allowed_still(settings)),
+               *_builds()[1],
+               *([] if sharing or held & {"client", "icon"} else _allowed_still(settings)),
                # A recorder that goes on, because the same disk is away, delivers.
                *([_not_used(dirs, unused)] if unused and not (unheld and unheld.why == unused)
                  else []),
@@ -407,6 +408,12 @@ def look(dirs: paths.Dirs, typed: tuple[str, ...] = ()) -> Plan:
                  else [])),
         stuck=stuck, blocked=blocked, unused=unused, unheld=unheld, untold=untold,
         in_agents=in_agents, typed=typed, built=_application() is not None, since=since)
+
+
+def _roles() -> tuple[str, ...]:
+    """`ROLES`, and the icon where JobOS has one for this system. It is ended last, because until
+    then it shows how the two others stand."""
+    return (*ROLES, "icon") if icon.has_face() else ROLES
 
 
 def _and(words: Iterable[str]) -> str:
@@ -771,7 +778,7 @@ def _role_of(words: list[str]) -> tuple[str, str] | None:
     program that was handed such a line, as `ssh` or `tmux` can be, runs no role here, and a person
     who is told to end the role must not be given its number."""
     names = [re.split(r"[/\\]", word)[-1].lower().removesuffix(".exe") for word in words]
-    at = 2 if names[:2] == ["jobos", "run"] else 0
+    at = 2 if names[:2] in (["jobos", "run"], ["jobos", "face"]) else 0
     if re.fullmatch(r"(?:python|pypy)[0-9.]*[a-z]*", "".join(names[at:at + 1])):
         at += 1
         while words[at:at + 1] and words[at].startswith("-") and words[at] != "-m":
@@ -784,7 +791,11 @@ def _role_of(words: list[str]) -> tuple[str, str] | None:
         home, rest = "".join(rest[1:2]), rest[2:]
     elif rest and rest[0].startswith("--home="):
         home, rest = rest[0].removeprefix("--home="), rest[1:]
-    return (rest[0], home) if rest[1:2] == ["run"] and rest[0] in ROLES else None
+    for role in _roles():
+        runs = [*autostart._WORDS[role].split(), "run"]
+        if rest[:len(runs)] == runs:
+            return role, home
+    return None
 
 
 def _words_of_windows(line: str) -> list[str]:
@@ -932,7 +943,7 @@ def _own_pids(dirs: paths.Dirs, ring_: Ring, listed: list[Process] | None) -> fr
 
     A number outlives a role that was killed. Where the list of the programs shows another program
     under it by now, it is none of a role."""
-    wrote = {"server": running.state_file(dirs)}
+    wrote = {"server": running.state_file(dirs), "icon": icon._front(dirs) / icon.NOTE}
     if _is_findable(dirs, ring_):
         wrote["client"] = pairing.recorder_dir(dirs) / "status.json"
     shown = {one.pid: one.role for one in listed or []}
@@ -991,7 +1002,7 @@ def _runs(role: str, dirs: paths.Dirs, ring_: Ring, pids: frozenset[int],
         return True
     try:
         told = (running.runs(dirs) if role == "server"
-                else autostart.runs(role) if _is_findable(dirs, ring_) else None)
+                else autostart.runs(role) if role == "icon" or _is_findable(dirs, ring_) else None)
     except OSError:
         told = None
     if told is not None:
@@ -1144,10 +1155,10 @@ def _starts() -> list[Start] | None:
     """What has the form of an entry of JobOS for a start at login, of whichever home. None where
     the system does not tell what there is."""
     try:
-        own = {autostart._way(role).how for role in ROLES}
+        own = {autostart._way(role).how for role in _roles()}
     except autostart.Unsupported:
         return []
-    system, found = autostart._system(), []
+    system, found, roles = autostart._system(), [], "|".join(_roles())
 
     def note(role: str, how: str, name: str, words: list[str], path: Path | None = None) -> None:
         told = _role_of(words)
@@ -1172,15 +1183,15 @@ def _starts() -> list[Start] | None:
                     if NO_MORE_ITEMS in (getattr(error, "winerror", None), error.errno):
                         break
                     return None
-                if named := re.fullmatch(r"JobOS (server|client)(?: [0-9a-f]{8})?", name):
+                if named := re.fullmatch(rf"JobOS ({roles})(?: [0-9a-f]{{8}})?", name):
                     note(named[1], f'the value "{name}" of the registry key '
                                    f"HKCU\\{autostart.RUN_KEY}", name, _words_of_windows(str(line)))
         return found
     directory, form = (
         (Path.home() / "Library" / "LaunchAgents", re.escape(autostart.AGENT)
-         + r"\.(server|client)(?:\.[0-9a-f]{8})?\.plist") if system == "darwin" else
+         + rf"\.({roles})(?:\.[0-9a-f]{{8}})?\.plist") if system == "darwin" else
         (autostart._config_home() / "systemd" / "user",
-         r"jobos-(?:[0-9a-f]{8}-)?(server|client)\.service"))
+         rf"jobos-(?:[0-9a-f]{{8}}-)?({roles})\.service"))
     try:
         there = own_files.matching(directory, re.compile(form))
     except OSError:
@@ -1845,7 +1856,7 @@ def _not_deleted(plan: Plan, still: Iterable[str]) -> str:
     if not there:
         return ""
     them, roles = "it" if len(there) == 1 else "them", " or the ".join(
-        _NOUN[role] for role in ROLES if role in still)
+        _NOUN[role] for role in _roles() if role in still)
     return (f"The {_recordings(len(there))} in {plan.ring.place} {_is(there)} not deleted, because "
             f"JobOS's files stay as long as the {roles} runs or starts at login; "
             + (f"no later pairing sends {them}, and " if _is_never_sent(plan.dirs) else "")
@@ -2427,7 +2438,9 @@ def _system_keeps(dirs: paths.Dirs, settings: dict | None,
             "System Settings can go on listing JobOS under Privacy & Security and, for what "
             "started at login, under General, Login Items. There a row is selected and removed "
             "with the minus sign. A recorder that was started in a terminal has recorded with the "
-            "terminal's permissions, which are the terminal's and stay."))
+            "terminal's permissions, which are the terminal's and stay."
+            + (" It can also stand under Notifications."
+               if any(role.name == "icon" for role in roles) else "")))
     return said
 
 
@@ -2724,6 +2737,8 @@ def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> in
         still = _end_recorder(plan, keeps, report, terminal, held)
         has_left = _leave(plan, delete, report, terminal)
         still |= _end_server(plan, has_left, report, terminal)
+        if icon.has_face():
+            still |= _end_roles(plan, report, terminal, ("icon",))
         _end_reader(plan, report)
         _remove_application(plan, report, still)
         _leave_agents(plan, report, terminal)
@@ -3226,10 +3241,10 @@ def _end_server(plan: Plan, has_left: bool, report: Report, terminal: Terminal) 
 
 
 def _end_roles(plan: Plan, report: Report, terminal: Terminal,
-               roles: Iterable[str] = ROLES) -> set[str]:
-    """End these roles of this home and remove what starts them at login. Returns those that are
-    still there, because they run or because their entry is there."""
-    return {role for role in roles if not _end(role, plan, report, terminal)}
+               roles: Iterable[str] | None = None) -> set[str]:
+    """End these roles of this home, or all of them, and remove what starts them at login. Returns
+    those that are still there, because they run or because their entry is there."""
+    return {role for role in roles or _roles() if not _end(role, plan, report, terminal)}
 
 
 def _end(role: str, plan: Plan, report: Report, terminal: Terminal) -> bool:
@@ -3322,12 +3337,13 @@ def _or_with(role: str, pid: int | None, plan: Plan) -> str:
     ends it from another one, where the number of its process is known.
 
     None is given that has been tried in vain: except on Windows, `_stop` sends the recorder that
-    its status file names the signal that `kill` sends. A recorder is not to be killed outright: on
-    a Mac what writes its files goes on then, and nothing ends it."""
+    its status file names the signal that `kill` sends, and the icon as well. A recorder is not to
+    be killed outright: on a Mac what writes its files goes on then, and nothing ends it."""
     try:
-        tried = (autostart._system() != "win32" and role == "client"
-                 and _is_findable(plan.dirs, plan.ring)
-                 and client_cli._recorder_pid(plan.dirs) == pid)
+        tried = autostart._system() != "win32" and (
+            role == "icon" and icon.pid(plan.dirs) == pid
+            or role == "client" and _is_findable(plan.dirs, plan.ring)
+            and client_cli._recorder_pid(plan.dirs) == pid)
     except OSError:
         tried = False
     return "." if tried else _or_by_number(pid)
@@ -3345,8 +3361,9 @@ def _started_since(plan: Plan, still: set[str], gone: bool, report: Report) -> N
     started it since. It is not ended, because whoever did so is at work with it. `still` are the
     roles of which something was left before, and `gone` is whether the files are. Of one that had
     not ended that is told already."""
-    ended = {role for role in ROLES if f"The {_NOUN[role]} has ended" in "\n".join(report.removed)}
-    for role in ROLES:
+    ended = {role for role in _roles()
+             if f"The {_NOUN[role]} has ended" in "\n".join(report.removed)}
+    for role in _roles():
         runs, pid = (False, None) if role in still - ended else _running(role, plan)
         if runs:
             again = _go_on(plan.typed)
@@ -3361,11 +3378,13 @@ def _started_since(plan: Plan, still: set[str], gone: bool, report: Report) -> N
 
 def _answered_for(role: str, plan: Plan) -> object:
     """The number that a role of this home wrote down, where the role answers for it: the server at
-    its address, and the recorder by when its process started. Windows does not tell that, and there
-    the recorder answers with the lock on the ring in which it wrote the number."""
+    its address, and the recorder and the icon by when their process started. Windows does not tell
+    that, and there each of the two answers with the lock that it holds."""
     try:
         if role == "server":
             return (running.find(plan.dirs) or {}).get("pid")
+        if role == "icon":
+            return icon.pid(plan.dirs)
         if not _is_findable(plan.dirs, plan.ring):
             return None
         if autostart._starts_are_told():
@@ -3400,6 +3419,9 @@ def _stop(role: str, dirs: paths.Dirs, ring_: Ring) -> list[str]:
             if running.stop(dirs) is False:
                 return [f"the server did not end within {running.STOP_SECONDS} seconds"]
             return []
+        if role == "icon":
+            return [] if icon.stop(dirs) else [
+                f"the icon did not end within {icon.STOP_SECONDS} seconds"]
         if not _is_findable(dirs, ring_):
             return ["it is found by its ring, for which its settings give no whole path"]
         said = io.StringIO()
@@ -3488,9 +3510,9 @@ def _remove_application(plan: Plan, report: Report, still: set[str]) -> None:
     what = [*([str(application)] if application else []),
             *([f"what was left of a build of the application in {builds[0].parent}"] if builds
               else [])]
-    if "client" in still:
+    if users := [f"the {_NOUN[role]}" for role in ("client", "icon") if role in still]:
         report.kept.append(f"{_capital(_and(what))} {'stay' if len(what) > 1 else 'stays'} with "
-                           "the recorder.")
+                           f"{_and(users)}.")
         return
     shared_with = _shared_with(plan, report)
     if shared_with:

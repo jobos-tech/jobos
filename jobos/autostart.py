@@ -353,6 +353,30 @@ def off(role: str) -> str:
     return f"{removed} What the entry had started is stopped."
 
 
+def roles() -> tuple[str, ...]:
+    """The roles that have an entry on this system: `ROLES`, and the icon where JobOS has one."""
+    from jobos.client import icon
+
+    return (*ROLES, "icon") if icon.has_face() else ROLES
+
+
+def told(role: str) -> dict:
+    """What a role has written about itself, as `jobos`, the JobOS that it runs from, and `pid`, the
+    number of its process. One that was killed leaves it. Empty where there is nothing."""
+    dirs = paths.dirs()
+    if role == "server":
+        from jobos.server import running
+
+        return _wrote(running.state_file(dirs))
+    if role == "icon":
+        from jobos.client import icon
+
+        return icon.told(dirs)
+    from jobos.client import pairing
+
+    return _wrote(pairing.recorder_dir(dirs) / "status.json")
+
+
 def refresh(role: str) -> bool | None:
     """Write the entry of `role` anew where it is not as `on` would write it now, as after an
     update of JobOS. Returns whether it was written, and None where no entry is installed. Raises
@@ -1166,20 +1190,9 @@ class _RunKey:
         """
         if not self.exists():
             return False
-        dirs = paths.dirs()
-        if self.role == "server":
-            from jobos.server import running
-
-            pid = _wrote(running.state_file(dirs)).get("pid")
-        elif self.role == "icon":
-            from jobos.client import icon
-
-            pid = icon.told(dirs).get("pid")
-        else:
-            from jobos.client import pairing
-
-            pid = _wrote(pairing.recorder_dir(dirs) / "status.json").get("pid")
-        return isinstance(pid, int) and pid == logfile.writer(dirs.state / f"{self.role}.log")
+        pid = told(self.role).get("pid")
+        return (isinstance(pid, int)
+                and pid == logfile.writer(paths.dirs().state / f"{self.role}.log"))
 
     def install(self, start: bool, active: bool) -> None:
         if active:
@@ -1221,7 +1234,7 @@ class _RunKey:
             from jobos.client import icon
 
             if not icon.stop(paths.dirs()):
-                raise Failed(f"the icon did not end within {icon.END_SECONDS} seconds")
+                raise Failed(f"the icon did not end within {icon.STOP_SECONDS} seconds")
             return
         # A recorder is asked only while one runs for this copy, and through the event of
         # its ring, so the recorder of another copy is not ended.

@@ -11,6 +11,10 @@ role that a person started by hand is theirs: it has their terminal, and only th
 there again. A role that does not run is not started. One that runs from the installed JobOS
 already is left alone, so that an update that finds nothing new costs no recording.
 
+JobOS's icon is a role like the two others where the system has one. It is started last, and an
+icon that does not start is said and leaves nothing unfinished, because everything is recorded
+without it. It is left alone as long as macOS waits for the person's answer about its notifications.
+
 What was found, and which roles the update ends, is written into a journal in the state directory
 before anything is changed. An update that did not come to its end is gone on with from there.
 
@@ -55,9 +59,9 @@ from jobos import about, autostart, files, hermes, newer, paths
 from jobos.client import cli as client_cli
 from jobos.client import deletions, describe, pairing
 from jobos.server import cli as server_cli
-from jobos.server import deletion, run, running, store
+from jobos.server import deletion, run, store
 
-_NOUN = {"server": "server", "client": "recorder"}
+_NOUN = {"server": "server", "client": "recorder", "icon": "icon"}
 """What a person calls the program of each role."""
 
 INSTALL_LINES = {
@@ -111,7 +115,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
 
 
 class Role(NamedTuple):
-    """How the server or the recorder stands on this computer."""
+    """How the server, the recorder or the icon stands on this computer."""
 
     runs: bool
 
@@ -130,6 +134,10 @@ class Role(NamedTuple):
     ended: float | None
     """When an earlier update ended it, of a role that has not run since."""
 
+    asks: bool = False
+    """Whether macOS still asks the person about the notifications of this role, the icon. The
+    question goes with the program, and counts as a no from then on."""
+
 
 class Found(NamedTuple):
     """What `look` found."""
@@ -142,8 +150,8 @@ class Found(NamedTuple):
 
     @property
     def by_entry(self) -> list[str]:
-        """The roles that run and that their entries started."""
-        return [role for role, state in self.roles.items() if state.by_entry]
+        """The roles that run and that their entries started, and that can be ended now."""
+        return [role for role, state in self.roles.items() if state.by_entry and not state.asks]
 
 
 def look(dirs: paths.Dirs) -> Found:
@@ -152,7 +160,7 @@ def look(dirs: paths.Dirs) -> Found:
     directory of the tool. Nothing is changed."""
     journal = read_journal(dirs)
     roles = {role: _role(dirs, role, (journal or {}).get("ends", {}).get(role))
-             for role in autostart.ROLES}
+             for role in autostart.roles()}
     others = (_others([state.pid for state in roles.values() if state.runs])
               if autostart._system() == "win32" else [])
     return Found(about.version(), _uv(), (_environment() / "uv-receipt.toml").is_file(), roles,
@@ -161,8 +169,7 @@ def look(dirs: paths.Dirs) -> Found:
 
 def _role(dirs: paths.Dirs, role: str, ended: float | None) -> Role:
     runs = autostart.runs(role)
-    wrote = autostart._wrote(running.state_file(dirs) if role == "server" else
-                             pairing.recorder_dir(dirs) / "status.json") if runs else {}
+    wrote = autostart.told(role) if runs else {}
     try:
         way = autostart._way(role)
         entry = way.exists()
@@ -172,7 +179,7 @@ def _role(dirs: paths.Dirs, role: str, ended: float | None) -> Role:
     except (autostart.Unsupported, OSError):
         entry = by_entry = False
     return Role(runs, wrote.get("jobos"), entry, by_entry, wrote.get("pid"),
-                None if runs else ended)
+                None if runs else ended, wrote.get("notifications") == "asked")
 
 
 def program(name: str, path: str | None = None) -> list[str] | None:
@@ -310,7 +317,7 @@ def read_journal(dirs: paths.Dirs) -> dict | None:
     found = files.read_json(journal_file(dirs))
     if not isinstance(found, dict) or not isinstance(found.get("ends"), dict):
         return None
-    found["ends"] = {role: at for role, at in found["ends"].items() if role in autostart.ROLES
+    found["ends"] = {role: at for role, at in found["ends"].items() if role in autostart.roles()
                      and (at is None or isinstance(at, (int, float)))}
     return found
 
@@ -366,10 +373,12 @@ def _joined(words: list[str]) -> str:
 
 
 def _again(roles: list[str], when: str) -> str:
-    """That these roles will be ended and started again, one of them or both."""
-    if len(roles) == 2:
-        return ("The server and the recorder run and were started by their entries; both are "
-                f"started again {when}, and the recorder stops for a moment.")
+    """That these roles will be ended and started again, one of them or several."""
+    if len(roles) > 1:
+        who = autostart._capital(_joined([f"the {_NOUN[role]}" for role in roles]))
+        return (f"{who} run and were started by their entries; "
+                f"{'both' if len(roles) == 2 else 'all'} are started again {when}"
+                + (", and the recorder stops for a moment." if "client" in roles else "."))
     return (f"The {_NOUN[roles[0]]} runs and was started by its entry; it is started again {when}"
             + (", and stops for a moment." if roles == ["client"] else "."))
 
@@ -467,9 +476,11 @@ def _hindrance(found: Found, copy: bool) -> str | None:
     if not by_hand and not found.others:
         return None
     what = [f"the {_NOUN[role]}, which was started by hand" for role in by_hand] + found.others
-    steps = [f"`jobos {role} stop` ends the {_NOUN[role]}." for role in by_hand]
+    steps = ["Ctrl-C in its terminal ends the icon." if role == "icon" else
+             f"`jobos {role} stop` ends the {_NOUN[role]}." for role in by_hand]
     # Not before the window is through: a program that runs again would be in its way.
-    starts = [f"`jobos {role} run` starts the {_NOUN[role]} again" for role in by_hand]
+    starts = [f"`jobos {autostart._WORDS[role]} run` starts the {_NOUN[role]} again"
+              for role in by_hand]
     if found.others:
         steps.append("Close every AI agent that was given `jobos mcp`: it keeps a program of JobOS "
                      "running for as long as it is open. End every other `jobos` command too.")
@@ -534,6 +545,12 @@ def _is(jobos: str | None, installed: str) -> bool:
     """Whether `jobos` is known to be the installed one. A version that names no commit is that of
     every state of a directory or of a clone, so it does not tell."""
     return jobos == installed and installed.endswith(")")
+
+
+def _recorder_last(roles: list[str]) -> list[str]:
+    """These roles in the order in which they are ended. From the end of the recorder on nothing is
+    recorded, so nothing else is waited for after it."""
+    return sorted(roles, key=lambda role: role == "client")
 
 
 def _end(way) -> None:
@@ -735,8 +752,7 @@ class _Finish:
         ends = [role for role in self.found.by_entry if self.is_behind(role)]
         if ends and earlier is None:
             print(_again(ends, "now"))
-        recorder = self.found.roles["client"]
-        builds = self.can_build and (recorder.by_entry or not recorder.runs)
+        builds = self.builds()
         sys.stdout.flush()
         try:
             self.journal = _begin(self.dirs, self.found, ends, (earlier or {}).get("jobos"),
@@ -747,7 +763,7 @@ class _Finish:
             # Behind the journal: a disk without room for that has none for the certificate either.
             self.announce_build()
             sys.stdout.flush()
-        for role in ends:
+        for role in _recorder_last(ends):
             self.end(role)
         withheld = self.copy_records() or self.open_records()
         ended = [role for role, at in self.journal["ends"].items() if at is not None]
@@ -767,6 +783,8 @@ class _Finish:
             # The recorder first: nothing is recorded until it runs.
             for role in reversed(autostart.ROLES):
                 gaps[role] = self.start(role, withheld if role == "server" else None)
+        if "icon" in self.found.roles:
+            gaps["icon"] = self.start_icon()
         refused = not self.questions and self.is_refused()
         self.say_roles(gaps, refused or bool(self.questions))
         self.refresh_agents()
@@ -839,9 +857,16 @@ class _Finish:
 
     def is_behind(self, role: str) -> bool:
         """Whether a role has to be started again: it is not known to run from the installed
-        JobOS, or it is the recorder and the application that it works through is built again."""
+        JobOS, or it works through the application that is built again, as the recorder does and
+        the icon."""
         return (not _is(self.found.roles[role].jobos, self.found.installed)
-                or role == "client" and self.can_build)
+                or role != "server" and self.builds())
+
+    def builds(self) -> bool:
+        """Whether the helper application is built again now. It is not replaced under a recorder
+        that a person started."""
+        recorder = self.found.roles["client"]
+        return self.can_build and (recorder.by_entry or not recorder.runs)
 
     def fails(self, said: str) -> None:
         self.whole = False
@@ -1005,24 +1030,35 @@ class _Finish:
             if autostart.runs(role):
                 return None     # it could not be ended, or a person has started it since
             if not self.found.roles[role].entry:
+                starts = "jobos client icon on" if role == "icon" else f"jobos {role} run"
                 print(f"The {noun} was ended by the update, and nothing starts it at login any "
-                      f"more. So it was not started: `jobos {role} run` starts it.")
+                      f"more. So it was not started: `{starts}` starts it.")
             elif withheld:
                 raise autostart.Failed(withheld)
             elif _started(role):
                 gap = _now() - ended
             else:
                 print(f"The {noun} was started again and had not come up within "
-                      f"{autostart.STARTED_SECONDS} seconds. `jobos {role} autostart status` says "
-                      "later whether it runs.")
+                      f"{autostart.STARTED_SECONDS} seconds. `{autostart._switch(role)} status` "
+                      "says later whether it runs.")
             del self.journal["ends"][role]
+        return gap
+
+    def start_icon(self) -> float | None:
+        """`write_entry` and `start` for the icon. What fails in them is said, and leaves nothing
+        for another update to do."""
+        whole = self.whole
+        self.write_entry("icon")
+        gap = self.start("icon", None)
+        self.whole = whole
         return gap
 
     def say_roles(self, gaps: dict[str, float | None], kept: bool) -> None:
         """Say which roles were started again, and of each that a person started and that is not
         known to run from the installed JobOS how it is started again. `kept` is whether macOS keeps
         the recorder from the screen."""
-        started = [role for role in autostart.ROLES if gaps[role] is not None]
+        started = [role for role, gap in gaps.items() if gap is not None]
+        started.sort(key=list(_NOUN).index)
         if started:
             who = autostart._capital(_joined([f"the {_NOUN[role]}" for role in started]))
             # How long the program was away is not how long the recording has a gap: the first
@@ -1031,21 +1067,29 @@ class _Finish:
                     ", and nothing is recorded until macOS has been answered" if kept else
                     ", and the recording begins some seconds after its start")
             gap = ("" if "client" not in started else
-                   f" ({'the recorder' if len(started) == 2 else 'it'} had stopped for "
+                   f" ({'the recorder' if len(started) > 1 else 'it'} had stopped for "
                    f"{server_cli._ago(gaps['client'])}{then})")
-            print(f"{who} {'were' if len(started) == 2 else 'was'} started again from the "
+            print(f"{who} {'were' if len(started) > 1 else 'was'} started again from the "
                   f"installed JobOS{gap}.")
         for role, state in self.found.roles.items():
             if not state.runs:
                 continue
-            if _is(state.jobos, self.found.installed):
+            if state.asks and self.is_behind(role):
+                print("The icon was left alone and goes on with the JobOS from before the update: "
+                      "macOS still asks whether JobOS may give notifications, at the top right of "
+                      "the screen, and that question goes for good with the icon. Once you have "
+                      "answered it, `jobos update --finish` starts the icon again from the "
+                      "installed JobOS.")
+            elif _is(state.jobos, self.found.installed):
                 if role not in started:
                     self.same.append(f"the {_NOUN[role]}")
             elif not state.by_entry:
                 which = f"JobOS {state.jobos}" if state.jobos else "an older JobOS"
+                again = (", end it with Ctrl-C in its terminal, then `jobos client icon run`."
+                         if role == "icon" else
+                         f": `jobos {role} stop`, then `jobos {role} run`.")
                 print(f"The {_NOUN[role]} was started by hand and goes on with {which}. To start "
-                      f"it again from the installed one: `jobos {role} stop`, then `jobos {role} "
-                      "run`.")
+                      f"it again from the installed one{again}")
 
     def is_refused(self) -> bool:
         """Whether the recorder runs by its entry and macOS does not let it record the screen. The
@@ -1323,7 +1367,7 @@ def _in_a_window(dirs: paths.Dirs, found: Found, journal: dict) -> int:
         files.remove(mark)
         update = _Finish(dirs, found)
         update.journal = journal
-        for role in found.by_entry:
+        for role in _recorder_last(found.by_entry):
             update.end(role)
     except BaseException:
         window.kill()       # or it would go on after a command that says that it was broken off
@@ -1402,7 +1446,7 @@ def _run(args: argparse.Namespace) -> int:
         return _update(dirs, args.copy_records)
     except KeyboardInterrupt:
         ends = (read_journal(dirs) or {"ends": {}})["ends"]
-        ended = [role for role in autostart.ROLES
+        ended = [role for role in autostart.roles()
                  if ends.get(role) is not None and not autostart.runs(role)]
         which = _joined([f"the {_NOUN[role]}" for role in ended])
         # Before anything was ended, uv may have been at work, and whether it has installed the

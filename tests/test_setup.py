@@ -182,6 +182,10 @@ class Starts:
             {"server": self.computer.serve, "client": self.computer.recorder}[role]()
         return f"The {role} is started and starts at every login, says the stand-in."
 
+    def icon(self):
+        """This computer has none. One that has is in `tests/test_icon_setup.py`."""
+        return ""
+
 
 class Computer(unittest.TestCase):
     """This computer: a temporary JOBOS_HOME, a port for its server, and stand-ins for all

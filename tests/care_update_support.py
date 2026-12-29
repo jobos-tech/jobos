@@ -190,6 +190,7 @@ class Computer(unittest.TestCase):
     def told_by(self, role):
         """The file in which a role says what it is."""
         return (running.state_file(self.dirs) if role == "server"
+                else self.dirs.state / "front" / "icon.json" if role == "icon"
                 else pairing.ring_dir(self.dirs) / "status.json")
 
     def set_up(self, by="entry", jobos=OLD, entry=True):
@@ -235,7 +236,7 @@ class Computer(unittest.TestCase):
         """What `systemctl --user` and `launchctl` answer. The unit or the agent is told by the
         role that its name holds."""
         verb = words[1] if name == "systemctl" else words[0]
-        role = "server" if "server" in words[-1] else "client"
+        role = next((one for one in ("server", "icon") if one in Path(words[-1]).name), "client")
         refused = self.refuses.get((verb, role)) or self.refuses.get(verb)
         if refused:
             return self.answer(1, complaint=refused)
