@@ -148,8 +148,8 @@ def _joins(line: dict, row: sqlite3.Row) -> bool:
                                            max(line["last"], row["last"]))
         elif line["what"] == "notes":
             line["first"] = line["last"] = None
-        else:
-            return False
+        elif line["what"] != "said" or line["first"] != row["first"]:
+            return False        # a meeting is told by its beginning, and can have become longer
         if line["client"] != row["client"]:
             line["client"] = None
     line["times"] += 1

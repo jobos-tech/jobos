@@ -207,6 +207,16 @@ class Told(Case):
                           for line in self.lines()],
                          [("notes of the job, 3 times", None, None, None)])
 
+    def test_a_meeting_that_became_longer_in_between_is_the_same_one(self):
+        """It is told by its beginning alone, so two lines of it would say the same."""
+        for minutes in (10, 15, 20):
+            self.left("said", TEN, TEN + 60 * minutes, client="c_1")
+        self.left("said", TEN + 7200, TEN + 9000, client="c_1")
+        self.assertEqual([(line["said"], line["first"], line["last"], line["client"])
+                          for line in self.lines()], [
+            ("what was said in the meeting of {}", TEN + 7200, TEN + 9000, "c_1"),
+            ("what was said in the meeting of {}, 3 times", TEN, TEN + 1200, "c_1")])
+
     def test_the_end_of_a_day_ends_a_line(self):
         self.now = float(WEDNESDAY - 90)
         for _ in range(3):
