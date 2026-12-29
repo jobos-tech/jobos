@@ -19,7 +19,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos.client.recorder import macos
+from jobos import paths
+from jobos.client import leave_out
+from jobos.client.recorder import front, macos, supervisor
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "jobos" / "client" / "recorder" / "macos_app"
@@ -471,6 +473,45 @@ class TheHelpersWindows(unittest.TestCase):
                                ((1, 1920, 1080, 1.0), (1920, 1080)), ((0, 0, 0, 1.0), (0, 0))):
             with mock.patch.object(macos, "main_screen", lambda: screen):
                 self.assertEqual(macos.screen_pixels(), pixels)
+
+
+class WithTheList(unittest.TestCase):
+    """What the list learns of a Mac, from its question to what the application prints."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dirs = paths.prepare(paths._under(Path(tmp.name, "home")))
+        program = Path(tmp.name, macos.BUNDLE, macos.PROGRAM)
+        program.parent.mkdir(parents=True)
+        program.touch()
+        self.answers = {"state": {"screen": True, "microphone": "granted", "leaves_out": 1},
+                        "windows": [window(VAULT, [1, 2, 3, 4], front=True),
+                                    window(EDITOR, WHOLE, solid=False, title="notes")]}
+
+        def run(command, **_how):
+            self.assertEqual(command[0], str(program))
+            return types.SimpleNamespace(stdout=json.dumps(self.answers[command[1]]).encode(),
+                                         stderr=b"", returncode=0)
+
+        for change in (mock.patch.object(leave_out, "SYSTEM", "mac"),
+                       mock.patch.object(supervisor, "capture_module", lambda: macos),
+                       mock.patch.object(macos, "app_dirs", lambda: (Path(tmp.name),)),
+                       mock.patch.object(macos, "main_screen", lambda: (1, 1512, 982, 2.0)),
+                       mock.patch.object(macos.subprocess, "run", run)):
+            change.start()
+            self.addCleanup(change.stop)
+
+    def test_how_an_application_is_left_out_and_what_a_person_is_told_of_it(self):
+        self.assertEqual(leave_out.asked(self.dirs), ("cut", front.sentences("cut", True)))
+        del self.answers["state"]["leaves_out"]
+        self.assertEqual(leave_out.asked(self.dirs), ("", [front.OLDER]))
+
+    def test_the_windows_with_their_fields_and_the_pixels_of_the_screen(self):
+        self.assertEqual(leave_out.look(self.dirs), (
+            [front.Window(VAULT, "Vault", "", (1, 2, 3, 4), True, True),
+             front.Window(EDITOR, "Editor", "notes", (0, 0, 1920, 1080), False, False)],
+            (3024, 1964)))
 
 
 class Process:
