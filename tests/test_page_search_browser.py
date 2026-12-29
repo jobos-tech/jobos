@@ -15,6 +15,7 @@ Where no Chrome is found, or the one found does not start, the tests are skipped
 import itertools
 import re
 import subprocess
+import tempfile
 import threading
 import time
 import types
@@ -23,12 +24,15 @@ from unittest import mock
 from urllib.parse import parse_qs
 
 from jobos import ring
-from jobos.server import app, notes, page, text_cli, text_engines, text_search
+from jobos.server import (app, deletion, meetings, notes, page, text_api, text_cli, text_engines,
+                          text_search, transcribe)
+from jobos.server.archive import Archive
 from tests import test_page_browser
 from tests.clock_case import NOBODYS_ZONE
 from tests.test_page2_bars import DAY, clock, painted
 from tests.test_page2_sight import Sized
 from tests.test_page_browser import MARKUP, chrome
+from tests.test_page_clock_browser import BEHIND, MADE_UP
 from tests.test_page_settings_browser import HOUR, Settled
 
 ENGINE = "example 1.0"
@@ -209,12 +213,23 @@ class Searched(Settled):
         shown: list.hidden ? 0 : 1
       };
     }
+    /* What stands in the section on a day or on another stretch, and null where none is chosen. */
+    function then() {
+      const block = one(".then");
+      const text = block.querySelector("pre");
+      return block.hidden ? null : {
+        open: block.open, text: block.open && !text.parentNode.hidden ? text.textContent : null,
+        says: Array.from(block.querySelectorAll("[role=status] p")).map(
+          function (one) { return one.textContent; }),
+        trouble: block.querySelector(".trouble").textContent
+      };
+    }
     /* What stands in the view, and what was asked for since the last look at it: the list of the
        screens, and that of the meetings as `said`. */
     function stands() {
       const lists = every(".found").map(stood);
       return Object.assign({}, lists[0], {
-        said: lists[1], field: field() && field().value,
+        said: lists[1], then: field() && then(), field: field() && field().value,
         when: field() && when(),
         placed: placed(), words: words(), title: byId("title").textContent, tab: document.title,
         requests: requests.splice(0)
@@ -1114,6 +1129,305 @@ class Linked(Searched):
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Then(Several):
+    """What stood on the screens in a day or another stretch, in one text. The clock of the job is
+    twelve hours behind UTC."""
+
+    SET = {"zone": NOBODYS_ZONE}
+
+    STEPS = """
+    /* A stand-in for the clipboard, which no real one is written to. */
+    const wrote = [];
+    let refuses = false;
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+      writeText: function (text) {
+        wrote.push(text);
+        return refuses ? Promise.reject(new Error("not allowed")) : Promise.resolve();
+      }
+    } });
+    let release = null;
+    function held() {
+      late.activity = new Promise(function (resolve) { release = resolve; });
+    }
+    function opens() {
+      one(".then summary").click();
+      return rested();
+    }
+    const at = /*AT*/;
+    const own = Object.assign({}, words());
+    async function linked(more) {
+      location.hash = new URLSearchParams(Object.assign({}, own, more)).toString();
+      return rested();
+    }
+
+    seen.all = stands();
+    seen.head = one(".then summary").textContent;
+    seen.offered = await onDay("2026-03-13");
+    seen.day = await opens();
+    seen.drawn = { inside: every(".then b, .then script").length,
+                   space: getComputedStyle(one("pre")).whiteSpace,
+                   role: one("pre").getAttribute("role"), tab: one("pre").tabIndex,
+                   label: one("pre").getAttribute("aria-label") };
+    one(".then button").click();
+    await sleep(100);
+    seen.copied = [wrote.splice(0), one(".then button").textContent, byId("copied").textContent];
+    refuses = true;
+    one(".then button").click();
+    await sleep(100);
+    seen.refused = [one(".then .controls + .trouble").textContent, String(getSelection())];
+
+    /* Another stretch while the text is there, and the same one after other views. */
+    seen.stretch = await linked({ since: at, until: at + 600, of: /*STUDIO*/ });
+    await chosen("Tasks");
+    await chosen("Search");
+    seen.back = await rested();
+    seen.closed = await opens();
+    seen.again = await opens();
+
+    /* Another one is chosen, and the one before again before that has its answer. */
+    held();
+    seen.waits = await linked({ since: at, until: at + 300, of: /*LAPTOP*/ });
+    late.activity = null;
+    seen.first = await linked({ since: at, until: at + 600, of: /*STUDIO*/ });
+    release();
+    seen.still = await rested();
+
+    /* The answer for the stretch before comes after another one was chosen. */
+    held();
+    await linked({ since: at, until: at + 300, of: /*LAPTOP*/ });
+    const first = release;
+    late.activity = null;
+    const newer = await linked({ since: at + 300, until: at + 600, of: /*LAPTOP*/ });
+    first();
+    seen.newer = [newer.then, (await rested()).then];
+
+    /* The same with a refusal, of a stretch that is too long. */
+    held();
+    await linked({ since: at - 90001, until: at });
+    late.activity = null;
+    await linked({ since: at + 300, until: at + 600, of: /*LAPTOP*/ });
+    release();
+    seen.newer.push((await rested()).then);
+
+    /* The view is left before the answer comes, and shown again. */
+    held();
+    await linked({ since: at, until: at + 300, of: /*LAPTOP*/ });
+    await chosen("Tasks");
+    late.activity = null;
+    release();
+    await chosen("Search");
+    seen.returned = await rested();
+
+    seen.deleted = await linked({ since: at + 5400, until: at + 5700, of: /*LAPTOP*/ });
+    seen.meeting = await linked({ since: at + 7200, until: at + 7500, of: /*STUDIO*/ });
+    seen.nothing = await linked({ since: at + 7000, until: at + 7100 });
+    seen.unread = await linked({ since: at + 2470, until: at + 2600, of: /*LAPTOP*/ });
+    seen.future = await linked({ since: at + 40000, until: at + 41000 });
+    seen.nobody = await linked({ since: at, until: at + 300, of: "c_000000000000" });
+    seen.long = await linked({ since: at - 90001, until: at });
+    instead.activity = [500, JSON.stringify({ error: "server", message: "the disk is full" })];
+    seen.fails = await linked({ since: at, until: at + 300, of: /*LAPTOP*/ });
+    delete instead.activity;
+    await chosen("Tasks");
+    await chosen("Search");
+    seen.after = await rested();
+    seen.none = await choose("All that was recorded");
+    await job("globex");
+    seen.other = stands();
+    """
+    AT = DAY + 8 * HOUR
+    HALF = -12 * HOUR           # how far the clock of the job is from UTC
+    NOW = DAY + 11 * HOUR       # an hour before the end of the day that is chosen
+
+    @classmethod
+    def words(cls):
+        cls.read("studio", "08:00", (0, ["Notes", "a budget of studio"]))
+        cls.read("laptop", "08:00", (0, ["Notes", "a budget of laptop", MARKUP]),
+                 (120, ["ledger.csv - Table", "Freight | 4,812"]))
+        cls.read("laptop", "08:05", (0, ["mail", "The photographs follow today."]))
+        cls.read("laptop", "08:15", (0, WAITS), (200, WAITS))
+        cls.read("laptop", "08:40", (0, "one"), (60, WAITS))
+        cls.recorded("laptop", "09:30", "09:35")
+        cls.delete("laptop", cls.AT + 5400, cls.AT + 5700)
+        cls.met("studio", "10:00", "10:20", "It has no recording of the screen.")
+
+    @classmethod
+    def delete(cls, key, first, last):
+        """Have a stretch deleted, as the owner does it."""
+        archive, state, now = Archive(cls.root), cls.root / "state", lambda: cls.NOW
+        maker = transcribe.Maker(cls.store, archive, state, {})
+        made = deletion.Deletions(
+            cls.store, archive, meetings.Pass(cls.store, archive, clock=now, maker=maker), state,
+            clock=now)
+        asked = {"from": first, "to": last, "clients": [cls.who[key]]}
+        # A deletion looks for pictures of the job in the temporary directory, and this account's
+        # may hold some of a real job of that name.
+        with mock.patch.object(tempfile, "tempdir", str(cls.root)):
+            removed = made.by_owner("acme", {**asked, "dry": True})["removed"]
+            made.by_owner("acme", {**asked, "within": removed})
+
+    @classmethod
+    def given(cls):
+        return {"AT": cls.AT, "STUDIO": cls.who["studio"], "LAPTOP": cls.who["laptop"]}
+
+    def told(self, start, end, *keys):
+        """The text as the server gives it, below the line that says from when to when it goes."""
+        clients = [self.who[key] for key in keys] or None
+        answer = text_api.told(self.store, "acme", self.SETTINGS, start, end, self.NOW,
+                               self.HALF // 60, clients)
+        return f"{self.moment(start)} to {self.moment(min(end, self.NOW) - 1)}:\n{answer['text']}"
+
+    def moment(self, seconds):
+        return time.strftime("%Y-%m-%d %H:%M:%S -12:00", time.gmtime(seconds + self.HALF))
+
+    def then(self, step):
+        return self.seen[step]["then"]
+
+    def test_a_day_has_it_and_all_that_was_recorded_has_not(self):
+        self.assertEqual(self.seen["head"], "What stood on the screens then")
+        for step in ("all", "none", "other"):
+            with self.subTest(step=step):
+                self.assertIsNone(self.then(step))
+        self.assertEqual(self.then("offered"),
+                         {"open": False, "text": None, "says": [], "trouble": ""})
+
+    def test_it_is_asked_for_when_it_is_opened_and_not_before(self):
+        noon = DAY - 12 * HOUR
+        self.assertEqual(self.queries("offered", "activity"), [])
+        self.assertEqual(self.queries("day", "activity"),
+                         [f"start={noon}&end={noon + 24 * HOUR}&offset=-720"])
+        self.assertEqual(self.queries("closed", "activity"), [])
+        self.assertEqual(self.queries("again", "activity"), self.queries("stretch", "activity"))
+        self.assertEqual(self.then("closed")["open"], False)
+        self.assertEqual(self.then("again"), self.then("stretch"))
+
+    def test_it_is_the_servers_text_below_its_day_its_times_and_their_offset(self):
+        """A day that is not over goes up to now."""
+        text = self.told(DAY - 12 * HOUR, DAY + 12 * HOUR)
+        self.assertEqual(self.then("day"), {"open": True, "text": text, "says": [], "trouble": ""})
+        self.assertTrue(text.startswith("2026-03-13 00:00:00 -12:00 to 2026-03-13 22:59:59 -12:00:"
+                                        "\nstudio:\n"), text[:90])
+        for told in ("a budget of studio", MARKUP, "Freight", "recorded, not read"):
+            self.assertIn(told, text)
+
+    def test_it_is_text_with_its_line_breaks_in_a_place_that_the_keyboard_reaches(self):
+        self.assertEqual(self.seen["drawn"], {
+            "inside": 0, "space": "pre-wrap", "role": "region", "tab": 0,
+            "label": "What stood on the screens then"})
+
+    def test_the_button_copies_what_stands_there(self):
+        self.assertEqual(self.seen["copied"], [
+            [self.then("day")["text"]], "Copied", "The text is on the clipboard."])
+        said, selected = self.seen["refused"]
+        self.assertIn("The browser did not let this page copy.", said)
+        self.assertEqual(selected.split(), self.then("day")["text"].split())
+
+    def test_another_stretch_has_its_own_text_while_the_section_is_open(self):
+        self.assertEqual(self.queries("stretch", "activity"), [
+            f"start={self.AT}&end={self.AT + 600}&offset=-720&client={self.who['studio']}"])
+        text = self.told(self.AT, self.AT + 600, "studio")
+        self.assertEqual(self.then("stretch")["text"], text)
+        self.assertIn("a budget of studio", text)
+        self.assertNotIn("laptop", text)
+
+    def test_it_stays_while_another_view_is_shown(self):
+        self.assertEqual(self.then("back"), self.then("stretch"))
+        self.assertEqual(self.queries("back", "activity"), [])
+
+    def test_a_time_with_nothing_but_a_deletion_or_a_meeting_has_its_text(self):
+        for step, key, start, told in (("deleted", "laptop", 5400, "(deleted)"),
+                                       ("meeting", "studio", 7200, "(a meeting, ")):
+            with self.subTest(step=step):
+                text = self.told(self.AT + start, self.AT + start + 300, key)
+                self.assertIn(told, text)
+                self.assertEqual(self.then(step),
+                                 {"open": True, "text": text, "says": [], "trouble": ""})
+
+    def test_the_stretch_before_has_its_text_again_when_it_is_chosen_again(self):
+        for step in ("first", "still"):
+            with self.subTest(step=step):
+                self.assertEqual(self.then(step), self.then("stretch"))
+
+    def test_the_text_of_a_stretch_that_is_no_longer_chosen_does_not_come(self):
+        self.assertEqual(self.then("waits"),
+                         {"open": True, "text": None, "says": ["Looking."], "trouble": ""})
+        text = self.told(self.AT + 300, self.AT + 600, "laptop")
+        self.assertIn("The photographs follow today.", text)
+        self.assertEqual([(one["text"], one["trouble"]) for one in self.seen["newer"]],
+                         [(text, "")] * 3)
+
+    def test_one_that_did_not_come_is_asked_for_again_with_the_view(self):
+        text = self.told(self.AT, self.AT + 300, "laptop")
+        for step in ("returned", "after"):
+            with self.subTest(step=step):
+                self.assertEqual(self.then(step),
+                                 {"open": True, "text": text, "says": [], "trouble": ""})
+
+    def test_where_there_is_no_text_a_sentence_says_why(self):
+        for step, sentence in (
+                ("nothing", "Nothing was recorded in that time."),
+                ("future", "Nothing was recorded in that time."),
+                ("unread", "What was recorded in that time is not read yet."),
+                ("nobody", "The link names no computer of acme.")):
+            with self.subTest(step=step):
+                self.assertEqual(self.then(step),
+                                 {"open": True, "text": None, "says": [sentence], "trouble": ""})
+
+    def test_a_failure_is_said_in_its_place(self):
+        for step, sentence in (
+                ("long", "The server answered: one text covers 25 hours at the most."),
+                ("fails", "The server answered: the disk is full.")):
+            with self.subTest(step=step):
+                self.assertEqual(self.then(step),
+                                 {"open": True, "text": None, "says": [], "trouble": sentence})
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class ThenChanged(Searched):
+    """The same for a day on which the clock is put forward by an hour at 8:30 UTC, where the server
+    lacks what reads the screens."""
+
+    SET = {"zone": NOBODYS_ZONE}
+    LACKS = LACKS
+
+    STEPS = MADE_UP + """
+    made = function (moment) { return moment < /*CHANGE*/ ? -43200 : -39600; };
+    await onDay("2026-03-13");
+    one(".then summary").click();
+    seen.day = await rested();
+    """
+    CHANGE = DAY + 8 * HOUR + 1800
+
+    @classmethod
+    def words(cls):
+        cls.read("laptop", "08:00", (0, ["Notes", "before the change"]))
+        cls.read("laptop", "08:30", (0, ["Notes", "after the change"]))
+
+    @classmethod
+    def given(cls):
+        return {"CHANGE": cls.CHANGE, "ZONE": NOBODYS_ZONE, "BEHIND": BEHIND}
+
+    def test_it_is_asked_for_in_two_each_with_the_offset_that_holds_then(self):
+        noon, change = DAY - 12 * HOUR, self.CHANGE
+        self.assertEqual(self.queries("day", "activity"), [
+            f"start={noon}&end={change}&offset=-720",
+            f"start={change}&end={noon + 23 * HOUR}&offset=-660"])
+        text = self.seen["day"]["then"]["text"]
+        first, second = (text_api.told(self.store, "acme", {}, start, end, self.NOW, offset)["text"]
+                         for start, end, offset in ((noon, change, -720),
+                                                    (change, noon + 23 * HOUR, -660)))
+        self.assertEqual(text, "2026-03-13 00:00:00 -12:00 to 2026-03-13 20:29:59 -12:00:\n"
+                               f"{first}\n"
+                               "2026-03-13 21:30:00 -11:00 to 2026-03-13 22:59:59 -11:00:\n"
+                               f"{second}")
+        self.assertIn("before the change", first)
+        self.assertIn("after the change", second)
+
+    def test_what_the_server_lacks_is_said_beside_the_text(self):
+        self.assertEqual(self.seen["day"]["then"]["says"], [LACKS])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Key(Searched):
     """The key that leads to the search from every view."""
 
@@ -1931,15 +2245,23 @@ class Wide(Sized):
     field.value = "budget";
     field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     await until("the places", function () { return all("#view-search .place").length; });
+    one("#view-search .then summary").click();
+    await until("the text", function () { return one("#view-search .then pre").textContent; });
     await sleep(500);
     const root = document.documentElement;
     seen.view = [root.clientWidth, root.scrollWidth];
     seen.boxes = {};
-    ["input[type=text]", ".asks button", ".period label", "input[type=date]", ".found", ".place",
-     ".shot", ".words", ".when", ".computer", ".title", ".lines li", ".count",
-     ".read p"].forEach(function (name) {
+    ["input[type=text]", ".asks button", ".period label", "input[type=date]", ".then summary",
+     ".then pre", ".then button", ".found", ".place", ".shot", ".words", ".when", ".computer",
+     ".title", ".lines li", ".count", ".read p"].forEach(function (name) {
       seen.boxes[name] = all("#view-search " + name).map(lies);
     });
+    const text = one("#view-search .then pre");
+    const fits = [text.scrollWidth - text.clientWidth, lies(text).height];
+    text.textContent += "\\na line".repeat(500);
+    text.scrollTop = 400;
+    seen.text = fits.concat(lies(text).height, text.scrollTop,
+      parseFloat(getComputedStyle(root).fontSize));
     /* As narrow as the smallest telephones are. */
     one("#view-search").style.width = "18rem";
     seen.small = ["#view-search", "#view-search input", "#view-search .asks button"].map(
@@ -1976,6 +2298,13 @@ class Wide(Sized):
                     self.assertGreater(box["width"], 0)
                     self.assertGreaterEqual(box["left"], -0.5)
                     self.assertLessEqual(box["right"], width + 0.5)
+
+    def test_the_text_of_the_stretch_scrolls_in_its_place(self):
+        too_wide, height, highest, scrolled, rem = self.seen["text"]
+        self.assertEqual(too_wide, 0)
+        self.assertLess(height, highest)
+        self.assertAlmostEqual(highest, 32 * rem, delta=1)
+        self.assertEqual(scrolled, 400)
 
     def test_the_field_and_its_button_are_in_one_line_and_as_high_as_each_other(self):
         (field,), (button,) = (self.seen["boxes"][name]

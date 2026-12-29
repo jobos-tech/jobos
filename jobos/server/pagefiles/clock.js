@@ -313,6 +313,12 @@ export function when(moment) {
   return told("when", moment);
 }
 
+/* A day and a time with its offset, 2026-03-14 08:00:00 +01:00, as a command of the server prints
+   them. It is for a text that is read away from the page, where nothing says whose clock it is. */
+export function exact(moment) {
+  return dayOf(moment) + " " + wall(moment) + " " + signed(offset(moment));
+}
+
 /* From when to when something lasted. The reader's language writes once what both ends share, such
    as their day, and the page's word stands between them. It has no place for an offset. */
 export function fromTo(from, to) {

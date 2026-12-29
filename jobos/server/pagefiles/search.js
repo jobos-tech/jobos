@@ -15,17 +15,22 @@
 
    What stood on a screen or was said can be anything, so it is put into the page as text.
 
+   Of a day and of any other stretch the page has one text as well, which says what stood on the
+   screens then. A person can read it, or copy it and hand it to an assistant.
+
    The server cuts each picture out of its recording when it is asked for it. So the page asks for
    one only when its place is in sight, and for one after the other. */
 
 import {
-  Trouble, byId, drawn, empty, joined, line, lines, make, put, quoted, sentence
+  Trouble, byId, copier, drawn, empty, joined, line, lines, make, put, quoted, sentence
 } from "./common.js";
-import { dayOf, fromTo, moved, startOf } from "./clock.js";
+import { dayOf, exact, fromTo, moved, offset, startOf, turns } from "./clock.js";
 
 const HINT = "All of the words have to have stood on one screen at the same time, or to have " +
   "been said within a minute of each other. A word is also found inside of a longer one, " +
   "whatever its case.";
+
+const THEN = "What stood on the screens then";
 
 /* The two lists. Each has its head, the words of the sentence on the number of its places, for none
    and for some, and what asks for them. `place` makes a place, and `far` the sentences on what was
@@ -105,17 +110,17 @@ export function show(words) {
     stretch = other;
     answers = question && asks();
   }
-  dated();
+  const text = dated();
   parts.lists.forEach(told);
   if (!comes) {
-    return answers;
+    return Promise.all([text, answers]);
   }
   if (opened) {
     page.focus(opened);
   } else if (!parts.lists.some(function (list) { return list.found.length; })) {
     page.focus(parts.field);
   }
-  return answers || Promise.all(parts.lists.map(resumed).concat(pictures()));
+  return Promise.all([text].concat(answers || parts.lists.map(resumed).concat(pictures())));
 }
 
 export function leave(over) {
@@ -180,9 +185,11 @@ function made() {
   button.type = "button";
   button.addEventListener("click", asks);
   row.setAttribute("role", "search");
-  parts = { field: field, when: chooser(), lists: [SCREENS, MEETINGS].map(listOf) };
+  parts = { field: field, when: chooser(), digest: digestOf(),
+            lists: [SCREENS, MEETINGS].map(listOf) };
   both.append(...parts.lists.map(function (list) { return list.block; }));
-  byId("view-search").append(joined(row, [label, field, button]), hint, parts.when.block, both);
+  byId("view-search").append(joined(row, [label, field, button]), hint, parts.when.block,
+    parts.digest.block, both);
 }
 
 /* When: everything, one day, or the stretch that the address named. What is chosen is searched at
@@ -280,11 +287,11 @@ function dayLong(day) {
 function within(other) {
   stretch = other;
   page.note(wordsOf());
-  dated();
-  return asks();
+  return Promise.all([dated(), asks()]);
 }
 
-/* Show which stretch is searched. One that is a day by the clock of the job counts as that day. */
+/* Show which stretch is searched, and have its text there. One that is a day by the clock of the
+   job counts as that day. */
 function dated() {
   const when = parts.when;
   const day = stretch && dayOf(stretch.since);
@@ -297,7 +304,9 @@ function dated() {
   when.all.checked = !stretch;
   when.one.checked = whole;
   when.linked.checked = Boolean(stretch) && !whole;
+  parts.digest.block.hidden = !stretch;
   spelled();
+  return digested();
 }
 
 /* Write from when to when the stretch of a link is, and of which computers. */
@@ -318,6 +327,101 @@ function bounds() {
 /* What a sentence says of it. */
 function thatTime() {
   return stretch ? " in that time" : "";
+}
+
+/* What stood on the screens then */
+
+/* The section with the text of the stretch, which the server makes of the words that it has read
+   (`jobos.server.digest`). It is asked for when the person opens the section, and again whenever he
+   does. `of` has what the text that stands there was asked for with, and `turn` counts the
+   questions. */
+function digestOf() {
+  const digest = { block: make("details", "then"), says: make("div"), trouble: make("p", "trouble"),
+                   given: make("div"), text: make("pre"), of: "[]", turn: 0 };
+  const button = make("button", "button", "Copy");
+  const denied = make("p", "trouble");
+  digest.says.setAttribute("role", "status");
+  [digest.trouble, denied].forEach(function (one) { one.setAttribute("role", "alert"); });
+  /* It scrolls, which has to be possible with the keyboard as well. */
+  digest.text.tabIndex = 0;
+  digest.text.setAttribute("role", "region");
+  digest.text.setAttribute("aria-label", THEN);
+  button.type = "button";
+  copier(button, digest.text, denied, page.aloud);
+  digest.given.append(digest.text, joined(make("div", "controls"), [
+    button, make("p", "hint", "Copy it to ask an assistant what you did then.")
+  ]), denied);
+  digest.block.append(make("summary", "", THEN), digest.says, digest.trouble, digest.given);
+  digest.block.addEventListener("toggle", digested);
+  return digest;
+}
+
+/* The questions for the text. The server writes all times of one text by one offset from UTC, so a
+   stretch in which the clock is changed is asked for in two, up to the change and from it on. */
+function pieces() {
+  const starts = [stretch.since].concat(turns(stretch.since, stretch.until));
+  return starts.map(function (start, number) {
+    return { start: start, end: starts[number + 1] || stretch.until,
+             offset: Math.floor(offset(start) / 60), client: stretch.of };
+  });
+}
+
+/* Have the text of the stretch there while the section is open, and none while it is closed. */
+function digested() {
+  const asked = stretch && parts.digest.block.open ? pieces() : [];
+  return JSON.stringify(asked) === parts.digest.of ? null : tells(parts.digest, asked);
+}
+
+/* Ask for the text. Above each piece stands from when to when it goes, because the text itself
+   names neither its day nor its clock, and is copied away from the page. A stretch that is not over
+   goes up to now. */
+async function tells(digest, asked) {
+  const turn = ++digest.turn;
+  let answers;
+  digest.of = null;
+  digest.given.hidden = true;
+  digest.trouble.textContent = "";
+  lines(digest.says, "p", "hint", [["Looking."]]);
+  try {
+    answers = await Promise.all(asked.map(async function (piece) {
+      return content(await page.ask("activity", { job: page.job().slug }, piece));
+    }));
+  } catch (found) {
+    if (turn === digest.turn) {
+      empty(digest.says);
+      digest.trouble.textContent = sentence(found);
+    }
+    return;
+  }
+  if (turn === digest.turn) {
+    const text = answers.map(function (answer, number) {
+      const last = Math.min(asked[number].end, answer.now) - 1;
+      return holds(answer) && answer.text
+        ? exact(asked[number].start) + " to " + exact(last) + ":\n" + answer.text : "";
+    }).filter(Boolean).join("\n");
+    digest.of = JSON.stringify(asked);
+    digest.text.textContent = text;
+    digest.given.hidden = !text;
+    lines(digest.says, "p", "hint", asked.length ? untold(answers, text) : []);
+  }
+}
+
+/* Whether there is anything to tell of a time: a recording, one that was deleted, or a meeting. The
+   server's text has the names of several computers also where they have nothing below them. */
+function holds(answer) {
+  return answer.meetings.length || answer.reading.computers.some(function (one) {
+    return one.recorded.length || one.deleted.length;
+  });
+}
+
+/* Why there is no text, and what the server lacks to read the screens. */
+function untold(answers, text) {
+  const lacks = answers[0].reading.sentence;
+  return (text ? [] : [[
+    !answers[0].reading.computers.length ? nobody()
+      : answers.some(holds) ? "What was recorded in that time is not read yet."
+        : "Nothing was recorded in that time."
+  ]]).concat(lacks ? [[lacks]] : []);
 }
 
 /* Asking */

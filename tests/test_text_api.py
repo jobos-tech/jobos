@@ -349,17 +349,17 @@ class WhoMayAsk(Asked):
                 status, answer, _ = self.ask(path, headers={"X-Forwarded-For": "192.0.2.7"})
                 self.assertEqual((status, answer["error"]), (403, "owner_is_local"))
 
-    def test_a_page_key_reads_the_search_and_the_numbers_and_not_the_activity(self):
-        """The page does not show the text of a stretch."""
+    def test_a_page_key_reads_all_three(self):
+        """The page's view that finds words asks for them."""
+        self.service.clock = lambda: T0 + HOUR      # an answer says at which second it was given
         self.shown(T0, (0, "one"), ended=T0 + 300)
         key = self.service.page.exchange(self.service.page.ticket())
-        for address in ("search", "text"):
-            path = f"{JOB}/{address}?{self.QUERIES[address]}"
-            status, answer, headers = self.ask(path, token=key)
-            self.assertEqual((status, answer), self.ask(path)[:2])
-            self.assertEqual((status, headers["Cache-Control"]), (200, "no-store"))
-        status, answer, _ = self.ask(f"{JOB}/activity?{self.QUERIES['activity']}", token=key)
-        self.assertEqual((status, answer["error"]), (403, "page_reads"))
+        for address, query in self.QUERIES.items():
+            path = f"{JOB}/{address}?{query}"
+            with self.subTest(address=address):
+                status, answer, headers = self.ask(path, token=key)
+                self.assertEqual((status, answer), self.ask(path)[:2])
+                self.assertEqual((status, headers["Cache-Control"]), (200, "no-store"))
         status, answer, _ = self.ask(f"{JOB}/search?words=one&limit=0", token=key)
         self.assertEqual((status, answer["error"]), (400, "bad_query"))
 

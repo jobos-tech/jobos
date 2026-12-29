@@ -41,8 +41,8 @@ SIZES = {
     "timeline.js": 50_000,
     "computers.js": 8_000,
     "computers.css": 1_000,
-    "search.css": 4_000,
-    "search.js": 28_000,
+    "search.css": 5_000,
+    "search.js": 33_000,
     "usage.css": 5_000,
     "usage.js": 29_000,
     "variables.css": 4_000,
@@ -368,6 +368,7 @@ class Files(unittest.TestCase):
         self.assertIn("    await copy(found.value);\n", read("variables.js"))
         self.assertEqual(re.findall(r"\bcopier\((.*?)\)", self.script),
                          ["button, source, denied, aloud", "button, code, denied, page.aloud",
+                          "button, digest.text, denied, page.aloud",
                           "button, words, denied, page.aloud",
                           "button, command, denied, page.aloud",
                           "button, command, denied, page.aloud",
@@ -375,7 +376,8 @@ class Files(unittest.TestCase):
         # The texts: the words of a draft as the server gave them, the command that dismisses a
         # task, made of the job and the task's number, the one that starts a program with the
         # variables of the job, the one after which Hermes has what the job's agent asks counted,
-        # and those of the view of the computers. Of a computer they have the identifier of its
+        # what stood on the screens in a stretch of time as the server tells it, and those of the
+        # view of the computers. Of a computer they have the identifier of its
         # pairing, which the server made, and nothing that it said of itself. The first two of that
         # view stand in sentences and have no button.
         self.assertEqual(re.findall(r"jobos (?:client|server) .*", read("computers.js"))[2:], [

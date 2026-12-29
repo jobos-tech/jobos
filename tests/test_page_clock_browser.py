@@ -311,6 +311,7 @@ class Written(Clocked):
         Object.keys(FORMS).forEach(function (name) {
           found[name] = [alone[name]((moment + made(moment)) * 1000), clock[name](moment)];
         });
+        found.exact = clock.exact(moment);
         return found;
       });
     });
@@ -379,6 +380,13 @@ class Written(Clocked):
                     with self.subTest(case=case.name, moment=moment, form=name):
                         self.assertEqual(written, f"{alone} {signed(case.offset(moment))}"
                                          if twice else alone)
+
+    def test_a_moment_with_its_offset_is_written_as_the_servers_commands_write_it(self):
+        for case, seen in zip(CASES, self.seen["around"], strict=True):
+            for moment, found in zip(self.around(case), seen, strict=True):
+                with self.subTest(case=case.name, moment=moment):
+                    self.assertEqual(found["exact"], f"{shown(case, moment, '%Y-%m-%d')} "
+                                     f"{shown(case, moment)} {signed(case.offset(moment))}")
 
     def test_what_lasted_is_written_as_the_readers_language_writes_a_stretch_of_time(self):
         """With the page's word between its ends. The language has no place there for an offset,

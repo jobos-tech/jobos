@@ -49,6 +49,30 @@
   background: var(--surface);
 }
 
+#view-search .then {
+  max-width: 60rem;
+  margin-top: 0.5rem;
+}
+
+#view-search .then summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+/* The text has a line for each line of the server's, and one that is too long goes on below. */
+#view-search .then pre {
+  max-height: 32rem;
+  margin: 0.75rem 0 0;
+  padding: 0.625rem 0.875rem;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.25rem;
+  background: var(--surface);
+  font: 0.875rem/1.5 var(--mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 /* A line of a screen, a name and a word that is looked for can be longer than the window is
    wide. */
 #view-search .found {
