@@ -420,6 +420,15 @@ def covered(dirs: paths.Dirs) -> set[str]:
                              root, segments, entry.first, entry.last, not entry.unfinished())])}
 
 
+def still_to_remove(dirs: paths.Dirs) -> set[str]:
+    """The names of the recordings in the ring that a deletion of the list is to remove, on a
+    computer that is not paired. Nobody records there, so each recording has its own end, and none
+    is among them only because it may be open, as in `covered`."""
+    looked, root = places(dirs), pairing.ring_dir(dirs)
+    return {one.path.name for entry in as_they_stand(dirs)
+            for one in held_for(dirs, entry, True, looked) if one.path.parent == root}
+
+
 def holds(dirs: paths.Dirs, name: str, ended: int | None) -> bool:
     """Whether a deletion of the list holds the recording `name`, which ended in the second `ended`
     (`ring.may_hold`), for whoever is sending it and asks before each piece.
@@ -673,19 +682,20 @@ def remove_what_came_back(dirs: paths.Dirs) -> list[Held]:
     """Remove what has turned up again of each deletion that was finished on this computer, as from
     a disk that was away, and return what went. For whoever ends the pairing: such a deletion leaves
     the list once the server has done its part, and nobody would know its recordings any more. One
-    that the system does not remove now keeps its deletion on the list.
+    that the system does not remove now keeps its deletion on the list. So does a ring that is not
+    found, because something of the deletion can be in it.
 
     Raises the `OSError` of a list that cannot be written only where that would lose something. Of
     a deletion of which all is gone the list has the truth already."""
-    gone = []
+    gone, unknown = [], pairing.ring_unknown(dirs) is not None
     for entry in entries(dirs):
         there = [] if entry.here else held_for(dirs, entry, entry.shut)
-        if not there:
+        if not there and (entry.here or not unknown or entry.request != WAITING):
             continue
         try:
             clear(dirs, entry, closed=False)
         except OSError:
-            if held_for(dirs, entry, entry.shut):
+            if unknown or held_for(dirs, entry, entry.shut):
                 raise
         gone += [one for one in there if not one.path.exists()]
     return gone

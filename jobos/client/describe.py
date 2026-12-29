@@ -56,6 +56,9 @@ _LOCKED_AND_NOT_ALLOWED = (
 which the recorder reports behind a lock too. macOS's questions stand behind the lock, so whoever
 is away from the Mac, as an agent over SSH is, would hear of the lock alone and wait for it."""
 
+LIST = "the list of what you asked to be deleted"
+"""What the file of the deletions is called to a person."""
+
 PAUSED = "Recording is paused. `jobos client resume` allows it again."
 PAUSED_FOR_A_DELETION = ("Recording is paused for a deletion. The recorder ends that pause by "
                          "itself, as soon as it has closed its files and deleted what is to go.")
@@ -115,8 +118,9 @@ def undeleted(kept: list[Deletion], now: float, unknown: str | None = None) -> l
     taken the request yet or has something left to remove, it has refused it for good, for as long
     as that is said, or something of the stretch is still on this computer. One sentence counts the
     recordings that a deletion on the server has left here (`deletions.remove_named`). `unknown` is
-    why it cannot be told what is here, where the ring is not found (`pairing.ring_unknown`)."""
-    said = []
+    why it cannot be told what is here, where the ring is not found (`pairing.ring_unknown`), and
+    empty for a caller that says why by itself."""
+    said, away = [], "its ring is not found now." + (f" {unknown}" if unknown else "")
     for one in kept:
         if one.names is not None:
             continue
@@ -135,9 +139,9 @@ def undeleted(kept: list[Deletion], now: float, unknown: str | None = None) -> l
         elif one.is_said(now):
             said.append(f"The server at {one.server} has not deleted {what}{one.refusal()}")
         if one.here and unknown is not None:
-            said.append(f"A deletion is not finished: {what} can still be on it, because its ring "
-                        f"is not found now. {unknown} Nothing of it is sent, and the recorder "
-                        "deletes it once it finds the ring, while it runs.")
+            said.append(f"A deletion is not finished: {what} can still be on it, because {away} "
+                        "Nothing of it is sent, and the recorder deletes it once it finds the "
+                        "ring, while it runs.")
         elif one.here:
             said.append(f"A deletion is not finished: something of {what} is still on this "
                         "computer. Nothing of it is sent, and the recorder deletes it as soon as "
@@ -148,8 +152,8 @@ def undeleted(kept: list[Deletion], now: float, unknown: str | None = None) -> l
         them = "it" if left == 1 else "them"
         if unknown is not None:
             said.append(f"A deletion is not finished: {what} can still be on this computer, "
-                        f"because its ring is not found now. {unknown} Nothing of {them} is sent, "
-                        f"and the recorder deletes {them} once it finds the ring, while it runs.")
+                        f"because {away} Nothing of {them} is sent, and the recorder deletes "
+                        f"{them} once it finds the ring, while it runs.")
         else:
             said.append(f"A deletion is not finished: {what} {'is' if left == 1 else 'are'} still "
                         f"on this computer. Nothing of {them} is sent, and the recorder deletes "

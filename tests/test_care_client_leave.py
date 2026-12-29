@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from jobos import files, ring
-from jobos.client import api, deletions, leaving, pairing
+from jobos.client import api, deletions, describe, leaving, pairing
 from jobos.client import run as client_run
 from tests import care_client_support as support
 
@@ -120,7 +120,7 @@ class WhatIsStillHere(Leaves):
                          "it is not among what waits to be sent")
         self.assertEqual((self.entry().here, self.entry().last), (True, None))
         self.server.kept.clear()
-        self.assertEqual(self.pairs_anew(), [self.kept], "as every recording of the ring")
+        self.assertEqual(self.pairs_anew(), [], "it stays in the ring for the next pass")
         new = self.recording("v", T0 + 900)
         loop = self.loop()
         with self.assertLogs("jobos.client"):
@@ -129,6 +129,18 @@ class WhatIsStillHere(Leaves):
         self.assertEqual(list(self.server.kept), [new])
         self.assertEqual(list(client_run.set_aside_dir(self.dirs).glob("*/*.mkv")), [])
         self.assertEqual(deletions.entries(self.dirs), [])
+
+    def test_what_no_deletion_is_to_remove_is_moved_aside_at_the_next_pairing(self):
+        """Nobody records while the computer is not paired. So the newest recording has its end, and
+        a stretch up to the present whose command is gone has it where the command was given."""
+        files.remove(pairing.ring_dir(self.dirs) / self.kept)
+        before = self.recording("v", T0, ended=T0 + 60)
+        after = self.recording("a", T0 + 900, ended=T0 + 960)
+        self.deletion(FIRST, LAST, request=deletions.DONE)
+        self.deletion(FIRST, None, ago=NOW - LAST, request=deletions.DONE)
+        self.assertEqual(deletions.covered(self.dirs), {before, after}, "as far as a pass can tell")
+        leaving.leave(self.dirs, keep_ring=True)
+        self.assertEqual((sorted(self.pairs_anew()), self.in_the_ring()), ([after, before], []))
 
     def test_a_pass_of_the_new_pairing_does_not_deliver_it_from_the_ring_either(self):
         """It is moved out of the ring at the pairing. This is for a ring that was recorded for
@@ -183,9 +195,9 @@ class WhatCameBack(Leaves):
                              ([self.back[1]], [self.back[0]]))
         self.assertEqual((left.deletions, left.recordings), ([], []))
         self.assertEqual((self.entry().here, self.entry().request), (True, deletions.DONE))
-        self.assertEqual(self.pairs_anew(), [self.back[0]])
+        self.assertEqual((self.pairs_anew(), self.in_the_ring()), ([], [self.back[0]]))
         self.loop().step()
-        self.assertEqual([*client_run.set_aside_dir(self.dirs).glob("*/*.mkv")], [])
+        self.assertEqual((self.in_the_ring(), deletions.entries(self.dirs)), ([], []))
 
     def test_one_that_the_server_has_refused_long_ago_is_carried_out_too(self):
         """The person is not told of the refusal any more. The deletion stays on the list."""
@@ -220,6 +232,38 @@ class WhatCameBack(Leaves):
             leaving.leave(self.dirs)
         self.assertTrue(pairing.load(self.dirs))
         self.assertIn(self.back[0], self.in_the_ring())
+
+    def away(self):
+        """The recorder's settings name a directory that is not there. Returns a function that
+        brings it back."""
+        root = pairing.ring_dir(self.dirs)
+        files.write_json(self.dirs.config / "recorder.json", {"root": str(root)})
+        root.rename(root.with_name("in a drawer"))
+        return lambda: root.with_name("in a drawer").rename(root)
+
+    def test_where_the_ring_is_not_found_the_deletion_stays_on_the_list(self):
+        """Nobody can tell whether something of it is there, and the server has done its part."""
+        comes_back = self.away()
+        left = leaving.leave(self.dirs)
+        self.assertEqual((left.came_back, left.server), ((), api.TOLD))
+        self.assertEqual((self.entry().here, self.entry().request), (True, deletions.DONE))
+        comes_back()
+        self.assertEqual([one.name for one in client_run.unsent(self.dirs)], [self.later])
+
+    def test_and_where_that_cannot_be_noted_the_computer_stays_paired(self):
+        self.away()
+        with self.no_note(), self.assertRaises(OSError):
+            leaving.leave(self.dirs)
+        self.assertEqual((pairing.load(self.dirs), self.server.asked), (self.known, []))
+
+    def test_one_that_was_refused_is_on_the_list_already_and_nobody_is_told_of_it(self):
+        deletions.note(self.dirs, self.waits, request=deletions.CLOSED, reason="too_old",
+                       closed=NOW - deletions.SAID_SECONDS)
+        self.away()
+        out = self.command("leave")[1]
+        self.assertFalse(self.entry().here)
+        self.assertNotIn("deletion", out)
+        self.assertNotIn(describe.LIST.capitalize(), out)
 
     def test_a_ring_that_is_left_as_it_is_keeps_them(self):
         """Whoever asks for that carries the deletion out itself."""
@@ -276,8 +320,12 @@ class TheCommand(Leaves):
         refused, *here = out.splitlines()[2:]
         self.assertTrue(refused.startswith(f"The server at {self.known.server} has not deleted "
                                            f"what this computer recorded from {self.at(FIRST)} "))
-        self.assertEqual(here, [support.STILL_HERE.format(self.at(FIRST), self.at(LAST)),
-                                support.STILL_HERE.format(self.at(T0), self.at(FIRST))])
+        self.assertEqual(here, [
+            support.STILL_HERE.format(self.at(FIRST), self.at(LAST)),
+            support.STILL_HERE.format(self.at(T0), self.at(FIRST)),
+            f"The list of what you asked to be deleted stays in "
+            f"{deletions.deletions_file(self.dirs)}, and keeps a later pairing from delivering "
+            "it."])
         self.assertEqual(self.command("leave")[1].splitlines(),
                          ["This computer was not paired.", *here], "and as long as it is here")
 

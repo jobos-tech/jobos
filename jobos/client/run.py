@@ -387,20 +387,31 @@ def set_aside(dirs: paths.Dirs, new: pairing.Pairing) -> tuple[list[ring.Segment
     Of a ring that the person kept when JobOS was taken off (`pairing.keep`), all are moved for
     whichever pairing, and none is deleted. What a server has gets a directory of its own.
 
+    What a deletion is still to remove stays in the ring for a later pass, which removes it, and
+    none sends it (`deletions.covered`).
+
     Returns the segments moved and where they are now, or `([], None)`. Raises `OSError` when a
     file cannot be moved; nothing may be sent for `new` then.
     """
+    from jobos.client import deletions      # which uses this module itself
+
     root, kept = pairing.ring_dir(dirs), pairing.is_kept(dirs)
     before = pairing.recorded_for(dirs)
     if not kept and (before == pairing.records_for(new) or not ring.list_segments(root)):
         return [], None
     have = delivered(root, uploaded_file(dirs))
+    try:
+        deleted = deletions.still_to_remove(dirs)
+    except deletions.Unreadable:
+        deleted = set()     # all are moved then, and nothing there is sent
     job, now = (before or {}).get("job"), time.time()
     moved, places = [], set()
     for segment in ring.list_segments(root):
         sent = segment.name in have
         if sent and not kept or ring.holds_nothing(root / segment.name):
             _delete(root / segment.name)
+            continue
+        if segment.name in deleted:
             continue
         where = _aside_for(dirs, job, now, sent)
         _move_aside(root / segment.name, where)

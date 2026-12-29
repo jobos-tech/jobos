@@ -1336,8 +1336,9 @@ class Promises(Computer):
         # by that recorder: where everything goes, it can have made its last pass.
         waits = state.untold == "client" and state.is_paired
         names = LEAVING if not waits else LEAVING[1:] if given == "yes, yes" else ()
+        still_paired = state.locks_none and pairing.load(state.dirs) is not None
         noted = [Path(path) for path in new     # what was delivered, and the directory for it
-                 if (state.stays or state.takes_none == state.dirs.config)
+                 if (state.stays or state.takes_none == state.dirs.config or still_paired)
                  and os.path.basename(path) in names]
         for path in new:
             if not any(one.is_relative_to(path) for one in noted):
@@ -1584,17 +1585,21 @@ class Promises(Computer):
     def joined(self, state):
         """The first, of a JobOS that is installed again: the computer is paired, for the same
         server and job or for others, and a pass is made. Nothing that the person has kept in the
-        ring goes to that server, nothing of it is gone, and how many a server has is said. Where
+        ring goes to that server, nothing of it is gone, and how many a server has is said. Only
+        what the person has had deleted stays in the ring, for the recorder to delete it. Where
         the second question was not asked, or where a recorder can still run, nothing is kept yet:
         JobOS is still on this computer, and the command goes on with that when it is run again."""
         dirs, out, err = state.dirs, io.StringIO(), io.StringIO()
         if (len(self.asked) < 2 or state.goes_on or state.untold == "client"
                 or pairing.load(dirs) is not None):
             return
-        in_the_ring = {one.name for one in ring.list_segments(pairing.ring_dir(dirs))}
-        before, knows = seen(state.at), pairing.is_kept(dirs)
-        has = in_the_ring & client_run.delivered(pairing.ring_dir(dirs),
-                                                 client_run.uploaded_file(dirs))
+        before, knows, noted = seen(state.at), pairing.is_kept(dirs), []
+        with contextlib.suppress(deletions.Unreadable):
+            noted = deletions.entries(dirs)
+        with contextlib.chdir(state.work):      # the settings can name the ring by no whole path
+            in_the_ring = {one.name for one in ring.list_segments(pairing.ring_dir(dirs))}
+            has = in_the_ring & client_run.delivered(pairing.ring_dir(dirs),
+                                                     client_run.uploaded_file(dirs))
         server, job = state.random.choice((("http://192.0.2.10:8760", "acme"),
                                            ("http://192.0.2.10:8760", "globex"),
                                            ("http://192.0.2.20:8760", "acme")))
@@ -1606,6 +1611,7 @@ class Promises(Computer):
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
                 self.recorder_of(state), contextlib.chdir(state.work):
             status = cli.main(["client", "join", server, "ABCD-EFGH"])
+            still = ring.list_segments(pairing.ring_dir(dirs))
             if status == 0:
                 with contextlib.suppress(OSError, api.Unreachable):
                     client_run.deliver_the_rest(dirs)
@@ -1619,6 +1625,12 @@ class Promises(Computer):
                     for path, held in before.items() if held[0] == "file"
                     and ring.parse_name(os.path.basename(path))
                     and (os.path.basename(path), held) not in there)
+        yield from (f"3: {one.name} is still in the ring, and nobody had it deleted"
+                    for one in still if not any(
+                        one.name in had.names if had.names is not None else
+                        had.first < max(one.mtime, one.start + ring.PERIOD)
+                        and one.start < (had.last or time.time()) for had in noted))
+        in_the_ring, has = (those - {one.name for one in still} for those in (in_the_ring, has))
         said = re.search(r"(?m)^(\d+) recordings? \(.+\) that .+ moved to .+?"
                          r"(?:: (\d+) that a server has, and \d+ that (?:was|were) never sent"
                          r"|\. A server has (?:it|them))?\. "

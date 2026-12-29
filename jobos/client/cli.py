@@ -241,8 +241,13 @@ def _leave(args: argparse.Namespace) -> int:
     # What the server did not take, and then what is still on this computer now that it has left.
     there = [replace(one, here=False) for one in left.deletions]
     here = [replace(one, request=None) for one in deletions.as_they_stand(dirs)]
-    for line in describe.undeleted([*there, *here], time.time()):
+    # Why the ring is not found is said once, at the end.
+    for line in describe.undeleted([*there, *here], time.time(),
+                                   None if left.unknown is None else ""):
         print(line)
+    if any(one.here for one in here):
+        print(f"{describe.LIST.capitalize()} stays in {deletions.deletions_file(dirs)}, and keeps "
+              "a later pairing from delivering it.")
     unsent = left.recordings
     if unsent:
         if left.still is not None:

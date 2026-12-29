@@ -74,11 +74,13 @@ class DeletedOnTheServer(support.Computer):
         self.assertEqual((self.in_the_ring(), deletions.entries(self.dirs)), ([], []))
 
     def test_it_goes_where_it_was_set_aside_for_another_job(self):
-        """Pairing a computer anew moves what the ring holds into a directory of its own."""
+        """Pairing a computer anew moves what the ring holds into a directory of its own, and this
+        one too where the list of the deletions cannot be read at that moment."""
         self.passes(self.gone)
         other = self.recording("v", T0)
         new = dataclasses.replace(self.known, client="c_another", job={"slug": "globex"})
-        moved, where = client_run.set_aside(self.dirs, new)
+        with self.unreadable():
+            moved, where = client_run.set_aside(self.dirs, new)
         self.assertEqual([one.name for one in moved], [other, self.gone])
         pairing.save(self.dirs, new)
         self.passes()

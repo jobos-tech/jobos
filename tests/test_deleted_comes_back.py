@@ -13,7 +13,7 @@ import unittest
 from unittest import mock
 
 from jobos import files, ring
-from jobos.client import deletions, pairing
+from jobos.client import api, deletions, describe, pairing
 from jobos.client import run as client_run
 from jobos.server import deletion as on_the_server
 from tests import test_pairing_since as since
@@ -132,6 +132,74 @@ class WhereNoServerWasAsked(ComesBack):
         self.assertEqual(self.join("acme")[0], 0)
         self.passes()
         self.assertEqual((self.arrived("acme"), self.in_the_ring()), ([self.other], [self.other]))
+
+
+class WhileNobodyCanLook(ComesBack):
+    """The deletion was finished here while the server was away, and the server does its part as the
+    computer leaves. The volume is not there then, and has the recording as it comes back."""
+
+    def setUp(self):
+        super().setUp()
+        path = self.volume / "ring" / self.deleted
+        copy = path.read_bytes()
+        with self.away():
+            self.assertIn("Deleted here: 1 recording", self.deletes())
+        path.write_bytes(copy)
+        os.utime(path, (T0 + ring.PERIOD,) * 2)
+        self.own = self.volume / "ring" / "notes.txt"
+        self.own.write_text("of the person")
+        self.goes_away()
+        self.left = self.client("leave")
+        self.offered = []
+        stands = api.Api.upload_stands
+        self.enterContext(mock.patch.object(
+            api.Api, "upload_stands", lambda asks, name, *more:
+            self.offered.append(name) or stands(asks, name, *more)))
+
+    def test_the_deletion_stays_on_the_list_and_the_person_reads_why(self):
+        code, out, err = self.left
+        self.assertEqual((code, err), (0, ""))
+        [one] = deletions.entries(self.client_dirs)
+        self.assertEqual((one.request, one.here), (deletions.DONE, True))
+        now = time.time()
+        self.assertEqual(out.splitlines()[1:3], [
+            "A deletion is not finished: what this computer recorded from "
+            f"{describe.moment(one.first, now)} to {describe.moment(one.last, now)} can still be "
+            "on it, because its ring is not found now. Nothing of it is sent, and the recorder "
+            "deletes it once it finds the ring, while it runs.",
+            f"The list of what you asked to be deleted stays in "
+            f"{deletions.deletions_file(self.client_dirs)}, and keeps a later pairing from "
+            "delivering it."])
+        self.assertEqual(out.count(" is not there: "), 1, out)
+
+    def is_deleted_and_nothing_else(self, arrived, aside):
+        """That a pass has deleted the recording without offering it to the server, that the
+        deletion has left the list then, and that the other recording is where it belongs."""
+        self.passes()
+        self.assertNotIn(self.deleted, self.offered)
+        self.assertEqual((self.arrived("acme"), list(self.set_aside())), (arrived, aside))
+        self.assertEqual(self.arrived("globex"), [])
+        self.assertNotIn(self.deleted, self.in_the_ring())
+        self.assertEqual(deletions.entries(self.client_dirs), [])
+        self.assertEqual(self.own.read_text(), "of the person")
+
+    def test_a_pairing_for_the_same_job_deletes_it(self):
+        self.comes_back()
+        self.assertEqual(self.join("acme")[0], 0)
+        self.is_deleted_and_nothing_else([self.other], [])
+
+    def test_one_for_another_job_does_not_count_it_among_those_never_sent(self):
+        self.comes_back()
+        code, out, err = self.join("globex")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("\n1 recording (2.0 KB) that was made for acme and never sent was moved to ",
+                      out)
+        self.is_deleted_and_nothing_else([], [self.other])
+
+    def test_nor_does_a_pass_of_that_one_where_the_volume_comes_back_later(self):
+        self.assertEqual(self.join("globex")[0], 0)
+        self.comes_back()
+        self.is_deleted_and_nothing_else([], [self.other])
 
 
 class Many(ComesBack):

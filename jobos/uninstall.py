@@ -1864,7 +1864,7 @@ def _settings(found: Iterable[Entry]) -> list[Group]:
     return _grouped(_files(found, Class.SETTINGS), lambda one: ("the settings", one.top))
 
 
-LIST = "the list of what you asked to be deleted"
+LIST = describe.LIST
 
 
 def _is_the_list(dirs: paths.Dirs, one: Entry) -> bool:
