@@ -291,6 +291,18 @@ class Heard:
                 "input": meeting["sound"], "turns": turns, "said_until": _said_until(files),
                 "missing": _missing(files, lacks)}
 
+    def raw(self, meeting: dict) -> str | None:
+        """The words of a meeting as the records hold them: the JSON of the turns of its files, one
+        file behind the other. None where nothing is kept of any of them, as `transcript` has it.
+
+        It is for a search, which reads the JSON only of what can have a word. A word that is
+        nowhere in this text is in no turn of the transcript: where two files meet, words are left
+        out, and those that are joined have a blank between them (`_mend`)."""
+        files = self._files(meeting, words=True)
+        if not any(file["known"] for file in files):
+            return None
+        return "".join(file["turns"] for file in files if file["heard"])
+
     def said_until(self, meeting: dict) -> int | None:
         """Up to when the words of a meeting go, None where there are none yet. Those of one whose
         transcript was made as a whole go to the end of its sound."""

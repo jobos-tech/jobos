@@ -5,8 +5,9 @@
                                         `client`, `limit` and `next`, as that of `search` has them
                                         (`jobos.server.text_api`)
 
-The transcripts are files of the archive, one for each meeting (`jobos.server.transcribe`), and
-nothing of an answer is stored. What the search rests on:
+The words are in the records, for each sound file of a meeting by themselves
+(`jobos.server.hearing`). Of a meeting whose transcript was made as a whole they are in a file of
+the archive (`jobos.server.transcribe`). Nothing of an answer is stored. What the search rests on:
 
 - Only a transcript that the server would show is searched (`transcribe.published`), and only while
   its meeting stands in the records as it did when the search began (`search`).
@@ -14,11 +15,12 @@ nothing of an answer is stored. What the search rests on:
   made of the turns that have one of the words, each of which begins at most `TOGETHER` seconds
   after those before it ended (`_talks`).
 - The meetings are gone through from the newest back, and no farther than the answer needs
-  (`_in_order`). The lock of the records is held for the list of them, and not while a file is read.
-- A year has more than a thousand transcripts, and most of them lack the word. Reading the JSON of
-  one in English takes about three times as long as going through the raw text of its file, so a
-  file is passed over where that text shows that a word is nowhere in it (`_lacks`). Of a word
-  without a character of ASCII it shows nothing, and every file is read for one.
+  (`_in_order`). The lock of the records is held for the list of them, for the words of one meeting
+  at a time, and not while a file is read.
+- A year has more than a thousand transcripts, and most of them lack the word. To put one together
+  takes several times as long as to go through the raw text of its words, so a meeting is passed
+  over where that text shows that a word is nowhere in it (`_lacks`). Of a word without a character
+  of ASCII it shows nothing, and every transcript is read for one.
 
 Moments are in seconds since 1970, and those of a turn have hundredths of a second.
 """
@@ -120,7 +122,7 @@ def search(store: Store, root: Path | str, job: str, settings: dict, question: s
         # Whether there is an older one is told by the one after the last that is given.
         places = list(itertools.islice(
             _in_order(store, root, ready, words, first, last, position, without), limit + 1))
-        # A person can have had a meeting deleted since the list was made, also after its file was
+        # A person can have had a meeting deleted since the list was made, also after its words were
         # read. Where the records have the meeting of a place no longer as it was then, nothing of
         # this is given, and the search begins anew.
         now = listed()
@@ -159,8 +161,7 @@ def _position(after: str | None) -> tuple[int, str, str] | None:
 
 def _latest(meeting: dict) -> int:
     """A moment after which no turn of a meeting begins. Its sound can go on after its end, because
-    it is joined from files of which each can hold some seconds of the one after it
-    (`transcribe.join`). That is far from doubling it."""
+    a file can hold some seconds of the period after its own. That is far from doubling it."""
     return 2 * meeting["end"] - meeting["start"]
 
 
@@ -192,11 +193,10 @@ def _in_order(store: Store, root: Path | str, meetings: Iterable[dict], words: l
 
 def _places(store: Store, root: Path | str, meeting: dict, words: list[str], plain: list[bytes],
             first: float, last: float) -> list[dict] | None:
-    """The places of a meeting, None where it has no transcript to give: there is no file, the
-    system refuses it, it is damaged or of other sound."""
-    path, _ = transcribe.kept(root, meeting["job"], meeting["id"])
+    """The places of a meeting, None where it has no transcript to give: the records have no words
+    of it, and there is no file, the system refuses it, it is damaged or of other sound."""
     try:
-        if plain and _lacks(files.patiently(path.read_bytes), meeting["sound"], plain):
+        if plain and _lacks(store, root, meeting, plain):
             return []
         document = transcribe.published(store, root, meeting)
         if document is None:
@@ -208,18 +208,29 @@ def _places(store: Store, root: Path | str, meeting: dict, words: list[str], pla
         return None
 
 
-def _lacks(raw: bytes, sound: str, plain: list[bytes]) -> bool:
-    """Whether the raw text of a transcript's file shows that the transcript is whole and of this
-    sound, and that one of these parts of the words that are looked for is nowhere in it. `plain`
-    are parts of ASCII alone (`_PLAIN`).
+def _lacks(store: Store, root: Path | str, meeting: dict, plain: list[bytes]) -> bool:
+    """Whether the raw text of a transcript shows that one of these parts of the words that are
+    looked for is nowhere in it. `plain` are parts of ASCII alone (`_PLAIN`).
 
-    `files.write_json` writes every visible character of ASCII as itself, and those beyond ASCII as
-    `\\uXXXX`. So where a turn has such a part, the raw text has it as well, in small letters or in
-    capitals, unless the comparison makes one of its characters of another one (`_ODD`). A file that
-    has one of those is not judged, and neither is one that was written in another way.
+    That text is what the records have of the meeting's words, also where the transcript has a file
+    that is older than they are. Where they have nothing, it is the file, which then has to show
+    that it is whole and of the sound of the meeting.
+
+    Both are JSON as Python writes it: every visible character of ASCII as itself, and those beyond
+    ASCII as `\\uXXXX`. So where a turn has such a part, the raw text has it as well, in small
+    letters or in capitals, unless the comparison makes one of its characters of another one
+    (`_ODD`). A transcript that has one of those is not judged, and neither is a file that was
+    written in another way.
     """
-    if not (raw.isascii() and raw.endswith(b"\n}\n") and f'"input": "{sound}"'.encode() in raw):
-        return False
+    heard = store.heard.raw(meeting)
+    if heard is not None:
+        raw = heard.encode()
+    else:
+        path, _ = transcribe.kept(root, meeting["job"], meeting["id"])
+        raw = files.patiently(path.read_bytes)
+        if not (raw.isascii() and raw.endswith(b"\n}\n")
+                and f'"input": "{meeting["sound"]}"'.encode() in raw):
+            return False
     text = raw.lower()
     shown = text.replace(_SHARP_S, b"ss")
     return any(part not in shown for part in plain) and not _ODD.search(text)

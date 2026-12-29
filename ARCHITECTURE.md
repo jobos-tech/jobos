@@ -1261,25 +1261,31 @@ newest places come first. `next` names the last place that was given, so a trans
 between two questions has none of the others left out or given twice.
 
 The search reads the transcripts that the server would show, from the newest meeting back, and ends
-when the answer is full. The lock of the records is held for the list of the meetings and not while
-a file is read. Before the answer is given the records are asked for the meetings once more. Where
-they no longer have the meeting of a place as it was, because a person had it deleted, the search
-begins anew. So nothing of that meeting is in the answer, also where its file had been read.
-`missing` says how many meetings there are in what was asked for, how many of them have no
-transcript to give, and what speech recognition lacks. That a transcript is damaged is known when
-its file is read, so one that the answer did not need is not counted.
+when the answer is full. The lock of the records is held for the list of the meetings and for the
+words of one meeting at a time, and not while a file is read. Before the answer is given the records
+are asked for the meetings once more. Where they no longer have the meeting of a place as it was,
+because a person had it deleted, the search begins anew. So nothing of that meeting is in the
+answer, also where its words had been read. `missing` says how many meetings there are in what was
+asked for, how many of them have no transcript to give, and what speech recognition lacks. That a
+transcript is damaged is known when its file is read, so one that the answer did not need is not
+counted.
 
-There is no table and no index of what was said, so a word that nobody said has to go through every
-file. The search looks at the raw text of a file first and reads its JSON only where that text
-leaves it open whether a word is missing. JSON writes the letters of ASCII as they are and every
-other one as a number. The comparison makes letters of ASCII of a few others, such as a ligature. A
-file that has one of these is read, but for the sharp s: it is common in German, and the double s
-that it becomes is put in its place for the look. Every file is read for a word that has no
-character of ASCII at all. Over 1,250 made-up transcripts of an hour, with the files in the
-computer's memory, the search for a word that is in none of them took 0.2 to 0.3 seconds in English
-and in German, and 0.6 to 1 second without the look. In Cyrillic letters, of which JSON makes six
-characters each, it took 1.3 to 1.8 seconds. Where the files are not in the memory, the disk first
-has to give about 150 megabytes in English and 390 in Cyrillic letters.
+There is no index of what was said, so a word that nobody said has to go through every transcript.
+The search looks at the raw text of the words first, as the records have them
+(`hearing.Heard.raw`), and puts a transcript together only where that text leaves it open whether a
+word is missing. So it finds what the records have, also while the file of the transcript is missing
+or is older than they are. Only of a meeting whose transcript was made as a whole the raw text is
+that of its file.
+
+That text is JSON, which writes the letters of ASCII as they are and every other one as a number.
+The comparison makes letters of ASCII of a few others, such as a ligature. A transcript that has one
+of these is read, but for the sharp s: it is common in German, and the double s that it becomes is
+put in its place for the look. Every transcript is read for a word that has no character of ASCII at
+all. Over 1,250 made-up meetings of an hour, with the records in the computer's memory, the search
+for a word that is in none of them took 0.2 to 0.3 seconds in English and in German, and 1.6 to 2.2
+without the look. A word in Cyrillic letters took two and a half seconds. Where the records are not
+in the memory, the disk first has to give about 130 megabytes in English and 370 in Cyrillic
+letters.
 
 ### The words on the screens
 
