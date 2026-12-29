@@ -615,12 +615,25 @@ def entered(dirs: paths.Dirs) -> Entered:
     return Entered(goes, stays)
 
 
+def another(entry: Entry) -> str | None:
+    """The Python of another JobOS that an entry of the list starts, by the rule by which an update
+    leaves a role to that one. None where the entry starts this JobOS, or one that is gone. Two
+    JobOS with one home have one list."""
+    from jobos import update        # which uses this module itself
+
+    return update.of_another(str(entry.made.get("command") or ""), mcp.command(entry.job)[0])
+
+
 def refresh(dirs: paths.Dirs, entry: Entry) -> str:
     """Have an entry of the list start this JobOS, and return the sentence to print about it. One
-    that the person has changed is left as it is, and one that they have taken out is taken off the
-    list. Raises `NotDone` where it cannot be told or changed."""
+    that starts another JobOS or that the person has changed is left as it is, and one that they
+    have taken out is taken off the list. Raises `NotDone` where it cannot be told or changed."""
     try:
         before = stand(dirs, entry)
+        if before is Stand.OLDER and (theirs := another(entry)):
+            return (f"The entry `{entry.name}` in {entry.file} starts another JobOS, that of "
+                    f"{theirs}, so the update leaves it as it is. `jobos connect {entry.job} "
+                    f"{entry.agent}` has this JobOS take it over.")
         if before is Stand.OLDER:
             enter(dirs, entry)
         elif before is Stand.NONE:
@@ -866,9 +879,12 @@ def _show(dirs: paths.Dirs) -> int:
 def _standing(dirs: paths.Dirs, entry: Entry) -> str:
     """How an entry stands, as a part of a sentence."""
     try:
+        before = stand(dirs, entry)
         now = {Stand.CURRENT: "", Stand.OLDER: ", from an older JobOS",
                Stand.OTHER: ", changed since JobOS entered it",
-               Stand.NONE: ", which is no longer there"}[stand(dirs, entry)]
+               Stand.NONE: ", which is no longer there"}[before]
+        if before is Stand.OLDER and another(entry):
+            now = ", which starts another JobOS"
     except Unexpected as error:
         now = f", which cannot be read now, because {error}"
     except OSError as error:

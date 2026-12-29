@@ -6,7 +6,7 @@ import os
 import unittest
 from unittest import mock
 
-from jobos import connect, files
+from jobos import connect, files, mcp, update
 from tests import care_client_support, care_update_support
 from tests.connect_support import COMMANDS, FILES, SETTINGS, Account
 from tests.test_connect import capital
@@ -45,6 +45,27 @@ class Refresh(Account):
             f"The entry `jobos-acme` in the settings of {connect.AGENTS[agent].name} starts this "
             "JobOS. A session that is open has it once it is started anew." for agent in FILES])
         self.assertEqual(([self.text(agent) for agent in FILES], self.calls()), (texts, calls))
+
+    def test_one_that_starts_another_jobos_is_left_to_that_one(self):
+        """As a role is whose entry starts another one, and the line that is named takes it over."""
+        self.has(*FILES)
+        for agent in FILES:
+            self.connected(agent)
+        theirs = mcp.command("acme")[0]
+        self.have_jobos.add(theirs)
+        self.moves(MOVED)
+        texts, calls, noted = [self.text(agent) for agent in FILES], self.calls(), self.noted()
+        self.assertEqual(self.refresh(), [
+            f"The entry `jobos-acme` in {self.file(agent)} starts another JobOS, that of {theirs}, "
+            f"so the update leaves it as it is. `jobos connect acme {agent}` has this JobOS take "
+            "it over." for agent in FILES])
+        self.assertEqual(([self.text(agent) for agent in FILES], self.calls(), self.noted()),
+                         (texts, calls, noted))
+        for agent in FILES:
+            with self.subTest(agent=agent):
+                self.connected(agent)
+                self.assertEqual(self.servers(agent)["jobos-acme"]["command"], MOVED)
+        self.assertNotIn("another JobOS", " ".join(self.refresh()))
 
     def test_one_that_the_person_has_changed_is_named_and_stays(self):
         self.has("cursor")
@@ -99,6 +120,10 @@ class Update(care_update_support.Computer):
         patch = mock.patch.object(connect, "program", lambda name: None)
         patch.start()
         self.addCleanup(patch.stop)
+        self.have_jobos = set()
+        patch = mock.patch.object(update, "_has_jobos", self.have_jobos.__contains__)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.file = self.home / ".cursor" / "mcp.json"
         self.file.parent.mkdir()
         for job in ("acme", "globex"):
@@ -115,6 +140,16 @@ class Update(care_update_support.Computer):
         self.assertEqual(self.started_by(), {"jobos-acme": MOVED, "jobos-globex": MOVED})
         for job in ("acme", "globex"):
             self.assertIn(f"The entry `jobos-{job}` in {self.file} was written anew, ", out)
+
+    def test_those_that_start_another_jobos_stay_and_the_update_is_finished(self):
+        before = self.started_by()
+        self.have_jobos.update(before.values())
+        self.python = MOVED
+        status, out, err = self.run_command("--finish")
+        self.assertEqual((status, err, self.started_by()), (0, "", before))
+        for job in ("acme", "globex"):
+            self.assertIn(f"The entry `jobos-{job}` in {self.file} starts another JobOS, that of "
+                          f"{before[f'jobos-{job}']}, so the update leaves it as it is. ", out)
 
     def test_one_that_cannot_be_is_named_and_the_next_call_goes_on_with_it(self):
         before = self.file.read_text(encoding="utf-8")

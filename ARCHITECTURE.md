@@ -3423,9 +3423,11 @@ with the server its records, which an older JobOS could not open afterward, and 
 agents, and with the recorder the Mac's helper application, about which macOS would ask again. The
 command says so, with the path of that Python and the line that takes the role over. An entry whose
 Python is gone or has no JobOS is nobody's and is written anew, as after JobOS was installed anew in
-another place. An older JobOS does not know whose an entry is, and on Windows the first half of an
-update, which is the older one's, ends the roles. So a role of the other JobOS that an update has
-ended is started again by its entry as that stands, and runs from the other one as before.
+another place. The same rule (`update.of_another`) holds for an entry in the settings of an AI agent
+([Other agents](#other-agents)): one home has one list of them, whichever JobOS made them. An older
+JobOS does not know whose an entry is, and on Windows the first half of an update, which is the
+older one's, ends the roles. So a role of the other JobOS that an update has ended is started again
+by its entry as that stands, and runs from the other one as before.
 
 A second copy of JobOS on the account ([Start at login](#start-at-login)) runs from the same
 installed files. An update replaces them for both copies and brings the one that it was run for in
@@ -4095,9 +4097,9 @@ Codex notes when the person allows a tool for good. An entry that says anything 
 person's, and is named and left as it is.
 
 What has to know of the entries goes by that list and searches no settings. `jobos update --finish`
-has each of them start the installed JobOS ([Updating](#updating)). `jobos client status` names them
-and looks into no agent's file. `jobos connect` without a job is what looks, and says how each
-stands.
+has each of them start the installed JobOS, but for one that starts another JobOS of the account
+([Updating](#updating)). `jobos client status` names them and looks into no agent's file. `jobos
+connect` without a job is what looks, and says how each stands.
 
 At a terminal the command prints the entry for an agent's settings. It looks the job up in the
 server's records first, which needs no running server and makes no records where there are none, and

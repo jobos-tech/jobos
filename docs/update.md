@@ -126,7 +126,9 @@ One account can have two JobOS, as one that was installed with `UV_TOOL_DIR` set
 usual place. An update of one of them leaves a server or a recorder whose entry starts the other as
 it is, with the server's records, the plugin of the Hermes agents and the helper application on a
 Mac, and names the other one by the path of its Python. `jobos server autostart on` and `jobos
-client autostart on` have the JobOS that they belong to take the role over.
+client autostart on` have the JobOS that they belong to take the role over. An entry that `jobos
+connect` made and that starts the other JobOS is left as well, and `jobos connect JOB AGENT` takes
+it over.
 
 A newer JobOS can keep the server's records in a newer form. It brings them to that form when it
 first opens them, and `jobos update` says so before it does. An older JobOS does not open them

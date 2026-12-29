@@ -667,7 +667,8 @@ The entry is then one that you have changed.
 JobOS notes in `agent-entries.json`, in its `state` directory, what it has entered. `jobos client
 status` says in one line which jobs are entered where, and `jobos update` writes an entry anew where
 it no longer starts the JobOS that is installed ([Bringing JobOS up to
-date](update.md#bringing-jobos-up-to-date)). An entry that you have changed yourself is yours:
+date](update.md#bringing-jobos-up-to-date)). Where your account has two JobOS, it leaves an entry
+that starts the other one as it is. An entry that you have changed yourself is yours:
 `jobos disconnect` and `jobos update` name it and leave it as it is. What Codex notes in the entry
 when you allow a tool for good is no such change.
 

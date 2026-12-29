@@ -929,6 +929,14 @@ class Showing(Account):
         self.assertIn(f"acme in {self.file('cursor')}, from an older JobOS\n",
                       self.jobos("connect")[1])
 
+    def test_one_that_starts_another_jobos_of_the_account(self):
+        self.has("cursor")
+        self.connected("cursor")
+        self.have_jobos.add(self.servers("cursor")["jobos-acme"]["command"])
+        self.moves()
+        self.assertIn(f"acme in {self.file('cursor')}, which starts another JobOS\n",
+                      self.jobos("connect")[1])
+
     def test_an_agent_that_has_gone_is_named_as_long_as_jobos_knows_an_entry_in_it(self):
         self.has("cursor")
         self.connected("cursor")

@@ -20,6 +20,7 @@ whose entry starts the other one (`_other`) is that one's: it is neither ended n
 belongs to it stays as it is. With the server those are the records, which a server of an older
 JobOS cannot read in a newer form, and the plugin of the agents, which talks to that server. With
 the recorder it is the application of a Mac, about which macOS asks the person again after a build.
+An entry of `jobos connect` in the settings of an AI agent is left in the same way.
 Where an update has ended such a role all the same, it is started again as its entry has it.
 
 What was found, and which roles the update ends, is written into a journal in the state directory
@@ -198,18 +199,25 @@ def _role(dirs: paths.Dirs, role: str, ended: float | None) -> Role:
 
 
 def _other(way) -> str | None:
-    """The Python of another JobOS that an entry starts, as the entry names it. None where there is
-    no entry, where it starts this JobOS, and where it is nobody's: its Python is gone or has no
-    JobOS, as after JobOS was installed anew in another place. Such an entry is written anew.
-
-    uv makes the Pythons of its tools links to one file, and each has the packages of the directory
-    that its link lies in. So two paths name one Python where that directory is one as well as the
-    file. The directory can be written in two ways, and it has the names `python` and `python3`."""
+    """The Python of another JobOS that an entry for the login starts, as the entry names it. None
+    where there is no entry and where it is not another one's (`of_another`)."""
     words = (uninstall._words_of_windows(way.value() or "") if isinstance(way, autostart._RunKey)
              else uninstall._words_of_file(way.path))
     if uninstall._role_of(words) is None:
         return None     # not as JobOS writes it, so its program can be anything
     theirs, mine = (next(filter(uninstall._is_python, line), "") for line in (words, way.words()))
+    return of_another(theirs, mine)
+
+
+def of_another(theirs: str, mine: str) -> str | None:
+    """The Python `theirs`, which an entry starts, where it has another JobOS than the one of the
+    Python `mine`. None where both have one JobOS, and where the entry is nobody's: its Python is
+    gone or has no JobOS, as after JobOS was installed anew in another place. Such an entry is
+    written anew.
+
+    uv makes the Pythons of its tools links to one file, and each has the packages of the directory
+    that its link lies in. So two paths name one Python where that directory is one as well as the
+    file. The directory can be written in two ways, and it has the names `python` and `python3`."""
     one, other = Path(theirs), Path(mine)
     if (not theirs or paths.is_one_place(one.parent, other.parent)
             and paths.is_one_place(one, other)):
@@ -1249,7 +1257,8 @@ class _Finish:
                   "JOB --profile NAME`.")
 
     def refresh_entries(self) -> None:
-        """The entries of `jobos connect` name the Python of the JobOS that made them."""
+        """The entries of `jobos connect` name the Python of the JobOS that made them. One that
+        starts another JobOS is left to that one, as a role is."""
         for entry in connect.entries(self.dirs):
             with self.trying(f"the entry `{entry.name}` in the settings of "
                              f"{connect.AGENTS[entry.agent].name} could not be brought up to date"):

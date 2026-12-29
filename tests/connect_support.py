@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import cli, connect, mcp, paths, setup
+from jobos import cli, connect, mcp, paths, setup, update
 from jobos.server import run
 from jobos.server.store import Store
 
@@ -224,6 +224,7 @@ class Account(unittest.TestCase):
         self.fake.parent.mkdir()
         self.fake.write_text(FAKE, encoding="utf-8")
         self.system, self.commands = "linux", set()
+        self.have_jobos = set()     # the other Pythons of the computer with a JobOS of their own
         self.answers = None         # what the person types; None where nobody is there
         for patch in (mock.patch.dict(os.environ, {
                           "HOME": str(self.home), "USERPROFILE": str(self.home),
@@ -231,7 +232,8 @@ class Account(unittest.TestCase):
                           "LOCALAPPDATA": str(self.home / "AppData" / "Local"),
                           "JOBOS_HOME": str(self.tmp / "jobos")}),
                       mock.patch.object(connect, "program", self.program),
-                      mock.patch.object(connect, "_system", lambda: self.system)):
+                      mock.patch.object(connect, "_system", lambda: self.system),
+                      mock.patch.object(update, "_has_jobos", self.have_jobos.__contains__)):
             patch.start()
             self.addCleanup(patch.stop)
         for name in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME", "COPILOT_HOME",
