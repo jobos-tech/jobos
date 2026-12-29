@@ -116,7 +116,7 @@ def _standing(job: str, meeting: dict, by: clock.Clock) -> str:
     if meeting["transcript"] in ("waiting", "running") and meeting["said_until"] is not None:
         said = f"words up to {by.written(_minute(meeting['said_until']), '%H:%M')}"
     if said is None:
-        said = f"no transcript: {meeting['reason']} {_again(job, meeting)}"
+        said = _without(job, meeting)
     if meeting["long"]:
         said += f" (longer than {meetings.LONG // 60} minutes: it may be more than one meeting)"
     return said
@@ -133,6 +133,14 @@ def _record(meeting: dict) -> str:
     if meeting["record"] == "older":
         said += ", written before the meeting's sound changed"
     return said
+
+
+def _without(job: str, meeting: dict) -> str:
+    """That a meeting has no transcript, why, and how to have one made. This is said of one that
+    could not be made, and of a state that this JobOS does not know: a later one can have written
+    it into the records."""
+    why = f": {meeting['reason']}" if meeting["reason"] else "."
+    return f"no transcript{why} {_again(job, meeting)}"
 
 
 def _again(job: str, meeting: dict) -> str:
@@ -158,15 +166,14 @@ def _transcript(args: argparse.Namespace) -> int:
         until = document.get("said_until", meeting["end"])
         document = {**document, "so_far": meeting["so_far"], "said_until": until,
                     "meeting": {**document.get("meeting", {}), "end": meeting["end"]}}
-    if document is None or meeting["transcript"] == "failed" or open and until is None:
-        lacks = {
-            "ready": f"has lost its transcript. {_again(args.job, meeting)}",
-            "waiting": "waits for its transcript, which the running server makes: "
-                       "jobos server run",
-            "running": "has no transcript yet: it is being made",
-            "unavailable": f"has no transcript: {meeting['reason']}",
-            "failed": f"has no transcript: {meeting['reason']} {_again(args.job, meeting)}",
-        }[meeting["transcript"]]
+    lacks = {
+        "ready": f"has lost its transcript. {_again(args.job, meeting)}",
+        "waiting": "waits for its transcript, which the running server makes: jobos server run",
+        "running": "has no transcript yet: it is being made",
+        "unavailable": f"has no transcript: {meeting['reason']}",
+    }.get(meeting["transcript"])
+    if document is None or lacks is None or open and until is None:
+        lacks = lacks or f"has {_without(args.job, meeting)}"
         raise ValueError(f"the meeting {meeting['id']} {lacks}")
     if args.json:
         print(json.dumps(document, indent=2))

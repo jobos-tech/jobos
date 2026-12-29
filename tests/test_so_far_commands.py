@@ -248,6 +248,23 @@ class TheWords(GoesOn):
                                          "cut off. Try again with: jobos server transcribe acme "
                                          f"{self.id}\n")
 
+    def test_a_state_that_only_a_later_jobos_writes_is_told_as_the_list_tells_it(self):
+        """With words and without them, for a person and for a script."""
+        for open, reason, why in ((True, None, "."), (False, "It was put aside.",
+                                                      ": It was put aside.")):
+            self.judged(open=open)
+            says = f"no transcript{why} Try again with: jobos server transcribe acme {self.id}"
+            for number in (0, 1):
+                with self.subTest(open=open, words=bool(number)):
+                    self.store.mark_meeting("acme", self.id, "put_aside", reason)
+                    self.assertIn(f"  {says}\n", self.listed())
+                    # A script that does not ask for open meetings is told that this one waits.
+                    for more in ((), ("--json", "--open"), *([] if open else [("--json",)])):
+                        self.assertEqual(self.refused(*more),
+                                         f"jobos: the meeting {self.id} has {says}\n")
+                    self.say(number, turn(1, "one"))
+            self.store.heard.anew("acme", self.id)
+
     def test_a_transcript_from_before_is_given_with_the_mark_as_well(self):
         """One that an earlier JobOS made of the meeting as a whole, whose mark has come back."""
         files.write_json(transcribe.kept(self.dirs.data, "acme", self.id)[0], {
