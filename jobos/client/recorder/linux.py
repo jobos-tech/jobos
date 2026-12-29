@@ -3,10 +3,13 @@
 A writer's ffmpeg reads the sound itself from PulseAudio, or from PipeWire through its
 PulseAudio interface: what the default output plays, and the default input.
 
-On X11 ffmpeg reads the display itself as well, and nothing has to be granted. On Wayland a
-program sees the screen only through a ScreenCast session of the desktop portal, which a person
-grants in the desktop's own dialog. Two programs serve that case. Both are this module, run with
-a verb:
+On X11 nothing has to be granted, and ffmpeg can read the display. One ffmpeg does so and writes raw
+pictures, and the writer's own encodes them. Between the two is a feeder, this module run with the
+verb `screen`, which has each picture in hand before it is encoded.
+
+On Wayland a program sees the screen only through a ScreenCast session of the desktop portal, which
+a person grants in the desktop's own dialog. Two programs serve that case. Both are this module, run
+with a verb:
 
     hold    opens the ScreenCast session, keeps it open, and gives each feeder a PipeWire
             connection to it
@@ -34,7 +37,7 @@ While the screen is dark GNOME refuses a share, and the saved token is lost with
 it refuses. The holder therefore opens a session from the token only once the screen is back.
 
 The module asks `loginctl` and `systemctl --user` about the session, `pactl` about the default
-sound devices, and `hyprctl` where Hyprland runs. The feeder runs `gst-launch-1.0` and needs
+sound devices, and `hyprctl` where Hyprland runs. The feeder `feed` runs `gst-launch-1.0` and needs
 GStreamer's PipeWire source and its x264 encoder. The setting `python` names the interpreter
 of the feeder, and of the holder too if it can import `dbus` and `gi`. If it cannot, as one in
 a virtual environment usually cannot, the holder runs with the system's interpreter, or with
@@ -67,7 +70,7 @@ from pathlib import Path
 
 from jobos import files, paths
 from jobos.client import pairing
-from jobos.client.recorder import helper, helper_environment
+from jobos.client.recorder import front_x11, helper, helper_environment, shared
 
 DISPLAYS = ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE")
 """The variables that name a session's display, and the Hyprland instance that draws it, which
@@ -114,6 +117,43 @@ has just gone dark, before it answers as for any other refusal."""
 UNFINISHED_TOKEN = re.compile(r"portal-token\.[a-z0-9_]{8}\.tmp")
 """The name under which `files.write_atomic` writes the restore token before it moves the file
 into the token's place."""
+
+ENCODERS = {
+    "libx264": (
+        "scale=trunc(iw/2)*2:trunc(ih/2)*2:out_color_matrix=bt709:out_range=tv,format=yuv420p",
+        b"I420",
+        shared.COLORS, ("-c:v", "libx264", "-preset", "{video_preset}", "-crf", "{video_crf}",
+                        "-threads", "4", "-thread_type", "slice", *shared.COLORS)),
+    "vaapi": (
+        "crop=trunc(iw/2)*2:trunc(ih/2)*2,scale=out_color_matrix=bt709:out_range=tv,format=nv12",
+        b"NV12",
+        ("-vaapi_device", "{vaapi_device}"),
+        ("-vf", "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709,"
+                "hwupload",
+         "-c:v", "h264_vaapi", "-rc_mode", "CQP", "-qp", "{video_qp}", "-bf", "0")),
+}
+"""How the picture of an X display is made and encoded, for each encoder that the supervisor chooses
+from (`supervisor.Writer.video_encoder`): the filters of the program that grabs, the form of its raw
+pictures (`shared.Dated`), and the words of the writer's ffmpeg before and after its input, with the
+names of settings in braces.
+
+The film is the one that ffmpeg makes where it grabs and encodes in one program, as it does without
+a capture module (`supervisor.Writer.video_command`). Both code the colors by BT.709 in limited
+range, and the film says so (`shared.COLORS`).
+
+x264 gets four threads that share each picture. By itself it takes three threads for every two
+processors, each at work on a picture of its own, and holds back as many pictures as it has threads.
+A screen at rest gives it one a second, so a file would grow for the first time after 22 seconds
+with 4 processors and after 50 with 24. This way it is 13 seconds on every computer."""
+
+AS_THEY_COME = ("-enc_time_base", "1:1000", "-g", "600", "-force_key_frames",
+                "expr:gte(t,n_forced*{gop_seconds})")
+"""The words of the writer's ffmpeg for pictures that do not come at a fixed rate. Each keeps its
+time to the millisecond, and the time brings the key frames: `-g` counts pictures, and is an upper
+bound that stays out of the way.
+
+`-fps_mode` is not among them. ffmpeg has it since its release 5.1, and distributions with an older
+one are in use."""
 
 SYSTEM_PYTHON = "/usr/bin/python3"
 """The distribution's interpreter, which can import the distribution's `dbus` and `gi`."""
@@ -483,10 +523,13 @@ class Capture:
 
     def video_arguments(self):
         """What encodes the picture, for the status, and the arguments by which the writer's
-        ffmpeg takes the stream a feeder has encoded; None on X11, where ffmpeg grabs and
-        encodes the display itself."""
+        ffmpeg takes what a feeder gives it: raw pictures on X11, and on Wayland a stream that is
+        encoded already."""
         if not self.wayland:
-            return None
+            encoder = self.video.video_encoder()
+            _filters, _form, before, after = ENCODERS[encoder]
+            return encoder, [word.format(**self.cfg) for word in (
+                *before, "-f", "matroska", "-i", "-", *after, *AS_THEY_COME)]
         # The stream is bare H.264 without times; ffmpeg dates the pictures by counting them at
         # the frame rate. It names its first file when it opens it, which is after it has
         # studied its input, so it is told to study next to nothing: the name must be the time
@@ -498,14 +541,20 @@ class Capture:
     def feeder_command(self, writer="video"):
         """The command of the process that feeds `writer`'s ffmpeg, or None when ffmpeg reads
         its source itself."""
-        if writer != "video" or not self.wayland:
+        if writer != "video":
             return None
         cfg = self.cfg
+        if not self.wayland:
+            return self._program("screen", cfg["ffmpeg"], self.video.video_encoder(), cfg["fps"])
         return self._program("feed", self.socket, cfg["fps"], cfg["gop_seconds"],
                              cfg["video_crf"], cfg["video_preset"])
 
     def feeder_exit(self, code, writer="video"):
         """Told by the supervisor that the feeder of a running writer ended with `code`."""
+        if not self.wayland:
+            if code == NO_PICTURE:
+                self.error = "no picture from the X display"
+            return
         if code == NO_PICTURE:
             self.error = "no picture from the Wayland stream"
         elif code != NEW_FILE:
@@ -1257,7 +1306,7 @@ def run_holder(address, token, pause, mode) -> int:
     return 0
 
 
-# -- the feeder -----------------------------------------------------------------------------
+# -- the feeder on Wayland ------------------------------------------------------------------
 
 def send_remote(client, fd: int, node) -> None:
     """Send a feeder the PipeWire connection `fd` and the stream's node, and let go of `fd`."""
@@ -1379,10 +1428,57 @@ def feed(address, fps, gop, crf, preset) -> int:
         return NO_PICTURE
 
 
+# -- the feeder on X11 ----------------------------------------------------------------------
+
+def grab_command(ffmpeg, encoder, width, height, fps) -> list[str]:
+    """The ffmpeg command that writes the pictures of the X display raw, `fps` a second, in the form
+    that `encoder` takes.
+
+    Raw pictures carry no size, so the program is told how large the display is. It ends where the
+    display has become smaller. ffmpeg also takes a raw stream for one of a fixed rate: it writes a
+    picture twice, or leaves one out, where two are not exactly a tick apart. So each gets the time
+    of its number, and is written once. `-r` is part of that: ffmpeg no longer knows the rate of
+    pictures that were given a time, and takes 25 a second.
+    """
+    filters = ENCODERS[encoder][0]
+    return [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
+            "-f", "x11grab", "-framerate", str(fps), "-draw_mouse", "1",
+            "-video_size", f"{width}x{height}", "-i", os.environ.get("DISPLAY", ""),
+            "-vf", f"{filters},setpts=N/({fps}*TB)", "-r", str(fps), "-f", "rawvideo", "-"]
+
+
+def awake() -> float:
+    """Seconds that no change of the clock moves, and that go on while the computer sleeps. Those of
+    `time.monotonic` stand still then on Linux, and a sleep would pass unnoticed: what comes after
+    it has to go into a file of its own, whose name says when it began."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
+def screen(ffmpeg, encoder, fps) -> int:
+    """The program `screen`: write the pictures of the X display that `DISPLAY` names to standard
+    output, each new one, and the last one again once a second. Returns the exit code."""
+    try:
+        display = front_x11.Display()
+        shape = display.size()
+    except OSError as exc:
+        print(f"X11 feeder: {exc}", file=sys.stderr)
+        return NO_PICTURE
+
+    def same_screen():
+        try:
+            return display.size() == shape
+        except OSError:
+            return False        # the X server is gone, and the screen with it
+    width, height = (side & ~1 for side in shape)
+    out = shared.Dated(sys.stdout.buffer, width, height, ENCODERS[encoder][1], float(fps), awake)
+    return shared.feed_screen(grab_command(ffmpeg, encoder, *shape, fps), width * height * 3 // 2,
+                              out, same_screen=same_screen, clock=awake, steady=True)
+
+
 if __name__ == "__main__":
-    programs = {"hold": run_holder, "feed": feed}
+    programs = {"hold": run_holder, "feed": feed, "screen": screen}
     if len(sys.argv) < 2 or sys.argv[1] not in programs:
-        sys.exit("usage: python -m jobos.client.recorder.linux hold|feed ARGUMENT...")
+        sys.exit("usage: python -m jobos.client.recorder.linux hold|feed|screen ARGUMENT...")
     try:
         code = programs[sys.argv[1]](*sys.argv[2:])
     except KeyboardInterrupt:

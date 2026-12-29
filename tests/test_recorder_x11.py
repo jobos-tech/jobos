@@ -1,0 +1,468 @@
+"""The picture of an X display: the feeder that has each in hand, and the film, which is the one
+that ffmpeg makes where it grabs and encodes by itself.
+
+No display is read. The X server is `x_stand_in`, and in the place of the ffmpeg that would grab
+stands a program that hands the words on to the real one, with a generated picture for the display.
+"""
+
+import io
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from jobos.client import recorder
+from jobos.client.recorder import front_x11, linux, shared, supervisor
+from tests import x_stand_in
+
+FFMPEG, FFPROBE = shutil.which("ffmpeg"), shutil.which("ffprobe")
+needs_ffmpeg = unittest.skipUnless(FFMPEG and FFPROBE, "needs ffmpeg and ffprobe")
+linux_only = unittest.skipUnless(sys.platform == "linux", "the feeder of an X display is for Linux")
+QUIET = ("-hide_banner", "-loglevel", "error", "-nostdin")
+
+
+def until(true, seconds=60):
+    """Wait for `true()`, for as long as a slow computer may take."""
+    over = time.monotonic() + seconds
+    while time.monotonic() < over:
+        if true():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.cfg = dict(supervisor.defaults(), root=str(self.root / "ring"), display=":7",
+                        xauthority=None, state_dir=str(self.root / "state"),
+                        pause_path=str(self.root / "paused"), bound_path=None,
+                        ffmpeg=FFMPEG or "ffmpeg", video_encoder="libx264")
+        Path(self.cfg["root"]).mkdir()
+
+    def writers(self):
+        """The supervisor's writers of a recorder on X11, with the module for Linux."""
+        log = open(self.root / "recorder.log", "a", encoding="utf-8")
+        self.addCleanup(log.close)
+        writers = supervisor.ring_writers(self.cfg, log)
+        capture = linux.Capture(self.cfg, writers, None)
+        capture.session = ("5", "x11")
+        capture.env = {"DISPLAY": self.cfg["display"]}
+        for writer in writers:
+            writer.capture = capture
+        return writers
+
+    def screen(self, source, real=False):
+        """A program in the place of ffmpeg that has the generated picture `source` for the display.
+        With `real` the pictures come at their times and without an end, as from a display."""
+        path = self.root / "ffmpeg"
+        path.write_text(f"""#!{sys.executable}
+import os, sys
+words = sys.argv[1:]
+if "x11grab" in words:
+    rate = words[words.index("-framerate") + 1]
+    words[words.index("x11grab") - 1:words.index("-i") + 2] = [
+        *{['-re'] if real else []!r}, "-f", "lavfi", "-i",
+        {source!r} + ("" if "rate=" in {source!r} else ":rate=" + rate) + ",format=bgr0"]
+os.execv({FFMPEG!r}, [{FFMPEG!r}, *words])
+""", encoding="utf-8")
+        path.chmod(0o700)
+        self.cfg["ffmpeg"] = str(path)
+
+    def probed(self, path):
+        done = subprocess.run(
+            [FFPROBE, "-v", "error", "-select_streams", "v", "-show_entries",
+             "packet=pts_time,flags:format=duration:stream=codec_name,width,height,pix_fmt,"
+             "color_range,color_space,color_primaries,color_transfer,r_frame_rate,avg_frame_rate",
+             "-of", "json", str(path)], capture_output=True, timeout=120)
+        self.assertEqual(done.stderr, b"")
+        said = json.loads(done.stdout)
+        return said["streams"][0], said["packets"], float(said["format"]["duration"])
+
+    def pictures(self, path, size):
+        """Every picture of a film, in its own form."""
+        done = subprocess.run([FFMPEG, *QUIET, "-i", str(path), "-fps_mode", "passthrough", "-f",
+                               "rawvideo", "-"], capture_output=True, timeout=120)
+        self.assertEqual((done.returncode, done.stderr), (0, b""))
+        self.assertEqual(len(done.stdout) % size, 0)
+        return [done.stdout[at:at + size] for at in range(0, len(done.stdout), size)]
+
+
+class Words(Case):
+    """What the two programs are told, on every system."""
+
+    LASTS = ["-enc_time_base", "1:1000", "-g", "600",
+             "-force_key_frames", "expr:gte(t,n_forced*5)"]
+
+    def test_x264_shares_each_picture_among_four_threads_and_holds_none_back_for_them(self):
+        video, audio = self.writers()
+        self.assertEqual(video.capture.video_arguments(), ("libx264", [
+            *shared.COLORS, "-f", "matroska", "-i", "-",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
+            "-threads", "4", "-thread_type", "slice", *shared.COLORS, *self.LASTS]))
+        self.assertEqual(video.feeder_command(), recorder.helper(
+            "linux", "screen", self.cfg["ffmpeg"], "libx264", 10, python=self.cfg["python"]))
+        self.assertIsNone(audio.feeder_command())
+        # Each file of the picture has a feeder of its own, and its name is the second in which it
+        # began.
+        self.assertEqual(video.capture.lasting, ("audio",))
+
+    def test_the_graphics_chip_gets_pictures_that_are_converted_and_say_how(self):
+        self.cfg |= {"video_encoder": "vaapi", "vaapi_device": "/dev/dri/chip", "video_qp": 24}
+        video, _audio = self.writers()
+        self.assertEqual(video.capture.video_arguments(), ("vaapi", [
+            "-vaapi_device", "/dev/dri/chip", "-f", "matroska", "-i", "-",
+            "-vf", "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709,"
+                   "hwupload",
+            "-c:v", "h264_vaapi", "-rc_mode", "CQP", "-qp", "24", "-bf", "0", *self.LASTS]))
+        self.assertEqual(video.feeder_command()[-3:], [self.cfg["ffmpeg"], "vaapi", "10"])
+        with mock.patch.dict(os.environ, {"DISPLAY": ":7"}):
+            words = linux.grab_command("ffmpeg", "vaapi", 1367, 769, "10")
+        self.assertIn("scale=out_color_matrix=bt709:out_range=tv,format=nv12,", " ".join(words))
+
+    def test_the_display_of_the_session_is_grabbed_as_the_supervisor_would_grab_it(self):
+        with mock.patch.dict(os.environ, {"DISPLAY": ":7"}):
+            words = linux.grab_command("ffmpeg", "libx264", 1367, 769, "10")
+        alone = supervisor.Writer("video", "v", self.cfg, io.StringIO()).video_command("v.mkv")
+        for word in ("-f", "-framerate", "-draw_mouse", "-i"):
+            self.assertEqual(words[words.index(word) + 1], alone[alone.index(word) + 1])
+        self.assertEqual(words[words.index("-video_size") + 1], "1367x769")
+        # ffmpeg has that word only since its release 5.1.
+        for told in (words, self.writers()[0].video_command("v.mkv")):
+            self.assertNotIn("-fps_mode", told)
+
+    def test_an_encoder_that_fails_gives_way_in_both_programs(self):
+        self.cfg["video_encoder"] = "auto"
+        video, _audio = self.writers()
+        with mock.patch.object(supervisor, "vaapi_usable", return_value=True) as usable:
+            for _ in range(3):
+                self.assertIn("h264_vaapi", video.video_command("v.mkv"))
+                self.assertIn("vaapi", video.feeder_command())
+                video.started_at = supervisor.now()
+                video._note_exit()
+            self.assertIn("libx264", video.video_command("v.mkv"))
+        self.assertIn("libx264", video.feeder_command())
+        self.assertEqual((usable.call_count, video.encoder), (1, "libx264"))
+
+    def test_an_encoder_whose_feeder_ended_has_not_failed(self):
+        """The feeder ends when the display changes its size, which can happen three times in a
+        row, as while a person sets up a second screen."""
+        self.cfg["video_encoder"] = "vaapi"
+        video, _audio = self.writers()
+        for code, encoder in ((0, "vaapi"), (1, "libx264")):
+            for _ in range(3):
+                video.video_command("v.mkv")
+                video.started_at = supervisor.now()
+                video.proc, video.feeder = mock.Mock(), mock.Mock()
+                video.proc.poll.return_value, video.feeder.poll.return_value = code, 0
+                video._note_exit()
+            self.assertEqual(video.encoder, encoder)
+
+    def test_a_feeder_without_a_picture_is_said_in_the_status_and_starts_no_share(self):
+        video, _audio = self.writers()
+        capture = video.capture
+        capture.feeder_exit(0, "video")
+        self.assertEqual(capture.error, "")
+        capture.feeder_exit(linux.NO_PICTURE, "video")
+        self.assertEqual(capture.report([])["error"], "no picture from the X display")
+        self.assertEqual((capture.holder, video.next_start_at), (None, 0.0))
+
+    @linux_only
+    def test_the_feeders_clock_goes_on_while_the_computer_sleeps(self):
+        with mock.patch.object(linux.time, "clock_gettime", return_value=5.0) as asked:
+            self.assertEqual(linux.awake(), 5.0)
+        asked.assert_called_once_with(time.CLOCK_BOOTTIME)
+
+
+class Films(Case):
+    """What the writer's ffmpeg makes of the pictures of a feeder."""
+
+    SIZE = 160 * 90 * 3 // 2
+
+    def encoded(self, pictures, times, shape=(160, 90)):
+        """The film of pictures that are written at `times`."""
+        self.now = 1000.0
+        _encoder, words = self.writers()[0].capture.video_arguments()
+        path = self.root / "fed.mkv"
+        run = subprocess.Popen([FFMPEG, *QUIET, "-y", *words, *supervisor.FLUSHED, str(path)],
+                               stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+        out = shared.Dated(run.stdin, *shape, b"I420", 10, clock=lambda: self.now)
+        for picture, moment in zip(pictures, times, strict=True):
+            self.now = 1000.0 + moment
+            out.write(picture)
+        out.flush()
+        self.assertEqual(run.communicate(timeout=120)[1], b"")
+        self.assertEqual(run.returncode, 0)
+        return path
+
+
+@linux_only
+@needs_ffmpeg
+class TheFilm(Films):
+    """The film of the feeder beside the one of a single ffmpeg, picture by picture."""
+
+    WIDE, HIGH, COUNT = 161, 91, 57
+    MOVES = f"testsrc2=size={WIDE}x{HIGH}:duration=5.7"
+
+    def alone(self):
+        """The command by which the supervisor has one ffmpeg grab and encode. The generated
+        pictures come faster than those of a display, so the times are their own and not the
+        clock's."""
+        words = supervisor.Writer("video", "v", self.cfg, io.StringIO()).video_command(
+            str(self.root / "alone.mkv"))
+        at = words.index("-use_wallclock_as_timestamps")
+        return words[:at] + words[at + 2:]
+
+    def grabbed(self):
+        """What the program that grabs hands over, picture by picture."""
+        with mock.patch.dict(os.environ, {"DISPLAY": ":7"}):
+            command = linux.grab_command(self.cfg["ffmpeg"], "libx264", self.WIDE, self.HIGH, "10")
+        done = subprocess.run(command, capture_output=True, timeout=120)
+        self.assertEqual((done.returncode, done.stderr), (0, b""))
+        return [done.stdout[at:at + self.SIZE] for at in range(0, len(done.stdout), self.SIZE)]
+
+    def test_the_encoder_gets_the_very_pictures_of_the_single_program(self):
+        self.screen(self.MOVES)
+        alone = self.alone()
+        given = [*alone[:alone.index("-c:v")], "-pix_fmt", alone[alone.index("-pix_fmt") + 1],
+                 "-vf", alone[alone.index("-vf") + 1], "-f", "rawvideo", "-"]
+        done = subprocess.run(given, capture_output=True, timeout=120)
+        self.assertEqual((done.returncode, done.stderr), (0, b""))
+        grabbed = self.grabbed()
+        self.assertEqual(len(grabbed), self.COUNT)
+        self.assertEqual(len(set(grabbed)), self.COUNT)
+        self.assertEqual(b"".join(grabbed), done.stdout)
+
+    def test_the_film_has_the_size_the_rate_the_length_and_the_pictures_of_the_single_one(self):
+        self.screen(self.MOVES)
+        subprocess.run(self.alone(), check=True, timeout=120)
+        before = self.root / "alone.mkv"
+        after = self.encoded(self.grabbed(), [number / 10 for number in range(self.COUNT)])
+        [(stream, packets, lasts), (its, theirs_, theirs_last)] = map(self.probed, (after, before))
+        self.assertEqual(stream, its)
+        self.assertEqual((stream["width"], stream["height"], stream["r_frame_rate"]),
+                         (160, 90, "10/1"))
+        self.assertEqual(sorted(float(one["pts_time"]) for one in packets),
+                         sorted(float(one["pts_time"]) for one in theirs_))
+        self.assertEqual(lasts, theirs_last)
+        for one, other in zip(self.pictures(after, self.SIZE), self.pictures(before, self.SIZE),
+                              strict=True):
+            apart = sum(abs(a - b) for a, b in zip(one[::7], other[::7])) / len(one[::7])
+            self.assertLess(apart, 6)
+
+    def test_a_display_whose_pictures_come_unevenly_hands_each_over_once(self):
+        """As one does on a busy computer. ffmpeg would keep to the rate and write some twice."""
+        uneven = self.MOVES + ":rate=10,setpts=N/(10*TB)+gte(N\\,20)*0.55/TB+mod(N\\,3)*0.04/TB"
+        self.screen(uneven)
+        grabbed = self.grabbed()
+        self.assertEqual((len(grabbed), len(set(grabbed))), (self.COUNT, self.COUNT))
+
+
+@needs_ffmpeg
+class InTheFile(Films):
+    def test_a_picture_keeps_its_time_also_in_the_middle_of_a_tenth(self):
+        times = [0.0, 0.149, 0.251, 0.349, 0.451, 0.549, 1.549, 2.551]
+        grays = [bytes([20 + 10 * number]) * self.SIZE for number in range(len(times))]
+        _stream, packets, _lasts = self.probed(self.encoded(grays, times))
+        self.assertEqual(sorted(float(one["pts_time"]) for one in packets), times)
+
+    def test_a_key_frame_comes_every_five_seconds_however_few_pictures_there_are(self):
+        # A screen at rest: one picture a second, and none in the middle.
+        times = [*range(12), *(12 + number / 10 for number in range(30))]
+        path = self.encoded([bytes([90]) * self.SIZE] * len(times), times)
+        _stream, packets, _lasts = self.probed(path)
+        keys = [float(one["pts_time"]) for one in packets if "K" in one["flags"]]
+        self.assertEqual(keys, [0.0, 5.0, 10.0])
+
+    def test_a_file_of_a_screen_at_rest_grows_with_the_thirteenth_picture(self):
+        """Whatever number of processors the computer has. The supervisor takes a file that does not
+        grow for one that nobody writes."""
+        _encoder, words = self.writers()[0].capture.video_arguments()
+        path = self.root / "rest.mkv"
+        run = subprocess.Popen([FFMPEG, *QUIET, "-y", *words, *supervisor.FLUSHED, str(path)],
+                               stdin=subprocess.PIPE)
+        # It ends with its input. On Windows `ffmpeg` can be a program that starts the real one, and
+        # that would go on with the file open if the first were killed.
+        self.addCleanup(run.wait, 60)
+        self.addCleanup(run.stdin.close)
+        moment = iter(range(100))
+        out = shared.Dated(run.stdin, 160, 90, b"I420", 10, clock=lambda: next(moment))
+        picture = os.urandom(self.SIZE)
+        for _ in range(13):
+            out.write(picture)
+        out.flush()
+        self.assertTrue(until(lambda: path.exists() and path.stat().st_size > 2000))
+
+
+@linux_only
+@x_stand_in.needs_xcb
+class Display(unittest.TestCase):
+    def setUp(self):
+        self.server = x_stand_in.Server(1367, 769)
+        self.addCleanup(self.server.close)
+        self.enterContext(mock.patch.dict(os.environ, {"DISPLAY": self.server.name}))
+
+    def test_its_size_is_the_one_of_this_moment(self):
+        display = front_x11.Display()
+        self.addCleanup(display.close)
+        self.assertEqual(display.size(), (1367, 769))
+        self.server.size = (1920, 1080)
+        self.assertEqual(display.size(), (1920, 1080))
+
+    def test_a_server_that_does_not_answer_is_an_error_that_names_the_display(self):
+        self.server.close()
+        with self.assertRaises(OSError) as caught:
+            front_x11.Display()
+        self.assertIn(self.server.name, str(caught.exception))
+
+    def test_a_server_that_goes_away_is_an_error_and_ends_no_program(self):
+        display = front_x11.Display()
+        self.addCleanup(display.close)
+        self.server.close()
+        with self.assertRaises(OSError):
+            display.size()
+
+    def test_two_threads_ask_at_once(self):
+        """The look at the windows and the feeder's look at the size are made by two threads."""
+        display, wrong = front_x11.Display(), []
+        self.addCleanup(display.close)
+
+        def ask():
+            wrong.extend(size for size in (display.size() for _ in range(300))
+                         if size != (1367, 769))
+        threads = [threading.Thread(target=ask) for _ in range(4)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(60)
+        self.assertEqual((wrong, len(self.server.asked)), ([], 1200))
+
+
+@linux_only
+@needs_ffmpeg
+@x_stand_in.needs_xcb
+class Recording(Case):
+    """The writer of the picture with its feeder, all of them real programs."""
+
+    def setUp(self):
+        super().setUp()
+        self.server = x_stand_in.Server(161, 91)
+        self.addCleanup(self.server.close)
+        self.cfg["display"] = self.server.name
+
+    def start(self, source="testsrc2=size=161x91"):
+        self.screen(source, real=True)
+        self.video, _audio = self.writers()
+        self.addCleanup(self.video.stop)
+        self.video.start()
+
+    def log(self):
+        return (self.root / "recorder.log").read_text(encoding="utf-8")
+
+    def files(self):
+        return sorted(Path(self.cfg["root"]).glob("v-*.mkv"))
+
+    def test_a_display_is_recorded_and_the_file_closed(self):
+        began = time.time()
+        self.start()
+        self.assertTrue(until(lambda: self.video.output_bytes() > 5000))
+        self.assertTrue(self.video.alive())
+        self.video.stop()
+        [path] = self.files()
+        stream, packets, lasts = self.probed(path)
+        self.assertEqual((stream["width"], stream["height"]), (160, 90))
+        self.assertLessEqual(lasts, time.time() - began)
+        self.assertGreater(len(packets), 10)
+        self.assertEqual((self.video.encoder, self.log()), ("libx264", ""))
+
+    def test_a_still_screen_gives_one_picture_a_second(self):
+        self.start("color=gray:size=161x91")
+        began = time.monotonic()
+        self.assertTrue(until(lambda: self.video.output_bytes() > 0))
+        time.sleep(3.5)
+        self.video.stop()
+        took = time.monotonic() - began
+        _stream, packets, _lasts = self.probed(self.files()[0])
+        self.assertLessEqual(len(packets), took + 1)
+        self.assertGreaterEqual(len(packets), 3)
+
+    def test_a_display_that_changes_its_size_ends_the_feeder_for_a_new_file(self):
+        self.start()
+        self.assertTrue(until(lambda: self.video.output_bytes() > 0))
+        self.server.size = (321, 181)
+        self.assertTrue(until(lambda: self.video.feeder.poll() is not None))
+        self.assertEqual(self.video.feeder.poll(), 0)
+        self.assertFalse(self.video.alive())
+
+    def test_a_server_that_goes_away_ends_the_feeder_and_is_no_fault_of_the_picture(self):
+        self.start()
+        self.assertTrue(until(lambda: self.video.output_bytes() > 0))
+        self.server.close()
+        self.assertTrue(until(lambda: self.video.feeder.poll() is not None))
+        self.assertEqual(self.video.feeder.poll(), 0)
+
+    def test_what_comes_after_a_sleep_of_the_computer_goes_into_a_new_file(self):
+        self.screen("testsrc2=size=161x91", real=True)
+        slept = iter([5.0, 5.0, 5.1, 5.2, 5.3])
+        out = io.TextIOWrapper(io.BytesIO())
+        ends = threading.Timer(60, self.server.close)       # a feeder that does not notice it
+        ends.start()
+        with mock.patch.dict(os.environ, {"DISPLAY": self.server.name}), \
+                mock.patch.object(linux, "awake", side_effect=lambda: next(slept, 3600.0)), \
+                mock.patch.object(sys, "stdout", out):
+            self.assertEqual(linux.screen(self.cfg["ffmpeg"], "libx264", "10"), 0)
+        self.assertTrue(ends.is_alive(), "it ended with the X server alone")
+        ends.cancel()
+        ends.join()
+
+    def test_without_a_server_the_feeder_says_so(self):
+        with x_stand_in.nobody() as name:
+            self.cfg["display"] = name
+            self.start()
+            self.assertTrue(until(lambda: self.video.feeder.poll() is not None))
+        self.assertEqual(self.video.feeder.poll(), linux.NO_PICTURE)
+        self.assertEqual(self.log(), f"X11 feeder: the X display {name} does not answer\n")
+
+    def grabbers(self):
+        """The numbers of the programs that the feeder has started."""
+        found = []
+        for thread in Path(f"/proc/{self.video.feeder.pid}/task").iterdir():
+            found += map(int, (thread / "children").read_text().split())
+        return found
+
+    def test_the_program_that_grabs_ends_with_a_feeder_that_is_killed(self):
+        self.start()
+        self.assertTrue(until(lambda: self.video.output_bytes() > 0))
+        [grabber] = self.grabbers()
+        self.video.feeder.kill()
+
+        def gone():
+            try:
+                return Path(f"/proc/{grabber}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z"
+            except OSError:
+                return True
+        self.assertTrue(until(gone))
+        self.assertFalse(self.video.alive())
+
+    def test_a_program_that_ends_is_started_again(self):
+        self.start("color=gray:size=161x91")
+        self.assertTrue(until(lambda: self.video.output_bytes() > 0))
+        [first] = self.grabbers()
+        os.kill(first, signal.SIGKILL)
+        self.assertTrue(until(lambda: self.grabbers() not in ([], [first])))
+        self.assertTrue(self.video.alive())
+        self.assertIn("the screen is out of reach: ", self.log())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -26,14 +26,18 @@ class Apart(shared.Case):
 
     def seconds(self, cfg):
         """How far apart the key frames are to be in each place that tells an encoder: by the
-        number of pictures from one to the next on Linux, and by the seconds of the stream on
-        macOS and Windows."""
+        number of pictures from one to the next where they come at a fixed rate, and by the seconds
+        of the stream where a feeder hands them over."""
         found = {}
         for encoder in ("libx264", "vaapi"):
             grab = S.Writer("video", "v", dict(cfg, video_encoder=encoder), None)
             words = grab.video_command("v.mkv")
             found[f"X11, {encoder}"] = int(words[words.index("-g") + 1]) / cfg["fps"]
-        capture, _ = stand_ins.recorder_of(cfg)
+        capture, [video, _] = stand_ins.recorder_of(cfg)
+        capture.session = ("5", "x11")
+        for encoder in ("libx264", "vaapi"):
+            with mock.patch.object(video, "video_encoder", return_value=encoder):
+                found[f"X11 through a feeder, {encoder}"] = self.forced(capture)
         capture.session = ("5", "wayland")
         asked = capture.feeder_command()
         pipeline = " ".join(linux.pipeline(3, 5, *asked[asked.index("feed") + 2:]))
@@ -43,11 +47,14 @@ class Apart(shared.Case):
             # Without its start, which asks the system for the screen and more.
             capture = module.Capture.__new__(module.Capture)
             vars(capture).update(screen, cfg=cfg)
-            words = capture.video_arguments()[1]
-            forced = words[words.index("-force_key_frames") + 1]
-            found[module.__name__.rsplit(".", 1)[1]] = float(
-                re.fullmatch(r"expr:gte\(t,n_forced\*([\d.]+)\)", forced)[1])
+            found[module.__name__.rsplit(".", 1)[1]] = self.forced(capture)
         return found
+
+    def forced(self, capture):
+        """After how many seconds a key frame is forced."""
+        words = capture.video_arguments()[1]
+        forced = words[words.index("-force_key_frames") + 1]
+        return float(re.fullmatch(r"expr:gte\(t,n_forced\*([\d.]+)\)", forced)[1])
 
     def test_every_encoder_makes_one_every_five_seconds(self):
         for system in ("linux", "darwin", "win32"):
@@ -55,7 +62,8 @@ class Apart(shared.Case):
                 self.assertEqual(self.defaults()["gop_seconds"], 5, system)
         found = self.seconds(self.settings())
         self.assertEqual(found, {"X11, libx264": 5, "X11, vaapi": 5, "Wayland": 5,
-                                 "macos": 5, "windows": 5})
+                                 "X11 through a feeder, libx264": 5,
+                                 "X11 through a feeder, vaapi": 5, "macos": 5, "windows": 5})
 
     def test_a_persons_own_number_is_taken_by_every_encoder(self):
         self.assertEqual(set(self.seconds(self.settings(gop_seconds=2)).values()), {2})

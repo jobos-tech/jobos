@@ -866,6 +866,8 @@ class Writer:
             self.capture.feeder_exit(self.feeder.poll(), self.name)
         if self.encoder != "vaapi":
             return
+        if self.feeder and self.proc.poll() == 0:
+            return      # the feeder ended, as when the display changes its size, and this with it
         if now() - self.started_at >= 20:
             self.encoder_failures = 0
             return

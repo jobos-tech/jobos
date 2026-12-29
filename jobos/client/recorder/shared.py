@@ -1,9 +1,10 @@
-"""What capture on macOS and capture on Windows have in common.
+"""What capture on macOS and capture on Windows have in common, and what capture on X11 takes of it.
 
 On both systems `ffmpeg` cannot read the screen and both sides of the sound by itself, so each
 writer gets its input from a feeder: a second process, run by the system's capture module, that
-writes raw pictures or raw samples to the writer's standard input. This module holds what the
-two systems do alike:
+writes raw pictures or raw samples to the writer's standard input. On X11 the picture comes that
+way as well, so that JobOS has each in hand before it is encoded. This module holds what the
+systems do alike:
 
 - `Capture`, the base of both capture classes and of every capture module that an installed
   package brings (`modules`): the gate that decides on every pass of the supervisor whether
@@ -457,6 +458,9 @@ class Grabber:
     two pictures fall into one tenth of a second, which on a busy computer happens every few
     seconds."""
 
+    steady = False
+    """Whether the program hands over a picture at every tick of its rate (`Steady`)."""
+
     def __init__(self, command, size):
         self.changed = threading.Condition()
         self.picture, self.count, self.ended, self.said = None, 0, False, b""
@@ -471,9 +475,8 @@ class Grabber:
 
     def read(self):
         """The reader thread: one whole picture after the other, until the pipe ends."""
-        source = self.process.stdout
+        source, picture = self.process.stdout, bytearray(self.size)
         while True:
-            picture = bytearray(self.size)
             window, filled = memoryview(picture), 0
             while filled < self.size:
                 got = source.readinto(window[filled:])
@@ -483,9 +486,12 @@ class Grabber:
                         self.changed.notify()
                     return
                 filled += got
+            if self.steady and picture == self.picture:
+                continue        # and its room is free for the next one
             with self.changed:
                 self.picture, self.count = picture, self.count + 1
                 self.changed.notify()
+            picture = bytearray(self.size)
 
     def listen(self):
         """The other thread: what the program says, until it ends. Of what it has said since its
@@ -576,8 +582,17 @@ class Dated:
         self.out.flush()
 
 
+class Steady(Grabber):
+    """A program that hands over a picture at every tick of its rate, whether or not the screen has
+    changed, as ffmpeg does on X11. One that equals the picture before it is passed over, so what
+    comes from here are the changes, as from the programs of the other systems."""
+
+    steady = True
+
+
 def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=(),
-                clock=time.monotonic, sleep=time.sleep, strict=False, judge=None, plain=None):
+                clock=time.monotonic, sleep=time.sleep, strict=False, judge=None, plain=None,
+                steady=False):
     """Write the pictures of the grabbing program `command` to `out`: each new one, and the
     last one again after `REPEAT_SECONDS` without a new one. Returns the feeder's exit code.
 
@@ -605,10 +620,12 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
     what was left out has gone, the grabbing program is ended and started anew, as at the feeder's
     own start, and the first picture of the new one is the next that is written. Without a judge
     every picture is written, and so it is with one that finds nothing to leave out.
+
+    `steady` is for a program that goes on handing over pictures while nothing changes (`Steady`).
     """
     def begin():
         # In this order: no picture of the program was taken before that moment.
-        return clock() if judge else None, Grabber(command, size)
+        return clock() if judge else None, (Steady if steady else Grabber)(command, size)
     (started, grabber), seen, picture, taken = begin(), 0, None, None
     began = good = last = checked = clock()
     ask_at, given, restarts, grabbed = good + FIRST_SECONDS, False, 0, False
@@ -653,6 +670,8 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
                 ask_at = last + AGAIN_SECONDS
             elif picture is None and now - good > LOST_SECONDS:
                 return NO_PICTURE
+            elif steady and picture is not None:
+                good = now      # the program runs, and has nothing new to hand over
             if now - checked >= 1:
                 checked = now
                 if not same_screen():

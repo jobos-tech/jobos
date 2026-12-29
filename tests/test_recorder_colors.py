@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from jobos.client.recorder import linux, macos, shared, supervisor, windows
 from tests.color_patches import MARKS, PATCHES, coded, marks, middles, nv12, tiled
@@ -98,6 +99,18 @@ class TheFilmOf(unittest.TestCase):
         command = writer.video_command(str(self.film))
         command[command.index("x11grab") - 1:command.index(":7") + 1] = raw("bgr0")
         self.run_program(command, SCREEN)
+        self.shows_the_screen()
+
+    def test_an_x_display_that_a_feeder_hands_to_x264(self):
+        """One ffmpeg grabs the display and codes the picture, and the writer's encodes it."""
+        grab = linux.grab_command(FFMPEG, "libx264", WIDTH, HEIGHT, 10)
+        grab[grab.index("x11grab") - 1:grab.index("-i") + 2] = raw("bgr0")
+        handed = io.BytesIO()
+        shared.Dated(handed, WIDTH, HEIGHT, linux.ENCODERS["libx264"][1], 10).write(
+            self.run_program(grab, SCREEN))
+        video = mock.Mock(**{"video_encoder.return_value": "libx264"})
+        writer = capture(linux, session=("1", "x11"), video=video)
+        self.write(writer.video_arguments()[1], handed.getvalue())
         self.shows_the_screen()
 
     def test_wayland(self):

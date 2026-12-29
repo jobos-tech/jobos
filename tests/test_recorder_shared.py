@@ -96,6 +96,51 @@ class Until(io.BytesIO):
             raise BrokenPipeError
 
 
+def elements(stream):
+    """What a Matroska stream holds: the identifier of each element and its content. A segment that
+    has no known end is there without its content, which comes behind it."""
+    at, found = 0, []
+    while at < len(stream):
+        name = stream[at:at + 9 - stream[at].bit_length()]
+        at += len(name) + 8
+        length = int.from_bytes(stream[at - 7:at], "big")       # the eighth byte says how many
+        if length == (1 << 56) - 1:
+            length = 0
+        found.append((name.hex(), stream[at:at + length]))
+        at += length
+    return found
+
+
+class Dates(unittest.TestCase):
+    def test_each_picture_is_written_with_its_time(self):
+        moments = iter([50.0, 50.1494, 51.2])
+        out = io.BytesIO()
+        dated = shared.Dated(out, 64, 48, b"NV12", 10, clock=lambda: next(moments))
+        self.assertEqual(out.getvalue(), b"", "nothing is said before the first picture")
+        pictures = [bytes([value]) * SIZE for value in (3, 4, 5)]
+        for picture in pictures:
+            dated.write(picture)
+        dated.flush()
+        (head, kind), (segment, _), (tracks, track), *clusters = elements(out.getvalue())
+        self.assertEqual((head, elements(kind)), ("1a45dfa3", [("4282", b"matroska")]))
+        self.assertEqual((segment, tracks), ("18538067", "1654ae6b"))
+        [(name, track)] = elements(track)
+        said = dict(elements(track))
+        shape = dict(elements(said.pop("e0")))
+        self.assertEqual((name, said["86"], shape.pop("2eb524")),
+                         ("ae", b"V_UNCOMPRESSED", b"NV12"))
+        numbers = {name: int.from_bytes(value, "big") for name, value in {**said, **shape}.items()}
+        del numbers["86"]
+        # The track's two numbers, that it is a video, how long a picture lasts, and its size.
+        self.assertEqual(numbers, {"d7": 1, "73c5": 1, "83": 1, "23e383": 100_000_000, "b0": 64,
+                                   "ba": 48})
+        self.assertEqual([name for name, _ in clusters], ["1f43b675"] * 3)
+        for (_, cluster), picture, moment in zip(clusters, pictures, (0, 149, 1200)):
+            (stamp, time_), (block, content) = elements(cluster)
+            self.assertEqual((stamp, int.from_bytes(time_, "big"), block), ("e7", moment, "a3"))
+            self.assertEqual(content, b"\x81\0\0\x80" + picture)
+
+
 class Sound(unittest.TestCase):
     def mix(self, far, near, seconds):
         """The two sides through `interleave` for `seconds` of the test's clock."""
@@ -201,6 +246,27 @@ SAYS_MUCH = program("""
         out.flush()
     time.sleep(60)
 """)
+STEADY = program("""
+    for value in [3] * 40 + [4] * 40 + [3] * 40 + [5] * 10_000:
+        out.write(bytes([value]) * SIZE)
+        out.flush()
+        time.sleep(0.01)
+""")
+GRAYS = program("""
+    for value in range(250):
+        out.write(bytes([value]) * SIZE)
+        out.flush()
+        time.sleep(0.01)
+    time.sleep(60)
+""")
+RESTS_AND_ENDS = """
+    with open(sys.argv[1], "a") as starts:      # one letter for each start of this program
+        starts.write("x")
+    for _ in range(100):
+        out.write(bytes([3]) * SIZE)
+        out.flush()
+        time.sleep(0.01)
+"""
 FAILS_AT_LENGTH = program("""
     print("no device for this screen", file=sys.stderr)
     print("x" * 100_000, file=sys.stderr)
@@ -259,6 +325,53 @@ class Screen(unittest.TestCase):
         out, over = Until(bytes([99]) * SIZE), time.monotonic() + 20
         self.feed(SAYS_MUCH, SIZE, out, same_screen=lambda: time.monotonic() < over)
         self.assertEqual(self.pictures(out)[-1], bytes([99]) * SIZE)
+
+    def test_a_picture_that_equals_the_one_before_it_is_passed_over(self):
+        """From a program that hands one over at every tick of its rate: the changes come at once,
+        and between them the last picture once in `REPEAT_SECONDS`."""
+        out = Until(bytes([5]) * SIZE)
+        with mock.patch.object(shared, "REPEAT_SECONDS", 0.3):
+            self.assertEqual(self.feed(STEADY, SIZE, out, steady=True), 0)
+        values = [picture[0] for picture in self.pictures(out)]
+        self.assertEqual([value for value, before in zip(values, [0, *values])
+                          if value != before], [3, 4, 3, 5])
+        # Some 40 pictures of each came, and a slow computer makes the times between them longer.
+        self.assertLess(values.index(4), 20)
+
+    def test_every_picture_of_any_other_grabber_counts(self):
+        """The one of a Mac hands a picture over again to say that the screen is there."""
+        grabber = shared.Grabber(STEADY, SIZE)
+        self.addCleanup(grabber.close)
+        self.wait_until(lambda: grabber.count > 20)
+
+    def test_a_picture_in_hand_is_not_written_over_by_the_next(self):
+        """The feeder can still be writing it to an encoder that is slow to take it."""
+        grabber = shared.Grabber(GRAYS, SIZE)
+        self.addCleanup(grabber.close)
+        picture, count = grabber.newest(0, 20)
+        value = picture[0]
+        self.wait_until(lambda: grabber.count > count + 2)
+        self.assertEqual(set(picture), {value})
+
+    def test_a_steady_grabber_without_a_picture_is_found_out_like_any_other(self):
+        looks = iter(range(20))         # the screen is another one in the end, for a loop that errs
+        with mock.patch.object(shared, "REPEAT_SECONDS", 0.05), \
+                mock.patch.object(shared, "LOST_SECONDS", 0.4):
+            self.assertEqual(self.feed(SILENT, SIZE, io.BytesIO(), steady=True,
+                                       same_screen=lambda: next(looks, None) is not None),
+                             shared.NO_PICTURE)
+
+    def test_a_steady_grabber_that_ends_after_a_long_rest_is_started_again(self):
+        """Its last new picture is older than a lost screen may be, and the screen was there until
+        now."""
+        with tempfile.TemporaryDirectory() as directory:
+            starts, out = Path(directory, "starts"), io.BytesIO()
+            with mock.patch.object(shared, "REPEAT_SECONDS", 0.05), \
+                    mock.patch.object(shared, "LOST_SECONDS", 0.6):
+                self.assertEqual(self.feed(
+                    [*program(RESTS_AND_ENDS), str(starts)], SIZE, out, steady=True,
+                    same_screen=lambda: len(starts.read_text()) < 2), 0)
+            self.assertEqual(starts.read_text(), "xx")
 
     def wait_until(self, so):
         over = time.monotonic() + 20
@@ -442,19 +555,6 @@ class Screen(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(list(moments), [])
         same_screen.assert_not_called()
-
-
-class DatedPictures(unittest.TestCase):
-    def test_the_times_in_the_stream_begin_with_the_first_picture(self):
-        """The feeder's clock says how long the computer has run, which can be months."""
-        out, moments = io.BytesIO(), iter([9_000_000.0, 9_000_000.0625, 9_000_001.5])
-        dated = shared.Dated(out, 4, 2, b"NV12", 15, clock=lambda: next(moments))
-        for value in (1, 2, 3):
-            dated.write(bytes([value]) * 12)
-        # Each cluster begins with its time: the element E7, eight bytes long.
-        said = [int.from_bytes(piece[8 + 1 + 8:][:8], "big")
-                for piece in out.getvalue().split(bytes.fromhex("1F43B675"))[1:]]
-        self.assertEqual(said, [0, 62, 1500])
 
 
 class Writer:

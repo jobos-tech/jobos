@@ -113,17 +113,18 @@ class Writer:
         self.proc = Process(self.ffmpeg_command(), env=env)
         self.started_at = self.segment_started_at = time.time()
 
+    def video_encoder(self):
+        """The encoder that the supervisor has settled on, for the picture of an X display."""
+        return "libx264"
+
     def ffmpeg_command(self):
         target = os.path.join(self.cfg["root"], ring.segment_name(self.name[0], time.time()))
         if self.name == "audio":
             far, near = self.capture.audio_maps
             return [self.cfg["ffmpeg"], *self.capture.audio_inputs(),
                     "-map", far, "-map", near, target]
-        given = self.capture.video_arguments()
-        if given:
-            self.encoder, arguments = given
-            return [self.cfg["ffmpeg"], *arguments, target]
-        return [self.cfg["ffmpeg"], "-f", "x11grab", "-i", self.cfg["display"], target]
+        self.encoder, arguments = self.capture.video_arguments()
+        return [self.cfg["ffmpeg"], *arguments, target]
 
     def stop(self):
         ended = self.proc, self.feeder
@@ -210,11 +211,15 @@ class OnEverySystem(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.capture, self.writers = recorder_of(settings(Path(directory.name)))
 
-    def test_on_x11_ffmpeg_reads_the_display_itself(self):
+    def test_on_x11_a_feeder_for_each_file_hands_ffmpeg_the_pictures(self):
         self.capture.session = ("5", "x11")
         self.assertEqual(self.capture.lasting, ("audio",))
-        self.assertIsNone(self.capture.video_arguments())
-        self.assertIsNone(self.capture.feeder_command("video"))
+        encoder, arguments = self.capture.video_arguments()
+        self.assertEqual((encoder, arguments[:12]), ("libx264", [
+            *linux.shared.COLORS, "-f", "matroska", "-i", "-"]))
+        self.assertEqual(self.capture.feeder_command("video"), [
+            sys.executable, "-B", "-m", "jobos.client.recorder.linux",
+            "screen", "ffmpeg", "libx264", "30"])
         self.assertIsNone(self.capture.feeder_command("audio"))
 
     def test_on_wayland_one_feeder_hands_ffmpeg_the_picture_already_encoded(self):
@@ -549,13 +554,15 @@ class Recording(Desktop):
 
     def test_on_x11_the_picture_starts_again_for_each_file_and_the_sound_goes_on(self):
         self.tick()
-        picture, sound = (writer.proc for writer in self.writers)
+        self.assertIsNone(self.audio.feeder)
+        picture, sound, feeder = self.video.proc, self.audio.proc, self.video.feeder
         for writer in self.writers:
-            self.assertIsNone(writer.feeder)
             writer.segment_started_at -= 301
         self.tick()
         self.assertIsNot(self.video.proc, picture)
         self.assertEqual(picture.signals, [signal.SIGINT])
+        self.assertIsNot(self.video.feeder, feeder)
+        self.assertEqual(feeder.signals, [signal.SIGTERM])
         self.assertIs(self.audio.proc, sound)
         self.assertEqual(sound.signals, [])
         self.assertTrue(self.recording())
@@ -617,9 +624,8 @@ class Recording(Desktop):
             (status["gate"], status["session_type"], status["seat"], status["consent"]),
             ("recording", "x11", False, "not_needed"))
         self.assertTrue(self.recording())
-        env = self.video.proc.options["env"]
+        env = self.video.feeder.options["env"]
         self.assertEqual((env["DISPLAY"], env["XAUTHORITY"]), (":7", self.cookie))
-        self.assertIn(":7", self.video.proc.args)
         # The pause file stops it as it does on a seat.
         self.capture.pause.touch()
         self.assertEqual(self.tick()["gate"], "paused")
@@ -649,18 +655,18 @@ class Recording(Desktop):
         # Wayland display.
         self.login(environment="DISPLAY=:2\nXAUTHORITY=$'/cookie file'\nWAYLAND_DISPLAY=before")
         self.tick()
-        env = self.video.proc.options["env"]
+        env = self.video.feeder.options["env"]
         self.assertEqual((env["DISPLAY"], env["XAUTHORITY"]), (":2", "/cookie file"))
         self.assertNotIn("WAYLAND_DISPLAY", env)
-        self.assertIn(":2", self.video.proc.args)
         self.tick()
         # The service manager was asked once, not on every pass.
         self.assertEqual((self.facts / "environment.asked").read_text(), "asked\n")
         self.login(sid="6", environment="DISPLAY=:4")
         self.tick()
         self.assertEqual((self.video.restarts, self.audio.restarts), (2, 2))
-        self.assertNotIn("XAUTHORITY", self.video.proc.options["env"])
-        self.assertIn(":4", self.video.proc.args)
+        env = self.video.feeder.options["env"]
+        self.assertEqual(env["DISPLAY"], ":4")
+        self.assertNotIn("XAUTHORITY", env)
         self.login("wayland", sid="6", environment="WAYLAND_DISPLAY=wayland-1")
         status = self.tick()
         # Without a saved token a first share needs a person, and nobody is asked unbidden.
@@ -675,7 +681,7 @@ class Recording(Desktop):
         self.display_answers = True
         self.fact("environment", "DISPLAY=:4")
         self.assertEqual(self.tick()["gate"], "recording")
-        self.assertIn(":4", self.video.proc.args)
+        self.assertEqual(self.video.feeder.options["env"]["DISPLAY"], ":4")
 
     def test_sound_follows_the_default_devices_and_a_missing_one_is_paced_silence(self):
         self.tick()
