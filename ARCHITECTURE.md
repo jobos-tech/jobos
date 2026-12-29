@@ -172,15 +172,19 @@ entry (`jobos server autostart on`).
 | macOS | a launchd agent, `tech.jobos.client` | `Library/LaunchAgents` of the account |
 | Windows | a value `JobOS client` | the `Run` key of the account's registry |
 
-The entry runs the role as `PYTHON -m jobos ROLE run`, with the Python that runs this
-installation, so that nothing depends on a `jobos` command being found by whatever starts the
-entry. On Linux and macOS the system starts the role again after a failure and not after it ended
-well, so the commands that stop a role still end it, and it gives the role a minute to end: the
-recorder ends its encoders itself, which close their files, and then delivers its last
-recordings. On macOS the recorder's entry starts the helper application, which runs the recorder
-as its child, because macOS gives the permission to record to the program that launchd started.
-Windows runs the value at each login, through `pythonw.exe` so that no window opens, and keeps no
-account of what became of it.
+The entry runs the role as `PYTHON -P -m jobos ROLE run`, with the Python that runs this
+installation, so that nothing depends on a `jobos` command being found by whatever starts the entry.
+`-P` keeps Python from looking for modules in the current directory, which for an entry is the home
+of the account: a `calendar.py` there would be run in the place of Python's own. The programs that
+make a transcript and read the text of the screen are started so as well. The recorder's helpers get
+the variable `PYTHONSAFEPATH` instead, because an interpreter older than Python 3.11, which the
+distribution's can be, ends with an error at that option. On Linux and macOS the system starts the
+role again after a failure and not after it ended well, so the commands that stop a role still end
+it, and it gives the role a minute to end: the recorder ends its encoders itself, which close their
+files, and then delivers its last recordings. On macOS the recorder's entry starts the helper
+application, which runs the recorder as its child, because macOS gives the permission to record to
+the program that launchd started. Windows runs the value at each login, through `pythonw.exe` so
+that no window opens, and keeps no account of what became of it.
 
 systemd starts a recorder that failed again after ten seconds, every time but one. A recorder that
 refuses its settings ends with status 78, which its unit names (`RestartPreventExitStatus=78`), and
@@ -217,6 +221,12 @@ to an application and not to a command, so `status` and `on` ask through the hel
 say that the entry is switched off in the place of saying that it starts the role. Where that
 application is not there, or is one of an older JobOS, they say of such an entry that it starts the
 role.
+
+On Windows a person does that under Apps, Startup in the settings, where both entries are listed as
+"Python". Windows leaves the value in the `Run` key as it is and notes the switch in a value of the
+same name under `Explorer\StartupApproved\Run`, whose first byte is odd where the entry is switched
+off. `status` reads that. `on` is the person's newer word and deletes it, `off` deletes it with the
+entry, and `jobos update` leaves it as it is.
 
 `on` also says what became of the start. Before it starts a role, it reads the role's settings as
 the role's program reads them. Where the program would refuse them, `on` installs the entry, starts
@@ -280,6 +290,11 @@ most characters. A console stays as Python opened it, and so does every stream w
 `PYTHONIOENCODING` names an encoding. And on every system a character that the encoding of a stream
 lacks is written as an escape, and does not end the command with an error. The ends of the lines
 stay, and a stream that cannot be told is left as it is, as is a process that has none.
+
+Where the program that reads a command's output has ended, as `head` does after its lines, a command
+that is done ends with its own status and says nothing. One that is still printing ends there with
+status 1 and says so, because it can have been in the middle of a change. The system's error is the
+same for every pipe, so it is named under the two streams, where it arises.
 
 ### Store and forward
 

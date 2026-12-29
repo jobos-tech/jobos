@@ -267,8 +267,11 @@ entry had started it.
   runs JobOS has no `pythonw.exe` beside it, `autostart on` installs nothing and says so. It changes
   nothing either, and says so, where it was to start the server or the recorder and finds no ffmpeg,
   neither through your terminal nor by a path in the settings. When an entry is installed, Windows
-  shows a notification that Python, and not JobOS, is set to run when you log in. While the recorder
-  runs, Windows shows its microphone sign in the taskbar.
+  shows a notification that Python, and not JobOS, is set to run when you log in. Windows lists both
+  under Settings, Apps, Startup as "Python". What you switch off there does not start at the next
+  login: `jobos client autostart status` and `jobos server autostart status` say so, and `autostart
+  on` switches it on again. While the recorder runs, Windows shows its microphone sign in the
+  taskbar.
 
 On macOS and Windows what the two would print goes to `server.log` and `client.log` in the `state`
 directory that `jobos paths` prints.

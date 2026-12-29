@@ -121,7 +121,7 @@ A class that lacks one of the methods without a default is refused before the re
 | `audio_inputs()` | the samples of a feeder | The arguments of the ffmpeg that writes [the sound](#the-sound), as a list |
 | `feeder_command(writer)` | none | The command of the program that feeds the ffmpeg of the writer `"video"` or `"audio"`, as a list, or `None` where ffmpeg reads the source itself |
 | `feeder_exit(code, writer)` | does nothing | Nothing. `code` is the exit status of the feeder, and `None` where the feeder still ran and only its ffmpeg had ended. The recorder starts both again at once, or not before the moment that the module gives the writer as `next_start_at` |
-| `set_environment(env)` | does nothing | Nothing. It may change `env`, the environment of the program that is started next |
+| `set_environment(env)` | does nothing | Nothing. It may change `env`, the environment of the program that is started next. It holds `PYTHONSAFEPATH=1`, with which a Python looks for modules neither in the current directory nor beside a script that it is given. A module whose feeder needs that takes the variable out |
 | `report(segments)` | what the attributes below hold | The part `capture` of the status file, as an object. `segments` lists the files of the picture, oldest first, each with its path, its size and when it was last written |
 | `write_status(report)` | writes `capture.json` | Nothing. The next object finds there when a picture was last recorded |
 | `close()` | does nothing | Nothing. The writers have ended, and what the module started itself ends here |
