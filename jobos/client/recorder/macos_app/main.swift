@@ -13,9 +13,11 @@
 //                                       byte for the side (0 played, 1 microphone), the number
 //                                       of samples as 32 bits, little-endian, then that many
 //                                       16-bit mono samples at 48 kHz
-//   JobOS state                         what macOS allows this application, as one line of
-//                                       JSON: {"microphone":"granted","screen":true}, where
-//                                       the microphone is "granted", "denied" or "unknown"
+//   JobOS state                         what macOS allows this application, as one line of JSON:
+//                                       {"leaves_out":1,"microphone":"granted","screen":true}. The
+//                                       microphone is "granted", "denied" or "unknown", and the
+//                                       first says that this program knows the list of what is
+//                                       left out
 //   JobOS                               ask the person for what is missing, also with any word
 //                                       that begins with a hyphen
 //   JobOS agent PLIST                   whether macOS starts the launchd agent of the file PLIST
@@ -350,7 +352,7 @@ func microphoneState() -> String {
 }
 
 func state() -> [String: Any] {
-    ["screen": CGPreflightScreenCaptureAccess(), "microphone": microphoneState()]
+    ["screen": CGPreflightScreenCaptureAccess(), "microphone": microphoneState(), "leaves_out": 1]
 }
 
 /// What a process that has just started is told. A process that runs already keeps getting the

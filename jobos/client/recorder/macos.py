@@ -15,7 +15,9 @@ module is the rest:
       python -m jobos.client.recorder.macos screen APP WIDTH HEIGHT FPS    raw NV12 pictures
       python -m jobos.client.recorder.macos sound APP                      16-bit 48 kHz stereo
 
-  APP is the program inside the application's bundle.
+  APP is the program inside the application's bundle. With `front DIRECTORY` behind the rate the
+  application leaves out of the pictures what the list in that directory names, and writes there
+  what it sees (`macos_app/Front.swift`).
 
 The module can be imported on every system: nothing of macOS is loaded before a function needs
 it.
@@ -132,6 +134,18 @@ def allowed(app: str) -> dict:
     except (OSError, ValueError, subprocess.SubprocessError):
         return {}
     return found if isinstance(found, dict) else {}
+
+
+def state(app: str) -> dict:
+    """What the application whose program is `app` says to `state`, from a new process of it: what
+    macOS allows the program that asks (`allowed` has what it allows the application), and with
+    `leaves_out` that it knows the list of what is left out. Nothing where it gave no answer."""
+    try:
+        answer = json.loads(subprocess.run([app, "state"], stdin=subprocess.DEVNULL,
+                                           capture_output=True, timeout=20).stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {}
+    return answer if isinstance(answer, dict) else {}
 
 
 def _open(app: str, options: list[str], words: list[str], timeout: float | None = None) -> None:
@@ -294,6 +308,16 @@ class Capture(shared.Capture):
         self.consent = "unknown"
         self.microphone = "unknown"
         self.ask_at = 0.0
+        self.knows_the_list = False     # whether the application does, by its last answer
+        self.without_the_list: set[str] = set()     # the writers that were started before it did
+
+    @classmethod
+    def leaves_out(cls, cfg):
+        """How the application that is there leaves something out: "plain", with a plain picture in
+        the place of others, and "older" where it was built before it knew the list. Where there is
+        none, the one that this JobOS builds counts: nothing is recorded without one."""
+        app = app_program(cfg)
+        return "older" if os.path.exists(app) and "leaves_out" not in state(app) else "plain"
 
     def login(self):
         return session_state()
@@ -307,17 +331,13 @@ class Capture(shared.Capture):
         programs where the microphone is allowed now and was not, or the other way round."""
         if clock() < self.ask_at:
             return
-        try:
-            answer = json.loads(subprocess.run(
-                [self.app, "state"], stdin=subprocess.DEVNULL, capture_output=True,
-                timeout=20).stdout)
-        except (OSError, ValueError, subprocess.SubprocessError):
-            answer = {}
+        answer = state(self.app)
         if "screen" in answer:
             self.consent = "granted" if answer["screen"] else "needed"
             before, self.microphone = self.microphone, answer.get("microphone", "unknown")
             if (self.microphone == "granted") != (before == "granted"):
                 self.audio.renew = True     # a writer that does not run yet begins with the answer
+            self.knows_the_list = "leaves_out" in answer
         well = self.consent == "granted" and self.microphone == "granted"
         self.ask_at = clock() + (ASK_AGAIN_SECONDS if well else ASK_SECONDS)
 
@@ -336,6 +356,12 @@ class Capture(shared.Capture):
         if (self.gate in ("recording", "paused")
                 and any(feeder.poll() == STOPPED for feeder in feeders)):
             self.feeder_exit(STOPPED)
+        # The application was built anew while a stream of the older one runs. Where macOS goes on
+        # allowing it, nothing else ends that stream, and what a person is told of the list would
+        # not be so. The recorder starts such a writer again in this pass.
+        for writer in (self.video, self.audio):
+            if self.knows_the_list and writer.feeder and writer.name in self.without_the_list:
+                writer.stop()
         return screen
 
     def ready(self):
@@ -371,7 +397,10 @@ class Capture(shared.Capture):
     def feeder_command(self, writer="video"):
         if writer == "audio":
             return helper("macos", "sound", self.app, python=self.cfg["python"])
-        return helper("macos", "screen", self.app, *self.shape[1:], self.cfg["fps"],
+        # Only for an application that knows the words: an older one ends at once with them.
+        front = ["front", Path(self.cfg["state_dir"], "front")] if self.knows_the_list else []
+        (self.without_the_list.discard if front else self.without_the_list.add)(writer)
+        return helper("macos", "screen", self.app, *self.shape[1:], self.cfg["fps"], *front,
                       python=self.cfg["python"])
 
     def feeder_exit(self, code, writer="video"):
@@ -503,7 +532,7 @@ def main(argv):
         _, wide, high, scale = main_screen()
         return not wide or recorded_size(wide, high, scale) == (width, height)
 
-    return feed_screen([app, "screen", str(width), str(height), str(fps)],
+    return feed_screen([app, "screen", str(width), str(height), str(fps), *argv[5:]],
                        width * height * 3 // 2, out, same_screen=same_screen,
                        final=(STOPPED, REFUSED), clock=clock)
 

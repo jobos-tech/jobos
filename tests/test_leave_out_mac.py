@@ -8,6 +8,7 @@ way to find their answers, and a stand-in takes the place of the application.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import shutil
@@ -321,6 +322,11 @@ class TheHelperItself(unittest.TestCase):
                 self.assertEqual((done.returncode, done.stdout), (1, ""))
                 self.assertEqual(done.stderr, f"{file} holds no cases\n")
 
+    def test_its_state_says_that_it_knows_the_list(self):
+        done = subprocess.run([self.program, "state"], capture_output=True, check=True,
+                              stdin=subprocess.DEVNULL, timeout=60)
+        self.assertEqual(json.loads(done.stdout)["leaves_out"], 1)
+
     def test_the_windows_of_this_mac_are_told_with_the_fields_of_a_window(self):
         done = subprocess.run([self.program, "windows"], capture_output=True,
                               stdin=subprocess.DEVNULL, text=True, timeout=60)
@@ -390,6 +396,138 @@ class TheHelpersWindows(unittest.TestCase):
                                ((1, 1920, 1080, 1.0), (1920, 1080)), ((0, 0, 0, 1.0), (0, 0))):
             with mock.patch.object(macos, "main_screen", lambda: screen):
                 self.assertEqual(macos.screen_pixels(), pixels)
+
+
+class Process:
+    """A process that the recorder has started. It runs until the test gives it an exit code."""
+
+    def __init__(self, command):
+        self.args, self.code = command, None
+
+    def poll(self):
+        return self.code
+
+
+class Writer:
+    """What the capture module uses of a writer: its name, its processes and `stop`."""
+
+    def __init__(self, name):
+        self.name, self.proc, self.feeder, self.started_at = name, None, None, 0.0
+
+    def stop(self):
+        self.proc = self.feeder = None
+
+
+class TheRecorder(unittest.TestCase):
+    """What the capture module makes of an application that knows the list, and of one that was
+    built before. The test plays the supervisor. `answer` is what the application says to `state`."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.app = str(self.root / "JobOS")
+        Path(self.app).touch()
+        self.cfg = {"state_dir": str(self.root / "state"), "pause_path": str(self.root / "paused"),
+                    "python": "python3", "app": self.app, "fps": 10, "gop_seconds": 2}
+        self.front = str(self.root / "state" / "front")
+        self.older = {"screen": True, "microphone": "granted"}
+        self.answer, self.now, self.asked = {**self.older, "leaves_out": 1}, 1000.0, 0
+        self.writers = Writer("video"), Writer("audio")
+        self.capture = macos.Capture(self.cfg, self.writers, None)
+        self.started = []
+        self.enterContext(mock.patch.object(macos, "session_state", lambda: (True, False)))
+        self.enterContext(mock.patch.object(macos, "main_screen", lambda: (1, 1920, 1080, 1.0)))
+        self.enterContext(mock.patch.object(macos, "clock", lambda: self.now))
+        self.enterContext(mock.patch.object(macos.subprocess, "run", self.state))
+
+    def state(self, command, **_):
+        self.assertEqual(command, [self.app, "state"])
+        self.asked += 1
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return types.SimpleNamespace(stdout=json.dumps(self.answer).encode(), returncode=0)
+
+    def passes(self, seconds=0.0):
+        """One pass of the supervisor, so many seconds after the last. The answer has what was
+        started in it, by the words behind the module's name."""
+        self.now += seconds
+        self.started = []
+        allowed = self.capture.signal(None)
+        for writer in self.writers:
+            if allowed and writer.proc is None:
+                writer.feeder = Process(self.capture.feeder_command(writer.name))
+                writer.proc = Process([])
+                self.started.append(writer.feeder.args[4:])
+        return self.started
+
+    SCREEN = "1920", "1080", "10"
+
+    def test_an_application_that_knows_the_list_is_told_where_it_is(self):
+        self.assertEqual(self.passes(), [["screen", self.app, *self.SCREEN, "front", self.front],
+                                         ["sound", self.app]])
+
+    def test_one_that_was_built_before_gets_the_words_that_it_knows(self):
+        """It ends at once where it is given one more."""
+        self.answer = self.older
+        self.assertEqual(self.passes(), [["screen", self.app, *self.SCREEN], ["sound", self.app]])
+
+    def test_once_it_is_built_anew_the_picture_starts_again_with_the_list(self):
+        """Where every build has one signature, macOS goes on allowing it, and nothing else would
+        end the stream of the old one."""
+        self.answer = self.older
+        self.passes()
+        sound = self.writers[1].feeder
+        self.answer = {**self.older, "leaves_out": 1}
+        self.assertEqual(self.passes(59), [])
+        self.assertEqual(self.passes(1),
+                         [["screen", self.app, *self.SCREEN, "front", self.front]])
+        self.assertIs(self.writers[1].feeder, sound)
+        self.assertEqual(self.passes(60), [], "once is enough")
+
+    def test_a_question_without_an_answer_changes_nothing(self):
+        self.passes()
+        for answer in (OSError("gone"), subprocess.TimeoutExpired("JobOS", 20), {}, [], 7,
+                       "the screen"):
+            self.answer = answer
+            self.assertEqual(self.passes(60), [], answer)
+            self.assertIn("front", self.capture.feeder_command("video"))
+
+    def test_what_is_left_out_is_promised_by_the_application_that_is_there(self):
+        for answer, how in (({**self.older, "leaves_out": 1}, "plain"), (self.older, "older"),
+                            ({}, "older"), (["leaves_out"], "older"), (7, "older"),
+                            (OSError("broken"), "older")):
+            with self.subTest(answer):
+                self.answer = answer
+                self.assertEqual(macos.Capture.leaves_out(self.cfg), how)
+
+    def test_where_there_is_none_yet_the_one_that_will_be_built_counts(self):
+        """`jobos setup` says what is recorded before it builds the application, and without one
+        nothing is recorded."""
+        Path(self.app).unlink()
+        with mock.patch.object(macos, "app_dirs", lambda: (self.root / "a", self.root / "b")):
+            self.assertEqual(macos.Capture.leaves_out(self.cfg), "plain")
+        self.assertEqual(self.asked, 0)
+
+
+@unittest.skipUnless(os.name == "posix", "a shell script stands in for the application")
+class TheFeeder(unittest.TestCase):
+    """The module as the program that feeds a writer: it hands the words on to the application."""
+
+    def test_the_application_gets_the_words_behind_the_rate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            program, noted = Path(directory, "JobOS"), Path(directory, "noted")
+            program.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" >"{noted}"\nexit 5\n')
+            program.chmod(0o755)
+            out = types.SimpleNamespace(buffer=io.BytesIO())
+            for words in ([], ["front", f"{directory}/a directory"]):
+                with self.subTest(words), mock.patch.object(macos.signal, "signal"), \
+                        mock.patch.object(macos.sys, "stdout", out), \
+                        mock.patch.object(macos.sys, "stderr", io.StringIO()):
+                    code = macos.main(["screen", str(program), "64", "48", "10", *words])
+                self.assertEqual(code, macos.STOPPED)
+                self.assertEqual(noted.read_text().splitlines(),
+                                 ["screen", "64", "48", "10", *words])
 
 
 if __name__ == "__main__":
