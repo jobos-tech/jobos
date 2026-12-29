@@ -21,8 +21,7 @@ from tests.test_page_views_browser import Viewed
 HOUR = 3600
 LOUD, QUIET = 650_000, 45_000       # bytes of a period with speech in it, and of a silent one
 
-HOW = ("Choose a moment to see the screen: with a click, or with the arrow keys once a bar has the "
-       "focus.")
+HOW = "Choose a moment to see the screen: click, or use the arrow keys once a bar has the focus."
 SPEECH = "somebody spoke or a video played"
 WORDS = {"8:02": "quiet", "8:12": SPEECH, "8:22": "recorded, its sound is not measured",
          "8:47": "recorded without sound", "9:30": "no recording"}
