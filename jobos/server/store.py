@@ -291,8 +291,9 @@ _STEPS = {
         # How many pieces of work lost time to a deletion. NULL for one from before there were any.
         "ALTER TABLE deletions ADD COLUMN work INTEGER",
     ],
-    # The table of what agents have read is new. A JobOS that does not know it would keep its lines
-    # for longer than a person is told.
+    # A JobOS that does not know the switch `agent_pictures` would give agents the pictures that the
+    # person keeps from them. And one that does not know the table of what agents have read would
+    # keep its lines for longer than the person is told.
     12: [],
 }
 """What brings a file from the schema before to each later one, in the order it is applied.
