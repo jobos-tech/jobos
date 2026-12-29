@@ -75,19 +75,17 @@ BESIDE = ("What was installed beside JobOS, such as the speech recognizer, has t
 """What follows an install over a JobOS that was installed: uv keeps only what the command
 names."""
 
-OLDER = ("A server or a recorder that is running goes on with the older version until\n"
-         "it is started again. `jobos update --finish` does that for what starts at\n"
-         "login, and brings up to date what else came from the older version.\n"
-         "`jobos client status` says when a recorder is not of the installed version.\n")
-"""The last words of a run that changed a JobOS which was installed, in the place of the
-command that sets a computer up."""
+NOW = ("Now run this. It starts again what still runs from an older JobOS, and\n"
+       "names what does not run, with the line that starts it:\n\n    {} update --finish\n")
+"""The last words of a run over a JobOS which was installed, whether it was changed or not: a person
+can have ended what ran before, and on Windows had to."""
 
 COMMIT = "0123abc"
 """The commit that a source holds, for a test that needs no other."""
 
 SAME = f"\nJobOS was up to date already: jobos 0.0.1 ({COMMIT})\n"
 """What a run says in the place of the version it installed where the installed JobOS was of that
-commit before. Nothing is said of an older version then."""
+commit before."""
 
 UNKNOWN = "\nInstalled: jobos 0.0.1\n"
 """What a run says of a version that names no commit, whatever was installed before."""
@@ -308,6 +306,7 @@ class SecondRun:
     none of those steps. Both scripts are held to the same steps here, each wherever its
     shell is installed."""
 
+
     def test_a_first_run_says_nothing_of_an_installed_jobos(self):
         self.stand_in("uv", self.bin)
         code, out, err = self.run_script()
@@ -315,7 +314,7 @@ class SecondRun:
         self.assertEqual(self.calls(), self.installed)
         self.assertTrue(out.startswith(f"Installing JobOS from {self.source}\n"), out)
         self.assertIn("\nInstalled: jobos 0.0.1\nSet this computer up with:\n", out)
-        for words in (UP_TO_DATE, "anew", BESIDE, OLDER):
+        for words in (UP_TO_DATE, "anew", BESIDE, self.last):
             self.assertNotIn(words, out)
 
     def test_the_version_is_shown_as_the_installed_jobos_gives_it(self):
@@ -336,7 +335,7 @@ class SecondRun:
         code, out, err = self.run_script(JOBOS_SOURCE=None, STAND_IN_SOURCE_HOLDS="4567def")
         self.assertEqual(code, 0, err)
         self.assertEqual(self.calls(), HAD + [UPGRADE, "jobos --version"])
-        self.assertTrue(out.endswith(f"\nInstalled: jobos 0.0.1 (4567def)\n{OLDER}"), out)
+        self.assertTrue(out.endswith(f"\nInstalled: jobos 0.0.1 (4567def)\n{self.last}"), out)
 
     def test_an_install_over_an_installed_jobos_brings_what_the_source_holds_by_then(self):
         self.stand_in("uv", self.bin)
@@ -347,7 +346,7 @@ class SecondRun:
             self.assertEqual(self.calls(), HAD + ["jobos --version", self.install,
                                                   "jobos --version"])
             self.assertTrue(
-                out.endswith(f"\nInstalled: jobos 0.0.1 (4567def)\n{BESIDE}{OLDER}"), out)
+                out.endswith(f"\nInstalled: jobos 0.0.1 (4567def)\n{BESIDE}{self.last}"), out)
         with self.subTest("after an upgrade that failed"):
             code, out, err = self.run_script(JOBOS_SOURCE=None, STAND_IN_FAILS=UPGRADE,
                                              STAND_IN_SOURCE_HOLDS="89abcde")
@@ -355,7 +354,7 @@ class SecondRun:
             self.assertEqual(self.calls(), HAD + [UPGRADE, "jobos --version",
                                                   INSTALL + REPOSITORY, "jobos --version"])
             self.assertTrue(
-                out.endswith(f"\nInstalled: jobos 0.0.1 (89abcde)\n{BESIDE}{OLDER}"), out)
+                out.endswith(f"\nInstalled: jobos 0.0.1 (89abcde)\n{BESIDE}{self.last}"), out)
 
     def test_only_a_version_with_its_commit_tells_that_nothing_was_changed(self):
         """An install from a directory or from a clone has no commit in its version, so two
@@ -363,7 +362,8 @@ class SecondRun:
         known then, and the commands that bring the new one into use are named."""
         self.stand_in("uv", self.bin)
         for source, beside in ((None, ""), (str(self.source), BESIDE)):
-            for commit, said in ((COMMIT, SAME + beside), ("", UNKNOWN + beside + OLDER)):
+            for commit, said in ((COMMIT, SAME + beside + self.last),
+                                 ("", UNKNOWN + beside + self.last)):
                 with self.subTest(source=source, commit=commit):
                     self.forget()
                     self.install_before(holds=commit)
@@ -381,7 +381,7 @@ class SecondRun:
                 code, out, err = self.run_script(JOBOS_SOURCE=None, STAND_IN_SOURCE_HOLDS=after)
                 self.assertEqual(code, 0, err)
                 version = f"jobos 0.0.1 ({after})" if after else "jobos 0.0.1"
-                self.assertTrue(out.endswith(f"\nInstalled: {version}\n{OLDER}"), out)
+                self.assertTrue(out.endswith(f"\nInstalled: {version}\n{self.last}"), out)
 
     def test_a_second_run_asks_for_the_upgrade_and_installs_nothing(self):
         self.stand_in("uv", self.bin)
@@ -394,7 +394,7 @@ class SecondRun:
         self.assertEqual(code, 0, err)
         self.assertEqual(self.calls(), HAD + [UPGRADE, "jobos --version"])
         self.assertTrue(out.startswith(UP_TO_DATE), out)
-        self.assertTrue(out.endswith(SAME), out)
+        self.assertTrue(out.endswith(SAME + self.last), out)
         for words in ("Installing JobOS", "Set this computer up", "anew", BESIDE):
             self.assertNotIn(words, out)
 
@@ -407,7 +407,7 @@ class SecondRun:
         self.assertEqual(self.calls(), HAD + ["jobos --version", self.install,
                                               "jobos --version"])
         self.assertTrue(out.startswith(f"Installing JobOS from {self.source}\n"), out)
-        self.assertTrue(out.endswith(UNKNOWN + BESIDE + OLDER), out)
+        self.assertTrue(out.endswith(UNKNOWN + BESIDE + self.last), out)
         for words in ("Set this computer up", UP_TO_DATE, "anew"):
             self.assertNotIn(words, out)
 
@@ -423,7 +423,7 @@ class SecondRun:
             INSTALL + REPOSITORY, "jobos --version"])
         self.assertTrue(out.startswith(UP_TO_DATE + FAILED.format(REPOSITORY)), out)
         self.assertEqual(out.count("could not"), 1, out)
-        self.assertTrue(out.endswith(SAME + BESIDE), out)
+        self.assertTrue(out.endswith(SAME + BESIDE + self.last), out)
         self.assertNotIn("Set this computer up", out)
 
     def test_a_jobos_that_does_not_run_is_replaced_whole(self):
@@ -441,7 +441,7 @@ class SecondRun:
             self.assertEqual(self.calls(), HAD + [UPGRADE, "jobos --version",
                                                   forced + REPOSITORY, "jobos --version"])
             self.assertTrue(out.startswith(UP_TO_DATE + FAILED.format(REPOSITORY)), out)
-            self.assertTrue(out.endswith(f"\nInstalled: jobos 0.0.1\n{BESIDE}{OLDER}"), out)
+            self.assertTrue(out.endswith(f"\nInstalled: jobos 0.0.1\n{BESIDE}{self.last}"), out)
         with self.subTest("with a source"):
             self.forget()
             self.install_before(damaged=True)
@@ -449,7 +449,7 @@ class SecondRun:
             self.assertEqual(code, 0, err)
             self.assertEqual(self.calls(), HAD + ["jobos --version",
                                                   forced + str(self.source), "jobos --version"])
-            self.assertTrue(out.endswith(f"\nInstalled: jobos 0.0.1\n{BESIDE}{OLDER}"), out)
+            self.assertTrue(out.endswith(f"\nInstalled: jobos 0.0.1\n{BESIDE}{self.last}"), out)
 
     def test_it_stops_where_the_install_after_a_failed_upgrade_fails_too(self):
         self.stand_in("uv", self.bin)
@@ -459,6 +459,14 @@ class SecondRun:
             f"uv could not install JobOS from {REPOSITORY}",
             HAD + [UPGRADE, "jobos --version",
                    INSTALL + "--force " + REPOSITORY])
+
+    def test_over_an_installed_jobos_the_plain_name_is_given_as_well(self):
+        self.stand_in("uv", self.bin)
+        self.stand_in("jobos", self.bin)
+        self.install_before()
+        code, out, err = self.run_script(STAND_IN_TOOL_BIN=str(self.bin))
+        self.assertEqual(code, 0, err)
+        self.assertTrue(out.endswith(f"{BESIDE}{NOW.format('jobos')}"), out)
 
     def test_a_jobos_of_another_program_on_the_path_is_not_taken_for_uvs_tool(self):
         self.stand_in("uv", self.bin)
@@ -488,6 +496,11 @@ class SecondRun:
 @unittest.skipUnless(SH and not WINDOWS, "needs a POSIX shell")
 class InstallSh(SecondRun, Stage):
     script = "install.sh"
+
+    @property
+    def last(self):
+        """The last words over a JobOS that was installed, in the home that the account has now."""
+        return NOW.format(f'"{self.tools}/jobos"')
     fetch = "curl -LsSf https://astral.sh/uv/install.sh"
 
     def setUp(self):
@@ -561,7 +574,7 @@ class InstallSh(SecondRun, Stage):
                                                      STAND_IN_SOURCE_HOLDS=COMMIT)
                     self.assertEqual((code, err), (0, ""))
                     self.assertEqual(self.calls(), HAD + [UPGRADE, "jobos --version"])
-                    self.assertTrue(out.endswith(SAME), out)
+                    self.assertTrue(out.endswith(SAME + self.last), out)
 
     def test_what_is_said_of_a_jobos_that_the_shell_does_not_find_by_its_name(self):
         """`uv tool update-shell` helps where the shell finds uv by its name and not the
@@ -705,7 +718,7 @@ class InstallSh(SecondRun, Stage):
         forced = INSTALL + f"--force {self.source}"
         for name, shell in SHELLS:
             for piped in (False, True):
-                for commit, said in ((COMMIT, SAME), ("", UNKNOWN + OLDER)):
+                for commit, said in ((COMMIT, SAME + self.last), ("", UNKNOWN + self.last)):
                     with self.subTest(name, piped=piped, commit=commit):
                         self.forget()
                         self.install_before(holds=commit)
@@ -724,7 +737,7 @@ class InstallSh(SecondRun, Stage):
                     self.assertEqual(self.calls(), HAD + ["jobos --version", forced,
                                                           "jobos --version"])
                     self.assertTrue(
-                        out.endswith(f"\nInstalled: jobos 0.0.1\n{BESIDE}{OLDER}"), out)
+                        out.endswith(f"\nInstalled: jobos 0.0.1\n{BESIDE}{self.last}"), out)
 
     def name_the_system(self):
         """Put the programs on the `PATH` that tell the script what computer it is on. The
@@ -871,6 +884,11 @@ class InstallSh(SecondRun, Stage):
 @unittest.skipUnless(POWERSHELL, "needs PowerShell")
 class InstallPs1(SecondRun, Stage):
     script = "install.ps1"
+
+    @property
+    def last(self):
+        """The last words over a JobOS that was installed, in the home that the account has now."""
+        return NOW.format(f'& "{self.jobos}"')
 
     def setUp(self):
         super().setUp()
@@ -1062,7 +1080,7 @@ class InstallPs1(SecondRun, Stage):
         code, out, err = self.run_script(JOBOS_SOURCE=None)
         self.assertEqual(code, 0, err)
         self.assertEqual(self.calls(), HAD + [UPGRADE, "jobos --version"])
-        self.assertTrue(out.endswith(UNKNOWN + OLDER), out)
+        self.assertTrue(out.endswith(UNKNOWN + self.last), out)
 
     def test_a_person_with_any_name_gets_to_the_end_of_a_first_run(self):
         """uv names its directories in UTF-8, and PowerShell reads what a program writes by the
@@ -1091,7 +1109,7 @@ class InstallPs1(SecondRun, Stage):
                                                             STAND_IN_SOURCE_HOLDS=COMMIT)
                 self.assertNotIn("jobos: ", err)
                 self.assertEqual(self.calls(), HAD + [UPGRADE, "jobos --version"])
-                self.assertTrue(said.replace("\r\n", "\n").endswith(SAME), said)
+                self.assertTrue(said.replace("\r\n", "\n").endswith(SAME + self.last), said)
 
     def test_a_program_that_runs_is_seen_in_the_home_of_a_person_with_any_name(self):
         """The look goes by the path of uv's directory for JobOS as well. Where that was read
@@ -1151,7 +1169,7 @@ class InstallPs1(SecondRun, Stage):
                                                     STAND_IN_SOURCE_HOLDS=COMMIT)
         self.assertNotIn("jobos: ", err)
         self.assertEqual(self.calls(), ["cmd /c rem", *HAD, UPGRADE, "jobos --version"])
-        self.assertTrue(said.replace("\r\n", "\n").endswith(SAME), said)
+        self.assertTrue(said.replace("\r\n", "\n").endswith(SAME + self.last), said)
 
     def test_a_powershell_that_cannot_change_the_encoding_installs_all_the_same(self):
         """Where Windows refuses the change for good, the script goes on without it. As above,
@@ -1444,7 +1462,8 @@ class WhatTheScriptsAre(unittest.TestCase):
                              f"https://astral.sh/uv/{name}", "XDG_BIN_HOME", ".local",
                              f"tool upgrade jobos {ANEW}", "--force", UP_TO_DATE.strip(),
                              FAILED.format("$from").strip(), *BESIDE.splitlines(),
-                             OLDER.splitlines()[0], SAME.partition(": ")[0].strip()):
+                             NOW.splitlines()[0],
+                             SAME.partition(": ")[0].strip()):
                     self.assertIn(part, text)
                 # In this order: where uv keeps its tools and their commands, the upgrade
                 # of a JobOS that is installed, and the install.

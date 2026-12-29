@@ -162,13 +162,18 @@ main() {
         echo "What was installed beside JobOS, such as the speech recognizer, has to be"
         echo "installed again."
     fi
-    if [ -n "$had" ] && [ -z "$same" ]; then
-        echo "A server or a recorder that is running goes on with the older version until"
-        echo "it is started again. \`jobos update --finish\` does that for what starts at"
-        echo "login, and brings up to date what else came from the older version."
-        echo "\`jobos client status\` says when a recorder is not of the installed version."
+    if [ -n "$had" ]; then
+        # What runs on this computer, and from which JobOS, is the command's to find out.
+        echo "Now run this. It starts again what still runs from an older JobOS, and"
+        echo "names what does not run, with the line that starts it:"
+        echo
+        if [ "$(command -v jobos)" = "$jobos" ]; then
+            echo "    jobos update --finish"
+        else
+            echo "    \"$jobos\" update --finish"
+        fi
+        return 0
     fi
-    [ -z "$had" ] || return 0
     echo "Set this computer up with:"
     echo
     if [ "$(command -v jobos)" = "$jobos" ]; then

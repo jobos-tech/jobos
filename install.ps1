@@ -171,18 +171,18 @@
             Write-Host "What was installed beside JobOS, such as the speech recognizer, has to be"
             Write-Host "installed again."
         }
-        if ($had -and -not $same) {
-            Write-Host 'A server or a recorder that is running goes on with the older version until'
-            Write-Host 'it is started again. `jobos update --finish` does that for what starts at'
-            Write-Host 'login, and brings up to date what else came from the older version.'
-            Write-Host '`jobos client status` says when a recorder is not of the installed version.'
+        $named = (Find-Program "jobos") -eq $jobos
+        if ($had) {
+            # What runs on this computer, and from which JobOS, is the command's to find out.
+            Write-Host "Now run this. It starts again what still runs from an older JobOS, and"
+            Write-Host "names what does not run, with the line that starts it:`n"
+            if ($named) { Write-Host "    jobos update --finish" }
+            else { Write-Host ('    & "{0}" update --finish' -f $jobos) }
+            return
         }
-        if ($had) { return }
-        Write-Host "Set this computer up with:"
-        Write-Host ""
-        if ((Find-Program "jobos") -eq $jobos) { Write-Host "    jobos setup"; return }
-        Write-Host ('    & "{0}" setup' -f $jobos)
-        Write-Host ""
+        Write-Host "Set this computer up with:`n"
+        if ($named) { Write-Host "    jobos setup"; return }
+        Write-Host ("    & `"{0}`" setup`n" -f $jobos)
         # `uv tool update-shell` helps a PowerShell that finds uv by its name. One that does
         # not, as the one that uv's installer has just run in, cannot run that command either.
         if (Find-Program "uv") {

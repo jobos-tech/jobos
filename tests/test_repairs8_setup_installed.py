@@ -8,6 +8,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import tempfile
 import time
 import unittest
@@ -161,12 +162,6 @@ class TheSetup(first_runs.Computer):
         self.assertIn(f"\n{RECORDING}\n{another('jobos client autostart on')}\n", out)
 
 
-LAST = ("A server or a recorder that is running goes on with the older version until it is "
-        "started again. `jobos update --finish` does that for what starts at login, and brings "
-        "up to date what else came from the older version. `jobos client status` says when a "
-        "recorder is not of the installed version.")
-
-
 class AScript:
     """What an install script says at the end of a run over an installed JobOS. The computer
     is that of `tests/test_install_scripts.py`, whose `jobos` names the commit that is
@@ -177,6 +172,7 @@ class AScript:
         self.addCleanup(self.stage.doCleanups)
         self.stage.setUp()
         self.stage.stand_in("uv", self.stage.bin)
+        self.last = f" {' '.join(self.stage.last.split())}"
 
     def ends(self, **changes):
         """How a run ends: what it says from the line about the version on, with each
@@ -185,32 +181,32 @@ class AScript:
         self.assertEqual(code, 0, err)
         self.assertNotIn("jobos: ", err)
         self.assertNotIn("damaged environment", err)
-        blank = out.rindex("\n\n")
-        return " ".join(out[blank:].split())
+        [version] = re.finditer(r"\n\n(Installed|JobOS was up to date already): jobos ", out)
+        return " ".join(out[version.start():].split())
 
     def test_a_newer_jobos_is_named_with_the_command_that_brings_it_into_use(self):
         self.stage.install_before(holds="5c4e977")
         said = self.ends(JOBOS_SOURCE=None, STAND_IN_SOURCE_HOLDS="3767854")
-        self.assertEqual(said, f"Installed: jobos {INSTALLED} {LAST}")
+        self.assertEqual(said, f"Installed: jobos {INSTALLED}{self.last}")
         self.assertNotIn("logging out", said)
 
-    def test_a_jobos_that_was_up_to_date_is_said_to_be_and_nothing_goes_on(self):
+    def test_a_jobos_that_was_up_to_date_is_said_to_be(self):
         self.stage.install_before(holds="3767854")
         said = self.ends(JOBOS_SOURCE=None, STAND_IN_SOURCE_HOLDS="3767854")
-        self.assertEqual(said, f"JobOS was up to date already: jobos {INSTALLED}")
+        self.assertEqual(said, f"JobOS was up to date already: jobos {INSTALLED}{self.last}")
 
     def test_an_install_of_the_same_commit_has_only_the_rest_to_be_installed_again(self):
         self.stage.install_before(holds="3767854")
         said = self.ends(STAND_IN_SOURCE_HOLDS="3767854")
         self.assertEqual(said, f"JobOS was up to date already: jobos {INSTALLED} "
-                               + " ".join(scripts.BESIDE.split()))
+                               f"{' '.join(scripts.BESIDE.split())}{self.last}")
 
     def test_a_jobos_that_did_not_run_is_not_said_to_have_been_up_to_date(self):
         """It gives no version, and what is installed in its place has one."""
         self.stage.install_before(damaged=True, holds="3767854")
         said = self.ends(JOBOS_SOURCE=None, STAND_IN_SOURCE_HOLDS="3767854")
         self.assertEqual(said, f"Installed: jobos {INSTALLED} "
-                               f"{' '.join(scripts.BESIDE.split())} {LAST}")
+                               f"{' '.join(scripts.BESIDE.split())}{self.last}")
 
     def test_a_jobos_that_gives_a_version_and_fails_is_one_that_does_not_run(self):
         """The status of the command decides, and not what it printed."""
