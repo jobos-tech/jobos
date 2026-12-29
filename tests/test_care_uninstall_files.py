@@ -1,6 +1,7 @@
 """`jobos uninstall`: which files go and which stay, each with a file of the person's beside it."""
 
 import contextlib
+import errno
 import itertools
 import json
 import os
@@ -21,6 +22,7 @@ from jobos import files, hermes, paths, ring, uninstall
 from jobos.client import api, deletions, pairing, uploader
 from jobos.client import run as client_run
 from jobos.client.reader import run as reader_run
+from jobos.client.recorder import supervisor
 from jobos.server.store import Store
 from tests.care_uninstall_support import T0, Computer, listing, placed_one_by_one
 
@@ -858,6 +860,24 @@ class Unplanned(Files):
                 self.assertNotIn("could not go on", summary)
                 self.assertTrue(recorded.exists())
                 self.assertEqual(deletions.deletions_file(self.dirs).read_bytes(), before)
+
+    def test_a_deletion_does_not_go_on_where_its_list_cannot_be_locked(self):
+        """No look tells that a disk locks no file. The recordings stay with the list."""
+        for last in (T0 + 300, None):
+            with self.subTest(last), self.copy(self.tmp / f"up to {last}"):
+                paths.prepare(self.dirs)
+                recorded, listed = self.recording(), deletions.deletions_file(self.dirs)
+                deletions.add(self.dirs, T0, last, None)
+                before = listed.read_bytes()
+                with mock.patch.object(supervisor, "_lock", side_effect=OSError(
+                        errno.ENOLCK, "No locks available")):
+                    status, out, _ = self.uninstall("--yes")
+                self.assertRegex(out, self.STAYS % re.escape(
+                    f"{listed} cannot be used: No locks available"))
+                self.assertIn("The list of what you asked to be deleted, which keeps a JobOS", out)
+                self.assertNotIn("could not go on", out)
+                self.assertEqual((status, recorded.exists()), (0, True))
+                self.assertEqual(listed.read_bytes(), before)
 
     @unittest.skipUnless(os.name == "posix", "makes links")
     def test_what_was_set_aside_behind_a_link_while_the_ring_is_elsewhere(self):
@@ -1997,6 +2017,36 @@ class Said(Files):
         said = self.others(self.removed())
         self.assertEqual((len(said), said[-1]), (
             uninstall.NAMED + 2, "2 more links in JobOS's directories."))
+
+    @unittest.skipUnless(os.name == "posix" and os.getuid() != 0, "needs a directory that is shut")
+    def test_what_cannot_be_read_is_said_to_be_not_known(self):
+        """One that JobOS filled is for the next removal. One of the person's is only told."""
+        self.server_is_here()
+        told = "is not known, because it cannot be read: Permission denied. It is left."
+        for name, heading in (("transcribe", "Could not be removed:"), ("mine", "Kept:")):
+            shut = self.put(self.dirs.state / name / "x").parent
+            shut.chmod(0)
+            try:
+                with self.subTest(name):
+                    status, out, _ = self.uninstall("--yes")
+                    self.assertIn(f"What is in {shut} {told}", self.group(out, heading))
+                    self.assertEqual(status, heading != "Kept:")
+                    self.assertTrue(shut.is_dir())
+            finally:
+                shut.chmod(0o700)
+                shutil.rmtree(shut)
+
+    @unittest.skipUnless(os.name == "posix" and os.getuid() != 0, "needs a directory that is shut")
+    def test_an_empty_directory_that_the_system_keeps_is_named(self):
+        """As one that is the top of a disk, or that lies in a directory that may not be
+        changed. Nothing is left to do there, so the tool goes."""
+        self.server_is_here()
+        self.addCleanup(self.dirs.state.parent.chmod, 0o700)
+        self.dirs.state.parent.chmod(0o500)
+        status, out, _ = self.uninstall("--yes")
+        self.assertIn(f"{self.dirs.state} stays, with nothing in it: Permission denied.",
+                      self.group(out, "Kept:"))
+        self.assertEqual((status, os.listdir(self.dirs.state)), (0, []))
 
     def test_where_the_place_of_the_recordings_is_not_known_the_others_go_and_that_is_said(self):
         """Recordings in JobOS's directories are what their names say, whatever the settings are."""

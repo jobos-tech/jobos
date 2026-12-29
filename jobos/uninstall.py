@@ -2395,11 +2395,11 @@ def _told(plan: Plan, delete: bool, keep_tool: bool) -> list[str]:
     return said
 
 
-def _for_untold_agents(tool: Tool) -> str:
-    """Why the tool stays for agents, with the line that removes it."""
+def _for_untold_agents(tool: Tool, shared: bool = False) -> str:
+    """Why the tool stays for agents, with the line that removes it, unless it is `shared`."""
     return ("The tool stays, because it could not be told whether every Hermes agent that has "
-            f"JobOS's plugin was found, and `{_jobos('uninstall')}` looks for them again. "
-            f"`{_uninstall(tool)}` removes it.")
+            f"JobOS's plugin was found, and `{_jobos('uninstall')}` looks for them again."
+            + ("" if shared else f" `{_uninstall(tool)}` removes it."))
 
 
 def _about_tool(tool: Tool) -> Thing:
@@ -2437,11 +2437,12 @@ class Report:
 
 def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> int:
     """Remove what `plan` names, step by step, and say what became of it. `delete` is whether the
-    recordings, the records and the settings go as well. Returns the status of the command."""
-    report, delete = Report(plan.sharing), delete and not plan.held
+    recordings, the records and the settings go as well. Returns the status of the command, unless
+    this process goes on as uv, which removes the tool."""
+    report, tool_goes, delete = Report(plan.sharing), False, delete and not plan.held
     with contextlib.suppress(OSError):
         # The directory in which the command was started can be one of those that go. Windows does
-        # not remove one in which a program is.
+        # not remove one in which a program is, and uv does not run in one that is gone.
         os.chdir(Path.home())
     # Whatever was answered, the recordings stay where the plan says that the pairing does, and
     # where their place is not known. None is delivered where nobody can tell which may not be.
@@ -2481,6 +2482,7 @@ def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> in
         if "the records" in plan.data:
             report.kept.append("A picture that was saved with `jobos server frame` is where the "
                                "person who saved it had it written. JobOS keeps no list of them.")
+        tool_goes = _may_remove_the_tool(plan, keep_tool, report)
     except KeyboardInterrupt as pressed:
         print()         # below the sign that the terminal wrote for the Ctrl-C
         _let_go(pressed)
@@ -2491,10 +2493,18 @@ def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> in
         report.left.append(f"The command could not go on: {_why(error)}. {_again()}")
     finally:
         held.close()
-    for line in _summary(plan, report):
+    by_hand = tool_goes and autostart._system() == "win32"
+    for line in _summary(plan, report, tool_goes, by_hand):
         terminal.say(line)
-    terminal.say("The tool itself is still there: this JobOS does not remove it yet.")
-    return 1
+    if tool_goes and not by_hand:
+        command = [*plan.tool.uv, "tool", "uninstall", TOOL]
+        try:
+            _become(command)
+        except OSError as error:
+            print(f"jobos: {command[0]} could not be started: {_why(error)}. "
+                  f"`{_uninstall(plan.tool)}` removes the tool.", file=sys.stderr)
+            return 1
+    return 1 if report.left else 0
 
 
 def _let_go(pressed: KeyboardInterrupt) -> None:
@@ -2515,6 +2525,34 @@ def _again() -> str:
     return f"Run again, `{_jobos('uninstall')}` removes what is still there."
 
 
+def _may_remove_the_tool(plan: Plan, keep_tool: bool, report: Report) -> bool:
+    """Whether the tool goes. It is the last thing that does, because it is what a further
+    `jobos uninstall` goes on with, and it is every home's. The line that removes one that stays
+    is given only where no other JobOS uses it."""
+    # This command is in another directory now than when uv was asked, and what says where uv keeps
+    # its tools can be meant from the directory in which it is started. And uv can be gone since.
+    tool = plan.tool if plan.tool.stays else _as_uv_says(plan.tool)
+    if tool.stays:
+        # Where the plan has said that it goes, the person has not got what they agreed to.
+        (report.left if _tool_goes(plan, keep_tool) else report.kept).append(_tool_stays(tool))
+        return False
+    shared_with = _shared_with(plan, report)
+    removes = "" if shared_with else f" `{_uninstall(plan.tool)}` removes it"
+    if keep_tool:
+        report.kept.append("The tool stays, as `--keep-tool` says." + (removes and f"{removes}."))
+    elif report.left:
+        report.left.append(f"The tool stays, so that `{_jobos('uninstall')}` can go on once what "
+                           "is named here is put right."
+                           + (removes and f"{removes} without that."))
+    elif plan.untold:
+        report.kept.append(_for_untold_agents(plan.tool, bool(shared_with)))
+    elif shared_with:
+        report.kept.append(f"The tool stays for {shared_with}.")
+    else:
+        return True
+    return False
+
+
 def _uninstall(tool: Tool) -> str:
     """The line with which a person has uv remove the tool. It names the uv that was found, if one
     was: a terminal can find another one, or none."""
@@ -2523,14 +2561,25 @@ def _uninstall(tool: Tool) -> str:
     return f"{called} tool uninstall {TOOL}"
 
 
-def _summary(plan: Plan, report: Report) -> list[str]:
-    """What the person reads at the end, line by line."""
+def _become(command: list[str]) -> None:
+    """Have this process go on as another program. A program that runs from the tool's environment
+    cannot remove it, and once this one is uv it runs from there no longer."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os.execv(command[0], command)
+
+
+def _summary(plan: Plan, report: Report, tool_goes: bool, by_hand: bool) -> list[str]:
+    """What the person reads at the end, line by line. It is said before the tool goes, because
+    nothing can be said afterward. `by_hand` is whether the person has to remove the tool."""
     if report.left:
         said = ["JobOS is not wholly removed from this computer."]
     elif report.others:
         said = ["This JobOS is removed from this computer. What it shares with another one stays."]
     else:
-        said = ["JobOS is removed from this computer, but for its tool."]
+        said = ["JobOS is removed from this computer, but for its tool, which "
+                + ("stays." if not tool_goes else "the last line removes." if by_hand
+                   else "uv removes now.")]
     foreign = [f"{', '.join(plan.foreign)}."] if plan.foreign else []
     for heading, sentences in (("Removed:", report.removed), ("Kept:", report.kept),
                                ("Could not be removed:", report.left),
@@ -2538,10 +2587,31 @@ def _summary(plan: Plan, report: Report) -> list[str]:
                                ("What the server keeps of this computer:",
                                 [*report.server, *report.own_server]),
                                ("Not JobOS's, and left:",
-                                [*foreign, *report.foreign])):
+                                [*foreign, *report.foreign, *_places_of_uv(plan.tool)])):
         if sentences:
             said += [heading, *map(_item, sentences)]
-    return said
+    if not tool_goes:
+        return said
+    said.append("An AI agent that was given `jobos mcp` keeps the entry for it in its own "
+                "settings. Without the tool the entry starts nothing. Take it out there.")
+    if by_hand:
+        said.append("One thing is left to run, because Windows removes no program that is running. "
+                    "Close each AI agent that was given `jobos mcp` first: as long as it is open, "
+                    f"it keeps a `python.exe` in {plan.tool.directory} running. Then run:")
+        return [*said, f"    {_uninstall(plan.tool)}"]
+    # uv can have removed a part of the tool when it breaks off, and with it what this command is.
+    return [*said, "The last step is uv's, which removes the tool now. If it breaks off, the "
+                   f"`{TOOL}` command may no longer start. `{_uninstall(plan.tool)}` then removes "
+                   "what is left of the tool."]
+
+
+def _places_of_uv(tool: Tool) -> list[str]:
+    """Where uv keeps what is its own, as uv names it."""
+    asked = [(what, _last_line(_ask("uv", *words, "dir", start=tool.uv))) for what, words in (
+        ("its tools", ("tool",)), ("the Pythons that it has fetched", ("python",)),
+        ("its downloads", ("cache",)))]
+    named = [f"{what} in {where}" for what, where in asked if where]
+    return [f"uv keeps {_and(named)}."] if named else []
 
 
 def _item(text: str) -> str:

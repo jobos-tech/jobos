@@ -732,6 +732,25 @@ class Pictures(Shared):
         return (f"Pictures of the recorded screen that the Hermes agent at {home} looked at stay "
                 f"in {home / 'cache' / 'scratch' / 'jobos-screens'}.")
 
+    def test_they_go_with_the_plugin_from_each_agent_and_from_the_terminals_directory(self):
+        """What is a picture is told as in the temporary directory of this command."""
+        homes = [self.agent(), self.agent(self.agents / "profiles" / "acme-agent", "acme-agent")]
+        tops, seen = zip(*map(self.looked_at, homes))
+        here = [self.put(self.temp / "jobos-screens" / name, 20) for name in self.NAMES]
+        beside = [self.neighbor(seen[0][0], "holiday.jpg"), self.neighbor(tops[0], "mine.txt"),
+                  self.neighbor(tops[0] / "My Photos" / "x", "screen-1773483300.jpg")]
+        status, out, _ = self.uninstall("--yes")
+        self.assertEqual((status, len(self.became)), (0, 1))
+        self.assertEqual([one for one in (*seen[0], *seen[1], *here) if one.exists()], [])
+        self.whole(*beside)
+        self.assertEqual([top.exists() for top in tops], [True, False], "nothing is in the other")
+        self.assertTrue(tops[1].parent.is_dir(), "it is Hermes's")
+        plan, _, summary = out.partition("JobOS is removed from this computer")
+        for top in (*tops, self.temp / "jobos-screens"):
+            self.assertIn(self.goes(top), plan)
+            self.assertIn(f"  The pictures that an agent looked at are removed from {top / 'acme'} "
+                          f"and {top}.\n", summary)
+
     def test_they_go_with_the_plugin_also_where_the_pairing_stays(self):
         """The agent is off JobOS's list then, and no later run would find them. What is in the
         terminal's directory waits for the roles, and that is said."""

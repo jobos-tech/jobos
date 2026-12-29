@@ -29,7 +29,7 @@ from jobos.client import deletions, pairing
 from jobos.server import run as server_run
 from jobos.server.store import Store
 from jobos.setup import Terminal
-from tests.test_autostart import PYTHON, Fixture
+from tests.test_autostart import PYTHON, Fixture, Registry
 from tests.test_care_agents_remove import EVENING, MINE, STOCK
 
 T0 = 1773483300  # 2026-03-14 10:15:00 UTC, the beginning of a period
@@ -76,6 +76,25 @@ placed_one_by_one = unittest.skipUnless(
     paths.dirs({"XDG_DATA_HOME": os.path.abspath("/x")}, home="/h").data.parent
     == Path(os.path.abspath("/x")), "only on Linux do variables place the directories one by one")
 """For a test in which one of JobOS's three directories is another one or lies in it."""
+
+
+class RunKeys(Registry):
+    """The registry's stand-in, which can also be asked for each value of a key in turn. As the
+    real one, it refuses a key at the call and not where the key is used."""
+
+    def OpenKey(self, root, path, reserved=0, access=Registry.KEY_READ):
+        if self.refuses:
+            raise PermissionError(13, "Access is denied")
+        if path not in self.keys:
+            raise self.missing()
+        return super().OpenKey(root, path, reserved, access)
+
+    def EnumValue(self, key, index):
+        try:
+            name, value = list(self.keys[key[0]].items())[index]
+        except IndexError:
+            raise OSError(259, "No more data is available") from None
+        return name, value, self.REG_SZ
 
 
 def begins(dirs, since):
@@ -146,6 +165,7 @@ class Computer(Fixture):
         self.programs = {"uv", "ffmpeg"}
         self.hermes = [PYTHON, str(self.tmp / "hermes.py")]
         self.listed = []        # what `_processes` tells
+        self.became = []        # what this command has gone on as
         self.here = self.tmp    # the directory in which the command is started
         self.prefix = self.tmp / "tools" / "jobos"
         self.package = self.prefix / "lib" / "jobos"
@@ -159,6 +179,7 @@ class Computer(Fixture):
                 mock.patch.object(uninstall, "_prefix", lambda: self.prefix),
                 mock.patch.object(uninstall, "_package", lambda: self.package),
                 mock.patch.object(uninstall, "_processes", lambda: self.listed),
+                mock.patch.object(uninstall, "_become", self.becomes),
                 mock.patch.object(hermes, "program", lambda: self.hermes)):
             change.start()
             self.addCleanup(change.stop)
@@ -181,6 +202,10 @@ class Computer(Fixture):
         if name == "hermes":
             return self.hermes
         return [PYTHON, str(self.script), name] if name in self.programs else None
+
+    def becomes(self, command):
+        """In the place of `uninstall._become`, which this process would not come back from."""
+        self.became.append(command[-3:])
 
     def calls(self, *names, app=False):
         """The calls of these programs so far, without those that ask uv where something is. With

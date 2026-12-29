@@ -481,6 +481,22 @@ class Look(Plan):
         file.write_text(json.dumps(held), encoding="utf-8")
         return other / "config" / "owner-token"
 
+    def test_the_plugin_of_another_jobos_is_told_of_as_one_that_stays(self):
+        home, theirs = self.agent(), self.agent(self.agents / "profiles" / "work", "work")
+        file, plan = self.of_another_jobos(theirs), self.look()
+        self.assertEqual([thing.what for thing in plan.removed if "plugin" in thing.what], [
+            f"the plugin of the Hermes agent at {home}, with its settings and its daily job"])
+        self.assertIn(f"The plugin in the Hermes agent at {theirs} stays: the settings of that "
+                      f"agent name {file}, so it works for another JobOS.", plan.notes)
+        with mock.patch.object(uninstall, "_become"):
+            status, out, _ = self.uninstall("--yes")
+        self.assertEqual(status, 0)
+        removed, _, kept = out.partition("\nRemoved:\n")[2].partition("Kept:\n")
+        said = f"  The Hermes agent at {theirs} works for another JobOS: its settings name {file}."
+        self.assertEqual((said in removed, said in kept), (False, True), out)
+        self.assertTrue((theirs / "plugins" / "jobos" / "plugin.yaml").exists())
+        self.assertEqual(hermes.known_agents(self.dirs), [])
+
     @unittest.skipUnless(os.name == "posix", "makes a link")
     def test_it_is_told_of_also_where_no_plugin_goes(self):
         """The line that is given there takes out what is for this JobOS alone."""
