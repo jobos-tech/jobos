@@ -50,6 +50,9 @@ STOPPED, REFUSED = 5, 6
 """The application's exit codes for a stream that the person ended in the menu bar, and for one
 that macOS does not allow."""
 
+UNKNOWN_WORD = 2
+"""Its exit code for a word that it does not know, as one that was built before has it."""
+
 ASK_SECONDS, ASK_AGAIN_SECONDS = 5.0, 60.0
 """How often macOS is asked what it allows: while something is missing, and while nothing is."""
 
@@ -221,6 +224,37 @@ def main_screen() -> tuple[int, int, int, float]:
     wide = function("CoreGraphics", "CGDisplayPixelsWide", c_size_t, c_uint32)(screen)
     high = function("CoreGraphics", "CGDisplayPixelsHigh", c_size_t, c_uint32)(screen)
     return screen, wide, high, pixels / points if points else 1.0
+
+
+def screen_pixels() -> tuple[int, int]:
+    """The main screen's width and height in its own pixels, in which `windows` tells the places."""
+    _, wide, high, scale = main_screen()
+    return round(wide * scale), round(high * scale)
+
+
+def windows(app: str) -> list[dict]:
+    """The windows that are on the screen at this moment, from the front one to the one farthest
+    back, as the application whose program is `app` tells them: an object for each, with the fields
+    of a `Window` of a look.
+
+    Raises `OSError` with a sentence where there is no such answer. An application that was built
+    before it knew the word gives none.
+    """
+    said, found = "the helper application gave no list of the windows", None
+    try:
+        done = subprocess.run([app, "windows"], stdin=subprocess.DEVNULL, capture_output=True,
+                              timeout=20)
+        if done.returncode == UNKNOWN_WORD:
+            said = "the helper application is older than this JobOS and cannot tell the windows"
+        elif done.returncode:
+            said = done.stderr.decode(errors="replace").strip() or said
+        else:
+            found = json.loads(done.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    if not isinstance(found, list) or not all(isinstance(one, dict) for one in found):
+        raise OSError(said)
+    return found
 
 
 def recorded_size(wide, high, scale) -> tuple[int, int]:

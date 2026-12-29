@@ -22,6 +22,9 @@
 //   JobOS face PROGRAM ARGUMENT...      the same with the program of JobOS's icon, which this one
 //                                       shows (Face.swift). Without a program it ends well, by
 //                                       which JobOS knows that this application has the word
+//   JobOS windows                       the windows that are on the screen now, front to back, as
+//                                       one line of JSON (`Window` in Front.swift)
+//   JobOS judge FILE                    the answers to the cases in FILE, for the tests
 //
 // `run` is for starting the recorder itself. macOS holds the program that launchd started
 // responsible for everything that program starts. When launchd starts this application with
@@ -465,7 +468,13 @@ case "sound":
     endWithParent()
     sound()
 case "state":
-    print(String(data: try! JSONSerialization.data(withJSONObject: state(), options: .sortedKeys), encoding: .utf8)!)
+    printJSON(state())
+case "windows" where words.count == 1:
+    guard let windows = look(Screen.main(), Applications())
+    else { fail("macOS gives no list of the windows") }
+    printJSON(windows.map(\.fields))
+case "judge" where words.count == 2:
+    judge(words[1])
 case "agent" where words.count == 2:
     switch SMAppService.statusForLegacyPlist(at: URL(fileURLWithPath: words[1])) {
     case .enabled: print("on")
@@ -478,5 +487,5 @@ default:
     // Finder and launchd can add arguments of their own when a person opens the application, and an
     // older JobOS adds `--for PID`.
     if words[0].hasPrefix("-") { ask() }
-    fail("usage: JobOS [agent PLIST | face PROGRAM ARGUMENT... | run PROGRAM ARGUMENT... | screen WIDTH HEIGHT FPS | sound | state]", 2)
+    fail("usage: JobOS [agent PLIST | face PROGRAM ARGUMENT... | judge FILE | run PROGRAM ARGUMENT... | screen WIDTH HEIGHT FPS | sound | state | windows]", 2)
 }
