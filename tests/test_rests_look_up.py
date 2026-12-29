@@ -348,12 +348,12 @@ class ANote(rests_case.Case):
     def rests(self, note: str, quote: str) -> dict:
         return self.row({"from": "note", "id": note, "quote": quote})
 
-    def test_the_note_its_title_and_its_own_words_are_kept(self):
+    def test_the_note_and_its_own_words_are_kept_and_no_copy_of_its_title(self):
         note = self.note("From Monday on\nthe returns are counted apart.", "How we count")
         self.assertEqual(self.rests(note, "from monday on the returns"), {
             "number": 1, "job": "acme", "kind": "note", "client": None, "at": None, "until": None,
             "side": None, "note": note, "statement": None, "message": None,
-            "quote": "From Monday on\nthe returns", "title": "How we count", "earliest": None})
+            "quote": "From Monday on\nthe returns", "title": None, "earliest": None})
 
     def test_its_title_can_be_quoted_and_does_not_run_on_into_the_text(self):
         note = self.note("from Monday on.", "Returns are counted apart")
@@ -404,8 +404,8 @@ class AStatement(rests_case.Case):
                     "number": 1, "job": "acme", "kind": "statement", "client": None,
                     "at": meeting["start"] + 560, "until": meeting["start"] + 565, "side": "them",
                     "note": None, "statement": statement, "message": None,
-                    "quote": "returns are counted apart from Monday on",
-                    "title": "Returns are counted apart from Monday on.", "earliest": None})
+                    "quote": "returns are counted apart from Monday on", "title": None,
+                    "earliest": None})
 
     def test_a_quote_that_is_given_with_it_has_to_stand_in_it(self):
         statement = self.statement(self.held(), "They count what comes back by itself.")

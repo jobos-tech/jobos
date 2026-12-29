@@ -193,8 +193,7 @@ class _Records:
         there = next(filter(None, (statements.found(text, thing.quote) for text in texts)), None)
         if there is None:
             raise thing.not_there("note", ([(0, text)] for text in texts))
-        return {"note": note["id"], "title": note["title"], "quote": there[1],
-                "at": self._time_of(note)}
+        return {"note": note["id"], "quote": there[1], "at": self._time_of(note)}
 
     def _time_of(self, note: dict) -> float | None:
         """When the meeting began or the day of which a note is the record. None for another note,
@@ -218,7 +217,7 @@ class _Records:
         if statements.words(thing.quote) and not any(
                 statements.found(text, thing.quote) for text in texts):
             raise thing.not_there("statement", ([(0, text)] for text in texts))
-        return {"statement": one["id"], "title": one["text"], "quote": texts[0],
+        return {"statement": one["id"], "quote": texts[0],
                 **{key: one[key] for key in ("at", "until", "side")}}
 
 
@@ -241,7 +240,8 @@ def look_up(store: Store, root: Path, job: str, task: dict, given: list[dict],
     - `client`, for a meeting and a screen: the pairing whose recording has the words;
     - `side`: who spoke;
     - `note`, `statement` and `message`: the identifier;
-    - `title`: that of the window or the note, and of a statement its sentence;
+    - `title`: that of the window, for a screen alone. A note has its own as long as it is there, and
+      a copy would be one more place to delete it from;
     - `earliest`: the moment from which on the words can have been said, where the transcript was
       made of the meeting as a whole and its times run late.
 
