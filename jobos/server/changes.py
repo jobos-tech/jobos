@@ -73,10 +73,12 @@ WHAT = {
     "work_left": "left time of {} in no piece of work",
     "work_uncounted": "said that the piece of work {} is no work",
     "work_counted": "said that the piece of work {} is work",
+    "reads_cleared": "cleared the list of what agents have read, lines in it: {}",
 }
 """The words for what was changed, each with the sentence in which it is printed. `{}` stands for
-the name of the thing, for the number of the statements that were accepted at once, and for the day
-of which time was given a name or left without one. A word that a later JobOS wrote is not here."""
+the name of the thing, for the number of the statements that were accepted at once, for the day of
+which time was given a name or left without one, and for the number of the lines that a list had. A
+word that a later JobOS wrote is not here."""
 
 _ADDRESS = re.compile(r"/v1/owner/jobs/([^/]+)/changes")
 
