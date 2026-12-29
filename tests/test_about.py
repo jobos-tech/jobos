@@ -1,6 +1,6 @@
 """What the JobOS that runs knows of itself (`jobos.about`): what its package was installed
-from, as the metadata of the package says it, and its version with the commit of an install
-from a Git repository or from a packed archive.
+from, as the metadata of the package says it, its version with the commit of an install
+from a Git repository or from a packed archive, and where uv has installed it.
 
 Nothing is read of the packages that this computer has, and the stand-ins do not read the
 file in which this tree carries its commit either: that file holds a placeholder in a clone
@@ -12,6 +12,8 @@ elsewhere. What the file of this tree holds has tests of its own, the last here.
 import contextlib
 import io
 import json
+import os
+import sys
 import tempfile
 import tomllib
 import unittest
@@ -233,6 +235,181 @@ class Packed(unittest.TestCase):
         for text in other:
             with installed(ARCHIVE, file=text):
                 self.assertEqual(about.version(), jobos.__version__, repr(text))
+
+
+def receipt(requirements='{ name = "jobos" }',
+            entrypoints='{ name = "jobos", install-path = "/opt/bin/jobos", from = "jobos" }'):
+    """The text of uv's receipt of a tool, with these tables in its two lists."""
+    return f"[tool]\nrequirements = [{requirements}]\nentrypoints = [{entrypoints}]\n"
+
+
+class Place(unittest.TestCase):
+    """Where uv has installed JobOS. A temporary directory stands for the tool's own, with a
+    receipt in the form that uv 0.12 writes. uv itself is not run."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.data = self.tmp / "data"
+        self.home = self.tmp / "home"
+        self.elsewhere = self.tmp / "tools"
+
+    def install(self, tools, content=receipt()):
+        """Have uv keep its tools in the directory `tools`, and JobOS there with this receipt;
+        None for none."""
+        tool = tools / "jobos"
+        tool.mkdir(parents=True, exist_ok=True)
+        (tool / "uv-receipt.toml").unlink(missing_ok=True)
+        if content is not None:
+            content = content if isinstance(content, bytes) else content.encode("utf-8")
+            (tool / "uv-receipt.toml").write_bytes(content)
+        patch = mock.patch.object(sys, "prefix", str(tool))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    @contextlib.contextmanager
+    def on(self, system, **env):
+        """Stand in for this system, for the length of a `with`: of the variables that say where
+        something is kept, its environment has these and no other."""
+        home = {"HOME": str(self.home), "USERPROFILE": str(self.home)}
+        with mock.patch.object(sys, "platform", system), mock.patch.dict(os.environ, home | env):
+            for name in {"XDG_DATA_HOME", "APPDATA", "UV_TOOL_DIR", "UV_TOOL_BIN_DIR"} - env.keys():
+                os.environ.pop(name, None)
+            yield
+
+    def assertNamed(self, tools):
+        """That the variables are named, with `tools` as the directory of uv's tools."""
+        self.assertEqual(about.named_places(),
+                         {"UV_TOOL_DIR": str(tools), "UV_TOOL_BIN_DIR": "/opt/bin"})
+
+    def test_they_are_the_directories_of_the_tools_and_of_the_command(self):
+        self.install(self.elsewhere)
+        for system in ("linux", "darwin"):
+            with self.subTest(system=system), self.on(system):
+                self.assertEqual(about.tool_places(), {"UV_TOOL_DIR": str(self.elsewhere),
+                                                       "UV_TOOL_BIN_DIR": "/opt/bin"})
+
+    def test_on_windows_the_path_of_the_command_is_one_of_windows(self):
+        """uv writes it with slashes into the receipt on every system."""
+        self.install(self.elsewhere, receipt(
+            entrypoints='{ name = "jobos", install-path = "C:/my tools/bin/jobos.exe" }'))
+        with self.on("win32"):
+            self.assertEqual(about.tool_places(), {"UV_TOOL_DIR": str(self.elsewhere),
+                                                   "UV_TOOL_BIN_DIR": "C:\\my tools\\bin"})
+
+    def test_without_a_receipt_that_names_jobos_there_are_none(self):
+        """As where JobOS runs from a directory of its source."""
+        for content in (None, "", "requirements = [", b"\xff\xfe", 'tool = "jobos"\n', "[tool]\n",
+                        "[tool]\nrequirements = 5\n", receipt(requirements=""),
+                        receipt(requirements='{ name = "another" }')):
+            with self.subTest(content=content), self.on("linux"):
+                self.install(self.elsewhere, content)
+                self.assertEqual((about.tool_places(), about.named_places()), ({}, {}))
+
+    def test_a_directory_in_the_place_of_the_receipt_is_as_none(self):
+        self.install(self.elsewhere, None)
+        (self.elsewhere / "jobos" / "uv-receipt.toml").mkdir()
+        with self.on("linux"):
+            self.assertEqual((about.tool_places(), about.named_places()), ({}, {}))
+
+    def test_what_else_the_receipt_lists_changes_nothing(self):
+        """Also where it has a form that is not known here."""
+        others = '"another", 5, { }, { name = 5 }, '
+        self.install(self.elsewhere, receipt(
+            others + '{ name = "another" }, { name = "jobos" }',
+            others + '{ name = "another", install-path = "/usr/bin/another" }, '
+                     '{ name = "jobos", install-path = "/opt/bin/jobos" }'))
+        with self.on("linux"):
+            self.assertNamed(self.elsewhere)
+
+    def test_without_the_whole_path_of_the_command_its_directory_is_left_out(self):
+        alone = '[tool]\nrequirements = [{ name = "jobos" }]\n'
+        for system, content in (
+                ("linux", alone), ("linux", alone + "entrypoints = 5\n"),
+                ("linux", receipt(entrypoints="")),
+                ("linux", receipt(entrypoints='{ name = "jobos" }')),
+                ("linux", receipt(entrypoints='{ name = "jobos", install-path = 5 }')),
+                ("linux", receipt(entrypoints='{ name = "jobos", install-path = "bin/jobos" }')),
+                ("linux", receipt(entrypoints='{ name = "other", install-path = "/a/other" }')),
+                ("win32", receipt())):
+            with self.subTest(system=system, content=content), self.on(system):
+                self.install(self.elsewhere, content)
+                self.assertEqual(about.tool_places(), {"UV_TOOL_DIR": str(self.elsewhere)})
+
+    def test_in_uvs_own_directory_none_is_named(self):
+        share = self.home / ".local" / "share"
+        for system, env, data in (
+                ("linux", {"XDG_DATA_HOME": str(self.data)}, self.data),
+                ("darwin", {"XDG_DATA_HOME": str(self.data)}, self.data),
+                ("linux", {}, share), ("darwin", {}, share),
+                ("linux", {"XDG_DATA_HOME": ""}, share),
+                ("linux", {"XDG_DATA_HOME": "relative"}, share),
+                ("win32", {"APPDATA": str(self.data)}, self.data)):
+            with self.subTest(system=system, env=env), self.on(system, **env):
+                self.install(data / "uv" / "tools")
+                self.assertEqual(about.tool_places()["UV_TOOL_DIR"], str(data / "uv" / "tools"))
+                self.assertEqual(about.named_places(), {})
+
+    def test_in_every_other_directory_they_are_named(self):
+        """Also in one that would be uv's own with another environment or on another system."""
+        share, data = self.home / ".local" / "share" / "uv" / "tools", self.data / "uv" / "tools"
+        share.mkdir(parents=True)
+        for env, tools in (({}, self.elsewhere), ({}, data), ({"APPDATA": str(self.data)}, data),
+                           ({"XDG_DATA_HOME": str(self.data)}, share),
+                           ({"XDG_DATA_HOME": str(self.data)}, self.data / "uv")):
+            with self.subTest(env=env, tools=tools), self.on("linux", **env):
+                self.install(tools)
+                self.assertNamed(tools)
+        for env, tools in (({"APPDATA": str(self.data)}, share),
+                           ({"APPDATA": str(self.home), "XDG_DATA_HOME": str(self.data)}, data)):
+            with self.subTest(env=env, tools=tools), self.on("win32", **env):
+                self.install(tools)
+                self.assertEqual(about.named_places(), {"UV_TOOL_DIR": str(tools)})
+
+    def test_what_this_process_was_started_with_does_not_shorten_them(self):
+        """The terminal that a line is typed in can lack the variable that this process has."""
+        self.install(self.elsewhere)
+        with self.on("linux", UV_TOOL_DIR=str(self.elsewhere), UV_TOOL_BIN_DIR="/opt/bin"):
+            self.assertNamed(self.elsewhere)
+
+    def test_a_link_to_uvs_own_directory_is_that_directory(self):
+        """And so is the directory that uv's own is a link to, as one on a larger disk."""
+        own, other = self.data / "uv" / "tools", self.tmp / "other" / "uv" / "tools"
+        other.parent.mkdir(parents=True)
+        for link, tools, data in ((self.elsewhere, own, self.data),
+                                  (other, self.tmp / "larger", self.tmp / "other")):
+            with self.subTest(link=link), self.on("linux", XDG_DATA_HOME=str(data)):
+                self.install(tools)
+                try:
+                    link.symlink_to(tools, target_is_directory=True)
+                except OSError as error:        # Windows lets only some accounts make one
+                    self.skipTest(f"no link can be made here: {error}")
+                for spelled in (link, tools):
+                    self.install(spelled)
+                    self.assertEqual(about.tool_places()["UV_TOOL_DIR"], str(spelled))
+                    self.assertEqual(about.named_places(), {})
+
+    @unittest.skipUnless(os.name == "nt", "other systems can tell the two apart")
+    def test_on_windows_a_path_in_the_other_case_is_the_same(self):
+        self.install(self.data / "uv" / "tools")
+        with self.on("win32", APPDATA=str(self.data).swapcase()):
+            self.assertEqual(about.named_places(), {})
+
+    def test_where_uvs_own_directory_cannot_be_told_they_are_named(self):
+        """No directory is taken for it that lies below the one that JobOS was started in."""
+        tools = self.data / "uv" / "tools"
+        self.install(tools)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.data)
+        for env in ({}, {"APPDATA": ""}, {"APPDATA": "."}):
+            with self.subTest(env=env), self.on("win32", **env):
+                self.assertEqual(about.named_places(), {"UV_TOOL_DIR": str(tools)})
+        # Python leaves the mark for the home directory as it is where the account has none.
+        tools = self.data / "~" / ".local" / "share" / "uv" / "tools"
+        self.install(tools)
+        with self.on("linux"), mock.patch.object(os.path, "expanduser", lambda path: path):
+            self.assertNamed(tools)
 
 
 class CommandLine(unittest.TestCase):

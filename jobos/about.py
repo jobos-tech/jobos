@@ -1,5 +1,5 @@
-"""What the JobOS that runs knows of itself: what its package was installed from, and its
-version with the commit of that install.
+"""What the JobOS that runs knows of itself: what its package was installed from, its version
+with the commit of that install, and where uv has installed it.
 
 An installer that takes a package from somewhere else than a package index notes where it
 took it from, in the file `direct_url.json` among the metadata of the installed package. The
@@ -12,6 +12,10 @@ An install from the packed archive of a branch has an address in that file and n
 Its commit stands in a file beside this module, which Git fills in when it packs a tree
 (`COMMIT_FILE`).
 
+uv keeps each tool in a directory of its own, with a receipt of what it installed there. A
+person can have it keep them elsewhere than usual, and a uv that is not told so works on
+another JobOS or on none (`tool_places`).
+
 Nothing here reads the metadata until it is asked: that takes longer than most commands
 take for everything else.
 """
@@ -19,8 +23,10 @@ take for everything else.
 from __future__ import annotations
 
 import json
+import os
 import re
-from pathlib import Path
+import sys
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from jobos import __version__
 
@@ -94,3 +100,77 @@ def version() -> str:
     if not (isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{7,}", commit)):
         commit = _packed()
     return f"{__version__} ({commit[:7]})" if commit else __version__
+
+
+def _ours(entries: object) -> dict:
+    """The table with the name `jobos` in `entries`, a list of uv's receipt, or an empty one
+    where there is none."""
+    for entry in entries if isinstance(entries, list) else []:
+        if isinstance(entry, dict) and entry.get("name") == "jobos":
+            return entry
+    return {}
+
+
+def tool_places() -> dict[str, str]:
+    """The variables that make uv work where it has installed this JobOS: `UV_TOOL_DIR` with the
+    directory that holds uv's tools, and `UV_TOOL_BIN_DIR` with the one that holds their
+    commands.
+
+    uv reads both from its environment, and without them it works in the directories that are
+    usual for the account. JobOS can have been installed into others, as where another JobOS
+    is in the usual ones already.
+
+    The receipt of a tool lies in the directory that the tool runs from. Without one that can
+    be read and that names JobOS there is no variable: JobOS then runs from a directory of its
+    source, for one, or was installed with another program. The second is left out where the
+    receipt does not give the whole path of the command `jobos`.
+    """
+    try:
+        import tomllib      # which nothing else here needs
+        with open(Path(sys.prefix) / "uv-receipt.toml", "rb") as file:
+            tool = tomllib.load(file)["tool"]
+        if not _ours(tool["requirements"]):
+            return {}
+    except Exception:
+        # No receipt, one that is damaged, or one that another uv writes in another form.
+        return {}
+    places = {"UV_TOOL_DIR": str(Path(sys.prefix).parent)}
+    path = _ours(tool.get("entrypoints")).get("install-path")
+    if isinstance(path, str):
+        # uv writes it with slashes on Windows as well.
+        command = (PureWindowsPath if sys.platform == "win32" else PurePosixPath)(path)
+        if command.is_absolute():
+            places["UV_TOOL_BIN_DIR"] = str(command.parent)
+    return places
+
+
+def _usual_place() -> str | None:
+    """The directory that holds uv's tools where no `UV_TOOL_DIR` names another, or None where
+    it cannot be told."""
+    if sys.platform == "win32":
+        data = os.environ.get("APPDATA", "")
+    else:
+        data = os.environ.get("XDG_DATA_HOME", "")
+        # The XDG specification says a relative path here is invalid and must be ignored.
+        if not os.path.isabs(data):
+            data = os.path.expanduser("~/.local/share")
+    return os.path.join(data, "uv", "tools") if os.path.isabs(data) else None
+
+
+def named_places() -> dict[str, str]:
+    """The variables of `tool_places` that a line for a person's terminal has to name. There are
+    none where uv works in the right directory without them, which is so for nearly everybody.
+
+    Whether this process has `UV_TOOL_DIR` in its environment is no part of it, because the
+    terminal in which the line is typed can lack it. Where the usual directory cannot be told
+    the variables are named: the line is longer then, and does the right thing.
+    """
+    places, usual = tool_places(), _usual_place()
+    try:
+        # The file system knows one directory under two spellings: through a link, and on
+        # Windows in upper and in lower case.
+        if places and usual and os.path.samefile(places["UV_TOOL_DIR"], usual):
+            return {}
+    except OSError:
+        pass        # the usual directory is not there, so this one is another
+    return places
