@@ -1,5 +1,5 @@
-"""That no key, card number or password reaches the records from a screen: what `Texts.write` makes of
-the lines that it is given, what the search finds then, and what an agent reads. The forms
+"""That no key, card number or password reaches the records from a screen: what `Texts.write` makes
+of the lines that it is given, what the search finds then, and what an agent reads. The forms
 themselves are held by `tests/test_scrub.py`."""
 
 import json
@@ -42,9 +42,10 @@ class WhatIsWritten(test_text_store.Case):
     def test_nothing_of_it_is_in_a_file_of_the_records(self):
         begun = self.recorded()
         first, rest = self.secrets["long key"][:50], self.secrets["long key"][50:]
+        shown = [f"password: {secret}" if kind == "password" else f"new {secret}"
+                 for kind, secret in self.secrets.items()]
         self.read(begun, [line(first), line(rest, top=220), *(
-            line(f"password: {secret}" if kind == "password" else f"new {secret}", top=300 + 40 * at)
-            for at, (kind, secret) in enumerate(self.secrets.items()))])
+            line(text, top=300 + 40 * at) for at, text in enumerate(shown))])
         self.assertEqual(self.row(begun)["words"].split("\n"), ["new", "password:"])
         self.assertEqual({one[0] for one in self.seen(begun)["lines"]}, {
             KEY, f"password: {PASSWORD}", f"new {KEY}", "new [token left out]",

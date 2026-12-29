@@ -31,8 +31,10 @@ stands in several pictures is there once.
 Which pictures are read is decided once for a delivery, with the first go at it, and kept here with
 the first thing that is written of it. Every later go reads what is left of that choice.
 
-`Texts.write` is the only thing that writes a row. How the reading stands as a whole is no matter
-of one recording: `meta` holds it, under the key `screen_text`, without any word that was read.
+`Texts.write` is the only thing that writes a row of what was read. `Texts.renew` leaves out of the
+rows that are there what is secret by forms that were not known yet when they were written. How the
+reading stands as a whole is no matter of one recording: `meta` holds it, under the key
+`screen_text`, without any word that was read.
 """
 
 from __future__ import annotations
@@ -63,6 +65,9 @@ width of a dot of the small copies by which the pictures are chosen."""
 TRIES = 2
 """How often it is tried to get the pictures out of a recording before it is given up."""
 
+RENEWED = 25
+"""How many recordings `Texts.renew` goes over at a time."""
+
 DAY = 24 * 3600
 
 REACH = ring.PERIOD + ring.LATE_SECONDS
@@ -91,6 +96,9 @@ CREATE INDEX IF NOT EXISTS screen_text_by_start ON screen_text (start);
 
 _KEY = "screen_text"
 """The key of `meta` under which it stands how the reading does."""
+
+_FORMS = "screen_text_forms"
+"""The key of `meta` under which it stands how far `Texts.renew` is."""
 
 _JOINED = "LEFT JOIN screen_text t ON t.client = s.client AND t.name = s.name"
 
@@ -205,6 +213,12 @@ def _merged(seen: dict, read: Iterable) -> dict:
             picture[3] = [now[number] for number in picture[3]]
     return {"size": seen["size"], "lines": [lines[number] for number in held],
             "pictures": pictures}
+
+
+def _words(seen: dict) -> str:
+    """The column `words` of a row that has these pictures."""
+    return "\n".join(dict.fromkeys(word for text, *_ in seen["lines"]
+                                   for word in searched(text).split()))
 
 
 class Texts:
@@ -477,20 +491,59 @@ class Texts:
                                           if state in (1, 2)])
             states = [state for *_, state in seen["pictures"]]
             waiting = [state for state in states if state in (1, 2)]
-            words = dict.fromkeys(word for text, *_ in seen["lines"]
-                                  for word in searched(text).split())
             now: dict[str, Any] = {
                 "client": begun["client"], "name": begun["name"], "start": there["start"],
                 "sha256": begun["sha256"],
                 # Before the choice is made, the first go is due with nothing that waits yet.
                 "go": 0 if reason is not None else min(waiting, default=0 if states else 1),
                 "waiting": len(waiting), "failed": states.count(None), "tries": tries,
-                "reason": reason, "engine": engine, "words": "\n".join(words)}
+                "reason": reason, "engine": engine, "words": _words(seen)}
             if seen != was or any(row[key] != value for key, value in now.items()):
                 now |= {"read_at": self.clock(), "seen": _packed(seen)}
                 db.execute(f"INSERT OR REPLACE INTO screen_text ({', '.join(now)}) "
                            f"VALUES ({_marks(now)})", list(now.values()))
         return True
+
+    def renew(self) -> tuple[int, bool]:
+        """Go over the next `RENEWED` recordings whose words were kept before the present forms
+        (`scrub.FORMS`), the newest first, and leave out what is secret by these. Returns how many
+        rows that changed, and whether there are others to go over.
+
+        How far it is stands in `meta`, so a server that ended goes on from there. What a row had
+        before can be read in the log of the records until that is emptied (`Store.settle`).
+        """
+        row = self._one("SELECT value FROM meta WHERE key = ?", (_FORMS,))
+        noted = json.loads(row["value"]) if row is not None else {}
+        before = noted["before"] if noted.get("forms") == scrub.FORMS else [math.inf, "", ""]
+        if before is None:
+            return 0, False
+        rows = self._all(
+            "SELECT start, client, name, seen FROM screen_text WHERE (start, client, name) < "
+            "(?, ?, ?) ORDER BY start DESC, client DESC, name DESC LIMIT ?", (*before, RENEWED))
+        changed = sum(map(self._renewed, rows))
+        before = [*rows[-1]][:3] if len(rows) == RENEWED else None
+        with self._write() as db:
+            db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                       (_FORMS, json.dumps({"forms": scrub.FORMS, "before": before})))
+        return changed, before is not None
+
+    def _renewed(self, row: sqlite3.Row) -> bool:
+        """Leave out of one row what is secret in it. Returns whether that changed it."""
+        try:
+            was = _opened(row["seen"])
+        except (zlib.error, ValueError):
+            return False        # it is damaged, and nobody can read it
+        seen = _merged(was, [
+            [at, _cleaned([dict(zip(("text", *_BOX), was["lines"][number])) for number in state])]
+            for at, _, _, state in was["pictures"] if isinstance(state, list)])
+        if seen == was:
+            return False
+        with self._write() as db:
+            # The row is the one that was read, or it went with its recording: what was read is
+            # written by the thread that calls this, and by no other.
+            return db.execute(
+                "UPDATE screen_text SET words = ?, seen = ? WHERE client = ? AND name = ?",
+                (_words(seen), _packed(seen), row["client"], row["name"])).rowcount == 1
 
     def expire(self, keep_days: int) -> int:
         """Delete what is kept of every recording that is past `keep_days`. Returns of how many."""

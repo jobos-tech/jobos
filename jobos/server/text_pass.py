@@ -42,7 +42,8 @@ recognizer may print what it reads.
 
 `Pass` is what the server does: it looks for a recording that is due, starts the process for it,
 takes over what it reads, and sees that the directory is gone when it has ended. One process runs at
-a time. The newest recording comes first, and no second go is made while a first one is due.
+a time. The newest recording comes first, and no second go is made while a first one is due. Between
+two recordings it goes over words that an earlier JobOS kept (`_renew`).
 """
 
 from __future__ import annotations
@@ -147,6 +148,10 @@ AGAIN = 600.0
 
 HOUR = 3600.0
 """Seconds from one removal of the words that are past their limit to the next."""
+
+SETTLE_SECONDS = 2
+"""How long it is waited for a program that reads the records and so keeps in their log what was
+left out of the words that were there. The server answers nobody else meanwhile."""
 
 BACK_DAYS = 7
 """How many days back recordings are read where the setting `screen_text.back_days` does not say
@@ -597,6 +602,7 @@ class Pass:
         # Before these moments no child is started, the records are not asked whether a second go
         # has to give way, and no words are removed for their age.
         self._next = self._asks = self._expires = clock()
+        self._older = True          # whether words may be left that `_renew` has to go over
         # Why nothing can be read, as the log has it last: None where it says nothing of the kind,
         # and empty where that was said by an earlier server.
         self._said: str | None = None
@@ -654,6 +660,8 @@ class Pass:
         elif self._stays:
             with self.lock:
                 self._remove()
+        if self.child is None and self._older:
+            self._renew()
         if self.child is None and not self._stays and self.clock() >= self._next:
             self._go_on()
 
@@ -683,6 +691,14 @@ class Pass:
                 end_child(self.child)
             self._close()
             return not self._stays
+
+    def _renew(self) -> None:
+        """Have some of the words that the records had already gone over for what is secret
+        (`Texts.renew`). It is done at the looks between two recordings, whatever the engine is,
+        until all of them are."""
+        changed, self._older = self.texts.renew()
+        if changed:
+            self.store.settle(SETTLE_SECONDS)
 
     # What is due
 
