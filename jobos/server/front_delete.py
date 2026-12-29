@@ -1,0 +1,245 @@
+"""`jobos server delete --app`: delete what was recorded while one application was in front.
+
+The log of the windows (`jobos.server.front`) says when that was. Each such time is deleted as a
+stretch is that a person names (`jobos.server.deletion`): whole recordings go, with all that goes
+with them, and one of that time that comes later is turned away. An entry of the records says so of
+one stretch, so the server is asked for a deletion for each. The person is shown what all of them
+remove as one plan, and is asked once.
+
+Nothing is deleted by a part of a name that several applications have: they are named, and the
+person gives the whole name of one.
+"""
+
+from __future__ import annotations
+
+import argparse
+import math
+import sys
+from dataclasses import dataclass
+
+from jobos import paths, ring
+from jobos.server import clock, front, notes, run, tasks_cli, text_cli, text_search
+from jobos.server.store import Store
+
+
+@dataclass(frozen=True)
+class _There:
+    """Where the application was in front of one computer."""
+
+    name: str
+    """What the computer is called."""
+
+    pairings: list[str]
+    windows: list[dict]
+    """The windows of the application, in the order of time."""
+
+    stretches: list[tuple[int, int]]
+    """What is asked for: each from its first second up to the one after its last."""
+
+
+def delete(args: argparse.Namespace, dirs: paths.Dirs, terminal, first: int, last: int) -> int:
+    """Show what goes between the two moments, ask, and have the server carry out what was shown.
+    Where more would go of a stretch by then, the server deletes nothing of it, and the person is
+    shown what is left and asked again. The status is 0 where all of it is gone."""
+    cli, app, done, meetings = text_cli._cli(), args.app, [], 0
+    while True:
+        store = Store(run.store_path(dirs))
+        try:
+            by = clock.of(store, args.job)
+            app, there, unnoted = _found(store, args, app, first, last, by)
+        finally:
+            store.close()
+        asked = [{"from": begins, "to": ends, "keep_notes": args.keep_notes,
+                  "clients": one.pairings} for one in there for begins, ends in one.stretches]
+        plans = [cli._deletion(dirs, args.job, {**one, "dry": True})[1] for one in asked]
+        whole = _as_one(plans)
+        for line in _planned(whole, there, unnoted, args, by):
+            terminal.say(line)
+        if args.yes:
+            terminal.say("It cannot be undone.")
+        elif not cli._agreed(terminal):
+            terminal.say("Nothing more was deleted." if done else "Nothing was deleted.")
+            if done:
+                terminal.say(_deleted(done, meetings, by))
+            return 1
+        meetings += len(whole["plan"]["meetings"])
+        try:
+            for one, plan in zip(asked, plans):
+                days = [note["id"] for note in plan["plan"]["day_notes"]
+                        if args.day_notes and not note.get("near")]
+                status, answer = cli._deletion(dirs, args.job, {
+                    **one, "day_notes": days,
+                    "within": plan["removed"] or {"from": one["from"], "to": one["to"]}})
+                if status != 200:
+                    break
+                done.append(answer)
+            else:
+                break
+        except KeyboardInterrupt:
+            print(file=sys.stderr)      # below the sign that the terminal wrote for the Ctrl-C
+            raise ValueError("the command was ended before everything was deleted. The server goes "
+                             "on with what it was asked for: `jobos server deletions "
+                             f"{args.job}` says where it stands, and the same command deletes the "
+                             "rest") from None
+        terminal.say("By now more would go than you were shown, so this was stopped there. This is "
+                     "what goes now:")
+    terminal.say(_deleted(done, meetings, by))
+    cli._refuse_unfinished(sum(answer["unfinished"] for answer in done), args.job)
+    return 0
+
+
+def _found(store: Store, args: argparse.Namespace, app: str, first: int, last: int,
+           by: clock.Clock) -> tuple[str, list[_There], list[str]]:
+    """The whole name of the application that is meant, where it was in front, and the sentences
+    that say of which times nothing is noted."""
+    names, computers = text_cli._names(store, args.job), []
+    for client, pairings in text_search._computers(store, args.job,
+                                                   text_cli._asked_for(store, args)):
+        windows = store.front.between(pairings, first, last)
+        computers.append((names[client.id], pairings, windows))
+    noted = [window for *_, windows in computers for window in windows]
+    if not noted:
+        raise ValueError(f"nothing is noted of the windows of {args.job} in that time, so nothing "
+                         "can be found by the name of an application. Without --app a stretch is "
+                         "deleted, whatever was in front")
+    app, there, unnoted = _meant(noted, app, args.job), [], []
+    for name, pairings, windows in sorted(computers, key=lambda one: one[0]):
+        its = [{**window, "name": app} for window in front.named(windows, app)
+               if notes.compared(window["name"]) == notes.compared(app)]
+        if its:
+            there.append(_There(name, pairings, its, _stretches(store, args.job, pairings, its)))
+        without = text_search.unnoted(store, args.job, pairings, first, last)
+        if without:
+            unnoted.append(text_cli._without_a_log(name, without, by))
+    return app, there, unnoted
+
+
+def _meant(windows: list[dict], asked: str, job: str) -> str:
+    """The whole name of the one application that is meant by a name or a part of one: the one that
+    is called so, whatever the case, or else the only one that has it in its name."""
+    called = {notes.compared(window["name"]): window["name"]
+              for window in front.named(windows, asked)}
+    whole = called.get(notes.compared(asked.strip()))
+    if whole is not None:
+        return whole
+    part = tasks_cli._line(asked)
+    if not called:
+        raise ValueError(f'no application with "{part}" in its name was in front of a recorded '
+                         f"computer of {job}, as far as that is noted")
+    if len(called) > 1:
+        raise ValueError(f'more than one application has "{part}" in its name: '
+                         f"{', '.join(tasks_cli._line(called[name]) for name in sorted(called))}. "
+                         "Give the whole name of one")
+    return next(iter(called.values()))
+
+
+def _stretches(store: Store, job: str, pairings: list[str],
+               windows: list[dict]) -> list[tuple[int, int]]:
+    """The stretches to delete for these windows of one computer. Those in one recording or in
+    neighboring ones are one stretch, so that a day is not as many deletions as somebody went back
+    to a window. That is so only where the one stretch takes no recording that neither takes."""
+    def held(first: int, last: int) -> set[tuple[str, str]]:
+        return {(row["client"], row["name"]) for row in store.segments(
+                    job, first - ring.PERIOD - ring.LATE_SECONDS, last)
+                if row["client"] in pairings
+                and ring.may_hold(row["start"], row["ended"], first, last)}
+
+    found: list[tuple[int, int]] = []
+    goes: set[tuple[str, str]] = set()
+    for window in windows:
+        first, last = math.floor(window["start"]), math.ceil(window["until"])
+        rows = held(first, last)
+        if found and (first // ring.PERIOD - (found[-1][1] - 1) // ring.PERIOD <= 1
+                      and held(found[-1][0], last) <= goes | rows):
+            found[-1], goes = (found[-1][0], max(found[-1][1], last)), goes | rows
+        else:
+            found.append((first, last))
+            goes = rows
+    return found
+
+
+def _as_one(answers: list[dict]) -> dict:
+    """What the server says of each stretch, as what it would say of all of them. Of a meeting that
+    loses the words of more than one of them no answer knows what becomes."""
+    removed = [answer["removed"] for answer in answers if answer["removed"] is not None]
+    found: dict[str, dict] = {kind: {} for kind in ("clients", "meetings", "notes", "day_notes",
+                                                    "statements", "downloads")}
+    writing = {}
+    for answer in answers:
+        for one in answer.get("being_written", []):
+            writing[one["from"], one["to"]] = one
+        for kind, known in found.items():
+            for one in answer["plan"].get(kind, []):
+                which = one["number" if kind == "downloads" else "id"]
+                if kind == "meetings" and which in known:
+                    one = {**one, "becomes": "either"}
+                if kind != "day_notes" or which not in known or not one.get("near"):
+                    known[which] = one
+    return {"removed": {"from": min(one["from"] for one in removed),
+                        "to": max(one["to"] for one in removed)} if removed else None,
+            **{key: sum(answer.get(key, 0) for answer in answers)
+               for key in ("recordings", "bytes", "meetings", "notes", "statements", "downloads",
+                           "replies", "unfinished")},
+            "being_written": [*writing.values()],
+            "plan": {**{kind: list(known.values()) for kind, known in found.items()},
+                     "copies": answers[0]["plan"]["copies"],
+                     "read": _read([answer["plan"]["read"] for answer in answers]),
+                     "replies": _replied([answer["plan"]["replies"] for answer in answers]),
+                     "work": _worked([answer["plan"]["work"] for answer in answers])}}
+
+
+def _read(plans: list[dict]) -> dict:
+    """What agents have read of these stretches, as the plan of one stretch has it."""
+    return {"reads": sum(plan.get("reads", 0) for plan in plans),
+            "searches": max(plan.get("searches", 0) for plan in plans),
+            "agents": sorted({name for plan in plans for name in plan.get("agents", ())})}
+
+
+def _replied(plans: list[dict]) -> dict:
+    """What the replies lose with these stretches. What names nothing that it rests on is the same
+    in the plan of each."""
+    return {**{key: sorted({task for plan in plans for task in plan[key]})
+               for key in ("of", "tasks")},
+            **{key: max(plan[key] for plan in plans) for key in ("unnamed", "unnamed_tasks")}}
+
+
+def _worked(plans: list[dict]) -> dict:
+    """What the pieces of work lose with these stretches. A piece goes when no minute of it is
+    left."""
+    pieces: dict[int, dict] = {}
+    for one in (piece for plan in plans for piece in plan["pieces"]):
+        known = pieces.setdefault(one["id"], {**one, "days": []})
+        days = dict(known["days"])
+        for day, minutes in one["days"]:
+            days[day] = days.get(day, 0) + minutes
+        spent = sum(minutes for _, minutes in one["days"])
+        known["left"] = one["left"] if not known["days"] else max(0, known["left"] - spent)
+        known["days"] = sorted(days.items())
+        known["rested"] = known["rested"] or one["rested"]
+        known["goes"] = not known["left"]
+    return {"pieces": [*pieces.values()], "minutes": sum(plan["minutes"] for plan in plans),
+            "sentences": sorted({tuple(one) for plan in plans for one in plan["sentences"]})}
+
+
+def _planned(whole: dict, there: list[_There], unnoted: list[str], args: argparse.Namespace,
+             by: clock.Clock) -> list[str]:
+    """What the person is shown before anything is deleted, line by line, as for a stretch
+    (`cli._planned`)."""
+    cli, lines = text_cli._cli(), []
+    for one in there:
+        [(name, seconds, times)] = front.lasting(one.windows)
+        app = tasks_cli._line(name) or front.NAMELESS
+        when = by.span(one.windows[0]["start"], one.windows[-1]["until"], sure=True)
+        lines.append(f"{app} was in front of {one.name} for {front.duration(seconds)}, "
+                     f"{'once' if times == 1 else f'{times} times'}, from {when}.")
+    lines.append("Whole recordings of five minutes are deleted, with all else that they show: "
+                 f"{cli._with_words(whole['recordings'], whole['bytes'])}."
+                 if whole["removed"] else "The server has no recording of that time. What it has "
+                                          "noted of the windows is deleted.")
+    lines.append(f"Only the window in front is noted. What was recorded of {app} beside another "
+                 "window stays.")
+    return [*lines, *unnoted, *cli._with_them(whole, args, by)]
+
+
+def _deleted(answers: list[dict], meetings: int, by: clock.Clock) -> str:
+    return text_cli._cli()._deleted({**_as_one(answers), "meetings": meetings}, by, len(answers))

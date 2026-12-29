@@ -39,6 +39,7 @@ from jobos.server import downloads_cli
 from jobos.server import drafts_cli
 from jobos.server import work
 from jobos.server import front_cli
+from jobos.server import front_delete
 from jobos.server.archive import MIN_FREE_GB, Archive, numbers
 from jobos.server.store import Store, StoreError, unusable
 
@@ -104,7 +105,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
         description="Delete what was recorded for a job in a stretch of time. It shows what "
                     "goes and asks first.")
     delete.add_argument("job")
-    stretch = delete.add_mutually_exclusive_group(required=True)
+    stretch = delete.add_mutually_exclusive_group()
     stretch.add_argument("--last", metavar="DURATION",
                          help="the stretch from this long ago to now, such as 15m, 90s or 2h")
     stretch.add_argument("--from", dest="begin", metavar="MOMENT",
@@ -118,6 +119,10 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
                              "offset as in 2026-03-14T10:17+00:00 (default: now)")
     delete.add_argument("--client", metavar="COMPUTER",
                         help="only what this computer recorded, by its name or its identifier")
+    delete.add_argument("--app", metavar="NAME",
+                        help="only the recordings in which this application was in front, by its "
+                             "name or a part of it that no other has; without a stretch, all of "
+                             "them")
     delete.add_argument("--keep-notes", action="store_true",
                         help="keep the records that were written of the meetings of that time, and "
                              "the statements from them")
@@ -492,6 +497,9 @@ def _delete(args: argparse.Namespace) -> int:
 
     if args.end is not None and args.begin is None:
         args.refuse("--to goes with --from")
+    named = not (args.last is args.begin is args.day is None)
+    if not named and args.app is None:
+        args.refuse("one of the arguments --last --from --day --app is required")
     if args.client == "":
         args.refuse("--client takes the name of a computer of the job; leave the option out to "
                     "delete for the whole job")
@@ -503,11 +511,14 @@ def _delete(args: argparse.Namespace) -> int:
         paired = [client for client in store.clients() if client.job == args.job]
     finally:
         store.close()
-    first, last = _asked_stretch(args, int(time.time()), by, sure=True)
+    now = int(time.time())
+    first, last = _asked_stretch(args, now, by, sure=True) if named else (0, now)
     terminal = Terminal()
     if not args.yes and not terminal.interactive():
         raise ValueError("this deletes recordings, and nobody is there to be asked. `--yes` "
                          "deletes them without the question")
+    if args.app is not None:
+        return front_delete.delete(args, dirs, terminal, first, last)
     asked = {"from": first, "to": last, "keep_notes": args.keep_notes}
     if args.client:
         asked["clients"] = _computer(args.client, paired)
@@ -543,12 +554,16 @@ def _delete(args: argparse.Namespace) -> int:
         terminal.say("By now more would go than you were shown, so nothing was deleted. This is "
                      "what goes now:")
     terminal.say(_deleted(answer, by))
-    if answer["unfinished"]:
-        raise ValueError(f"{_counted(answer['unfinished'], 'thing')} could not be removed yet, "
+    _refuse_unfinished(answer["unfinished"], args.job)
+    return 0
+
+
+def _refuse_unfinished(count: int, job: str) -> None:
+    if count:
+        raise ValueError(f"{_counted(count, 'thing')} could not be removed yet, "
                          "such as a file that another program has open. The server tries it "
                          f"again every hour and when it starts; `jobos server deletions "
-                         f"{args.job}` says when it is done")
-    return 0
+                         f"{job}` says when it is done")
 
 
 def _agreed(terminal, question: str = "It cannot be undone. Go on? [y/N]") -> bool:
@@ -690,7 +705,20 @@ def _planned(answer: dict, args: argparse.Namespace, by: clock.Clock, first: int
             lines.append("A recording that holds some of that time is deleted as a whole, and any "
                          "other stays. What is deleted reaches from "
                          f"{by.span(removed['from'], removed['to'], sure=True)}.")
-    lines += _of_each_computer(plan["clients"], by)
+    return [*lines, *_of_each_computer(plan["clients"], by), *_with_them(answer, args, by)]
+
+
+BECOMES = {"changed": "has a new transcript with the words of the recordings that are left",
+           "removed": "what is left of it is no meeting, or one with another beginning",
+           "either": "what is left of it has a new transcript, where it still is a meeting"}
+"""What is said of a meeting that loses recordings, by what the server says `becomes` of it. For
+`either` see `front_delete`."""
+
+
+def _with_them(answer: dict, args: argparse.Namespace, by: clock.Clock) -> list[str]:
+    """What goes with the recordings of the plan in `answer`, what stays, and what is out of reach,
+    line by line."""
+    plan, lines = answer["plan"], []
     if plan.get("downloads"):       # a server that still runs an older JobOS names none
         lines.append("These downloads are made from recordings of that time and are deleted:")
         lines += _columns([(str(one["number"]), by.span(one["from"], one["to"], sure=True))
@@ -702,10 +730,7 @@ def _planned(answer: dict, args: argparse.Namespace, by: clock.Clock, first: int
         # left. The rest is a meeting with another identifier then, and has the words that are left.
         lines += _columns([(meeting["id"],
                             by.span(meeting["start"], meeting["end"], "%H:%M", sure=True),
-                            names[meeting["client"]],
-                            "has a new transcript with the words of the recordings that are left"
-                            if meeting["becomes"] == "changed" else
-                            "what is left of it is no meeting, or one with another beginning")
+                            names[meeting["client"]], BECOMES[meeting["becomes"]])
                            for meeting in plan["meetings"]])
         if args.keep_notes:
             lines.append("What was written about these meetings is kept.")
@@ -719,7 +744,7 @@ def _planned(answer: dict, args: argparse.Namespace, by: clock.Clock, first: int
                            for one in plan["statements"]])
     lines += drafts_cli.losing({**answer, **plan["replies"]}, "this time")
     replies, tasks = plan["replies"]["unnamed"], plan["replies"]["unnamed_tasks"]
-    if removed is not None and (replies or tasks):
+    if answer["removed"] is not None and (replies or tasks):
         lines.append(_unnamed(replies, tasks, args.job))
     lines += _of_the_work(plan["work"], args.job)
     within = [note for note in plan["day_notes"] if not note.get("near")]
@@ -810,9 +835,9 @@ def _weekday(day: str) -> str:
     return f"{calendar.day_name[date.fromisoformat(day).weekday()]} {day}"
 
 
-def _deleted(answer: dict, by: clock.Clock) -> str:
-    """What was deleted, as the server counted it. Where something could not be removed yet, only
-    the records have lost it, and that is what is said."""
+def _deleted(answer: dict, by: clock.Clock, stretches: int = 1) -> str:
+    """What was deleted, as the server counted it, in so many stretches. Where something could not
+    be removed yet, only the records have lost it, and that is what is said."""
     begins = "Removed from the records" if answer["unfinished"] else "Deleted"
     replied = _replies_lost(answer)
     if answer["removed"] is None:
@@ -820,7 +845,8 @@ def _deleted(answer: dict, by: clock.Clock) -> str:
         return f"{begins}: " + "; ".join([
             *records, *replied, "the server had no recording of that time, and turns away what "
                                 "comes of it later."])
-    said = [f"{begins}: {_with_words(answer['recordings'], answer['bytes'])}, from "
+    said = [f"{begins}: {_with_words(answer['recordings'], answer['bytes'])}, "
+            f"{f'in {stretches} stretches ' if stretches > 1 else ''}from "
             f"{by.span(answer['removed']['from'], answer['removed']['to'])}"]
     if answer["meetings"]:
         said.append("1 meeting loses the words of that time" if answer["meetings"] == 1 else

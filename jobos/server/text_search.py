@@ -387,6 +387,13 @@ def _held(store: Store, job: str, pairings: list[str], start: float | None,
             for name, stretches in held.items()}
 
 
+def unnoted(store: Store, job: str, pairings: list[str], start: float,
+            end: float) -> list[list[float]]:
+    """What a computer with these pairings recorded of its screen between the two moments without a
+    log of its windows."""
+    return _unnoted(store.front, pairings, _held(store, job, pairings, start, end)["recorded"])
+
+
 def _unnoted(log: front.Front, pairings: list[str],
              recorded: list[list[float]]) -> list[list[float]]:
     """What of these stretches of one computer has no log of its windows. A file of the log ends
