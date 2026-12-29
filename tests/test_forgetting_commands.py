@@ -13,6 +13,8 @@ from tests.statements_case import PILOT
 from tests.test_care_client_command import Deletes
 from tests.test_care_records_commands import CommandCase
 
+ALL = "`jobos server drafts acme --forget all` takes the words of all replies."
+
 
 class AtTheServer(CommandCase, Case):
     def setUp(self):
@@ -78,11 +80,11 @@ class AtTheServer(CommandCase, Case):
     def test_it_says_how_many_name_nothing_and_stay(self):
         self.reply(self.task(1))
         self.assertEqual(self.of_replies(self.said()), [
-            "1 reply names nothing that it rests on, and stays."])
+            f"1 reply names nothing that it rests on, and stays. {ALL}"])
         self.reply(self.task(2))
         self.words = self.stretch(self.meeting["start"] + 10, self.meeting["start"] + 11)
         self.assertEqual(self.of_replies(self.said()), [
-            "2 replies name nothing that they rest on, and stay."])
+            f"2 replies name nothing that they rest on, and stay. {ALL}"])
 
     def test_where_nothing_was_recorded_none_of_them_can_rest_on_it(self):
         self.reply(self.task())

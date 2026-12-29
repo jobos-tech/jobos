@@ -798,8 +798,18 @@ class Deletions:
                               "again", made["number"], made["job"])
 
     def run(self, stop: threading.Event, every: float = EVERY) -> None:
-        """Try again every `every` seconds what is not finished, until `stop` is set."""
-        while not stop.wait(every):
+        """Try again every `every` seconds what is not finished, until `stop` is set. As it begins
+        and then each time, the words go of the replies whose tasks were closed long ago."""
+        while True:
+            try:
+                if went := forgetting.age(self.store, self.clock()):
+                    log.info("the words of %d replies went, %d days after their tasks were closed",
+                             went, forgetting.KEEP_DAYS)
+            except Exception:
+                log.exception("the words of the old replies could not be taken out; the server "
+                              "tries it again")
+            if stop.wait(every):
+                return
             try:
                 self.finish(stop)
             except Exception:

@@ -140,6 +140,7 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     reads_cli.add_parsers(actions, _guarded)
     statements_cli.add_parsers(actions, _guarded)
     downloads_cli.add_parsers(actions, _guarded)
+    drafts_cli.add_parsers(actions, _guarded)
     work_cli.add_parsers(actions, _guarded)
 
     shown = actions.add_parser("page", help="show a job's days of recording in a browser on "
@@ -716,7 +717,7 @@ def _planned(answer: dict, args: argparse.Namespace, by: clock.Clock, first: int
                            for one in plan["statements"]])
     lines += drafts_cli.losing({**answer, **plan["replies"]}, "this time")
     if removed is not None and plan["replies"]["unnamed"]:
-        lines.append(_unnamed(plan["replies"]["unnamed"]))
+        lines.append(_unnamed(plan["replies"]["unnamed"], args.job))
     lines += _of_the_work(plan["work"], args.job)
     within = [note for note in plan["day_notes"] if not note.get("near")]
     around = [note for note in plan["day_notes"] if note.get("near")]
@@ -744,10 +745,11 @@ def _planned(answer: dict, args: argparse.Namespace, by: clock.Clock, first: int
             *filter(None, [by.said()])]
 
 
-def _unnamed(replies: int) -> str:
+def _unnamed(replies: int, job: str) -> str:
     """How many replies stay of which nobody can tell whether they rest on what goes."""
-    return ("1 reply names nothing that it rests on, and stays." if replies == 1 else
+    stay = ("1 reply names nothing that it rests on, and stays." if replies == 1 else
             f"{replies} replies name nothing that they rest on, and stay.")
+    return f"{stay} `jobos server drafts {job} --forget all` takes the words of all replies."
 
 
 def _of_each_computer(clients: list[dict], by: clock.Clock) -> list[str]:

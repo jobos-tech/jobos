@@ -1,9 +1,51 @@
-"""What the commands say of the replies to colleagues that lose their words
-(`jobos.server.forgetting`)."""
+"""`jobos server drafts`, and what the commands say of the replies to colleagues that lose their
+words (`jobos.server.forgetting`)."""
 
 from __future__ import annotations
 
-from jobos.server import engines
+import argparse
+import re
+import time
+
+from jobos import paths
+from jobos.server import engines, forgetting, run
+from jobos.server.store import Store
+
+
+def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
+    drafts = actions.add_parser("drafts", help="take out the words of the replies that an agent "
+                                               "drafted for a job")
+    drafts.add_argument("job")
+    drafts.add_argument(
+        "--forget", metavar="NUMBER|all", required=True,
+        help="take out the words of the replies to the task with this number, or of all replies of "
+             "the job, also of one that you have not sent yet. What they rest on goes with them, "
+             "and what was said of their tasks. The tasks stay, and so does how and when a reply "
+             "was sent")
+    drafts.set_defaults(run=guarded(_forget))
+
+
+def _forget(args: argparse.Namespace) -> int:
+    if args.forget != "all" and not re.fullmatch("[0-9]{1,18}", args.forget):
+        raise ValueError("--forget takes the number of a task, or all")
+    store = Store(run.store_path(paths.prepare(paths.dirs())))
+    try:
+        store.job(args.job)
+        replies = forgetting.forget(
+            store, args.job, None if args.forget == "all" else int(args.forget), time.time(),
+            "command")
+        unsettled = store.unsettled()
+    finally:
+        store.close()
+    if not replies:
+        print("There is no reply whose words are left.")
+        return 0
+    print("Forgot the words of 1 reply. Its numbers stay." if replies == 1 else
+          f"Forgot the words of {replies} replies. Their numbers stay.")
+    if unsettled:
+        print("They can still be read in the files of the records, because another program had "
+              "them open. JobOS tries again at the next deletion and when the server next starts.")
+    return 0
 
 
 def losing(lost: dict, on: str) -> list[str]:
