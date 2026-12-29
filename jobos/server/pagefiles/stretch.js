@@ -1,7 +1,8 @@
 /* The chosen stretch of the timeline: a part of one bar with a first and a last moment. This file
    is the timeline's own, which gives it what it needs of the view (`init`). It takes the pointer
    that is dragged over a bar and the times that are typed above the bars, draws the stretch on its
-   bar, and has the panel under the bars and the keys that trim the stretch or take it back.
+   bar, and has the panel under the bars, with six pictures of the stretch, and the keys that trim
+   the stretch or take it back.
 
    A stretch names its pairings: those of its computer that recorded in it. Every request about it
    asks for these, so that all that the page shows of it is of one computer. It is one minute long
@@ -9,7 +10,7 @@
    address names may reach past the end of the range, as a call over midnight does. The bar shows
    the part of it that lies in the range, and all else is of the whole. */
 
-import { byId, drawn, empty, make, put } from "./common.js";
+import { Trouble, byId, drawn, empty, joined, make, put, sentence } from "./common.js";
 import * as clock from "./clock.js";
 
 const MINUTE = 60;
@@ -31,6 +32,23 @@ const KEYS = { "[": "begin-back", "]": "begin-on", "{": "end-back", "}": "end-on
 /* The two fields above the bars, by the end of the stretch that each is for. */
 const ENDS = ["from", "to"];
 
+/* How many pictures the panel has of the stretch, and how wide each is, in its own pixels. */
+const PICTURES = 6;
+const WIDE = 320;
+
+/* A stretch that is trimmed is another one with every press of a key, and each picture is cut by a
+   program that the server starts. So the pictures are asked for once the stretch has rested for
+   this many milliseconds, and this many of them at a time. */
+const REST = 500;
+const AT_ONCE = 2;
+
+/* What a computer records is on the server after this many seconds at the latest, if it records. */
+const COMES = 600;
+
+/* Why there is no picture, by the server's word for it. For any other word its sentence stands
+   there. */
+const WHY = { no_picture: "no recording", not_kept: "no longer kept" };
+
 /* What the timeline gives this file (`init`). */
 let view = null;
 
@@ -45,7 +63,10 @@ const state = {
   dragged: false,       /* whether a drag has just ended, whose click is none */
   typed: { from: null, to: null },   /* the moments that the two fields say, where they are known */
   band: [],             /* what is drawn of the stretch */
-  meetings: []          /* the meetings in the panel */
+  meetings: [],         /* the meetings in the panel */
+  frames: [],           /* the places of the pictures: the button, the picture or the word in its
+                           place, the time under it, and the moment that it is of */
+  asks: new AbortController()   /* what gives up the requests for them */
 };
 
 /* `given` has the object `page` of the entry module, and of the view:
@@ -58,6 +79,7 @@ const state = {
    meetings(stretch)     the meetings of the bar that overlap a stretch
    entry(meeting, pressed)      a button that says of a meeting what the list says of it
    hear(meeting, stretch)       show the transcript of a meeting of the stretch
+   look(client, at)      choose a moment of a bar
    changed()             another stretch is chosen, or a drag marks another time */
 export function init(given) {
   view = given;
@@ -71,6 +93,17 @@ export function init(given) {
     byId(name).addEventListener("click", function () {
       trim(name);
     });
+  });
+  state.frames = Array.from({ length: PICTURES }, function () {
+    const one = { button: make("button", ""), place: make("span", "place"),
+                  when: make("span", "when"), at: 0 };
+    one.button.type = "button";
+    joined(one.button, [one.place, one.when]);
+    one.button.addEventListener("click", function () {
+      view.look(state.chosen.clients[0], one.at);
+    });
+    byId("pictures").appendChild(make("li")).appendChild(one.button);
+    return one;
   });
 }
 
@@ -114,6 +147,7 @@ export function choose(stretch) {
 function become(stretch) {
   state.chosen = stretch;
   written();
+  pictured();
   refresh();
 }
 
@@ -272,6 +306,68 @@ function ended(end, moment) {
       choose(between(state.chosen ? state.chosen.clients[0] : view.client(), from, to));
     } else {
       put(byId("to-says"), "The end has to come after the beginning.");
+    }
+  }
+}
+
+/* The six pictures */
+
+/* The stretch is cut into six equal parts, and each picture is of the middle of one, to the second.
+   The time under each is there at once, and the picture once the stretch has rested. What is still
+   on its way for the stretch before is given up. */
+function pictured() {
+  const stretch = state.chosen;
+  state.asks.abort();
+  state.asks = new AbortController();
+  state.frames.forEach(function (one, number) {
+    empty(one.place);
+    if (stretch) {
+      one.at = Math.floor(stretch.from + (number + 0.5) * (stretch.to - stretch.from) / PICTURES);
+      put(one.when, clock.time(one.at));
+    }
+  });
+  if (stretch) {
+    const signal = state.asks.signal;
+    const waiting = state.frames.slice();
+    setTimeout(function () {
+      for (let number = 0; number < AT_ONCE; number += 1) {
+        filled(waiting, stretch.clients, signal);
+      }
+    }, REST);
+  }
+}
+
+/* The content of an answer, read as `kind`. An answer that breaks off is none. */
+async function content(answer, kind) {
+  try {
+    return await answer[kind]();
+  } catch (error) {
+    throw new Trouble("unreachable");
+  }
+}
+
+/* Get the pictures of the places that wait, one after the other, until none does. */
+async function filled(waiting, clients, signal) {
+  while (waiting.length && !signal.aborted) {
+    const one = waiting.shift();
+    let shown;
+    try {
+      const blob = await content(await view.page.ask("frame", { job: view.page.job().slug },
+        { at: one.at, client: clients, width: WIDE }, signal), "blob");
+      shown = make("img");
+      shown.alt = "";
+      shown.addEventListener("load", function () {
+        URL.revokeObjectURL(shown.src);
+      });
+      shown.src = URL.createObjectURL(blob);
+    } catch (found) {
+      shown = make("span", "", found.error === "no_picture" && clock.ago(one.at) < COMES
+        ? "not here yet" : WHY[found.error] || sentence(found));
+    }
+    if (!signal.aborted) {
+      one.place.appendChild(shown);
+      /* A sentence can need more room than a picture. */
+      view.page.player.fit();
     }
   }
 }

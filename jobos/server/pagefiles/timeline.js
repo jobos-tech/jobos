@@ -113,7 +113,7 @@ export function init(given) {
   page.keys(keyed);
   stretch.init({
     page: page, range: range, row: rowOf, client: foremost, name: nameOf, recorded: recorded,
-    meetings: overlapping, entry: entry, hear: listen,
+    meetings: overlapping, entry: entry, hear: listen, look: choose,
     changed: function () {
       note();
       under();
@@ -870,7 +870,7 @@ function chooseFirst(meeting, from, to, held) {
 function chooseMeeting(meeting, held) {
   stretch.pick(meeting.client, meeting.start, meeting.end);
   const chosen = chooseFirst(meeting, state.start, state.end, held);
-  byId("stretch-head").scrollIntoView({ block: "nearest" });
+  byId("stretch").scrollIntoView({ block: "nearest" });
   return chosen;
 }
 

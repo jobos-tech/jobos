@@ -178,6 +178,7 @@ function note(view, words) {
 
 /* Asking the server */
 
+/* The address of a request. What `query` has a list for is asked with each of its values. */
 function address(name, parts, query) {
   let path = ADDRESSES[name];
   Object.keys(parts || {}).forEach(function (part) {
@@ -185,7 +186,9 @@ function address(name, parts, query) {
   });
   const asked = new URLSearchParams();
   Object.keys(query || {}).forEach(function (key) {
-    asked.set(key, String(query[key]));
+    [].concat(query[key]).forEach(function (value) {
+      asked.append(key, String(value));
+    });
   });
   return asked.toString() ? path + "?" + asked.toString() : path;
 }

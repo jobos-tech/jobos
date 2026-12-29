@@ -36,7 +36,8 @@ class Pressed(Lately):
     function listed() {
       return Array.from(document.querySelectorAll("#meetings button"));
     }
-    /* What is chosen, and what was asked for. */
+    /* What is chosen, and what was asked for, but for the six pictures of a stretch. They come once
+       it has rested, and each of them is 320 pixels wide. */
     function found() {
       return {
         marked: listed().map(function (one) {
@@ -45,7 +46,8 @@ class Pressed(Lately):
         moment: byId("moment").textContent, words: words(), said: all("#turns .words"),
         under: byId("under").textContent,
         asked: asked.splice(0).filter(function (one) {
-          return ["timeline", "meetings", "tasks", "clients"].indexOf(one[0]) < 0;
+          return ["timeline", "meetings", "tasks", "clients"].indexOf(one[0]) < 0 &&
+            one[1].width !== "320";
         })
       };
     }

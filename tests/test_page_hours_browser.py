@@ -85,10 +85,11 @@ class Lately(Settled):
           ? Number(line.getAttribute("x1")) : null
       });
     }
-    /* What the page asked for since the last call, of that which a view asks for by itself. */
+    /* What the page asked for since the last call, of that which a view asks for by itself, but for
+       the six pictures of a stretch, each of which is 320 pixels wide. */
     function questions() {
       return asked.splice(0).filter(function (one) {
-        return ["timeline", "meetings", "frame"].indexOf(one[0]) >= 0;
+        return ["timeline", "meetings", "frame"].indexOf(one[0]) >= 0 && one[1].width !== "320";
       });
     }
     /* Press a button of the row above the bars, and say what stands there then. */

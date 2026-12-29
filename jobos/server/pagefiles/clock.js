@@ -260,6 +260,11 @@ export function lastHours(moment = Date.now() / 1000, clock = offset) {
   return { start: end - 13 * HOUR, end: end };
 }
 
+/* How many seconds ago a moment was. */
+export function ago(moment) {
+  return Date.now() / 1000 - moment;
+}
+
 /* The moments of a time that a person typed for a day, 10:15 or 10:15:30, and none for any other
    text. A time that comes twice on the day has two, in the order of time. One that the day has not
    is read by the offset before the change, and `wall` gives another time for that moment. */

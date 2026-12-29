@@ -1,6 +1,6 @@
 """A stretch that is chosen on the server's page, in a headless Chrome: how a person chooses one, by
-dragging over a bar, by a meeting, by two times or by an address, how it is trimmed, and what takes
-it back.
+dragging over a bar, by a meeting, by two times or by an address, how it is trimmed, which pictures
+the page has of it, and what takes it back.
 
 The page is driven as in `tests/test_page_hours_browser.py`, whose clocks these tests have as well:
 the browser is on UTC, and midnight of the job is noon of the browser. A pointer is what a browser
@@ -12,8 +12,10 @@ Where no Chrome is found, or the one found does not start, the tests are skipped
 
 import unittest
 
+from jobos import ring
+from jobos.server import timeline
 from tests.clock_case import NOBODYS_ZONE, signed
-from tests.test_page2_bars import DAY, clock
+from tests.test_page2_bars import DAY, Driven, clock
 from tests.test_page2_sight import Sized
 from tests.test_page_browser import chrome
 from tests.test_page_clock_browser import BACK, CASE, MADE_UP
@@ -756,6 +758,299 @@ class Trimmed(Stretched):
         self.assertEqual(works, [[True] * 5, [False] * 5])
 
 
+SIX = """
+    /* The requests for the six pictures: the moment and the pairings of each, how many others were
+       on their way when it was made, and whether it was given up. Each takes as long as `takes`
+       says, and to read its content as long as `reads` does. The one whose number `breaks` has
+       breaks off while it is read. */
+    let six = [];
+    let takes = 300;
+    let reads = 0;
+    let breaks = 0;
+    let running = 0;
+    const others = window.fetch;
+    window.fetch = async function (address, more) {
+      const url = new URL(address, location.href);
+      if (url.pathname.split("/").pop() !== "frame" || url.searchParams.get("width") !== "320") {
+        return others.call(window, address, more);
+      }
+      const one = { at: Number(url.searchParams.get("at")),
+                    clients: url.searchParams.getAll("client"), beside: running, over: false };
+      const number = six.push(one);
+      running += 1;
+      more.signal.addEventListener("abort", function () { one.over = true; });
+      try {
+        await sleep(takes);
+        const answer = await others.call(window, address, more);
+        const read = answer.blob;
+        answer.blob = async function () {
+          await sleep(reads);
+          if (number === breaks) {
+            throw new TypeError("the answer broke off");
+          }
+          return read.call(answer);
+        };
+        return answer;
+      } finally {
+        running -= 1;
+      }
+    };
+    /* How many files the page has made of answers and has not given back. */
+    let files = 0;
+    const [made, back] = [URL.createObjectURL, URL.revokeObjectURL];
+    URL.createObjectURL = function (blob) {
+      files += 1;
+      return made.call(URL, blob);
+    };
+    URL.revokeObjectURL = function (address) {
+      files -= 1;
+      back.call(URL, address);
+    };
+    /* What stands in the place of each picture: its time, and the picture's own width or the words
+       in its place. */
+    function pictures() {
+      return Array.from(document.querySelectorAll("#pictures button")).map(function (one) {
+        const place = one.querySelector(".place");
+        const image = place.querySelector("img");
+        return [one.querySelector(".when").textContent,
+                place.children.length > 1 ? "more than one" : image ? image.naturalWidth
+                : place.textContent];
+      });
+    }
+"""
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Pictures(Stretched):
+    """The six pictures. An answer takes 0.3 seconds. The stretch that is dragged is of half an
+    hour, so each part has five minutes."""
+
+    BUDGET = 400_000
+
+    STEPS = SIX + """
+    function high() {
+      return byId("stretch").getBoundingClientRect().height;
+    }
+    await begun();
+    await sleep(500);
+    /* 0.4 seconds are over when `drag` is. */
+    await drag(LAPTOP, "8:20", "8:50");
+    seen.early = [six.length, pictures()];
+    seen.high = [high()];
+    await sleep(200);
+    seen.two = six.length;
+    await sleep(1500);
+    seen.first = [six.splice(0), pictures()];
+    seen.high.push(high());
+    seen.places = Array.from(document.querySelectorAll("#pictures .place")).map(function (one) {
+      const box = one.getBoundingClientRect();
+      return [box.width, box.height];
+    });
+    seen.times = seen.first[0].map(function (one) { return writes(one.at, ZONE).time; });
+
+    /* Trimmed by five keys within the half second, with the keyboard's place on a picture. */
+    document.querySelectorAll("#pictures button")[1].focus();
+    for (let number = 0; number < 5; number += 1) {
+      key("]");
+      await sleep(100);
+    }
+    seen.trimmed = [six.length, pictures()];
+    await sleep(2500);
+    seen.rested = [six.splice(0), pictures()];
+    seen.focus = document.activeElement === document.querySelectorAll("#pictures button")[1];
+
+    /* Another stretch while two are on their way, and none. */
+    key("[");
+    await sleep(600);
+    key("[");
+    seen.over = six.splice(0);
+    await sleep(2500);
+    seen.other = six.splice(0);
+    seen.clean = pictures().map(function (one) { return one[1]; });
+    key("[");
+    await sleep(600);
+    key("Escape");
+    await sleep(2500);
+    seen.none = six.splice(0);
+
+    /* Another stretch while the content of two is read. */
+    reads = 300;
+    await drag(LAPTOP, "8:20", "8:50");
+    await sleep(500);
+    key("[");
+    seen.reads = [six.splice(0)];
+    await sleep(4000);
+    seen.reads.push(pictures().map(function (one) { return one[1]; }));
+    reads = 0;
+
+    /* The bars are drawn anew, and a picture is clicked. */
+    await drag(LAPTOP, "8:20", "8:50");
+    await sleep(2500);
+    six = [];
+    const one = bar(LAPTOP);
+    await record("12:50", "12:55");
+    await minute();
+    seen.anew = [bar(LAPTOP) !== one, six.length, pictures()];
+    asked.length = 0;
+    await after(function () { document.querySelectorAll("#pictures button")[3].click(); });
+    seen.clicked = [stretch(), questions(), !byId("picture").hidden];
+
+    /* Two pairings of a computer. */
+    six = [];
+    await drag(STUDIO, "11:40", "12:10");
+    await sleep(2500);
+    seen.pairings = six.splice(0);
+    seen.files = files;
+    /* One whose sixths do not begin with a second. */
+    await opened("job=acme&view=timeline&from=" + at("8:10:20") + "&to=" + at("8:30:21") +
+      "&clients=" + WHO.laptop);
+    await sleep(2500);
+    seen.odd = six;
+    """
+
+    def middles(self, first, last):
+        return [at(first) + (at(last) - at(first)) * (2 * number + 1) // 12 for number in range(6)]
+
+    def test_the_six_pictures_are_of_the_middles_and_two_are_asked_for_at_a_time(self):
+        """Once the stretch has rested for half a second. The times stand there at once."""
+        many, early = self.seen["early"]
+        asked, shown = self.seen["first"]
+        self.assertEqual((many, self.seen["two"]), (0, 2))
+        self.assertEqual([one["at"] for one in asked], self.middles("8:20", "8:50"))
+        self.assertEqual([one["beside"] for one in asked[:2]], [0, 1])
+        self.assertEqual(max(one["beside"] for one in asked), 1)
+        self.assertEqual([one["at"] for one in self.seen["odd"]],
+                         self.middles("8:10:20", "8:30:21"))
+        self.assertEqual(early, [[time, ""] for time in self.seen["times"]])
+        self.assertEqual(shown, [[time, 16] for time in self.seen["times"]])
+
+    def test_nothing_moves_when_a_picture_comes(self):
+        """Its place has the shape of a screen before."""
+        self.assertEqual(*self.seen["high"])
+        for wide, high in self.seen["places"]:
+            self.assertGreater(wide, 100)
+            self.assertAlmostEqual(high, wide * 9 / 16, delta=1)
+
+    def test_a_stretch_that_is_trimmed_asks_once_it_rests(self):
+        """The keyboard's place stays on a picture."""
+        many, trimmed = self.seen["trimmed"]
+        asked, shown = self.seen["rested"]
+        self.assertEqual((many, [words for _, words in trimmed]), (0, [""] * 6))
+        self.assertEqual([one["at"] for one in asked], self.middles("8:25", "8:50"))
+        self.assertEqual([time for time, _ in shown], [time for time, _ in trimmed])
+        self.assertTrue(self.seen["focus"])
+
+    def test_a_newer_stretch_gives_up_the_pictures_that_are_on_their_way(self):
+        self.assertEqual([one["over"] for one in self.seen["over"]], [True, True])
+        self.assertEqual([one["at"] for one in self.seen["other"]], self.middles("8:23", "8:50"))
+        self.assertEqual(self.seen["clean"], [16] * 6)
+        self.assertEqual([one["over"] for one in self.seen["none"]], [True, True])
+        given_up, shown = self.seen["reads"]
+        self.assertEqual(([one["over"] for one in given_up], shown), ([True, True], [16] * 6))
+
+    def test_the_pictures_stay_when_the_bars_are_drawn_anew(self):
+        """And are not asked for again."""
+        drawn, many, shown = self.seen["anew"]
+        self.assertEqual((drawn, many, shown), (True, 0, self.seen["first"][1]))
+
+    def test_a_click_on_a_picture_chooses_its_moment_and_keeps_the_stretch(self):
+        """The screen below shows it large."""
+        moment = self.middles("8:20", "8:50")[3]
+        seen, asked, shown = self.seen["clicked"]
+        self.shows(seen, 0, "laptop", at("8:20"), at("8:50"), "30 minutes", "laptop")
+        self.assertEqual((seen["words"]["at"], shown), (str(moment), True))
+        ((kind, query),) = asked
+        self.assertEqual((kind, query["at"]), ("frame", str(moment)))
+        self.assertGreater(int(query["width"]), 320)
+
+    def test_the_page_gives_back_what_it_has_shown(self):
+        """But for the picture in the large frame, which can be needed again."""
+        self.assertEqual(self.seen["files"], 1)
+
+    def test_each_picture_is_asked_of_every_pairing_of_the_stretch(self):
+        self.assertEqual([one["clients"] for one in self.seen["pairings"]],
+                         [[self.who["before"], self.who["studio"]]] * 6)
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class NoPictures(Stretched):
+    """What stands in the place of a picture. It is 0:30 of the job."""
+
+    # The bar, from when to when the stretch goes, and the six words.
+    WORDS = {"it recorded lately": (1, "12:00", "12:30", [16] * 4 + ["not here yet"] * 2),
+             "it did not": (0, "12:00", "12:30", ["no recording"] * 4 + ["not here yet"] * 2),
+             "before": (1, "10:42", "11:18", ["no recording"] * 3 + ["no longer kept"] * 2 + [
+                 "The server found no ffmpeg, which it needs to show a picture and to play a "
+                 "recording."])}
+
+    STEPS = SIX + """
+    takes = 0;
+    await begun();
+    await sleep(500);
+    await after(function () { click(bar(LAPTOP), place(bar(LAPTOP), at("8:40"))); });
+    seen.words = {};
+    seen.whole = {};
+    seen.fits = {};
+    for (const [name, [number, from, to]] of Object.entries(/*WORDS*/)) {
+      await drag(number, from, to);
+      await sleep(2000);
+      seen.words[name] = pictures().map(function (one) { return one[1]; });
+      seen.whole[name] = Array.from(document.querySelectorAll("#pictures .place")).map(
+        function (one) { return one.scrollHeight <= one.clientHeight; });
+      const high = byId("picture").height;
+      window.dispatchEvent(new Event("resize"));
+      seen.fits[name] = [high, byId("picture").height];
+    }
+    six = [];
+    breaks = 3;
+    await drag(LAPTOP, "8:20", "8:50");
+    await sleep(2000);
+    seen.broken = pictures().map(function (one) { return one[1]; });
+    """
+
+    @classmethod
+    def given(cls):
+        return {"WORDS": {name: given[:3] for name, given in cls.WORDS.items()}}
+
+    @classmethod
+    def records(cls):
+        super().records()
+        for begins in range(at("11:00"), at("11:15"), ring.PERIOD):
+            name = ring.segment_name("v", begins)
+            cls.store.mark_pruned(cls.store.segment(cls.who["before"], name))
+
+    @classmethod
+    def cut(cls, path, offset, width, ffmpeg):
+        """The server finds no ffmpeg for what begins at 11:15."""
+        if ring.segment_name("v", at("11:15")) in str(path):
+            raise timeline.TimelineError("no_ffmpeg", "ffmpeg was not found")
+        return Driven.cut(path, offset, width, ffmpeg)
+
+    def test_a_picture_that_is_not_there_says_why(self):
+        """In a few words where the server has one of two, and else with the sentence that the page
+        has for it. What was recorded in the last ten minutes can still be on its way."""
+        for name, (*_, words) in self.WORDS.items():
+            with self.subTest(stretch=name):
+                self.assertEqual(self.seen["words"][name], words)
+
+    def test_a_picture_whose_answer_breaks_off_keeps_none_from_coming(self):
+        said = self.seen["broken"].pop(2)
+        self.assertTrue(said.startswith("The JobOS server does not answer."), said)
+        self.assertEqual(self.seen["broken"], [16] * 5)
+
+    def test_a_sentence_stands_whole_in_the_place_of_a_picture(self):
+        """The large picture gives way to it at once."""
+        for name, whole in self.seen["whole"].items():
+            with self.subTest(stretch=name):
+                self.assertEqual(whole, [True] * 6)
+                self.assertEqual(*self.seen["fits"][name])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class NoPicturesOnANarrowScreen(NoPictures, Sized):
+    WINDOW = (500, 900)
+
+
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class TakenBack(Stretched):
     STEPS = """
@@ -1139,11 +1434,18 @@ class LongDays(Stretched):
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Twins(Stretched):
-    STEPS = """
+    STEPS = SIX + """
+    takes = 0;
     await begun();
     await sleep(500);
     seen.names = all("#bars .which");
-    seen.twins = [await drag(TWIN, "6:10", "6:30"), await drag(OTHER, "6:10", "6:30")];
+    seen.twins = [];
+    seen.asked = [];
+    for (const number of [TWIN, OTHER]) {
+      seen.twins.push(await drag(number, "6:10", "6:30"));
+      await sleep(1500);
+      seen.asked.push(six.splice(0).map(function (one) { return one.clients.join(); }));
+    }
     """
 
     def test_a_stretch_on_one_of_two_bars_of_a_name_asks_for_that_pairing_everywhere(self):
@@ -1151,6 +1453,7 @@ class Twins(Stretched):
         for number, key in enumerate(("twin", "other")):
             self.shows(self.seen["twins"][number], 2 + number, "twin", at("6:10"), at("6:30"),
                        "20 minutes", key)
+            self.assertEqual(self.seen["asked"][number], [self.who[key]] * 6)
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -1237,6 +1540,8 @@ class InSight(Stretched, Sized):
     """Where the panel stands, in a window that is wide and not high."""
 
     WINDOW = (1366, 768)
+    # What is in sight after a click on a meeting, under many bars.
+    TOGETHER = ("stretch-head", "close", "picture", "play")
 
     STEPS = LIES + """
     /* The size of the picture, and the one that it gets when the window changes. */
@@ -1306,7 +1611,8 @@ class InSight(Stretched, Sized):
         *seen, (_, (*_, high)) = self.seen["meeting"]
         for name, (_, _, top, bottom) in seen:
             with self.subTest(element=name):
-                self.assertTrue(-0.5 <= top < bottom <= high + 0.5, (top, bottom, high))
+                if name in self.TOGETHER:
+                    self.assertTrue(-0.5 <= top < bottom <= high + 0.5, (top, bottom, high))
         self.assertGreater(self.seen["high"], 140)
 
 
@@ -1319,7 +1625,10 @@ class InSightInAWideWindow(InSight):
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class InSightOnANarrowScreen(InSight):
+    """The panel is too high here to be in sight as a whole beside the picture."""
+
     WINDOW = (500, 900)
+    TOGETHER = ("picture", "play")
 
 
 if __name__ == "__main__":

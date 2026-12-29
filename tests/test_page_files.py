@@ -34,7 +34,7 @@ SIZES = {
     "clock.js": 14_000,
     "common.js": 11_000,
     "index.html": 8_000,
-    "page.css": 23_000,
+    "page.css": 24_000,
     "page.js": 35_000,
     "settings.js": 12_000,
     "tasks.js": 21_000,
@@ -45,7 +45,7 @@ SIZES = {
     "usage.js": 29_000,
     "variables.css": 4_000,
     "variables.js": 34_000,
-    "stretch.js": 16_000,
+    "stretch.js": 20_000,
 }
 NAMES = sorted(SIZES)
 SCRIPTS = [name for name in NAMES if name.endswith(".js")]
@@ -484,8 +484,9 @@ class Files(unittest.TestCase):
 
     def test_the_page_has_no_sentence_of_its_own_for_a_recording_that_is_not_kept(self):
         """It was deleted for its age or at a person's word. The error is the same for both, and
-        only the server's message says which it was."""
-        self.assertNotIn("not_kept", self.script)
+        only the server's message says which it was. The words that stand in the place of a small
+        picture hold for both."""
+        self.assertNotIn("not_kept", read("common.js"))
 
     def test_text_stands_out_from_its_ground_in_light_and_in_dark(self):
         def colors(sheet):
