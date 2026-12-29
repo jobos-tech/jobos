@@ -267,7 +267,8 @@ h2 {
 }
 
 .hint a,
-.said a {
+.said a,
+.watch a {
   color: inherit;
 }
 
@@ -593,6 +594,10 @@ h2 {
 
 .watch {
   flex: 0 0 100%;
+}
+
+.watch a {
+  margin-left: 0.75rem;
 }
 
 .trims {

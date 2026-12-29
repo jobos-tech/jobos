@@ -2585,6 +2585,83 @@ class LongDays(Stretched):
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Searched(Stretched):
+    """The way from a stretch to the view Search, which then looks for words in this stretch alone.
+    In each of the three meetings somebody said "good", and two of them lie in the stretch."""
+
+    STEPS = """
+    await begun();
+    await sleep(500);
+    const search = document.querySelector("#stretch a");
+    /* Whether the link is in sight, and what its address names. */
+    function link() {
+      return [shows(search), Object.fromEntries(new URLSearchParams(search.hash.slice(1)))];
+    }
+    seen.none = link();
+    await drag(STUDIO, "11:20", "12:16");
+    seen.dragged = link();
+    search.focus();
+    key("{");
+    seen.trimmed = link();
+    seen.kept = document.activeElement === search;
+    seen.stretch = stretch();
+
+    search.click();
+    await until("the field of the search", function () { return byId("looked-for"); });
+    await sleep(500);
+    seen.address = words();
+    byId("looked-for").value = "good";
+    key("Enter");
+    await sleep(1000);
+    seen.said = all(".found:nth-of-type(2) .lines li");
+    history.back();
+    await until("the panel of the stretch", function () { return shows(byId("stretch")); });
+    seen.back = stretch();
+
+    /* What the link still has once there is no stretch, or another job. */
+    function left() {
+      return [search.getAttribute("href"), search.textContent];
+    }
+    seen.left = [left()];
+    byId("close").click();
+    seen.left.push(left());
+    await drag(STUDIO, "11:20", "12:16");
+    seen.left.push(left());
+    byId("job").value = "globex";
+    byId("job").dispatchEvent(new Event("change"));
+    await sleep(500);
+    seen.left.push(left());
+    """
+
+    def test_a_link_leads_from_a_stretch_to_the_search_of_that_stretch(self):
+        """Of all its pairings, and of what is left of it once it has been trimmed."""
+        self.assertEqual(self.seen["none"], [False, {}])
+        both = f"{self.who['before']},{self.who['studio']}"
+        for name, ends in (("dragged", "12:16"), ("trimmed", "12:15")):
+            with self.subTest(stretch=name):
+                self.assertEqual(self.seen[name], [True, {
+                    "job": "acme", "view": "search", "since": str(at("11:20")),
+                    "until": str(at(ends)), "of": both}])
+        self.assertTrue(self.seen["kept"], "the keyboard's place stays on it")
+        self.assertEqual(self.seen["address"], self.seen["trimmed"][1])
+
+    def test_the_search_finds_what_was_said_in_the_stretch_and_nothing_else(self):
+        self.assertEqual(self.seen["said"], ["them Good morning.", "them Good evening."])
+
+    def test_the_way_back_leads_to_the_stretch(self):
+        for part in ("panel", "line", "marks", "words"):
+            self.assertEqual(self.seen["back"][part], self.seen["stretch"][part], part)
+
+    def test_nothing_of_a_stretch_stays_in_the_link_without_one(self):
+        """An address names the job and its pairings."""
+        chosen, closed, again, other = self.seen["left"]
+        for address, text in (chosen, again):
+            self.assertIn("job=acme", address)
+            self.assertEqual(text, "Search this stretch")
+        self.assertEqual((closed, other), ([None, ""], [None, ""]))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Twins(Stretched):
     STEPS = SIX + """
     takes = 0;

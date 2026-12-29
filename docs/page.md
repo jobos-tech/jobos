@@ -91,7 +91,8 @@ lie in the stretch or reach into it, and a click on one shows its transcript. Si
 stretch, one from the middle of each sixth of it, and a click on one shows that moment large. Where
 there is no picture its place says why, such as `no recording` or `no longer kept`. For the last ten
 minutes it says `not here yet`, because what was recorded then can still be on its way to the
-server.
+server. The link Search this stretch leads to the view Search, which then looks for your words in
+that time and on that computer alone.
 
 Watch plays the recordings of the stretch one after the other, from its first moment to its last,
 and the mark on the bar goes with them. A recording is five minutes long at the most, and at the end

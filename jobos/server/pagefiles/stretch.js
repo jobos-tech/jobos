@@ -1,8 +1,9 @@
 /* The chosen stretch of the timeline: a part of one bar with a first and a last moment. This file
    is the timeline's own, which gives it what it needs of the view (`init`). It takes the pointer
    that is dragged over a bar and the times that are typed above the bars, draws the stretch on its
-   bar, and has the panel under the bars, with six pictures of the stretch, and the keys that trim
-   the stretch or take it back. And it has the stretch watched from its first to its last moment.
+   bar, and has the panel under the bars, with six pictures of the stretch and a link to the search
+   of it, and the keys that trim the stretch or take it back. And it has the stretch watched from
+   its first to its last moment.
 
    A stretch names its pairings: those of its computer that recorded in it. Every request about it
    asks for these, so that all that the page shows of it is of one computer. It is one minute long
@@ -79,6 +80,7 @@ const state = {
   typed: { from: null, to: null },   /* the moments that the two fields say, where they are known */
   band: [],             /* what is drawn of the stretch */
   meetings: [],         /* the meetings in the panel */
+  search: null,         /* the link in the panel to the search of the stretch */
   frames: [],           /* the places of the pictures: the button, the picture or the word in its
                            place, the time under it, and the moment that it is of */
   asks: new AbortController(),   /* what gives up the requests for them */
@@ -126,6 +128,8 @@ export function init(given) {
     byId("pictures").appendChild(make("li")).appendChild(one.button);
     return one;
   });
+  state.search = make("a");
+  byId("watch").after(" ", state.search);
 }
 
 /* The stretch that is chosen, as `{ clients, from, to }`, or null. */
@@ -744,12 +748,18 @@ export function refresh() {
       meeting.within.focus({ preventScroll: true });
     }
   });
+  /* Without a stretch the link is empty, because its address names the job and the pairings. */
+  put(state.search, stretch ? "Search this stretch" : "");
   if (stretch) {
     put(byId("stretched"),
       view.name(stretch.clients[0]) + ", " + ends(stretch) + ", " + long(stretch));
+    state.search.href = view.page.link("search",
+      { since: stretch.from, until: stretch.to, of: stretch.clients.join(",") });
     Object.keys(TRIMS).forEach(function (name) {
       byId(name).setAttribute("aria-disabled", String(!trimmed(name)));
     });
+  } else {
+    state.search.removeAttribute("href");
   }
   band();
   /* The panel stands above the picture. */
