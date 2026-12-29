@@ -46,7 +46,7 @@ export const SAYS = {
   unsaid: "Nothing was said in this meeting that the recognizer made out.",
   nothing_read: "Nothing is read for this job yet: no reader has delivered its chats. To switch " +
     "one on, run jobos client reader on --name NAME on the computer that is recorded, with the " +
-    "name that your chats show for you.",
+    "name that your chats show for you, and --name again with the one that colleagues call you by.",
   nothing_open: "Nothing waits for you.",
   copied: "The text is on the clipboard.",
   not_copied: "The browser did not let this page copy. The text is selected: copy it " +

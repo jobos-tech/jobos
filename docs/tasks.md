@@ -8,9 +8,10 @@ off again. The reader works through a program of a third party, and the second h
 what that puts on your computer.
 
 JobOS can keep the list of what you owe an answer to. A reader on the recorded computer reads your
-work chats, and the server makes one task of each message that somebody sends you. JobOS never
-types into a chat and never sends. Nothing drafts a reply yet, so a task stays on the list until
-you dismiss it.
+work chats, and the server makes a task of each message that somebody sends there. What is not
+meant for you, what asks nothing and what you seem to have answered is set aside: it is counted
+beside the list with the reason, and you can bring it back. JobOS never types into a chat and never
+sends, and nothing drafts a reply yet. It reads your chats. The channels of a team are not read.
 
 The reader works in your own Google Chrome, in one tab that stays behind yours, and reads Microsoft
 Teams on the web, at the hosts of its commercial service, `teams.cloud.microsoft` and
@@ -21,16 +22,19 @@ against stand-ins for the browser and for the page: not yet in a real browser, n
 account, and nothing of it on macOS or Windows.
 
 When `jobos client reader check` says that this computer has what the reader needs, switch it on
-with the name that your chats show for you:
+with the name that your chats show for you, and with the one by which colleagues call you:
 
 ```
-jobos client reader on --name "User Name"
+jobos client reader on --name "User Name" --name User
 ```
 
-Give `--name` again for each further name that they show for you. A message by one of these names
-is your own and no task. A colleague whose name is written the same would be taken for you.
+Give `--name` again for each further name of either kind. A message by one of these names is your
+own and no task. A colleague whose name is written the same would be taken for you. In a group, a
+message with one of these names in it is for you. So a question that calls you by a name you did not
+give is set aside, and a short name that is an everyday word too, such as Will, brings more to the
+list than is for you.
 
-Each message that somebody sends you from that moment on becomes a task. What was said before that
+Each message that somebody sends from that moment on becomes a task. What was said before that
 is kept as context and becomes none. The reader works while `jobos client run` runs, by hand or
 from the entry at login, and looks once a minute. An unread mark that it takes by opening a chat it
 gives back, and where it cannot, `jobos server reader` says so.
@@ -63,7 +67,10 @@ If the reader works and finds nothing any more, Teams may have changed its page.
 reader check --page` says what the reader sees there, in counts and without a word of a chat, so
 you can put it into a report.
 
-On the server's computer four commands show the tasks and how the reading goes:
+## The list
+
+The view Tasks of the server's page shows the list ([Looking at a day](page.md#looking-at-a-day)).
+On the server's computer four commands show it, change it and say how the reading goes:
 
 ```
 jobos server tasks acme
@@ -72,22 +79,29 @@ jobos server dismiss acme 12
 jobos server reader acme
 ```
 
-The first lists what awaits you, the newest first: the number of each task, its state, who asked,
-the conversation and the first words. `--state closed` lists the tasks that are done with.
+The first lists the messages under headings that say whose each of them is, with the number of the
+task, its state, who asked, the conversation and the first words:
 
 ```
-  12  new      Ben Sample  Budget round  Please send the report by Friday.
-   9  new      Ada Example  Ada Example  Can you look at the build?
+New
+   9  new    Ada Example  Ada Example   Can you look at the build?
+Yours
+  12  yours  Ben Sample   Budget round  User, please send the report by Friday.
+
+Set aside in the last two days: 1 you answered in your own words, 1 is only a word or two, 8 do not name you. `jobos server tasks acme --state aside` lists them.
 ```
 
-The second shows one task, its message whole and what was said before it and after it:
+Under New stands what came in, the newest first. Under Yours stands what you took, and there the one
+that has waited longest is the first. `--state closed` lists the tasks that are done with.
+
+`jobos server task` shows one task, its message whole and what was said before it and after it:
 
 ```
-  12  new      Ben Sample  Budget round  Please send the report by Friday.
+  12  new      Ben Sample  Budget round  User, please send the report by Friday.
 
 The message:
   2026-03-14 10:15  from Ben Sample
-        Please send the report by Friday.
+        User, please send the report by Friday.
 
 Before it:
   2026-03-14 10:02  your own, as User Name
@@ -98,24 +112,93 @@ Nothing was said after it.
 It has no draft yet.
 ```
 
-The third closes a task that needs no reply, or that you have answered: your own answer in the chat
-closes a task only where it is a draft that was kept for it, and nothing writes one yet. `--note`
-keeps a sentence with the task. The button Dismiss on the server's page closes a task as well,
-without a note ([Looking at a day](page.md#looking-at-a-day)).
+Of a task that is off the list it says why, and names the command that opens it again.
 
-The fourth says how the reading goes on each computer: when its reader last delivered, when it last
-delivered well, and what the last delivery said where it failed. Under that it lists what you
-should hear of: an unread mark that the reader could not give back, a conversation whose messages
-may be missing or that cannot be read, a reader that keeps failing.
+`jobos server dismiss` closes a task that needs no reply or that is done. `--note` keeps a sentence
+with it.
+
+### What is set aside, and the way back
+
+JobOS sets a message aside for one of three reasons:
+
+- **You are not named.** In a chat with more than one other person, a message is for you where it
+  mentions you with `@`, where one of your names stands in it or in what it quotes, or where it
+  quotes a message of yours. Every other one is set aside. In a chat with one person every message
+  is for you, and so is every message of a chat of which the reader cannot tell whether it has two
+  people or more.
+- **It is only a word or two.** A message of fewer than three words without a question mark asks
+  nothing, and neither does a picture alone.
+- **You answered in your own words.** You wrote in the chat after the message: with one other person
+  whatever it was, and in a group directly after the one who asked, or with a quote of them. This is
+  a guess, because what you wrote can be about something else. So your words stand beside the
+  message.
+
+```
+jobos server tasks acme --state aside
+jobos server task acme 11 --mine
+```
+
+The first command lists what is set aside, under the reasons:
+
+```
+You answered in your own words
+  11  aside  Dee Sample   Dee Sample             When does the server move?
+    You wrote here on 2026-03-14 09:58, after the question:
+        sure, later today
+```
+
+The second makes a task yours, also one that was closed. A task that you took stays under Yours
+until you end it, whatever you write in the chat.
+
+After two days, what is set aside is closed. A message is closed at once when your answer quotes it
+and when its author deletes it.
+
+### What counts in one chat
+
+One group is all about your work, and in another a program reports every build. Say what counts in
+the chat of a task, and it holds for the messages that come from then on:
+
+```
+jobos server task acme 12 --chat all
+```
+
+With `all` every message of that chat is for you, with `named` only those that name you, and with
+`none` no message becomes a task.
+
+### How the reading goes
+
+`jobos server reader` says it for each computer: when its reader last delivered, when it last
+delivered well, and what the last delivery said where it failed. Under that stand three lines of
+numbers about the last 24 hours, and then what you should hear of: an unread mark that the reader
+could not give back, a conversation whose messages may be missing or that cannot be read, a reader
+that keeps failing.
 
 ```
 laptop                   teams    last delivery 2026-03-14 10:21, last good one 2026-03-14 10:18; the last one failed, not_connected: Chrome is closed, or the chrome-use extension in it is not connected. (3 failed in a row)
+
+Read in 24 hours: 112 messages, 12 of them yours. 31 mention somebody, 6 of them you. 1 deleted.
+Chats: 14 of two people, 9 groups, 6 of meetings, 0 not known.
+From the sending to the reading: half within 48 seconds, nine of ten within 130.
 
 2026-03-14 10:21  laptop                   the reader keeps failing
 2026-03-14 10:02  laptop                   an unread mark was lost  Budget round
 ```
 
-`tasks`, `task` and `reader` take `--json`. What a message says is printed as text and nothing
+Look at the numbers after the first day with your own chats, because the reader has not run with a
+real account yet:
+
+- You wrote something, and none of the messages is yours: the chats show another name for you than
+  the ones you gave. Your own messages become tasks then.
+- Somebody mentioned you with `@`, and none mentions you: the reader does not find the mentions.
+  Your names in the words still count.
+- Some chats are not known: the reader could not tell whether they have two people or more. If one
+  of them is a group, more of its messages stand on the list than are for you. Say what counts there
+  with `--chat named`.
+- Half of the messages take more than two minutes: the reader does not keep up with your chats.
+- You deleted a message of yours, and none is deleted: the reader does not see it, and a question
+  that its author took back stays on the list.
+
+All four commands take `--json`. What a message says is printed as text and nothing
 else: control characters are written out, and quoted lines are indented deeper than any line of the
 command, so that nothing in a colleague's message passes for one.
 

@@ -55,7 +55,8 @@ SENTENCE = "Chrome <b>is</b> closed, or the extension is not connected."
 
 UNREAD = ("Nothing is read for this job yet: no reader has delivered its chats. To switch one on, "
           "run jobos client reader on --name NAME on the computer that is recorded, with the name "
-          "that your chats show for you.")
+          "that your chats show for you, and --name again with the one that colleagues call you "
+          "by.")
 NOTHING = "Nothing waits for you."
 REFUSED = "The browser did not let this page copy. The text is selected: copy it yourself."
 UNREACHABLE = ("The JobOS server does not answer. Start it with jobos server run, then load "
