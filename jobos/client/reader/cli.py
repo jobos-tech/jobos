@@ -14,6 +14,7 @@ import re
 import sys
 import time
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import asdict
 
 from jobos import paths
@@ -38,7 +39,8 @@ def add_parser(actions: argparse._SubParsersAction) -> None:
     on = verbs.add_parser("on", help="read your chats from now on, while the client runs")
     on.add_argument("--name", action="append", required=True, metavar="NAME",
                     help="the name that the chats show for you, by which your own messages are "
-                         "known; give the option again for each further name")
+                         "known, and the one by which colleagues call you; give the option again "
+                         "for each further name")
     on.set_defaults(run=_on)
 
     off = verbs.add_parser("off", help="read nothing any more")
@@ -110,6 +112,12 @@ def _status(args: argparse.Namespace) -> int:
     if switched.on:
         print(f"The reader is on since {_at(switched.since / 1000)}. Your own messages are known "
               f"by the name {_names(switched)}.")
+        if _full_alone(switched.names):
+            given = " ".join(f'--name "{name}"' for name in switched.names)
+            print("A question in a group that calls you by a shorter name is set aside. If "
+                  "colleagues do that, give that name as well: jobos client reader on "
+                  f"{given} --name SHORTER\n"
+                  "It counts anew then: what is sent before and not read yet becomes no task.")
         whose = pairing.whose_pause(dirs)
         until = pairing.ends_at(whose)
         if until is not None:
@@ -236,6 +244,16 @@ def _section(kind: str) -> str:
     if not kind:
         return "without one"
     return kind if _KIND.fullmatch(kind) else "another"
+
+
+def _full_alone(names: Iterable[str]) -> bool:
+    """Whether one of the person's names has several words and none of the others is a part of it.
+
+    In a group a message is for the person where one of these names stands in it, and nobody who
+    calls them by a part of their name says the whole.
+    """
+    parts = [{word.strip(",.") for word in name.casefold().split()} for name in names]
+    return any(len(whole) > 1 and not any(part < whole for part in parts) for whole in parts)
 
 
 def _names(switched: run.Switch) -> str:

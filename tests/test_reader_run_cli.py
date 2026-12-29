@@ -1,13 +1,16 @@
 """`jobos client reader ...`, run as a person runs it, and the two places of the client's other
 commands that know of the reader."""
 
+import contextlib
 import functools
+import io
 import json
 import threading
 import time
 import unittest
 from unittest import mock
 
+from jobos import cli
 from jobos.client import pairing
 from jobos.client.reader import browser, run, teams
 from jobos.client.reader import cli as reader_cli
@@ -214,6 +217,47 @@ class Status(Case):
         self.switches_on()
         run.files.write_json(run.status_file(self.dirs), {"at": 1_798_100_000, "ok": True})
         self.assertIn("No pass has been made yet", self.reader("status"))
+
+
+class TheShortName(Case):
+    """In a group a message is for the person where one of their names stands in it."""
+
+    def status(self, *names):
+        run.switch_on(self.dirs, names, clock=lambda: SINCE / 1000)
+        return self.reader("status")
+
+    def test_the_status_says_what_a_full_name_alone_costs_and_the_command_that_mends_it(self):
+        out = self.status("User Name")
+        self.assertIn("\nA question in a group that calls you by a shorter name is set aside. If "
+                      "colleagues do that, give that name as well: jobos client reader on "
+                      '--name "User Name" --name SHORTER\n', out)
+        self.assertIn("\nIt counts anew then: what is sent before and not read yet becomes no "
+                      "task.\n", out)
+
+    def test_it_is_said_where_a_name_of_several_words_has_no_part_among_the_others(self):
+        for names, says in ((("User Name",), True), (("Name, User", "User Name"), True),
+                            (("User Name", "Benny"), True),
+                            (("User Name", "Name, User", "user"), False),
+                            (("Name, User", "name"), False), (("User", "User Name"), False),
+                            (("User",), False), (("Mary-Ann",), False)):
+            with self.subTest(names=names):
+                self.assertEqual("by a shorter name" in self.status(*names), says)
+
+    def test_the_command_has_every_name_that_was_given(self):
+        """Switched on again the reader knows the names of that command alone."""
+        self.assertIn('on --name "User Name" --name "Name, User" --name SHORTER\n',
+                      self.status("User Name", "Name, User"))
+
+    def test_a_reader_that_is_off_says_nothing_of_it(self):
+        run.switch_on(self.dirs, ["User Name"], clock=lambda: SINCE / 1000)
+        run.switch_off(self.dirs)
+        self.assertNotIn("by a shorter name", self.reader("status"))
+
+    def test_the_help_asks_for_it(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stdout(io.StringIO()) as out:
+            cli.main(["client", "reader", "on", "--help"])
+        self.assertIn("and the one by which colleagues call you",
+                      " ".join(out.getvalue().split()))
 
 
 class Check(Case):

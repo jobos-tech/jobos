@@ -47,13 +47,16 @@ jobos client reader off
 The first says what the last pass was:
 
 ```
-The reader is on since 2026-03-14 09:00. Your own messages are known by the name "User Name".
+The reader is on since 2026-03-14 09:00. Your own messages are known by the name "User Name" or "User".
 The last pass ended at 2026-03-14 10:21 and took 9.2 seconds.
 The list had 12 chats: 3 were read, 0 could not be read, and 0 were left for a later pass.
 It delivered 14 messages, and the server filed 1 task and closed 0.
 Unread marks that it took: 1 given back, 0 lost.
 Frames of the reader's tab since it began: 31 asked, 0 late, the slowest 0.4 seconds.
 ```
+
+If you gave your full name alone, it also says that a question in a group which calls you by a
+shorter name is set aside, with the command that adds that name.
 
 The second switches the reader off, and it closes its tab. `jobos client pause` stops it too, until
 `jobos client resume`, and `jobos client leave` switches it off for good. Switched on again, it
