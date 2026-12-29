@@ -245,13 +245,15 @@ def stretches(asked: dict, spans: list[dict], room: int, each: int = EACH) -> li
 
     `asked` is what `tell` is given, and each computer has its `pairings` too. Of a span `times` and
     `meeting` are read. Only the time that counts is looked at, on the computer that speaks for it.
-    The lines of the desktop are learned from the whole of `asked` in each call, so whoever has
+    The lines of its desktop are learned from the whole of `asked` in each call, so whoever has
     several spans asks for all of them at once.
     """
+    spoken = {client for span in spans for client, *_ in span["times"]}
     views: dict[str, _View] = {}
     for computer in asked["computers"]:
-        view = _View(computer)
-        views.update((client, view) for client, *_ in computer["pairings"])
+        own = {client for client, *_ in computer["pairings"]}
+        if not own.isdisjoint(spoken):
+            views.update(dict.fromkeys(own, _View(computer)))
     seen = [[(views[client], *one) for client, begins, ends in span["times"] if client in views
              for one in views[client].between(begins, ends)] for span in spans]
     titles = [_lasting((title, seconds) for *_, title, seconds in those) for those in seen]

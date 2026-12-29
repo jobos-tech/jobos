@@ -4,6 +4,7 @@ which an agent can tell what it was."""
 import copy
 import re
 import unittest
+from unittest import mock
 
 from jobos.server import digest, notes, work_cut
 from tests import work_case
@@ -163,6 +164,20 @@ class Rows(Stretches):
         [found] = self.told(first, second, parts=([("c_1", 0, 10), ("c_2", 20, 30)],))
         self.assertEqual(found["rows"], ["  10 min  Mail", "  10 min  Console", "  = one",
                                          "  + four"])
+
+    def test_a_computer_that_speaks_for_none_of_them_is_not_looked_at(self):
+        """To learn the lines of a desktop takes the most time, and a day that has all of its names
+        is asked for after every change of one."""
+        what = asked(shows((9, window("Notes", "one"))),
+                     shows((9, window("Mail", "two")), client="c_2"))
+        for times, number in (([], 0), ([["c_2", T0, T0 + 540]], 1),
+                              ([["c_1", T0, T0 + 60], ["c_2", T0 + 60, T0 + 540]], 2)):
+            with self.subTest(number=number), \
+                    mock.patch.object(digest, "_View", wraps=digest._View) as looked:
+                found = digest.stretches(
+                    what, [{"meeting": None, "times": times}] if times else [], 0)
+                self.assertEqual([one["head"] for one in found], ["Mail"] if times else [])
+                self.assertEqual(looked.call_count, number)
 
     def test_a_pairing_that_is_not_there_has_nothing(self):
         one = shows((9, window("Mail", "one")))
