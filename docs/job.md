@@ -143,7 +143,10 @@ These can read a value: every program that runs under your account, and so an ag
 terminal or can read files; whoever holds the owner token of this server, which a pass of a package
 that you installed is given; a program that you start with `run`, and what that program starts
 itself; and an administrator of the computer. A copy of the records holds the values too: a backup,
-a snapshot of the disk. So does a recording of a screen on which a value was shown.
+a snapshot of the disk. So does a recording of a screen on which a value was shown. JobOS leaves the
+value out of the words that it reads there, where the name of the variable ends in `PASSWORD`,
+`TOKEN`, `SECRET` or `KEY` ([What is left out of the
+words](screen-words.md#what-is-left-out-of-the-words)).
 
 What an agent reads goes to its AI provider. JobOS gives the agent no tool that reads a value. That
 is a rule of its tools and no wall.

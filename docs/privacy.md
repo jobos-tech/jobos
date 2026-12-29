@@ -82,17 +82,19 @@ Windows did not let it remove because a program still had it open.
 What an agent looks at does leave the server's computer, as everything does that an agent reads: a
 picture of the screen, the words that stood on the screens, a transcript, a note, a statement or a
 list of computers that a tool returns goes to the AI provider that you set up in Hermes, or in the
-other agent that you gave the tools. Where the job has a time zone, an answer that holds a time
-names it. With every chat of the job's agent goes what the chat begins with: the job's name, the
-first 2,000 characters of the brief and, where you have set them, the description, your name and up
-to five other names ([What you set for a job](job.md#what-you-set-for-a-job)). What you clear there
-is not in the chats that begin in Hermes afterward. Another agent can keep it longer ([Giving
-another agent the recordings](agents.md#giving-another-agent-the-recordings)). With the daily pass
-switched on, the words of the day's screens go there every day without anybody asking for them, as
-one text of at most 12,000 characters, or of about twice that on a day on which the clock is put
-forward or back, unless you keep the pass from the screens with `--evening-screens off` ([The daily
-pass](agents.md#the-daily-pass)). With `--deliver TARGET` the day's record also goes through the
-service that you named, as every message of your agent does there.
+other agent that you gave the tools. Where JobOS knows a key, the number of a card or a password for
+what it is, it leaves it out of the words, and a picture shows it all the same ([What is left out of
+the words](screen-words.md#what-is-left-out-of-the-words)). Where the job has a time zone, an answer
+that holds a time names it. With every chat of the job's agent goes what the chat begins with: the
+job's name, the first 2,000 characters of the brief and, where you have set them, the description,
+your name and up to five other names ([What you set for a job](job.md#what-you-set-for-a-job)). What
+you clear there is not in the chats that begin in Hermes afterward. Another agent can keep it longer
+([Giving another agent the recordings](agents.md#giving-another-agent-the-recordings)). With the
+daily pass switched on, the words of the day's screens go there every day without anybody asking for
+them, as one text of at most 12,000 characters, or of about twice that on a day on which the clock
+is put forward or back, unless you keep the pass from the screens with `--evening-screens off` ([The
+daily pass](agents.md#the-daily-pass)). With `--deliver TARGET` the day's record also goes through
+the service that you named, as every message of your agent does there.
 
 JobOS itself sends [the variables of a job](job.md#the-variables-of-a-job) to no other computer. A
 program that you start with `jobos server env run` gets the values of Default and of the
@@ -104,7 +106,9 @@ the same, as you can. What they print goes to its AI provider then: names with `
 with a sign-in that may change something, and the page asks for one only when you press Copy or
 Show. With a sign-in that only reads (`jobos server page --read-only`) it gets the list of the
 variables, with their descriptions and without a value. With either sign-in the list of changes
-under Settings has the names of the variables that were added, changed or removed.
+under Settings has the names of the variables that were added, changed or removed. The server itself
+looks for the values of passwords, tokens and keys among the words on the screens of their job, and
+leaves them out there.
 
 Transcripts are made on the server's computer, by the recognizer that is installed there.
 `faster-whisper` works on that computer's processor. The first transcript fetches the model from

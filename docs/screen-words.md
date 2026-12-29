@@ -4,7 +4,7 @@
 
 This page is for whoever wants to find again what stood on a screen. After it you can have the
 server read the words on the recorded screens, search them, and keep a job or a computer out of the
-reading. It also says where these words are kept, and for how long.
+reading. It also says where these words are kept, for how long, and what is left out of them.
 
 The server reads the words that stood on the recorded screens and keeps them, so that you can find
 later when something was on a screen. It does so without being asked where the Python packages
@@ -97,14 +97,69 @@ reads those that show something new, up to 20 of a recording. A screen that neve
 in a film, it reads every thirty seconds. What stood there for some seconds only can be missing.
 
 The words lie in the server's records, the file `server.db` under `data`: each line with its time
-and its place on the screen. JobOS does not sort them: a password that was read on a screen is kept
-like any other word, and a backup or any other copy of that file holds them too. When
+and its place on the screen. A backup or any other copy of that file holds them too. When
 `keep_video_days` deletes the pictures, the words stay. They go when you delete the stretch in
 which they were recorded ([Deleting a stretch](privacy.md#deleting-a-stretch)), when a computer delivers the
 same recording again with other content, which is then read anew, and when they are older than
 `keep_days`. While a recording is read, its pictures lie in the directory `screen-text` under
 `state`, for your account alone. A server that is killed leaves them there until it is started
 again.
+
+## What is left out of the words
+
+A key, a password or the number of a card can stand on a screen that is recorded. Where JobOS knows
+one for what it is, it does not keep it among the words. A mark stands in its place, and the words
+around it stay:
+
+```
+Copy it now, it is not shown again: [key left out]
+DB_PASSWORD=[password left out]
+```
+
+You see the mark in Search and in the terminal, and your agent reads it. A search for the words of a
+mark does not find it. The mark says what stood there:
+
+| Mark | What stood there |
+|---|---|
+| `[key left out]` | a key of AWS, GitHub, GitLab, Slack, Stripe, OpenAI, Anthropic, Google, npm, PyPI or Hugging Face, which JobOS knows by its beginning; a line of a private key; or what stood behind a name such as `api_key` or `secret` |
+| `[token left out]` | a signed token, as web services use it for a sign-in; or what stood behind `token` or `Authorization: Bearer` |
+| `[password left out]` | what stood behind `password`; or the password within the address of a page or a database |
+| `[card number left out]` | the number of a card, where its check digit is right |
+| `[account number left out]` | the number of a bank account (IBAN), where its check digits are right |
+| `[variable left out]` | the value of a variable that you keep for the job, where its name ends in `PASSWORD`, `TOKEN`, `SECRET` or `KEY` ([The variables of a job](job.md#the-variables-of-a-job)) |
+
+What stands behind a name counts where it has eight characters or more and is no placeholder. The
+value of a variable has to have eight as well. It goes wherever it was read exactly as it is, so a
+password that is an ordinary word takes this word out of every screen of the job. There is no
+setting for any of this.
+
+Do not rely on it. These stay among the words:
+
+- A password without its name, as in a chat or in a table, and one behind a name that is not
+  English. JobOS takes it for a word like any other, unless you keep it for the job.
+- A password that is an ordinary word, where the line does not make it clear that it is the value:
+  `password: sunshine` can be a sentence too.
+- A key of another maker without its name.
+- What the recognizer misread too badly. For a trial 36 pictures of an editor, a terminal and a web
+  page were made, with about 1,900 keys, passwords and numbers that could be read. With `rapidocr` 7
+  of them stayed, in part or whole, and with Tesseract one in seven.
+
+**The picture still shows it,** in the recording and to an agent that looks at that moment. Pause
+the recording before you open such a thing, with `jobos client pause`. Where it was recorded all the
+same, delete that stretch ([Deleting a stretch](privacy.md#deleting-a-stretch)).
+
+Now and then JobOS takes something for a key or a password that is none. The mark shows where that
+was, and the picture shows what it was.
+
+The words that the server has already are gone over again when there is more to leave out: after an
+update that brings it, and each time that you add such a variable or change its value. The newest
+come first, in small steps between two recordings. The words that one computer gathers in a year of
+working days take a little more than half an hour, and longer while recordings wait to be read.
+When you remove a variable, or give it a value that is too short, the words that were left out for
+it do not come back, because JobOS does not have them any more. A copy of the records that was made
+before still has them.
+
+## Searching the words
 
 The view Search of the server's page finds the words and shows a picture of each place ([Looking at
 a day](page.md#looking-at-a-day)). In a terminal
