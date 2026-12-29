@@ -420,6 +420,7 @@ class Server:
         finally:
             connection.close()
         if response.status in (200, 201):
+            self.left_out = response.getheader("X-JobOS-Left-Out") == "1"
             return answer
         try:
             said = json.loads(answer)
@@ -694,6 +695,7 @@ def screen(settings: dict, args: dict) -> dict:
     told = {"at": _exactly(_in_seconds(at), clock), "clock": clock.said}
     try:
         picture = server.about_job("frame", at=_in_seconds(at), width=width, client=chosen)
+        left_out = {"left_out": True} if server.left_out else {}
     except No as no:
         if no.more.get("code") == "several_clients":
             raise _several(server, no.more.get("clients", [])) from None
@@ -710,7 +712,7 @@ def screen(settings: dict, args: dict) -> dict:
     # The file is named after the pairing that was asked for. Where a name stands for
     # several pairings and the server took the one that recorded, it is the newest of them.
     path = _keep(picture, server.job, at, chosen[-1] if chosen else None, server.mcp)
-    answer = {"path": str(path), **told,
+    answer = {"path": str(path), **told, **left_out,
               "note": "A JPEG file. Look at it with your image tool."}
     if name is not None:
         answer["computer"] = name

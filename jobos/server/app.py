@@ -30,7 +30,8 @@ For the owner, with the owner token and from this computer only:
                                               `.000` at exactly that moment, which gives the
                                               picture that was read then for its words;
                                               `client`, once or more, names the pairings to
-                                              look in
+                                              look in; the header `X-JobOS-Left-Out: 1` says
+                                              that something was left out then
     GET  /v1/owner/jobs/<job>/meetings        the meetings found in the recordings, each
                                               with whether the job's notes hold a record
                                               of it; with `open=1`, also those that may
@@ -606,6 +607,12 @@ class Service:
         clients = query.get("client")
         return timeline.frame(self.store, self.archive, job, at, clients, width, self.ffmpeg)
 
+    def left_out(self, job: str, query: dict[str, list[str]]) -> bool:
+        """Whether something was left out at the moment of the picture that `frame` gave for the
+        same query."""
+        return timeline.left_out(self.store, job, timeline.moment(query["at"][0]),
+                                 query.get("client"))
+
     def stop(self) -> dict:
         """Have the server end. The listener is ended by the thread that runs it and not by
         the one that answers here, so this request still gets its answer."""
@@ -754,6 +761,7 @@ class Handler(BaseHTTPRequestHandler):
         self._unread = self._length()
         self.of_page = False        # set by `page` for a request that it answers
         self.way = "program"        # which way a change was made; `page.admits` sets "page"
+        self.left_out = False       # whether the answer is the picture of such a moment
         self.sent: dict | None = None       # the body, where `page.admits` has read it
         try:
             if self.headers.get("Transfer-Encoding"):
@@ -802,6 +810,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(data)))
+        if self.left_out:
+            self.send_header("X-JobOS-Left-Out", "1")
         if self.close_connection:
             self.send_header("Connection", "close")
         self.end_headers()
@@ -888,9 +898,12 @@ class Handler(BaseHTTPRequestHandler):
                 return 200, service.revoke(match.group(1))
             match = re.fullmatch(r"/v1/owner/jobs/([^/]+)/(segments|timeline|frame)", path)
             if method == "GET" and match:
+                query = parse_qs(url.query)
                 if match.group(2) == "frame" and not self.of_page:
                     job_settings.give_a_picture(service.store, match.group(1))
-                answer = getattr(service, match.group(2))(match.group(1), parse_qs(url.query))
+                answer = getattr(service, match.group(2))(match.group(1), query)
+                self.left_out = (match.group(2) == "frame"
+                                 and service.left_out(match.group(1), query))
                 return 200, answer
             match = re.fullmatch(r"/v1/owner/jobs/([^/]+)/meetings(?:/([^/]+))?", path)
             if method == "GET" and match:

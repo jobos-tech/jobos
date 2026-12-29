@@ -446,6 +446,26 @@ def frame(store: Store, archive: Archive, job: str, at: float,
     raise absent(store, job, math.floor(at), clients, "the recording had stopped by that moment")
 
 
+def left_out(store: Store, job: str, at: float,
+             clients: Collection[str] | None = None) -> bool:
+    """Whether something was left out on the computer whose picture `frame` gave for the same
+    arguments, by the log of its windows (`jobos.server.front`). The picture can be a plain one
+    then. A whole second counts with all of it, and an exact moment by itself.
+
+    The first of the files says which computer that is. No other one is asked for: `frame` gives a
+    picture that was read at an exact moment also where no recording is known to hold the second.
+    """
+    try:
+        shown = next(_files(store, job, at, clients))["client"]
+    except TimelineError:
+        return False            # It was deleted since the picture was cut, and the log with it.
+    stands = computers(store.clients())
+    pairings = [client for client, computer in stands.items() if computer == stands[shown]]
+    until = at + (1 if isinstance(at, int) else 0.001)
+    return any(window["left_out"] and window["start"] < until and at < window["until"]
+               for window in store.front.between(pairings, at - LATE_SECONDS, until + LATE_SECONDS))
+
+
 def cut_frame(path: Path, offset: float, width: int | None, ffmpeg: str) -> bytes:
     """One picture from an archived video file: the first at or after `offset` seconds in,
     the file's first for an offset before its start. Empty when the file ends earlier, and

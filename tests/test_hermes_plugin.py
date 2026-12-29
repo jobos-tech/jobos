@@ -130,6 +130,9 @@ class Wire:
     def read(self):
         return self.body
 
+    def getheader(self, name):
+        return None             # What stands beside an answer is never more than its body here.
+
     def close(self):
         pass
 
