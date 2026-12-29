@@ -1,9 +1,10 @@
-"""`jobos server work`: what the recorded time of a job went to, on a day, on several days or for
-one piece of work.
+"""`jobos server work` and `jobos server piece`: what the recorded time of a job went to, and
+putting that right.
 
-Like the other managing commands it works on the server's records directly. It needs no server that
-runs, and it changes nothing. `jobos.server.work` says what a day, several days or one piece of work
-has, and its lengths are printed as they stand there.
+Like the other managing commands they work on the server's records directly and need no server that
+runs. `jobos.server.work` says what a day, several days or one piece of work has, and its lengths
+are printed as they stand there. `jobos.server.work_names` makes every change and has the rules for
+it. Whoever sits at the terminal is the person, so he may change everything.
 
 A title or a sentence can come from an agent that took it from a screen, on which anything can
 stand. So all of it is printed the way `tasks_cli` prints the words of a chat, and nothing in it
@@ -17,13 +18,16 @@ import argparse
 import contextlib
 import csv
 import io
+import re
 import sys
 import time
 from datetime import date, timedelta
 
 from jobos import paths
-from jobos.server import clock, run, tasks_cli, text_cli, text_engines, text_search, work, work_cut
+from jobos.server import (clock, run, tasks_cli, text_cli, text_engines, text_search, work,
+                          work_cut, work_names)
 from jobos.server.refused import Refused
+from jobos.server.store import Store
 
 WHY = {"still": ("Not counted: ", ", nothing changed on the screen"),
        "not_recorded": ("Not recorded: ", ""), "deleted": ("Deleted: ", "")}
@@ -71,6 +75,67 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     form.add_argument("--csv", action="store_true",
                       help="print a line for each piece of work and day, for a spreadsheet")
     show.set_defaults(run=guarded(_work), refuse=show.error)
+    _add_changes(actions, guarded)
+
+
+def _add_changes(actions: argparse._SubParsersAction, guarded) -> None:
+    change = actions.add_parser(
+        "piece", help="correct what the recorded time of a job went to",
+        description="Correct the pieces of work of a job. Each is named by the number that "
+                    "`jobos server work` shows. What you have changed no agent changes again.")
+    does = change.add_subparsers(dest="piece_action", metavar="ACTION", required=True)
+
+    one = does.add_parser(
+        "set", help="give a piece of work another title or sentence, or say whether it is work",
+        description="Give a piece of work another title, give it another sentence for a day, or "
+                    "say whether it is work. A piece that is no work is listed by itself and in no "
+                    "sum of work.")
+    _name_a_piece(one)
+    what = one.add_mutually_exclusive_group(required=True)
+    what.add_argument("--title", help="two to eight words for what is worked on")
+    what.add_argument("--sentence", metavar="TEXT",
+                      help="what was done on a day; an empty one takes the sentence away")
+    what.add_argument("--work", dest="counts", action="store_true", default=None)
+    what.add_argument("--no-work", dest="counts", action="store_false", default=None)
+    one.add_argument("--day", help="with --sentence: the day of which it tells (default: today)")
+    one.set_defaults(run=guarded(_set), refuse=one.error)
+
+    join = does.add_parser(
+        "join", help="have a piece of work count to another one",
+        description="Have a piece of work count to another one, on every day. `part` takes the two "
+                    "apart again.")
+    _name_a_piece(join)
+    join.add_argument("into", type=int, metavar="OTHER", help="the piece to which it counts then")
+    join.set_defaults(run=guarded(_join))
+
+    part = does.add_parser("part", help="have a joined piece of work count by itself again")
+    _name_a_piece(part)
+    part.set_defaults(run=guarded(_part))
+
+    put = does.add_parser(
+        "put", help="put recorded time into a piece of work, or out of every one",
+        description="Put the recorded time between two times of a day into a piece of work, into a "
+                    "new one, or out of every one. Time in which nothing changed on the screen "
+                    "counts from then on. Time that was not recorded cannot be put anywhere.")
+    put.add_argument("job")
+    put.add_argument("first", metavar="FROM",
+                     help="a time of the day such as 13:45, or a moment as `jobos server frame "
+                          "--at` takes it")
+    put.add_argument("until", metavar="TO", help="the same, where the time ends")
+    put.add_argument("--day", help="the day of the two times (default: today)")
+    where = put.add_mutually_exclusive_group(required=True)
+    where.add_argument("--piece", type=int, metavar="PIECE", help="into this piece")
+    where.add_argument("--title", help="into a new piece with this title")
+    where.add_argument("--out", action="store_true",
+                       help="out of every piece, so that it is in no sum")
+    where.add_argument("--again", action="store_true", help="back to what has no name")
+    put.set_defaults(run=guarded(_put))
+
+
+def _name_a_piece(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("job")
+    parser.add_argument("piece", type=int, metavar="PIECE",
+                        help="its number, as `jobos server work` shows it")
 
 
 @contextlib.contextmanager
@@ -365,6 +430,162 @@ def _say_piece(job: str, piece: dict, stopped: dict, by: clock.Clock,
         tasks_cli._say(f"  {_named(one['day']):20}   {work.length(one['minutes']):>10}   {times}")
         for sentence in one["sentences"]:
             tasks_cli._say(BELOW + tasks_cli._line(sentence["text"]))
+
+
+# What the person changes
+
+def _set(args: argparse.Namespace) -> int:
+    if args.day is not None and args.sentence is None:
+        args.refuse("--day goes with --sentence")
+    with _records(args.job) as (store, by, _, now):
+        was, more = _one(store, args.job, args.piece), {}
+        if args.sentence is not None:
+            more = {"day": text_cli._cli()._asked_day(args.day, now, by), "sentence": args.sentence}
+        if args.counts is not None and was["part_of"] is not None:
+            raise ValueError(f"{_called(was)} counts to {was['part_of']}, so say it of that one")
+        with _or_join(f"join {args.job} {args.piece}"):
+            work_names.set_piece(store, args.job, "person", args.piece, by, now, "command",
+                                 title=args.title, counts=args.counts, **more)
+        one = _one(store, args.job, args.piece)
+        spent = work.length(_minutes(store, args.job, args.piece))
+    if args.title is not None:
+        title, before = tasks_cli._line(one["title"]), tasks_cli._line(was["title"])
+        tasks_cli._say(f'Piece {args.piece} is called "{title}" now.'
+                       + (f' It was "{before}".' if before != title else ""))
+    elif args.counts is not None:
+        tasks_cli._say(f'"{tasks_cli._line(one["title"])}" is {"" if args.counts else "no "}work: '
+                       f'its {spent} are in {"the sums" if args.counts else "no sum"} of work.')
+    else:
+        what = "Changed" if args.sentence.strip() else "Took away"
+        tasks_cli._say(f"{what} the sentence of {_called(one)} for {_named(str(more['day']))}.")
+    return 0
+
+
+def _join(args: argparse.Namespace) -> int:
+    with _records(args.job) as (store, by, _, now):
+        _one(store, args.job, args.into)
+        piece = _one(store, args.job, args.piece)
+        work_names.join(store, args.job, "person", args.piece, args.into, now, "command")
+        to, on_the_day = _on_its_last_day(store, args.job, args.piece, by)
+    tasks_cli._say(f"{_called(piece)} counts to {_called(to)} now, on every day: {on_the_day}.")
+    tasks_cli._say(f"`jobos server piece part {args.job} {args.piece}` takes it apart again.")
+    return 0
+
+
+def _part(args: argparse.Namespace) -> int:
+    with _records(args.job) as (store, by, _, now):
+        piece = _one(store, args.job, args.piece)
+        if piece["part_of"] is None:
+            tasks_cli._say(f"{_called(piece)} is joined to no other one.")
+            return 0
+        work_names.join(store, args.job, "person", args.piece, None, now, "command")
+        _, on_the_day = _on_its_last_day(store, args.job, args.piece, by)
+    tasks_cli._say(f"{_called(piece)} counts by itself again: {on_the_day}.")
+    return 0
+
+
+def _put(args: argparse.Namespace) -> int:
+    with _records(args.job) as (store, by, settings, now):
+        if args.piece is not None:
+            _one(store, args.job, args.piece)
+        day = text_cli._cli()._asked_day(args.day, now, by)
+        first, until = _moment(args.first, day, by), _moment(args.until, day, by, ends=True)
+        still = _still(store, args.job, first, until, by, settings, now)
+        whose = "" if args.day is None else f" --day {args.day}"
+        with _or_join(f"put {args.job} {args.first} {args.until}{whose} --piece"):
+            piece = work_names.put(store, args.job, "person", [(first, until)], by, settings, now,
+                                   "command", piece=args.piece, title=args.title, out=args.out,
+                                   again=args.again)
+        day = by.date(first)
+        spent = f"{work.length((until - first) // 60)} of {_named(str(day))}"
+        if piece is not None:
+            called = _called(_one(store, args.job, piece))
+            has = work.length(_minutes(store, args.job, piece, *by.day(day)))
+    if args.again:
+        tasks_cli._say(f"{spent} have no name again.")
+    elif args.out:
+        tasks_cli._say(f"Took {spent} out of every piece of work.")
+    else:
+        tasks_cli._say(f"Put {spent} into a new piece of work, {called}." if args.title is not None
+                       else f"Put {spent} into {called}, which has {has} there now.")
+        if still:
+            spans = " and ".join(f"from {_span(*span, by)}" for span in still)
+            tasks_cli._say(f"Nothing had changed on the screen {spans}; it counts because you say "
+                           "so.")
+    return 0
+
+
+def _one(store: Store, job: str, piece: int) -> dict:
+    """The row of a piece of work, for a command that names it."""
+    try:
+        with store.transaction() as db:
+            return store.work.one(db, job, piece)
+    except Refused:
+        raise _no_piece(job, piece) from None
+
+
+def _called(piece: dict) -> str:
+    return f'{piece["id"]} "{tasks_cli._line(piece["title"])}"'
+
+
+@contextlib.contextmanager
+def _or_join(command: str):
+    """Where a title is refused because another piece has it, add the command that uses that piece.
+    `command` lacks the number."""
+    try:
+        yield
+    except Refused as error:
+        if error.code != "title_known":
+            raise
+        raise ValueError(f"{str(error).removesuffix('.')}: jobos server piece {command} "
+                         f"{error.more['piece']}") from None
+
+
+def _rows(store: Store, job: str, first: int = 0, last: int = work.LATEST) -> list[dict]:
+    with store.transaction() as db:
+        return store.work.rows(db, job, first, last)
+
+
+def _minutes(store: Store, job: str, piece: int, first: int = 0, last: int = work.LATEST) -> int:
+    """How much time from `first` up to `last` counts to a piece, or is its own where it is joined
+    to another."""
+    return sum(min(row["until"], last) - max(row["start"], first)
+               for row in _rows(store, job, first, last)
+               if piece in (row["work"], row["counts_to"])) // 60
+
+
+def _on_its_last_day(store: Store, job: str, piece: int, by: clock.Clock) -> tuple[dict, str]:
+    """The piece to which the time of a piece counts, and how much counts to that one on the last
+    day with time of this one."""
+    [*_, last] = (row for row in _rows(store, job) if row["work"] == piece)
+    day = by.date(last["until"] - 1)
+    minutes = _minutes(store, job, last["counts_to"], *by.day(day))
+    return _one(store, job, last["counts_to"]), f"{work.length(minutes)} on {day}"
+
+
+def _moment(text: str, day: date, by: clock.Clock, ends: bool = False) -> int:
+    """The moment that a person typed: a time of the day, or what `jobos server frame --at` takes. A
+    day `ends` at 24:00, which a clock shows as 00:00."""
+    if not re.fullmatch(r"\d{1,2}:\d\d", text):
+        return by.moment(text)
+    if ends and text in ("24:00", "00:00", "0:00"):
+        return by.day(day)[1]
+    return by.moment(f"{day}T{text:0>5}")
+
+
+def _still(store: Store, job: str, first: int, until: int, by: clock.Clock, settings: dict,
+           now: int) -> list[list[int]]:
+    """The time between two moments that does not count yet, because nothing changed on the screen.
+    The cut is asked for a part of the day alone, which reaches so far beyond the two that it sees
+    for how long that was so."""
+    far = 60 * (work_cut.NUMBERS.still + 1)
+    begins, ends = by.day(by.date(first))
+    begins, ends = max(begins, first - far), min(ends, until + far)
+    asked = text_search.asked(store, job, settings, begins, ends, now)
+    aside = work_cut.cut(asked, [(row["start"], row["until"])
+                                 for row in _rows(store, job, begins, ends)])["aside"]
+    return [[max(one, first), min(other, until)] for one, other, why, _ in aside
+            if why == "still" and one < until and other > first]
 
 
 # What is said of a day and of a time
