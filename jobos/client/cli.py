@@ -102,8 +102,15 @@ def _join(args: argparse.Namespace) -> int:
     dirs = paths.prepare(paths.dirs())
     known = pairing.load(dirs)
     if known is not None:
+        waiting = []
+        with contextlib.suppress(OSError):      # of which `jobos client leave` says more
+            waiting = run.unsent(dirs)
         print(f"jobos: this computer is paired with {known.server} for {_job(known)}. "
-              "Run `jobos client leave` first to pair it anew.", file=sys.stderr)
+              "Run `jobos client leave` first to pair it anew."
+              + (f" That offers the server {_recordings(waiting)} that it does not have yet. "
+                 "`jobos client leave --delete-recordings` deletes "
+                 f"{'it' if len(waiting) == 1 else 'them'} instead." if waiting else ""),
+              file=sys.stderr)
         return 1
     try:
         api = Api(args.server)

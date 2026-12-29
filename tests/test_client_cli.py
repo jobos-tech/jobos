@@ -19,7 +19,7 @@ from unittest import mock
 from jobos import about, autostart, cli, files, paths, ring
 from jobos.client import api as client_api
 from jobos.client import cli as client_cli
-from jobos.client import pairing
+from jobos.client import deletions, pairing
 from jobos.client import run as client_run
 from jobos.client.api import Refused, Unreachable
 from jobos.client.recorder import AlreadyRunning, helper_environment
@@ -204,6 +204,22 @@ class TwoComputers(unittest.TestCase):
         code, out, _ = self.client("leave")
         code, out, _ = self.client("leave")
         self.assertEqual((code, out.strip()), (0, "This computer was not paired."))
+
+    def test_a_paired_computer_is_told_first_what_leaving_does_with_its_recordings(self):
+        """Somebody who wants to pair it anew can have wanted them deleted."""
+        self.assertEqual(self.join()[0], 0)
+        refused = (f"jobos: this computer is paired with {self.url} for Acme Ltd. Run `jobos "
+                   "client leave` first to pair it anew.")
+        self.assertEqual(self.join(), (1, "", f"{refused}\n"))
+        for track, number, them in (("v", "1 recording (2.0 KB)", "it"),
+                                    ("a", "2 recordings (4.0 KB)", "them")):
+            self.record(track, T0)
+            self.assertEqual(self.join(), (1, "", (
+                f"{refused} That offers the server {number} that it does not have yet. `jobos "
+                f"client leave --delete-recordings` deletes {them} instead.\n")))
+        # Which of them a deletion holds back cannot be told then. Leaving says so.
+        deletions.deletions_file(self.client_dirs).write_text("no list")
+        self.assertEqual(self.join(), (1, "", f"{refused}\n"))
 
     def test_a_server_that_cannot_be_told_does_not_keep_the_computer_from_leaving(self):
         self.assertEqual(self.join()[0], 0)
