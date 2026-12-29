@@ -437,6 +437,13 @@ time is deleted all the same once the volume is back, and none of it is sent bef
 has deleted that time turns it away, and the computer deletes it then. Where the server has not
 answered yet or has refused, the computer deletes it by itself, whenever it comes back.
 
+On a computer that is not paired there is no server to ask. So where the directory holds no
+recording at all, the command says so and ends with an error, because the volume can be away. If it
+has deleted recordings of that time that were set aside, the deletion is written down, and what the
+volume holds is treated as above. If it has found nothing, it writes nothing down and names the line
+to run once the volume is back. Without that line, what the volume holds of that time is sent once
+the computer is paired again for the same job on the same server.
+
 Only their time tells such recordings from others. So if the clock of this computer is set back into
 a deleted stretch, what it records while the clock shows a time in that stretch is deleted as well.
 That does not end, whether the server has deleted the stretch or has refused to.

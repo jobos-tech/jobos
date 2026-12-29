@@ -305,13 +305,17 @@ def _delete_stretch(dirs: paths.Dirs, first: int, last: int | None, now: int, ye
     earlier = {one.id for one in deletions.entries(dirs)}
     known, found = pairing.load(dirs), deletions.held(dirs, first, last)
     beyond = deletions.out_of_reach(dirs, first, last)
-    lost = pairing.ring_unknown(dirs) is not None
+    lost, at = pairing.ring_unknown(dirs) is not None, pairing.ring_dir(dirs)
+    # The ring looks empty as well while the disk of the recordings is away. Where there is a server
+    # it turns away what the disk brings back, and without one nothing else tells of it. A recorder
+    # that still records elsewhere explains it. The deletion can empty the ring by itself, so this
+    # is looked at before.
+    empty = known is None and not lost and not beyond and not ring.list_segments(at)
     if known is None and not found and not beyond and not lost:
-        at = pairing.ring_dir(dirs)
-        if not ring.list_segments(at):
-            # So it looks as well while the disk of the recordings is away. The deletion is not
-            # written down for its return: nobody has been told what it would take, and a mistyped
-            # day would take what the disk brings back. A `--last` would name another time then.
+        if empty:
+            # The deletion is not written down for the disk's return: nobody has been told what it
+            # would take, and a mistyped day would take what the disk brings back. A `--last` would
+            # name another time then.
             begin, end = (datetime.fromtimestamp(one).isoformat() for one in (first, last or now))
             print(f"jobos: nothing was deleted. There is no recording at all in {at}, and this "
                   "computer is not paired with a server that could have one. If its recordings "
@@ -348,7 +352,7 @@ def _delete_stretch(dirs: paths.Dirs, first: int, last: int | None, now: int, ye
         print()         # below the sign that the terminal wrote for the Ctrl-C
         print(f"jobos: the command was ended before it was done. {stands}", file=sys.stderr)
         return 1
-    return _what_went(dirs, done, entry, refused, before)
+    return _what_went(dirs, done, entry, refused, before, empty)
 
 
 def _stretch(args: argparse.Namespace, now: int) -> tuple[int, int | None]:
@@ -505,10 +509,11 @@ def _agreed(plan: str, yes: bool) -> bool:
 
 
 def _what_went(dirs: paths.Dirs, done: deletions.Cleared, entry: deletions.Deletion,
-               refused: Exception | None, before: str | None) -> int:
+               refused: Exception | None, before: str | None, empty: bool) -> int:
     """Say what `jobos client delete` has deleted here and on the server, and what it has not.
     `refused` is why the server did not take the request now, and `before` whose pause was in force
-    when the command began (`pairing.whose_pause`). Returns the status of the command."""
+    when the command began (`pairing.whose_pause`). `empty` says that the ring held no recording
+    then and that there is no server to ask. Returns the status of the command."""
     now, trouble, whose = time.time(), [], pairing.whose_pause(dirs)
     if done.removed:
         print(f"Deleted here: {_number(done.removed)} from "
@@ -549,6 +554,12 @@ def _what_went(dirs: paths.Dirs, done: deletions.Cleared, entry: deletions.Delet
         trouble.append(
             "something of that time is still on this computer. Nothing of it is sent, and the "
             "recorder deletes it as soon as it can.")
+    if empty:
+        trouble.append(
+            f"there is no recording at all in {pairing.ring_dir(dirs)}. If the recordings of this "
+            "computer lie on a disk that is not connected, what they hold of that time is still "
+            "there. The deletion is written down: nothing of it is sent, and the recorder deletes "
+            "it once the disk is back.")
     if entry.answer is not None:
         left = entry.answer["unfinished"]
         if entry.answer["removed"] or not left:

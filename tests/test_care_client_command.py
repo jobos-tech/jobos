@@ -14,6 +14,7 @@ from jobos.client import deletions, pairing
 from jobos.client import run as client_run
 from jobos.server import cli as server_cli
 from tests import care_client_support as support
+from tests.documents import flat
 
 T0, NOW = support.T0, support.NOW
 
@@ -432,6 +433,79 @@ class WithoutARecorder(Deletes):
         pairing.clear(self.dirs)
         shutil.rmtree(self.root)
         self.assertEqual(self.delete("--last", "10m"), self.finds_none(NOW - 600, NOW)[0])
+
+    def taken_away(self):
+        """An empty directory in the place of the ring, whose disk is away. Returns what brings the
+        disk back, an hour later."""
+        disk = self.root.with_name("disk")
+        self.root.rename(disk)
+        self.root.mkdir()
+
+        def comes_back():
+            self.root.rmdir()
+            disk.rename(self.root)
+            self.clock.now += 3600
+
+        return comes_back
+
+    def test_behind_a_deletion_of_what_was_set_aside_an_empty_ring_is_named_too(self):
+        """What the disk holds of that time is neither sent nor kept once it is back: this deletion
+        is written down, because the person has agreed to what was found of it."""
+        self.recording("v", T0 + 300, ended=T0 + 500, where=self.aside())
+        pairing.clear(self.dirs)
+        comes_back = self.taken_away()
+        self.assertEqual(self.delete("--last", "10m"), (
+            1, "\n" + self.here(1, T0 + 300, T0 + 500) + LOGS,
+            f"jobos: there is no recording at all in {self.root}. If the recordings of this "
+            "computer lie on a disk that is not connected, what they hold of that time is still "
+            "there. The deletion is written down: nothing of it is sent, and the recorder deletes "
+            "it once the disk is back.\n"))
+        comes_back()
+        pairing.save(self.dirs, self.known)
+        self.server.kept.clear()
+        with self.assertLogs("jobos.client"):
+            client_run.log.info("a pass")
+            self.loop().step()
+        self.assertEqual((self.in_the_ring(), sorted(self.server.kept)), (self.before, self.before))
+
+    def test_what_was_never_written_down_is_sent_after_a_pairing_for_the_same_job(self):
+        """So the page has a person run the line that the command names."""
+        pairing.clear(self.dirs)
+        comes_back = self.taken_away()
+        self.assertEqual(self.delete("--last", "10m")[0], 1)
+        comes_back()
+        pairing.save(self.dirs, self.known)
+        self.server.kept.clear()
+        with self.assertLogs("jobos.client"):
+            self.loop().step()
+        self.assertLess(set(self.within), set(self.server.kept))
+        self.assertIn(
+            "On a computer that is not paired there is no server to ask. So where the directory "
+            "holds no recording at all, the command says so and ends with an error, because the "
+            "volume can be away. If it has deleted recordings of that time that were set aside, "
+            "the deletion is written down, and what the volume holds is treated as above. If it "
+            "has found nothing, it writes nothing down and names the line to run once the volume "
+            "is back. Without that line, what the volume holds of that time is sent once the "
+            "computer is paired again for the same job on the same server.",
+            flat("docs/privacy.md"))
+
+    def test_a_ring_that_the_deletion_has_emptied_was_not_empty(self):
+        pairing.clear(self.dirs)
+        status, _out, err = self.delete("--from", str(T0))
+        self.assertEqual((status, err, self.in_the_ring()), (0, "", []))
+
+    def test_of_the_ring_of_a_paired_computer_nothing_is_said(self):
+        """Its server has what was sent, and is asked."""
+        self.taken_away()
+        self.assertEqual(self.delete("--last", "10m")[::2], (0, ""))
+
+    def test_a_ring_that_is_not_found_is_named_once(self):
+        self.recording("v", T0 + 300, ended=T0 + 500, where=self.aside())
+        pairing.clear(self.dirs)
+        files.write_json(self.dirs.config / "recorder.json", {"root": f"{self.root}-elsewhere"})
+        status, _out, err = self.delete("--last", "10m")
+        self.assertEqual((status, err.count("jobos: ")), (1, 1))
+        self.assertNotIn("no recording at all", err)
 
     def test_a_paired_computer_without_a_recording_of_that_time_asks_its_server(self):
         for name in self.within:
