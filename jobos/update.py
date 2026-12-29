@@ -60,7 +60,7 @@ _NOUN = {"server": "server", "client": "recorder"}
 INSTALL_LINES = {
     "win32": "irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex",
     "": "curl -LsSf https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | sh"}
-"""The line of the README that installs JobOS, on Windows and on every other system."""
+"""The line of the guide that installs JobOS, on Windows and on every other system."""
 
 UPGRADE = ("tool", "upgrade", "jobos", "--reinstall-package", "jobos")
 """What uv is asked, in the words of the install scripts. It keeps the source, the Python and what

@@ -30,7 +30,7 @@ const HINT = "Passwords, keys, addresses and settings that the job's programs re
   "prod.";
 const ONLY_READS = "This sign-in only reads, so no value is shown.";
 
-/* Who can read a value, and what the line above it is for: the README's words, in short. */
+/* Who can read a value, and what the line above it is for: the guide's words, in short. */
 const WHO = [
   "An agent can be told to use this line. The value is then in no command and in no request to " +
     "its AI provider, unless the program prints it.",

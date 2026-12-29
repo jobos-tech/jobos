@@ -49,7 +49,7 @@ jobs:
       - run: python -B -m unittest -v $(python -B tests/parts.py ${{ matrix.part }} 3)
 
   macos:
-    # The oldest macOS that the README allows, and the newest.
+    # The oldest macOS that the guide allows, and the newest.
     runs-on: ${{ matrix.python == '3.13' && 'macos-15' || 'macos-latest' }}
     timeout-minutes: 25
     strategy:
@@ -74,7 +74,7 @@ jobs:
       # The command a person runs for the helper application, with the runner's own compiler.
       - run: python -B -m jobos client helper build
       # For the log: what the recorder finds of its needs where ffmpeg came from the package
-      # manager the README names. A runner lacks some of them, which is no failure here.
+      # manager the guide names. A runner lacks some of them, which is no failure here.
       - run: python -B -m jobos client check || true
 
   windows:
