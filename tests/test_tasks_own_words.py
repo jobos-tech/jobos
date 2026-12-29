@@ -197,6 +197,19 @@ class WhatStays(WritingCase):
         self.deliver(read(own(8, "No, it did not.", quote=QUOTE)))
         self.assertEqual(self.stands(5), [("yours", None)])
 
+    def test_what_he_took_from_the_list_his_answer_takes_off_it_like_any_other(self):
+        """To say "I do it myself" is no word against a rule. To bring the task back then is."""
+        task = self.filed(5, COUNT)
+        self.tasks.mine("acme", task)
+        self.deliver(read(own(6, "sure")))
+        self.assertEqual(self.stands(5), [("aside", "own_words")])
+        self.deliver(read({**own(6, ""), "author": "", "gone": True}))
+        self.assertEqual(self.stands(5), [("yours", None)], "it is his again without his answer")
+        self.deliver(read(own(7, "sure")))
+        self.tasks.mine("acme", task)
+        self.deliver(read(own(8, "and one thing more")))
+        self.assertEqual(self.stands(5), [("yours", None)])
+
     def test_a_draft_that_he_sends_closes_what_he_brought_back(self):
         words = "The returns are counted apart from Monday on."
         self.drafted(5, words, kept=1)
@@ -267,7 +280,7 @@ class AnEdit(WritingCase):
                 self.assertEqual((older["state"], older["why"], older["text"], older["closed"]),
                                  ("closed", "replaced", COUNT, self.clock.now))
                 self.assertEqual((newer["state"], newer["version"], newer["replaces"]),
-                                 ("new", 2, task))
+                                 ("yours" if state == "yours" else "new", 2, task))
 
     def test_what_was_closed_before_the_edit_stays_what_it_was(self):
         task = self.filed(5, COUNT)
@@ -285,6 +298,24 @@ class AnEdit(WritingCase):
         self.assertEqual(self.stands(5), [("yours", None)])
         self.group(own(6, "sure"))
         self.assertEqual(self.stands(5), [("yours", None)])
+
+    def test_so_is_that_of_one_that_he_brought_back_and_that_has_a_draft_since(self):
+        """No rule sets the message aside again, and no answer of his does."""
+        self.group(said(5, COUNT))
+        task = self.task(5)["id"]
+        self.tasks.mine("acme", task)
+        self.tasks.draft("acme", task, "The returns are counted apart.")
+        self.assertEqual(self.stands(5), [("ready", None)])
+        self.group(said(5, COUNT + " By noon, please."), own(6, "sure"))
+        self.assertEqual((self.task(5)["version"], self.stands(5)), (2, [("yours", None)]))
+
+    def test_so_is_that_of_one_that_he_took_from_the_list_and_his_answer_takes_it_off(self):
+        self.filed(5, COUNT)
+        self.tasks.mine("acme", self.task(5)["id"])
+        self.deliver(read(said(5, COUNT + " By noon, please.")))
+        self.assertEqual((self.task(5)["version"], self.stands(5)), (2, [("yours", None)]))
+        self.deliver(read(own(6, "sure")))
+        self.assertEqual(self.stands(5), [("aside", "own_words")])
 
     def test_where_no_task_is_filed_any_more_the_one_that_is_there_stays(self):
         task = self.filed(5, COUNT)

@@ -149,8 +149,9 @@ You answered in your own words
         sure, later today
 ```
 
-The second makes a task yours, also one that was closed. A task that you took stays under Yours
-until you end it, whatever you write in the chat.
+The second makes a task yours, also one that was closed. What you brought back like this stays under
+Yours until you end it, whatever you write in the chat. A task that you took while it was on the
+list goes aside like any other when you write there.
 
 After two days, what is set aside is closed. A message is closed at once when your answer quotes it
 and when its author deletes it.

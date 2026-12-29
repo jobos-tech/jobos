@@ -33,8 +33,18 @@ class ThePersonsOwn(Lines):
                                  ("yours", "you", None, None, None, "the report"))
                 self.assertEqual([draft["state"] for draft
                                   in self.tasks.task("acme", task)["drafts"]], ["superseded"])
-                self.assertEqual(self.row(task)["kept"], 1)
+                self.assertEqual(self.row(task)["kept"], int(state in ("aside", "closed")),
+                                 "what was off the list is not taken off it again")
                 self.assertEqual(self.tasks.tasks("acme", "yours")[0], shown)
+
+    def test_what_was_brought_back_once_stays_so(self):
+        """Also when an agent had it in between."""
+        task = self.filed()
+        self.put(task, "aside", why="own_words")
+        self.tasks.mine("acme", task)
+        self.put(task, "working")
+        self.tasks.mine("acme", task)
+        self.assertEqual(self.row(task)["kept"], 1)
 
     def test_it_leaves_one_line_however_often_it_is_said(self):
         task = self.filed()
@@ -43,12 +53,12 @@ class ThePersonsOwn(Lines):
         self.assertEqual(self.lines(), [("page", "task_taken", str(task))])
         self.assertEqual(changes.WHAT["task_taken"].format(task), f"took the task {task}")
 
-    def test_what_an_agent_left_with_the_person_becomes_theirs_too(self):
-        """From then on no message of their own takes it off the list."""
+    def test_what_an_agent_left_with_the_person_is_theirs_already(self):
         task = self.filed()
         self.put(task, "yours", missing="the count itself")
-        self.assertEqual(self.tasks.mine("acme", task)["missing"], "the count itself")
-        self.assertEqual((self.row(task)["kept"], len(self.lines())), (1, 1))
+        [before] = self.tasks.tasks("acme")
+        self.assertEqual(self.tasks.mine("acme", task), before)
+        self.assertEqual((self.row(task)["kept"], self.lines()), (0, []))
 
     def test_a_task_of_another_job_or_of_none_is_refused(self):
         task = self.filed()

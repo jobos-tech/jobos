@@ -211,13 +211,13 @@ where the reader found the address of the chat.
 Three buttons stand under an open task. No reply needed and Done close it. A click makes such a
 button ask, as in "Done?", and a second click closes the task, if it comes within three seconds and
 not within the first half second, so that a double click does not close one. I do it myself puts the
-task under Yours, where it stays until you end it. Below them the page says which messages of that
-chat are for you, and a click on one of three buttons changes that for the messages that come from
-then on.
+task under Yours, and what you write in its chat sets it aside like any other. Below them the page
+says which messages of that chat are for you, and a click on one of three buttons changes that for
+the messages that come from then on.
 
 Under the list the page counts [what JobOS set aside](tasks.md#what-is-set-aside-and-the-way-back),
 with the reasons. Show lists it, and beside a message that you may have answered stands what you
-wrote. Open again puts a task under Yours with one click.
+wrote. Open again puts a task under Yours with one click, and there it stays until you end it.
 
 The list is asked for again once a minute while the tab is in front. Where the last delivery of a
 reader failed, the page says so with the reader's reason. Where nothing waits for you, it says when

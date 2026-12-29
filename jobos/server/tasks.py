@@ -938,8 +938,8 @@ class Tasks:
         newer = self._version(db, key, chat, message, latest["version"] + 1, at)
         if newer is None or latest["state"] == "closed":
             return int(newer is not None), 0
-        if latest["kept"]:
-            self.put(db, newer, "yours", at, kept=1)
+        if latest["state"] == "yours" or latest["kept"]:
+            self.put(db, newer, "yours", at, kept=latest["kept"])
         self.put(db, latest["id"], "closed", at, why="replaced")
         return 1, 1
 
@@ -1048,15 +1048,18 @@ class Tasks:
         is open again, and one that somebody has or that has a draft is done by the person
         without it. -> the task.
 
-        It is `yours`, and `kept`: no later message of the person's own takes it off the list.
-        That leaves a line in the record of what was changed, as in `close`. A task that is so
-        already stays as it is and leaves none.
+        One that was off the list is `kept` from then on: the person brought it back, so no later
+        message of their own takes it off again. One that they took from the list is not. What
+        they write in its chat can be the answer to it, as to any other. It leaves a line in the
+        record of what was changed, as in `close`. A task that is `yours` already stays as it is
+        and leaves none.
         """
         with self._write() as db:
             task = self._found(job, identifier)
-            if task["state"] != "yours" or not task["kept"]:
+            if task["state"] != "yours":
                 at = self.clock()
-                self.put(db, task["id"], "yours", at, kept=1)
+                back = {"kept": 1} if task["state"] in ("aside", "closed") else {}
+                self.put(db, task["id"], "yours", at, **back)
                 changes.made(db, at, way, "task_taken", job, str(task["id"]))
             return _task(self._found(job, identifier))
 
