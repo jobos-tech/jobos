@@ -121,13 +121,14 @@ class Told(Case):
 
 
 class Encoder:
-    """What reads the feeder's pictures. It is gone once the test is."""
+    """What reads the feeder's stream, for the pictures in it. It is gone once the test is."""
 
     def __init__(self):
         self.pictures, self.over = [], False
 
     def write(self, data):
-        self.pictures.append(bytes(data))
+        if len(data) == len(PLAIN):
+            self.pictures.append(bytes(data))
         if self.over:
             raise BrokenPipeError
 

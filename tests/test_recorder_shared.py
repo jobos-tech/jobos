@@ -444,6 +444,19 @@ class Screen(unittest.TestCase):
         same_screen.assert_not_called()
 
 
+class DatedPictures(unittest.TestCase):
+    def test_the_times_in_the_stream_begin_with_the_first_picture(self):
+        """The feeder's clock says how long the computer has run, which can be months."""
+        out, moments = io.BytesIO(), iter([9_000_000.0, 9_000_000.0625, 9_000_001.5])
+        dated = shared.Dated(out, 4, 2, b"NV12", 15, clock=lambda: next(moments))
+        for value in (1, 2, 3):
+            dated.write(bytes([value]) * 12)
+        # Each cluster begins with its time: the element E7, eight bytes long.
+        said = [int.from_bytes(piece[8 + 1 + 8:][:8], "big")
+                for piece in out.getvalue().split(bytes.fromhex("1F43B675"))[1:]]
+        self.assertEqual(said, [0, 62, 1500])
+
+
 class Writer:
     """What a capture module uses of one of the supervisor's writers."""
 

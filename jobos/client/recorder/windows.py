@@ -7,10 +7,11 @@ which is this module run as a program:
     python -m jobos.client.recorder.windows screen FRONT FFMPEG WIDTH HEIGHT TURN FPS GRABBER
     python -m jobos.client.recorder.windows sound
 
-The screen feeder writes raw NV12 pictures to its standard output, the sound feeder 16-bit
-stereo samples at 48 kHz. While a window of an application can be seen that the person has left out
-of the recording, a plain picture takes the place of each one that the screen feeder reads. The
-directory FRONT has the list of those applications (`jobos.client.recorder.front`).
+The screen feeder writes NV12 pictures to its standard output, each with its time (`shared.Dated`),
+the sound feeder 16-bit stereo samples at 48 kHz. While a window of an application can be seen that
+the person has left out of the recording, a plain picture takes the place of each one that the
+screen feeder reads. The directory FRONT has the list of those applications
+(`jobos.client.recorder.front`).
 
 ffmpeg's `ddagrab` reads the screen through Desktop Duplication, which hands over a picture only
 when the screen has changed. The screen feeder writes the last picture again meanwhile, so a
@@ -366,27 +367,26 @@ class Capture(shared.Capture):
     def video_arguments(self):
         """The name of the encoder, and the arguments of the video writer from its input to
         its encoder."""
-        width, height, _ = self.mode
         if not self.encoder:
             # Once per run: the encoder that the settings name, or else the first one that
             # passes its test.
             named = self.cfg.get("video_encoder")
             self.encoder = named if named in ENCODERS else next(
                 name for name in ENCODERS if name == "libx264" or self.encodes(name))
-        # A picture's time is the moment it arrives, and every picture is kept as it comes:
-        # the feeder sends them when the screen changes, not at the rate named here.
-        return self.encoder, [
-            "-f", "rawvideo", "-pix_fmt", "nv12", "-video_size", f"{width & ~1}x{height & ~1}",
-            "-framerate", str(self.cfg["fps"]), *shared.COLORS,
-            "-use_wallclock_as_timestamps", "1", "-i", "-",
-            "-fps_mode", "passthrough", *self.encoder_arguments(self.encoder)]
+        return self.encoder, [*shared.COLORS, "-f", "matroska", "-i", "-",
+                              *self.encoder_arguments(self.encoder)]
 
     def encoder_arguments(self, name, gop=None):
-        """The arguments of the encoder, for a key frame every `gop` seconds, by default as many
-        as the settings say."""
+        """What the writer's ffmpeg is told behind its input, for a key frame every `gop` seconds,
+        by default as many as the settings say.
+
+        Every picture is kept as it comes, with the time that the feeder gives it: they come when
+        the screen changes, not at a fixed rate. The encoder has to count in milliseconds for that.
+        By itself it counts in ticks of the rate, and would move each picture to the nearest one."""
         values = {"crf": self.cfg["video_crf"], "preset": self.cfg["video_preset"],
                   "gop": gop or self.cfg["gop_seconds"]}
-        return [word.format(**values) for word in ENCODERS[name] + QUALITY]
+        return ["-fps_mode", "passthrough", "-enc_time_base", "1:1000",
+                *(word.format(**values) for word in ENCODERS[name] + QUALITY)]
 
     def encodes(self, name) -> bool:
         """Whether this computer can use the encoder. ffmpeg lists an encoder whether or not
@@ -663,6 +663,8 @@ def main(argv=None) -> int:
         if grabber == "ddagrab":
             still = grab_command(ffmpeg, *shape, fps, "gdigrab", once=True)
         size = (width & ~1) * (height & ~1) * 3 // 2        # one NV12 picture
+        # Before Python 3.13 `time.monotonic` counts in steps of 16 milliseconds here.
+        out = shared.Dated(out, width & ~1, height & ~1, b"NV12", fps, time.perf_counter)
         judge = front.Judge(front_windows.look, (width, height), Path(argv[1]),
                             gone_seconds=front_windows.GONE_SECONDS)
         try:

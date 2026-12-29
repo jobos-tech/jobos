@@ -4,6 +4,7 @@ The real ffmpeg gets a picture of eight patches by the arguments that the record
 system, and the film is read again.
 """
 
+import io
 import shutil
 import subprocess
 import sys
@@ -11,7 +12,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from jobos.client.recorder import linux, macos, supervisor, windows
+from jobos.client.recorder import linux, macos, shared, supervisor, windows
 from tests.color_patches import MARKS, PATCHES, coded, marks, middles, nv12, tiled
 
 FFMPEG = shutil.which("ffmpeg")
@@ -76,7 +77,9 @@ class TheFilmOf(unittest.TestCase):
         grab = windows.grab_command(FFMPEG, WIDTH, HEIGHT, 0, 10, "gdigrab", once=True)
         grab[grab.index("gdigrab") - 1:grab.index("desktop") + 1] = raw("bgra")
         writer = capture(windows, mode=(WIDTH, HEIGHT, 0), encoder="libx264")
-        self.write(writer.video_arguments()[1], self.run_program(grab, SCREEN))
+        handed = io.BytesIO()
+        shared.Dated(handed, WIDTH, HEIGHT, b"NV12", 10).write(self.run_program(grab, SCREEN))
+        self.write(writer.video_arguments()[1], handed.getvalue())
         self.shows_the_screen()
 
     def test_macos(self):

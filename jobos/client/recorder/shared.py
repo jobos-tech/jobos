@@ -524,6 +524,58 @@ class Grabber:
                 pipe.close()
 
 
+def element(ident: str, *content: bytes, more: int = 0) -> bytes:
+    """One element of a Matroska stream: which one it is, its length, and its content, of which
+    `more` bytes are still to be written behind this."""
+    length = sum(map(len, content)) + more
+    return b"".join((bytes.fromhex(ident), (1 << 56 | length).to_bytes(8, "big"), *content))
+
+
+class Dated:
+    """The output of a screen feeder that gives each picture its time.
+
+    ffmpeg dates raw pictures in whole ticks of their rate, which are tenths of a second for ten
+    pictures a second. Where they arrive near the middle of a tenth, two fall into one and none into
+    the next, and the film moves in jerks for as long as the feeder runs. A Matroska stream says the
+    time of each to the millisecond. It says the size, the form and the rate of the pictures as
+    well, so the writer's ffmpeg needs no word about them (`-f matroska -i -`).
+    """
+
+    def __init__(self, out, width, height, form, fps, clock=time.monotonic):
+        """`form` is the four letters by which ffmpeg knows the form of a raw picture, such as
+        `b"I420"`."""
+        def number(value):
+            return int(value).to_bytes(8, "big")
+        self.out, self.clock, self.began = out, clock, None
+        picture = element("B0", number(width)) + element("BA", number(height)) \
+            + element("2EB524", form)                                       # its color space
+        track = b"".join((
+            element("D7", b"\1"), element("73C5", b"\1"), element("83", b"\1"),     # one video
+            element("86", b"V_UNCOMPRESSED"),
+            element("23E383", number(1e9 / fps)),                           # nanoseconds
+            element("E0", picture)))
+        # The segment has no end that is known beforehand.
+        self.head = b"".join((element("1A45DFA3", element("4282", b"matroska")),
+                              bytes.fromhex("18538067 01FFFFFFFFFFFFFF"),
+                              element("1654AE6B", element("AE", track))))
+
+    def write(self, picture) -> None:
+        """Write one picture with the present time, as a cluster of its own."""
+        now = self.clock()
+        if self.began is None:
+            self.began = now
+            self.out.write(self.head)
+        stamp = element("E7", round((now - self.began) * 1000).to_bytes(8, "big"))
+        # A block of the first track, no time beyond that of the cluster, and a picture that needs
+        # no other one.
+        block = element("A3", b"\x81\0\0\x80", more=len(picture))
+        self.out.write(element("1F43B675", stamp, block, more=len(picture)))
+        self.out.write(picture)
+
+    def flush(self) -> None:
+        self.out.flush()
+
+
 def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=(),
                 clock=time.monotonic, sleep=time.sleep, strict=False, judge=None, plain=None):
     """Write the pictures of the grabbing program `command` to `out`: each new one, and the

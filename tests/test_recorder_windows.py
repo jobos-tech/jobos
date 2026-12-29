@@ -10,6 +10,7 @@ import contextlib
 import ctypes
 import hashlib
 import io
+import json
 import os
 import shutil
 import signal
@@ -30,7 +31,7 @@ from jobos.client import recorder
 from jobos.client.recorder import front, front_windows, shared
 from jobos.client.recorder import windows as W
 
-FFMPEG = shutil.which("ffmpeg")
+FFMPEG, FFPROBE = shutil.which("ffmpeg"), shutil.which("ffprobe")
 ENCODES = W.Capture.encodes
 
 
@@ -142,8 +143,8 @@ class Recording(WithCapture):
             "1080", "0", "15", "ddagrab", "first"])
         self.assertEqual(self.audio.command, [*program, "sound"])
         arguments = " ".join(self.video.arguments)
-        self.assertIn("-f rawvideo -pix_fmt nv12 -video_size 1920x1080 -framerate 15", arguments)
-        self.assertIn("-c:v h264_qsv -global_quality 28", arguments)
+        self.assertIn("-f matroska -i - -fps_mode passthrough -enc_time_base 1:1000 "
+                      "-c:v h264_qsv -global_quality 28", arguments)
         self.assertIn("expr:gte(t,n_forced*2)", arguments)
         self.assertEqual((self.video.encoder, self.capture.audio_maps),
                          ("h264_qsv", ("[far]", "[near]")))
@@ -166,7 +167,6 @@ class Recording(WithCapture):
         self.video.feeder.code = 0          # as the screen feeder ends when the shape changes
         self.tick()
         self.assertEqual(self.video.command[-6:-1], ["ffmpeg.exe", "1081", "1921", "1", "15"])
-        self.assertIn("-video_size 1080x1920", " ".join(self.video.arguments))
         self.assertEqual(self.capture.signal(None), "1081x1921")
 
     def test_lock_pause_and_unpairing_stop_both_writers(self):
@@ -387,23 +387,74 @@ class Recording(WithCapture):
                 word = next(word for word in arguments if word in ("-forced_idr", "-forced-idr"))
                 self.assertEqual(arguments[arguments.index(word) + 1], "1", name)
 
-    @unittest.skipUnless(FFMPEG, "needs ffmpeg")
-    def test_ffmpeg_takes_the_feeders_pictures_with_the_writers_arguments(self):
+    def test_an_encoder_is_tested_with_all_that_the_writer_tells_it(self):
+        """So one that cannot do with it is not chosen, and is not found out by the film."""
+        with mock.patch.object(W.subprocess, "run") as run:
+            ENCODES(self.capture, "h264_qsv")
+        self.tick()
+        self.assertEqual(self.video.encoder, "h264_qsv")
+        words = " ".join(self.video.arguments).partition(" -i - ")[2]
+        # But for the key frames, of which the test asks for one after half a second.
+        words = words.replace("n_forced*2)", "n_forced*0.5)")
+        self.assertIn(f" {words} -f framecrc -", " ".join(run.call_args.args[0]))
+
+    def film(self, pictures, times):
+        """The file that the video writer's ffmpeg makes of NV12 pictures of 64 by 48 pixels, which
+        the program of the screen feeder writes at `times`. The screen has 65 by 49."""
         self.mode, self.encoding = (65, 49, 0), set()
         self.tick()
-        luma, chroma = 64 * 48, 64 * 48 // 2
-        pictures = b"".join(bytes([40 * n]) * luma + bytes([128]) * chroma for n in range(1, 6))
-        target = self.root / "v.mkv"
-        made = subprocess.run(
-            [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-             *self.video.arguments, "-f", "matroska", str(target)],
-            input=pictures, capture_output=True, timeout=120)
-        self.assertEqual((made.returncode, made.stderr), (0, b""))
+        path = self.root / "v.mkv"
+        run = subprocess.Popen(
+            [FFMPEG, "-hide_banner", "-loglevel", "error", "-y", *self.video.arguments,
+             "-f", "matroska", str(path)], stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+
+        def feeds(command, size, out, *_, **__):
+            for picture, moment in zip(pictures, times, strict=True):
+                self.assertEqual(len(picture), size)
+                out.clock = lambda: 1000.0 + moment
+                out.write(picture)
+            return 0
+        with mock.patch.object(W, "feed_screen", feeds), mock.patch.object(front, "Judge"), \
+                mock.patch.object(W.sys, "stdout", mock.Mock(buffer=run.stdin)):
+            command = self.video.command
+            self.assertEqual(W.main(command[command.index("screen"):]), 0)
+        _, said = run.communicate(timeout=120)
+        self.assertEqual((run.returncode, said), (0, b""))
+        return path
+
+    @unittest.skipUnless(FFMPEG and FFPROBE, "needs ffmpeg and ffprobe")
+    def test_a_picture_keeps_its_time_also_in_the_middle_of_a_tick(self):
+        """At 15 pictures a second a tick lasts 67 milliseconds. ffmpeg would move each picture to
+        the nearest one: two that were taken around the middle of a tick would have the same
+        time, and none the next."""
+        times = [0.0, 0.099, 0.168, 0.235, 0.301, 0.366, 1.367, 2.402]
+        path = self.film([bytes([25 * n]) * (64 * 48 * 3 // 2) for n in range(1, 9)], times)
+        found = json.loads(subprocess.run(
+            [FFPROBE, "-v", "error", "-show_entries", "packet=pts_time,flags:stream=r_frame_rate",
+             "-of", "json", str(path)], capture_output=True, check=True, timeout=120).stdout)
+        self.assertEqual(sorted(float(one["pts_time"]) for one in found["packets"]), times)
+        # A key frame begins every two seconds here, by the time and not by the number.
+        self.assertEqual([float(one["pts_time"]) for one in found["packets"]
+                          if "K" in one["flags"]], [0.0, 2.402])
+        self.assertEqual(found["streams"], [{"r_frame_rate": "15/1"}])
+
+    @unittest.skipUnless(FFMPEG, "needs ffmpeg")
+    def test_ffmpeg_takes_the_feeders_pictures_with_the_writers_arguments(self):
+        # Blue, then red. The two parts of color of a dot stand beside each other in NV12.
+        light = 64 * 48
+        colors = (200, 110), (90, 210)
+        given = [bytes([100]) * light + bytes(color) * (light // 4) for color in colors]
         back = subprocess.run(
-            [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(target),
+            [FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-i",
+             str(self.film(given, [0.0, 0.1])),
              "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "nv12", "-"],
             capture_output=True, timeout=120)
-        self.assertEqual((back.returncode, len(back.stdout)), (0, len(pictures)))
+        self.assertEqual((back.returncode, len(back.stdout)), (0, len(b"".join(given))))
+        for start, color in zip((light, light + len(given[0])), colors, strict=True):
+            for part, value in enumerate(color):
+                found = back.stdout[start + part:start + light // 2:2]
+                self.assertLess(max(found) - min(found), 5)     # one color in the whole picture
+                self.assertEqual(found[0] > 128, value > 128)
 
     @unittest.skipUnless(FFMPEG, "needs ffmpeg")
     def test_x264_does_not_hold_back_more_pictures_where_there_are_more_processors(self):
@@ -419,8 +470,10 @@ class Recording(WithCapture):
             reader = threading.Thread(target=lambda: out.append(encoder.stdout.read(1)))
             reader.start()
             try:
-                encoder.stdin.write(bytes(640 * 360 * 3 // 2) * 16)
-                encoder.stdin.flush()       # and no end: ffmpeg would give all that it holds
+                fed = shared.Dated(encoder.stdin, 640, 360, b"NV12", 10, iter(range(16)).__next__)
+                for _ in range(16):
+                    fed.write(bytes(640 * 360 * 3 // 2))
+                fed.flush()     # and no end: ffmpeg would give all that it holds
                 reader.join(30)
                 self.assertEqual([len(first) for first in out], [1])
             finally:
@@ -538,7 +591,8 @@ class Feeders(unittest.TestCase):
         self.assertEqual(command, W.grab_command("ffmpeg.exe", 1081, 1921, 1, 15, "ddagrab"))
         self.assertEqual(still,
                          W.grab_command("ffmpeg.exe", 1081, 1921, 1, 15, "gdigrab", once=True))
-        self.assertEqual((size, to), (1080 * 1920 * 3 // 2, out))
+        self.assertEqual((size, to.out), (1080 * 1920 * 3 // 2, out))
+        self.assertIs(to.clock, time.perf_counter)
         with mock.patch.object(W, "display_mode", return_value=(1081, 1921, 1)):
             self.assertTrue(same_screen())
         with mock.patch.object(W, "display_mode", return_value=(1921, 1081, 0)):
@@ -645,14 +699,15 @@ LOSES_THE_SCREEN = """
 
 
 class Pipe:
-    """The encoder's end of the screen feeder's pipe. It keeps the pictures it is given, and
-    is gone once `count` of them were `wanted`."""
+    """The encoder's end of the screen feeder's pipe. It keeps the pictures it is given without
+    what the stream says of them, and is gone once `count` of them were `wanted`."""
 
     def __init__(self, wanted=None, count=1):
         self.wanted, self.left, self.pictures = wanted, count, []
 
     def write(self, data):
-        self.pictures.append(bytes(data))
+        if len(data) == SIZE:
+            self.pictures.append(bytes(data))
         self.left -= data == self.wanted
         if not self.left:
             raise BrokenPipeError
