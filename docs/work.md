@@ -48,15 +48,16 @@ A name belongs to a *piece of work*. That is something you work on, over as many
 It has a number and a title, and for each day its time and a sentence on what was done.
 
 ```
-jobos server piece put acme 11:00 11:40 --day 2026-03-10 --title "Booking rules for returns"
-jobos server piece put acme 14:10 15:05 --day 2026-03-10 --piece 14
+jobos server piece put acme 09:02 10:09 --day 2026-03-10 --title "Booking rules for returns"
+jobos server piece put acme 10:09 10:25 --day 2026-03-10 --piece 14
 jobos server piece set acme 14 --day 2026-03-10 --sentence "Wrote the exception for damaged goods."
 ```
 
 The first line begins a piece of work and prints its number, here 14. The second puts more time
 into it, and the third says what was done on that day. Without `--day` each of them is about today.
-A time that was not recorded in the middle of a stretch cannot be put anywhere, so give the parts
-before and after it one by one. A day that has its names is listed like this:
+Type the two times of a stretch as the list has them: what does not count within it stays out. Any
+other two times mean all that was recorded between them, and are refused where something was not. A
+day that has its names is listed like this:
 
 ```
 Tuesday 2026-03-10, acme: 6 h 10 min of work in 5 pieces.

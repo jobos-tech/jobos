@@ -93,6 +93,15 @@ PIECES = {
 """The pieces of work of the Tuesday by their numbers: the title, the times and the sentence."""
 
 
+ROWS = ("Seven pallets in the yard", "Ask the driver for his note", "The invoice came twice",
+        "Move the cartons upstairs", "No label on the third one", "Quota for the next quarter",
+        "Who has the key of gate four", "Print a list of suppliers")
+"""What stands on a screen one after the other."""
+
+STAYS = "Everything about the warehouse that has to be known by whoever works there on a weekend"
+"""What stands below it all the time, so that the words of the screen stay much the same."""
+
+
 class Named(CommandCase, work_records_case.Tuesday):
     """The Tuesday with its names."""
 
@@ -102,18 +111,22 @@ class Named(CommandCase, work_records_case.Tuesday):
             self.piece(title, *spans, id=number)
             self.sentence(number, sentence, *spans)
 
-    def on_the_screen(self, day: int, first: str, last: str, title: str | None) -> None:
+    def on_the_screen(self, day: int, first: str, last: str, title: str | None,
+                      *same: str) -> None:
         """Have `desk` record a time so many days after the Tuesday, with a title on the screen all
-        the time or with one that nobody has read."""
-        apart = 86400 * day
+        the time or with none, where nobody has read it. Below it another row stands in each
+        recording, but in those that begin at the times `same` the row of the one before."""
+        apart, row = 86400 * day, ""
         for start in range(at(first), at(last), ring.PERIOD):
             ends = min(start + ring.PERIOD, at(last))
             begun = {"client": DESK, "name": ring.segment_name("v", start + apart),
                      "start": start + apart, "sha256": f"{start + apart:064x}"}
             self.store.record_segment(DESK, "acme", begun["name"], "v", begun["start"], 10,
                                       begun["sha256"], ends + apart - 1)
+            if work_case.shown(start) not in same:
+                row = ROWS[start // ring.PERIOD % len(ROWS)]
             if title is not None:
-                lines = [line(title, top=20), line(f"Row {start} of the text")]
+                lines = [line(title, top=20), line(row), line(STAYS, top=400)]
                 self.store.screen_text.write(begun, ENGINE, size=SIZE, read=[[0, lines]],
                                              chosen=[[0, 0, 1000 * (ends - start), 1]])
 

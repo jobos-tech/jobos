@@ -114,9 +114,11 @@ def _add_changes(actions: argparse._SubParsersAction, guarded) -> None:
 
     put = does.add_parser(
         "put", help="put recorded time into a piece of work, or out of every one",
-        description="Put the recorded time between two times of a day into a piece of work, into a "
-                    "new one, or out of every one. Time in which nothing changed on the screen "
-                    "counts from then on. Time that was not recorded cannot be put anywhere.")
+        description="Put recorded time of a day into a piece of work, into a new one, or out of "
+                    "every one. The two times of a stretch that `jobos server work` lists mean "
+                    "what counts of it. Any other two mean all of the time between them, and then "
+                    "time in which nothing changed on the screen counts too. Time that was not "
+                    "recorded cannot be put anywhere.")
     put.add_argument("job")
     put.add_argument("first", metavar="FROM",
                      help="a time of the day such as 13:45, or a moment as `jobos server frame "
@@ -262,14 +264,24 @@ def _say_rest(answer: dict, by: clock.Clock) -> None:
     if unchecked:
         tasks_cli._say("Counts whole, because not all of its words are read: "
                        + ", ".join(_span(one["from"], one["to"], by) for one in unchecked))
-    stretches = [*answer["unnamed"], *answer["out"],
-                 *(stretch for one in answer["pieces"] for stretch in one["stretches"])]
-    aside = sorted([*(one[:3] for one in answer["aside"]),
-                    *(gap for one in stretches for gap in one["gaps"])])
+    aside = _aside(answer)
     for why, (before, after) in WHY.items():
         spans = [_span(begins, ends, by) for begins, ends, its in aside if its == why]
         if spans:
             tasks_cli._say(before + ", ".join(spans) + after)
+
+
+def _stretches(answer: dict) -> list[dict]:
+    """Every stretch that the list of a day has, with a name or without."""
+    return [*answer["unnamed"], *answer["out"],
+            *(stretch for one in answer["pieces"] for stretch in one["stretches"])]
+
+
+def _aside(answer: dict) -> list[list]:
+    """What of a day does not count, each as `[from, to, why]`, between its stretches and in
+    them."""
+    return sorted([*(one[:3] for one in answer["aside"]),
+                   *(gap for one in _stretches(answer) for gap in one["gaps"])])
 
 
 def _what(stretch: dict, waits: bool) -> str:
@@ -491,14 +503,15 @@ def _put(args: argparse.Namespace) -> int:
             _one(store, args.job, args.piece)
         day = text_cli._cli()._asked_day(args.day, now, by)
         first, until = _moment(args.first, day, by), _moment(args.until, day, by, ends=True)
-        still = _still(store, args.job, first, until, by, settings, now)
+        day = by.date(first)
+        times, still = _meant(store.work.day(args.job, day, by, settings, now), first, until)
         whose = "" if args.day is None else f" --day {args.day}"
         with _or_join(f"put {args.job} {args.first} {args.until}{whose} --piece"):
-            piece = work_names.put(store, args.job, "person", [(first, until)], by, settings, now,
-                                   "command", piece=args.piece, title=args.title, out=args.out,
+            piece = work_names.put(store, args.job, "person", times, by, settings, now, "command",
+                                   piece=args.piece, title=args.title, out=args.out,
                                    again=args.again)
-        day = by.date(first)
-        spent = f"{work.length((until - first) // 60)} of {_named(str(day))}"
+        minutes = sum(ends - begins for begins, ends in times) // 60
+        spent = f"{work.length(minutes)} of {_named(str(day))}"
         if piece is not None:
             called = _called(_one(store, args.job, piece))
             has = work.length(_minutes(store, args.job, piece, *by.day(day)))
@@ -565,28 +578,31 @@ def _on_its_last_day(store: Store, job: str, piece: int, by: clock.Clock) -> tup
 
 
 def _moment(text: str, day: date, by: clock.Clock, ends: bool = False) -> int:
-    """The moment that a person typed: a time of the day, or what `jobos server frame --at` takes. A
-    day `ends` at 24:00, which a clock shows as 00:00."""
-    if not re.fullmatch(r"\d{1,2}:\d\d", text):
+    """The moment that a person typed: a time of the day as the list prints it, with its offset
+    where it comes twice, or what `jobos server frame --at` takes. A day `ends` at 24:00, which a
+    clock shows as 00:00."""
+    typed = re.fullmatch(r"(\d{1,2}:\d\d) ?([+-]\d\d:\d\d)?", text)
+    if typed is None:
         return by.moment(text)
     if ends and text in ("24:00", "00:00", "0:00"):
         return by.day(day)[1]
-    return by.moment(f"{day}T{text:0>5}")
+    return by.moment(f"{day}T{typed[1]:0>5}{typed[2] or ''}")
 
 
-def _still(store: Store, job: str, first: int, until: int, by: clock.Clock, settings: dict,
-           now: int) -> list[list[int]]:
-    """The time between two moments that does not count yet, because nothing changed on the screen.
-    The cut is asked for a part of the day alone, which reaches so far beyond the two that it sees
-    for how long that was so."""
-    far = 60 * (work_cut.NUMBERS.still + 1)
-    begins, ends = by.day(by.date(first))
-    begins, ends = max(begins, first - far), min(ends, until + far)
-    asked = text_search.asked(store, job, settings, begins, ends, now)
-    aside = work_cut.cut(asked, [(row["start"], row["until"])
-                                 for row in _rows(store, job, begins, ends)])["aside"]
-    return [[max(one, first), min(other, until)] for one, other, why, _ in aside
-            if why == "still" and one < until and other > first]
+def _meant(answer: dict, first: int, until: int) -> tuple[list, list]:
+    """The parts of a day that a person means by two times, and what of them counts only because he
+    named it.
+
+    Where the two are those of a stretch in the list of the day, he means what counts of it, and its
+    gaps stay out. Any other two mean all of the time between them, also that in which nothing
+    changed on the screen."""
+    for one in _stretches(answer):
+        if (one["from"], one["to"]) == (first, until):
+            edges = [first, *(edge for *gap, _ in one["gaps"] for edge in gap), until]
+            return [part for part in zip(edges[::2], edges[1::2]) if part[0] < part[1]], []
+    return [(first, until)], [[max(begins, first), min(ends, until)]
+                              for begins, ends, why in _aside(answer)
+                              if why == "still" and begins < until and ends > first]
 
 
 # What is said of a day and of a time

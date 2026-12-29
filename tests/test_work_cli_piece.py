@@ -165,6 +165,48 @@ class Put(ChangeCase):
         self.assertIn('into 17 "Photographs of the shelves", which has 34 min there now.',
                       self.changed("put", "acme", "13:45", "13:54", "--piece", "17"))
 
+    def test_a_line_of_the_list_is_taken_as_it_is_typed(self):
+        """What does not count within it stays out, and nothing counts that he has not said."""
+        self.assertIn("      09:02 to 10:25 (1 h 15 min), 11:00 to 11:40, 14:10 to 15:05",
+                      self.rows())
+        self.assertEqual(self.changed("put", "acme", "09:02", "10:25", "--piece", "16"),
+                         'Put 1 h 15 min of Tuesday 2026-03-10 into 16 "Count of the north '
+                         'shelves", which has 2 h 10 min there now.\n')
+        self.changed("put", "acme", "09:02", "10:25", "--out")
+        self.assertIn("      09:02 to 10:25 (1 h 15 min)  booking-rules.md - Editor", self.rows())
+        self.assertEqual(self.changed("put", "acme", "09:02", "10:25", "--again"),
+                         "1 h 15 min of Tuesday 2026-03-10 have no name again.\n")
+        self.assertIn("      09:02 to 10:09 (59 min)  booking-rules.md - Editor", self.rows())
+        self.assertIn("Put 59 min of ",
+                      self.changed("put", "acme", "09:02", "10:09", "--piece", "14"))
+
+    def test_so_is_one_in_which_nothing_changed_for_a_while(self):
+        """Nothing changes for ten minutes, and nothing is recorded for the next two."""
+        self.on_the_screen(-1, "14:00", "14:16", "Notes - Editor", "14:10", "14:15")
+        self.on_the_screen(-1, "14:18", "15:00", "Notes - Editor")
+        monday = ["--day", "2026-03-09"]
+        self.assertIn("      14:00 to 15:00 (48 min)  Notes - Editor", self.rows(*monday))
+        self.assertEqual(self.changed("put", "acme", "14:00", "15:00", *monday, "--piece", "9"),
+                         'Put 48 min of Monday 2026-03-09 into 9 "Mail and small requests", which '
+                         "has 48 min there now.\n")
+        self.assertIn("      14:00 to 15:00 (48 min)", self.rows(*monday))
+
+    def test_two_other_times_mean_all_that_lies_between_them(self):
+        self.assertEqual(self.changed("put", "acme", "11:05", "11:20", "--piece", "16"),
+                         'Put 15 min of Tuesday 2026-03-10 into 16 "Count of the north shelves", '
+                         "which has 1 h 10 min there now.\n")
+        self.assertIn("Nothing is recorded from 09:48 to 09:56,",
+                      self.refused("put", "acme", "09:02", "10:24", "--piece", "16"))
+        self.assertIn("Nothing is recorded from 09:48 to 09:56,",
+                      self.refused("put", "acme", "09:03", "10:25", "--piece", "16"))
+        self.on_the_screen(-1, "14:00", "15:00", "Notes - Editor", "14:10", "14:15")
+        self.assertEqual(
+            self.changed("put", "acme", "14:00", "14:59", "--day", "2026-03-09", "--piece", "9"),
+            'Put 59 min of Monday 2026-03-09 into 9 "Mail and small requests", which has 59 min '
+            "there now.\n"
+            "Nothing had changed on the screen from 14:06 to 14:20; it counts because you say "
+            "so.\n")
+
     def test_time_in_which_nothing_changed_counts_because_he_says_so(self):
         self.assertEqual(
             self.changed("put", "acme", "13:54", "14:10", "--piece", "14"),
@@ -319,6 +361,18 @@ class WhereTheClockChanges(ChangeCase):
             self.assertEqual(day, date(2026, 3, 10))
             said = self.refused("put", "acme", "02:30", "03:30", "--piece", "9")
             self.assertIn("comes twice on 2026-03-10", said)
+
+    def test_it_is_taken_with_its_offset_as_the_list_prints_it(self):
+        by = clock.Clock("acme", "Region/City", True, lambda moment: 7200 if moment < at("02:00")
+                         else 3600)
+        with mock.patch.object(clock, "of", return_value=by):
+            self.on_the_screen(0, "01:30", "02:30", "Night - Editor")
+            line = "      02:30 +02:00 to 02:30 +01:00  Night - Editor"
+            self.assertIn(line, self.rows())
+            for first, last in (("02:30 +02:00", "02:30 +01:00"), ("02:30+02:00", "2:30+01:00")):
+                with self.subTest(first=first):
+                    self.assertIn("Put 1 h of Tuesday 2026-03-10 into 9 ", self.changed(
+                        "put", "acme", first, last, "--piece", "9"))
 
 
 if __name__ == "__main__":
