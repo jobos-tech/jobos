@@ -1,5 +1,11 @@
 # Notes: what is known about a job
 
+[All pages of the guide](README.md)
+
+This page is for whoever wants something about a job to be known the next time, to a person or to
+the job's agent. After it you can write down what the job is about, add facts and documents, and
+find, read and remove what the agent has written.
+
 The server keeps notes for each job: what the job is about, what came of a meeting, what
 happened on a day, and whatever else is worth knowing the next time. You write notes with the
 commands below, and the job's agent reads and writes them through the server

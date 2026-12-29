@@ -1,5 +1,11 @@
 # What you set for a job
 
+[All pages of the guide](README.md)
+
+This page is for whoever wants JobOS to know more of a job than its name. After it the job has a
+time zone, a description and your names there, and you can start its programs with the passwords and
+keys that the server keeps. Read what protects such a value before you put one there.
+
 Four things can be set for each job. None of them has a value until you give it one.
 
 ```

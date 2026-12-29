@@ -1,5 +1,7 @@
 # Passes
 
+[All pages of the guide](README.md)
+
 A JobOS server does four things with its recordings by itself: it deletes old video, it finds
 meetings, it has their transcripts made, and it reads the words that stood on the screens. A pass is
 further work of that kind that a Python package adds. The server runs it in a thread of its own,
@@ -13,6 +15,12 @@ both are under ["Extension points" of ARCHITECTURE.md](../ARCHITECTURE.md#extens
 This document says how a package adds a pass, what the pass is given and what it has to do. The
 package [`examples/jobos-pass-minutes`](../examples/jobos-pass-minutes) is a whole pass in one
 short module, made to be copied, and its README has the commands that install it.
+
+- [Adding a pass](#adding-a-pass)
+- [What a pass is given](#what-a-pass-is-given)
+- [What a pass has to do](#what-a-pass-has-to-do)
+- [What a pass runs as](#what-a-pass-runs-as)
+- [What is promised, and what is not](#what-is-promised-and-what-is-not)
 
 ## Adding a pass
 

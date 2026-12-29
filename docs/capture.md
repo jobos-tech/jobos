@@ -1,5 +1,7 @@
 # Capture modules
 
+[All pages of the guide](README.md)
+
 The recorder is two things. One is the same on every computer: the ring of short segments, its
 limits, the two writers that are started again when they stall, the status file, the lock and
 the delivery. The other is what a source needs to be seen and heard, and that is a capture
@@ -16,6 +18,17 @@ This document says how a package adds a capture module, what the recorder asks o
 what it does with the answers. The package
 [`examples/jobos-capture-pattern`](../examples/jobos-capture-pattern) is a whole module in one
 short file, made to be copied, and its README has the commands that install it.
+
+- [Adding a capture module](#adding-a-capture-module)
+- [What the recorder asks](#what-the-recorder-asks)
+- [The picture](#the-picture)
+- [The sound](#the-sound)
+- [The gate](#the-gate)
+- [The kind of source](#the-kind-of-source)
+- [The check](#the-check)
+- [Programs of the module's own](#programs-of-the-modules-own)
+- [On Windows](#on-windows)
+- [What is promised](#what-is-promised)
 
 ## Adding a capture module
 

@@ -20,6 +20,7 @@ client.
 | [`POST /v1/delete`](#post-v1delete) | having the server delete what this client delivered of a stretch of time |
 | [`POST /v1/leave`](#post-v1leave) | ending the pairing |
 
+[What every request has in common](#what-every-request-has-in-common) comes first.
 [A delivery in two pieces](#a-delivery-in-two-pieces) shows two requests and their answers in
 full. [What a recording is](#what-a-recording-is) says how a file is named and what it has to
 hold, [What a client does](#what-a-client-does) how a client is expected to behave, and

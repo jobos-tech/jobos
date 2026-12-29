@@ -1,6 +1,7 @@
 # The guide
 
-A page for each topic:
+The [README](../README.md) is the short way in: what JobOS is, how it is installed, and what the
+first hour is like. The guide has everything else, a page for each topic:
 
 - [Installing JobOS](install.md): what a computer needs, the install lines, and removing it
 - [Setting a computer up](setup.md): the first run, starting at login, and more computers

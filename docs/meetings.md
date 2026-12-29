@@ -1,5 +1,11 @@
 # Meetings and transcripts
 
+[All pages of the guide](README.md)
+
+This page is for whoever wants to read what was said in a meeting. After it you know which meetings
+JobOS finds and which it cannot, and with a recognizer installed you can read their transcripts. The
+end of the page is for whoever adds a recognizer or a pass of their own.
+
 Nothing is started for a meeting. A recorded computer delivers its sound as two streams, what it
 plays and its microphone, and the running server takes a stretch in which the computer played
 sound for a meeting, whatever the microphone heard. It works in the five-minute periods of the

@@ -1,5 +1,11 @@
 # Looking at a day
 
+[All pages of the guide](README.md)
+
+This part of the guide is for whoever wants to see what was recorded. After it you can open the
+server's page in a browser, find a moment of a day and play the recording from there. You can also
+sign a browser in that changes nothing, before you show your screen to others.
+
 ```
 jobos server page
 ```

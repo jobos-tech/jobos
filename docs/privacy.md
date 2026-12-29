@@ -1,5 +1,11 @@
 # What is recorded, and where it goes
 
+[All pages of the guide](README.md)
+
+This page is for whoever is recorded by JobOS, and for whoever runs its server. After it you know
+what is recorded, which computer has it and who can read it. You can set for how long video is kept,
+and have a stretch of time deleted.
+
 A recorded computer records its screen, the sound it plays and its microphone, while somebody is
 logged in, the screen is not locked and recording is not paused. In a call, that includes what the
 other people say. With more than one monitor, Windows and macOS record the main one, Wayland the one

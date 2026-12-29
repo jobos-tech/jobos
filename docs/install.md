@@ -1,5 +1,11 @@
 # Installing JobOS
 
+[All pages of the guide](README.md)
+
+This page is for whoever puts JobOS on a computer, or takes it away again. After it `jobos` is
+installed there, with the programs of the system that the recorder works through. The next step is
+[setting the computer up](setup.md), and nothing is recorded before that.
+
 ## What it needs
 
 - Python 3.11 or newer. JobOS brings one Python package besides the standard library: `tzdata`, the

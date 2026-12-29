@@ -1,5 +1,12 @@
 # Tasks
 
+[All pages of the guide](README.md)
+
+This page is for whoever owes answers in the chats of Microsoft Teams on the web. After it you can
+have JobOS keep the list of the messages that await one, look at that list, and switch the reading
+off again. The reader works through a program of a third party, and the second half of the page says
+what that puts on your computer.
+
 JobOS can keep the list of what you owe an answer to. A reader on the recorded computer reads your
 work chats, and the server makes one task of each message that somebody sends you. JobOS never
 types into a chat and never sends. Nothing drafts a reply yet, so a task stays on the list until

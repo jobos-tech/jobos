@@ -1,5 +1,10 @@
 # Bringing JobOS up to date
 
+[All pages of the guide](README.md)
+
+This page is for whoever has JobOS already. After it you can bring it up to date, see which version
+is installed and which one runs, and go back to the older JobOS with a copy of its records.
+
 ```
 jobos update
 ```

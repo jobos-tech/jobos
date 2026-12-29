@@ -1,5 +1,19 @@
 # Giving an agent the recordings
 
+[All pages of the guide](README.md)
+
+This page is for whoever wants an AI agent to use the recordings of a job. After it the agent can
+answer from them, and a Hermes agent can also write a record of each meeting and of each day. What
+an agent reads goes to its AI provider: [What is recorded, and where it goes](privacy.md) says what
+that can be.
+
+- [Giving a Hermes agent the recordings](#giving-a-hermes-agent-the-recordings)
+  - [Signing the agent in to your plan](#signing-the-agent-in-to-your-plan)
+  - [What the agent knows and remembers](#what-the-agent-knows-and-remembers)
+  - [The daily pass](#the-daily-pass)
+  - [What the agent's models took](#what-the-agents-models-took)
+- [Giving another agent the recordings](#giving-another-agent-the-recordings)
+
 ## Giving a Hermes agent the recordings
 
 On the computer that runs the server, with Hermes Agent installed, and as the account that

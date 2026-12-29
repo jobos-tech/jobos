@@ -15,7 +15,7 @@ from unittest import mock
 from jobos import mcp
 from jobos.hermes_plugin import TOOLS, evening, schemas
 from tests import documents
-from tests.documents import ROOT, anchors, every, fenced, flat, links, read
+from tests.documents import ROOT, anchors, every, fenced, flat, guide, links, read, slug
 from tests.test_agent_install import refused
 
 # Where the code host gives a file of the main branch as it is.
@@ -122,6 +122,26 @@ class Guide(unittest.TestCase):
         titles = [(read(name).split("\n")[0].removeprefix("# "), name.removeprefix("docs/"))
                   for name in every() if name.startswith("docs/") and name != "docs/README.md"]
         self.assertEqual(sorted(listed), sorted(titles))
+
+    def test_a_page_leads_back_to_the_list_and_down_to_its_parts(self):
+        """The way back stands right behind the title. The document on the protocol has none: it is
+        whole without the others, and leads to none of them. A page with more than five headings
+        has a link to each before the first of them, and one with more than ten to those of the
+        second level alone: a longer list is no help in finding something."""
+        listed = 0
+        for name in guide()[1:]:
+            top, *parts = re.split(r"\n(?=#{2,6} )", fenced(read(name))[1])
+            if name != "docs/protocol.md":
+                with self.subTest(page=name):
+                    self.assertIn("README.md", links("\n\n".join(top.split("\n\n")[:2])))
+            if len(parts) > 5 and name != "docs/agent-install.md":  # whose steps are followed
+                listed += 1
+                for part in parts:
+                    heading = part.split("\n")[0]
+                    if len(parts) <= 10 or heading.startswith("## "):
+                        with self.subTest(page=name, heading=heading):
+                            self.assertIn("#" + slug(heading.lstrip("# ")), links(top))
+        self.assertGreater(listed, 3)
 
 
 class Tools(unittest.TestCase):

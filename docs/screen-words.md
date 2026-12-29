@@ -1,5 +1,11 @@
 # The words on the screens
 
+[All pages of the guide](README.md)
+
+This page is for whoever wants to find again what stood on a screen. After it you can have the
+server read the words on the recorded screens, search them, and keep a job or a computer out of the
+reading. It also says where these words are kept, and for how long.
+
 The server reads the words that stood on the recorded screens and keeps them, so that you can find
 later when something was on a screen. It does so without being asked where the Python packages
 `rapidocr` and `onnxruntime` are installed for the Python that runs JobOS: for every job and every

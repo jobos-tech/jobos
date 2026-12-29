@@ -1,5 +1,11 @@
 # Setting a computer up
 
+[All pages of the guide](README.md)
+
+This page is for whoever has [installed JobOS](install.md) and wants a computer to be recorded.
+After it the computer records, and the server and the recorder start at every login where you want
+that. It also says how one server takes the recordings of several computers.
+
 ```
 jobos setup
 ```
