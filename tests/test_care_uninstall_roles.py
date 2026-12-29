@@ -1444,6 +1444,83 @@ class Roles(Steps):
             self.assertIsNotNone(running.find(paths.dirs()))
 
 
+class Elsewhere(Steps):
+    """The recorder is not at work in the ring that its settings name now: it waits in the default
+    one for the disk of that ring, or they were changed since it was started. It has noted which
+    ring it has claimed. The system does not show for which home it runs, as on a Mac."""
+
+    def setUp(self):
+        super().setUp()
+        self.ring = self.dirs.data / "ring"
+        (self.tmp / "other").mkdir()
+        self.settings = {"a disk that is away": json.dumps({"root": str(self.tmp / "disk/ring")}),
+                         "another ring": json.dumps({"root": str(self.tmp / "other")}),
+                         "no whole path": json.dumps({"root": "recordings"}), "damaged": "{"}
+
+    def runs_there(self, settings, **how):
+        paths.prepare(self.dirs)
+        recorder = self.recorder(root=self.ring, **how)
+        files.write_json(pairing.ring_note(self.dirs), {"ring": str(self.ring)})
+        self.put(self.dirs.config / "recorder.json").write_text(self.settings[settings])
+        self.enterContext(mock.patch.object(uninstall, "_processes", lambda: [
+            uninstall.Process(recorder.pid, 1, "client", None)] if recorder.poll() is None else []))
+        return recorder
+
+    def test_it_is_found_with_its_number(self):
+        for settings in self.settings:
+            with self.subTest(settings):
+                recorder = self.runs_there(settings)
+                plan = uninstall.look(self.dirs)
+                self.assertEqual([(role.name, role.runs) for role in plan.roles],
+                                 [("client", True)])
+                self.assertEqual(uninstall._running("client", plan), (True, recorder.pid))
+                self.ended(recorder)
+
+    def test_where_no_start_is_told_its_lock_answers_for_its_number(self):
+        """As on Windows. The one that holds the ring wrote the status there, with its number. Once
+        it was ended from outside, the number can be that of another home's recorder."""
+        recorder = self.runs_there("another ring")
+        with mock.patch.object(autostart, "_starts_are_told", lambda: False), \
+                mock.patch.object(supervisor, "process_start", lambda _: None):
+            plan = uninstall.look(self.dirs)
+            self.assertEqual(uninstall._running("client", plan), (True, recorder.pid))
+            self.ended(recorder)
+            with mock.patch.object(uninstall, "_processes", lambda: [
+                    uninstall.Process(recorder.pid, 1, "client", None)]):
+                self.assertEqual(uninstall._running("client", plan), (True, None))
+
+    @unittest.skipUnless(os.name == "posix", "ends a program with a signal")
+    def test_it_is_ended_as_any_other(self):
+        for settings in self.settings:
+            with self.subTest(settings):
+                recorder = self.runs_there(settings)
+                report = self.report()
+                self.assertEqual((recorder.poll(), report.removed, report.left),
+                                 (-signal.SIGTERM, ["The recorder has ended."], []))
+
+    @unittest.skipUnless(os.name == "posix", "ends a program with a signal")
+    def test_one_that_does_not_end_is_named(self):
+        """Nobody is told to look for it by a ring that is not there."""
+        for settings in self.settings:
+            with self.subTest(settings), mock.patch.object(client_cli, "STOP_SECONDS", 1):
+                recorder = self.runs_there(settings, minds=False)
+                self.assertEqual(self.report().left, [
+                    "The recorder still runs. End it with Ctrl-C in the terminal that it runs in. "
+                    "The reason: the recorder did not end within 1 seconds. Until then everything "
+                    "that the recorder uses stays. `jobos uninstall` then goes on with it."])
+                self.ended(recorder)
+
+    def test_a_note_that_a_recorder_has_left_is_none_of_one_that_runs(self):
+        """A recorder that was killed leaves its note. One that runs now, and of which the system
+        does not show the home, can be this home's all the same: nobody can look for it."""
+        self.ended(self.runs_there("no whole path"))
+        self.assertEqual(uninstall.look(self.dirs).roles, ())
+        with mock.patch.object(uninstall, "_processes",
+                               lambda: [uninstall.Process(4711, 1, "client", None)]):
+            self.assertEqual([(role.name, role.runs) for role in uninstall.look(self.dirs).roles],
+                             [("client", None)])
+
+
 class ByHand(Steps):
     FOR_ANOTHER = ("`jobos mcp`", "`jobos server frame`", "an earlier `jobos uninstall` could",
                    "`jobos client leave` there ends that", "`jobos server revoke ")

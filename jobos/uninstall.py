@@ -799,8 +799,9 @@ def _own_pids(dirs: paths.Dirs, ring_: Ring, listed: list[Process] | None) -> fr
 
     A number outlives a role that was killed. Where the list of the programs shows another program
     under it by now, it is none of a role."""
-    wrote = {"server": running.state_file(dirs),
-             **({"client": pairing.ring_dir(dirs) / "status.json"} if ring_.whole else {})}
+    wrote = {"server": running.state_file(dirs)}
+    if _is_findable(dirs, ring_):
+        wrote["client"] = pairing.recorder_dir(dirs) / "status.json"
     shown = {one.pid: one.role for one in listed or []}
     pids = {pid for role, path in wrote.items()
             if isinstance(pid := autostart._wrote(path).get("pid"), int)
@@ -811,6 +812,14 @@ def _own_pids(dirs: paths.Dirs, ring_: Ring, listed: list[Process] | None) -> fr
             pid = parents[pid]
             pids.add(pid)
     return frozenset(pids)
+
+
+def _is_findable(dirs: paths.Dirs, ring_: Ring) -> bool:
+    """Whether the recorder of this home can be looked for by its lock and its status, which are in
+    the ring that it has claimed (`pairing.recorder_dir`). It has noted which one that is. For one
+    that has not, the settings have to give a whole path."""
+    noted = pairing.noted(pairing.ring_note(dirs)).get("ring")
+    return ring_.whole or noted is not None and pairing.is_claimed(noted)
 
 
 def _is_ours(process: Process, dirs: paths.Dirs, pids: frozenset[int]) -> bool:
@@ -836,13 +845,12 @@ def _runs(role: str, dirs: paths.Dirs, ring_: Ring, pids: frozenset[int],
 
     It runs where the commands that end one find it, and where the list of the programs shows it: a
     server that has no time to answer is found by the list alone. Where those commands cannot tell,
-    the list decides. A recorder is found by its ring, for which the settings have to give a whole
-    path."""
+    or a recorder cannot be looked for (`_is_findable`), the list decides."""
     if any(one.role == role and _is_ours(one, dirs, pids) for one in listed or []):
         return True
     try:
         told = (running.runs(dirs) if role == "server"
-                else autostart.runs(role) if ring_.whole else None)
+                else autostart.runs(role) if _is_findable(dirs, ring_) else None)
     except OSError:
         told = None
     if told is not None:
@@ -2982,7 +2990,8 @@ def _or_with(role: str, pid: int | None, plan: Plan) -> str:
     its status file names the signal that `kill` sends. A recorder is not to be killed outright: on
     a Mac what writes its files goes on then, and nothing ends it."""
     try:
-        tried = (autostart._system() != "win32" and role == "client" and plan.ring.whole
+        tried = (autostart._system() != "win32" and role == "client"
+                 and _is_findable(plan.dirs, plan.ring)
                  and client_cli._recorder_pid(plan.dirs) == pid)
     except OSError:
         tried = False
@@ -3012,24 +3021,36 @@ def _started_since(plan: Plan, still: set[str], gone: bool, report: Report) -> N
                 f"{_or_by_number(pid)} {then}")
 
 
+def _answered_for(role: str, plan: Plan) -> object:
+    """The number that a role of this home wrote down, where the role answers for it: the server at
+    its address, and the recorder by when its process started. Windows does not tell that, and there
+    the recorder answers with the lock on the ring in which it wrote the number."""
+    try:
+        if role == "server":
+            return (running.find(plan.dirs) or {}).get("pid")
+        if not _is_findable(plan.dirs, plan.ring):
+            return None
+        if autostart._starts_are_told():
+            return client_cli._recorder_pid(plan.dirs)
+        if client_cli._held(plan.dirs):
+            return autostart._wrote(pairing.recorder_dir(plan.dirs) / "status.json").get("pid")
+    except OSError:
+        pass
+    return None
+
+
 def _running(role: str, plan: Plan) -> tuple[bool | None, int | None]:
     """Whether the role of this home runs now, None where that cannot be told, and the number of
     its process for a line that ends it.
 
     A process whose home the system does not tell is known by the number that the role wrote down,
-    which can be another program's by now. So it is named only where the role has answered for it:
-    the server at its address, and the recorder by when its process started."""
+    which can be another program's by now. So it is named only where the role answers for it."""
     listed = _processes()
     pids = plan.pids | _own_pids(plan.dirs, plan.ring, listed)
     ours = [one for one in listed or [] if one.role == role and _is_ours(one, plan.dirs, pids)]
     number = next((one.pid for one in ours if one.dirs is not None), None)
-    if ours and number is None:
-        try:
-            wrote = ((running.find(plan.dirs) or {}).get("pid") if role == "server"
-                     else client_cli._recorder_pid(plan.dirs) if plan.ring.whole else None)
-        except OSError:
-            wrote = None
-        number = ours[0].pid if wrote in [one.pid for one in ours] else None
+    if ours and number is None and _answered_for(role, plan) in [one.pid for one in ours]:
+        number = ours[0].pid
     return _runs(role, plan.dirs, plan.ring, pids, listed), number
 
 
@@ -3041,7 +3062,7 @@ def _stop(role: str, dirs: paths.Dirs, ring_: Ring) -> list[str]:
             if running.stop(dirs) is False:
                 return [f"the server did not end within {running.STOP_SECONDS} seconds"]
             return []
-        if not ring_.whole:
+        if not _is_findable(dirs, ring_):
             return ["it is found by its ring, for which its settings give no whole path"]
         said = io.StringIO()
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(said):

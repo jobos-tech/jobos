@@ -342,12 +342,13 @@ class Computer(Fixture):
         del found[str(self.agents / "calls.json")]
         return found
 
-    def recorder(self, dirs=None, minds=True, delivers=False):
+    def recorder(self, dirs=None, minds=True, delivers=False, root=None):
         """A program that is the recorder of this home to every command: it holds the lock of the
         ring, says in its status which process it is, and ends when it is asked to. With `minds`
         at False it does not mind being asked. With `delivers` it makes a last pass over the ring
-        first, as `jobos client` does. It ends with the test at the latest."""
-        root = pairing.ring_dir(dirs or self.dirs)
+        first, as `jobos client` does. It ends with the test at the latest. `root` is the ring that
+        it has claimed, where that is not the one that the settings name."""
+        root = root or pairing.ring_dir(dirs or self.dirs)
         root.mkdir(parents=True, exist_ok=True)
         process = subprocess.Popen([sys.executable, "-c", RECORDER, str(root), str(minds),
                                     str(delivers)],
