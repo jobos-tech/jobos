@@ -331,9 +331,10 @@ deletion usually begins earlier and ends later than what was asked for, and the 
 time that it really covers.
 
 With the recordings go the words that were read on their screens, the transcripts of the meetings
-that were heard in them and the records that an agent wrote of those meetings; `--keep-notes` keeps
-the records. Where enough of a meeting is left, it has a new transcript with the words of the
-recordings that are left, and none of these is heard again. The record of a
+that were heard in them, the records that an agent wrote of those meetings and the
+[statements](../ARCHITECTURE.md#statements) with words from them. `--keep-notes` keeps the records
+and the statements. Where enough of a meeting is left, it has a new transcript with the words of
+the recordings that are left, and none of these is heard again. The record of a
 day is kept, because most of it is about other things, and the command names it. It can say what the
 screens showed in the stretch, and `--day-notes` deletes it too. That goes for each day on which the
 stretch lies, or a meeting began that was heard in it, by the clock of the job or by that of the
@@ -341,8 +342,9 @@ server's computer. Where the two clocks differ, it can be the record of one day 
 also names the records of the day before and of the day after where they can hold some of that time:
 where the two clocks give different days, where the server's computer does not know the time zone of
 the job, and where that was set, changed or cleared after the stretch began. `--day-notes` leaves
-these, and `jobos server note remove` takes one away. The facts, the documents and the brief of the
-job are kept, and so are what was set for it, its variables, and what was read of its chats.
+these, and `jobos server note remove` takes one away. The facts, the documents, the statements for a
+day or from a document and the brief of the job are kept, and so are what was set for it, its
+variables, and what was read of its chats.
 
 What was deleted stays deleted. A computer that was away and delivers that time later is turned
 away, also when it has left since and was paired anew under the same name. It then deletes its own
@@ -370,10 +372,11 @@ jobos client delete --day 2026-03-14
 ```
 
 This deletes what the computer recorded, on the computer and on its server, with the words of the
-screens, the transcripts and the records of the meetings, and shows and asks in the same way. The
-file that is being written goes as well: recording pauses for some seconds until the recorder has
-closed it, and then goes on. A pause of your own stays. Recordings that were set aside because the
-computer was paired anew go too, and the question names their job where it is known.
+screens and the transcripts, the records and the statements of the meetings, and shows and asks in
+the same way. The file that is being written goes as well: recording pauses for some seconds until
+the recorder has closed it, and then goes on. A pause of your own stays. Recordings that were set
+aside because the computer was paired anew go too, and the question names their job where it is
+known.
 
 The question names the time that you asked for, and then how far the recordings reach that hold
 some of it, because each of those is deleted as a whole. A computer does not know which recordings
