@@ -33,7 +33,8 @@ Up to date already: the systemd user unit jobos-server.service and the systemd u
 - What an entry started is ended and started again, and nothing else ([Starting at
   login](setup.md#starting-at-login)). A server or a recorder that you started in a terminal goes on with
   the older version, and the command names the two commands that start it again. One that does not
-  run is not started, and one that runs from the installed JobOS already goes on running.
+  run is not started, and the command names it at its end with the line that starts it. One that
+  runs from the installed JobOS already goes on running.
 - An entry that is not as the newer JobOS writes it is written anew, also where you have changed it
   yourself. One that you have switched off stays off.
 - On macOS the helper application is built again unless JobOS has noted that it was made from the
@@ -61,16 +62,19 @@ Up to date already: the systemd user unit jobos-server.service and the systemd u
 
 Where a step fails, the command says which and why and starts again what it can. It ends with status
 1 then, and `jobos update --finish` goes on from there. That fetches nothing, so it is also the
-command for after an update by other means, such as the install line.
+command for after an update by other means, such as the install line. Without a network nothing is
+changed, and both go on running: run `jobos update` again once there is one.
 
 **On Windows** a program that runs cannot be replaced, and `jobos update` is such a program itself.
-So it opens a window, in which the update goes on once the command, the server and the recorder have
-ended. The two are ended there also where uv then has nothing newer. Leave the window open until it
-asks for Enter. If it is closed earlier, `jobos update --finish` goes on from there; where uv was
-cut off and has left no `jobos` command, run the install line before that. Where anything else of
-JobOS runs, nothing is changed, and the command says what to end: a server or a recorder that you
-started in a terminal, or an AI agent that has the tools of `jobos mcp`, which keeps a program of
-JobOS running for as long as it is open.
+So it has uv fetch the newest JobOS first, while everything runs. Where that is the one that is
+installed, nothing is ended. Otherwise the command opens a window, in which the update goes on once
+the command, the server and the recorder have ended. After an install from another source than an
+archive uv fetches only in that window, so the two are ended also where nothing is newer. Leave the
+window open until it asks for Enter. If it is closed earlier, `jobos update --finish` goes on from
+there; where uv was cut off and has left no `jobos` command, run the install line before that. Where
+anything else of JobOS runs, nothing is changed, and the command says what to end, and what to start
+again after the update: a server or a recorder that you started in a terminal, or an AI agent that
+has the tools of `jobos mcp`, which keeps a program of JobOS running for as long as it is open.
 
 **The install line** brings JobOS up to date as well. It is the way where uv cannot upgrade JobOS,
 and for a JobOS that is too old to have `jobos update`:
@@ -112,31 +116,57 @@ jobos: /home/you/.local/share/jobos/server.db has schema 3, and this JobOS reads
 
 If you may want to go back, run `jobos update --copy-records`. It copies the records before the
 newer JobOS opens them, to a file beside them with the name of the version that is about to do so,
-such as `server.db.before-0.0.1-a27b6a9`. To go back, end the server, install the older JobOS,
-delete `server.db-wal` and `server.db-shm` where they are there, and copy that file over
-`server.db`. The copy knows nothing of what came after it. It keeps all that the records held then,
-also what you delete later: `jobos server delete` names the copy and leaves it as it is. So delete
-it when you no longer need it.
+such as `server.db.before-0.0.1-a27b6a9`. It keeps all that the records held then, also what you
+delete later: `jobos server delete` names the copy and leaves it as it is. So delete it when you no
+longer need it.
 
-`jobos update` was tried on Debian 13 with GNOME 48 on Wayland, with uv itself, with the systemd
-units of a real server and a real recorder, and with JobOS installed from a directory and not from
-the archive of the main branch. It took four seconds, and the desktop did not ask for the screen
-again. Nothing was recorded for about six seconds, and the two recordings that were open reached the
-server. An update that found nothing newer left both running, and one in which uv failed ended
-nothing. An entry that had been changed was written anew, one that was switched off stayed off, and
-a recorder that did not run was not started. A deletion that waited for the server was carried out
-after an update that had ended and started both. `jobos update --finish` ended and started both
-after the install script had installed another JobOS.
+To go back, end the server with `jobos server stop`, and on Windows the recorder with `jobos client
+stop` as well. Then install the older JobOS with the install line and its commit, which the first
+line of that update had named, `4b066ec` for instance:
 
-From the archive of the main branch, `jobos update` was tried on Debian 13 beside a server that its
-systemd unit had started. It went from one commit to a newer one and started the server again. A
-second update found nothing newer and left the server running. The install line brought up to date a
-JobOS from there that was too old to have `jobos update`. No recorder ran in these trials.
+```
+curl -LsSf https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | JOBOS_SOURCE=https://github.com/jobos-tech/jobos/archive/4b066ec.tar.gz sh
+```
 
-The way back to the older JobOS with the copied records was tried on Debian 13 with a real server,
-and with stand-ins for uv and systemd. With uv itself, `--copy-records` and a server or a recorder
-that was started in a terminal have not been tried. Nor has any update beside a Hermes agent, on
-macOS, where it builds the helper application, or on Windows, where it opens a window.
+and on Windows, in PowerShell:
+
+```
+$env:JOBOS_SOURCE = "https://github.com/jobos-tech/jobos/archive/4b066ec.tar.gz"
+irm https://raw.githubusercontent.com/jobos-tech/jobos/main/install.ps1 | iex
+```
+
+Delete `server.db-wal` and `server.db-shm` where they are there, copy the file from before the update
+over `server.db`, and start the server with `jobos server autostart on`. Then start the recorder
+again from the older JobOS with the commands that `jobos client status` names, and on Windows with
+`jobos client autostart on`. On a Mac it records through the newer helper application, which stays,
+and macOS asks nothing.
+
+The copy knows nothing of what came after it. Recordings that reached the server after it stay on
+the disk, and nothing shows them any more. So go back soon, or not at all. JobOS stays at that
+commit, and `jobos update` finds nothing newer, until you run the same lines with
+`archive/refs/heads/main.tar.gz` in the place of `archive/4b066ec.tar.gz`.
+
+`jobos update` was tried from the archive of the main branch on Debian 13 with GNOME 48 on Wayland,
+on Windows 11 and on macOS 27. JobOS had been installed with the install line and set up with `jobos
+setup`, the server and the recorder ran by their entries for the login, and on Debian a Hermes agent
+with a running gateway was beside them. Every recording was there afterward, and on Debian and
+Windows the settings and entries were as before. Nothing was recorded for six to eight seconds on
+Debian, where the desktop did not ask for the screen again. On Windows the sound was missing for six
+to eight seconds and the picture for 11 to 16. An update from a JobOS that did not yet fetch before
+it ended both cost about half a minute there. On the Mac it was one to five seconds where macOS
+asked nothing, 20 to 34 where it did and was answered at once, and 91 where the person read each
+question first.
+
+On each system it was also tried with nothing newer to install, without a network, with a recorder
+that was paused, with a server or a recorder that was started in a terminal, and with
+`--copy-records` and the way back. On Debian and Windows the recorder was switched off as well. On
+Debian it was tried with a locked screen, with an entry that had been changed and with a download
+that broke off. On Windows it was tried with the window closed too early, beside an agent that had
+the tools of `jobos mcp`, and for an account whose name has a space and accents. On the Mac it was
+tried with a locked screen, over SSH, by an agent's tool that ends a command after two minutes, with
+macOS's questions refused and left without an answer, and without Apple's command line tools. A
+deletion that waited for the server was carried out after an update that had ended and started both.
+An update beside a Hermes agent on Windows or macOS has not been tried.
 
 A server that still runs an early JobOS cannot show that it holds the owner token, so `jobos server
 stop`, `jobos server page`, `jobos setup` and the agent's tools say so and send it nothing. End it

@@ -177,8 +177,9 @@ switch there is on and JobOS still may not record, the entry belongs to another 
 press the minus sign under the list, and run the command again. macOS then asks once more.
 
 A build puts another application in the place of the one that is there. One that still waits for an
-answer then ends, although its question stays on the screen, and the new one asks. A microphone
-that was refused can only be turned on in System Settings, under Microphone.
+answer then ends, although its question stays on the screen, and the new one asks. So macOS can ask
+for the microphone twice in the same words: choose Allow each time. A microphone that was refused
+can only be turned on in System Settings, under Microphone.
 
 Without the microphone the recorder records the screen and what the Mac plays, and its status says
 that your voice is missing. Without the screen it records nothing.
