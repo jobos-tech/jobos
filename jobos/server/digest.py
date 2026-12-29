@@ -38,6 +38,7 @@ import heapq
 import re
 import time
 from dataclasses import dataclass, field
+from typing import Callable
 
 from jobos import ring
 from jobos.server import notes
@@ -192,6 +193,18 @@ def heading(pictures: list[dict], at: float) -> dict:
                           for place in row.lines)}
 
 
+def desktop(pictures: list[dict]) -> Callable[[dict], bool]:
+    """What says of a line whether it is one of the desktop's own. They are learned from `pictures`,
+    which are those of one computer in the order of time."""
+    places = _desktop(_scenes(pictures))
+
+    def is_own(line: dict) -> bool:
+        text, box = _placed(line)
+        return any(near(own, box) for own in places.get(text, ()))
+
+    return is_own
+
+
 # From the pictures to the entries
 
 def _scenes(pictures: list[dict]) -> list[list[dict]]:
@@ -223,7 +236,7 @@ def _alike(one: set[str], other: set[str]) -> bool:
     return 2 * sum(map(len, one & other)) >= fewer if fewer else one == other
 
 
-def _near(one: tuple[int, ...], other: tuple[int, ...]) -> bool:
+def near(one: tuple[int, ...], other: tuple[int, ...]) -> bool:
     """Whether two places are the same one: they differ by `MOVED` pixels at most in each number."""
     return all(abs(a - b) <= MOVED for a, b in zip(one, other))
 
@@ -253,7 +266,7 @@ def _desktop(scenes: list[list[dict]]) -> dict[str, list[tuple[int, int, int, in
         for text, box in dict.fromkeys(_placed(line) for picture in scene
                                        for line in picture["lines"]):
             known = places.setdefault(text, [])
-            standing = next((standing for place, standing in known if _near(place, box)), None)
+            standing = next((standing for place, standing in known if near(place, box)), None)
             if standing is None:
                 known.append((box, standing := set()))
             standing.add(number)
@@ -272,7 +285,7 @@ def _rows(lines: list[dict], desktop: dict[str, list[tuple[int, int, int, int]]]
                         key=lambda place: (lines[place]["top"], lines[place]["left"])):
         line = lines[place]
         text, box = _placed(line)
-        if any(_near(own, box) for own in desktop.get(text, ())):
+        if any(near(own, box) for own in desktop.get(text, ())):
             continue
         first = lines[rows[-1][0]] if rows else None
         if first and 2 * (line["top"] - first["top"]) <= min(line["height"], first["height"]):
@@ -352,7 +365,7 @@ def _grown_from(entry: _Entry, row: _Row, text: str, texts: list[str]) -> str | 
     for length in range(len(text) - 1, 0, -1):
         shorter = text[:length]
         if (shorter in entry.told and shorter not in texts
-                and _near(row.place, entry.rows[entry.told[shorter]].place)):
+                and near(row.place, entry.rows[entry.told[shorter]].place)):
             return shorter
     return None
 
