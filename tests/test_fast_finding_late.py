@@ -127,11 +127,15 @@ class JoinsTheNext(Listed):
 class FallsIntoTwo(Listed):
     def test_a_meeting_that_falls_into_two_keeps_its_identifier_for_the_first_part(self):
         """A period in the middle has no sound by the new judgment. The first part is over then,
-        and the second goes on."""
-        self.sound(p8=LOUD, p9=QUIET, p10=WEAK, p11=QUIET, p12=LOUD)
-        [meeting] = self.at(13, 13)["added"]
-        self.assertEqual(self.stands(), [(7, 14, True)])
+        and the second goes on. The record is from a time at which only the first was there."""
+        self.sound(p8=LOUD)
+        [meeting] = self.at(9, 13)["added"]
+        self.at(11, 120)
         note = self.recorded(meeting)
+        self.sound(p9=QUIET, p10=WEAK, p11=QUIET, p12=LOUD)
+        self.at(13, 13)
+        self.assertEqual(self.stands(), [(7, 14, True)])
+        self.maker.forget.reset_mock()
         self.silence(MORE, days=3)
         done = self.at(13, 73)
         first, second = self.identifiers()

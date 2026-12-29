@@ -282,21 +282,26 @@ class Notes:
         `TEXT_LIMIT` characters, and a NUL in either. `no_note` refuses an `id` that no note
         of the job has, and `other_kind` one whose note is of another kind than the body says.
 
-        `no_meeting` refuses the note of a meeting that the job does not have, and `stale` one
-        whose `input` is not that of a transcript which is ready. Both are asked in the
-        transaction that writes. A deletion takes a transcript out of force in the transaction
-        that takes the recordings out, so an agent that has read what was said and writes its
-        record of it afterward does not bring that back.
+        `no_meeting` refuses the note of a meeting that the job does not have, and `stale` one of
+        a meeting that may still be going on, and one whose `input` is not that of a transcript
+        which is ready. All of it is asked in the transaction that writes. A deletion takes a
+        transcript out of force in the transaction that takes the recordings out, so an agent that
+        has read what was said and writes its record of it afterward does not bring that back.
         """
         note = _checked(body)
         kind = note["kind"]
         with self._write() as db:
             if kind == "meeting":
-                meeting = db.execute("SELECT state, sound FROM meetings WHERE job = ? AND id = ?",
-                                     (job, note["meeting"])).fetchone()
+                meeting = db.execute(
+                    "SELECT state, sound, open FROM meetings WHERE job = ? AND id = ?",
+                    (job, note["meeting"])).fetchone()
                 if meeting is None:
                     raise NotesError("no_meeting", f"the job {job} has no meeting "
                                                    f"{note['meeting']}")
+                if meeting["open"]:
+                    raise NotesError(
+                        "stale", f"the meeting {note['meeting']} still goes on, as far as the "
+                        "server can tell; write its record once it is over")
                 if (meeting["state"], meeting["sound"]) != ("ready", note["input"]):
                     raise NotesError(
                         "stale", f"the transcript of the meeting {note['meeting']} was made anew "

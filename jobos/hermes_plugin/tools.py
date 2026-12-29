@@ -993,6 +993,42 @@ def transcribed(server: Server, identifier: str) -> dict:
     return found
 
 
+def _between(start: int, end: int, clock: Clock) -> str:
+    """A stretch by its two minutes. A recording's end is told by its last second, so the end is
+    given to the nearest minute."""
+    return (f"{clock.written(start, '%H:%M')} to "
+            f"{clock.written((end + 30) // 60 * 60, '%H:%M')}")
+
+
+def _lines(turns: list[dict], missing: list[dict], clock: Clock) -> list[str]:
+    """A transcript in lines: one for each turn, and one in its place for each stretch whose sound
+    could not be made into words, as `jobos server transcript` prints it."""
+    said = [(turn["start"], 1, _line(turn, clock)) for turn in turns]
+    for hole in missing:
+        # The error of a package can have several lines.
+        reason = " ".join(filter(None, map(str.strip, hole["reason"].splitlines())))
+        said.append((hole["start"], 0, f"{_between(hole['start'], hole['end'], clock)}: this "
+                                       f"stretch could not be made into words: {reason}"))
+    return [line for *_, line in sorted(said, key=lambda one: one[:2])]
+
+
+def without_words(missing: list[dict], clock: Clock) -> str:
+    """What the note of an answer says of the stretches that could not be made into words: how many
+    minutes they are, which, and that what is written of the meeting has to say so. Those that
+    follow each other are told as one."""
+    spans: list[list[int]] = []
+    for hole in missing:
+        if spans and hole["start"] - spans[-1][1] < 60:
+            spans[-1][1] = hole["end"]
+        else:
+            spans.append([hole["start"], hole["end"]])
+    minutes = max(1, round(sum(end - start for start, end in spans) / 60))
+    *others, last = (_between(start, end, clock) for start, end in spans)
+    when = f"{', '.join(others)} and {last}" if others else last
+    return (f"{minutes} minute{'' if minutes == 1 else 's'} of this meeting could not be made into "
+            f"words, {when}. Say so in what you write of it.")
+
+
 @answering
 def transcript(settings: dict, args: dict) -> dict:
     server = server_of(settings)
@@ -1013,8 +1049,8 @@ def transcript(settings: dict, args: dict) -> dict:
                  "more of the meeting's sound arrived. Read it again from part 1.")
     names = {client.get("id"): client.get("name") for client in server.clients()}
     clock = clock_of(server)
-    lines = [_line(turn, clock) for turn in found["turns"]]
-    cut = parts(lines, PART_CHARACTERS)
+    missing = found.get("missing") or []        # which an older server does not tell
+    cut = parts(_lines(found["turns"], missing, clock), PART_CHARACTERS)
     if part > len(cut):
         raise No(f"This transcript has {len(cut)} part{'' if len(cut) == 1 else 's'}; "
                  f"`part` is a number from 1 to {len(cut)}.", parts=len(cut))
@@ -1023,8 +1059,11 @@ def transcript(settings: dict, args: dict) -> dict:
             "the others in the meeting.")
     if part < len(cut):
         note += f" Ask for part {part + 1} for what follows."
-    if not lines:
+    if not found["turns"]:
         note = "Nothing was said in this meeting that the recognizer made out."
+    if missing:
+        # In the note of every part, because a run can begin with a later one.
+        note += " " + without_words(missing, clock)
     return {"meeting": meeting["id"],
             "computer": names.get(meeting["client"], meeting["client"]), "clock": clock.said,
             "from": _local(meeting["start"], clock), "to": _local(meeting["end"], clock),

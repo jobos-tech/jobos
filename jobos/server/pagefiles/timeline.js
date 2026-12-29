@@ -1234,6 +1234,15 @@ function moveTo(client, at) {
 
 /* What was said in the meeting that holds the chosen moment */
 
+/* The line in the place of a stretch whose sound could not be made into words, as `jobos server
+   transcript` prints it. The end of a recording is told by its last second, so it is given to the
+   nearest minute. The line is no button, because there is nothing to go to. */
+function without(hole) {
+  return make("li", "hole", minute(hole.start) + " to " +
+    minute(Math.floor((hole.end + 30) / 60) * 60) +
+    ": this stretch could not be made into words: " + hole.reason);
+}
+
 async function hear(meeting) {
   const turn = ++turnOf.heard;
   const turns = byId("turns");
@@ -1265,11 +1274,18 @@ async function hear(meeting) {
       (answer.meeting.reason ? ": " + answer.meeting.reason : ".");
     return;
   }
-  if (!answer.turns.length) {
+  if (!answer.turns.length && !answer.missing.length) {
     heard.textContent = SAYS.unsaid;
     return;
   }
+  const holes = answer.missing.slice();
+  function reach(moment) {
+    while (holes.length && holes[0].start <= moment) {
+      turns.appendChild(without(holes.shift()));
+    }
+  }
   answer.turns.forEach(function (said) {
+    reach(said.start);
     const button = make("button", "turn " + (said.side === "me" ? "me" : "them"));
     button.type = "button";
     button.appendChild(make("span", "when", time(said.start)));
@@ -1285,6 +1301,7 @@ async function hear(meeting) {
     turns.appendChild(item);
     state.turns.push({ start: said.start, button: button });
   });
+  reach(Infinity);
   if (state.at !== null) {
     marked();
   }

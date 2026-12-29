@@ -188,11 +188,14 @@ def lines(document: dict, by: clock.Clock) -> list[str]:
     words. A stretch whose sound could not be made into words has a line in its place."""
     said = [(turn["start"], 1, f"{by.written(turn['start'], '%H:%M:%S')}  {turn['side']:4}  "
                                f"{turn['text']}") for turn in document["turns"]]
-    # The end of a recording is told by its last second, so it is given to the nearest minute.
-    said += [(hole["start"], 0, f"{by.written(hole['start'], '%H:%M')} to "
-                                f"{by.written(round(hole['end'] / 60) * 60, '%H:%M')}: this "
-                                f"stretch could not be made into words: {hole['reason']}")
-             for hole in document.get("missing") or ()]
+    for hole in document.get("missing") or ():
+        # The end of a recording is told by its last second, so it is given to the nearest minute.
+        start, end = (by.written(moment, "%H:%M")
+                      for moment in (hole["start"], (hole["end"] + 30) // 60 * 60))
+        # The error of a package can have several lines.
+        reason = " ".join(filter(None, map(str.strip, hole["reason"].splitlines())))
+        said.append((hole["start"], 0, f"{start} to {end}: this stretch could not be made into "
+                                       f"words: {reason}"))
     return [line for *_, line in sorted(said, key=lambda one: one[:2])]
 
 

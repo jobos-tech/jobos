@@ -177,20 +177,30 @@ class EverybodyElse(OneGoesOn):
         self.ends()
         self.assertEqual(told(), ([self.meeting["id"]], True))
 
-    def test_a_record_is_held_against_the_transcript_and_not_against_the_mark(self):
-        """While a meeting goes on for the first time there is no transcript to write from. Where
-        the mark came back, one that was written from the transcript is taken: it names the sound
-        that it is of, as ever."""
-        record = {"kind": "meeting", "title": "The plan", "text": "They agreed on it.",
-                  "meeting": self.meeting["id"], "input": self.meeting["sound"]}
-        with self.assertRaises(notes.NotesError) as refused:
-            self.store.notes.write("acme", record)
-        self.assertEqual(refused.exception.code, "stale")
+    def test_a_record_is_taken_of_a_meeting_that_is_over_and_of_no_other(self):
+        """All that was said until now can be there while the meeting goes on. A record that is
+        written from it lacks the rest."""
+        def record():
+            meeting = self.store.meeting("acme", self.meeting["id"])
+            return self.store.notes.write("acme", {
+                "kind": "meeting", "title": "The plan", "text": "They agreed on it.",
+                "meeting": meeting["id"], "input": meeting["sound"]})
+
+        for state in ("waiting", "ready"):
+            with self.subTest(state=state):
+                self.store.mark_meeting("acme", self.meeting["id"], state)
+                with self.assertRaises(notes.NotesError) as refused:
+                    record()
+                self.assertEqual((refused.exception.code, str(refused.exception)), (
+                    "stale", f"the meeting {self.meeting['id']} still goes on, as far as the "
+                             "server can tell; write its record once it is over"))
+                self.assertEqual(self.store.notes.listed("acme")[0], [])
+        self.ends()
         self.store.mark_meeting("acme", self.meeting["id"], "ready")
-        note, _ = self.store.notes.write("acme", record)
-        [listed] = self.service.meetings("acme", {"open": ["1"]})["meetings"]
-        self.assertEqual((listed["record"], listed["note"]), ("current", note["id"]))
-        self.assertEqual(self.service.meetings("acme", {})["meetings"], [])
+        note, replaced = record()
+        [listed] = self.service.meetings("acme", {})["meetings"]
+        self.assertEqual((replaced, listed["record"], listed["note"]),
+                         (False, "current", note["id"]))
 
 
 class TheCommands(Home):

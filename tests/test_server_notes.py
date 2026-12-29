@@ -24,7 +24,7 @@ INPUT, LATER_INPUT = "3f" * 32, "9a" * 32
 DAY = "2026-03-14"
 
 MEETINGS = ("CREATE TABLE meetings (job TEXT NOT NULL, id TEXT NOT NULL, state TEXT NOT NULL, "
-            "sound TEXT NOT NULL, PRIMARY KEY (job, id))")
+            "sound TEXT NOT NULL, open INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (job, id))")
 """As much of the store's table of meetings as the notes ask of it."""
 
 WHOLE = {"id", "kind", "title", "text", "characters", "meeting", "input", "day", "created",
@@ -119,8 +119,8 @@ class NotesCase(unittest.TestCase):
         self.connection.execute("PRAGMA synchronous = OFF")
         self.connection.execute(MEETINGS)
         for job, identifier in (("acme", MEETING), ("globex", MEETING), ("acme", NEXT_MEETING)):
-            self.connection.execute("INSERT INTO meetings VALUES (?, ?, 'ready', ?)",
-                                    (job, identifier, INPUT))
+            self.connection.execute("INSERT INTO meetings (job, id, state, sound) "
+                                    "VALUES (?, ?, 'ready', ?)", (job, identifier, INPUT))
         notes_module.install(self.connection)
         self.clock = Clock()
         self.notes = Notes(self.connection, threading.RLock(), clock=self.clock)
