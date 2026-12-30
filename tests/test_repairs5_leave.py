@@ -96,20 +96,26 @@ class Leaving(shared.Computers):
         says so in its status. With `delivers` its upload loop runs beside it."""
         self.root.mkdir(parents=True, exist_ok=True)
         self.says("running")
-        stop = threading.Event()
 
-        def record():
+        def record(stop):
             while not stop.wait(0.02):
                 self.says("no_signal" if self.flag.exists() else "running")
 
-        threads = [threading.Thread(target=record)]
+        self.runs(record)
         if delivers:
-            threads.append(threading.Thread(
-                target=client_run.upload_until, args=(stop, self.client_dirs),
-                kwargs={"interval": 0.05, "report_every": 3600.0}))
-        for thread in threads:
-            thread.start()
-            self.addCleanup(thread.join, 10)
+            self.its_loop_runs()
+
+    def its_loop_runs(self):
+        """The upload loop of that recorder."""
+        self.runs(lambda stop: client_run.upload_until(stop, self.client_dirs, interval=0.05,
+                                                       report_every=3600.0))
+
+    def runs(self, work):
+        """Have `work(stop)` run beside the test until it ends."""
+        stop = threading.Event()
+        thread = threading.Thread(target=work, args=(stop,))
+        thread.start()
+        self.addCleanup(thread.join, 10)
         self.addCleanup(stop.set)
 
 

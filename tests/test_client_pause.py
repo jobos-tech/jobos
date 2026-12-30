@@ -476,12 +476,18 @@ class Leaving(leave.Leaving):
 
     def leaves(self):
         """Leave beside a recorder. Returns what the flag said while the recordings were
-        delivered."""
+        delivered.
+
+        The loop of the recorder begins when it is asked for a pass. Here a flag was there before,
+        and the stand-in for the recorder takes any for a pause, so the loop could have delivered
+        the recording before the leave looks for one."""
         self.being_recorded("v", leave.T0)
-        self.a_recorder_runs()
+        self.a_recorder_runs(delivers=False)
         asks, said = client_run.ask_for_a_pass, []
 
         def noted(dirs):
+            if not said:
+                self.its_loop_runs()
             said.append(self.flag.read_text("utf-8"))
             asks(dirs)
 
