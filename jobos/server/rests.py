@@ -33,8 +33,9 @@ What is secret in a chat stays in the records as it was read, and is not to go t
 words of a chat leave here with a mark such as `[password left out]` in the place of each password
 and key that `jobos.server.scrub` knows, and of each value that the person keeps in a secret
 variable of the job. A quote with such a mark is found. The forms are those of the words on a
-screen: `password: ...` is one, and `the password is ...` is none and goes out. `listed` does the
-same for the list of tasks.
+screen: `password: ...` is one, and so is `the password is ...` where what follows looks like a
+password. `the password is sunshine` is none and goes out. `listed` does the same for the list of
+tasks.
 """
 
 from __future__ import annotations
