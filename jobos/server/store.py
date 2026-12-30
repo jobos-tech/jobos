@@ -461,6 +461,44 @@ def digest(secret: str) -> str:
     return hashlib.sha256(secret.encode("utf-8")).hexdigest()
 
 
+NESTED_MOST = 20
+"""How deep lists and objects can be nested in what a request brings. JobOS's own have fewer than
+ten levels. How deep Python reads and writes them differs by its version, and one that is read can
+be too deep to be written."""
+
+UNREADABLE = "unreadable"
+"""Stands in the place of the last report of a computer that cannot be read (`Client.status`), and
+is the word for what such a computer does (`timeline.state`)."""
+
+
+def strict_json(text: str | bytes) -> Any:
+    """What this JSON says. Raises `ValueError` for text that is no JSON, and for JSON of which
+    others could not read what Python writes: the numbers `NaN` and `Infinity`, which are none, one
+    that is too large for a number of a computer, which would become `Infinity`, and what is nested
+    in more than `NESTED_MOST` levels."""
+    def none(name: str) -> None:
+        raise ValueError(f"{name} is no number of JSON")
+
+    def finite(digits: str) -> float:
+        number = float(digits)
+        if not math.isfinite(number):
+            raise ValueError("it has a number that is too large")
+        return number
+
+    try:
+        found = json.loads(text, parse_constant=none, parse_float=finite)
+    except RecursionError:
+        raise ValueError("it is nested too deep") from None
+    level = [found]
+    for _ in range(NESTED_MOST + 1):
+        level = [one for one in level if isinstance(one, dict | list)]
+        if not level:
+            return found
+        level = [inner for one in level
+                 for inner in (one.values() if isinstance(one, dict) else one)]
+    raise ValueError("it is nested too deep")
+
+
 def normal_code(code: str) -> str:
     """A pairing code as it is compared: upper case, without the hyphens and spaces of display."""
     return re.sub(r"[\s-]", "", code).upper()
@@ -805,13 +843,13 @@ class Store:
         it stands until the next one. A computer that has not reported yet is about to."""
         with self._write() as db:
             row = db.execute("SELECT status FROM clients WHERE id = ?", (identifier,)).fetchone()
-            status = json.loads(row["status"] or "null")
+            status = _report(row["status"])
             if isinstance(status, dict):
                 db.execute("UPDATE clients SET status = ? WHERE id = ?",
                            (json.dumps({**status, "call": call}, sort_keys=True), identifier))
 
     def revoke(self, identifier: str) -> Client:
-        self.client(identifier)
+        # The pairing ends before anything that the computer has said is read.
         with self._write() as db:
             db.execute("UPDATE clients SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?",
                        (self.clock(), identifier))
@@ -820,7 +858,6 @@ class Store:
     def leave(self, identifier: str) -> Client:
         """Note that the client ended its pairing from its own side. It left when it first
         said so."""
-        self.client(identifier)
         with self._write() as db:
             db.execute("UPDATE clients SET left_at = COALESCE(left_at, ?) WHERE id = ?",
                        (self.clock(), identifier))
@@ -1189,10 +1226,20 @@ class Store:
                          (name, *clients)) is not None
 
 
+def _report(kept: str | None) -> Any:
+    """The last report of a computer as the records have it, None for one that has not reported. An
+    earlier JobOS took reports that cannot be given on (`strict_json`). Such a one reads as a report
+    that says nothing but that."""
+    try:
+        return strict_json(kept) if kept else None
+    except ValueError:
+        return {UNREADABLE: True}
+
+
 def _client(row: sqlite3.Row) -> Client:
     return Client(
         id=row["id"], name=row["name"], system=row["system"], job=row["job"],
         created_at=row["created_at"], seen_at=row["seen_at"],
-        status=json.loads(row["status"]) if row["status"] else None,
+        status=_report(row["status"]),
         revoked_at=row["revoked_at"], left_at=row["left_at"],
     )

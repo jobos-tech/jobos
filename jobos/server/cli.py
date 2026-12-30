@@ -40,7 +40,7 @@ from jobos.server import work
 from jobos.server import front_cli
 from jobos.server import front_delete
 from jobos.server.archive import MIN_FREE_GB, Archive, numbers
-from jobos.server.store import Store, StoreError, unusable
+from jobos.server.store import UNREADABLE, Client, Store, StoreError, unusable
 
 
 def add_parser(commands: argparse._SubParsersAction) -> None:
@@ -270,6 +270,8 @@ def _clients(args: argparse.Namespace) -> int:
             seen = "never reported"
         else:
             seen = f"reported {_ago(now - client.seen_at)} ago"
+            if _is_unreadable(client):
+                seen += ", and the report cannot be read"
         print(f"{client.id}  {client.job:16} {client.system:8} {client.name:24} {seen}")
     dirs = paths.dirs()
     reserve = run.command_settings(dirs).get("min_free_gb", MIN_FREE_GB)
@@ -302,7 +304,8 @@ def _timeline(args: argparse.Namespace) -> int:
         store.job(args.job)
         by = clock.of(store, args.job)
         stretches = timeline.stretches(store, args.job)
-        names = {client.id: client.name for client in store.clients()}
+        clients = store.clients()
+        names = {client.id: client.name for client in clients}
         coming = [None if stretch["video_bytes"] or stretch["video_deleted"] else
                   timeline.still_to_come(store, args.job, stretch["start"], [stretch["client"]])
                   for stretch in stretches]
@@ -319,9 +322,17 @@ def _timeline(args: argparse.Namespace) -> int:
               f"  {names.get(stretch['client'], stretch['client']):24}"
               f" {TO_COME[comes] if comes else _pictures(stretch)},"
               f" {_megabytes(stretch['audio_bytes'])} sound")
+    for client in clients:
+        if client.job == args.job and client.ended_at is None and _is_unreadable(client):
+            print(f"The last report of {client.name} cannot be read, so nothing is said here of "
+                  "pictures that are to come from it.")
     if said := by.said():
         print(said)
     return 0
+
+
+def _is_unreadable(client: Client) -> bool:
+    return isinstance(client.status, dict) and bool(client.status.get(UNREADABLE))
 
 
 def _pictures(stretch: dict) -> str:

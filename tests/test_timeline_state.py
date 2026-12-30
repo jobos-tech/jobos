@@ -131,6 +131,13 @@ class Rule(unittest.TestCase):
         """The server keeps a report as it came, and requires nothing of it."""
         self.says(DAMAGED)
 
+    def test_a_report_that_could_not_be_read_has_its_own_word(self):
+        """The records give such a report as one that says so alone."""
+        unreadable = {timeline.UNREADABLE: True}
+        self.says((("a new one", unreadable, 5, "unreadable"),
+                   ("one of long ago", unreadable, 181, "silent"),
+                   ("one that never came", None, None, None)))
+
     def test_a_track_that_is_stopped_counts_before_the_age_and_the_pause(self):
         """Where both have stopped. A recorder that said so has stopped, however long ago."""
         self.says(STOPPED)

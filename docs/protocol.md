@@ -35,11 +35,14 @@ as `https://HOST` where the owner has put a proxy that speaks TLS in front of th
 adds the addresses below to it. A server that was not told otherwise listens on
 `127.0.0.1:8760`.
 
-- **Bodies.** A request that has a body says how long it is in `Content-Length`. A body that
-  is sent in chunks is refused. The body of `pair`, `status`, `delete` and `leave` is one JSON
-  object in UTF-8 of at most 64 KiB, that of `front` is one of at most 256 KiB, and that of
-  `reader/pass` one of at most 4 MiB. `Content-Type` is not read. The body of a piece of a recording
-  is the bytes themselves.
+- **Bodies.** A request that has a body says how long it is in `Content-Length`. A body that is sent
+  in chunks is refused. The body of `pair`, `status`, `delete` and `leave` is one JSON object in
+  UTF-8 of at most 64 KiB, that of `front` is one of at most 256 KiB, and that of `reader/pass` one
+  of at most 4 MiB. `Content-Type` is not read. The body of a piece of a recording is the bytes
+  themselves. Lists and objects are nested in at most 20 levels, and every number is one that JSON
+  has and a double can hold: `NaN`, `Infinity` and `1e999` are refused with `bad_json`, although
+  some libraries write or read them. In the body of `front` only the entry that has such a thing
+  counts as damaged, and the others are taken.
 - **The token.** Every request but `health` and `pair` carries `Authorization: Bearer <token>`
   with the token that `pair` gave.
 - **Answers.** An answer is one JSON object, sent with `Content-Type: application/json` and a

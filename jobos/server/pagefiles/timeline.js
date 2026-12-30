@@ -74,7 +74,8 @@ const NOW = {
   unbound: "not paired yet",
   ring_away: "ring not found",
   disk_full: "disk full",
-  stopped: "stopped"
+  stopped: "stopped",
+  unreadable: "report not readable"
 };
 
 /* What the entry module gives this view (`init`). */

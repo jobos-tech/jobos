@@ -31,7 +31,8 @@ const DOES = {
     "The command jobos client status there says where it looks.",
   disk_full: "Its disk has too little room, so nothing is recorded until there is more. The " +
     "command jobos client status there says how much it needs.",
-  stopped: "Its recorder was stopped."
+  stopped: "Its recorder was stopped.",
+  unreadable: "Its last report cannot be read."
 };
 
 /* What is said as well of a Mac that is locked while macOS does not let its recorder see the

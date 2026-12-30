@@ -45,7 +45,7 @@ SIZES = {
     "memory.js": 36_000,
     "reads.css": 2_000,
     "reads.js": 13_000,
-    "computers.js": 9_000,
+    "computers.js": 10_000,
     "computers.css": 1_000,
     "search.css": 5_000,
     "search.js": 38_000,

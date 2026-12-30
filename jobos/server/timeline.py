@@ -17,7 +17,7 @@ from typing import Collection, Iterable, Iterator
 from jobos import programs, ring
 from jobos.server import clock
 from jobos.server.archive import JPEG_COLORS, Archive, ffmpeg_input
-from jobos.server.store import Client, Store
+from jobos.server.store import UNREADABLE, Client, Store
 
 FRAME_SECONDS = 30
 """How long cutting one picture may take before it is given up."""
@@ -132,6 +132,7 @@ def state(status: object, age: float | None) -> str | None:
 
     `stopped`: its recorder said that it stopped, which stays true however old the report gets.
     `silent`: it has not reported for longer than `SILENT_SECONDS` and did not say that it stopped.
+    `unreadable`: its report cannot be read (`store.UNREADABLE`).
     `paused`, `recording`, or the word that the recorder has for why it records nothing. None for a
     computer that never reported or runs no recorder.
 
@@ -145,6 +146,8 @@ def state(status: object, age: float | None) -> str | None:
         return None
     if age > SILENT_SECONDS:
         return "silent"
+    if isinstance(status, dict) and status.get(UNREADABLE):
+        return UNREADABLE
     if isinstance(status, dict) and status.get("paused"):
         return "paused"
     gate = _part(recorder, "capture").get("gate")

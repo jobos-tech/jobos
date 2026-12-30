@@ -86,13 +86,16 @@ class Requests(Case):
     def test_what_is_no_such_question_is_refused_and_asks_nobody(self):
         for body in ({}, {"for": "sound"}, {"for": ["words"]}, {"for": "words", "wait": "30"},
                      {"for": "words", "wait": -1}, {"for": "words", "wait": True},
-                     {"for": "words", "wait": None}, {"for": "words", "wait": float("nan")},
+                     {"for": "words", "wait": None},
                      {"for": "words", "clients": self.studio.id}, {"for": "words", "clients": 7},
                      {"for": "words", "from": "1773483400"}, {"for": "words", "from": -1},
-                     {"for": "words", "from": True}, {"for": "words", "from": float("nan")}):
+                     {"for": "words", "from": True}):
             with self.subTest(body=body):
                 status, told = self.ask(body)
                 self.assertEqual((status, told["error"]), (400, "bad_request"))
+        for name in ("wait", "from"):       # Python writes it, and it is no JSON
+            status, told = self.ask({"for": "words", name: float("nan")})
+            self.assertEqual((status, told["error"]), (400, "bad_json"))
         self.assertFalse(self.asked_for.exists())
 
     def test_no_film_is_closed_for_a_picture_that_no_agent_is_given(self):

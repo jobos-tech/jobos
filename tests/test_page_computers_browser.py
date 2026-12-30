@@ -12,6 +12,7 @@ Where no Chrome is found, or the one found does not start, the tests are skipped
 import unittest
 from unittest import mock
 
+from jobos.server.store import UNREADABLE
 from tests.clock_case import NOBODYS_ZONE
 from tests.test_page2_bars import DAY
 from tests.test_page_browser import chrome
@@ -41,7 +42,8 @@ WORDS = {
                   "The command jobos client status there says where it looks.", "ring not found"),
     "disk_full": ("Its disk has too little room, so nothing is recorded until there is more. The "
                   "command jobos client status there says how much it needs.", "disk full"),
-    "stopped": ("Its recorder was stopped.", "stopped")}
+    "stopped": ("Its recorder was stopped.", "stopped"),
+    "unreadable": ("Its last report cannot be read.", "report not readable")}
 
 
 class Paired(Lately):
@@ -175,7 +177,8 @@ class States(Paired):
         cls.store.job_settings.change("globex", {"zone": NOBODYS_ZONE}, "command")
         statuses = {**{word: report(word) for word in WORDS}, **cls.MORE,
                     "paused": report("paused", paused=True),
-                    "stopped": report(video="stopped", audio="stopped"), "ring_away": cls.WAITS}
+                    "stopped": report(video="stopped", audio="stopped"), "ring_away": cls.WAITS,
+                    "unreadable": {UNREADABLE: True}}
         for number, name in enumerate((*statuses, "evening", "night", "new", "<b>bold</b>")):
             cls.paired(name, name, f"{number + 16:02x}8080")
             cls.recorded(name, "10:00", "11:00")

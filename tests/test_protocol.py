@@ -56,6 +56,7 @@ ON_THE_WAY = (app.Service.client, app.Service.pair, app.Service.status, app.Serv
 # What the document says in numbers, each with the place in the code that it is said of.
 NUMBERS = [
     ("of at most 64 KiB", app.MAX_JSON_BYTES, 64 * 1024),
+    ("nested in at most 20 levels", store.NESTED_MOST, 20),
     ("One piece holds at most 64 MiB", app.MAX_PIECE_BYTES, 64 * 1024 ** 2),
     ("from 1 byte to 4 GiB", archive.MAX_SEGMENT_BYTES, 4 * 1024 ** 3),
     ("nothing arrives for 120 seconds", app.Handler.timeout, 120),

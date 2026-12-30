@@ -290,7 +290,8 @@ from jobos.server import asking
 from jobos.server import present
 from jobos.server.archive import Archive, ArchiveError
 from jobos.server.refused import Refused
-from jobos.server.store import PAIRING_SECONDS, Client, Store, StoreError, out_of_reach
+from jobos.server.store import (PAIRING_SECONDS, Client, Store, StoreError, out_of_reach,
+                                strict_json)
 
 log = logging.getLogger("jobos.server")
 
@@ -983,10 +984,11 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return 0
 
-    def _json(self, most: int = MAX_JSON_BYTES) -> dict:
-        """The body of the request, which has to be a JSON object of `most` bytes at the most.
-        Where `page.admits` has read the body, it is the one that was held against the page's
-        list, and nothing is read here."""
+    def _json(self, most: int = MAX_JSON_BYTES,
+              read: Callable[[bytes], Any] = strict_json) -> dict:
+        """The body of the request, which has to be a JSON object of `most` bytes at the most, as
+        `read` gives it. Where `page.admits` has read the body, it is the one that was held against
+        the page's list, and nothing is read here."""
         if self.sent is not None:
             return self.sent
         if self._unread > most:
@@ -994,9 +996,11 @@ class Handler(BaseHTTPRequestHandler):
         data = self.rfile.read(self._unread)
         self._unread -= len(data)
         try:
-            body = json.loads(data or b"{}")
-        except ValueError:
+            body = read(data or b"{}")
+        except (json.JSONDecodeError, UnicodeDecodeError):
             raise Refusal(400, "bad_json", "the request is not JSON") from None
+        except (ValueError, RecursionError) as error:
+            raise Refusal(400, "bad_json", f"the request cannot be read: {error}") from None
         if not isinstance(body, dict):
             raise Refusal(400, "bad_json", "the request is not a JSON object")
         return body

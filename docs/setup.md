@@ -508,8 +508,9 @@ server invite JOB` and run the line it prints on that computer, or paste it into
 there. Without these two settings the line names an address that only the server's own computer
 reaches, and `jobos server invite` says so after the line.
 
-`jobos server clients` lists the paired computers and when each last reported, and after them the
-pairings that have ended, each with the day and with what ended it:
+`jobos server clients` lists the paired computers and when each last reported, with a word where
+that report cannot be read, and after them the pairings that have ended, each with the day and with
+what ended it:
 
 ```
 c_75d77cd5c7ad  acme             linux    tower                    reported 12 s ago

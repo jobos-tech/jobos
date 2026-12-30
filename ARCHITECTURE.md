@@ -4122,17 +4122,19 @@ offers a link for a minute, which has a pass of its own and which the person cli
 
 What a computer does now is one word, which the server makes of its last report and the age of that
 (`timeline.state`). The first of these that holds is taken: `stopped` where the recorder said that
-it had stopped, `silent` where the report is older than three minutes, `paused`, and else the
-recorder's own word, which is `recording` or why it records nothing. It is null for a computer that
-has not reported yet and for one on which no recorder runs. A computer reports once a minute and
-with every pass that is asked for, also while the server refuses its recordings, as one does whose
-disk has too little room: it would count as `silent` otherwise, while it records. The view of the
-computers has a sentence for each word that the recorders of JobOS write. Any other is a capture
-module's own, and the view shows the sentence that the report has for it, or else the word. In the
-last hours a computer that does not record now has some words on that behind its name on its bar. A
-day that was chosen has none, because the state is that of now and explains no stretch without a
-recording. The agent's tool for the computers gives the same word. The page pauses no computer: a
-recorded computer calls the server and takes no command from it.
+it had stopped, `silent` where the report is older than three minutes, `unreadable` where the report
+cannot be read, `paused`, and else the recorder's own word, which is `recording` or why it records
+nothing. It is null for a computer that has not reported yet and for one on which no recorder runs.
+The server refuses a report that it could not give on to a browser. An earlier JobOS kept such a
+one, and it counts as `unreadable`. A computer reports once a minute and with every pass that is
+asked for, also while the server refuses its recordings, as one does whose disk has too little room:
+it would count as `silent` otherwise, while it records. The view of the computers has a sentence for
+each word that the recorders of JobOS write. Any other is a capture module's own, and the view shows
+the sentence that the report has for it, or else the word. In the last hours a computer that does
+not record now has some words on that behind its name on its bar. A day that was chosen has none,
+because the state is that of now and explains no stretch without a recording. The agent's tool for
+the computers gives the same word. The page pauses no computer: a recorded computer calls the server
+and takes no command from it.
 
 The view of the search asks two questions with the same words, `search` for the screens and `said`
 for the meetings, and has a list for each. So a slow answer does not hold up the other list, and a

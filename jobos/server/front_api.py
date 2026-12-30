@@ -21,6 +21,7 @@ read.
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any, Collection
 
@@ -50,13 +51,14 @@ _ADDRESS = re.compile("/v1/owner/jobs/([^/]+)/front")
 def delivery(handler, client: Client) -> tuple[int, dict]:
     """`POST /v1/front`: keep what a recorded computer noted of its windows.
 
-    One stretch that cannot be read does not hold up the others, which are kept. The computer lets
-    go of its files with the answer, also of the one that `damaged` names by its place in the
-    request, counted from 0: the same bytes could not be read another time either. A stretch counts
-    as taken where nothing of it is kept, because its time was deleted or is past the days for which
-    the words on the screens are kept.
+    One stretch that cannot be read does not hold up the others, which are kept. So a number that is
+    none of JSON, such as `NaN`, does not have the request refused here, as it has everywhere else.
+    The computer lets go of its files with the answer, also of the one that `damaged` names by its
+    place in the request, counted from 0: the same bytes could not be read another time either. A
+    stretch counts as taken where nothing of it is kept, because its time was deleted or is past the
+    days for which the words on the screens are kept.
     """
-    sent = handler._json(BODY_BYTES).get("stretches")
+    sent = handler._json(BODY_BYTES, json.loads).get("stretches")
     if not isinstance(sent, list):
         raise Refused(400, "bad_request", "stretches is a list, and each entry has from, to and "
                                           "rows")
