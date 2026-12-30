@@ -23,7 +23,8 @@ class TheTwoRequests(Served):
 
     def test_the_plan_is_what_the_server_knows_of_the_chats_of_the_computers_job(self):
         self.assertEqual(self.reader.reader_plan("teams"),
-                         {"since": 0, "known": {}, "force": [], "limits": tasks.LIMITS})
+                         {"since": 0, "known": {}, "force": [], "limits": tasks.LIMITS,
+                          "front": 0, "say": []})
         self.tasks.file("acme", self.client.id, delivery(read(said(5)), list=[listed()]))
         plan = self.reader.reader_plan("teams")
         self.assertEqual(plan["since"], SINCE)
