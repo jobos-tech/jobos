@@ -208,8 +208,8 @@ def _do(*command: str) -> str:
 
 def _run(*command: str) -> subprocess.CompletedProcess:
     try:
-        return subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                              timeout=COMMAND_SECONDS)
+        return subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace",
+                              stdin=subprocess.DEVNULL, timeout=COMMAND_SECONDS)
     except (OSError, subprocess.SubprocessError) as error:
         why = "it is not installed" if isinstance(error, FileNotFoundError) else str(error)
         return subprocess.CompletedProcess(command, 127, "", why)

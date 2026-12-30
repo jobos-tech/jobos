@@ -38,7 +38,9 @@ if name == "gsettings":
     else:
         assert verb == "set" and isinstance(settings[key], list)
         settings[key] = json.loads(value[0])
-        (gnome / "settings.json").write_text(json.dumps(settings))
+        # In one step: a command that takes too long on a busy computer is killed.
+        (gnome / "settings.new").write_text(json.dumps(settings))
+        os.replace(gnome / "settings.new", gnome / "settings.json")
 elif words[0] == "install":
     assert words[1] == "--force" and words[2].endswith(".shell-extension.zip")
     with zipfile.ZipFile(words[2]) as packed:
