@@ -770,7 +770,8 @@ On X11 and on Windows a hardware H.264 encoder is used where it passes a test en
 Quick Sync, NVENC or AMF), and x264 otherwise. On Wayland the encoder is GStreamer's x264. On
 macOS it is VideoToolbox, which encodes in software on a Mac without a hardware encoder. The
 encoders of the graphics chips take 4,096 pixels each way as a rule, and several screens can be
-wider than that. So on Windows the test encode has the size that is recorded, and an encoder is
+wider than that. So the test encode has the size that is recorded, on X11 after one of a small
+picture. There a later change of the size brings no new choice, and on Windows an encoder is
 chosen anew for another size. x264 takes up to 16,384 pixels each way, and several screens that are
 larger together are made smaller. At ten pictures a second x264 took 0.34 of a core of a Ryzen 9
 7900X for two screens of 1,920 by 1,080 pixels that both changed all the time, and 0.21 for one.
@@ -4183,7 +4184,8 @@ the same day.
 
 A look is one request to GitHub for the newest commit of the main branch, the same from every JobOS
 ([What JobOS asks GitHub](docs/privacy.md#what-jobos-asks-github)). It waits ten seconds at each
-step, follows no redirect, uses no proxy and takes at most 100,000 bytes. Of the answer it uses the
+step, follows no redirect and takes at most 100,000 bytes. Where a proxy is set for such an address,
+it goes through that one, unless that speaks SOCKS or TLS itself. Of the answer it uses the
 commit and its date alone, and only in the form that GitHub gives them, so no other text from there
 reaches a terminal or the page. Whatever else comes counts as no answer. Every JobOS is 0.0.1 so
 far, so a newer one is known by its commit, which is another one than the installed.
