@@ -7,7 +7,8 @@
    way back from the timeline leads to them, and are forgotten with the job or the sign-in. The
    address has the stretch of time that is searched, where that is not everything: from its second
    `since` on, up to `until`, and `of` which pairings, or of all without that. One day is a stretch
-   as well.
+   as well. And it has the `app`, the application whose windows alone are searched, where one is
+   chosen.
 
    What is found is the server's to say. The page marks the words in the lines that it is given, by
    the rule by which the server compares them (`letters`). A line in which it finds nothing to mark
@@ -35,14 +36,17 @@ const THEN = "What stood on the screens then";
 /* The two lists. Each has its head, the words of the sentence on the number of its places, for none
    and for some, and what asks for them. `place` makes a place, and `far` the sentences on what was
    not searched. The answer that has the places says that as well, or `measure` asks for it. The
-   sentences are those of the command `jobos server search` (`jobos.server.text_cli`). */
+   sentences are those of the command `jobos server search` (`jobos.server.text_cli`). `apart` says
+   why a list is not searched while an application is chosen. */
 const SCREENS = {
   head: "On the screens", none: "No screen showed ", some: " stood on the screen",
-  ask: askScreens, measure: askFar, place: onScreen, far: howFar
+  ask: askScreens, measure: askFar, place: onScreen, far: howFar, apart: null
 };
 const MEETINGS = {
   head: "Said in meetings", none: "No transcript has ", some: " came up in meetings",
-  ask: askMeetings, measure: null, place: inMeeting, far: unheard
+  ask: askMeetings, measure: null, place: inMeeting, far: unheard,
+  apart: "An application is about the screens. With “Any application” the meetings are searched " +
+    "as well."
 };
 
 /* One letter of a text with the accents that follow it, or with the other parts of its syllable in
@@ -76,6 +80,9 @@ let question = null;
 let stretch = null;
 let linked = null;
 
+/* The application whose windows alone are searched, or an empty text for every one. */
+let app = "";
+
 /* The link of the place that was opened last. */
 let opened = null;
 
@@ -106,13 +113,15 @@ export function init(given) {
 export function show(words) {
   const comes = away;
   const other = stretchOf(words);
+  const chosen = words.app || "";
   let answers = null;
   away = false;
   if (!parts) {
     made();
   }
-  if (JSON.stringify(other) !== JSON.stringify(stretch)) {
+  if (JSON.stringify(other) !== JSON.stringify(stretch) || chosen !== app) {
     stretch = other;
+    app = chosen;
     answers = question && asks();
   }
   const text = dated();
@@ -173,6 +182,7 @@ function made() {
   const field = make("input");
   const button = make("button", "button", "Search");
   const row = make("div", "field asks");
+  const narrower = make("div", "narrower");
   const both = make("div", "both");
   field.type = "text";
   field.id = label.htmlFor = "looked-for";
@@ -190,10 +200,11 @@ function made() {
   button.type = "button";
   button.addEventListener("click", asks);
   row.setAttribute("role", "search");
-  parts = { field: field, when: chooser(), digest: digestOf(),
+  parts = { field: field, when: chooser(), applications: applicationsOf(), digest: digestOf(),
             lists: [SCREENS, MEETINGS].map(listOf) };
+  narrower.append(parts.when.block, parts.applications.block);
   both.append(...parts.lists.map(function (list) { return list.block; }));
-  byId("view-search").append(joined(row, [label, field, button]), hint, parts.when.block,
+  byId("view-search").append(joined(row, [label, field, button]), hint, narrower,
     parts.digest.block, both);
 }
 
@@ -234,16 +245,34 @@ function chooser() {
   return when;
 }
 
+/* In which application: any, or one of those that the log of the windows has for the time that is
+   searched. `names` are these, and null while none is known or where no computer of the job has a
+   log. What is chosen is searched at once. `turn` counts the questions for the names. */
+function applicationsOf() {
+  const all = { block: make("div", "application"), list: make("select"), names: null, turn: 0 };
+  const label = make("label", "", "Application");
+  all.list.id = label.htmlFor = "in-application";
+  all.list.addEventListener("change", function () {
+    app = all.list.value;
+    page.note(wordsOf());
+    offered();
+    return Promise.all([digested(), asks()]);
+  });
+  joined(all.block, [label, all.list]);
+  return all;
+}
+
 /* A list of places of one kind. `found` are the places with their elements, `next` is the word with
    which the server goes on after the last of them, and `far` what it says of what it has not
    searched. `turn` counts the questions, so that an answer which a later one has overtaken is
    dropped, and `waits` says what is asked for while no answer has come: the newest places, older
-   ones, or how far the server has read. */
+   ones, or how far the server has read. `noted` is what the answer says of the computers, where an
+   application is chosen (`withoutLog`). */
 function listOf(kind) {
   const list = { kind: kind, block: make("div", "found"), count: make("div", "count"),
                  trouble: make("p", "trouble"), places: make("ol", "places"),
                  older: make("button", "quiet older", "Older ones"), read: make("div", "read"),
-                 found: [], next: null, far: null, turn: 0, waits: null };
+                 found: [], next: null, far: null, noted: [], turn: 0, waits: null };
   list.count.setAttribute("role", "status");
   list.trouble.setAttribute("role", "alert");
   list.older.type = "button";
@@ -258,7 +287,7 @@ function listOf(kind) {
 
 /* Take away what a list has of the question before. It is out of sight while there is none. */
 function fresh(list) {
-  Object.assign(list, { found: [], next: null, far: null, waits: null });
+  Object.assign(list, { found: [], next: null, far: null, noted: [], waits: null });
   list.turn += 1;
   list.block.hidden = !question;
   list.older.hidden = true;
@@ -278,9 +307,10 @@ function stretchOf(words) {
     : null;
 }
 
-/* The words of the address for the stretch that is searched. */
+/* The words of the address for the stretch that is searched and for the application. */
 function wordsOf() {
-  return stretch ? { since: stretch.since, until: stretch.until, of: stretch.of.join(",") } : {};
+  return Object.assign(stretch ? { since: stretch.since, until: stretch.until,
+                                   of: stretch.of.join(",") } : {}, { app: app });
 }
 
 /* A day as a stretch: from its first second to the first of the next day. */
@@ -295,8 +325,8 @@ function within(other) {
   return Promise.all([dated(), asks()]);
 }
 
-/* Show which stretch is searched, and have its text there. One that is a day by the clock of the
-   job counts as that day. */
+/* Show which stretch is searched, and have its applications and its text there. One that is a day
+   by the clock of the job counts as that day. */
 function dated() {
   const when = parts.when;
   const day = stretch && dayOf(stretch.since);
@@ -311,7 +341,7 @@ function dated() {
   when.linked.checked = Boolean(stretch) && !whole;
   parts.digest.block.hidden = !stretch;
   spelled();
-  return digested();
+  return Promise.all([digested(), applications()]);
 }
 
 /* Write from when to when the stretch of a link is, and of which computers. */
@@ -329,9 +359,56 @@ function bounds() {
   return stretch ? { start: stretch.since, end: stretch.until, client: stretch.of } : {};
 }
 
+/* What it has to say of the application that is chosen. */
+function inOne() {
+  return app ? { app: app } : {};
+}
+
 /* What a sentence says of it. */
 function thatTime() {
   return stretch ? " in that time" : "";
+}
+
+/* In which application */
+
+/* Ask which applications there are in the stretch. Where no answer comes, the choice stays as it
+   was, and what is searched says itself what the server lacks. */
+async function applications() {
+  const all = parts.applications;
+  const turn = ++all.turn;
+  let names = all.names;
+  offered();
+  try {
+    names = (await content(await page.ask("front", { job: page.job().slug },
+      Object.assign({ applications: 1 }, bounds())))).applications;
+  } catch (found) {
+    /* As above. */
+  }
+  if (turn === all.turn) {
+    all.names = names;
+    offered();
+  }
+}
+
+/* Write the choice. It has the application that is chosen also where the log has none of that name
+   for this time, because that one is searched all the same. */
+function offered() {
+  const all = parts.applications;
+  const names = [""].concat(all.names || []);
+  if (!names.includes(app)) {
+    names.push(app);
+  }
+  if (JSON.stringify(names) !== JSON.stringify(Array.from(all.list.options, function (option) {
+    return option.value;
+  }))) {
+    all.list.replaceChildren(...names.map(function (name) {
+      const option = make("option", "", name || "Any application");
+      option.value = name;
+      return option;
+    }));
+  }
+  all.list.value = app;
+  all.block.hidden = !all.names && !app;
 }
 
 /* What stood on the screens then */
@@ -366,8 +443,9 @@ function digestOf() {
 function pieces() {
   const starts = [stretch.since].concat(turns(stretch.since, stretch.until));
   return starts.map(function (start, number) {
-    return { start: start, end: starts[number + 1] || stretch.until,
-             offset: Math.floor(offset(start) / 60), client: stretch.of };
+    return Object.assign({ start: start, end: starts[number + 1] || stretch.until,
+                           offset: Math.floor(offset(start) / 60), client: stretch.of },
+                         inOne());
   });
 }
 
@@ -377,9 +455,9 @@ function digested() {
   return JSON.stringify(asked) === parts.digest.of ? null : tells(parts.digest, asked);
 }
 
-/* Ask for the text. Above each piece stands from when to when it goes, because the text itself
-   names neither its day nor its clock, and is copied away from the page. A stretch that is not over
-   goes up to now. */
+/* Ask for the text. Above each piece stands from when to when it goes, and that it is about one
+   application, because the text itself names neither its day nor its clock, and is copied away from
+   the page. A stretch that is not over goes up to now. */
 async function tells(digest, asked) {
   const turn = ++digest.turn;
   let answers;
@@ -402,7 +480,9 @@ async function tells(digest, asked) {
     const text = answers.map(function (answer, number) {
       const last = Math.min(asked[number].end, answer.now) - 1;
       return holds(answer) && answer.text
-        ? exact(asked[number].start) + " to " + exact(last) + ":\n" + answer.text : "";
+        ? exact(asked[number].start) + " to " + exact(last) +
+          (asked[number].app ? ", with “" + asked[number].app + "” in front" : "") + ":\n" +
+          answer.text : "";
     }).filter(Boolean).join("\n");
     digest.of = JSON.stringify(asked);
     digest.text.textContent = text;
@@ -419,10 +499,14 @@ function holds(answer) {
   });
 }
 
-/* Why there is no text, and what the server lacks to read the screens. */
+/* Why there is no text, where the log of the windows does not reach in one about an application,
+   and what the server lacks to read the screens. */
 function untold(answers, text) {
   const lacks = answers[0].reading.sentence;
-  return (text ? [] : [[
+  const without = answers.flatMap(function (answer) {
+    return withoutLog(answer.reading.computers);
+  });
+  return (text || without.length ? without : [[
     !answers[0].reading.computers.length ? nobody()
       : answers.some(holds) ? "What was recorded in that time is not read yet."
         : "Nothing was recorded in that time."
@@ -462,11 +546,15 @@ function asks() {
    there. How far the server has read is asked for behind the newest ones, which do not wait for
    it. */
 async function look(list, which) {
+  if (app && list.kind.apart) {
+    told(list);
+    return;
+  }
   const turn = ++list.turn;
   const older = which === "older";
   const asked = Object.assign({
     words: question.map(function (word) { return word.typed; }).join(" ")
-  }, bounds());
+  }, bounds(), inOne());
   if (older) {
     asked.next = list.next;
   }
@@ -494,6 +582,7 @@ async function look(list, which) {
   list.waits = null;
   list.next = answer.next;
   list.far = answer.missing || list.far;
+  list.noted = answer.reading ? answer.reading.computers : [];
   added(list, answer.places);
   if (!older && list.kind.measure) {
     await measured(list, turn);
@@ -689,9 +778,10 @@ function told(list) {
     put(one.computer, several() ? nameOf(one.place.client) : "");
   });
   if (question && list.waits !== "newest" && !list.trouble.textContent) {
-    lines(list.count, "p", "hint", [counted(list)]);
+    lines(list.count, "p", "hint", [app && list.kind.apart ? [list.kind.apart] : counted(list)]);
   }
-  lines(list.read, "p", "hint", list.far ? list.kind.far(list.far) : []);
+  lines(list.read, "p", "hint",
+    (list.far ? list.kind.far(list.far) : []).concat(withoutLog(list.noted)));
 }
 
 /* Whether the job has more than one computer. One that was paired anew has several pairings, and
@@ -777,13 +867,14 @@ function named() {
 function counted(list) {
   const number = list.found.length;
   const together = question.length > 1 ? " together" : "";
+  const there = (app ? [" with “", { quoted: app }, "” in front"] : []).concat(thatTime());
   if (!number) {
-    return [list.kind.none, ...named(), together + thatTime() + "."];
+    return [list.kind.none, ...named(), together, ...there, "."];
   }
   return [...named(), list.kind.some + together + (list.next !== null
-    ? " more than " + number + " times" + thatTime() + ". These are the newest " + number + "."
-    : number === 1 ? " once" + thatTime() + "."
-      : " " + number + " times" + thatTime() + ", the newest first.")];
+    ? " more than " + number + " times" : number === 1 ? " once" : " " + number + " times"),
+  ...there, list.next !== null ? ". These are the newest " + number + "."
+    : number === 1 ? "." : ", the newest first."];
 }
 
 /* How many meetings have no transcript, and what the server lacks to make one. */
@@ -817,6 +908,24 @@ function howFar(far) {
     return one.numbers.recordings && !one.missing.length;
   }) ? [["All that was recorded of the screens" + thatTime() + " is read."]]
     : computers.map(farOf));
+}
+
+/* Where the log of the windows does not reach over what was recorded, by what the server says of
+   the computers where an application is asked for: of each the longest such time, and how many
+   others there are. */
+function withoutLog(computers) {
+  return computers.filter(function (its) {
+    return its.unnoted && its.unnoted.length;
+  }).map(function (its) {
+    const longest = its.unnoted.reduce(function (one, other) {
+      return other[1] - other[0] > one[1] - one[0] ? other : one;
+    });
+    const others = its.unnoted.length - 1;
+    return ["Nothing is noted of the windows of ", { quoted: nameOf(its.client) },
+            " from " + fromTo(longest[0], longest[1]) + (others ? " and for " + others +
+              (others === 1 ? " other time" : " other times") : "") +
+            ", so a search in an application finds nothing there."];
+  });
 }
 
 /* Why there is no computer whose screens could be read. A link can name one of another job. */

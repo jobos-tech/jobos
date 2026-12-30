@@ -5,7 +5,9 @@ the one with which the owner asks for it.
                                         computer's files says (`delivery`)
     GET  /v1/owner/jobs/<job>/front     which windows were in front between `start` and `end`. The
                                         query has these two and can have `client` and `app`
-                                        (`found`)
+                                        (`found`). With `applications=1` it is asked which
+                                        applications there are, of all that was ever noted where
+                                        it does not have the two (`applications`)
 
 `jobos.server.front` says what a stretch is, and keeps it.
 
@@ -81,6 +83,8 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
     job = store.job(match.group(1))["slug"]
     asked = text_api._read(query)
     start, end, clients = text_api._narrowed(asked)
+    if asked.get("applications") == ["1"]:
+        return 200, applications(store, job, start, end, clients)
     if start is None or end is None:
         raise Refused(400, "bad_query", "start and end, the moments between which the windows were "
                                         "in front, are required")
@@ -94,9 +98,24 @@ def found(store: Store, job: str, start: float, end: float,
     program that asks a server which does not know `app` is told so by that key: it is missing."""
     if end - start > MONTH:
         raise Refused(400, "bad_query", f"one answer covers {MONTH // DAY} days at the most")
-    windows = store.front.between([client.id for client in store.clients() if client.job == job
-                                   and (clients is None or client.id in clients)], start, end)
+    windows = store.front.between(_pairings(store, job, clients), start, end)
     return {"windows": windows if app is None else named(windows, app), "application": app}
+
+
+def applications(store: Store, job: str, start: float | None, end: float | None,
+                 clients: Collection[str] | None = None) -> dict:
+    """The answer about which applications there are, for whoever is to choose one: `applications`,
+    their names (`Front.names`), in the log of the pairings `clients` or of every one that the job
+    has. It is None where no computer of the job has a log, of whatever time."""
+    if not store.front.has(_pairings(store, job, None)):
+        return {"applications": None}
+    return {"applications": store.front.names(_pairings(store, job, clients), start, end)}
+
+
+def _pairings(store: Store, job: str, clients: Collection[str] | None) -> list[str]:
+    """The pairings of a job, or those of them that are among `clients`."""
+    return [client.id for client in store.clients() if client.job == job
+            and (clients is None or client.id in clients)]
 
 
 def _stretch(sent: Any) -> Stretch | None:

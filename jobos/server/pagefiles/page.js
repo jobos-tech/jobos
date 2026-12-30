@@ -44,7 +44,7 @@ const VIEWS = [
     words: ["day", "client", "at", "from", "to", "clients"], lasting: ["day"] },
   { name: "work", label: "Work", file: "./work.js", words: ["date", "week", "month", "piece"],
     lasting: [] },
-  { name: "search", label: "Search", file: "./search.js", words: ["since", "until", "of"],
+  { name: "search", label: "Search", file: "./search.js", words: ["since", "until", "of", "app"],
     lasting: [] },
   { name: "ask", label: "Ask", file: "./ask.js", words: [], lasting: [] },
   { name: "tasks", label: "Tasks", file: "./tasks.js", words: ["task"], lasting: [] },

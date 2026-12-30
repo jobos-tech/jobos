@@ -417,11 +417,30 @@ class Front:
         two, in the order in which they begin."""
         return [tuple(row) for row in self._rows("start, until", clients, start, end)]
 
+    def names(self, clients: Collection[str], start: float | None = None,
+              end: float | None = None) -> list[str]:
+        """What the applications are called that were in front of the computers of these pairings
+        from `start` up to `end`, in the order of their names. None stands for no such end. Names
+        that differ in nothing but their case are one, because `having` finds each by the other."""
+        rows = self._rows("DISTINCT name", clients, -math.inf if start is None else start,
+                          math.inf if end is None else end, order="name")
+        # What was left out has no name. Of names that are one the first is kept.
+        names = {notes.compared(row["name"]): row["name"]
+                 for row in reversed(rows) if row["name"] is not None}
+        return [names[compared] for compared in sorted(names)]
+
+    def has(self, clients: Collection[str]) -> bool:
+        """Whether there is a log of the computer of any of these pairings, of whatever time."""
+        return bool(self._store._all(
+            f"SELECT 1 FROM front WHERE client IN ({', '.join('?' * len(clients))}) LIMIT 1",
+            tuple(clients)))
+
     def _rows(self, what: str, clients: Collection[str], start: float, end: float,
-              table: str = "front", more: float = 0) -> list[sqlite3.Row]:
+              table: str = "front", more: float = 0,
+              order: str = "start, client") -> list[sqlite3.Row]:
         """The rows of a table that hold a moment of a time. None is longer than `REACH` and
         `more`."""
         return self._store._all(
             f"SELECT {what} FROM {table} WHERE client IN ({', '.join('?' * len(clients))}) "
-            "AND start > ? AND start < ? AND until > ? ORDER BY start, client",
+            f"AND start > ? AND start < ? AND until > ? ORDER BY {order}",
             (*clients, start - REACH - more, end, start))

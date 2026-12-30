@@ -237,9 +237,17 @@ names. For a day and for a stretch the line What stood on the screens then opens
 goes and how far the clock is from UTC, and a button copies all of this, so that you can paste it
 where you ask an assistant what you did.
 
-What you search for is not in the address, because a browser keeps the addresses in its history. It
-stays while you look at another view, and is gone when you choose another job or load the page
-again.
+Where a computer of the job keeps a log of its windows ([Which application was in
+front](screen-words.md#which-application-was-in-front)), the field Application narrows the search to
+what stood on the screens while one application was in front, and the text of a day or a stretch
+with it. It offers the applications that the log has for the time you search. As with `--app` of the
+command, one whose name has the chosen name in it is searched as well. A sentence under the list
+says for which times nothing is noted of the windows. The meetings are searched only with Any
+application.
+
+The words that you search for are not in the address, because a browser keeps the addresses in its
+history. The time and the application are. The words stay while you look at another view, and are
+gone when you choose another job or load the page again.
 
 Ask has one field, for a question about the job such as `What was said about the pilot today?`.
 Press Enter, and your own agent answers from what was recorded, with JobOS's tools and no others
@@ -420,11 +428,11 @@ agent wrote one, and none was pasted into a real chat. In Safari on macOS 27.2 t
 and a script dismissed a task there with a button that the page had before these. Nobody has clicked
 one of them in a window yet, and none of this was tried on Windows. The page has not been tried
 through a forwarded port. The view Search has run without a window as well, in the same two browsers
-on Debian 13 and with recordings of made pages, whose words Tesseract had read. Nobody has searched
-the words of a real desktop with it yet. The view Ask was used in a window of Firefox ESR on Debian
-13 with Xfce: a question was pressed with the mouse, another was typed and sent with Enter, and a
-time in an answer led to its picture on the timeline. Nobody has used it in Safari, in Edge or with
-a screen reader.
+on Debian 13 and with recordings of made pages, whose words Tesseract had read. Its field
+Application has run in Chrome alone, with invented windows. Nobody has searched the words of a real
+desktop with it yet. The view Ask was used in a window of Firefox ESR on Debian 13 with Xfce: a
+question was pressed with the mouse, another was typed and sent with Enter, and a time in an answer
+led to its picture on the timeline. Nobody has used it in Safari, in Edge or with a screen reader.
 
 ## Saving a stretch with a command
 

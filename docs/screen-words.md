@@ -343,8 +343,9 @@ laptop, 2026-03-14:
 `left out` is time in which something was open that is not recorded. `--app calc` lists the windows
 of the applications with that in their name, each with its time and its title. Without a day the
 command is about today, and `--last`, `--from`, `--to` and `--client` narrow it as they do the
-search. On the server's page the same applications stand in a row under the bar of the computer
-([Looking at a day](page.md#looking-at-a-day)).
+search. On the server's page the same applications stand in a row under the bar of the computer, and
+the view Search offers them in the field Application ([Looking at a
+day](page.md#looking-at-a-day)).
 
 A Linux desktop on Wayland tells no program its windows, so nothing is noted there. Of what was
 recorded before JobOS kept this log nothing is noted either, and the command says for which times

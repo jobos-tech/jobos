@@ -101,7 +101,8 @@ For the owner, with the owner token and from this computer only:
     GET  /v1/owner/jobs/<job>/front?start=...&end=...
                                               which windows were in front of the recorded computers
                                               in a stretch of time; `app` narrows them to the
-                                              applications with that in their name
+                                              applications with that in their name, and
+                                              `applications=1` asks which ones there are
     POST /v1/owner/stop                       end the server
     GET  /v1/owner/jobs/<job>/play?at=...     the recording that holds a moment, with its
                                               sound, as an MP4 file

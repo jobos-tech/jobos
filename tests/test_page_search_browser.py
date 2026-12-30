@@ -362,9 +362,11 @@ class Asking(Searched):
         self.assertEqual(first["title"], "Acme Ltd, Search")
 
     def test_nothing_is_asked_for_before_the_first_question(self):
+        """But for the applications among which a person can choose."""
         asked = {address.partition("?")[0] for address in self.seen["first"]["requests"]}
         self.assertEqual(asked, {"/v1/owner/jobs", "/v1/owner/jobs/acme/tasks",
-                                 "/v1/owner/clients"} & asked)
+                                 "/v1/owner/clients", "/v1/owner/jobs/acme/front"} & asked)
+        self.assertEqual(self.queries("first", "front"), ["applications=1"])
 
     def test_the_field_says_what_it_is_for_and_the_browser_keeps_and_checks_nothing_of_it(self):
         """A browser can offer what was typed before, and send what it checks for its spelling to
