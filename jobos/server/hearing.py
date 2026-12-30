@@ -392,6 +392,15 @@ class Heard:
         return _named([file for file in self.files(meeting) if file["name"] not in without],
                       meeting, wording)
 
+    def spoken(self, meeting: dict, first: int, last: int) -> list[int]:
+        """When the sound files of a meeting begin that begin in `[first, last)` or in which
+        somebody spoke, in the order of time. Of a transcript that was made as a whole nobody knows
+        which files have its words, so all of them are given then."""
+        files = self._files(meeting)
+        whole = meeting["state"] == "ready" and not any(file["known"] for file in files)
+        return [file["start"] for file in files
+                if whole or file["digest"] or first <= file["start"] < last]
+
     def said_until(self, meeting: dict) -> int | None:
         """Up to when the words of a meeting go, None where there are none yet. Those of one whose
         transcript was made as a whole go to the end of its sound."""

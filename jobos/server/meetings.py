@@ -16,7 +16,8 @@ found in the sound it delivers, in three steps:
    and the device, and from what Opus spends on silence until they can say it (`floor`).
 3. **Join.** Periods with sound that follow each other are a run, and a run is a meeting,
    widened by a period at each end. It is one from its first period on, and is marked as open
-   until the periods that end the run are over (`found`).
+   until the periods that end the run are over (`found`). Nobody is told of a time of it that was
+   not recorded (`told`).
 
 `Pass` does this in the running server, when a sound file arrives and about once a minute,
 and brings the meetings in the records in line with what it finds. Between its rounds it has
@@ -394,14 +395,53 @@ def so_far(store: Store, meeting: dict) -> dict:
     return {**meeting, "end": min(meeting["end"], int(reaches))}
 
 
+def told(store: Store, meeting: dict) -> dict:
+    """A meeting of the records with the time that anybody is told of it, which was recorded at both
+    its ends.
+
+    The records know a meeting by the start and the end that `found` has for it, a period wider at
+    each side than what was heard. Its identifier and its files follow from these, so they stay as
+    they are. But the computer need not have recorded in those periods: it can have been set up a
+    minute before the call. So the time that is told begins with the unbroken recording that has the
+    first of the sound, and ends with the one that has the last of it, where that lies within the
+    other time. A gap in the middle of the meeting is a part of it.
+
+    What lies beyond a gap is told of all the same where somebody spoke in it. It is one of the
+    files of the meeting, and no word of a transcript is outside of the time of its meeting.
+
+    One that may still be going on ends where the sound of it that is there ends (`so_far`). The
+    end of any other is that of the records where its recording ends no more than `LATE_SECONDS`
+    before: the next file can open as much later, and leaves no gap (`timeline.stretches`)."""
+    pad = PAD_PERIODS * PERIOD
+    begins, ends = meeting["start"], meeting["end"]
+    files = store.heard.spoken(meeting, begins + pad, ends - pad)
+    # A file is of the last stretch that had begun by then. A meeting without one has none here.
+    for stretch in timeline.stretches(store, meeting["job"], begins - PERIOD - ring.LATE_SECONDS,
+                                      ends) if files else ():
+        if stretch["client"] == meeting["client"] and stretch["start"] <= files[-1]:
+            ends = stretch["end"]
+            if stretch["start"] <= files[0]:
+                begins = stretch["start"]
+    if meeting["open"] or meeting["end"] - ends <= ring.LATE_SECONDS:
+        ends = meeting["end"]
+    return {**so_far(store, {**meeting, "end": ends}), "start": max(meeting["start"], begins)}
+
+
+def began(store: Store, client: str, start: int) -> int:
+    """When the meeting of a pairing began, as it is told (`told`), that the records know by its
+    `start`."""
+    row = store._one("SELECT * FROM meetings WHERE client = ? AND start = ?", (client, start))
+    return start if row is None else told(store, dict(row))["start"]
+
+
 def given(store: Store, meeting: dict, missing: str | None = None, open: bool = False) -> dict:
-    """A meeting of the records as `shown` gives it, as far as it goes now (`so_far`), with its
-    `wording`, which stands for the words that its transcript has, or with `open` for those that are
-    there so far (`transcribe.wording`)."""
+    """A meeting of the records as `shown` gives it, with the time that is told of it (`told`) and
+    its `wording`, which stands for the words that its transcript has, or with `open` for those that
+    are there so far (`transcribe.wording`)."""
     from jobos.server import transcribe     # which imports this module
 
     # The records lie in the server's data directory (`run.store_path`).
-    return {**shown(so_far(store, meeting), missing, open,
+    return {**shown(told(store, meeting), missing, open,
                     store.heard.said_until(meeting) if open else None),
             "wording": transcribe.wording(store, store.path.parent, meeting, open)}
 
@@ -436,9 +476,10 @@ def shown(meeting: dict, missing: str | None = None, open: bool = False,
 
 def listed(store: Store, job: str, start: int | None = None, end: int | None = None,
            settings: dict | None = None, open: bool = False) -> list[dict]:
-    """The job's meetings that begin in `[start, end)`, oldest first, read from the records.
-    The server's `settings` say whether a transcript can be made here at all. Those that may
-    still be going on are among them with `open` alone, each as far as it goes (`so_far`).
+    """The job's meetings that begin in `[start, end)` by the time that is told of them (`told`),
+    oldest first, read from the records. The server's `settings` say whether a transcript can be
+    made here at all. Those that may still be going on are among them with `open` alone, each as
+    far as it goes (`so_far`).
 
     Where the job has sound that is not measured and there is no `ffprobe` to measure it
     with, that is said instead: a list without the meetings of that sound would read as if
@@ -449,8 +490,13 @@ def listed(store: Store, job: str, start: int | None = None, end: int | None = N
     if programs.find(ffprobe) is None and store.unmeasured(1, job):
         raise _no_ffprobe(ffprobe)
     missing = engines.choose(settings or {})[1]
-    return [given(store, meeting, missing, open)
-            for meeting in store.meetings(job, start, end, open)]
+    # A meeting is told to begin up to that much later than the records have it: at the latest in
+    # the first period with sound.
+    later = (PAD_PERIODS + 1) * PERIOD
+    known = store.meetings(job, None if start is None else start - later, end, open)
+    return [meeting for meeting in (given(store, one, missing, open) for one in known)
+            if (start is None or start <= meeting["start"])
+            and (end is None or meeting["start"] < end)]
 
 
 class Pass:

@@ -139,11 +139,12 @@ class TheEndThatIsGiven(Asked):
         self.sound(T0 + 10 * P + 50, 20.0)
         self.assertEqual(self.given(), 200)
 
-    def test_a_meeting_that_is_over_has_the_end_that_it_had(self):
-        """No sound came after the last period in which somebody talked."""
+    def test_a_meeting_that_is_over_ends_with_its_recording(self):
+        """No sound came after the last period in which somebody talked. A computer says of a
+        recording in which whole second it ended."""
         self.assertEqual(self.given(), 0)
         self.ends()
-        self.assertEqual(self.given(), P)
+        self.assertEqual(self.given(), -1)
 
     def test_a_meeting_counts_as_long_by_what_is_there_of_it(self):
         """Ninety minutes are there, and the five that make it a long one are still to come."""

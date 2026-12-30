@@ -50,8 +50,8 @@ from functools import cached_property
 from pathlib import Path
 from typing import Any, Collection, Iterable, Iterator
 
-from jobos.server import (addressing, clock, digest, promises, screen_text, scrub, statements,
-                          text_search, transcribe)
+from jobos.server import (addressing, clock, digest, meetings, promises, screen_text, scrub,
+                          statements, text_search, transcribe)
 from jobos.server.clock import Clock
 from jobos.server.notes import NotesError
 from jobos.server.refused import Refused
@@ -269,7 +269,8 @@ class _Records:
         and where the records or the calendar do not have it."""
         try:
             if note["kind"] == "meeting":
-                return self.store.meeting(self.job, note["meeting"])["start"]
+                return meetings.told(
+                    self.store, self.store.meeting(self.job, note["meeting"]))["start"]
             return self.by.day(date.fromisoformat(note["day"]))[0] if note["day"] else None
         except (StoreError, ValueError, OverflowError):
             return None

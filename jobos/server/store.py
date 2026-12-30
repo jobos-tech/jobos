@@ -524,7 +524,8 @@ class Store:
             raise
         self.notes = notes.Notes(self._connection, self._lock, clock, self)
         self.tasks = tasks.Tasks(self._connection, self._lock, clock, matching.answered,
-                                 self._person, lambda *moved: self.looks.moved(*moved))
+                                 self._person, lambda *moved: self.looks.moved(*moved),
+                                 self._began)
         self.variables = variables.Variables(self)
         self.screen_text = screen_text.Texts(self._connection, self._lock, clock, self.variables)
         self.heard = hearing.Heard(self)
@@ -545,6 +546,12 @@ class Store:
         """The names by which the settings of a job know the person."""
         kept = self.job_settings.all(job)
         return [kept["person"], *kept["others"]]
+
+    def _began(self, client: str, start: int) -> int:
+        """When the meeting began, as it is told, that this pairing has from `start` on."""
+        from jobos.server import meetings     # which imports this module
+
+        return meetings.began(self, client, start)
 
     def _prepare(self) -> None:
         """Create what a new file lacks and bring an older file up to date.

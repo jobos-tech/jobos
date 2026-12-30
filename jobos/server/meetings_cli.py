@@ -90,8 +90,8 @@ def _meetings(args: argparse.Namespace) -> int:
                   "about once a minute: jobos server run")
         return 0
     for meeting in found:
-        end = _minute(meeting["end"]) if meeting["so_far"] else meeting["end"]
-        minutes = (end - meeting["start"]) // 60
+        end = _minute(meeting["end"])
+        minutes = _minute(end - meeting["start"]) // 60
         print(f"{meeting['id']}  {by.span(meeting['start'], end, '%H:%M')}"
               f"{' so far' if meeting['so_far'] else ''}"
               f"  {minutes:4} min  {names.get(meeting['client'], meeting['client']):20}"
@@ -161,11 +161,13 @@ def _transcript(args: argparse.Namespace) -> int:
     finally:
         store.close()
     until = None
+    if document is not None:
+        document = {**document, "meeting": {**document.get("meeting", {}),
+                                            **{key: meeting[key] for key in ("start", "end")}}}
     if document is not None and open:
         # One that was made of the meeting as a whole does not name a moment.
         until = document.get("said_until", meeting["end"])
-        document = {**document, "so_far": meeting["so_far"], "said_until": until,
-                    "meeting": {**document.get("meeting", {}), "end": meeting["end"]}}
+        document |= {"so_far": meeting["so_far"], "said_until": until}
     lacks = {
         "ready": f"has lost its transcript. {_again(args.job, meeting)}",
         "waiting": "waits for its transcript, which the running server makes: jobos server run",

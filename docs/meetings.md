@@ -9,10 +9,12 @@ end of the page is for whoever adds a recognizer or a pass of their own.
 Nothing is started for a meeting. A recorded computer delivers its sound as two streams, what it
 plays and its microphone, and the running server takes a stretch in which the computer played
 sound for a meeting, whatever the microphone heard. It works in the five-minute periods of the
-recordings: a meeting begins and ends with a period and has one period added at each end. It is
-listed once its first recording with sound has arrived. On your first day with JobOS you see your
-first call there a few minutes after its first words, and for two hours a faint noise that a program
-plays all the time can show as a meeting too.
+recordings: a meeting begins and ends with a period and has one period added at each end, as far as
+the computer recorded then. So a call right after you have installed JobOS begins with the first
+recording, and one right after a gap in the recording begins behind the gap. A meeting is listed
+once its first recording with sound has arrived. On your first day with JobOS you see your first
+call there a few minutes after its first words, and for two hours a faint noise that a program plays
+all the time can show as a meeting too.
 
 Two limits follow from that. A call that is taken on another device plays nothing on the recorded
 computer and is not found. And any sound that the computer plays for about a minute, a video for

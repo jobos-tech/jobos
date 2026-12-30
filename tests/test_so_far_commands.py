@@ -76,7 +76,7 @@ class TheList(GoesOn):
 
     def test_an_open_meeting_is_said_to_be_so_far(self):
         """With the end of the sound that is there. The end in the records lies ahead, and no place
-        names it."""
+        names it, nor when the meeting is over and nothing more was recorded."""
         for number, says in enumerate(("12:05", "12:10", "12:15")):
             with self.subTest(number=number):
                 self.say(number)
@@ -86,7 +86,7 @@ class TheList(GoesOn):
         self.assertTrue(self.line().endswith(
             "12:00 to 12:20 so far    20 min  laptop                transcript ready"), self.line())
         self.judged(open=False)
-        self.assertEqual(self.line(), f"{self.id}  2026-03-14 12:00 to 12:25    25 min  laptop"
+        self.assertEqual(self.line(), f"{self.id}  2026-03-14 12:00 to 12:20    20 min  laptop"
                                       "                transcript ready")
 
     def test_before_its_first_words_it_says_what_it_waits_for(self):
@@ -119,7 +119,7 @@ class TheList(GoesOn):
         go when the mark does."""
         self.say(0)
         self.judged(open=False)
-        self.assertIn(" 12:00 to 12:25    25 min ", self.line())
+        self.assertIn(" 12:00 to 12:20    20 min ", self.line())
         self.assertNotIn("so far", self.line())
         self.assertTrue(self.line().endswith("words up to 12:05"), self.line())
 

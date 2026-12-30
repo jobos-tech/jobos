@@ -877,7 +877,7 @@ class WithThePass(MakerCase):
         [identifier] = self.watch.once()["added"]
         self.until(lambda: self.state_of(identifier) == "ready")
         before = self.document(identifier)
-        self.assertEqual(before["meeting"]["end"], T0 + 7 * P)
+        self.assertEqual(before["meeting"]["end"], T0 + 6 * P, "the next period is missing")
         self.now += 3600
         self.segment(6, far=600_000, kind="near")
         self.assertEqual(self.watch.once()["changed"], [identifier])

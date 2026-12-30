@@ -389,12 +389,15 @@ def _held(stretches: Iterable[list[float]]) -> set[int]:
 
 
 def _said(meeting: dict) -> tuple[float, float]:
-    """From when to when somebody speaks in a meeting. The records list it from a period before the
-    first in which there was sound until a period after the last."""
+    """From when to when somebody speaks in a meeting. Of one without words these are the periods in
+    which there was sound, as far as they were recorded. The records know it from a period before
+    the first of them until a period after the last, and its own time has as much of that as there
+    is a recording of."""
     if meeting["said"] is not None:
         return meeting["said"][0], meeting["said"][1]
     added = meetings.PAD_PERIODS * ring.PERIOD
-    return meeting["start"] + added, meeting["end"] - added
+    first, last = meeting["known"]
+    return max(meeting["start"], first + added), min(meeting["end"], last - added)
 
 
 def _heard(meeting: dict) -> str:

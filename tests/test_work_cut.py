@@ -83,7 +83,8 @@ def meeting(begins: float, ends: float, said: tuple | None = (), client: str = "
     """A meeting that the records list from one minute to another. Without `said` its words go from
     the end of its first five minutes to the beginning of its last five, and with None it has none.
     `sound` is where its sound was recorded, everywhere if that is not said."""
-    return {"id": name, "client": client, "start": T0 + 60 * begins, "end": T0 + 60 * ends,
+    listed = {"start": T0 + 60 * begins, "end": T0 + 60 * ends}
+    return {"id": name, "client": client, **listed, "known": list(listed.values()),
             "transcript": transcript, "sound": spans(*(sound or ((begins, ends),))),
             "said": None if said is None else spans(said or (begins + 5, ends - 5))[0]}
 

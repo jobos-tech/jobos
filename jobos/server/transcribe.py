@@ -205,8 +205,9 @@ def text(document: dict, by: clock.Clock) -> str:
     """A transcript as a text for a person to read, with its times on the clock `by`. The text is
     kept, and the time zone of the job can be changed later, so its head says whose clock it is."""
     meeting = document["meeting"]
+    end = (meeting["end"] + 30) // 60 * 60      # it can be that of a recording
     head = (f"Meeting {meeting['id']} of {meeting['job']}, "
-            f"{by.span(meeting['start'], meeting['end'], '%H:%M')}")
+            f"{by.span(meeting['start'], end, '%H:%M')}")
     body = lines(document, by) + ([] if document["turns"] else [NOTHING])
     return "\n".join([head, *filter(None, [by.said()]), "", *body]) + "\n"
 
@@ -708,12 +709,14 @@ class Maker:
             with self.store.transaction():
                 meeting = self.store.meeting(job, identifier)
                 document = self.store.heard.transcript(meeting)
+                told = meetings.told(self.store, meeting)
             if meeting["state"] != "ready":
                 continue        # a file has arrived since
             self._written.add((job, identifier))
             if document is None:
                 continue
             del document["said_until"]
+            document["meeting"] |= {key: told[key] for key in ("start", "end")}
             written, words = kept(self.archive.root, job, identifier)
             try:
                 files.write_json(written, document)

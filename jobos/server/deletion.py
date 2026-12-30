@@ -365,8 +365,8 @@ class _Plan:
     meetings: list[dict]
     """The meetings in whose sound one of them is, as the records have them, each with what
     `becomes` of it: `changed`, or `removed` where the sound that is left shows none that begins
-    when it began. One that may still be going on is among them, and is judged again as any
-    other."""
+    when it began, and as it is `told` (`meetings.told`). One that may still be going on is among
+    them, and is judged again as any other."""
 
     judged: dict[str, tuple[int, int]]
     """For each pairing with such a meeting the two moments between which its meetings are
@@ -448,9 +448,9 @@ class _Plan:
                 "recordings": len(rows), "bytes": _bytes(rows),
                 "without_end": sum(row["ended"] is None for row in rows)})
         return {"read": self.read, "clients": clients,
-                "meetings": [{key: meeting[key] for key in ("id", "client", "start", "end",
-                                                            "becomes")}
-                             for meeting in self.told],
+                "meetings": [{**{key: meeting["told"][key] for key in ("id", "client", "start",
+                                                                      "end")},
+                              "becomes": meeting["becomes"]} for meeting in self.told],
                 "notes": [{key: note[key] for key in ("id", "title", "meeting")}
                           for note in self.notes],
                 "day_notes": [{**{key: note[key] for key in ("id", "title", "day", "goes")},
@@ -648,8 +648,8 @@ class Deletions:
             span = starts[0] + 1, max(meeting["end"] for meeting in held)
             left, _ = self.watch.look(client, *span, without={row["name"] for row in gone})
             still = {meeting["start"] for meeting in left}
-            noted += [{**meeting, "becomes": "changed" if meeting["start"] in still else "removed"}
-                      for meeting in held]
+            noted += [{**meeting, "becomes": "changed" if meeting["start"] in still else "removed",
+                       "told": meetings.told(self.store, meeting)} for meeting in held]
             judged[client] = span
             found += [{**meeting, "client": client} for meeting in left]
         notes, days, theirs = [], [], {meeting["id"] for meeting in noted}

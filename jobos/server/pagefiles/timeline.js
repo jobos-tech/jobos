@@ -492,10 +492,9 @@ function nearest(moment) {
   return Math.floor((moment + 30) / 60) * 60;
 }
 
-/* When a meeting ends. One that may still be going on ends with the recording of it that is there
-   last. */
+/* When a meeting ends. That can be with a recording of it. */
 function ended(meeting) {
-  return meeting.so_far ? nearest(meeting.end) : meeting.end;
+  return nearest(meeting.end);
 }
 
 /* From when to when a meeting lasts. */
@@ -685,8 +684,8 @@ function draw(stretches, sound) {
   const began = {};
   state.apart = doubled(stretches);
   /* The server gives the stretches in the order of time, so the first of each bar is
-     where its recording began. A bar can have a meeting and no stretch: a meeting is
-     widened, and one that was recorded before can reach into what is shown. */
+     where its recording began. A bar can have a meeting and no stretch, because the two
+     are asked for apart. */
   stretches.concat(state.meetings).forEach(function (found) {
     const client = barOf(found.client);
     if (began[client] === undefined) {
@@ -1028,8 +1027,7 @@ function list() {
 }
 
 /* Choose the first recorded moment of a meeting between two moments, or its first moment there
-   where none was recorded. A meeting is wider than what was heard, so its recording can begin after
-   it does. `held` is that of `choose`. */
+   where none was recorded: there can be a gap in the middle of it. `held` is that of `choose`. */
 function chooseFirst(meeting, from, to, held) {
   /* This meeting is meant, also where another one holds the moment too. */
   if (meeting.id !== state.heard) {

@@ -28,6 +28,7 @@ what they promised in half a year.
 
 from __future__ import annotations
 
+import functools
 import sqlite3
 from typing import Any, Callable, Iterable
 
@@ -70,18 +71,23 @@ def _owed(kind: str, whose: str, withdrawn: float | None) -> bool:
     return kind in KINDS and compared(whose) == ME and withdrawn is None
 
 
-def of(ask: Callable, job: str, task: int | None = None) -> dict[int, sqlite3.Row]:
+def of(ask: Callable, job: str, task: int | None = None,
+       told: Callable[[str, int], int] = lambda client, start: start) -> dict[int, dict]:
     """The statements of the promises of a job, each by the number of its task. The task of a
     message has that of the first promise that is part of it. With `task` it is what is said of
     that one alone. `ask` answers a query with its rows. Where the job has no promise it is asked
-    nothing else."""
+    nothing else. `told` says when a meeting began, as it is told, that the records know by this
+    pairing and this start."""
     if not ask("SELECT 1 FROM tasks WHERE job = ? AND source = ? LIMIT 1", (job, SOURCE)):
         return {}
     only, values = ("", ()) if task is None else ("AND ?3 IN (t.id, t.part_of) ", (task,))
-    found: dict[int, sqlite3.Row] = {}
+    found: dict[int, dict] = {}
+    began = functools.cache(told)
     for row in ask(f"SELECT t.id AS task, t.part_of, {_STATEMENT} FROM tasks t JOIN statements s "
                    "ON s.job = t.job AND s.id = t.message WHERE t.job = ?1 AND t.source = ?2 "
                    f"{only}ORDER BY t.id", (job, SOURCE, *values)):
+        row = {**row, "began": None if row["began"] is None else
+               began(row["client"], row["began"])}
         found[row["task"]] = row
         if row["part_of"] is not None:
             found.setdefault(row["part_of"], row)
@@ -108,7 +114,7 @@ def no_message(task: Any) -> str:
             "reply could be sent.")
 
 
-def told(said: sqlite3.Row | None, whole: bool = False) -> dict | None:
+def told(said: Any | None, whole: bool = False) -> dict | None:
     """What a task has under `promised`: the promise that it is, or that is part of the task of a
     message, whose statement `of` has read. None where the statement is gone.
 

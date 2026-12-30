@@ -104,7 +104,8 @@ class TheTextBesideATranscript(TimesCase):
         _, file = transcribe.kept(self.data, "acme", self.meeting["id"])
         file.unlink(missing_ok=True)
         whole = {**self.document(START), "said_until": START + 1500}
-        with mock.patch.object(self.store.heard, "transcript", return_value=whole):
+        with mock.patch.object(self.store.heard, "transcript", return_value=whole), \
+                mock.patch.object(transcribe.meetings, "told", return_value=whole["meeting"]):
             transcribe.Maker(self.store, self.archive, self.state, {}).tend()
         return file.read_text(encoding="utf-8")
 

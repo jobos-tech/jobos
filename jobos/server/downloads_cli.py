@@ -148,8 +148,8 @@ def _add(args: argparse.Namespace) -> int:
         if args.meeting is None:
             first, last = cli._asked_stretch(args, int(time.time()), by, sure=True)
         else:
-            # The records can end one that still goes on at a time that is not over yet.
-            meeting = meetings.so_far(kept.store, kept.store.meeting(args.job, args.meeting))
+            # The records can have it begin before its recording and end after that.
+            meeting = meetings.told(kept.store, kept.store.meeting(args.job, args.meeting))
             first, last = meeting["start"], meeting["end"]
             clients = clients or [meeting["client"]]
         if not args.yes and not terminal.interactive():

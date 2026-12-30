@@ -481,19 +481,24 @@ class Tasks:
 
     `moved(db, task, at)` is called with each task that is to be brought into a state. It says
     whether an agent was at a look at the task, which loses it with this (`jobos.server.looks`).
+
+    `began(client, start)` says when a meeting began by the time that is told of it, which the
+    records know by the pairing and this start (`jobos.server.meetings.told`).
     """
 
     def __init__(self, connection: sqlite3.Connection, lock: threading.RLock,
                  clock: Callable[[], float] = time.time,
                  answered: Callable[[dict, list, list], dict | None] | None = None,
                  names: Callable[[str], Collection[str]] = lambda job: (),
-                 moved: Callable[[sqlite3.Connection, int, float], bool] = lambda *task: False):
+                 moved: Callable[[sqlite3.Connection, int, float], bool] = lambda *task: False,
+                 began: Callable[[str, int], int] = lambda client, start: start):
         self._connection = connection
         self._lock = lock
         self.clock = clock
         self._answered = answered
         self._names = names
         self._moved = moved
+        self._began = began
 
     @contextlib.contextmanager
     def _write(self):
@@ -1610,7 +1615,7 @@ class Tasks:
         says that there is one row at the most, that of the task with this number."""
         with self._lock:
             rows = self._all(query, values)
-            said = promises.of(self._all, values[0], only)
+            said = promises.of(self._all, values[0], only, self._began)
         return [{**row, "promised": said.get(row["id"])} for row in rows]
 
     def _found(self, job: str, identifier: int | str) -> dict:

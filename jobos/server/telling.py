@@ -28,7 +28,7 @@ import unicodedata
 from datetime import date, timedelta
 
 from jobos import ring
-from jobos.server import clock, digest, promises, rests
+from jobos.server import clock, digest, meetings, promises, rests
 from jobos.server.clock import Clock
 from jobos.server.tasks import FAILING
 
@@ -504,7 +504,7 @@ def _with_more(store, job: str, task: dict) -> dict:
                                  (job, thing["client"], thing["at"], thing["at"])) \
                 if thing["side"] else None
             if meeting is not None:
-                thing["begins"] = meeting["start"]
+                thing["begins"] = meetings.began(store, thing["client"], meeting["start"])
                 thing["promised"] = store._one(
                     "SELECT 1 FROM statements WHERE job = ? AND id = ? AND whose = 'me' "
                     f"AND kind IN {promises.KINDS} AND withdrawn IS NULL",

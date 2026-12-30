@@ -726,7 +726,8 @@ def _with_them(answer: dict, args: argparse.Namespace, by: clock.Clock) -> list[
         # The server also says `removed` of a meeting whose beginning goes while enough of it is
         # left. The rest is a meeting with another identifier then, and has the words that are left.
         lines += _columns([(meeting["id"],
-                            by.span(meeting["start"], meeting["end"], "%H:%M", sure=True),
+                            by.span(meeting["start"], meetings_cli._minute(meeting["end"]),
+                                    "%H:%M", sure=True),
                             names[meeting["client"]], BECOMES[meeting["becomes"]])
                            for meeting in plan["meetings"]])
         if args.keep_notes:

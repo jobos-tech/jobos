@@ -124,7 +124,7 @@ def _notes(store, job: str, query: dict, body: dict) -> tuple | None:
         if met is None:         # its sound was judged anew since, and the identifier has its start
             began, _ = store.meeting_began(note["meeting"])
             return "notes", began, began, None
-        met = meetings.so_far(store, met)
+        met = meetings.told(store, met)
         return "notes", met["start"], met["end"], met["client"]
     return "notes", None, None, None
 
