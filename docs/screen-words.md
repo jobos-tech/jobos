@@ -49,6 +49,9 @@ The words on the screen are read with rapidocr 3.10.1, at a quarter of one proce
 laptop  84 recordings in the last 7 days: 81 read, 1 read in part, 2 waiting
 ```
 
+While nobody is at the server's computer the first line says that the reading has one whole
+processor, and what it has while somebody is.
+
 `rapidocr` is the recognizer that is used where the settings name none. Where it is missing, `jobos
 server text` names the command that installs it. A server that runs looks every twenty seconds
 whether it is there by now, and every ten minutes for one that is there and cannot be used.
@@ -77,7 +80,7 @@ starts:
 | `engine` | `rapidocr`, `tesseract`, the name of an engine that an installed package registers, or `off` for no reading. Without it `rapidocr` is used where its packages are installed |
 | `program` | for `tesseract`: the program, by its path or by a name on the `PATH`; on Windows a name is also looked for where winget links what it installs. Without it the name is `tesseract` |
 | `language` | for `tesseract`: the data that it reads with, or several with `+` between them; `eng` without it. The data is installed with your system's packages |
-| `share` | how many percent of one processor the reading is to take, from 5 to 100; 25 without it |
+| `share` | how many percent of one processor the reading is to take while somebody is at the computer, from 5 to 100; 25 without it. While nobody is there it has one whole processor |
 | `back_days` | how many days back recordings are read, 1 or more; 7 without it |
 | `keep_days` | for how many days the words are kept; without it, or with `0`, there is no such limit |
 | `skip_jobs` | the short names of the jobs whose screens are not read, a list |
@@ -92,6 +95,21 @@ which an agent waits, because it is asked about the last minutes, goes before al
 without the rests, which are taken afterward. What began longer ago than `back_days` says is not
 read any more. Reading also needs room on the disk of the `state` directory, 0.2 gigabytes beside
 those that `min_free_gb` keeps free, and waits while that is missing.
+
+While nobody is at the server's computer it reads without the rests, with one whole processor, so
+that a slow computer catches up over lunch and after work, for as long as it is on. Nobody is there
+while the screen is locked or dark, and once no key and no mouse was touched for five minutes while
+the computer plays nothing, neither a call nor a film. When somebody comes back, the picture that is
+being read is finished, and the rests are taken again. The server knows this from a recorder that
+runs beside it under the same account. Without one, and while the recorder is paused, it takes the
+rests all the time. Where JobOS notes no windows, as on GNOME with Wayland without [JobOS's
+extension](leave-out.md#gnome-with-wayland), it does not know of the keys either, and a locked or
+dark screen alone counts.
+
+On a laptop that runs on its battery the server reads until less than 30 percent is left. Then it
+finishes the picture that it is at and begins no other recording, until the power is plugged in or
+more than 30 percent is left again. `jobos server text acme` says so meanwhile. What an agent waits
+for, because it is asked about the last minutes, is read all the same.
 
 Not every moment is read. The server looks at one picture for every five seconds of a recording and
 reads those that show something new, up to 20 of a recording. A screen that never stands still, as
@@ -336,8 +354,8 @@ found were those that had been read. On Debian 13 with Xfce `rapidocr` was insta
 and read half an hour of a recorded desktop for a server in five minutes. The search led to a word
 on it at the right second, and found nothing of a time that had been deleted. On macOS 27.2 and on
 Windows 11 a server began to read the recordings of a desktop within a minute after `jobos words
-install`. Not tried yet: a whole day of a real screen, and what the reading takes of the processor
-and of the disk over a day. [The words on the
+install`. Not tried yet: a whole day of a real screen, what the reading takes of the processor and
+of the disk over a day, and a laptop on its battery. [The words on the
 screens](../ARCHITECTURE.md#the-words-on-the-screens) in ARCHITECTURE.md says how the reading is
 built.
 

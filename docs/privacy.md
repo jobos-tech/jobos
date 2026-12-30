@@ -94,9 +94,11 @@ its title.
 
 The log also says from when to when nobody touched a key or the mouse, for each time of a minute or
 more. That is how JobOS leaves a lunch break out of what a day went to ([What is
-counted](work.md#what-is-counted)). It notes no key, no place of the mouse and no number of either,
-and it does not ask the system for them. JobOS says nowhere how much somebody types or how busy
-somebody was.
+counted](work.md#what-is-counted)), and how a server on the same computer knows that nobody is there
+and that it can read the words on the screens faster ([The words on the
+screens](screen-words.md#the-words-on-the-screens)). It notes no key, no place of the mouse and no
+number of either, and it does not ask the system for them. JobOS says nowhere how much somebody
+types or how busy somebody was.
 
 The log goes to your server with the report that the recorder makes each minute, after the
 recordings, or at once where an agent is asked about the last minutes. What is complete is deleted

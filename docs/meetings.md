@@ -147,7 +147,9 @@ newest meeting among the older ones. The server's log says when a recording is b
 of it. The server also needs `ffprobe` beside `ffmpeg`, and `jobos server meetings` says so where it
 is missing. On Linux a recording waits while there is too little free memory for that process, and
 `jobos server meetings` says how much is free ([How much memory it
-takes](setup.md#how-much-memory-it-takes)).
+takes](setup.md#how-much-memory-it-takes)). On a laptop that runs on its battery none is begun while
+less than 30 percent is left, until the power is plugged in or more than 30 percent is left again.
+The command says that too. A recording that is being heard then is heard to its end.
 
 `faster-whisper` is given four threads, or as many as the server's computer has processors where
 these are fewer. While somebody is in a call at that computer it is given a quarter of the
