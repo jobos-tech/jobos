@@ -24,6 +24,7 @@ MARKUP = "<img src=x onerror=\"document.title='ran'\">"
 REPLY = f"No, the returns are counted apart since Monday. {MARKUP}\n\nWithout them it is 1,204."
 NOTHING = "It rests on nothing that is recorded."
 RESTS = "What your reply rests on"
+NEWER = "Your agent has written a newer reply. What you typed stays here until you put it away."
 
 SEES = """
     /* Where the field of a task lies in the window, and how far the page is moved. */
@@ -327,7 +328,7 @@ class WhileTyping(Replied):
     1. a message comes in the chat, a reply is ready to another one, a reader fails and the disk
        of the server is full, all of which stands above the field;
     2. the agent writes a newer reply;
-    3. it writes one more;
+    3. it writes two more, one after the other;
     4. the task is dismissed.
     """
 
@@ -389,16 +390,22 @@ class WhileTyping(Replied):
     seen.put = Object.assign(stands(), { place: document.activeElement === field(<count>),
                                          rests: rests(<count>).length });
 
-    /* What was copied is no longer only here, and gives way to the next reply. */
-    await leaves();
-    type(field(<count>), "Copied by hand.");
-    button(<count>, "Copy").click();
-    await sleep(20);
+    /* A reply that they have not changed gives way to the next one, and one that they have changed
+       does not, whether they copied it or not. */
     await leaves();
     reply(<count>).querySelector(".rests a").focus();
     await change();
     await sleep(61000);
     seen.third = Object.assign(stands(), { place: document.activeElement === line });
+    type(field(<count>), "Copied by hand.");
+    button(<count>, "Copy").click();
+    await sleep(20);
+    await leaves();
+    await change();
+    await sleep(61000);
+    seen.copied = stands();
+    button(<count>, "Put it away").click();
+    await sleep(300);
 
     /* The person has another window in front, and their hands are not in the field. */
     type(field(<count>), "Left in the field.");
@@ -438,6 +445,7 @@ class WhileTyping(Replied):
         cls.changes = iter((
             first, second,
             lambda: cls.settle(cls.count, text="No. They stand in the south."),
+            lambda: cls.settle(cls.count, text="They went to the south."),
             lambda: cls.tasks.close("acme", cls.count, "dismissed")))
 
     def test_nothing_moves_while_the_person_types(self):
@@ -468,20 +476,23 @@ class WhileTyping(Replied):
 
     def test_a_newer_reply_does_not_take_what_was_typed(self):
         """The one that was there stays with its own sources until the person puts it away."""
-        newer = "Your agent has written a newer reply. What you typed stays here until you put " \
-                "it away."
         self.assertEqual(self.seen["newer"]["says"], [NEWS])
         kept, put = self.seen["kept"], self.seen["put"]
         self.assertEqual((kept["value"], kept["says"], kept["rests"]),
-                         ("Typed by hand.", [newer, KEPT], 1))
+                         ("Typed by hand.", [NEWER, KEPT], 1))
         self.assertEqual((put["value"], put["says"], put["rests"], put["place"]),
                          ("No, and they stand in the south.", [KEPT], 2, True))
 
-    def test_what_was_copied_gives_way_to_a_newer_reply(self):
+    def test_what_was_not_changed_gives_way_to_a_newer_reply(self):
         third = self.seen["third"]
         self.assertEqual((third["value"], third["says"]),
                          ("No. They stand in the south.", [KEPT]))
         self.assertTrue(third["place"], "it was on a link that went with the reply before")
+
+    def test_what_was_changed_and_copied_stays_as_well(self):
+        """The clipboard holds the next thing soon, and then the text stands nowhere else."""
+        copied = self.seen["copied"]
+        self.assertEqual((copied["value"], copied["says"]), ("Copied by hand.", [NEWER, KEPT]))
 
     def test_with_another_window_in_front_the_page_goes_on_and_keeps_what_was_typed(self):
         over = "This reply awaits you no longer. What you typed stays here until you put it away."

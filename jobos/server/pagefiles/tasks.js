@@ -98,13 +98,15 @@ const DELETED = "deleted by its author";
 const SIDES = { me: "you", them: "the others" };
 
 /* What stands under the reply: what becomes of what is typed there, and in the same place that
-   something came meanwhile (`noted`). And what is said of words that the person typed into a reply
-   that awaits them no longer, or in whose place there is a newer one. */
+   something came meanwhile (`noted`). And what is said of words that the person typed: into a reply
+   that awaits them no longer, into one in whose place there is a newer one, and before they opened
+   the task again. */
 const KEPT = "What you change here is kept nowhere. JobOS reads in the chat what you sent.";
 const NEWS = "Something new has come for this task. It is shown when you leave the field.";
 const STAYS = " What you typed stays here until you put it away.";
 const OVER = "This reply awaits you no longer." + STAYS;
 const NEWER = "Your agent has written a newer reply." + STAYS;
+const AGAIN = "You changed what your agent wrote." + STAYS;
 
 /* A gap that an agent left in a reply, for something that the person knows alone: `[...]`, or one
    sign for the three dots. */
@@ -170,11 +172,17 @@ let behind = false;
    written anew (`anew`). */
 let says = null;
 
+/* What the person made of the replies, by the number of each draft: the whole text of its field,
+   where that is another one than the agent wrote. It is there again when the task is opened again,
+   for as long as the page is in this tab, and is neither stored nor sent anywhere. */
+let typed = null;
+
 /* The view, as the entry module calls it */
 
 export function init(given) {
   page = given;
   says = new WeakMap();
+  typed = new Map();
   again = page.minute(heard, missed);
   byId("again").addEventListener("click", look);
   toggle = pressed("Show", toggled, "quiet show");
@@ -198,7 +206,8 @@ export function show(words) {
 }
 
 /* The list stays as it is while another view is shown, and the address keeps the task that is
-   open. With `over` nothing of the job stays. */
+   open. With `over` nothing of the job stays but what the person typed (`typed`), which stands
+   nowhere else. */
 export function leave(over) {
   fresh = true;
   left += 1;
@@ -295,14 +304,15 @@ async function heard(found) {
   /* The person may have hidden them while the answer was under way. */
   aside.many = (wanted ? answers[2] : found).aside;
   aside.tasks = wanted && aside.asked ? answers[2].tasks : null;
-  /* The person may have closed the task while the answer for it was under way. */
+  /* The person may have closed the task while the answer for it was under way. Where the server
+     does not give a task that is shown already, that one stays as it is. */
   if (asked !== null && asked === opened) {
-    if (none) {
-      opened = null;
-      byId("unopened").textContent = sentence(none);
-      page.note({ task: null });
-    } else {
+    byId("unopened").textContent = none ? sentence(none) : "";
+    if (!none) {
       whole = answers[1].task;
+    } else if (!whole) {
+      opened = null;
+      page.note({ task: null });
     }
   }
   const names = {};
@@ -715,7 +725,9 @@ function addressesOf(view, things) {
 }
 
 /* The things on which a reply rests, each with its number, its place and its words. The place is a
-   link to where the page shows it. A message that its author has deleted since has no words. */
+   link to where the page shows it. A message that stands in this view is looked up when the link is
+   pressed, because the talk can be written anew meanwhile. One that its author has deleted since
+   has no words. */
 function restsOf(view, things) {
   const list = make("ol", "rests");
   things.forEach(function (thing) {
@@ -723,13 +735,13 @@ function restsOf(view, things) {
     const place = worded(address ? "a" : "span", "place", placeOf(thing));
     if (address) {
       place.href = address;
-    }
-    const block = view.messages[thing.message];
-    if (block) {
       place.addEventListener("click", function (event) {
-        event.preventDefault();
-        block.tabIndex = -1;
-        page.focus(block);
+        const block = view.messages[thing.message];
+        if (block) {
+          event.preventDefault();
+          block.tabIndex = -1;
+          page.focus(block);
+        }
       });
     }
     const item = list.appendChild(make("li"));
@@ -771,6 +783,14 @@ function sinceOf(came) {
   }));
 }
 
+/* Whether the person has changed a reply, and what they made of it stands nowhere but in its field.
+   What they sent in the chat of the task stands there. */
+function changed(task, draft) {
+  return typed.has(draft.id) && !task.later.some(function (said) {
+    return said.own && line(said.text) === line(typed.get(draft.id));
+  });
+}
+
 /* The part of the view with the replies that await the person: what they rest on, what came since,
    a field for each, and what stands under them all. `which` names those that are shown. */
 function replyOf(number) {
@@ -778,7 +798,7 @@ function replyOf(number) {
                  since: make("div", "since"), list: make("div"), fields: [],
                  over: make("div", "over") };
   part.over.append(make("p"), pressed("Put it away", function () {
-    part.fields = [];
+    part.fields.forEach(function (one) { one.back(); });
     told(listed[number], whole);
     page.focus(part.fields.length ? part.fields[0].field : listed[number].line);
   }));
@@ -787,43 +807,46 @@ function replyOf(number) {
   return part;
 }
 
-/* Show the replies that await the person, and what they rest on. A reply that is shown already is
-   left alone, and with it what the person has typed. Where another one takes its place, or none
-   awaits the person any more, what was typed and not copied stays until they put it away. */
+/* Show the replies that await the person, what they rest on, and what came since. Where the person
+   has changed one that awaits them no longer, or in whose place there is a newer one, it is that
+   one until they put it away, with what it rests on itself. The field of a reply that is shown
+   already stays, and the keyboard's place with it. */
 function replied(row, task) {
   const part = row.whole.reply;
   const ready = awaiting(task);
-  const which = ready.map(function (draft) { return draft.id; }).join(" ");
-  const other = which !== part.which;
-  part.over.hidden = !other || !part.fields.some(typed);
-  put(part.over.firstChild, ready.length ? NEWER : OVER);
-  if (part.over.hidden) {
-    const things = ready.length ? ready[0].rests_on : [];
-    const addresses = addressesOf(row.whole, things);
-    anew(row, part.rests, [which, things, addresses, dayOf()], function () {
-      return ready.length ? [make("h3", "", "What your reply rests on"), things.length
-        ? restsOf(row.whole, things) : make("p", "none", "It rests on nothing that is recorded.")]
-        : [];
+  const over = task.drafts.filter(function (draft) {
+    return ready.indexOf(draft) < 0 && changed(task, draft);
+  });
+  const stand = over.length ? over : ready;
+  const which = stand.map(function (draft) { return draft.id; }).join(" ");
+  const things = stand.length ? stand[0].rests_on : [];
+  anew(row, part.rests, [which, things, addressesOf(row.whole, things), dayOf()], function () {
+    return stand.length ? [make("h3", "", "What your reply rests on"), things.length
+      ? restsOf(row.whole, things) : make("p", "none", "It rests on nothing that is recorded.")]
+      : [];
+  });
+  const came = stand.length ? since(task, stand[0]) : [];
+  anew(row, part.since, came, function () { return sinceOf(came); });
+  if (which !== part.which) {
+    part.which = which;
+    part.fields = stand.map(function (draft) {
+      return part.fields.filter(function (one) { return one.draft.id === draft.id; })[0] ||
+        fieldOf(draft);
     });
-    const came = ready.length ? since(task, ready[0]) : [];
-    anew(row, part.since, came, function () { return sinceOf(came); });
-    if (other) {
-      part.which = which;
-      part.fields = ready.map(fieldOf);
-      anew(row, part.list, which, function () {
-        return (ready.length < 2 ? [] : [make("p", "hint several",
-          ready.length + " replies to choose from. You send one of them.")]).concat(
-          part.fields.map(function (one) { return one.block; }));
-      });
+    const blocks = part.fields.map(function (one) { return one.block; });
+    if (part.list.contains(document.activeElement) &&
+        !blocks.some(function (block) { return block.contains(document.activeElement); })) {
+      row.line.focus();
     }
+    ordered(part.list, (over.length || ready.length < 2 ? [] : [make("p", "hint several",
+      ready.length + " replies to choose from. You send one of them.")]).concat(blocks));
   }
   part.fields.forEach(dated);
+  part.over.hidden = !over.length && !part.fields.some(function (one) {
+    return one.again && typed.has(one.draft.id);
+  });
+  put(part.over.firstChild, !over.length ? AGAIN : ready.length ? NEWER : OVER);
   part.block.hidden = !part.fields.length;
-}
-
-/* Whether something stands in a field that is neither what the agent wrote nor what was copied. */
-function typed(one) {
-  return one.field.value !== one.safe;
 }
 
 /* Say when a reply was written, and which of its words stand in nothing that its writer had. What
@@ -870,10 +893,12 @@ function copying(found) {
 /* A reply in a field in which the person can change it, and the button that copies what stands
    there. The same words lie behind the field, in the same type: they give it its height, so that
    the whole reply is always in sight, and what is marked in them is seen through it. While there is
-   a gap, the button leads to it and copies nothing. The browser is asked neither to keep what is
-   typed nor to check it, because some have that done elsewhere. */
+   a gap, the button leads to it and copies nothing. What the person made of the reply before stands
+   there `again`, and `back` brings the words of the agent back. The browser is asked neither to
+   keep what is typed nor to check it, because some have that done elsewhere. */
 function fieldOf(draft) {
-  const one = { draft: draft, block: make("div"), field: make("textarea"), safe: "",
+  const one = { draft: draft, block: make("div"), field: make("textarea"),
+                again: typed.has(draft.id), back: null,
                 behind: make("div", "behind"), written: make("p", "hint"),
                 controls: make("p", "controls"), denied: troubled() };
   const label = worded("label", "", draft.label
@@ -915,8 +940,23 @@ function fieldOf(draft) {
   one.behind.setAttribute("aria-hidden", "true");
   one.field.value = draft.text;
   /* The browser writes the breaks of the lines in one way. */
-  one.safe = one.field.value;
-  one.field.addEventListener("input", filled);
+  const agents = one.field.value;
+  function keeps() {
+    if (one.field.value === agents) {
+      typed.delete(draft.id);
+    } else {
+      typed.set(draft.id, one.field.value);
+    }
+    filled();
+  }
+  one.field.addEventListener("input", keeps);
+  one.back = function () {
+    one.field.value = agents;
+    keeps();
+  };
+  if (one.again) {
+    one.field.value = typed.get(draft.id);
+  }
   filled();
   button.type = "button";
   button.addEventListener("click", function () {
@@ -929,13 +969,18 @@ function fieldOf(draft) {
       return;
     }
     told(false);
+    /* The person can type on while the browser copies. What is said of a copy, and that its text is
+       selected, is for that text alone. */
     copy(text).then(function () {
-      one.safe = text;
-      told(true);
+      if (one.field.value === text) {
+        told(true);
+      }
     }, function () {
-      one.denied.textContent = SAYS.not_copied;
-      page.focus(one.field);
-      one.field.select();
+      if (one.field.value === text) {
+        one.denied.textContent = SAYS.not_copied;
+        page.focus(one.field);
+        one.field.select();
+      }
     });
   });
   one.controls.appendChild(button);
@@ -1206,11 +1251,11 @@ function surely(part, says, act) {
 }
 
 /* A button that closes the task of that number, with the word `why`. Where that goes wrong, the
-   task stays open. */
+   task stays open on the page, and so it does while the person is typing in it. */
 function closer(view, number, says, why) {
   return surely(view, says, async function () {
     if (await answered(view, page.change("close", { job: page.job().slug, task: number },
-      { why: why })) && opened === number) {
+      { why: why })) && opened === number && !page.typing()) {
       open(null);
     }
   });
