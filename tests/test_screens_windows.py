@@ -5,6 +5,8 @@ import ctypes
 import os
 import shutil
 import subprocess
+import sys
+import threading
 import unittest
 from unittest import mock
 
@@ -403,6 +405,73 @@ class Feeder(unittest.TestCase):
             "ddagrab=output_idx=2:framerate=15:dup_frames=0,hwdownload,format=bgra,"
             "transpose=cclock,scale=1280:1024:out_color_matrix=bt709:out_range=tv,format=nv12",
             "-threads", "1", "-fps_mode", "passthrough", "-f", "rawvideo", "-"])
+
+    def test_the_screens_of_one_adapter_have_one_program(self):
+        """Windows lets four programs at a time read screens this way, and at a change of files the
+        new feeder begins before the old one ends."""
+        third = ON_THE_RIGHT._replace(name=r"\\.\DISPLAY9", box=(3840, 0, 1280, 1024), turn=2)
+        there = [FULL_HD, ON_THE_RIGHT, third]
+        words = (*self.WORDS[:-1], "ddagrab", "0,0,1920,1080,0", "1920,0,1920,1080,0",
+                 "3840,0,1280,1024,2")
+        for found, library, programs in (
+                ([(0, 1), (0, 0), (0, 2)], (59, 0), 1), ([(0, 1), (1, 0), (0, 2)], None, 2),
+                ([(0, 1), (0, 0), (0, 2)], (58, 9), 3), ([(1, 1), (1, 0), (1, 2)], None, 3)):
+            found = {one.name: at for one, at in zip(there, found)}
+            with self.subTest(found=found, library=library), \
+                    mock.patch.object(W, "monitors", return_value=there), \
+                    mock.patch.object(W, "outputs", return_value=found), \
+                    mock.patch.object(shared, "library", return_value=library), \
+                    mock.patch.object(shared, "OneForSeveral") as shares, \
+                    mock.patch.object(W, "Together") as together:
+                _code, _judge, fed = self.run_main(*words)
+                fed.call_args.args[0]()
+                parts = together.call_args.args[0]
+                self.assertEqual(sorted(part.place for part in parts), [
+                    (0, 0, 1920, 1080), (1920, 0, 1920, 1080), (3840, 0, 1280, 1024)])
+                alone = [part for part in parts if isinstance(part.command, list)]
+                self.assertEqual(len(alone) + shares.call_count, programs)
+                for call in shares.call_args_list:
+                    command, sizes, pipe = call.args
+                    self.assertIs(pipe, W.pipe)
+                    first = [(1, (1920, 1080), 0)]
+                    others = ([(0, (1920, 1080), 0)] if programs == 1 else []) + [
+                        (2, (1280, 1024), 2)]
+                    self.assertEqual(sizes, [width * height * 3 // 2
+                                             for _, (width, height), _ in first + others])
+                    pipes = [f"pipe {number}" for number in range(len(sizes))]
+                    self.assertEqual(command(pipes), W.grab_outputs(
+                        "ffmpeg.exe", first + others, 15, pipes))
+                    asked = [part.command.args for part in parts if part not in alone]
+                    self.assertEqual(asked, [(number,) for number in range(len(sizes))])
+
+    def test_one_program_writes_each_screen_into_its_own_pipe(self):
+        """And a screen that stands still holds up none of the others: no device is named that they
+        would share, and the times of the pictures, which ffmpeg compares, stand almost still."""
+        those = [(2, (1280, 1024), 3), (0, (1920, 1080), 0)]
+        command = W.grab_outputs("ffmpeg.exe", those, 15, ["one", "two"])
+        alone = [W.grab_output("ffmpeg.exe", 0, *one, 15) for one in those]
+        filters = [words[words.index("-filter_complex") + 1] for words in alone]
+        writes = ["-enc_time_base", "1:1000000", "-threads", "1", "-fps_mode", "passthrough", "-f",
+                  "rawvideo"]
+        self.assertEqual(command, [
+            "ffmpeg.exe", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+            "-filter_complex", f"{filters[0]},settb=1/1000000,setpts=N[s0]",
+            "-filter_complex", f"{filters[1]},settb=1/1000000,setpts=N[s1]",
+            "-map", "[s0]", *writes, "one", "-map", "[s1]", *writes, "two"])
+
+    @unittest.skipUnless(sys.platform == "win32", "makes a pipe of Windows")
+    def test_a_program_writes_into_a_pipe_as_into_a_file(self):
+        """And one that ends without having opened it is found out."""
+        writes = "import sys; open(sys.argv[1], 'wb').write(b'x' * 3000000)"
+        for program, wanted in ((writes, 3000000), ("pass", 0)):
+            with self.subTest(program=program):
+                name, opened = W.pipe()
+                running = subprocess.Popen([sys.executable, "-c", program, name])
+                threading.Thread(target=shared.OneForSeveral.release, args=(running, [name]),
+                                 daemon=True).start()
+                with opened() as source:
+                    got = b"".join(iter(lambda: source.read(70000), b""))
+                self.assertEqual(len(got), wanted)
 
     def test_a_screen_that_desktop_duplication_has_not_makes_way_for_gdi(self):
         words = (*self.WORDS[:-1], "ddagrab", "0,0,1920,1080,0", "1920,0,1920,1080,0")

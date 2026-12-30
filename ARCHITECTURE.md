@@ -815,7 +815,7 @@ system, and the setting `capture` in `recorder.json` can name another that a pac
 | Linux, X11 | `ffmpeg` `x11grab` | PulseAudio or PipeWire: the default output's monitor and the default input | nothing |
 | Linux, Wayland | the ScreenCast portal, read through PipeWire by GStreamer | as X11 | the portal's screen-sharing dialog, once (`jobos client allow`) |
 | macOS | ScreenCaptureKit, through a small helper application | ScreenCaptureKit (system sound and microphone) | Screen & System Audio Recording, and Microphone: for the helper application, or for the terminal while the recorder is started by hand in one |
-| Windows | Desktop Duplication through `ffmpeg` `ddagrab`, one program for each screen; GDI as a fallback | WASAPI: loopback of the default output, and the default microphone | nothing |
+| Windows | Desktop Duplication through `ffmpeg` `ddagrab`, one program for the screens of the first graphics adapter; GDI as a fallback | WASAPI: loopback of the default output, and the default microphone | nothing |
 
 On X11 and on Windows a hardware H.264 encoder is used where it passes a test encode (VA-API; Quick
 Sync, NVENC or AMF), and x264 otherwise. On Wayland the encoder is x264, that of GStreamer or, on a
@@ -848,22 +848,31 @@ screens` writes, and the only one in `recorder.json` that the recorder reads aga
 Another choice begins a new file, and so does a screen that comes or goes, because the picture has
 another size then.
 
-On Windows Desktop Duplication hands over a single screen. So with several of them each has a
-program of its own, with the graphics adapter and the number under which DXGI has the screen, and
-`shared.Together` puts the newest picture of each into its place in the whole one. What judges and
-writes the pictures (`feed_screen`) reads that as it reads one program. Python takes 0.5 to 0.9
-milliseconds to put 1,920 by 1,080 pixels into their place. What two screens hand over within a tick
-of the rate is in one picture, so two that both change do not make twice as many for the encoder. A
-program that hands over changes alone is silent while its screen stands still, as the second one of
-a desk often does. The first picture of such a screen is cut from one that GDI takes of all of them.
-GDI takes more of these, ever more seldom, by which a program is found out that is silent although
-its screen changes.
+On Windows Desktop Duplication hands over a single screen, by the graphics adapter and the number
+under which DXGI has it. Those of the first adapter are read by one ffmpeg, which writes each into a
+pipe of its own (`windows.grab_outputs`). A screen of another adapter has a program to itself, and
+with an ffmpeg before release 7.0 every screen has. `shared.Together` puts the newest picture of
+each into its place in the whole one. What judges and writes the pictures (`feed_screen`) reads that
+as it reads one program. Python takes 0.5 to 0.9 milliseconds to put 1,920 by 1,080 pixels into
+their place. What two screens hand over within a tick of the rate is in one picture, so two that
+both change do not make twice as many for the encoder. A program that hands over changes alone is
+silent while its screen stands still, as the second one of a desk often does. The first picture of
+such a screen is cut from one that GDI takes of all of them. GDI takes more of these, ever more
+seldom, by which a program is found out that is silent although its screen changes.
 
-A screen that cannot be taken does not end the recording of the others. It keeps its last picture
-while its program is started again. After ten seconds of that the feeder ends, and the next one
-reads all of them through GDI, for which one program is enough. Where that gives no picture either,
-the main screen is recorded alone, the status says so, and after ten minutes all of them are tried
-again.
+They share a program because Windows lets no more than four programs of a login read screens this
+way at a time, and at a change of files the new ones begin before the old ones end. Three screens
+with a program each made six. Two of the new ones were refused, and their screens stood still in the
+recording for up to four seconds, every five minutes. With one program for all three they stand
+still no longer at a change of files than between two pictures at any other time. That was tried
+with the graphics chip that [the guide](docs/install.md) names.
+
+A screen that cannot be taken does not end the recording of the others, unless they share its
+program: then all of them keep their last picture until it runs again. A screen with a program of
+its own keeps its last picture while that is started again. After ten seconds of that the feeder
+ends, and the next one reads all of them through GDI, for which one program is enough. Where that
+gives no picture either, the main screen is recorded alone, the status says so, and after ten
+minutes all of them are tried again.
 
 A recording has a key frame every five seconds. Key frames are most of what a still screen takes on
 the disk, so they are not closer together. They are not farther apart either: the picture of a

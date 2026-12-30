@@ -1,15 +1,19 @@
 """Several grabbing programs whose pictures are put into one (`shared.Together`), and the screen
 feeder that reads it. No screen is read: the programs are the test's."""
 
+import functools
 import io
+import os
+import shutil
 import sys
+import tempfile
 import threading
 import time
 import unittest
 from contextlib import redirect_stderr
 from unittest import mock
 
-from jobos.client.recorder import front, shared
+from jobos.client.recorder import front, shared, windows
 from jobos.client.recorder.shared import Part, Together
 
 BLACK, WHOLE = 16, (8, 4)
@@ -530,6 +534,149 @@ class WithPrograms(unittest.TestCase):
                 self.assertEqual(one.changed, wanted)
             finally:
                 one.close()
+
+
+@unittest.skipUnless(hasattr(os, "mkfifo"), "has pipes of POSIX in the place of those of Windows")
+class OneProgramForBoth(unittest.TestCase):
+    """The same with one process that writes the pictures of both, each into a pipe of its own."""
+
+    WRITES = ("import sys, time\n"
+              "left, right = (open(one, 'wb', buffering=0) for one in sys.argv[1:3])\n"
+              "for step in range(int(sys.argv[3])):\n"
+              "    left.write(bytes([50 + step]) * 24)\n"
+              "    if step < 2: right.write(bytes([200 + step]) * 12)\n"
+              "    time.sleep(0.02)\n"
+              "print('the screens are gone', file=sys.stderr, flush=True)\n"
+              "time.sleep(float(sys.argv[4]))\n"
+              "sys.exit(3)")
+
+    def setUp(self):
+        self.tmp = self.enterContext(tempfile.TemporaryDirectory())
+        self.made, self.said = [], io.StringIO()
+        self.enterContext(redirect_stderr(self.said))
+
+    def pipe(self):
+        """What `windows.pipe` does, with a pipe that has a name on POSIX."""
+        name = os.path.join(self.tmp, str(len(self.made)))
+        os.mkfifo(name)
+        self.made.append(name)
+
+        return name, lambda: open(name, "rb", buffering=0)
+
+    def both(self, *how, program=None):
+        """Two parts of one program, which writes so many pictures and lives so long after them."""
+        one = shared.OneForSeveral(
+            lambda pipes: [sys.executable, "-c", program or self.WRITES, *pipes, *how],
+            [24, 12], self.pipe)
+        parts = [part._replace(command=functools.partial(one.grabber, number))
+                 for number, part in enumerate((LEFT, RIGHT))]
+        both = Together(parts, WHOLE)
+        self.addCleanup(both.close)
+        return one, both
+
+    def reaches(self, both, last):
+        """Read until the whole picture is `last`."""
+        seen, found, limit = 0, None, time.monotonic() + 60
+        while found != last:
+            self.assertLess(time.monotonic(), limit, found)
+            shown, seen = both.newest(seen, 0.1)
+            found = shown and bytes(shown)
+
+    def test_both_are_read_and_a_silent_one_holds_up_no_other(self):
+        one, both = self.both("9", "600")
+        self.reaches(both, whole(58, 201, (58, 201)))
+        self.assertEqual(len(self.made), 2)
+        self.assertIs(both.parts[0].grabber.process, both.parts[1].grabber.process)
+        both.close()
+        self.assertIsNotNone(one.process.poll())
+        for part in both.parts:
+            self.assertFalse(part.grabber.reader.is_alive() or part.grabber.listener.is_alive())
+            self.assertTrue(part.grabber.out.closed)
+        self.assertTrue(one.process.stderr.closed)
+        self.assertIsNone(both.parts[1].grabber.err, "the first one reads what the program says")
+
+    def test_its_end_is_that_of_both_and_says_why(self):
+        _one, both = self.both("2", "0")
+        limit = time.monotonic() + 60
+        while not both.ended:
+            self.assertLess(time.monotonic(), limit)
+            both.newest(both.count, 0.05)
+        self.assertEqual([part.grabber.why() for part in both.parts], ["the screens are gone"] * 2)
+        self.assertEqual(self.said.getvalue().count("out of reach: the screens are gone"), 2)
+
+    def test_whoever_asks_again_gets_a_new_program_and_the_other_one_finds_its_own_there(self):
+        one, both = self.both("9", "600")
+        first, condition = one.process, both.changed
+        for part in both.parts:
+            part.grabber.close()
+        again = [one.grabber(number, condition) for number in (1, 0)]
+        self.addCleanup(lambda: [grabber.close() for grabber in again])
+        self.assertIsNot(one.process, first)
+        self.assertEqual({grabber.process for grabber in again}, {one.process})
+        self.assertEqual(len(self.made), 4, "two pipes for each program")
+
+    def test_what_nobody_has_taken_ends_with_its_program(self):
+        """And the screen that it was for gets its pictures from the next one."""
+        one, both = self.both("9", "600")
+        both.parts[0].grabber.close()
+        one.grabber(0, both.changed)
+        left, second, limit = one.untaken[1], one.process, time.monotonic() + 60
+        while not left.count:
+            self.assertLess(time.monotonic(), limit)
+            time.sleep(0.01)
+        second.kill(), second.wait()
+        again = one.grabber(1, both.changed)
+        self.assertTrue(left.out.closed)
+        self.assertIsNot(one.process, second)
+        self.assertIs(again.process, one.process)
+        for grabber in (again, *one.untaken.values()):
+            grabber.close()
+
+    def test_a_program_that_ends_before_it_has_opened_them_is_one_that_could_not_begin(self):
+        _one, both = self.both(program="import sys; sys.exit('Too many sessions')")
+        limit = time.monotonic() + 60
+        while not both.ended:
+            self.assertLess(time.monotonic(), limit)
+            both.newest(both.count, 0.05)
+        self.assertEqual((both.delivered, both.count), (False, 0))
+        self.assertEqual(both.why(), "Too many sessions")
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and hasattr(os, "mkfifo"), "needs ffmpeg and FIFOs")
+class OneFfmpegForBoth(OneProgramForBoth):
+    """ffmpeg itself, with a graph of filters and an output for each: a screen that stands still
+    holds up none of the others."""
+
+    def test_both_are_read_and_a_silent_one_holds_up_no_other(self):
+        def command(pipes):
+            words = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y"]
+            for number, (size, rate) in enumerate((("64x48", 10), ("32x24", 0.1))):
+                words += ["-filter_complex",
+                          f"testsrc2=size={size}:rate={rate},realtime=limit=100,"
+                          f"format=nv12[s{number}]"]
+            for number, pipe in enumerate(pipes):
+                words += ["-map", f"[s{number}]", *windows.RAW[False][:-1], pipe]
+            return words
+
+        library = shared.library("ffmpeg")
+        if library and library < windows.ONE_FOR_ALL:
+            self.skipTest("this ffmpeg runs all graphs in one thread")
+        sizes = [64 * 48 * 3 // 2, 32 * 24 * 3 // 2]
+        one, changed = shared.OneForSeveral(command, sizes, self.pipe), threading.Condition()
+        busy, still = (one.grabber(number, changed) for number in range(2))
+        try:
+            limit = time.monotonic() + 60
+            while busy.count < 20 or not still.count:
+                self.assertLess(time.monotonic(), limit, (busy.count, still.count))
+                time.sleep(0.02)
+            self.assertLess(still.count, 3)
+        finally:
+            busy.close(), still.close()
+
+
+for _name in dir(OneProgramForBoth):        # which are run in their own class
+    if _name.startswith("test_") and _name not in vars(OneFfmpegForBoth):
+        setattr(OneFfmpegForBoth, _name, None)
 
 
 if __name__ == "__main__":

@@ -13,7 +13,8 @@ systems do alike:
   keeps to the clock;
 - `feed_screen`, the loop of a screen feeder: each new picture of a program that grabs the
   screen, and the last one again while the screen is still;
-- `Together`, several such programs, one for each screen, whose pictures are put into one.
+- `Together`, several such programs, one for each screen, whose pictures are put into one, and
+  `OneForSeveral`, one program in the place of theirs.
 
 The sound travels as one stereo stream, what the computer plays on the left and the microphone
 on the right. The audio writer splits it into the two mono streams, `far` and `near`, that an
@@ -23,13 +24,15 @@ audio segment has on every system.
 from __future__ import annotations
 
 import array
+import functools
 import os
+import re
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
-from typing import NamedTuple, Sequence
+from typing import Callable, NamedTuple, Sequence
 
 from jobos import files
 from jobos.client.recorder import screens
@@ -515,17 +518,26 @@ class Grabber:
         self.changed = changed or threading.Condition()
         self.picture, self.count, self.ended, self.said = None, 0, False, b""
         self.size = size
-        self.process = subprocess.Popen(command, stdin=subprocess.DEVNULL,
-                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                        bufsize=0, **HIDDEN, **options)
+        self.process = self.begin(command, **options)
+        # What its two threads read: the pictures, once there is a pipe for them, and its words.
+        self.out, self.err = None, self.process.stderr
         self.reader = threading.Thread(target=self.read, daemon=True)
         self.listener = threading.Thread(target=self.listen, daemon=True)
         self.reader.start()
         self.listener.start()
 
+    def begin(self, command, **options) -> subprocess.Popen:
+        return subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, bufsize=0, **HIDDEN, **options)
+
+    def pictures(self):
+        """What the pictures are read from."""
+        return self.process.stdout
+
     def read(self):
         """The reader thread: one whole picture after the other, until the pipe ends."""
-        source, picture = self.process.stdout, bytearray(self.size)
+        source = self.out = self.pictures()
+        picture = bytearray(self.size)
         while True:
             window, filled = memoryview(picture), 0
             while filled < self.size:
@@ -547,7 +559,7 @@ class Grabber:
         """The other thread: what the program says, until it ends. Of what it has said since its
         last picture the beginning is kept."""
         told = 0
-        while words := self.process.stderr.read(SAID_BYTES):
+        while words := self.err.read(SAID_BYTES):
             with self.changed:
                 if self.count != told:
                     self.said, told = b"", self.count
@@ -571,13 +583,94 @@ class Grabber:
     def close(self):
         self.process.kill()
         self.process.wait()
-        for thread, pipe in ((self.reader, self.process.stdout),
-                             (self.listener, self.process.stderr)):
+        for thread in (self.reader, self.listener):
             thread.join(5)      # it reads until the pipe ends, which it does with the process
-            if not thread.is_alive():
+        for thread, pipe in ((self.reader, self.out), (self.listener, self.err)):
+            if pipe and not thread.is_alive():
                 # Only now: a pipe closed under its reader hands its number to the next file that
                 # is opened, and the reader would then take that file's data.
                 pipe.close()
+
+
+@functools.cache
+def library(ffmpeg: str) -> tuple[int, int] | None:
+    """The version of libavutil in this ffmpeg, None where it does not say it. The releases are told
+    by it, because a build can call itself by any name."""
+    try:
+        said = subprocess.run([ffmpeg, "-version"], stdin=subprocess.DEVNULL, capture_output=True,
+                              encoding="utf-8", errors="replace", timeout=30, **HIDDEN).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    found = re.search(r"^libavutil +(\d+)\. *(\d+)\.", said, re.MULTILINE)
+    return found and (int(found[1]), int(found[2]))
+
+
+class OneForSeveral:
+    """One program that writes the pictures of several screens, each into a pipe of its own, for the
+    parts of a `Together`. That one starts and ends the grabber of each part by itself, and does not
+    know that they have one program."""
+
+    def __init__(self, command, sizes: Sequence[int], pipe) -> None:
+        """`command` makes the command from the names of the pipes, one for each of `sizes`, which
+        are the bytes of a picture. `pipe` makes a pipe: its name, and a function that waits until
+        a program has opened it for writing and returns the end to read from."""
+        self.command, self.sizes, self.pipe = command, sizes, pipe
+        self.process: subprocess.Popen | None = None
+        self.untaken: dict[int, _OfSeveral] = {}
+
+    def grabber(self, number: int, changed: threading.Condition) -> Grabber:
+        """The grabber of the screen with this number. Who asks a second time does it because the
+        program has ended, and gets one of a new program. That end was one for the other screens as
+        well, and they find theirs here."""
+        if self.process is None or self.process.poll() is not None:
+            for one in self.untaken.values():
+                one.close()
+            made = [self.pipe() for _ in self.sizes]
+            self.process = subprocess.Popen(
+                self.command([name for name, _ in made]), stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, bufsize=0, **HIDDEN)
+            first = None
+            for at, (one, (_, opened)) in enumerate(zip(self.sizes, made)):
+                self.untaken[at] = _OfSeveral(self.process, opened, one, changed, first)
+                first = first or self.untaken[at]
+            threading.Thread(target=self.release, daemon=True,
+                             args=(self.process, [name for name, _ in made])).start()
+        return self.untaken.pop(number)
+
+    @staticmethod
+    def release(process, names) -> None:
+        """Once the program has ended, open and close each pipe that it never opened. Whoever waits
+        for that would wait for ever, and finds the end of the pictures so."""
+        process.wait()
+        for name in names:
+            try:
+                os.close(os.open(name, os.O_WRONLY | getattr(os, "O_NONBLOCK", 0)))
+            except OSError:
+                pass        # the program had opened it
+
+
+class _OfSeveral(Grabber):
+    """The pictures of one screen from a program that writes those of others as well."""
+
+    def __init__(self, process, opened, size, changed, first) -> None:
+        """`first` is the one that hears what the program says, None where this is it."""
+        self.opened, self.first = opened, first
+        super().__init__(process, size, changed)
+
+    def begin(self, command, **options):
+        return command      # it runs already
+
+    def pictures(self):
+        return self.opened()
+
+    def listen(self):
+        if self.first:
+            self.err = None     # the first one reads it, and closes it
+        else:
+            super().listen()
+
+    def why(self):
+        return self.first.why() if self.first else super().why()
 
 
 WHOLE_SECONDS = 5.0
@@ -593,7 +686,9 @@ class Part(NamedTuple):
 
     command: list[str] | Callable[[threading.Condition], Grabber]
     """The program that writes the pictures of this screen as NV12, in the size of its place, or a
-    function that starts it. It gets the condition that is notified of each picture (`Grabber`)."""
+    function that starts it, or that gives the grabber of the screen from a program that it shares
+    with others (`OneForSeveral`). It gets the condition that is notified of each picture
+    (`Grabber`)."""
     place: tuple[int, int, int, int]
     """Left, top, width and height in the whole picture, all of them even."""
 

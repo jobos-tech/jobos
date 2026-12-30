@@ -18,8 +18,9 @@ the sound, by which the recorder knows the end of a call (`jobos.client.recorder
 Several screens are in one picture, as `jobos.client.recorder.screens` arranges them. The feeder is
 then the one called `screens` and has a word for each, the main one first, by its place on the
 desktop: LEFT,TOP,WIDTH,HEIGHT,TURN. Desktop Duplication has a program for each screen, whose
-pictures the feeder puts together (`shared.Together`), and GDI reads all of them with one. Where
-neither gives a picture, the main screen is recorded alone until the others are tried again.
+pictures the feeder puts together (`shared.Together`), or one for all screens of the first graphics
+adapter (`grab_outputs`), and GDI reads all of them with one. Where neither gives a picture, the
+main screen is recorded alone until the others are tried again.
 
 ffmpeg's `ddagrab` reads the screen through Desktop Duplication, which hands over a picture only
 when the screen has changed. The screen feeder writes the last picture again meanwhile, so a
@@ -799,9 +800,69 @@ def grab_output(ffmpeg, adapter, output, size, turn, fps):
     because only a filter can be given a graphics adapter."""
     return [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
             "-init_hw_device", f"d3d11va=card:{adapter}", "-filter_hw_device", "card",
-            "-filter_complex", f"ddagrab=output_idx={output}:framerate={fps}:dup_frames=0,"
-                               f"hwdownload,format=bgra{TURNS[turn]},{SHAPE.format(*size)}",
-            *RAW[False]]
+            "-filter_complex", grabbed(output, size, turn, fps), *RAW[False]]
+
+
+def grab_outputs(ffmpeg, those, fps, pipes):
+    """The same for several screens of the first graphics adapter, each into its own of `pipes`,
+    which are names. `those` has for each what `grab_output` is told of it: its number, its size and
+    its turn.
+
+    Windows lets four programs of a login at a time read screens by Desktop Duplication, each as
+    many as it likes. At a change of files the new feeder begins while the old one still reads. With
+    a program for each of three screens it would find one place free, and the picture of the other
+    two would stand still until the old programs have ended.
+
+    Each screen has a graph of filters of its own. ffmpeg runs each in a thread since its release
+    7.0 (`ONE_FOR_ALL`). A screen on which nothing changes must not hold up the others, and by
+    itself it does so in two ways:
+
+    - A graph that waits for a change holds its device of Direct3D. So none is named here, and
+      each graph opens one of its own, which is always one of the first adapter.
+    - ffmpeg lets no source run further ahead than a tenth of a second of the one that is furthest
+      behind, by the times of the pictures. So those go on by a millionth of a second with each
+      picture. Nothing reads them: a raw picture has no time, and the feeder gives it one."""
+    command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y"]
+    for number, (output, size, turn) in enumerate(those):
+        command += ["-filter_complex",
+                    f"{grabbed(output, size, turn, fps)},settb=1/1000000,setpts=N[s{number}]"]
+    for number, pipe in enumerate(pipes):
+        command += ["-map", f"[s{number}]", "-enc_time_base", "1:1000000", *RAW[False][:-1], pipe]
+    return command
+
+
+ONE_FOR_ALL = 59, 0
+"""The version of libavutil in ffmpeg 7.0 (`grab_outputs`)."""
+
+
+def grabbed(output, size, turn, fps):
+    """The filters that hand over the pictures of a screen: those alone that differ from the one
+    before."""
+    return (f"ddagrab=output_idx={output}:framerate={fps}:dup_frames=0,"
+            f"hwdownload,format=bgra{TURNS[turn]},{SHAPE.format(*size)}")
+
+
+def pipe():
+    """A pipe into which another program can write as into a file: its name, and a function that
+    waits until one has opened it and returns the end to read from.
+
+    Its name is one that nobody can guess, it takes one writer, and Windows lets none but this
+    person's programs and an administrator's write into it."""
+    name = rf"\\.\pipe\jobos-{os.getpid()}-{uuid.uuid4().hex}"
+    create = function("kernel32", "CreateNamedPipeW", c_void_p, c_wchar_p, *[c_uint32] * 6,
+                      c_void_p)
+    # PIPE_ACCESS_INBOUND and FILE_FLAG_FIRST_PIPE_INSTANCE; PIPE_REJECT_REMOTE_CLIENTS; one
+    # instance, with room for some rows of a picture.
+    held = create(name, 0x00080001, 0x00000008, 1, 0, 1 << 20, 0, None)
+    if held in (None, c_void_p(-1).value):
+        raise ctypes.WinError(last_error())
+
+    def opened():
+        import msvcrt
+        # Its answer tells nothing: it is an error also where the program was there before.
+        function("kernel32", "ConnectNamedPipe", c_int, c_void_p, c_void_p)(held, None)
+        return os.fdopen(msvcrt.open_osfhandle(held, os.O_RDONLY), "rb", buffering=0)
+    return name, opened
 
 
 def grab_desktop(ffmpeg, there, fps, once=False):
@@ -1049,12 +1110,23 @@ def _several(asked: Asked) -> tuple:
     if asked.grabber != "ddagrab":
         return grab_desktop(asked.ffmpeg, asked.there, asked.fps), None, same_screens
     names, found = {one.box: one.name for one in monitors()}, outputs()
-    whole, parts = screens.arrange(asked.there, MOST), []
+    whole, by_adapter = screens.arrange(asked.there, MOST), {}
     for one, place in zip(asked.there, whole.places):
         at = found.get(names.get(one.box))
         if at is None:
             raise OSError("Desktop Duplication does not have every screen")
-        parts.append(Part(grab_output(asked.ffmpeg, *at, place[2:], one.turn, asked.fps), place))
+        by_adapter.setdefault(at[0], []).append(((at[1], place[2:], one.turn), place))
+    parts, together = [], (shared.library(asked.ffmpeg) or ONE_FOR_ALL) >= ONE_FOR_ALL
+    for adapter, those in by_adapter.items():
+        if adapter == 0 and len(those) > 1 and together:
+            one_for_all = shared.OneForSeveral(
+                functools.partial(grab_outputs, asked.ffmpeg, [one for one, _ in those], asked.fps),
+                [width * height * 3 // 2 for _, (_, _, width, height) in those], pipe)
+            parts += [Part(functools.partial(one_for_all.grabber, number), place)
+                      for number, (_, place) in enumerate(those)]
+        else:
+            parts += [Part(grab_output(asked.ffmpeg, adapter, *one, asked.fps), place)
+                      for one, place in those]
     still = grab_desktop(asked.ffmpeg, asked.there, asked.fps, once=True)
     return lambda: Together(parts, whole.size, still, 1 / asked.fps), None, same_screens
 
