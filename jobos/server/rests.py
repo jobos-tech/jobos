@@ -496,24 +496,32 @@ def listed(store: Store, job: str, tasks: list[dict], most: int) -> list[dict]:
 
     A message is looked at whole and with those before it, as `given` looks at it, and cut then. A
     password can stand behind the message that names it, and the half of a key is no key by the
-    rule."""
+    rule. Nothing else of its chat is read, which can have thousands of messages."""
     known = secrets(store, job)
     return [_listed(store, job, task, known, most) for task in tasks]
 
 
 def _listed(store: Store, job: str, task: dict, known: Collection[str], most: int) -> dict:
-    whole, own = store.tasks.task(job, task["id"]), task["own"]
-    until = own["sent"] if own else 0
-    said = _clean([_message(one) for one in (
-        *whole["earlier"], whole["asked"],
-        *(one for one in whole["later"] if one["sent"] <= until))], known)
+    row = store._one("SELECT * FROM tasks WHERE id = ?", (task["id"],))
     told = {**task, **{key: _cleaned([task[key]], known)[0] for key in SAID_OF_IT if task[key]},
-            "text": _cut(said[len(whole["earlier"])]["text"], most)}
+            "text": _cut(_words(store, job, row, known), most)}
     for name in ("author", "title"):
         told[name] = _cut(told[name], NAME)
-    if own:
-        told["own"] = {**own, "text": _cut(said[-1]["text"], most)}
+    if task["own"]:
+        wrote = _clean(_messages(store, job, row, row["own_message"]), known)
+        # One that the person has deleted since is not among them.
+        there = wrote and wrote[-1]["id"] == row["own_message"]
+        told["own"] = {**task["own"], "text": _cut(wrote[-1]["text"], most) if there else ""}
     return told
+
+
+def _words(store: Store, job: str, task: Any, known: Collection[str]) -> str:
+    """The words of the message of a task as an agent is given them, in the version that the row
+    `task` holds. They are looked at with those before them."""
+    before = [one for one in _messages(store, job, task, task["message"])
+              if one["id"] != task["message"]]
+    asked = _message({**dict(task), "files": json.loads(task["files"]), "own": False, "sent": 0})
+    return _clean([*before, asked], known)[-1]["text"]
 
 
 _TIME = "%A %Y-%m-%d %H:%M"
@@ -589,9 +597,7 @@ def _what(store: Store, job: str, task: dict, known: Collection[str]) -> str:
     at with those before it."""
     if told := task["what"] or task["to_do"]:
         return _cleaned([told], known)[0]
-    before = [one for one in _messages(store, job, task) if one["id"] < task["message"]]
-    asked = _message(store.tasks.task(job, task["id"])["asked"])
-    return _clean([*before[-BEFORE:], asked], known)[-1]["text"]
+    return _words(store, job, store._one("SELECT * FROM tasks WHERE id = ?", (task["id"],)), known)
 
 
 def _telling(text: str) -> Iterator[list[str]]:
@@ -667,13 +673,15 @@ def _cut(text: str, most: int) -> str:
     return text if len(text) <= most else (text[:max(0, most - 3)] + "...")[:most]
 
 
-def _messages(store: Store, job: str, task: dict) -> list[dict]:
+def _messages(store: Store, job: str, task: Any, last: str | None = None) -> list[dict]:
     """The messages of the conversation of a task that are whole, the oldest first, each as
-    `_message` has it. Those that their authors deleted are among them, for `_clean`."""
+    `_message` has it. Those that their authors deleted are among them, for `_clean`. With `last`,
+    the id of one of them, it is that one and the `BEFORE` before it."""
+    until, most = ("9" * 13, -1) if last is None else (last, 1 + BEFORE)
     rows = store._all("SELECT * FROM messages WHERE job = ? AND source = ? "
-                      "AND conversation = ? AND waiting = 0 ORDER BY id",
-                      (job, task["source"], task["conversation"]))
-    return [_message({**dict(row), "files": json.loads(row["files"])}) for row in rows]
+                      "AND conversation = ? AND waiting = 0 AND id <= ? ORDER BY id DESC LIMIT ?",
+                      (job, task["source"], task["conversation"], until, most))
+    return [_message({**dict(row), "files": json.loads(row["files"])}) for row in reversed(rows)]
 
 
 def _message(said: dict) -> dict:

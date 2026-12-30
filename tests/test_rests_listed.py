@@ -2,6 +2,7 @@
 
 import json
 import unittest
+from unittest import mock
 
 from jobos.server import rests, tasks
 from tests import test_rests_secrets
@@ -40,6 +41,48 @@ class WhatIsLeftOut(Case):
         self.wrote(message(50, "Can you test it? The password:"), message(55, PASSWORD))
         self.assertEqual([task["text"] for task in self.listed()],
                          ["[password left out]", "Can you test it? The password:"])
+
+    def test_a_password_stays_out_where_the_message_that_names_it_was_deleted(self):
+        """It is a password still, as in what is given of one task. So is what the person wrote."""
+        self.wrote(message(50, "The password:"),
+                   message(55, f"{PASSWORD}\nCan you test it with that today?"))
+        self.wrote({**message(50, "", author=""), "gone": True})
+        [task] = self.listed("open")
+        self.assertEqual(task["text"], "[password left out]\nCan you test it with that today?")
+        self.wrote(message(60, "And the other one? Its password:"), own(65, PASSWORD))
+        self.wrote({**message(60, "", author=""), "gone": True})
+        [task] = self.listed("answered")
+        self.assertEqual(task["own"]["text"], "[password left out]")
+        self.assertNone(task)
+
+    def test_what_the_person_wrote_and_deleted_is_given_no_more(self):
+        task = self.wrote(message(50, "Is it done?"), own(55, "One moment."))
+        with self.store.transaction() as db:
+            self.store.tasks.put(db, task["id"], "closed", 1.0)
+        self.assertEqual(self.listed("closed")[0]["own"]["text"], "One moment.")
+        self.wrote({**own(55, ""), "author": "", "gone": True})
+        [task] = self.listed("closed")
+        self.assertEqual((task["why"], task["text"], task["own"]["text"]),
+                         ("own_words", "Is it done?", ""))
+
+    def test_no_more_is_read_than_the_message_and_those_before_it(self):
+        """There can be thousands behind it. With a long talk the list took seconds."""
+        self.wrote(*(message(number, f"The hall {number}.") for number in range(1, 81)))
+        for number in (40, 80):
+            self.wrote(message(number, "Is it done?"), own(200 + number, "Not yet."),
+                       chat=f"19:{number}@thread.v2")
+        read = []
+
+        def clean(messages, known, clean=rests._clean):
+            read.append([one["id"] for one in messages])
+            return clean(messages, known)
+
+        with mock.patch.object(rests, "_clean", side_effect=clean), \
+                mock.patch.object(self.store.tasks, "task", side_effect=AssertionError):
+            given = self.listed()
+        self.assertEqual(len(given), 82)
+        self.assertEqual(max(map(len, read)), 1 + rests.BEFORE)
+        self.assertEqual(len(read), 84, "once for each task, and once for what the person wrote")
 
     def test_it_is_left_out_before_the_words_are_cut(self):
         """A half of a key is no key by the rule, and would be given."""
