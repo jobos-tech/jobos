@@ -1153,12 +1153,15 @@ only after the person's yes to JobOS's own question (`private_mac.py`), which th
 one that shows its first window later. An event goes to the process of a browser and never to its
 name, because macOS starts an application that an event names.
 
-The helper asks for the mode, the place and the title of all windows, and reads macOS's list after
-the answer. A browser does not know the numbers that macOS gives its windows, so a window is found
-by its place. The title decides where two have one place, and for a window that Stage Manager has at
-the side of the screen: the browser tells its place on the stage, and the list has the one of its
-small picture. A window counts as an ordinary one only once every private one of the answer is found
-in the list, because one can have been moved meanwhile (`kinds`).
+The helper asks for the places and the titles of the windows whose mode is not `normal`, then for
+those of the windows whose mode is, and reads macOS's list after the answer. It does not ask for the
+modes of all windows and join them to the rest by their order: a browser tells its windows from the
+front one on, and that order changes while one opens. A browser does not know the numbers that macOS
+gives its windows, so a window is found by its place. The title decides where two have one place, and
+for a window that Stage Manager has at the side of the screen: the browser tells its place on the
+stage, and the list has the one of its small picture. A window counts as an ordinary one only once
+every private one of the answer is found in the list, because one can have been moved meanwhile, and
+as neither while more windows stand at its place than the browser told there (`kinds`).
 
 Safari has no word for private windows in its dictionary. So it stands under `asked` and is asked
 for the titles that a screen reader hears (`Titles.swift`). macOS has a single permission for that
@@ -1191,11 +1194,13 @@ A filter can still come too late, and it knows no titles. So the helper judges e
 it writes it (`Judge` in `Front.swift`). A picture is written if a look at the windows that is made
 after its arrival finds none that is to be left out, and if it was taken half a second or more after
 the last look that found one. That time is the one that macOS writes on the picture: one that has
-waited behind a slow encoder can show a window that has gone since. A window whose application the
-filter leaves out does not count, from a tenth of a second after macOS has confirmed the filter. A
-plain gray picture stands in the place of those that are held back. A window that is covered by
-another one counts as one that can be seen. macOS says nothing that tells a window through which a
-person can read what lies behind it from any other.
+waited behind a slow encoder can show a window that has gone since. The same half second counts for
+a new window of a browser that was closed before it was known, and there no plain picture takes the
+place of the missing ones. A window whose application the filter leaves out does not count, from a
+tenth of a second after macOS has confirmed the filter. A plain gray picture stands in the place of
+all others that are held back. A window that is covered by another one counts as one that can be
+seen. macOS says nothing that tells a window through which a person can read what lies behind it
+from any other.
 
 With several screens each stream has a filter, a judge and a film of its own, so only a screen is
 gray on which something is to be left out that the filter still lets through. The looks at the
