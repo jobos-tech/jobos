@@ -44,8 +44,9 @@ order.
    messages under `said`. Without any of these: two or three short sentences with the answer first,
    and one sentence for each thing that was asked, in its order. No greeting that this chat does not
    have. Nothing about an agent, a recording or JobOS. Write a day as a weekday or a date, and not
-   as "today" or "tomorrow", because the reply may be sent on another day. Where the answer is for
-   the person to choose, yes or no, this week or next, do not choose: store two or three `choices`.
+   as "today" or "tomorrow", because the reply may be sent on another day. A week keeps the words
+   that the message has for it. Where the answer is for the person to choose, yes or no, this week
+   or next, do not choose: store two or three `choices`.
 
 7. **Store it with `jobos_settle`.** Each number under `tasks` gets a result, and what one reply
    answers goes in one call. Say what is asked in one line, the reply or what is missing, and under

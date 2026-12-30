@@ -5,6 +5,7 @@ import re
 import unittest
 
 from jobos.hermes_plugin import schemas, tasks
+from jobos.server import drafts
 from tests import replies_plugin_case
 from tests.replies_plugin_case import ASKED, OTHER_CHAT, PASS, message, own
 from tests.test_hermes_plugin import EVERY_TOOL
@@ -124,6 +125,17 @@ class TheSkill(unittest.TestCase):
 
     def test_its_lines_are_no_longer_than_the_codes(self):
         self.assertEqual([line for line in self.TEXT.splitlines() if len(line) > 100], [])
+
+    def test_each_limit_is_told_before_it_is_met(self):
+        """A refusal costs the person one more request to the model."""
+        for key, says in (
+                ("what", "on one line of {what} characters at the most."),
+                ("text", "a reply in {text:,} characters at the most, what is missing in "
+                         "{missing}, and why no reply is needed in {why}."),
+                ("choices", "its `label` in {label} characters at the most"),
+                ("to_do", "in {to_do} characters at the most.")):
+            with self.subTest(key=key):
+                self.assertIn(says.format(**drafts.MOST), SETTLE[key]["description"])
 
     def test_the_text_of_the_tool_names_it(self):
         self.assertIn("In Hermes, load the skill `jobos:reply` before you write a reply.",

@@ -689,20 +689,24 @@ SETTLE = {
             },
             "what": {
                 "type": "string",
-                "description": "What is asked, in your words, on one line of 120 characters.",
+                "description": (
+                    "What is asked, in your words, on one line of 120 characters at the most. The "
+                    "name of the one who asks stands in front of it already."),
             },
             "text": {
                 "type": "string",
                 "description": (
-                    "As `outcome` says. A reply has at most 1,500 characters, is in the language "
-                    "of the message, has `[...]` where something is not known, and says nothing "
-                    "of an agent, a recording or JobOS."),
+                    "As `outcome` says: a reply in 1,500 characters at the most, what is missing "
+                    "in 300, and why no reply is needed in 120. A reply is in the language of the "
+                    "message, has `[...]` where something is not known, and says nothing of an "
+                    "agent, a recording or JobOS."),
             },
             "choices": {
                 "type": "array",
                 "description": (
                     "In the place of `text`, only where the answer is the person's to choose: two "
-                    "or three replies, each with the choice as its `label`, such as `Thursday`."),
+                    "or three replies, each with the choice as its `label` in 40 characters at "
+                    "the most, such as `Thursday`."),
                 "items": {
                     "type": "object",
                     "properties": {"label": {"type": "string"}, "text": {"type": "string"}},
@@ -743,7 +747,8 @@ SETTLE = {
                 "type": "string",
                 "description": (
                     "What is left for the person to do, also beside a reply, such as what it "
-                    "promises. Left out, it stays as it was, and an empty text takes it away."),
+                    "promises, in 200 characters at the most. Left out, it stays as it was, and an "
+                    "empty text takes it away."),
             },
             "by": {
                 "type": "string",
