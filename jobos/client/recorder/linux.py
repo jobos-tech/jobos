@@ -1130,10 +1130,11 @@ class Capture:
             display = self.env.get("WAYLAND_DISPLAY") or "wayland"
         else:
             if request:
-                # X11 has nothing to grant; the request is answered at once.
+                # X11 has nothing to grant; the request is answered at once. Without a login nobody
+                # has decided anything, as where logind has yet to answer, so a permission from
+                # before stays in use.
                 self.answered = request
                 if not self.session[0]:
-                    self.consent = "denied"
                     self.error = "no local graphical session"
             display = ""
             if self.gate == "recording":
@@ -1749,6 +1750,11 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
 
     def saved() -> str:
         return kept.token(there())
+    if token_path.is_file() and not (interactive or kept.several or saved()):
+        # The supervisor has found the file, and it is empty. Without a token the portal would ask
+        # the person.
+        print(json.dumps({"consent": "needed"}), flush=True)
+        return
     refusals = 0
     while True:
         anew = interactive and portal.several

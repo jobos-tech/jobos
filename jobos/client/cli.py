@@ -1292,10 +1292,11 @@ def _answered(answer: dict) -> int:
     `capture.json`. Returns the status of the command.
 
     `consent` in it is the recorder's own word, and is not shown to the person. Where the
-    recorder names an error, that error says why the screen is not shared.
+    recorder names an error, that error says why the screen is not shared. That can be so with a
+    permission as well, which the recorder keeps for the next time it opens the share.
     """
     consent = answer.get("consent")
-    if consent == "granted":
+    if consent == "granted" and (answer.get("portal") == "open" or not answer.get("error")):
         print("The desktop shares the screen with the recorder, and will not ask again "
               "unless the share is ended.")
         return 0

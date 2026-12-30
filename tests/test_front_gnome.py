@@ -207,10 +207,11 @@ class Idle(Case):
 
 
 class NoAnswer(Case):
-    def fails(self):
+    def fails(self, there=None):
+        """What a look says that fails. `there` is what this tells of the extension."""
         with self.assertRaises(OSError) as caught:
             self.desktop.look()
-        self.assertIs(front_gnome.there(), False)
+        self.assertIs(front_gnome.there(), there)
         return str(caught.exception)
 
     def test_an_extension_that_answers_is_there(self):
@@ -218,7 +219,7 @@ class NoAnswer(Case):
         self.assertTrue(front_gnome.there())
 
     def test_without_the_extension_the_look_says_so(self):
-        self.assertEqual(self.fails(), front_gnome.ABSENT + ": No such object")
+        self.assertEqual(self.fails(there=False), front_gnome.ABSENT + ": No such object")
         self.bus.windows = told()       # it can come later, with the next login
         self.assertEqual(self.desktop.look(), [])
 
@@ -227,6 +228,10 @@ class NoAnswer(Case):
         self.assertIn(front_gnome.ABSENT, self.fails())
         self.new_bus().windows = told()
         self.assertEqual(self.desktop.look(), [])
+
+    def test_a_connection_that_breaks_says_nothing_of_the_extension(self):
+        with mock.patch.object(front_gnome.Bus, "answer", side_effect=[b"", OSError("gone")]):
+            self.assertIsNone(front_gnome.there())
 
     def test_an_answer_that_cannot_be_read_is_none(self):
         for said in ("", "{", "7", "null", "[]", "{}", '{"windows": 7}', told("x"), told({}),

@@ -136,16 +136,15 @@ def shown(one: dict, new: bool) -> Shown:
 
 
 def there() -> bool | None:
-    """Whether the extension answers on this desktop at this moment. None where the desktop gave no
-    answer in time, as on a busy computer, which says nothing of the extension."""
+    """Whether the extension answers on this desktop at this moment. False is the desktop's own word
+    that it has none. None where nobody has said so, which tells nothing of the extension: no answer
+    came in time, the connection broke, or what came cannot be read."""
     desktop = Desktop()
     try:
         desktop.windows()
         return True
-    except TimeoutError:
-        return None
     except OSError:
-        return False
+        return False if desktop.bus.refused else None
     finally:
         desktop.close()
 

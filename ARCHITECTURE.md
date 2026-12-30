@@ -1035,7 +1035,8 @@ tried again with the saved permission: after five seconds, after twice as long e
 to a quarter of an hour, and at once when the screen is unlocked, a pause ends or the recorder
 starts. Once a share has been opened, no earlier failure counts. A permission that the portal
 refuses as invalid, as from a damaged file, is left aside where a person asks for the dialog, and
-counts as one that opens nothing otherwise.
+counts as one that opens nothing otherwise. With an empty file the portal is not asked, because
+without a permission it would show the dialog.
 
 It is lost as well with a request that comes while a screen of the permission is missing, and GNOME
 shows its dialog then. So where several screens can be chosen, `portal-tokens.json` has a permission
@@ -1283,10 +1284,11 @@ desktop is recorded as every other one on Wayland, through the feeder that encod
 the recorder asks again every ten seconds. An extension that has answered in a login is relied on
 there. Where it then gives no answer, also in the first seconds after an unlock, the pictures are
 plain for half a minute, and then that feeder takes over until the next answer. It is the same, once
-in a login, where the extension is installed and the shell is late with its first answer, as right
-after the login or after a restart of the recorder. While a film is recorded, `capture.json` says
-which of the two it is (`leaves_out`), and `jobos client leave-out`, the status and the icon go by
-that and not by a look of their own. GNOME runs only an extension that names the version of its
+in a login, where the extension is installed and its first answer is late or the connection breaks,
+as right after the login or after a restart of the recorder. Only where the desktop itself says that
+it has no such extension does that feeder start at once. While a film is recorded, `capture.json`
+says which of the two it is (`leaves_out`), and `jobos client leave-out`, the status and the icon go
+by that and not by a look of their own. GNOME runs only an extension that names the version of its
 shell, so the recorder brings an installed one up to the one in its package before it starts a
 feeder.
 

@@ -216,6 +216,11 @@ class Shares(shared.Together):
     def why(self) -> str:
         return next(one.grabber.why() for one in self.parts if one.grabber.over is not None)
 
+    @property
+    def complete(self) -> bool:
+        """Whether a picture with every screen in it has been handed over."""
+        return self.count > 0 and all(one.shown for one in self.parts)
+
 
 class Written(shared.Dated):
     """The output of a feeder that remembers that its reader has gone."""
@@ -242,7 +247,8 @@ def connected(address) -> tuple[int, list[linux.Stream]]:
 class Session:
     """The screens of the ScreenCast session whose holder listens at the socket `address`, in one
     picture. Every `Share` has a connection of its own, because only one program can use one.
-    `patience` is how long the first picture of several waits for each (`shared.Together`)."""
+    `patience` is how long the first picture of several waits for each (`shared.Together`), also
+    where the programs are started anew before there was one with all of them."""
 
     def __init__(self, address, fps, patience: float | None = None) -> None:
         self.address, self.fps, self.patience = address, fps, patience
@@ -255,6 +261,7 @@ class Session:
         self.first: list[Share] = []            # those by which the screens are measured
         self.shapes: list[tuple[int, int]] = []
         self.whole = screens.Arranged((0, 0), ())
+        self.begun: Shares | None = None        # what `begin` returned last for several
 
     def measure(self) -> str:
         """Start with each screen and find out how large it is. Returns why one of them does not
@@ -293,8 +300,10 @@ class Session:
             as_it_is = [side & ~1 for side in shape] == size
             starts.append(functools.partial(self.start, number, shape if as_it_is else tuple(size),
                                             not as_it_is))
-        patience, self.patience = self.patience, None
-        return Shares(starts, self.whole, self.fps, patience)
+        if self.begun and self.begun.complete:
+            self.patience = None
+        self.begun = Shares(starts, self.whole, self.fps, self.patience)
+        return self.begun
 
     def start(self, number: int, shape: tuple[int, int], scaled: bool, changed=None) -> Share:
         return Share(connected(self.address)[0], self.streams[number].node, self.fps, shape,

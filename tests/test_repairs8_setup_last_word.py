@@ -258,6 +258,17 @@ class WhatTheRecorderAnswered(unittest.TestCase):
             self.assertEqual(self.said(consent=consent, error="no local graphical session"), (
                 1, "", "jobos: the screen is not shared: no local graphical session\n"))
 
+    def test_it_is_also_where_the_desktop_has_shared_the_screen_before(self):
+        """The recorder keeps that word for the next time it opens the share."""
+        self.assertEqual(
+            self.said(consent="granted", portal="closed", error="no local graphical session"),
+            (1, "", "jobos: the screen is not shared: no local graphical session\n"))
+
+    def test_a_share_that_is_open_is_said_to_be_whatever_fault_there_is(self):
+        code, out, err = self.said(consent="granted", portal="open", error="no picture yet")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("The desktop shares the screen with the recorder", out)
+
     def test_no_other_word_of_the_recorder_is_shown_to_the_person(self):
         for consent in ("unknown", "a_word_of_a_newer_recorder", None):
             code, out, err = self.said(consent=consent, error="")

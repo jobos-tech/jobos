@@ -593,6 +593,34 @@ class Several(Program):
             self.assertTrue(self.comes(lambda: len(waits) > 1))
         self.assertEqual(waits, [30, shared.WHOLE_SECONDS])
 
+    def test_a_picture_is_complete_once_it_has_every_screen(self):
+        both = gnome.Shares.__new__(gnome.Shares)
+        for count, shown, complete in ((0, (True, True), False), (3, (True, False), False),
+                                       (3, (True, True), True)):
+            both.count, both.parts = count, [mock.Mock(shown=one) for one in shown]
+            self.assertIs(both.complete, complete)
+
+    def test_one_that_was_left_out_before_the_first_whole_picture_does_not_shorten_the_wait(self):
+        """The film that is taken over from still runs, and has all of them."""
+        self.commands[47] = streams("form(32, 24); time.sleep(7)\nwhile True:\n"
+                                    "    picture(90, 32 * 24 * 3 // 2); time.sleep(0.02)")
+        begun = []
+
+        class Shares(gnome.Shares):
+            def __init__(self, *args):
+                super().__init__(*args)
+                begun.append(self)
+        self.show()
+        with mock.patch.object(gnome, "Shares", Shares):
+            pictures = self.feed("30")
+            self.assertTrue(self.comes(lambda: begun))
+            self.assertEqual(pictures, [])
+            self.hide()
+            self.assertTrue(self.comes(lambda: pictures))
+        self.assertGreater(len(begun), 1)
+        self.assertEqual({one.patience for one in begun}, {30})
+        self.assertEqual(self.light(pictures[0], 96, (64, 0), 32, 24), {90})
+
     def test_one_that_shows_nothing_is_not_left_black(self):
         self.commands[47] = streams("form(32, 24); time.sleep(600)")
         with mock.patch.object(linux, "FIRST_PICTURE_SECONDS", 2):

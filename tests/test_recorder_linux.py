@@ -816,6 +816,23 @@ class Recording(Desktop):
         self.assertEqual(holder.options["env"]["WAYLAND_DISPLAY"], "wayland-3")
         self.assertEqual(self.answer(consent="granted")["gate"], "recording")
 
+    def test_a_request_before_the_login_is_known_leaves_the_permission_in_use(self):
+        """As where the recorder starts and logind has not answered yet."""
+        for consent in ("granted", "unknown"):
+            with self.subTest(consent):
+                self.setUp()
+                self.capture.token.write_text("saved")
+                self.capture.consent = consent
+                self.fact("sessions", "")
+                self.ask()
+                status = self.tick()
+                self.assertEqual((status["consent_request"], status["consent"], status["error"]),
+                                 ("one", consent, "no local graphical session"))
+                self.wayland()
+                self.tick()
+                self.assertEqual([one.args[-1] for one in self.holders], ["restore"])
+                self.assertEqual(self.answer(consent="granted")["error"], "")
+
     def test_the_persons_own_request_does_not_wait_for_the_display(self):
         self.login("wayland", environment="")
         self.ask()

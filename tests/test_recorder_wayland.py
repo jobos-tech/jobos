@@ -534,6 +534,25 @@ class WhyAShareEnded(Holding):
                 self.assertStopsWithoutAWord(stopped + 2)
 
 
+class WithoutAPermission(Holding):
+    def test_no_dialog_comes_that_nobody_has_asked_for(self):
+        """A full disk or a power cut can leave the file empty."""
+        for text in ("", "\n"):
+            with self.subTest(text):
+                self.setUp()
+                self.token.write_text(text)
+                self.assertEqual([said for _, said in self.hold(interactive=False)],
+                                 [{"consent": "needed"}])
+                self.assertEqual(self.world.requested, [])
+
+    def test_the_dialog_that_somebody_asks_for_comes(self):
+        self.token.write_text("")
+        self.world.at(10, self.world.close_share)
+        self.assertEqual([said for _, said in self.hold(interactive=True)][0],
+                         {"consent": "granted"})
+        self.assertEqual(len(self.world.requested), 3)
+
+
 class DarkScreens(Holding):
     """A holder that is to open a share while the screen is dark."""
 
