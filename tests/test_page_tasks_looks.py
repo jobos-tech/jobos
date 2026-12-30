@@ -320,6 +320,7 @@ class AskedFor(Looked):
                     document.activeElement === item(<new>).querySelector(".line")];
 
     await open(<ready>);
+    seen.says = says(<ready>, ".back .hint")[0];
     seen.rules = [word(<ready>).labels[0].textContent, word(<ready>).maxLength,
                   word(<ready>).getAttribute("spellcheck"), word(<ready>).autocomplete];
     type(word(<ready>), "  ");
@@ -406,6 +407,8 @@ class AskedFor(Looked):
             ["With your agent · 1", str(self.new)], f"Task {self.new} is with your agent.", True))
 
     def test_the_field_says_what_it_is_for_and_wants_a_word(self):
+        self.assertEqual(self.seen["says"], "Your agent reads this and writes another reply. It "
+                                            "does not go into the chat.")
         self.assertEqual(self.seen["rules"], ["What should be different?", 1500, "false", "off"])
         self.assertEqual(self.seen["empty"], [
             ["There is nothing in the field."], 1, True])

@@ -113,7 +113,7 @@ const AGAIN = "You changed what your agent wrote." + STAYS;
 const WANTED = "You asked for a reply.";
 
 /* What stands under the field for a word on a reply. */
-const BACK = "Your agent reads this and writes another reply. Nobody else reads it.";
+const BACK = "Your agent reads this and writes another reply. It does not go into the chat.";
 
 /* A gap that an agent left in a reply, for something that the person knows alone: `[...]`, or one
    sign for the three dots. */
