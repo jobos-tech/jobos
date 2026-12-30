@@ -810,7 +810,9 @@ what came of it.
 
 Where a proxy is set for such an address, the request goes through it, encrypted like without one.
 The proxy is told that the connection is for `api.github.com`, and the name and the password for
-the proxy itself where its address has them. GitHub is sent the same five lines.
+the proxy itself where its address has them. GitHub is sent the same five lines. Where the proxy is
+one that JobOS cannot use, nothing is sent ([Being told of a newer
+JobOS](update.md#being-told-of-a-newer-jobos)).
 
 `jobos update --look off` ends this, and `jobos update --look` says whether JobOS looks and when it
 last did ([Being told of a newer JobOS](update.md#being-told-of-a-newer-jobos)). The install line

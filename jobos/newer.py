@@ -290,15 +290,18 @@ def _connection() -> http.client.HTTPSConnection:
     address has them, the name and the password for itself. Behind it the connection is encrypted
     as without one, so it can read nothing of the request, and GitHub is sent what it is always
     sent. Python has no words for a proxy that speaks SOCKS or that wants to be spoken to over TLS
-    itself, so the way is straight where one of these is named."""
+    itself. There is no way where one of these is named, and none around it: whoever set it can want
+    that no site learns the address of this computer's network."""
     import base64
     from urllib import parse, request
 
     named = request.getproxies()
-    address = named.get("https") or named.get("all") or ""
-    proxy = parse.urlsplit(address if "://" in address else f"http://{address}")
-    if not proxy.hostname or proxy.scheme != "http" or request.proxy_bypass(HOST):
+    address = named.get("https") or named.get("all")
+    if not address or request.proxy_bypass(HOST):
         return http.client.HTTPSConnection(HOST, timeout=SECONDS)
+    proxy = parse.urlsplit(address if "://" in address else f"http://{address}")
+    if proxy.scheme != "http" or not proxy.hostname:
+        raise ValueError("a proxy to which Python cannot speak")
     connection = http.client.HTTPSConnection(proxy.hostname, proxy.port or 80, timeout=SECONDS)
     word = ":".join(parse.unquote(part or "") for part in (proxy.username, proxy.password))
     connection.set_tunnel(HOST, headers={} if word == ":" else {

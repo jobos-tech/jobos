@@ -271,8 +271,9 @@ The other way is uv. In a network that has no way out but a proxy, both need to 
 goes through the one that `HTTPS_PROXY` or `ALL_PROXY` names, or else the settings of macOS or
 Windows, and `NO_PROXY` counts. The server or the recorder makes the look, and a variable that only
 your terminal has is known to uv and not to them. A proxy that speaks SOCKS, or whose address begins
-with `https://`, is not used: the look then asks GitHub without one. This was tried with a stand-in
-for a proxy and with no real one.
+with `https://`, is one that JobOS cannot use. It makes no look then and does not ask GitHub past
+the proxy, while `jobos update` works, since uv can use one. This was tried with a stand-in for a
+proxy and with no real one.
 
 On Windows there can be another reason: Windows fetches the root certificate that it takes for
 GitHub's when one of its own programs first needs it, as `winget` does when it installs ffmpeg.

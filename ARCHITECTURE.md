@@ -4187,10 +4187,11 @@ the same day.
 A look is one request to GitHub for the newest commit of the main branch, the same from every JobOS
 ([What JobOS asks GitHub](docs/privacy.md#what-jobos-asks-github)). It waits ten seconds at each
 step, follows no redirect and takes at most 100,000 bytes. Where a proxy is set for such an address,
-it goes through that one, unless that speaks SOCKS or TLS itself. Of the answer it uses the
-commit and its date alone, and only in the form that GitHub gives them, so no other text from there
-reaches a terminal or the page. Whatever else comes counts as no answer. Every JobOS is 0.0.1 so
-far, so a newer one is known by its commit, which is another one than the installed.
+it goes through that one. Where that speaks SOCKS or TLS itself, which Python cannot, nothing is
+asked, since whoever set it can want GitHub not to learn the address of their network. Of the answer
+it uses the commit and its date alone, and only in the form that GitHub gives them, so no other text
+from there reaches a terminal or the page. Whatever else comes counts as no answer. Every JobOS is
+0.0.1 so far, so a newer one is known by its commit, which is another one than the installed.
 
 Only a JobOS from the archive of the main branch looks, as the install line brings it. To any other
 `jobos update` brings what the place has that it came from, and a line on the newest commit could

@@ -175,10 +175,9 @@ class PastIt(Case):
         self.assertFalse(self.goes())
         self.assertFalse(self.goes(HTTP_PROXY=self.address, FTP_PROXY=self.address))
 
-    def test_one_that_python_cannot_speak_to_is_passed_by(self):
-        for scheme in ("socks5", "socks5h", "https"):
-            with self.subTest(scheme):
-                self.assertFalse(self.goes(HTTPS_PROXY=self.address.replace("http", scheme)))
+    def test_an_exception_holds_for_one_that_python_cannot_speak_to_as_well(self):
+        self.assertFalse(self.goes(ALL_PROXY=self.address.replace("http", "socks5"),
+                                   NO_PROXY="github.com"))
 
 
 class NoAnswer(Case):
@@ -197,6 +196,13 @@ class NoAnswer(Case):
                 self.proxy.answer = said
                 self.silent(self.address)
         self.assertEqual((self.straight, self.proxy.passed), (0, []))
+
+    def test_one_that_python_cannot_speak_to_is_not_gone_around(self):
+        """Whoever set it can want that GitHub does not learn the address of their network."""
+        for scheme in ("socks4", "socks5", "socks5h", "https"):
+            with self.subTest(scheme):
+                self.silent(self.address.replace("http", scheme))
+        self.assertEqual((self.straight, self.proxy.told), (0, []))
 
     def test_an_address_that_is_none(self):
         """A password with a sign in it that has to be written another way ends the name of the
