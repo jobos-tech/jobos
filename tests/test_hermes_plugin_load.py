@@ -207,7 +207,9 @@ class Load(unittest.TestCase):
             "The JobOS plugin could not start the thread that brings the cron job jobos-evening "
             "in line (RuntimeError: can't start new thread). Its tools work all the same.",
             "The JobOS plugin could not start the thread that asks for the meetings whose record "
-            "is due (RuntimeError: can't start new thread). Its tools work all the same."])
+            "is due (RuntimeError: can't start new thread). Its tools work all the same.",
+            "The JobOS plugin could not start the thread that asks for the replies that are due "
+            "(RuntimeError: can't start new thread). Its tools work all the same."])
         self.assertEqual((len(loaded.tools), loaded.skills),
                          (len(hermes_plugin.TOOLS), SKILLS))
 

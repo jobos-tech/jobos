@@ -59,6 +59,11 @@ config_schema:
     default: false
     label: Records of meetings by themselves
     description: Whether the agent writes the record of a meeting a few minutes after its end and sends it to the place in `deliver`. Each record is a run of the agent's model. Only true and the text `on` turn it on, and nothing is written while `deliver` is empty. The daily pass writes its records in either case.
+  replies:
+    type: str
+    default: ""
+    label: Replies by themselves
+    description: Whether the agent writes the replies that the person owes in his work chats, a few minutes after somebody asked. JobOS sends none of them to anybody. Each is a run of the agent's model. Only `on`, true and `here` turn it on.
   deliver:
     type: str
     default: ""

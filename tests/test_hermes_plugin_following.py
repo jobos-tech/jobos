@@ -458,7 +458,8 @@ class TurnedOff(Agent):
 
     def test_a_job_that_is_gone_meanwhile_keeps_none_of_the_others(self):
         self.hermes.settings["records"] = "off"
-        with mock.patch.object(following, "waiting", lambda home: ["gone", "waits", "waits-too"]):
+        with mock.patch.object(following, "waiting",
+                               lambda home, skills: ["gone", "waits", "waits-too"]):
             self.once()
         self.assertEqual(self.waiting(), self.STAY)
 
@@ -552,7 +553,7 @@ class TheThread(Agent):
         self.hermes.unload()
         self.ended()
         settled()
-        self.assertEqual(self.hermes.asked, [following.NAME], "the role is asked once")
+        self.assertEqual(self.hermes.asked.count(following.NAME), 1, "the role is asked once")
         self.assertEqual(self.hermes.cron.threads, {following.NAME, evening.NAME})
         self.assertEqual(len(self.created()), 1)
 

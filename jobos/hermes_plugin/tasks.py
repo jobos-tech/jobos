@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import functools
 import json
-import logging
 import re
 import threading
 from pathlib import Path
@@ -29,8 +28,6 @@ from typing import Any, Iterable
 from . import following, tools
 from .clock import Clock
 from .tools import Failed, No, Server, answering, dated
-
-log = logging.getLogger(__name__)
 
 LISTS = {"open": "Nothing is open.", "answered": "Nothing was set aside in the last 24 hours."}
 """The lists that can be asked for, each with what is said of one that has nothing."""
@@ -322,16 +319,6 @@ def _timed(one: Any, clock: Clock) -> Any:
 
 
 # A look
-
-def arrange(ctx) -> None:
-    """Register the skill by which an agent writes a reply, in a chat and in a look. This is what
-    `register` does for the replies. It never raises."""
-    try:
-        ctx.register_skill(SKILL, Path(__file__).parent / "skills" / SKILL / "SKILL.md")
-    except Exception as error:
-        log.warning("The JobOS plugin could not register the skill %s (%s: %s). Its tools work all "
-                    "the same.", SKILLS[0], type(error).__name__, error)
-
 
 def _number_of(run: object) -> int:
     """The number in the name of a run, where that is the name of a look, and else 0."""

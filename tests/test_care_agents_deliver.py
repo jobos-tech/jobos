@@ -67,7 +67,7 @@ class Command(Option):
                                  ("18:30", target))
                 self.assertEqual(dict(self.sets())[self.KEY], target)
         self.assertEqual(sorted(self.set_to()),
-                         sorted(set(hermes_plugin.SETTINGS) - {"evening_screens"}))
+                         sorted(set(hermes_plugin.SETTINGS) - {"evening_screens", "replies"}))
 
     def test_a_target_without_a_time_says_what_a_message_needs(self):
         self.assertEqual(self.said("--deliver", "telegram"),

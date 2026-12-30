@@ -20,6 +20,9 @@ scheduler looks at the jobs of this agent (`has_scheduler`).
 `register` waits for nothing (see `evening`), so the thread is all that it starts, and the thread
 makes every call about jobs. It reads the settings before each question. So the records can be
 turned on and off without a restart.
+
+The replies to colleagues come by a thread of the same kind, with a class of its own in the place of
+`Looks` (`replies`).
 """
 
 from __future__ import annotations
@@ -136,22 +139,23 @@ def jobs(home: Path) -> list[dict]:
         return []
 
 
-def made(home: Path) -> list[dict]:
-    """Those of them that this plugin made for the record of a meeting."""
+def made(home: Path, skills: tuple[str, ...] = SKILLS) -> list[dict]:
+    """Those of them that this plugin made with these skills, by default for the record of a
+    meeting."""
     return [job for job in jobs(home)
-            if job.get("owner_plugin") == "jobos" and job.get("skills") == list(SKILLS)]
+            if job.get("owner_plugin") == "jobos" and job.get("skills") == list(skills)]
 
 
-def waiting(home: Path) -> list[str]:
-    """The identifiers of the jobs that this plugin made for the record of a meeting and that have
-    not begun, in the agent with this home.
+def waiting(home: Path, skills: tuple[str, ...] = SKILLS) -> list[str]:
+    """The identifiers of the jobs that this plugin made with these skills, by default for the
+    record of a meeting, and that have not begun, in the agent with this home.
 
     Hermes ends the run of a job that is removed, and gives a plugin the same answer about a job in
     work as about one that waits. The file in which it keeps the jobs tells them apart: a run that
     begins claims its job there and is counted. A job of which that file does not say all of this is
     not named, and stays."""
     try:
-        return [job["id"] for job in made(home)
+        return [job["id"] for job in made(home, skills)
                 if job.get("state") == "scheduled" and job["repeat"]["completed"] == 0
                 and not job.get("run_claim") and not job.get("fire_claim")]
     except (LookupError, TypeError):
@@ -196,41 +200,46 @@ def _failed(do: str, error: Exception) -> str:
             "all the same.")
 
 
-def arrange(ctx, settings: Callable[[], dict]) -> None:
+def arrange(ctx, settings: Callable[[], dict], kind: type[Looks] | None = None) -> None:
     """Register the skill, and start the thread, which ends when Hermes unloads the plugin. This is
-    what `register` does for the records of meetings. It waits for nothing and never raises.
-    `settings` gives the plugin's settings as they are at that moment.
+    what `register` does for the records of meetings, and with another `kind` than `Looks` for what
+    that one asks for. It waits for nothing and never raises. `settings` gives the plugin's settings
+    as they are at that moment.
 
     Without the skill there is no thread, because a job would run a prompt that points at nothing.
     The thread runs in a copy of the context that `register` is called in, because Hermes keeps
     there which agent's home it works for."""
+    kind = kind or Looks
     try:
-        ctx.register_skill(SKILL, Path(__file__).parent / "skills" / SKILL / "SKILL.md")
+        ctx.register_skill(kind.SKILL,
+                           Path(__file__).parent / "skills" / kind.SKILL / "SKILL.md")
     except Exception as error:
-        log.warning("%s", _failed("register the skill jobos:meeting", error))
+        log.warning("%s", _failed(f"register the skill jobos:{kind.SKILL}", error))
         return
     ended = threading.Event()
     try:
         ctx.on_unload(ended.set)
-        threading.Thread(target=contextvars.copy_context().run, args=(follow, ctx, settings, ended),
-                         name=NAME, daemon=True).start()
+        threading.Thread(target=contextvars.copy_context().run,
+                         args=(follow, ctx, settings, ended, kind), name=kind.THREAD,
+                         daemon=True).start()
     except Exception as error:
-        log.warning("%s", _failed("start the thread that asks for the meetings whose record is due",
-                                  error))
+        log.warning("%s", _failed(f"start the thread that asks for {kind.DUE}", error))
 
 
-def follow(ctx, settings: Callable[[], dict], ended: threading.Event) -> None:
+def follow(ctx, settings: Callable[[], dict], ended: threading.Event,
+           kind: type[Looks] | None = None) -> None:
     """The work of the thread, until `ended` is set. It ends by itself in a process of Hermes that
     runs no scheduled job. Never raises."""
     if ended.wait(FIRST_SECONDS):
         return
+    kind = kind or Looks
     try:
         # Asked here and not in `register`, where the gateway can still pass for a chat.
         if ctx.process_role() not in ROLES:
             return
-        looks = Looks(ctx, settings)
+        looks = kind(ctx, settings)
     except Exception as error:
-        log.warning("%s", _failed("ask for the meetings whose record is due", error))
+        log.warning("%s", _failed(f"ask for {kind.DUE}", error))
         return
     while not ended.wait(looks.once()):
         pass
@@ -238,6 +247,10 @@ def follow(ctx, settings: Callable[[], dict], ended: threading.Event) -> None:
 
 class Looks:
     """The looks of one thread, one after the other."""
+
+    THREAD, SKILL, SKILLS = NAME, SKILL, SKILLS
+    DUE = "the meetings whose record is due"
+    """What the thread asks for, as a warning says it."""
 
     def __init__(self, ctx, settings: Callable[[], dict]):
         self.cron, self.settings = ctx.cron, settings
@@ -263,34 +276,33 @@ class Looks:
             self.is_clear = False
             if not has_scheduler(HOME):
                 return EVERY_SECONDS
-            doing = "ask for the meeting whose record is due"
+            doing = f"ask for {self.DUE}"
             server = tools.Server(read)
             answer = json.loads(server.to_job("records/next", {}))
             meeting = answer["meeting"]
             self.warned.clear()
             return EVERY_SECONDS if meeting is None or self._made(server, answer, to) \
                 else AGAIN_SECONDS
-        except tools.Failed as failed:
-            if failed.more.get("code") == "not_found":
+        except Exception as error:
+            return self._after(doing, error)
+
+    def _after(self, doing: str, error: Exception) -> float:
+        """The seconds until the next look after one that failed, with a warning where the person
+        can do something about it."""
+        if isinstance(error, tools.Failed):
+            if error.more.get("code") == "not_found":
                 return OLDER_SECONDS
             # A server that does not run is asked again, and that is nothing to say in a log.
-            if not str(failed).startswith(tools.STOPPED):
-                self._warn(_failed(doing, failed))
-        except Exception as error:
-            self._warn(_failed(doing, error))
+            if str(error).startswith(tools.STOPPED):
+                return EVERY_SECONDS
+        self._warn(_failed(doing, error))
         return EVERY_SECONDS
 
     def _made(self, server: tools.Server, answer: dict, to: str) -> bool:
         """Have Hermes make the job for a meeting that was handed out. Where it is not made, the
         meeting is given back, which counts as no try."""
         try:
-            name, prompt = words_for(answer, tools.clock_of(server))
-            try:
-                self.cron.create(datetime.now(timezone.utc).astimezone().isoformat("T", "seconds"),
-                                 prompt, name=name, deliver=to, skills=SKILLS,
-                                 enabled_toolsets=evening.TOOLSETS)
-            except RuntimeError:
-                pass        # by this Hermes says that it has saved the job all the same
+            self._create(*words_for(answer, tools.clock_of(server)), to)
             return True
         except Exception as error:
             log.warning("%s", _failed("make the job for the record of a meeting", error))
@@ -298,11 +310,20 @@ class Looks:
                 server.to_job("records/next", {"not_made": answer["meeting"]["id"]})
             return False
 
+    def _create(self, name: str, prompt: str, to: str) -> None:
+        """Have Hermes make a job that runs once and at once, with the skill and with no tools but
+        the plugin's."""
+        # By a `RuntimeError` Hermes says that it has saved the job all the same.
+        with contextlib.suppress(RuntimeError):
+            self.cron.create(datetime.now(timezone.utc).astimezone().isoformat("T", "seconds"),
+                             prompt, name=name, deliver=to, skills=self.SKILLS,
+                             enabled_toolsets=evening.TOOLSETS)
+
     def _clear(self) -> None:
-        """Remove the jobs that have not begun, once after the records were turned off. A run in
-        work ends as it would."""
+        """Remove the jobs that have not begun, once after they were turned off. A run in work ends
+        as it would."""
         if not self.is_clear:
-            for job in waiting(HOME):
+            for job in waiting(HOME, self.SKILLS):
                 with contextlib.suppress(LookupError):      # it began, or somebody has removed it
                     self.cron.remove(job)
             self.is_clear = True

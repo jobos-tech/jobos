@@ -206,9 +206,9 @@ class Install(unittest.TestCase):
         source = Path(hermes_plugin.__file__).parent
         self.assertEqual(self.tree(target), [
             "__init__.py", "clock.py", "evening.py", "following.py", "memory.py", "plugin.yaml",
-            "schemas.py", "section.py", "skills/evening/SKILL.md", "skills/meeting/SKILL.md",
-            "skills/reply/SKILL.md", "statements.py", "tasks.py", "tools.py", "usage.py",
-            "words.py", "work.py"])
+            "replies.py", "schemas.py", "section.py", "skills/evening/SKILL.md",
+            "skills/meeting/SKILL.md", "skills/reply/SKILL.md", "statements.py", "tasks.py",
+            "tools.py", "usage.py", "words.py", "work.py"])
         for name in self.tree(target):
             self.assertEqual((target / name).read_bytes(), (source / name).read_bytes(), name)
         self.assertEqual(json.loads((self.root / "enabled.json").read_text()), ["jobos"])
@@ -236,7 +236,8 @@ class Install(unittest.TestCase):
         self.assertEqual(self.run_command("hermes", "install", "acme")[0], 0)
         self.assertEqual(sorted(self.set_to()),
                          sorted(set(hermes_plugin.SETTINGS)
-                                - {"evening", "evening_screens", "records", "deliver"}))
+                                - {"evening", "evening_screens", "records", "replies",
+                                   "deliver"}))
         self.assertEqual(hermes_plugin.SETTINGS["evening"], "")
         self.assertEqual(self.set_to()["state_file"], str(running.state_file(self.dirs)))
 
@@ -247,7 +248,7 @@ class Install(unittest.TestCase):
         self.assertEqual(self.sets()[-1], ("plugins.entries.jobos.settings.evening", "18:30"))
         self.assertEqual(sorted(self.set_to()),
                          sorted(set(hermes_plugin.SETTINGS)
-                                - {"evening_screens", "records", "deliver"}))
+                                - {"evening_screens", "records", "replies", "deliver"}))
         self.assertIn(
             "Every day at 18:30 the agent makes the records of the job's meetings and of the "
             "day. Hermes has the cron job `jobos-evening` for that from now on where a gateway "
