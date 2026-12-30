@@ -275,9 +275,9 @@ function told(found, all) {
   if (several) {
     parts.all.appendChild(sums(found.agents));
   }
-  put(parts.none, found.days.length ? "" : about
-    ? "JobOS gave no agent anything of " + longDay(about) + " from " + job + "."
-    : "JobOS gave no agent anything of " + job + " in this time.");
+  /* The list can have begun later or been cleared, so it does not say that nothing was read. */
+  put(parts.none, found.days.length ? "" : "The list has nothing that an agent read of " +
+    (about ? longDay(about) + " from " + job + "." : job + " in this time."));
   empty(parts.list);
   found.days.forEach(function (one) {
     parts.list.appendChild(dayOfLines(one));
@@ -285,7 +285,8 @@ function told(found, all) {
   put(parts.who, found.agents.some(function (one) { return one.agent === UNNAMED; }) ? WHO : "");
   put(parts.since, found.since === null
     ? "The list is empty: nothing was read since JobOS began to keep it, or it was cleared."
-    : "The list begins on " + longDay(dayOf(found.since)) + ". A line goes from it after a year.");
+    : "The list begins on " + longDay(dayOf(found.since)) +
+      ": what was read before that is not in it. A line goes from it after a year.");
   /* A page whose sign-in only reads has no such button at all, not even a hidden one. */
   if (page.changes() && found.since !== null) {
     parts.shown.appendChild(parts.clearing);

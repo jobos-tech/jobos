@@ -894,7 +894,8 @@ Hermes: the words on the screen once and the times of the meetings once
 
 This is a record and no fence: an agent that can use a terminal can read the files of JobOS
 itself, and that leaves no line.
-The list begins on 2026-03-13. A line goes from it after a year.
+The list begins on 2026-03-13: what was read before that is not in it.
+A line goes from it after a year.
 Times are acme's clock, UTC.
 ```
 
@@ -902,6 +903,7 @@ A line that is longer than the page is broken here where the page ends.
 
 This is a record for you and no fence. It has what agents asked of JobOS's own tools. An agent that
 can use a terminal can read the files of JobOS itself or run its commands, and that leaves no line.
+Nor does the list know what was read before it began: a JobOS from before it kept none.
 
 What each agent read in all of these days stands at the head of the list, and what it read on one
 day at the head of that day. Each line has the time at which JobOS gave the answer, the agent, and

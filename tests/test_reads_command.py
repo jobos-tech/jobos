@@ -45,7 +45,8 @@ SHOWN = (
     "  18:30:02  Hermes: the times of the meetings, 2026-03-13\n"
     "\n"
     f"{FENCE}"
-    "The list begins on 2026-03-13. A line goes from it after a year.\n"
+    "The list begins on 2026-03-13: what was read before that is not in it.\n"
+    "A line goes from it after a year.\n"
     f"{UTC}")
 """What the command prints of the lines of `Lines`, which the guide shows as well."""
 
@@ -59,7 +60,8 @@ OF_TUESDAY = (
     "  09:12:05  Claude Code: the words on the screen, 09:00 to 12:30\n"
     "\n"
     f"{FENCE}"
-    "The list begins on 2026-03-13. A line goes from it after a year.\n"
+    "The list begins on 2026-03-13: what was read before that is not in it.\n"
+    "A line goes from it after a year.\n"
     f"{UTC}")
 
 
@@ -137,7 +139,7 @@ class WhatItPrints(Lines):
         self.now = TODAY + 300 * DAY
         self.assertEqual(self.printed("acme", "--of", "2026-03-10"), OF_TUESDAY)
         self.now = TODAY + 366 * DAY + HOUR
-        self.assertIn("JobOS gave no agent anything of 2026-03-10 from acme.\n",
+        self.assertIn("The list has nothing that an agent read of 2026-03-10 from acme.\n",
                       self.printed("acme", "--of", "2026-03-10"))
 
     def test_one_day_and_other_periods(self):
@@ -151,8 +153,9 @@ class WhatItPrints(Lines):
 
     def test_a_period_without_a_line_says_so_and_where_the_list_begins(self):
         self.assertEqual(self.printed("acme", "--day", "2026-03-12"), (
-            f"JobOS gave no agent anything of acme on 2026-03-12.\n\n{FENCE}"
-            f"The list begins on 2026-03-13. A line goes from it after a year.\n{UTC}"))
+            f"The list has nothing that an agent read of acme on 2026-03-12.\n\n{FENCE}"
+            "The list begins on 2026-03-13: what was read before that is not in it.\n"
+            f"A line goes from it after a year.\n{UTC}"))
 
     def test_the_answer_as_it_is_for_programs(self):
         with self.records() as store:

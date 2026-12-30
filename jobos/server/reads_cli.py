@@ -156,7 +156,8 @@ def _printed(job: str, answer: dict, days: list[date], of: date | None,
         if len(answer["days"]) > 1:
             found += _sums(answer)
     else:
-        found = [f"JobOS gave no agent anything of {what}."]
+        # The list can have begun later or been cleared, so it does not say that nothing was read.
+        found = [f"The list has nothing that an agent read of {what}."]
     for one in answer["days"]:
         day = by.date(one["from"])
         # Of one day alone, its hours say enough.
@@ -176,7 +177,8 @@ def _printed(job: str, answer: dict, days: list[date], of: date | None,
         return [*found, "The list is empty: nothing was read since JobOS began to keep it, or it "
                         "was cleared."]
     begins = by.date(answer["since"])
-    return [*found, f"The list begins on {begins}. A line goes from it after a year."]
+    return [*found, f"The list begins on {begins}: what was read before that is not in it.",
+            "A line goes from it after a year."]
 
 
 def _sums(answer: dict) -> list[str]:

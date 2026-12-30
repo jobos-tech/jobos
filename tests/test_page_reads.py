@@ -26,6 +26,9 @@ from tests.test_page_settings_browser import Settled
 from tests.test_page_tasks_browser import UNREACHABLE
 
 EMPTY = "The list is empty: nothing was read since JobOS began to keep it, or it was cleared."
+BEGINS = ("The list begins on Saturday, March 7, 2026: what was read before that is not in it. A "
+          "line goes from it after a year.")
+NOTHING = "The list has nothing that an agent read of "
 SURE = ("Every line goes, also those of other days. Nothing else is deleted, and what agents read "
         "from now on is listed again.")
 PERIODS = ["Today", "7 days", "30 days", "A year"]
@@ -347,7 +350,7 @@ class Week(InReads):
     def test_another_job_has_a_list_of_its_own_in_the_same_period(self):
         other = self.seen["other"]
         self.assertEqual((other["days"], other["pressed"], other["none"], other["hints"]),
-                         ([], ["30 days"], "JobOS gave no agent anything of globex in this time.",
+                         ([], ["30 days"], NOTHING + "globex in this time.",
                           [EMPTY]))
         self.assertEqual(other["buttons"], [], "there is nothing to clear")
 
@@ -359,8 +362,7 @@ class Week(InReads):
         self.assertEqual(self.seen["by itself"], [])
 
     def test_under_the_list_stands_how_far_it_goes_back(self):
-        self.assertEqual(self.seen["week"]["hints"], [
-            "The list begins on Saturday, March 7, 2026. A line goes from it after a year."])
+        self.assertEqual(self.seen["week"]["hints"], [BEGINS])
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -439,10 +441,9 @@ class OfADay(InReads):
         none = self.seen["none"]
         self.assertEqual((none["head"], none["none"], none["days"]), (
             "Read of Thursday, March 5, 2026",
-            "JobOS gave no agent anything of Thursday, March 5, 2026 from acme.", []))
-        self.assertEqual((none["hints"], none["buttons"]), (
-            ["The list begins on Saturday, March 7, 2026. A line goes from it after a year."],
-            ["Clear the list"]), "the list has other lines")
+            NOTHING + "Thursday, March 5, 2026 from acme.", []))
+        self.assertEqual((none["hints"], none["buttons"]), ([BEGINS], ["Clear the list"]),
+                         "the list has other lines")
 
     def test_a_year_that_is_still_being_typed_asks_nothing(self):
         self.assertEqual(self.seen["typing"], [{**self.seen["none"], "field": "0202-03-10"}, []])
@@ -542,7 +543,7 @@ class Cleared(InReads):
     def test_the_list_is_empty_then_and_the_record_of_changes_says_so(self):
         after = self.seen["after"]
         self.assertEqual((after["days"], after["none"], after["hints"], after["buttons"]), (
-            [], "JobOS gave no agent anything of acme in this time.", [EMPTY], []))
+            [], NOTHING + "acme in this time.", [EMPTY], []))
         self.assertEqual((after["trouble"], self.seen["aloud"], self.seen["sent"]),
                          ("", "The list is cleared.", [{}]))
         [change] = [line for line in self.store.changes.listed("acme")
@@ -586,7 +587,7 @@ class Nothing(InReads):
     def test_a_list_without_a_line_says_that_nothing_was_read_or_that_it_was_cleared(self):
         empty = self.seen["empty"]
         self.assertEqual((empty["head"], empty["none"], empty["days"], empty["sums"]), (
-            "March 8 to 14", "JobOS gave no agent anything of acme in this time.", [], []))
+            "March 8 to 14", NOTHING + "acme in this time.", [], []))
         self.assertEqual((empty["hints"], empty["buttons"]), ([EMPTY], []))
 
     def test_where_no_answer_comes_the_page_says_so_and_shows_nothing_older(self):
