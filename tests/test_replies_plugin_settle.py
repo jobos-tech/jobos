@@ -87,6 +87,16 @@ class Storing(replies_plugin_case.Case):
         self.assertEqual((self.of(task)["what"], self.of(task)["to_do"]),
                          ("whether it has them", ""))
 
+    def test_an_empty_day_takes_the_day_away_and_leaves_what_is_to_be_done(self):
+        """So a person who says in a chat that the day no longer holds is rid of it."""
+        task = self.filed()
+        day = "2026-03-16"
+        for given, kept in (({"by": day}, day), ({}, day), ({"by": None}, day), ({"by": ""}, None)):
+            with self.subTest(given):
+                self.settle(task, outcome="to_do", to_do="count them again", **given)
+                self.assertEqual((self.of(task)["to_do"], self.of(task)["by"]),
+                                 ("count them again", kept))
+
     def test_a_word_of_the_person_stays_with_the_reply_that_it_is_about(self):
         task = self.filed()
         self.tasks(task=task)
@@ -108,7 +118,7 @@ class WhatIsSent(replies_plugin_case.Case):
     def test_a_key_that_a_model_filled_in_with_nothing_is_left_out(self):
         task = self.filed()
         self.tasks(task=task)
-        self.settle(task, what="", choices=[], rests_on=[], by="", waits_for=None, same_as=0,
+        self.settle(task, what="", choices=[], rests_on=[], by=None, waits_for="", same_as=0,
                     word="")
         self.assertEqual(set(self.sent()), {"tasks", "outcome", "text", "writer", "seen"})
 
@@ -341,8 +351,9 @@ class OverMcp(replies_plugin_case.Case):
 
 class TheText(unittest.TestCase):
     def test_what_is_said_of_what_is_left_out(self):
-        self.assertIn("Left out, it stays as it was, and an empty text takes it away.",
-                      schemas.SETTLE["parameters"]["properties"]["to_do"]["description"])
+        for key in ("to_do", "by"):
+            self.assertIn("Left out, it stays as it was, and an empty text takes it away.",
+                          schemas.SETTLE["parameters"]["properties"][key]["description"])
 
     def test_it_sends_nothing_and_the_reply_is_not_written_out(self):
         for words in (

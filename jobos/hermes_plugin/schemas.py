@@ -758,7 +758,9 @@ SETTLE = {
             },
             "by": {
                 "type": "string",
-                "description": "The day by which, as YYYY-MM-DD, where one was named.",
+                "description": (
+                    "The day by which, as YYYY-MM-DD, where one was named. Left out, it stays as "
+                    "it was, and an empty text takes it away."),
             },
             "waits_for": {
                 "type": "string",

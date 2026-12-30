@@ -124,8 +124,8 @@ of the job and nothing else, `jobos_add_statements` adds statements
 ([What was decided and promised](memory.md)) and changes none that is there, and `jobos_name_work`
 says what the time of a day went to ([What the time went to](work.md)) and changes nothing that you
 have named without an agent. `jobos_settle` stores what comes of a message that asks something of
-you. All of the tools ask
-the server on this computer and no other: the
+you, also the day by which something is to be done, and takes that day away again when you tell the
+agent to forget it. All of the tools ask the server on this computer and no other: the
 plugin sends the owner token to a loopback address only, and only after the listener there has shown
 that it holds the same token ([What is recorded, and where it
 goes](privacy.md#what-is-recorded-and-where-it-goes)). It reads where the server listens from the file that a

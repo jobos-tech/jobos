@@ -299,9 +299,9 @@ def _settled(settings: dict, server: Server, clock: Clock, args: dict) -> dict:
     if not numbers or 0 in numbers:
         raise No(f"`tasks` is {given!r}, which is not a list of the numbers of tasks.")
     # A model can fill in every key that the tool has. What it left empty is left out, but for the
-    # one of which an empty text says something.
+    # two of which an empty text takes away what is there.
     body = {key: value for key, value in args.items() if key not in OURS and (
-        value or key == "to_do" and value == "")} | {"tasks": numbers}
+        value or key in ("to_do", "by") and value == "")} | {"tasks": numbers}
     look = settings.get("look")
     body |= {"writer": "look", "look": look} if look else {
         "writer": settings.get("writer", "unattended")}
