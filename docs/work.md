@@ -129,7 +129,9 @@ and no more, and the list of `jobos server work` is the one to go by.
 You can also ask it to put something right: to give a stretch to another piece or to none, to give a
 piece another title, to join two pieces, or to say that one is no work. It can change what an agent
 has named and nothing that you have named without one: JobOS refuses that, and tells the agent that
-you can do it yourself, with `jobos server piece` or on the page.
+you can do it yourself, with `jobos server piece` or on the page. It also refuses an agent the last
+time of a day of which your own sentence tells, and the last time of a piece to which you gave the
+title, because your words would go with that time.
 
 ```
 jobos server job set acme --name-work on

@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 from jobos import ring
-from jobos.server import text_search, work_names
+from jobos.server import clock, text_search, work_names
 from jobos.server.refused import Refused
 from tests import work_case
 from tests.work_case import DESK, RACK
@@ -878,6 +878,170 @@ class WhatOthersLose(NameCase):
         self.assertEqual(self.took("12:25 13:45", out=True), [
             self.lost(COUNT, 55, ended=True),
             self.lost(PHOTOGRAPHS, 20, ended=True, to=COUNT)])
+
+
+class HisWords(NameCase):
+    """What the person has written goes by no call of an agent, also not with the time of which it
+    tells: the sentence of a day, and the title of a piece."""
+
+    HIS = "Agreed on two shelves for each."
+    NEW = {"title": "Chairs for the garden"}
+    OTHER = clock.Clock("acme", "XXX", True, lambda seconds: -34200)
+    """The clock of the job while it had another time zone. By it a day begins at 10:30."""
+
+    def setUp(self):
+        super().setUp()
+        self.numbers = self.named()
+        self.now += 60
+
+    def says(self, title: str, by: clock.Clock | None = None, sentence: str = HIS,
+             writer: str = "person") -> int:
+        """Give a piece another sentence for the day, and get its number."""
+        work_names.set_piece(self.store, "acme", writer, self.numbers[title], by or self.by,
+                             self.now, "page", day=work_case.DAY, sentence=sentence)
+        return self.numbers[title]
+
+    @staticmethod
+    def reason(what: str, way_on: str) -> tuple[str, str]:
+        return "persons", (
+            f"The person has set {what} himself, and no agent changes it. He can do so in the view "
+            f"Work of JobOS's page, or with `jobos server piece`. {way_on}")
+
+    def persons(self, piece: int, way_on: str = "The sentence goes with the last time that the "
+                "piece has on this day, so leave that time where it is.") -> tuple[str, str]:
+        return self.reason(f"the sentence of piece {piece} for this day", way_on)
+
+    def stays(self, said: tuple[str, str], *spans: str) -> None:
+        """That no agent can take this time, wherever it would put it, and is told why."""
+        rules = {"piece": self.numbers[RULES]}
+        for writer in ("chat", "mcp"):
+            for where in (rules, self.NEW, {"out": True}, {"again": True}):
+                with self.subTest(spans=spans, writer=writer, where=where):
+                    self.assertEqual(self.refused(
+                        lambda: self.put(*spans, writer=writer, **where)), (403, *said))
+            for where in (rules, self.NEW):
+                with self.subTest(spans=spans, writer=writer, named=where):
+                    before = self.names()
+                    self.assertEqual(self.refusal(self.name(self.entry(*spans, **where),
+                                                            writer=writer)), said)
+                    self.assertEqual(self.names(), before)
+
+    def test_no_agent_takes_the_last_time_of_the_day_of_his_sentence(self):
+        """The person does it himself, and his sentence goes then."""
+        planning = self.says(PLANNING)
+        for spans in (["10:25 11:00"], ["10:09 11:20"], ["10:25 10:40", "10:40 11:00"]):
+            self.stays(self.persons(planning), *spans)
+        self.put("10:25 11:00", out=True)
+        self.assertNotIn(self.HIS, self.said())
+
+    def titled(self) -> tuple[int, tuple[str, str]]:
+        """The person gives a piece another title. Its number, and what an agent is told then."""
+        planning = self.numbers[PLANNING]
+        work_names.set_piece(self.store, "acme", "person", planning, self.by, self.now, "page",
+                             title="Talk about the shelves")
+        return planning, self.reason(
+            f"the title of piece {planning}",
+            "The piece goes with the last of its time, so leave that time where it is.")
+
+    def test_no_agent_takes_the_last_time_of_a_piece_that_has_his_title(self):
+        """While the piece has another day it can: the title stays, and the sentence is one of an
+        agent."""
+        planning, said = self.titled()
+        self.stays(said, "10:09 11:20")
+        for other in ("-1 9:00 9:30", "1 9:00 9:30"):
+            with self.subTest(other=other):
+                self.timed(planning, other)
+                self.put("10:25 11:00", out=True, writer="chat")
+                self.assertIn("Talk about the shelves", self.titles().values())
+                self.name(self.entry("10:25 11:00", piece=planning), writer="chat")
+                with self.store.transaction() as db:
+                    db.execute("DELETE FROM work_times WHERE work = ? AND start != ?",
+                               (planning, work_case.at("10:25")))
+        self.stays(said, "10:25 11:00")
+        self.put("10:25 11:00", out=True)
+        self.assertNotIn(planning, self.titles())
+
+    def test_a_piece_that_has_time_up_to_midnight_alone_or_from_it_on_has_one_day(self):
+        planning, said = self.titled()
+        self.by = self.OTHER
+        for left, other in (("10:30 11:00", "10:25 10:30"), ("10:25 10:30", "10:30 11:00")):
+            with self.subTest(left=left):
+                self.put(other, again=True)
+                self.assertEqual(self.refused(lambda: self.put(left, out=True, writer="chat")),
+                                 (403, *said))
+                self.put(other, piece=planning, writer="chat")
+
+    def test_so_it_is_where_the_piece_has_other_days(self):
+        planning = self.says(PLANNING)
+        self.timed(planning, "-1 9:00 9:30")
+        self.assertEqual(self.refused(lambda: self.put("10:25 11:00", out=True, writer="chat")),
+                         (403, *self.persons(planning)))
+
+    def test_so_it_is_where_the_time_counts_to_the_same_piece_afterward(self):
+        """The sentence is that of the one that was joined."""
+        planning, rules = self.says(PLANNING), self.numbers[RULES]
+        self.join(planning, rules)
+        self.assertEqual(self.refused(lambda: self.put("10:25 11:00", piece=rules, writer="chat")),
+                         (403, *self.persons(planning)))
+
+    def test_an_agent_takes_what_leaves_the_piece_other_time_on_that_day(self):
+        planning = self.says(PLANNING)
+        self.put("10:25 10:45", out=True, writer="chat")
+        self.assertEqual(self.refused(lambda: self.put("10:45 11:00", out=True, writer="chat")),
+                         (403, *self.persons(planning)))
+        self.assertEqual(self.name(self.entry("13:45 13:54", piece=planning), writer="chat"),
+                         [{"named": planning}])
+        self.put("10:45 11:00", out=True, writer="chat")
+        self.assertIn(self.HIS, self.said())
+
+    def test_time_that_is_put_where_it_is_leaves_all_as_it_was(self):
+        planning = self.says(PLANNING)
+        before = self.names()
+        self.assertEqual(self.name(self.entry("10:25 11:00", piece=planning), writer="chat"),
+                         [{"named": planning}])
+        self.assertEqual(self.put("10:25 11:00", piece=planning, writer="chat"), planning)
+        self.assertEqual(self.names(), before)
+
+    def test_the_person_himself_gives_another_sentence_with_a_name(self):
+        planning = self.says(PLANNING)
+        self.assertEqual(self.name(self.entry("13:45 13:54", piece=planning, sentence="Another."),
+                                   writer="person"), [{"named": planning}])
+        self.assertIn("Another.", self.said())
+        self.assertNotIn(self.HIS, self.said())
+
+    def test_time_of_the_next_day_is_none_of_its_day(self):
+        """A row goes over midnight where the job got another time zone since."""
+        planning = self.says(PLANNING)
+        self.by = self.OTHER
+        self.assertEqual(self.refused(lambda: self.put("10:25 10:30", out=True, writer="chat")),
+                         (403, *self.persons(planning)))
+        self.put("10:30 11:00", out=True, writer="chat")
+        self.assertIn(self.HIS, self.said())
+
+    def test_one_of_his_protects_the_day_beside_one_of_an_agent(self):
+        """A piece has two sentences for one day where these were two days until the job got another
+        time zone."""
+        rules = self.says(RULES, self.OTHER)
+        self.assertLess(self.said().index(WROTE), self.said().index(self.HIS))
+        for writer in ("pass", "chat", "mcp"):
+            with self.subTest(writer=writer):
+                before = self.names()
+                self.assertEqual(
+                    self.refusal(self.name(self.entry("13:45 13:54", piece=rules,
+                                                      sentence="Another."), writer=writer)),
+                    self.persons(rules, "Without `sentence` the time is taken."))
+                self.assertEqual(self.names(), before)
+        for ask in (lambda: self.says(RULES, sentence="Another.", writer="chat"),
+                    lambda: self.says(RULES, sentence="", writer="chat"),
+                    lambda: self.put("13:45 13:54", piece=rules, sentence="Another.",
+                                     writer="chat")):
+            self.assertEqual(self.refused(ask)[:2], (403, "persons"))
+        self.assertEqual(self.refused(lambda: self.put(
+            "09:02 09:48", "09:56 10:25", "11:00 11:40", "14:10 15:05", out=True, writer="chat")),
+            (403, *self.persons(rules)))
+        self.says(RULES, sentence="One for both.")
+        self.assertEqual([one["text"] for one in self.held("work_sentences")
+                          if one["work"] == rules], ["One for both."])
 
 
 class WhateverIsDone(NameCase):

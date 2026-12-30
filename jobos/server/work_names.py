@@ -22,7 +22,8 @@ checked by nobody. It need not count yet: whoever puts a quarter of an hour into
 nothing happened on the screen says that he was reading.
 
 A piece goes with its last minute, wherever that is put, and a sentence with the last minute of its
-day. Neither would be found by a deletion later.
+day. Neither would be found by a deletion later. So an agent cannot take that minute where the title
+or the sentence is the person's.
 
 Each change leaves a line in the record of changes (`jobos.server.changes`), with the number of a
 piece or with a day, and never with a title or a sentence. `way` is the word for who asks. Where
@@ -197,6 +198,7 @@ def put(store: Store, job: str, writer: str, times: list[tuple[int, int]], by: C
             change.may_begin(seen)
         minutes, held = change.recorded(times, seen), change.held(seen)
         change.may_take(minutes, held, None if out else piece or 0)
+        change.may_empty(minutes, held, piece, seen)
         if title is not None:
             piece = change.begin(title, minutes)
         before = work.pieces_of(db, job)
@@ -223,10 +225,11 @@ def _bad(sentence: str) -> Refused:
     return Refused(400, "bad_work", sentence)
 
 
-def _persons(what: str = "this") -> Refused:
+def _persons(what: str = "this", way_on: str = "") -> Refused:
     return Refused(403, "persons",
                    f"The person has set {what} himself, and no agent changes it. He can do so in "
-                   "the view Work of JobOS's page, or with `jobos server piece`.")
+                   "the view Work of JobOS's page, or with `jobos server piece`."
+                   + f" {way_on}" * bool(way_on))
 
 
 def _not_recorded(first: str, until: str) -> Refused:
@@ -400,6 +403,34 @@ class _Change:
             if his and not self._is_so(row, piece):
                 raise _persons(f"the time from {self._clock(minute)}")
 
+    def may_empty(self, minutes: dict[int, str], held: dict[int, dict], piece: int | None,
+                  day: _Day) -> None:
+        """Refuses an agent to put these minutes into a piece, or with None into none that is there,
+        where another piece would lose its last time of the day and words of the person's with it:
+        his sentence for that day, or his title, if the piece has no other day. What else he has
+        said of a piece, that it is no work or that it is joined, goes with it."""
+        if self.writer == "person":
+            return
+        # A row can go over midnight, and `held` has all of its minutes.
+        stay = {row["work"] for minute, row in held.items()
+                if day.first <= minute < day.last and minute not in minutes}
+        for one in sorted({held[minute]["work"] for minute in minutes if minute in held}
+                          - stay - {None, piece}):
+            self.may_tell(one, day, "The sentence goes with the last time that the piece has on "
+                                    "this day, so leave that time where it is.")
+            if (self.store.work.one(self.db, self.job, one)["writer"] == "person"
+                    and not self._has(one, 0, day.first)
+                    and not self._has(one, day.last, work.LATEST)):
+                raise _persons(f"the title of piece {one}", "The piece goes with the last of its "
+                               "time, so leave that time where it is.")
+
+    def may_tell(self, piece: int, day: _Day, way_on: str) -> None:
+        """Refuses an agent what would take the person's sentence of a day from a piece. `way_on`
+        is what it can do instead."""
+        told = self.told(piece, day)
+        if told and told["writer"] == "person" != self.writer:
+            raise _persons(f"the sentence of piece {piece} for this day", way_on)
+
     def _has_name(self, minute: int, row: dict) -> Refused:
         if row["counts_to"] is not None:
             title = self.store.work.one(self.db, self.job, row["counts_to"])["title"]
@@ -444,8 +475,10 @@ class _Change:
                           "name.")
 
     def told(self, piece: int, day: _Day) -> dict | None:
-        """The sentence that a piece has for a day."""
-        row = self.db.execute("SELECT * FROM work_sentences WHERE work = ? AND at >= ? AND at < ?",
+        """The sentence that a piece has for a day. There can be two of a day after a change of the
+        job's time zone, and then it is the person's, which no agent changes."""
+        row = self.db.execute("SELECT * FROM work_sentences WHERE work = ? AND at >= ? AND at < ? "
+                              "ORDER BY writer = 'person' DESC, at",
                               (piece, day.first, day.last)).fetchone()
         return row and dict(row)
 
@@ -462,11 +495,9 @@ class _Change:
         minutes, held = self.recorded((one[1:] for one in times), day), self.held(day)
         self.may_name(times, day)
         self.may_take(minutes, held, piece or 0, named)
-        told = self.told(piece, day) if sentence and piece is not None else None
-        if told and told["writer"] == "person" != self.writer:
-            refused = _persons(f"the sentence of piece {piece} for this day")
-            raise Refused(refused.status, refused.code,
-                          f"{refused} Without `sentence` the time is taken.")
+        self.may_empty(minutes, held, piece, day)
+        if sentence and piece is not None:
+            self.may_tell(piece, day, "Without `sentence` the time is taken.")
         new = {"new": True} if piece is None else {}
         if piece is None:
             piece = self.begin(title, minutes, times)
@@ -601,15 +632,17 @@ class _Change:
         was = row["was"] if row["writer"] == "person" else row["work"]
         return was if was != piece else None
 
+    def _has(self, piece: int, first: int, last: int) -> bool:
+        """Whether a piece has time of its own from `first` up to `last`."""
+        return self.db.execute(
+            "SELECT 1 FROM work_times WHERE job = ? AND work = ? AND start < ? AND until > ?",
+            (self.job, piece, last, first)).fetchone() is not None
+
     def _lost_time(self, piece: int, day: _Day) -> None:
         """See to a piece of which time of a day was put elsewhere."""
-        def has(first: int, last: int) -> bool:
-            return self.db.execute(
-                "SELECT 1 FROM work_times WHERE job = ? AND work = ? AND start < ? AND until > ?",
-                (self.job, piece, last, first)).fetchone() is not None
-        if not has(0, work.LATEST):
+        if not self._has(piece, 0, work.LATEST):
             work.end(self.db, [piece])
-        elif not has(day.first, day.last):
+        elif not self._has(piece, day.first, day.last):
             self.db.execute("DELETE FROM work_sentences WHERE work = ? AND at >= ? AND at < ?",
                             (piece, day.first, day.last))
 

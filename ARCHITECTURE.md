@@ -2583,12 +2583,18 @@ for whoever asked:
 | an agent in a chat or over MCP | the same without that setting, and changes to what an agent wrote |
 | any other run of an agent | nothing |
 
-So nothing that the person did is changed by an agent. Time that the person takes out of a piece
-keeps the number of that piece, by which an agent can be shown what was corrected. Time that the
-daily pass was shown and gave no name is noted too: a pass that was given it again on every evening
-of a week would send the words of a private stretch to the provider of its model each time. Agents
-can begin twelve new pieces for one day, and a title that another piece has or had is refused with
-the number of that piece.
+So nothing that the person did is changed by an agent. Time to which an agent gave a name can be put
+elsewhere by one, but no words of the person's go with it: an agent is refused the last time of a
+day for which the person wrote the sentence, and the last time of a piece that has the person's
+title. That the person joined such a piece, or said that it is no work, does go with the piece.
+After a change of the job's time zone two sentences of a piece can be of one day, and one of the
+person's protects that day.
+
+Time that the person takes out of a piece keeps the number of that piece, by which an agent can be
+shown what was corrected. Time that the daily pass was shown and gave no name is noted too: a pass
+that was given it again on every evening of a week would send the words of a private stretch to the
+provider of its model each time. Agents can begin twelve new pieces for one day, and a title that
+another piece has or had is refused with the number of that piece.
 
 Time is taken only where something was recorded, whoever asks, because a length that no recording
 shows could be checked by nobody. The recordings are looked at in the transaction that writes. If a
