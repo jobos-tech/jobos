@@ -100,8 +100,8 @@ def _windows_says() -> tuple[int, int, int] | None:
 
 def _on_a_mac() -> int | None:
     said = subprocess.run(["/usr/bin/pmset", "-g", "batt"], stdin=subprocess.DEVNULL,
-                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
-                          timeout=PMSET_SECONDS, **programs.quiet()).stdout
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8",
+                          errors="replace", timeout=PMSET_SECONDS, **programs.quiet()).stdout
     percent = re.search(r"-InternalBattery.*?(\d+)%", said)
     return int(percent[1]) if percent and "'Battery Power'" in said else None
 
