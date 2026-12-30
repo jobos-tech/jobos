@@ -37,7 +37,7 @@ const NAMED = {
 const WORDLESS = {
   unread: "recorded, not read yet", failed: "could not be read", none: "no words on the screen"
 };
-const LEFT_OUT = "something that is not recorded was in front";
+const LEFT_OUT = "something that is not recorded could be seen";
 
 /* Why time counts whole that may have been still: nobody can say of it whether nothing happened. */
 const UNSURE = { failed: "were not read", in_part: "were read only in part" };

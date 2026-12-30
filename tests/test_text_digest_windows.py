@@ -180,7 +180,7 @@ class RowsByTheLog(screens.Stretches):
     def test_what_was_left_out_is_told_with_its_minutes_alone(self):
         one = titled((*RULES, 7), (None, "", 12), (*WIKI, 2))
         self.assertEqual(self.told(one)[0]["rows"], [
-            "  12 min  something that is not recorded was in front",
+            "  12 min  something that is not recorded could be seen",
             "  7 min  booking-rules.odt, LibreOffice Writer",
             "  2 min  Booking of returns - Wiki, Firefox"])
 

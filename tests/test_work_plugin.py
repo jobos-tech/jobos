@@ -306,7 +306,7 @@ class AsTheCommandPrintsIt(Case):
     def test_what_the_recorder_left_out_is_named_so(self):
         self.log_windows(left_out=("order",))
         self.forget("09:00", "16:30")
-        self.assertIn("something that is not recorded was in front\n", self.same())
+        self.assertIn("something that is not recorded could be seen\n", self.same())
 
     def test_what_is_too_short(self):
         with self.store.transaction() as db:

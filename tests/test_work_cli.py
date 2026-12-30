@@ -199,8 +199,8 @@ class ADay(CommandCase):
             *text_engines.standing({}, None, self.by).splitlines(), CLOCK])
         self.log_windows(left_out=("order",))
         [row] = [row for row in self.rows() if row.startswith("  13:45")]
-        self.assertEqual(row, "  13:45 to 14:10           something that is not recorded was in "
-                              "front")
+        self.assertEqual(row, "  13:45 to 14:10           something that is not recorded could be "
+                              "seen")
         self.assertFalse([row for row in self.rows() if "example.com" in row])
 
     def test_that_nothing_reads_is_said_where_something_is_not_read(self):

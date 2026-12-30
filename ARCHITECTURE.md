@@ -2298,14 +2298,15 @@ enough to be cut. A day whose time has names costs next to nothing.
 
 `digest.stretches` says what a stretch was: its head, and for whoever has to give it a name also the
 titles with their minutes and the rows of its screens. By the log the head is the window that was in
-front the longest, with its application and its minutes. It has 80 characters at most, and the
-title gives way in a longer one. Where the log has nothing, the head is the title that stood on the
-screen for the longest time, and that of a meeting is the title of its record. Where something was
-left out for half of a stretch or more, it has no head, and the lists say that something that is not
-recorded was in front: the seconds of the window before it would stand for all of it. Everything
-goes by the rules of the text of a stretch, but for the time that counts alone and on the computer
-that speaks for it. The rows of all stretches of a day share one room of characters, and what one of
-them does not need the others get.
+front the longest, with its application and its minutes. It has 80 characters at most, and the title
+gives way in a longer one. Where the log has nothing, the head is the title that stood on the screen
+for the longest time, and that of a meeting is the title of its record. Where something was left out
+for half of a stretch or more, it has no head, and the lists say that something that is not recorded
+could be seen: the seconds of the window before it would stand for all of it. "In front" would not
+be true on every system: where the whole picture is gray meanwhile, the log says that something was
+left out whichever window is in front. Everything goes by the rules of the text of a stretch, but
+for the time that counts alone and on the computer that speaks for it. The rows of all stretches of
+a day share one room of characters, and what one of them does not need the others get.
 
 `jobos/server/work_cli.py` has the commands `jobos server work` and `jobos server piece`. The one
 prints a day, the hours of several days or a piece of work, and the other makes the changes that a

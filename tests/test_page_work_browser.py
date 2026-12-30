@@ -711,7 +711,7 @@ once you turn that on under Settings.""")
             08:00-09:00
             booking-rules.md, Editor, 48 min
             09:00-09:20
-            something that is not recorded was in front
+            something that is not recorded could be seen
             09:20-10:00
             Nobody has named this day yet. Your agent does when you ask it, and its daily pass \
 once you turn that on under Settings.""")

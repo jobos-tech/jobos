@@ -92,8 +92,9 @@ NO_WORDS = "(no words)"
 """The title of a scene of which nothing says what was in front, and whose first picture has no
 row."""
 
-LEFT_OUT = "something that is not recorded was in front"
-"""What is said of time in which the recorder left something out at the person's word."""
+LEFT_OUT = "something that is not recorded could be seen"
+"""What is said of time in which the recorder left something out at the person's word. Where the
+whole picture is gray for that, the log says so whichever window is in front."""
 
 _BESIDE = re.compile(r"\s+[-\u2013\u2014|]\s+")
 """What stands between a title and the name of the application."""

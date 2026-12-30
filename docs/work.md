@@ -243,8 +243,8 @@ command lists them with their numbers.
   work. It counts from then on, because you say so.
 - **What you leave out of the recording, as time.** While the recording leaves something out, such
   as your password manager ([What is left out of the recording](leave-out.md)), the time counts, and
-  the list says of it that `something that is not recorded was in front`. Nobody can say whether you
-  sat there. On Windows and on Linux with X11 that is so for as long as the picture is gray,
+  the list says of it that `something that is not recorded could be seen`. Nobody can say whether
+  you sat there. On Windows and on Linux with X11 that is so for as long as the picture is gray,
   whatever you do beside that window. So a password manager that stays open while you are away
   counts as time as well.
 - **A meeting from its first word to its last.** Without a transcript JobOS does not know these
