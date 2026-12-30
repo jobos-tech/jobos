@@ -1741,21 +1741,23 @@ the owner is, and here that is also one whose connection has the same address at
 a recorder can have been paired with the server beside it by the address that other computers use.
 
 The proof shows that the listener holds the owner token, so that sending it the token tells it
-nothing new. It does not show that the listener is the server: a program of the owner's own
-account can read the token file and needs no pretending. It does not hide the token either. Once
-the listener has shown the proof, the token crosses loopback in plain text, in a request on a
-connection of its own. The recorder sends its own over the connection that the proof came over, and
-asks again on every new one. A server that cannot show the proof is sent nothing, whatever it is:
-one that was started before the token file was replaced, for one, or one of an earlier JobOS, which
-does not know the question. `jobos server stop` cannot end such a server, since that takes the
-token: it is ended where it runs and started again.
+nothing new. It does not show that the listener is the server: a program of the owner's own account
+can read the token file and needs no pretending. It does not hide the token either. Once the
+listener has shown the proof, the token crosses loopback in plain text, in a request over the
+connection that the proof came over. A new connection takes a new proof, because the server can have
+ended in between and another program can have its port. A listener has ten seconds for its proof in
+all, however it spreads them, and one that takes longer has shown nothing. The Hermes plugin, which
+runs without this package, counts three seconds from byte to byte. A server that cannot show the
+proof is sent nothing, whatever it is: one that was started before the token file was replaced, for
+one, or one of an earlier JobOS, which does not know the question. `jobos server stop` cannot end
+such a server, since that takes the token: it is ended where it runs and started again.
 
 Two limits are left. A program that could listen on the very address and port of the server could
 pass the question on to it there, and would get the answer that the asker expects; to refuse a
 second listener there is the system's part, which on Windows the server asks for by taking the
-address for itself alone. And a server that ends between the question and the request leaves a
-moment in which another program can take its place and be sent the owner token. The recorder leaves
-no such moment.
+address for itself alone. And the Hermes plugin asks once for all requests of a tool, each of which
+has a connection of its own. A server that ends in between leaves a moment there in which another
+program can take its place and be sent the owner token.
 
 Pairing: the owner asks the server for a one-time code for a job and types the resulting line on
 the work computer (`jobos client join <server URL> <code>`). The line names the address in the

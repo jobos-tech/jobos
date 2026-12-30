@@ -5,6 +5,9 @@ before something secret goes there, the listener has to show that it holds the o
 no other account can read. It is asked `GET /v1/owner/proof` with a nonce, and `Service.proof` in
 `jobos.server.app` says what the right answer is.
 
+Whoever has a yes sends what is secret over the connection that the answer came over, and over no
+other: the server can end right after it, and somebody else can have its port then.
+
 The commands of the server ask it before they send the owner token (`jobos.server.running`). The
 recorder's side asks it before it sends the token of its pairing or a recording
 (`jobos.client.api`), with the owner token that `of_pairing` finds. That finds one only where the
@@ -18,11 +21,14 @@ import contextlib
 import errno
 import hmac
 import http.client
+import io
 import ipaddress
 import json
 import os
 import secrets
+import socket
 import sqlite3
+import time
 from typing import Callable
 
 from jobos import paths
@@ -30,6 +36,10 @@ from jobos import paths
 ANSWER_BYTES = 65536
 """How much of an answer is read. The right one has fewer than a hundred bytes, and the listener can
 be anybody."""
+
+SECONDS = 10.0
+"""How long the listener has for its answer in all. The timeout of a connection counts anew with
+each byte, so one that sends a byte now and then would be waited for without an end."""
 
 Own = Callable[[], str | None]
 """Says the owner token with which a server has to show itself, None where it is not the server of
@@ -39,8 +49,9 @@ started again, while the recorder runs."""
 
 def shown(connection: http.client.HTTPConnection, token: str) -> bool:
     """Whether what listens at the other end of the open `connection` shows that it holds the owner
-    token `token`. The question carries no token, and an answer that is no proof is a no. Raises
-    what the connection raises where there is no answer.
+    token `token`. The question carries no token. An answer that is no proof is a no, and so is one
+    that began and is not whole after `SECONDS`. Raises what the connection raises where there is no
+    answer.
 
     The proof is the HMAC-SHA256, under the token, of a nonce that is made here and of the address
     and the port of the listener's end of this connection, as it is seen from here. Each side signs
@@ -53,12 +64,23 @@ def shown(connection: http.client.HTTPConnection, token: str) -> bool:
     token file, and needs no pretending."""
     nonce = secrets.token_hex(16)
     address, port = connection.sock.getpeername()[:2]
-    connection.request("GET", f"/v1/owner/proof?nonce={nonce}")
-    response = connection.getresponse()
+    said = _Timed(connection.sock)
+    connection.response_class = lambda _, *words, **more: http.client.HTTPResponse(
+        said, *words, **more)
     try:
+        connection.request("GET", f"/v1/owner/proof?nonce={nonce}")
+        response = connection.getresponse()
         answer = json.loads(response.read(ANSWER_BYTES))
+    except TimeoutError:
+        if said.began:
+            return False
+        raise
     except (ValueError, RecursionError):
         return False
+    finally:
+        del connection.response_class       # what is asked next has the time of the connection
+        if connection.sock is not None:
+            connection.sock.settimeout(said.each)
     given = answer.get("proof") if isinstance(answer, dict) else None
     if response.status != 200 or not isinstance(given, str):
         return False
@@ -67,6 +89,35 @@ def shown(connection: http.client.HTTPConnection, token: str) -> bool:
                         "sha256").hexdigest()
     # Bytes, because the comparison takes no text beyond ASCII, and the answer is anybody's.
     return hmac.compare_digest(given.encode("utf-8", "replace"), expected.encode("utf-8"))
+
+
+class _Timed(io.RawIOBase):
+    """What comes over a socket, for `SECONDS` in all and after that a `TimeoutError`. It stands in
+    the place of the socket where an answer is read (`HTTPResponse`)."""
+
+    def __init__(self, sock: socket.socket):
+        self.sock, self.file = sock, sock.makefile("rb", buffering=0)
+        self.each, self.end = sock.gettimeout(), time.monotonic() + SECONDS
+        self.began = False          # whether anything has come
+
+    def makefile(self, mode: str) -> io.BufferedReader:
+        return io.BufferedReader(self)
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, into) -> int | None:
+        left = self.end - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("the answer takes too long")
+        self.sock.settimeout(left if self.each is None else min(left, self.each))
+        read = self.file.readinto(into)
+        self.began = self.began or bool(read)
+        return read
+
+    def close(self) -> None:
+        self.file.close()
+        super().close()
 
 
 def is_here(connection: http.client.HTTPConnection) -> bool:

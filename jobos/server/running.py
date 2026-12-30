@@ -12,10 +12,10 @@ carries the owner token of this installation, so a second copy of JobOS on the a
 has a token of its own, is not ended by it.
 
 The owner token opens every job's recordings, so it is sent only to a listener that has shown
-that it holds the token itself (`holds_token`). A program of another account cannot read the
-token file, but it can listen where a server that was killed did, and answer as a JobOS server
-does when it is asked whether it runs. Whatever of this package sends the owner token asks
-here first: `stop`, `jobos server page` and `jobos setup`.
+that it holds the token itself, and over the connection on which it has shown it (`connected`). A
+program of another account cannot read the token file, but it can listen where a server that was
+killed did, and answer as a JobOS server does when it is asked whether it runs. The commands of
+the server and the requests of a pass have their connection from here.
 """
 
 from __future__ import annotations
@@ -126,9 +126,9 @@ def stop(dirs: paths.Dirs) -> bool | None:
     if found is None:
         return None
     host, token = reach(found.get("host")), run.owner_token(dirs)
-    if not holds_token(host, found["port"], token):
+    connection = connected(host, found["port"], token, ANSWER_SECONDS)
+    if connection is None:
         raise Refused(no_proof(host, found["port"]))
-    connection = http.client.HTTPConnection(host, found["port"], timeout=ANSWER_SECONDS)
     try:
         connection.request("POST", "/v1/owner/stop",
                            headers={"Authorization": f"Bearer {token}"})
@@ -153,21 +153,39 @@ def stop(dirs: paths.Dirs) -> bool | None:
     return not state_file(dirs).exists()
 
 
-def holds_token(host: str, port: int, token: str) -> bool:
-    """Whether what listens at `host` and `port` has shown that it holds `token`, the owner
-    token of this installation (`proof.shown`). It has `ANSWER_SECONDS` for its answer, and no
-    answer is a no.
+def connected(host: str, port: int, token: str,
+              seconds: float) -> http.client.HTTPConnection | None:
+    """An open connection to what listens at `host` and `port`, over which that has shown that it
+    holds `token`, the owner token of this installation (`proof.shown`). None where it has not:
+    it has `ANSWER_SECONDS` to say something, and no answer is a no. `seconds` is how long the
+    connection waits for what is asked over it.
 
-    A yes says that sending it the token tells it nothing new.
+    Sending it the token over this connection tells it nothing new. Another connection could lead to
+    another program, which has the port since the server has ended. So this one is not opened anew
+    by itself: a request raises `http.client.NotConnected` where the listener has closed it.
     """
     connection = http.client.HTTPConnection(host, port, timeout=ANSWER_SECONDS)
     try:
         connection.connect()
-        return proof.shown(connection, token)
+        connection.auto_open = 0
+        shown = proof.shown(connection, token)
+        if shown and connection.sock is not None:
+            connection.sock.settimeout(seconds)
     except (OSError, http.client.HTTPException):
-        return False
-    finally:
+        shown = False
+    if shown:
+        return connection
+    connection.close()
+    return None
+
+
+def holds_token(host: str, port: int, token: str) -> bool:
+    """Whether what listens at `host` and `port` has shown that it holds `token` (`connected`), for
+    whoever sends it nothing."""
+    connection = connected(host, port, token, ANSWER_SECONDS)
+    if connection is not None:
         connection.close()
+    return connection is not None
 
 
 def no_proof(host: str, port: int, system: str | None = None) -> str:

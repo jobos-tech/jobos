@@ -673,10 +673,10 @@ def _deletion(dirs: paths.Dirs, job: str, body: dict) -> tuple[int, dict]:
         raise ValueError("no server runs on this computer, and only a running server deletes: "
                          "start it with `jobos server run`")
     host, port, token = running.reach(found.get("host")), found["port"], run.owner_token(dirs)
-    if not running.holds_token(host, port, token):
+    connection = running.connected(host, port, token, DELETE_SECONDS)
+    if connection is None:
         raise ValueError(running.no_proof(host, port))
     whether = f"`jobos server deletions {job}` says whether it has deleted something"
-    connection = http.client.HTTPConnection(host, port, timeout=DELETE_SECONDS)
     try:
         connection.request("POST", f"/v1/owner/jobs/{quote(job, safe='')}/deletions",
                            json.dumps(body), {"Authorization": "Bearer " + token})

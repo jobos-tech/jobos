@@ -32,7 +32,7 @@ from urllib.parse import urlsplit
 from jobos import about, connect, files, hermes, newer, paths, ring, rows, words
 from jobos.client import cli as client_cli
 from jobos.client import describe, dialog, leave_out, pairing, private_mac, told
-from jobos.client.api import Api, Refused, Unreachable
+from jobos.client.api import Api, Refused, Stranger, Unreachable
 from jobos.server import page, run, running, timeline
 from jobos.server.archive import Archive
 from jobos.server.store import Store, StoreError, bad_slug
@@ -442,8 +442,8 @@ def _waiting(now: float) -> str:
 class _Owner(Api):
     """The owner's side of the server's interface, as far as the setup asks. The owner is
     served on the server's own computer only, so the address is a loopback one. Every
-    request carries the owner token: one of these is made only for a listener that has shown
-    that it holds the token (`Setup.pair`)."""
+    request carries the owner token, so what listens there has to show first that it holds that
+    token (`Api`, with `own`)."""
 
     def add_job(self, slug: str, name: str) -> dict:
         return self._ask("POST", "/v1/owner/jobs", {"slug": slug, "name": name})["job"]
@@ -841,16 +841,17 @@ class Setup:
         instead. So it first has to show that it holds the owner token, and is sent nothing
         where it does not."""
         if remote is None:
-            token, port = run.owner_token(self.dirs), urlsplit(self.url).port
-            if not running.holds_token("127.0.0.1", port, token):
-                print(f"jobos: {running.no_proof('127.0.0.1', port)}", file=sys.stderr)
-                return False
-            owner = _Owner(self.url, token)
+            token = run.owner_token(self.dirs)
+            owner = _Owner(self.url, token, own=lambda: token)
             try:
                 if self.new_job:
                     job = owner.add_job(self.slug, self.new_job)
                     self.terminal.say(f"Added the job {job['slug']} ({job['name']}).")
                 remote = self.url, owner.invite(self.slug)
+            except Stranger:
+                print(f"jobos: {running.no_proof('127.0.0.1', urlsplit(self.url).port)}",
+                      file=sys.stderr)
+                return False
             except Unreachable as error:
                 print(f"jobos: {error}", file=sys.stderr)
                 return False

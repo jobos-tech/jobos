@@ -703,7 +703,8 @@ and sent the rest from there.
 A recording is named `<track>-<YYYYMMDD>T<HHMMSS>.mkv`: the track, which is one lower-case
 letter, and the moment at which the recording in the file begins, in UTC.
 `v-20260314T101500.mkv` holds pictures from 10:15:00 UTC on 14 March 2026 on, which is 1773483300
-in seconds since 1970. A recording of the years 1 and 9999, the ends of the calendar, is refused.
+in seconds since 1970. A recording from before 1970 or from the year 3000 on is refused: not every
+system can tell its day.
 
 | Track | Holds |
 |---|---|

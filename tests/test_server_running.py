@@ -454,6 +454,8 @@ class EndsWithoutAnswering(Case):
         token = run.owner_token(self.dirs)
 
         class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"       # the request comes over the connection of the proof
+
             def do_GET(self):
                 # It passes for the server of this home, so it holds the home's owner token.
                 asked = self.path.startswith("/v1/owner/proof")

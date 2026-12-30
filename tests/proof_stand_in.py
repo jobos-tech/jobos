@@ -87,16 +87,18 @@ class StandIn:
     method and the path, answers in the same way every request that is neither the question
     nor `GET /v1/health`. Without it such a request is answered `200 {"ok": true}`.
 
-    With `keeps` a connection stays open after an answer, as one of the server does.
+    A connection stays open after an answer, as one of the server does. Without `keeps` it ends with
+    the first, and whoever asks again has another connection.
 
     `asked` holds every request: the method, the path, and the headers by their names in
-    lower case. `nonces` holds the nonce of every question.
+    lower case. `over` holds for each the connection that it came over, as the port of its other
+    end. `nonces` holds the nonce of every question.
     """
 
-    def __init__(self, test, answers, other=None, bound=("127.0.0.1", 0), keeps=False):
+    def __init__(self, test, answers, other=None, bound=("127.0.0.1", 0), keeps=True):
         self.answers = answers
         self.other = other or (lambda method, path: (200, {"ok": True}))
-        self.asked, self.nonces = [], []
+        self.asked, self.over, self.nonces = [], [], []
         stand_in = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -131,6 +133,7 @@ class StandIn:
         handler.rfile.read(int(handler.headers.get("Content-Length") or 0))
         self.asked.append((method, url.path,
                            {name.lower(): value for name, value in handler.headers.items()}))
+        self.over.append(handler.client_address[1])
         if (method, url.path) == ("GET", "/v1/health"):
             answer = 200, {"ok": True, "version": "0.0.1"}
         elif (method, url.path) == ("GET", "/v1/owner/proof"):

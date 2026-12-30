@@ -258,13 +258,14 @@ class Listeners(contexts.Case):
 
     def test_the_server_has_longer_for_a_request_than_for_the_proof(self):
         """It shows the proof at once, and a long list takes it some seconds."""
-        holds = StandIn(self, holder(listener.OWNER))
-        with mock.patch.object(http.client, "HTTPConnection",
-                               wraps=http.client.HTTPConnection) as made:
-            self.at(holds.port).request("GET", JOBS)
-        self.assertEqual([call.kwargs["timeout"] for call in made.call_args_list],
-                         [running.ANSWER_SECONDS, passes.REQUEST_SECONDS])
+        def slow(method, path):
+            time.sleep(1.0)
+            return 200, {"ok": True}
+
         self.assertLess(running.ANSWER_SECONDS, passes.REQUEST_SECONDS)
+        holds = StandIn(self, holder(listener.OWNER), other=slow)
+        with mock.patch.object(running, "ANSWER_SECONDS", 0.5):
+            self.assertEqual(self.at(holds.port).request("GET", JOBS), (200, {"ok": True}))
 
     def test_a_request_that_takes_too_long_has_no_answer(self):
         release, began = threading.Event(), time.monotonic()

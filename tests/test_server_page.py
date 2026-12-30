@@ -758,6 +758,8 @@ class Command(unittest.TestCase):
         token = run.owner_token(self.dirs)
 
         class Handler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"       # the request comes over the connection of the proof
+
             def answer(self, status, body):
                 data = json.dumps(body).encode()
                 self.send_response(status)

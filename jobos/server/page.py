@@ -715,9 +715,9 @@ def address(host: str, port: int, owner_token: str, read_only: bool = False) -> 
     # The listener imports this module, so the one that asks is looked up when it is needed.
     from jobos.server import running
 
-    if not running.holds_token(host, port, owner_token):
+    connection = running.connected(host, port, owner_token, ASK_SECONDS)
+    if connection is None:
         raise ValueError(running.no_proof(host, port))
-    connection = http.client.HTTPConnection(host, port, timeout=ASK_SECONDS)
     try:
         connection.request("POST", "/v1/owner/page-ticket",
                            json.dumps({"read_only": True}) if read_only else None,

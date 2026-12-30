@@ -317,9 +317,9 @@ come, or its end. A telephone line brings several times as many."""
 LINGER_SECONDS = 10.0
 """How long the rest of a request that was answered early is still taken."""
 
-_CALENDAR = calendar.timegm((2, 1, 1, 0, 0, 0)), calendar.timegm((9999, 1, 1, 0, 0, 0))
-"""Recordings are taken that began between these moments. The first and the last year of the calendar
-are left out: the clock of a zone shows a day beside its end that no calendar has."""
+_DAYS = 0, calendar.timegm((3000, 1, 1, 0, 0, 0))
+"""Recordings are taken that began between these moments. Windows tells the day of no moment before
+1970 and of none after the year 3000, and no calendar has one after the year 9999."""
 
 _RANGE = re.compile(r"^bytes (?:(\d+)-(\d+)|\*)/(\d+)$")
 _KEPT_OUT = re.compile(r"(/(?:search|notes|said|statements|piece|front)\?"
@@ -470,7 +470,7 @@ class Service:
         """
         parsed = ring.parse_name(name)
         match = _RANGE.match(content_range or "")
-        if parsed is None or not _CALENDAR[0] <= parsed[1] < _CALENDAR[1]:
+        if parsed is None or not _DAYS[0] <= parsed[1] < _DAYS[1]:
             raise Refusal(400, "bad_name", "not a segment name")
         if match is None:
             raise Refusal(400, "bad_range", "Content-Range is `bytes <first>-<last>/<total>` "

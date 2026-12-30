@@ -252,8 +252,9 @@ Where there is no answer, the call raises an error whose attribute `code` is one
 picture or a recording, whose answer is not JSON. Code of a pass's own that sends the token has
 to see to two things itself:
 
-- **The proof before each request.** Without it the token can go to the program that has the port
-  by then. The request for the proof is `GET /v1/owner/proof`, which takes no token.
+- **The proof before each request, over the same connection.** Without it the token can go to the
+  program that has the port by then. The request for the proof is `GET /v1/owner/proof`, which takes
+  no token.
 - **No proxy.** `urllib.request` hands a request, with the token in it, to the proxy that the
   environment names. `http.client` goes to the address itself.
 

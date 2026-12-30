@@ -199,7 +199,7 @@ class Deletion(Case):
         self.assertEqual(self.store.segments("acme"), [])
         [made] = self.store.deletions()
         self.assertGreater(made["unfinished"], 0)
-        self.assertIn("left", out + err)
+        self.assertIn("jobos: 1 thing could not be removed yet", err)
         # The computer gets on with it, and the server takes none of it.
         for name, connection in senders.items():
             status, answer, _ = self.answered(connection, iter([data[2000:]]), 0)
@@ -291,19 +291,20 @@ class OldVideo(unittest.TestCase):
         self.assertEqual(found, ["one"])
 
 
-class TheEndsOfTheCalendar(Case):
-    """A recording is shown by the clock of its job and with the days around it. One such name was
-    taken, and no timeline of the job could be printed from then on."""
+class NoSuchDay(Case):
+    """A recording is shown by the clock of its job and with the days around it. One of the last day
+    of the year 9999 was taken, and no timeline of the job could be printed from then on. Windows
+    has no day before 1970 and none after the year 3000."""
 
-    def test_a_recording_of_its_first_or_last_year_is_refused_as_any_odd_name(self):
-        for name in ("v-99991231T235959.mkv", "v-99990101T000000.mkv", "v-00011231T235959.mkv",
+    def test_a_recording_of_a_day_that_not_every_system_has_is_refused_as_any_odd_name(self):
+        for name in ("v-99991231T235959.mkv", "v-30000101T000000.mkv", "v-19691231T235959.mkv",
                      "a-00010101T000000.mkv"):
             with self.subTest(name):
                 status, answer, _ = self.answered(self.sender(name, b"film"), iter([b"film"]), 0)
                 self.assertEqual((status, answer["error"]), (400, "bad_name"))
 
-    def test_beside_them_every_clock_has_a_day(self):
-        for name in ("v-99981231T235959.mkv", "v-00020101T000000.mkv"):
+    def test_of_the_others_every_clock_has_the_day(self):
+        for name in ("v-29991231T235959.mkv", "v-19700101T000000.mkv"):
             self.assertEqual(self.answered(self.sender(name, b"film"), iter([b"film"]), 0)[0], 201)
         for zone in ("Pacific/Kiritimati", "Etc/GMT+12", "UTC"):
             with self.subTest(zone):
