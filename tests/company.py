@@ -154,13 +154,10 @@ class Proxy:
     """A proxy on the loopback. `told` has the first line of each request to it, and `asked` the
     first line of each request that went through an opened connection, with the host in front.
 
-    `authority` signs what it shows. `refuses` maps a host to the line of the status with which the
-    proxy answers for it in the place of a connection, `blocks` one to the status that stands
-    behind an opened connection. Every other request is answered with `answer`, as JSON."""
+    `authority` signs what it shows. It asks no host for anything: each request gets `answer`."""
 
-    def __init__(self, test, directory, authority, refuses=None, blocks=None, answer=b"{}"):
+    def __init__(self, test, directory, authority, answer):
         self.directory, self.authority, self.answer = directory, authority, answer
-        self.refuses, self.blocks = refuses or {}, blocks or {}
         self.told, self.asked, self.over = [], [], False
         self.listener = socket.create_server(("127.0.0.1", 0))
         self.address = f"http://127.0.0.1:{self.listener.getsockname()[1]}"
@@ -192,18 +189,13 @@ class Proxy:
                 line = self.head(peer).partition("\r\n")[0]
                 self.told.append(line)
                 host = line.split(" ")[1].partition(":")[0]
-                status = self.refuses.get(host, "200 Connection established")
-                peer.sendall(f"HTTP/1.1 {status}\r\n\r\n".encode())
-                if not status.startswith("200"):
-                    return
+                peer.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
                 context = shows(self.directory, self.authority.signs(host))
                 with context.wrap_socket(peer, server_side=True) as opened:
                     asked = self.head(opened).partition("\r\n")[0]
                     self.asked.append(f"{host} {asked}")
-                    status = self.blocks.get(host, "200 OK")
-                    body = b"<html>Example Ltd</html>" if host in self.blocks else self.answer
-                    opened.sendall(f"HTTP/1.1 {status}\r\nContent-Length: {len(body)}\r\n"
-                                   "Connection: close\r\n\r\n".encode() + body)
+                    opened.sendall(f"HTTP/1.1 200 OK\r\nContent-Length: {len(self.answer)}\r\n"
+                                   "Connection: close\r\n\r\n".encode() + self.answer)
         except (OSError, IndexError):
             pass            # whoever does not trust the certificate ends the connection
 

@@ -125,9 +125,8 @@ class Requests(Case):
             "sha": commit, "commit": {"committer": {"date": "2026-12-30T10:00:00Z"}}}]).encode())
         os.environ["HTTPS_PROXY"] = proxy.address
         self.assertEqual(newer._newest(), (commit, 1798624800))
-        self.assertEqual(proxy.told, ["CONNECT api.github.com:443 HTTP/1.1"
-                                      if "HTTP/1.1" in proxy.told[0] else
-                                      "CONNECT api.github.com:443 HTTP/1.0"])
+        self.assertEqual([line.rpartition(" ")[0] for line in proxy.told],
+                         ["CONNECT api.github.com:443"])
         self.assertEqual(proxy.asked, [f"api.github.com GET {newer.NEWEST} HTTP/1.1"])
         self.trusts(Authority(older=True))
         self.assertIsNone(newer._newest(), "an authority that nobody knows")
