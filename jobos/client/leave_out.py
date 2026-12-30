@@ -519,6 +519,21 @@ def _is_called(app: str, name: str) -> bool:
     return name.lower() in (app.lower(), app.lower().removesuffix(".exe"))
 
 
+def terminals(app: str) -> list[Listed]:
+    """The programs that show this one in their windows, where it is a console program on Windows
+    without a window of its own (`front_windows.terminals`). The list goes by the program of a
+    window, so `app` would have no effect there. It is empty as well where Windows does not say
+    it."""
+    if SYSTEM != "windows":
+        return []
+    from jobos.client.recorder import front_windows
+
+    try:
+        return [Listed(*one) for one in front_windows.terminals(app)]
+    except OSError:
+        return []
+
+
 def _installed() -> Iterator[Listed]:
     """What is installed on this computer, once for each name that it has there. Windows has no list
     that leads from the name of an application to its program, so there it is the Explorer alone."""

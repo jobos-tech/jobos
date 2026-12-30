@@ -248,10 +248,17 @@ def _add(args: argparse.Namespace, dirs: paths.Dirs) -> int:
                 f"{front.named([other.app for other in found])}. Say which one you mean: `jobos "
                 f"client leave-out add {name} --id IDENTIFIER`.")
         [one] = found
+    who = f"{one.name} ({one.app})"
+    if shown_by := leave_out.terminals(one.app):
+        those = front.named([f"{other.name} ({other.app})" for other in shown_by])
+        return _refused(
+            f"{who} is not put on the list, because it would have no effect there. It has no "
+            f"window of its own: {those} shows it.",
+            *(f"`jobos client leave-out add {other.name}` leaves out {other.name}, with everything "
+              "that runs in it." for other in shown_by))
     was = leave_out.current(dirs)
     there_already = one.app.lower() in leave_out.in_force(was)["apps"]
     leave_out.add(dirs, one.app, one.name)
-    who = f"{one.name} ({one.app})"
     if not how:
         _print(f"{who} is on the list{' already' if there_already else ''}.", *said)
     elif there_already:

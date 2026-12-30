@@ -1336,6 +1336,11 @@ the mouse. With the file manager on the list its windows with files are left out
 filter takes everything of the Finder out of the picture, also the icons on the desktop, and the
 picture goes on.
 
+A console program has a window on Windows also while a terminal shows what it writes, as the Terminal
+of Windows 11 does. Nobody sees that window, so the list would leave out nothing by it. The terminal
+has opened it, and `leave-out add` finds the terminal that way and names it instead
+(`front_windows.terminals`).
+
 A look has each window with its program, its title and its place (`front_windows.look`,
 `front_x11.Display.look`). On Windows it also asks a window of some browsers what it says of itself
 beside its title. Firefox gives a private window an identifier for the task bar whose end is the

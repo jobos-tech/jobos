@@ -864,6 +864,46 @@ class TheExplorerOnTheList(Case):
                                  kind)
 
 
+class InATerminal(Case):
+    """Windows 11 opens a console program in the Terminal. The program has a window then that nobody
+    sees, and the Terminal has opened that one."""
+
+    def setUp(self):
+        super().setUp()
+        self.desktop.programs |= {40: "C:\\Windows\\System32\\cmd.exe",
+                                  50: "C:\\Apps\\WindowsTerminal.exe"}
+        self.desktop.packages = {50: "Example.Terminal_1!App"}
+        self.enterContext(mock.patch.object(W, "in_the_menu",
+                                            lambda _: time.sleep(0.2) or "Terminal"))
+        self.terminal = Made(50, "Command Prompt", kind="CASCADIA_HOSTING_WINDOW_CLASS")
+
+    def prompt(self, **how):
+        return Made(40, box=(0, 0, 0, 0), kind="PseudoConsoleWindow", **how)
+
+    def of(self, app, *windows):
+        self.desktop.windows = [*windows]
+        return W.terminals(app)
+
+    def test_the_terminal_that_shows_a_console_program_is_known(self):
+        there = [self.terminal, *(self.prompt(opener=self.terminal) for _ in range(2))]
+        self.assertEqual(self.of("CMD.exe", *there), [("WindowsTerminal.exe", "Terminal")])
+        for other in ("WindowsTerminal.exe", "powershell.exe"):
+            self.assertEqual(self.of(other, *there), [], other)
+
+    def test_there_is_none_for_a_program_that_has_a_window_of_its_own(self):
+        """As the Command Prompt in the console window that Windows had before. One that is hidden
+        is none."""
+        prompt, own = self.prompt(opener=self.terminal), Made(40, kind="ConsoleWindowClass")
+        hidden = Made(40, kind="IME", visible=False)
+        for there in ((own,), (prompt, self.terminal, own), (own, self.terminal, prompt)):
+            self.assertEqual(self.of("cmd.exe", *there), [])
+        self.assertEqual(len(self.of("cmd.exe", hidden, self.terminal, prompt)), 1)
+
+    def test_nor_where_no_terminal_has_opened_that_window(self):
+        for prompt in (self.prompt(), self.prompt(opener=self.terminal, visible=False)):
+            self.assertEqual(self.of("cmd.exe", self.terminal, prompt), [])
+
+
 class Programs(Case):
     def test_a_program_that_says_nothing_of_itself_is_named_by_its_file(self):
         for said in (None, "", "  "):

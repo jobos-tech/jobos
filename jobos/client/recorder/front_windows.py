@@ -86,6 +86,10 @@ field for it with its title over that, and the title is in a picture of the scre
 NOWHERE = 0, 0, 0, 0
 """The edges of a window that is in no picture."""
 
+CONSOLE = "PseudoConsoleWindow"
+"""The class of the window that a console program has while a terminal shows what it writes. Nobody
+sees that window, and the one of the terminal has opened it."""
+
 LONGEST = 32767
 """How many characters of a title are read, which is as many as a window has at the most. What tells
 a private window stands at the end of its title, however long the one of the page is."""
@@ -534,6 +538,28 @@ def maker(handle: int, kind: str) -> int:
     function("user32", "GetWindowThreadProcessId", c_uint32, c_void_p, c_void_p)(
         handle, byref(number))
     return number.value
+
+
+def terminals(app: str) -> list[tuple[str, str]]:
+    """The programs that show the console program `app` in their windows, each as `program` has it.
+    There are none where it has a window of its own. Windows 11 opens the Command Prompt and
+    PowerShell in the Terminal.
+
+    Raises OSError where Windows does not tell the windows."""
+    visible = function("user32", "IsWindowVisible", c_int, c_void_p)
+    found = []
+    for handle in every():
+        kind = class_of(handle)
+        if not visible(handle) or program(maker(handle, kind))[0].lower() != app.lower():
+            continue
+        if kind != CONSOLE:
+            return []
+        # GA_ROOTOWNER, which is the window itself where no other one has opened it.
+        first = function("user32", "GetAncestor", c_void_p, c_void_p, c_uint32)(handle, 3)
+        if first not in (None, handle):
+            found.append(maker(first, ""))
+    named()
+    return list(dict.fromkeys(map(program, found)))
 
 
 def of_the_desktop(handle: int, kind: str, process: int) -> bool:

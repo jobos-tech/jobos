@@ -20,7 +20,7 @@ from jobos.client import cli as client_cli
 from jobos.client import describe, leave_out, leave_out_cli, private_mac
 from jobos.client import run as client_run
 from jobos.client.leave_out import Listed
-from jobos.client.recorder import front, front_gnome, linux, shared
+from jobos.client.recorder import front, front_gnome, front_windows, linux, shared
 from jobos.client.recorder import supervisor as S
 from jobos.client.recorder.front import Window
 from tests import care_client_support as support
@@ -98,6 +98,8 @@ class Computer(support.Computer):
                                           DBUS_SESSION_BUS_ADDRESS="unix:path=/nowhere"))
         self.enterContext(mock.patch.multiple(leave_out, _own=lambda: OWN,
                                               _browsers=lambda: BROWSERS))
+        self.terminals = {}
+        self.enterContext(mock.patch.object(front_windows, "terminals", self.shown_in))
         self.file = leave_out.settings_file(self.dirs)
 
     def module(self):
@@ -111,6 +113,13 @@ class Computer(support.Computer):
     def leaves_out(self, _cfg):
         self.asked += 1
         return self.how
+
+    def shown_in(self, app):
+        """The terminals that show a program (`front_windows.terminals`)."""
+        self.assertEqual(leave_out.SYSTEM, "windows")
+        if isinstance(self.terminals, Exception):
+            raise self.terminals
+        return self.terminals.get(app, [])
 
     def look(self, _cfg):
         if isinstance(self.windows, Exception):
@@ -375,6 +384,28 @@ class Adding(Computer):
                       " ".join(self.refuses("add", "Chat").split()))
         self.assertIn("is left out from now on", self.says("add", "Chat", "--id", "chat.exe"),
                       "and this way it needs no look")
+
+    def test_a_console_program_that_the_terminal_shows_is_not_added_and_the_terminal_is_named(self):
+        """On the list it would have no effect, and its window can be read in the recording."""
+        nowhere = (0, 0, 0, 0)
+        self.windows = [window("WindowsTerminal.exe", "Terminal"),
+                        window("cmd.exe", "Windows Command Processor", nowhere)]
+        self.terminals = {"cmd.exe": [("WindowsTerminal.exe", "Terminal")]}
+        for name in (["cmd"], ["Windows", "Command", "Processor"],
+                     ["Windows", "Command", "Processor", "--id", "cmd.exe"]):
+            self.assertEqual(
+                " ".join(self.refuses("add", *name).split()),
+                "jobos: Windows Command Processor (cmd.exe) is not put on the list, because it "
+                "would have no effect there. It has no window of its own: Terminal "
+                "(WindowsTerminal.exe) shows it. `jobos client leave-out add Terminal` leaves out "
+                "Terminal, with everything that runs in it.", name)
+        self.assertFalse(self.file.exists())
+        self.assertIn("Terminal (WindowsTerminal.exe) is left out from now on.",
+                      self.says("add", "Terminal"))
+
+    def test_where_windows_does_not_say_who_shows_a_program_it_is_added(self):
+        self.terminals = OSError("Access is denied.")
+        self.assertIn("is left out from now on", self.says("add", "Chat", "--id", "chat.exe"))
 
     def test_what_the_system_calls_it_can_be_given(self):
         self.windows = [window("other.exe", "My Chat")]
