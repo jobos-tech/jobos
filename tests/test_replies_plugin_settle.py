@@ -248,7 +248,7 @@ class Refusals(replies_plugin_case.Case):
         for code, _, given in self.refusals():
             with self.subTest(code=code):
                 self.assertNotRegex(given["error"], ASKS)
-        for text in (*tasks.LISTS.values(), tasks.NEVER_READ, tasks.NOT_GIVEN, tasks.NO_SCREEN,
+        for text in (*tasks.LISTS.values(), tasks.NEVER_READ, tasks.NOT_GIVEN,
                      *tasks.STATES.values(), *tasks.WHY.values()):
             with self.subTest(text=text):
                 self.assertNotRegex(text, ASKS)
@@ -297,29 +297,6 @@ class Refusals(replies_plugin_case.Case):
                           [one["text"] for one in given["said"]]),
                          ("went_on", [ASKED], ["It is for the order of May."]))
         self.assertEqual(self.settle(task)["stored"], [task])
-
-    def test_a_quote_of_a_screen_in_a_pass_without_the_screens(self):
-        """The refusal of a quote that is nearly right says what stood there."""
-        self.screen("204 boxes in all")
-        self.wrote(message(60, ASKED), own(90, "I'll count them again tomorrow."))
-        [task] = self.tasks(list="answered", run=PASS)["tasks"]
-        args = {"to_do": "count them again", "rests_on": [
-            {"from": "screen", "at": "2026-03-14T12:15:00.000", "quote": "203 boxes in all"}]}
-        self.asked()
-        self.context.settings["evening_screens"] = "without"
-        given = self.settle(task["task"], outcome="to_do", run=PASS, **args)
-        self.assertEqual(given, {"error": "This run is given nothing that stood on a screen, so "
-                                          "nothing that it stores can rest on one."})
-        self.assertEqual(self.asked(), [])
-        self.assertEqual(self.settle(task["task"], outcome="to_do", run=PASS, to_do="count",
-                                     rests_on=[{"from": "chat", "quote": "I'll count them again"}]
-                                     )["stored"], [task["task"]])
-        self.stored(task["task"], outcome="open")
-        self.wrote(message(100, ASKED), own(110, "I'll count them again tomorrow."))
-        [task] = self.tasks(list="answered", run=PASS)["tasks"]
-        self.context.settings["evening_screens"] = ""
-        self.assertIn("204 boxes", self.settle(task["task"], outcome="to_do", run=PASS,
-                                               **args)["error"])
 
     def test_a_day_that_is_over_is_told_with_the_day_that_it_is(self):
         """A model takes the day from when it was trained, or from when the chat began."""

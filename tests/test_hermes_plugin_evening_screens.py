@@ -1,6 +1,7 @@
 """The daily pass without the screens. With the setting `evening_screens` off, the tools that give
-something of a recorded screen refuse in a run of the job `jobos-evening` and nowhere else, before
-the server is asked for anything. Which tools these are is held to the source of the plugin."""
+something of a recorded screen, and those for the messages of the person's chats, refuse in a run of
+the job `jobos-evening` and nowhere else, before the server is asked for anything. Which tools these
+are is held to the source of the plugin."""
 
 import ast
 import contextvars
@@ -29,7 +30,8 @@ SOURCE = Path(hermes_plugin.__file__).parent
 
 SCREENS = {"jobos_activity": {}, "jobos_search": {"words": "QF-20817"},
            "jobos_screen": {"at": "2026-03-14T14:58:15"}, "jobos_work": {},
-           "jobos_name_work": {"day": "2026-03-14"}}
+           "jobos_name_work": {"day": "2026-03-14"}, "jobos_tasks": {"list": "answered"},
+           "jobos_settle": {"tasks": [12], "outcome": "done"}}
 """These tools, each with arguments that it takes."""
 
 OFF = "without"
@@ -137,7 +139,7 @@ class InHermes(Beside):
 
 
 class TheBarrier(InHermes):
-    def test_in_the_chat_each_of_them_gives_something_of_a_screen(self):
+    def test_in_the_chat_each_of_them_asks_the_server_and_answers(self):
         """What the other tests hold their answers to."""
         for name, args in SCREENS.items():
             with self.subTest(tool=name):
@@ -145,7 +147,8 @@ class TheBarrier(InHermes):
                 self.assertNotIn("error", answer)
                 self.assertIn(JOB + {"jobos_activity": "/activity", "jobos_search": "/search",
                                      "jobos_screen": "/frame", "jobos_work": "/work",
-                                     "jobos_name_work": "/work/names"}[name], asked)
+                                     "jobos_name_work": "/work/names", "jobos_tasks": "/tasks",
+                                     "jobos_settle": "/tasks/settle"}[name], asked)
         self.assertEqual(self.as_today("jobos_activity", {})[0]["text"], TEXT)
 
     def test_in_a_run_of_the_pass_each_refuses_and_the_server_is_asked_for_nothing(self):
@@ -338,15 +341,13 @@ class Written:
 
 
 NO_SCREEN = {"jobs", "clients", "clock", "deletions", "timeline", "meetings", "said", "notes",
-             "statements", "tasks", "looks"}
+             "statements"}
 """What the server is asked for that gives nothing of a screen: names, times, what was said, what
 was written down, and the time that it is by the clock of the job. `said` finds words in the
 transcripts of the meetings and nowhere else, which `test_hermes_plugin_words_said` holds with the
 same words on a screen. A statement rests on words of a meeting or of a document, or on what the
-person said. A task has what colleagues wrote, and so has a look at some of them. Its reply can
-rest on a passage of a screen, which `jobos_tasks` leaves out in a pass without the screens
-(`test_replies_plugin_tasks`), and which `jobos_settle` has nobody look up there
-(`test_replies_plugin_settle`)."""
+person said. The tasks are not among these: the reply to a message can rest on a passage of a
+screen, and the refusal of a quote says what stood there."""
 
 
 class TheList(unittest.TestCase):

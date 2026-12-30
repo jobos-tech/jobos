@@ -458,8 +458,9 @@ jobos hermes install acme --evening 18:30 --evening-screens off
 ```
 
 keeps the pass from the screens. In a run of the pass `jobos_activity`, `jobos_search`,
-`jobos_screen`, `jobos_work` and `jobos_name_work` then give the agent nothing, whatever it asks
-for, and the server is not asked.
+`jobos_screen`, `jobos_work`, `jobos_name_work`, `jobos_tasks` and `jobos_settle` then give the
+agent nothing, whatever it asks for, and the server is not asked. So such a pass does not look at
+the messages that JobOS set aside either.
 `jobos_said` still answers, because it looks into the transcripts alone. The
 records of the meetings are written as before, and the record of the day from the times of the
 recordings and from the meetings. `--evening-screens on` gives the pass the screens back, and an

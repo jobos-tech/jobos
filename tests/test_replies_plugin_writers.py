@@ -98,6 +98,14 @@ class ALook(Case):
                                  {"today": "2026-03-14", **self.GIVEN})
         self.assertEqual({what for _, what, _ in self.asked()}, {"looks/57"})
 
+    def test_only_the_persons_own_words_stand_under_the_word_that_it_follows(self):
+        """The reply that they sent back can repeat what somebody else wrote."""
+        self.with_looks(**self.GIVEN, word={"word": "shorter", "text": REPLY})
+        given = self.tasks(run=LOOK)
+        self.assertEqual((given["word"], given["before"]), ("shorter", REPLY))
+        self.with_looks(**self.GIVEN, word=None)
+        self.assertFalse({"word", "before"} & set(self.tasks(run=LOOK)))
+
     def test_it_stores_for_itself_alone(self):
         """The number of the look goes with each result, and nothing that a model says of it."""
         self.with_looks(**self.GIVEN)

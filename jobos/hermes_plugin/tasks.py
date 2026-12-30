@@ -90,9 +90,7 @@ all of the tools together."""
 
 NOT_GIVEN = ("This chat was not given task {} by jobos_tasks, or JobOS was started anew since. A "
              "reply is stored only to a conversation that the chat was given.")
-NO_SCREEN = ("This run is given nothing that stood on a screen, so nothing that it stores can rest "
-             "on one.")
-"""What is said of a result that the server is not sent."""
+"""What is said of a reply that the server is not sent."""
 
 OLDER = ("This JobOS server does not hand the tasks of a job to an agent yet. `jobos update` on "
          "its computer brings it up to date.")
@@ -118,10 +116,11 @@ def _told(settings: dict, server: Server, clock: Clock, args: dict) -> dict:
     if settings.get("look"):
         return _looked(server, settings["look"])
     asked, which = args.get("task"), args.get("list") or "open"
-    if asked:
+    if asked is not None:
         number = tools._number(asked)
         if not number:
-            raise No(f"`task` is {asked!r}, which is not the number of a task.")
+            raise No(f"`task` is {asked!r}, and is the number of one task, such as 12. Without it "
+                     "the tasks are listed.")
         return _whole(settings, server, clock, number)
     if not isinstance(which, str) or which not in LISTS:
         raise No(f"`list` is {which!r}, and can be `open` or `answered`.")
@@ -132,11 +131,19 @@ def _looked(server: Server, look: int) -> dict:
     """What a look is about, whatever its model asks for. The server notes what it gave, and holds
     a reply against that."""
     try:
-        return json.loads(server.about_job("looks/" + str(look)))
+        return _sent_back(json.loads(server.about_job("looks/" + str(look))))
     except No as no:
         if no.more.get("code") != "not_found":
             raise
         raise No(OLDER) from None
+
+
+def _sent_back(found: dict) -> dict:
+    """What an agent is given of tasks, with the reply that the person sent back under `before` and
+    their own words alone under `word`. An agent follows `word`, and a reply can repeat what
+    somebody else wrote."""
+    back = found.pop("word", None)
+    return found | ({"word": back["word"], "before": back["text"]} if back else {})
 
 
 def _shown(answer: bytes, mark: str) -> dict:
@@ -215,22 +222,22 @@ def _whole(settings: dict, server: Server, clock: Clock, number: int) -> dict:
             raise
         _list(server, clock, "open")        # which says so of a server that has no tasks
         raise No(f"This job has no task {number}.") from None
-    _keep(settings, server.job, {number, *(one["number"] for one in found["tasks"])},
-          found.pop("seen"))
-    resting = functools.partial(_resting, settings, server, clock)
+    numbers, was = {number, *(one["number"] for one in found["tasks"])}, found.pop("seen")
+    resting = functools.partial(_resting, server, clock)
     stands = found["stands"]
     found["stands"] = _kept(_stands(stands) | {"rests_on": resting(stands["rests_on"])})
     beside = {"drafts": [_kept({"label": one["label"], "text": one["text"],
                                 "stands_nowhere": one["loose"]}) for one in found.pop("drafts")],
-              "rests_on": resting(found.pop("rests_on")), "word": found.pop("word")}
-    return found | _kept(beside)
+              "rests_on": resting(found.pop("rests_on"))}
+    told = _sent_back(found) | _kept(beside)
+    # Once all of it is there: an agent that is told of a failure instead was not given the talk.
+    _keep(settings, server.job, numbers, was)
+    return told
 
 
-def _resting(settings: dict, server: Server, clock: Clock, things: list[dict]) -> list[dict]:
+def _resting(server: Server, clock: Clock, things: list[dict]) -> list[dict]:
     """What a reply or a result rests on, each as `jobos_settle` takes it: the person can ask for
     another reply in a chat that knows nothing of this one."""
-    if settings.get("no_screens"):
-        things = [one for one in things if one["kind"] != "screen"]
     return [_kept({
         "from": one["kind"], "id": one["note"] or one["statement"] or _meeting(server, one),
         "title": one["title"], "at": _at(one, clock), "quote": one["quote"]}) for one in things]
@@ -283,11 +290,8 @@ def _settled(settings: dict, server: Server, clock: Clock, args: dict) -> dict:
         body["seen"] = seen(settings, server.job, numbers)
         if body["seen"] is None:
             raise No(NOT_GIVEN.format(", ".join(map(str, numbers))))
-    things = body.get("rests_on")
-    if settings.get("no_screens") and "screen" in _places(things):
-        raise No(NO_SCREEN)
-    if isinstance(things, list):
-        body["rests_on"] = [_timed(one, clock) for one in things]
+    if isinstance(body.get("rests_on"), list):
+        body["rests_on"] = [_timed(one, clock) for one in body["rests_on"]]
     try:
         answer = json.loads(server.to_job("tasks/settle", body))
     except Failed as failed:
@@ -301,12 +305,6 @@ def _settled(settings: dict, server: Server, clock: Clock, args: dict) -> dict:
             raise No(str(failed), **failed.more) from None
         raise
     return {"job": server.job, **{key: value for key, value in answer.items() if value is not None}}
-
-
-def _places(things: Any) -> list:
-    """From where the things are on which a result is said to rest."""
-    return [one.get("from") for one in things if isinstance(one, dict)] \
-        if isinstance(things, list) else []
 
 
 def _timed(one: Any, clock: Clock) -> Any:

@@ -97,11 +97,13 @@ PAUSED = ("JobOS turned the daily pass off, because the setting `evening` of its
 """The reason this plugin pauses the job with. A job that is paused with any other reason,
 or with none, was paused by the person and stays paused."""
 
-SCREENS = ("jobos_activity", "jobos_search", "jobos_screen", "jobos_work", "jobos_name_work")
+SCREENS = ("jobos_activity", "jobos_search", "jobos_screen", "jobos_work", "jobos_name_work",
+           "jobos_tasks", "jobos_settle")
 """The tools that give an agent something of a recorded screen, its words or its picture. Every
-tool that does has to stand here, which a test holds to the source of the plugin. One is missing:
-a task can have a passage of a screen on which its reply rests, and `jobos_tasks` leaves that out by
-itself (`no_screens` in `register`), because the pass needs the rest."""
+tool that does has to stand here, which a test holds to the source of the plugin. The last two are
+for the messages of the person's chats. The reply to one can rest on a passage of a screen, and
+whoever keeps the screens from the pass does not expect the words of the chats to go to the agent's
+provider there either. The refusal of a quote has words of the place in which it was looked for."""
 
 REFUSED = ("The daily pass of this agent is set to work without the screens, so this tool does not "
            "answer in it. Write the record of the day from the times of the recordings, which "

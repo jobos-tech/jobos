@@ -48,7 +48,8 @@ class TheGuide(Case):
                   f"in the last {kept.LOOKED_AT // 3600} hours",
                   f"the first {kept.PREVIEW} characters of each message and of what you wrote "
                   "after it go to the agent's AI provider every day",
-                  "This has no switch of its own.", "The pass writes no reply.")
+                  "This has no switch of its own.", "The pass writes no reply.",
+                  "So such a pass does not look at the messages that JobOS set aside either.")
         self.assertNotIn("reply", drafts.WRITERS["pass"])
 
     def test_who_else_stores_nothing(self):

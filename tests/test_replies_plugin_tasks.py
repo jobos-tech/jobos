@@ -5,7 +5,7 @@ import json
 import unittest
 from unittest import mock
 
-from jobos.hermes_plugin import tasks, tools
+from jobos.hermes_plugin import evening, tasks, tools
 from jobos.server import app, drafts, rests, tasks_api
 from jobos.server.refused import Refused
 from tests import replies_plugin_case
@@ -109,7 +109,7 @@ class TheList(replies_plugin_case.Case):
         self.filed()
         self.tasks()
         self.tasks(list="open")
-        self.tasks(task=0, list="answered")
+        self.tasks(task=None, list="answered")
         self.assertEqual(self.asked(), [("GET", "tasks", {"state": state, "as": "chat"})
                                         for state in ("open", "open", "answered")])
 
@@ -180,7 +180,9 @@ class OneTask(replies_plugin_case.Case):
         self.store.tasks.mine("acme", task)
         with self.store.transaction() as db:
             db.execute("UPDATE drafts SET state = 'superseded', back = 'shorter', back_at = 1")
-        self.assertEqual(self.tasks(task=task)["word"], {"word": "shorter", "text": REPLY})
+        given = self.tasks(task=task)
+        self.assertEqual((given["word"], given["before"]), ("shorter", REPLY))
+        self.assertFalse({"word", "before"} & set(self.tasks(task=self.filed(second=90))))
 
     def test_what_a_reply_rests_on_goes_back_as_it_is_given(self):
         """The person can ask for a shorter reply in another chat, where the agent knows nothing of
@@ -214,10 +216,22 @@ class OneTask(replies_plugin_case.Case):
                 self.assertEqual(self.tasks(task=number)["error"],
                                  f"This job has no task {number}.")
         self.assertNotIn("failed", self.tasks(task=99))
-        for number in ("the first", "12 and 13", [12]):
+
+    def test_only_a_task_that_is_left_out_gives_the_list(self):
+        """A model that names a task and gets the list instead takes that for its answer."""
+        task = self.filed()
+        self.asked()
+        for number in (0, "", [], {}, False, "the first", "12 and 13", [task]):
             with self.subTest(number=number):
-                self.assertEqual(self.tasks(task=number)["error"],
-                                 f"`task` is {number!r}, which is not the number of a task.")
+                given = self.tasks(task=number)
+                self.assertEqual(given["error"], f"`task` is {number!r}, and is the number of one "
+                                                 "task, such as 12. Without it the tasks are "
+                                                 "listed.")
+                self.assertNotIn("tasks", given)
+        self.assertEqual(self.asked(), [])
+        for args in ({}, {"task": None}):       # as a model fills in what it leaves out
+            with self.subTest(args=args):
+                self.assertEqual([one["task"] for one in self.tasks(**args)["tasks"]], [task])
 
     def test_the_letters_of_every_script_stand_as_they_are(self):
         text = "Hat Zoë die \u0417\u0430\u043f\u0438\u0441\u043a\u0430 \u4e09\u6708?"
@@ -225,19 +239,22 @@ class OneTask(replies_plugin_case.Case):
         for args in ({}, {"task": task}):
             self.assertIn(text, self.context.tools["jobos_tasks"][2](args, session_id="s1"))
 
-    def test_a_pass_without_the_screens_is_given_nothing_that_stood_on_one(self):
-        at, task = self.screen("204 boxes in all"), self.filed()
-        self.stored(task, outcome="to_do", to_do="count again", rests_on=[
-            {"from": "screen", "at": at, "quote": "204 boxes in all"},
-            {"from": "chat", "quote": "the count of the north shelves"}])
+    def test_a_pass_without_the_screens_has_nothing_of_the_chats(self):
+        """Neither from the list nor from the refusal of a quote, which says what stands there."""
+        self.wrote(message(60, ASKED), own(90, "I'll count them again tomorrow."))
+        [task] = self.tasks(list="answered", run=PASS)["tasks"]
+        self.asked()
         self.context.settings["evening_screens"] = "without"
-        for run, kinds in ((None, ["screen", "chat"]), (PASS, ["chat"])):
-            with self.subTest(run=run):
-                given = self.tasks(task=task, run=run)
-                self.assertEqual([one["from"] for one in given["stands"]["rests_on"]], kinds)
-                self.assertEqual("204 boxes" in json.dumps(given), run is None)
-        self.context.settings["evening_screens"] = ""
-        self.assertIn("204 boxes", json.dumps(self.tasks(task=task, run=PASS)))
+        wrong = [{"from": "chat", "quote": "I will count them again tomorrow"}]
+        for given in (self.tasks(list="answered", run=PASS),
+                      self.tasks(task=task["task"], run=PASS),
+                      self.call("jobos_settle", tasks=[task["task"]], outcome="to_do",
+                                to_do="count", rests_on=wrong)):
+            self.assertEqual(given, {"error": evening.REFUSED})
+        self.assertEqual(self.asked(), [])
+        self.assertIn("tasks", self.tasks())
+        self.assertIn("count them again", self.settle(task["task"], outcome="to_do", to_do="count",
+                                                      rests_on=wrong)["error"])
 
 
 class WhatWasGiven(replies_plugin_case.Case):
@@ -252,6 +269,23 @@ class WhatWasGiven(replies_plugin_case.Case):
         for nothing in (self.seen(other), self.seen(task, chat="s2"), self.seen(task, chat=""),
                         self.seen(task, job="globex")):
             self.assertIsNone(nothing)
+
+    def test_an_answer_that_failed_was_not_given(self):
+        """The reply rests on a meeting, which is looked up after the talk was read. Where that
+        fails the agent has the talk as it was before, and no reply to what came since."""
+        meeting, task = self.held(), self.filed()
+        self.stored(task, rests_on=[{"from": "meeting", "id": meeting["id"], "quote": QUOTE}])
+        self.tasks(task=task)
+        was = self.seen(task)
+        self.wrote(message(120, "Leave the returns out, please."))
+        with mock.patch.object(app.Service, "meetings", side_effect=ValueError):
+            self.assertIs(self.tasks(task=task)["failed"], True)
+        self.assertEqual(self.seen(task), was)
+        refused = self.settle(task)
+        self.assertEqual((refused["code"], [one["text"] for one in refused["said"]]),
+                         ("went_on", ["Leave the returns out, please."]))
+        self.tasks(task=task)
+        self.assertNotEqual(self.seen(task), was)
 
     def test_the_list_keeps_nothing(self):
         task = self.filed()

@@ -3861,9 +3861,8 @@ statement: `pass` in a run of the job `jobos-evening`, `chat` where there is no 
 The server takes nothing from the last. `follows` is the meeting whose record a run is to write,
 where the plugin made the job for that, and empty everywhere else. `look` is the number of the look
 for which a run was started ([A reply to a colleague](#a-reply-to-a-colleague)), and 0 in every
-other call. `no_screens` is the sentence with which a pass that is kept from the screens is refused
-them. `chat` is the session that Hermes names, and `agent` the name by which the server tells the
-person who read something. `jobos mcp` gives `mcp` as the writer and names no chat, because one
+other call. `chat` is the session that Hermes names, and `agent` the name by which the server tells
+the person who read something. `jobos mcp` gives `mcp` as the writer and names no chat, because one
 program serves one agent.
 
 A meeting's record carries the `wording` of the transcript that the agent read, by which the server
@@ -3932,8 +3931,9 @@ Behind the statements the pass looks once at the tasks that the server set aside
 last 24 hours, because the person wrote in that chat afterward or because the message has a word or
 two. `jobos_tasks` gives it what was asked and what the person wrote, and it says with
 `jobos_settle` what that was. "Sure, I'll send it tomorrow" would otherwise end as a question that
-was answered, and what was promised there would stand nowhere. The step has no setting: where a
-reader delivers chats, these words go to the provider of the agent's model with each pass.
+was answered, and what was promised there would stand nowhere. The step has no setting of its own:
+where a reader delivers chats, these words go to the provider of the agent's model with each pass,
+but for one that is kept from the screens.
 
 Each time Hermes loads the plugin, `register` registers the skill and starts a thread,
 `jobos-evening`, that brings the job in line with the settings `evening`, `evening_screens` and
@@ -3985,10 +3985,12 @@ the last answer of a run. The skill's last step says what that is: a message in 
 `[SILENT]` alone where a scheduled run found nothing to record, which Hermes does not send.
 
 With the setting `evening_screens` a person keeps the screens from the pass. `jobos_activity`,
-`jobos_search`, `jobos_screen`, `jobos_work` and `jobos_name_work` then refuse in a run of the job
-`jobos-evening`, before the server is asked for anything. This is a check in the code: the job's
-prompt also says that the pass does not ask what stood on the screens, but a model can be talked out
-of a request by what it reads.
+`jobos_search`, `jobos_screen`, `jobos_work`, `jobos_name_work`, `jobos_tasks` and `jobos_settle`
+then refuse in a run of the job `jobos-evening`, before the server is asked for anything. This is a
+check in the code: the job's prompt also says that the pass does not ask what stood on the screens,
+but a model can be talked out of a request by what it reads. The last two are for the messages of
+the person's chats. Whoever keeps the screens from the pass does not expect those words to go to the
+provider of the model there either, and the refusal of a quote would have some of them.
 `jobos_said` still answers: what it finds is in the transcripts, which the pass reads in any case.
 Which job is running is Hermes's own word, `current_cron_execution`, asked at every call and on the
 thread on which Hermes calls the tool. Hermes binds it to the context of a run before it makes the
@@ -4115,9 +4117,15 @@ sentences as they are. Nothing here sends anything: a reply is a draft until the
 The server takes a reply to the conversation that its writer was given, and to no other. With each
 task it says what that was, and wants to hear it again with the reply. The plugin keeps it by chat,
 job and task, the newest 500 of them, so that no model has to carry it from the one tool to the
-other. A reply from a chat that was given none of its tasks does not go to the server. Where the
-conversation went on meanwhile, the refusal has what came, and what the server says of the
-conversation now. The plugin keeps that for the next reply and does not show it to the model.
+other. It does so once the whole answer is made: an agent that is told of a failure instead was not
+given the talk, and a reply to what it does not know has to be refused. A reply from a chat that was
+given none of its tasks does not go to the server. Where the conversation went on meanwhile, the
+refusal has what came, and what the server says of the conversation now. The plugin keeps that for
+the next reply and does not show it to the model.
+
+Where the person sent a reply back, the server gives what they said of it together with that reply.
+The plugin takes the two apart, as `word` and `before`. The skill has the agent follow `word`, and a
+reply can repeat what somebody else wrote.
 
 Who may store what is the server's to say. The plugin says who writes, by what Hermes says of the
 call and never by what a model says of itself:
@@ -4142,10 +4150,6 @@ the look is about, whatever its model asks for, and `jobos_settle` sends its num
 result. `jobos_remember`, `jobos_add_statements` and `jobos_name_work` refuse in every run of that
 name, whoever made its job. What a look reads was written by others, and a message can ask a model
 for anything. So this is held around the tools, and not by a sentence of the skill.
-
-A reply can rest on what stood on a screen. In a pass that is kept from the screens `jobos_tasks`
-leaves such a passage out, and a result that names one does not go to the server: its refusal of a
-quote that is nearly right says what stood there.
 
 ### Counting what the agent asks of a model
 
