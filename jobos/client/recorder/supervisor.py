@@ -1721,13 +1721,16 @@ class Ring:
         """Wait for the next pass, or until the process is told to end, and look in the meantime who
         uses the sound (`look`). The next pass comes as soon as a call is over. While the sound's
         writer has not begun its file, it comes as soon as it has, so that the file before it is
-        sent soon (`ask`)."""
+        sent soon (`ask`). And it comes as soon as the person has paused what is recorded: the
+        menu and the command tell them at once that nothing is."""
         sound = self.writers[1]
         awaited = sound.alive() and not sound.begun()
         for _ in range(int(seconds * 4)):
             if self.stop_flag or awaited and sound.begun() or self.look():
                 return
             time.sleep(0.25)
+            if self.signal_text and self.stopped_since():
+                return
 
     def run(self) -> int:
         """Make passes until the process is told to end, then close the files and say so in

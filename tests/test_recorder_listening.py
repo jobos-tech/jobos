@@ -670,6 +670,33 @@ class WhatTheRecorderDoes(recorders.Case):
         self.one_pass()
         self.assertEqual(rests(begins_at=2), 2)
 
+    def test_a_pass_comes_as_soon_as_the_person_pauses_what_is_recorded(self):
+        flag = Path(self.cfg["pause_path"])
+
+        def rests(made, pauses_at=None):
+            """How many quarters of a second the recorder waits, where the pause comes in one."""
+            waits = []
+
+            def sleep(seconds):
+                waits.append(seconds)
+                if len(waits) == pauses_at:
+                    flag.touch()
+
+            with mock.patch.object(S, "time", SimpleNamespace(sleep=sleep)):
+                made.rest(S.PASS_SECONDS)
+            return len(waits)
+
+        self.one_pass()
+        self.assertEqual(rests(self.made), 20)
+        self.assertEqual(rests(self.made, pauses_at=3), 3)
+        self.one_pass(sig="")
+        self.assertEqual(rests(self.made), 20, "the pause is in force by now")
+        flag.unlink()
+        without = self.new_ring(root=os.path.join(self.tmp, "another"), capture="none")
+        self.assertIsNone(without.capture)
+        without.signal_text = ":7"
+        self.assertEqual(rests(without, pauses_at=5), 5, "also where no module records")
+
     def test_the_status_says_since_when_the_far_side_is_quiet_while_the_sound_is_recorded(self):
         self.made.listening.report = lambda t: {"quiet_since": T0 + 50}
         self.assertEqual(self.one_pass()["audio"]["quiet_since"], T0 + 50)
