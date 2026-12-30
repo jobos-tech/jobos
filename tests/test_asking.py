@@ -1,0 +1,628 @@
+"""The questions that a person asks their own agent on the server's page (`jobos.server.asking`),
+with a stand-in for `hermes`. What the listener makes of them is in `tests/test_asking_requests.py`.
+"""
+
+import os
+import re
+import stat
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from jobos import accounts, connect, files
+from jobos.hermes_plugin import evening
+from jobos.server import asking
+from jobos.server.refused import Refused
+from tests.asking_case import Case, gone
+
+POSIX = os.name == "posix"
+
+
+class Answers(Case):
+    """The way of a question to the agent and back."""
+
+    def test_the_answer_of_the_agent_stands_under_the_question(self):
+        self.clock.now = 1000.5
+        asked = self.ask("tell The pilot begins on Monday.")
+        self.assertEqual({key: asked[key] for key in ("number", "question", "at", "answer")},
+                         {"number": 1, "question": "tell The pilot begins on Monday.",
+                          "at": 1000.5, "answer": ""})
+        self.assertIn(asked["state"], ("looking", "answered"))
+        self.clock.now = 1012.5
+        self.assertEqual(self.over(), {
+            "number": 1, "question": "tell The pilot begins on Monday.", "at": 1000.5,
+            "state": "answered", "answer": "The pilot begins on Monday.", "read": [],
+            "says": "", "does": ""})
+
+    def test_the_question_is_given_on_the_standard_input_and_stands_in_no_command_line(self):
+        self.answered('tell "$(id)" `id` \u00e9\n--toolsets terminal')
+        [call] = self.calls()
+        self.assertEqual(call["said"], 'tell "$(id)" `id` \u00e9\n--toolsets terminal')
+        self.assertEqual(call["words"], [
+            "-p", "default", "chat", "-Q", "--query-file", "-", "--source", "tool", "--toolsets",
+            ",".join(evening.TOOLSETS)])
+
+    def test_it_has_the_tools_of_jobos_and_no_others(self):
+        """The same as a run that nobody watches (`evening.TOOLSETS`)."""
+        self.assertEqual(evening.TOOLSETS[0], "jobos")
+        self.answered("tell a")
+        words = self.calls()[0]["words"]
+        self.assertEqual(words[words.index("--toolsets") + 1].split(","), list(evening.TOOLSETS))
+
+    def test_the_agent_works_in_an_empty_directory_of_this_account_alone(self):
+        """Hermes reads an AGENTS.md of the directory in which it is started into the chat."""
+        self.answered("tell a")
+        [call] = self.calls()
+        self.assertTrue(os.path.samefile(call["cwd"], self.dirs.state / "ask"))
+        self.assertEqual(call["holds"], [])
+        if POSIX:
+            self.assertEqual(stat.S_IMODE(os.stat(call["cwd"]).st_mode), 0o700)
+
+    def test_it_is_the_agent_that_has_the_job_and_the_one_that_got_it_last(self):
+        other = self.place / "hermes" / "profiles" / "work"
+        other.mkdir(parents=True)
+        (other / "config.yaml").write_text("")
+        files.write_json(self.dirs.config / "agents.json", [
+            {"home": str(self.home), "profile": None, "job": "acme"},
+            {"home": str(other), "profile": "work", "job": "acme"},
+            {"home": str(self.home), "profile": None, "job": "globex"}])
+        self.answered("tell a")
+        [call] = self.calls()
+        self.assertEqual((call["words"][:2], call["home"]), (["-p", "work"], str(self.home)))
+
+    def test_a_second_question_goes_on_in_the_same_chat(self):
+        """Hermes keeps the toolsets of a chat, and takes the same ones again."""
+        self.answered("tell a")
+        self.assertEqual(self.answered("recall it"), "tell a | recall it")
+        first, second = self.calls()
+        self.assertEqual(second["words"], [*first["words"], "--resume", self.chat()])
+        self.assertEqual([one["number"] for one in self.asking.told("acme")["questions"]], [1, 2])
+
+    def test_a_chat_that_the_person_has_deleted_is_begun_anew(self):
+        """The page itself tells them how."""
+        self.answered("tell a")
+        (self.place / "chats" / f"{self.chat()}.json").unlink()
+        self.assertEqual(self.answered("recall it"), "recall it")
+        self.assertEqual(self.answered("recall both"), "recall it | recall both")
+        self.assertEqual(len(self.calls()), 4)
+
+    def test_two_jobs_have_two_chats_and_see_nothing_of_each_other(self):
+        other = self.place / "other"
+        other.mkdir()
+        (other / "config.yaml").write_text("")
+        self.answered("tell a")
+        files.write_json(self.dirs.config / "agents.json", [
+            {"home": str(self.home), "profile": None, "job": "acme"},
+            {"home": str(other), "profile": None, "job": "globex"}])
+        self.on("globex")
+        self.assertEqual(self.answered("recall it", "globex"), "recall it")
+        self.assertEqual([one["question"] for one in self.asking.told("acme")["questions"]],
+                         ["tell a"])
+        self.assertEqual(self.last("globex")["number"], 1)
+
+    def test_the_answer_is_text_without_what_is_written_for_a_terminal(self):
+        self.assertEqual(self.answered("bytes"), "a \ufffd b red end\nnext")
+
+    def test_an_answer_without_end_is_cut_and_says_so(self):
+        found = self.answered("much")
+        self.assertLessEqual(len(found.encode()), asking.ANSWER_BYTES + 100)
+        self.assertGreater(len(found.encode()), asking.ANSWER_BYTES - 10)
+        self.assertTrue(found.endswith("(The answer is longer. This is its beginning.)"))
+
+    def test_no_more_of_an_answer_is_held_than_is_shown(self):
+        ours, its = os.pipe()
+        output = asking._Output(os.fdopen(ours, "rb", buffering=0))
+        with os.fdopen(its, "wb") as writes:
+            for _ in range(40):
+                writes.write(b"x" * 65536)
+        self.assertEqual(len(output.taken()), asking.ANSWER_BYTES + 1)
+
+    def test_another_agent_that_is_given_the_job_gets_a_chat_of_its_own(self):
+        """Its answers stand below those of the one before."""
+        self.answered("tell a")
+        other = self.place / "other"
+        other.mkdir()
+        (other / "config.yaml").write_text("")
+        self.has("acme", home=other)
+        self.assertEqual(self.answered("recall it"), "recall it")
+        self.assertEqual([one["answer"] for one in self.asking.told("acme")["questions"]],
+                         ["a", "recall it"])
+
+    def test_a_program_that_the_agent_leaves_running_holds_up_no_answer(self):
+        began = time.monotonic()
+        self.assertEqual(self.answered("leaves The gateway."), "The gateway.")
+        self.assertLess(time.monotonic() - began, 20)
+        self.assertTrue(any(not gone(pid) for pid in self.pids()), "and it is not ended")
+
+    def test_where_the_chat_can_be_deleted_is_told_once_hermes_has_named_it(self):
+        self.assertEqual(self.asking.told("acme")["forget"], "")
+        self.answered("tell a")
+        self.assertEqual(self.asking.told("acme")["forget"],
+                         f"hermes -p default sessions delete {self.chat()}")
+
+    def test_what_hermes_says_of_its_chat_is_taken_in_its_own_form_alone(self):
+        for said, taken in (("session_id: 20260314_101700_ab12cd\n", "20260314_101700_ab12cd"),
+                            ("x\nsession_id: a; rm -rf b\n", ""), ("session_id: \n", ""),
+                            ("session_id: --yes\n", ""), ("it said session_id: ab\n", ""),
+                            (f"\nsession_id: local-{'0f' * 32}\n", f"local-{'0f' * 32}"),
+                            ("session_id: old\nsession_id: new\n", "new")):
+            with self.subTest(said=said):
+                self.assertEqual(asking._session_in(said), taken)
+
+
+class Apart(Case):
+    """Hermes's gateway, which the command starts where none runs, is not JobOS's to end."""
+
+    OWN = f"0::/user.slice/user-1000.slice/user@{1000}.service/app.slice/"
+    SERVICE = f"{OWN}jobos-server.service\n"
+
+    def before(self, group, found="/usr/bin/systemd-run"):
+        """What stands before the command for a server in this group of processes."""
+        own = self.root / "cgroup"
+        own.write_text(group)
+        with mock.patch.object(asking.shutil, "which", return_value=found):
+            return asking._apart(own)
+
+    def test_from_a_service_of_the_person_it_gets_a_scope_of_its_own(self):
+        """systemd ends all that stands in a service with the service."""
+        for group in (self.SERVICE, "12:pids:/user.slice\n1:name=systemd:" + self.SERVICE[3:]):
+            with self.subTest(group=group):
+                command = self.before(group)
+                self.assertEqual(command[:3], ["/usr/bin/systemd-run", "--user", "--scope"])
+                self.assertEqual(command[-1], "--")
+
+    def test_anywhere_else_nothing_stands_before_it(self):
+        for group in (f"{self.OWN}term-1.scope\n",
+                      "0::/user.slice/user-1000.slice/session-2.scope\n",
+                      "0::/system.slice/jobos.service\n", "0::/\n", ""):
+            with self.subTest(group=group):
+                self.assertEqual(self.before(group), [])
+        self.assertEqual(self.before(self.SERVICE, None), [], "no such program")
+        self.assertEqual(asking._apart(self.root / "nowhere"), [], "a system without groups")
+
+    @unittest.skipUnless(POSIX, "needs env")
+    def test_the_question_is_asked_there(self):
+        with mock.patch.object(asking, "_apart", return_value=["/usr/bin/env", "APART=yes"]):
+            self.answered("tell a")
+        self.assertEqual(self.calls()[0]["apart"], "yes")
+
+
+class Bounds(Case):
+    def refused(self, code, text, job="acme"):
+        with self.assertRaises(Refused) as raised:
+            self.asking.ask(job, text)
+        self.assertEqual(raised.exception.code, code)
+        return raised.exception
+
+    def test_what_is_no_question_is_refused(self):
+        for text in (None, 7, ["a"], "", " \n\t ", "\u200b"):
+            with self.subTest(text=text):
+                self.assertEqual(self.refused("bad_question", text).status, 400)
+        self.assertEqual(self.asking.told("acme")["questions"], [])
+
+    def test_a_question_has_so_many_characters_at_the_most(self):
+        self.assertEqual(asking.CHARACTERS, 4000)
+        self.assertEqual(self.answered("tell " + "\u20ac" * 3995), "\u20ac" * 3995)
+        found = self.refused("bad_question", "tell " + "\u20ac" * 3996)
+        self.assertNotIn("\u20ac", str(found), "the refusal has no word of the question")
+
+    def test_half_a_character_ends_nothing(self):
+        self.assertEqual(self.answered("tell a\ud800b"), "a\ufffdb")
+
+    def test_one_question_of_a_job_is_answered_at_a_time(self):
+        self.ask("wait The first.")
+        self.waits()
+        self.assertEqual(self.refused("asking", "tell b").status, 409)
+        (self.place / "go").touch()
+        self.assertEqual(self.over()["answer"], "The first.")
+        self.assertEqual(self.answered("tell b"), "b")
+
+    def test_two_that_ask_at_the_same_moment_have_one_question(self):
+        begin, outcomes = threading.Barrier(8), []
+
+        def ask():
+            begin.wait()
+            try:
+                self.asking.ask("acme", "wait a")
+                outcomes.append("asked")
+            except Refused as refused:
+                outcomes.append(refused.code)
+        threads = [threading.Thread(target=ask) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(sorted(outcomes), ["asked"] + ["asking"] * 7)
+        self.waits()
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_another_job_can_ask_meanwhile(self):
+        self.ask("wait a")
+        self.waits()
+        with mock.patch.object(self.asking, "_agent", return_value={
+                "home": str(self.home), "profile": None, "job": "globex"}):
+            self.on("globex")
+            self.assertEqual(self.answered("tell b", "globex"), "b")
+        self.assertEqual(self.last()["state"], "looking")
+
+    def test_so_many_questions_of_a_job_are_held_and_the_oldest_go(self):
+        with mock.patch.object(asking, "MOST", 3):
+            for number in range(5):
+                self.answered(f"tell {number}")
+        self.assertEqual([(one["number"], one["answer"]) for one in
+                          self.asking.told("acme")["questions"]], [(3, "2"), (4, "3"), (5, "4")])
+
+    def test_a_question_goes_a_day_after_it_was_asked(self):
+        self.answered("tell a")
+        self.clock.now += 3600
+        self.answered("tell b")
+        self.clock.now += 23 * 3600 - 1
+        self.asking.forget()
+        self.assertEqual([one["question"] for one in self.asking.told("acme")["questions"]],
+                         ["tell a", "tell b"])
+        self.clock.now += 1
+        self.asking.forget()
+        self.assertEqual(len(self.asking._asked["acme"]), 1, "it is not held any more")
+        self.assertEqual([one["question"] for one in self.asking.told("acme")["questions"]],
+                         ["tell b"])
+        self.clock.now += 3600
+        self.asking.forget()
+        self.assertEqual((self.asking._asked, self.asking._chats), ({}, {}))
+        self.assertEqual(self.answered("recall it"), "recall it", "in a new chat")
+
+    def test_nobody_is_shown_a_question_that_is_a_day_old_and_not_gone_yet(self):
+        self.answered("tell a")
+        self.clock.now += 24 * 3600
+        self.assertEqual(self.asking.told("acme")["questions"], [])
+
+    def test_one_that_is_being_answered_does_not_go(self):
+        self.ask("wait a")
+        self.waits()
+        self.clock.now += 25 * 3600
+        self.asking.forget()
+        self.assertEqual(self.last()["state"], "looking")
+
+    def test_they_are_forgotten_by_themselves(self):
+        self.answered("tell a")
+        stop = threading.Event()
+        thread = asking.start(self.asking, stop, every=0.02)
+        self.addCleanup(thread.join)
+        self.addCleanup(stop.set)
+        self.clock.now += 24 * 3600
+        self.until(lambda: not self.asking._asked, "the end of the day")
+
+
+class Ends(Case):
+    """Whatever ends a question ends the program with it, and what that has started."""
+
+    SETTLES = 1.0
+
+    def deaf(self):
+        """An agent that no interrupt reaches is at a question, with a program of its own."""
+        self.ask("deaf")
+        self.waits()
+        pids = self.pids()
+        self.assertGreaterEqual(len(pids), 2)
+        return pids
+
+    def all_gone(self, pids):
+        self.until(lambda: all(map(gone, pids)), "the end of the programs")
+
+    def test_stop_interrupts_it(self):
+        self.ask("wait a")
+        self.waits()
+        with mock.patch.object(asking, "SETTLES", 600):
+            self.asking.stop("acme", 1)
+            self.assertIn(self.last()["state"], ("stopping", "stopped"))
+            found = self.over()
+        self.assertEqual((found["state"], found["answer"]), ("stopped", ""))
+        self.assertTrue(found["says"])
+        self.all_gone(self.pids())
+
+    @unittest.skipUnless(POSIX, "Windows has no interrupt for a program without a window")
+    def test_the_chat_goes_on_after_a_question_that_was_interrupted(self):
+        self.answered("tell a")
+        self.ask("wait b")
+        self.waits()
+        self.asking.stop("acme", 2)
+        self.over()
+        self.assertEqual(self.answered("recall it"), "tell a | wait b | recall it")
+
+    def test_one_that_takes_no_interrupt_is_ended_with_all_that_it_started(self):
+        pids = self.deaf()
+        self.asking.stop("acme", 1)
+        self.assertEqual(self.over()["state"], "stopped")
+        self.all_gone(pids)
+
+    def test_after_that_the_next_question_begins_a_new_chat(self):
+        """The turn that was ended can be at work in Hermes's gateway still, and the chat waits for
+        it."""
+        self.answered("tell a")
+        self.ask("deaf")
+        self.waits()
+        self.asking.stop("acme", 2)
+        self.over()
+        self.assertIn(self.chat(), self.asking.told("acme")["forget"], "the way to delete it stays")
+        self.assertEqual(self.answered("recall it"), "recall it")
+
+    def test_stop_is_for_the_question_that_the_person_saw(self):
+        self.answered("tell a")
+        self.ask("wait b")
+        self.waits()
+        for number in (1, 3, None, "2", True):
+            with self.subTest(number=number):
+                self.asking.stop("acme", number)
+                self.assertEqual(self.last()["state"], "looking")
+        self.asking.stop("globex", 2)
+        self.assertEqual(self.last()["state"], "looking")
+        self.asking.stop("acme", 2)
+        self.assertEqual(self.over()["state"], "stopped")
+
+    def test_a_number_that_is_none_stops_nothing(self):
+        """In JSON `true` is a value of its own, and to Python it is a 1."""
+        self.ask("wait a")
+        self.waits()
+        self.asking.stop("acme", True)
+        self.assertEqual(self.last()["state"], "looking")
+
+    def test_after_the_longest_time_it_is_ended_and_the_page_says_so(self):
+        self.assertEqual(asking.LONGEST, self.LONGEST)
+        with mock.patch.object(asking, "LONGEST", 1.5):
+            pids = self.deaf()
+            found = self.over()
+        self.assertEqual(found["state"], "failed")
+        self.assertIn("five minutes", found["says"])
+        self.all_gone(pids)
+
+    def test_the_time_counts_what_is_asked_of_hermes_before_the_question(self):
+        (self.place / "slow").touch()
+        with mock.patch.object(asking, "LONGEST", 1.0):
+            self.ask("tell a")
+            found = self.over()
+        self.assertIn("five minutes", found["says"])
+        self.all_gone(self.pids())
+        self.assertEqual(self.calls(), [])
+
+    def test_the_server_takes_them_with_it(self):
+        pids = self.deaf()
+        stop = threading.Event()
+        thread = asking.start(self.asking, stop)
+        self.assertTrue(thread.is_alive())
+        stop.set()
+        thread.join(30)
+        self.assertFalse(thread.is_alive())
+        self.assertTrue(all(map(gone, pids)), "they are gone when the thread is")
+        with self.assertRaises(Refused) as raised:
+            self.asking.ask("acme", "tell a")
+        self.assertEqual((raised.exception.status, raised.exception.code), (503, "ending"))
+
+    def test_a_question_that_begins_as_the_server_ends_is_ended_too(self):
+        """The thread of the question had not started its program when the server ended."""
+        ends = threading.Event()
+        command = accounts.hermes_command
+
+        def late():
+            ends.wait(20)
+            return command()
+        with mock.patch.object(accounts, "hermes_command", side_effect=late), \
+                mock.patch.object(asking.subprocess, "Popen") as program:
+            self.asking.ask("acme", "deaf")
+            ending = threading.Thread(target=self.asking.end)
+            ending.start()
+            time.sleep(0.2)
+            ends.set()
+            ending.join(30)
+        self.assertFalse(ending.is_alive())
+        program.assert_not_called()
+
+
+class Failures(Case):
+    """An agent that ends without an answer."""
+
+    def test_one_that_says_nothing(self):
+        self.ask("empty")
+        found = self.over()
+        self.assertEqual((found["state"], found["answer"]), ("failed", ""))
+        self.assertEqual(found["does"], "hermes -p default chat")
+
+    def test_what_it_printed_before_it_failed_is_no_answer(self):
+        (self.place / "fails.txt").write_text("something that JobOS knows nothing of")
+        self.ask("fails")
+        found = self.over()
+        self.assertEqual((found["state"], found["answer"]), ("failed", ""))
+        self.assertIn("without an answer", found["says"])
+        self.assertNotIn("knows nothing of", found["says"])
+
+    def test_the_next_question_begins_a_new_chat(self):
+        """What is wrong can be the chat itself, and then no question in it is ever answered."""
+        self.answered("tell a")
+        self.ask("empty")
+        self.over()
+        self.assertEqual(self.answered("recall it"), "recall it")
+
+
+class Hindered(Case):
+    """Where nothing can be asked, the page says so before anybody types."""
+
+    def hindered(self, job="acme"):
+        told = self.asking.told(job)["hindered"]
+        with self.assertRaises(Refused) as raised:
+            self.asking.ask(job, "tell a")
+        self.assertEqual((raised.exception.status, str(raised.exception)), (409, told["says"]))
+        self.assertEqual(raised.exception.more, {"does": told["does"]})
+        self.assertEqual(self.calls(), [])
+        self.assertEqual(self.asking.told(job)["questions"], [])
+        return told
+
+    def test_nothing_stands_in_the_way_of_an_agent_that_has_the_job(self):
+        self.assertIsNone(self.asking.told("acme")["hindered"])
+
+    def test_no_agent_has_the_job(self):
+        told = self.hindered("globex")
+        self.assertEqual(told["does"], "jobos hermes install globex")
+        self.assertIn("No agent has this job yet", told["says"])
+
+    def test_only_an_agent_that_is_no_hermes_has_it(self):
+        entries = [connect.Entry(agent, job, "/x", {}) for agent, job in (
+            ("claude-code", "globex"), ("codex", "globex"), ("cursor", "acme"))]
+        with mock.patch.object(connect, "entries", return_value=entries):
+            told = self.hindered("globex")
+        self.assertEqual(told["does"], "")
+        self.assertIn(connect.AGENTS["claude-code"].name, told["says"])
+        self.assertIn(connect.AGENTS["codex"].name, told["says"])
+        self.assertNotIn(connect.AGENTS["cursor"].name, told["says"])
+
+    def test_the_agent_is_gone(self):
+        self.has("acme", home=self.root / "nowhere")
+        told = self.hindered()
+        self.assertEqual(told["does"], "jobos hermes install acme")
+        self.assertIn("Hermes", told["says"])
+
+    def test_the_command_is_gone(self):
+        with mock.patch.object(accounts, "hermes_command", side_effect=lambda: None):
+            self.assertEqual(self.hindered()["does"], "jobos hermes install acme")
+
+    def test_an_agent_with_a_name_is_named_in_the_command(self):
+        self.has("acme", profile="work", home=self.root / "nowhere")
+        self.assertEqual(self.hindered()["does"], "jobos hermes install acme --profile work")
+
+
+class NotThisAgentAnyMore(Case):
+    """An agent that looks into another job by now is not asked: what it answered would be of that
+    job, on the page of this one."""
+
+    def fails(self, does="jobos hermes install acme"):
+        self.ask("tell a")
+        found = self.over()
+        self.assertEqual((found["state"], found["does"], found["answer"]), ("failed", does, ""))
+        self.assertEqual(self.calls(), [], "it was asked nothing")
+        return found["says"]
+
+    def test_it_was_set_to_another_job(self):
+        self.on("globex")
+        self.assertIn("another job", self.fails())
+
+    def test_it_was_set_to_another_jobos(self):
+        self.on(state_file=str(self.root / "elsewhere" / "server.json"))
+        self.assertIn("another job", self.fails())
+
+    def test_the_plugin_is_off_or_gone(self):
+        entry = {"jobos": {"settings": {"job": "acme",
+                                        "state_file": str(self.dirs.state / "server.json")}}}
+        for plugins in (None, {}, {"enabled": ["other"], "entries": entry},
+                        {"enabled": ["jobos"], "disabled": ["jobos"], "entries": entry},
+                        {"enabled": ["jobos"]}, {"enabled": "jobos", "entries": entry}):
+            with self.subTest(plugins=plugins):
+                self.plugins(plugins)
+                self.assertIn("none of JobOS's tools", self.fails())
+
+    def test_a_job_that_hermes_keeps_in_quotes_is_the_same_job(self):
+        self.on('"acme"')
+        self.assertEqual(self.answered("tell a"), "a")
+
+    def test_it_is_looked_at_again_only_where_the_settings_were_written_since(self):
+        for _ in range(2):
+            self.answered("tell a")
+        self.assertEqual(len(self.calls("config")), 1)
+        self.on("globex")
+        self.ask("tell a")
+        self.assertEqual(self.over()["state"], "failed")
+        self.assertEqual((len(self.calls("config")), len(self.calls())), (2, 2))
+
+
+class Read(Case):
+    """What the agent has read so far for the question, from the record of what agents have read."""
+
+    def leave(self, what, first=None, last=None, agent="Hermes", job="acme"):
+        self.store.reads.leave(job, agent, what, first, last, None)
+        self.store.reads.write()
+
+    def read(self):
+        return [(one["what"], one["said"], one["form"], one["first"], one["last"], one["times"])
+                for one in self.last()["read"]]
+
+    def test_it_is_told_while_the_agent_looks(self):
+        self.leave("statements")
+        self.clock.now += 1
+        self.ask("wait a")
+        self.waits()
+        self.assertEqual(self.read(), [])
+        self.leave("said", 1000.0, 1900.0)
+        for at in (2000.0, 2060.0, 2120.0):
+            self.clock.now += 1
+            self.leave("picture", at, at)
+        self.assertEqual(self.read(), [
+            ("said", "what was said in the meeting of {}", "start", 1000.0, 1900.0, 1),
+            ("picture", "3 pictures, {}", "span", 2000.0, 2120.0, 3)], "in the order of reading")
+
+    def test_it_is_that_of_the_agent_and_of_the_job(self):
+        self.ask("wait a")
+        self.waits()
+        self.leave("notes", agent="Claude Code")
+        self.leave("notes", job="globex")
+        self.assertEqual(self.read(), [])
+
+    def test_an_answer_has_none(self):
+        self.ask("wait a")
+        self.waits()
+        self.leave("notes")
+        self.assertEqual(len(self.read()), 1)
+        (self.place / "go").touch()
+        self.assertEqual(self.over()["read"], [])
+
+
+class Quiet(Case):
+    """Neither a question nor an answer stands in a log or in a file of JobOS."""
+
+    def everything(self):
+        found = []
+        for top in (self.dirs.config, self.dirs.data, self.dirs.state, self.root / "server.db",
+                    self.root / "server.db-wal"):
+            for path in [top] if top.is_file() else top.rglob("*"):
+                if path.is_file():
+                    found.append(path.read_bytes())
+        return b"\n".join(found)
+
+    def test_nothing_of_it_is_kept(self):
+        with self.assertLogs("jobos.server") as logged:
+            asking.log.warning("so that there is a line")
+            self.answered("tell Rutabaga")
+            (self.place / "fails.txt").write_text("Rutabaga")
+            self.ask("fails 1 Rutabaga")
+            self.over()
+        self.assertNotIn("Rutabaga", "\n".join(logged.output))
+        self.store.reads.write()
+        self.assertNotIn(b"Rutabaga", self.everything())
+
+    def test_an_error_of_our_own_is_a_line_without_a_word_of_it(self):
+        with self.assertLogs("jobos.server") as logged, \
+                mock.patch.object(asking, "_run", side_effect=ValueError("Rutabaga")):
+            self.ask("tell Rutabaga")
+            found = self.over()
+        self.assertEqual(found["state"], "failed")
+        self.assertTrue(found["says"])
+        self.assertNotIn("Rutabaga", "\n".join(logged.output))
+        self.assertIn("ValueError", "\n".join(logged.output))
+        self.assertEqual(self.answered("tell a"), "a", "the next one is asked")
+
+
+class Place(unittest.TestCase):
+    def test_the_uninstaller_knows_the_directory(self):
+        from jobos import own_files
+        from jobos.hermes_plugin import section
+        [row] = [row for row in own_files.TABLE["state"] if row.fits(section.PLACE)]
+        self.assertTrue(row.directory)
+        self.assertEqual(row.what, own_files.Class.WORKING)
+
+    def test_the_plugin_finds_the_directory_beside_the_file_that_it_is_given(self):
+        from jobos import paths
+        from jobos.hermes_plugin import section
+        dirs = paths._under(Path("root"))
+        self.assertEqual(asking.place(dirs), section.asked_in(
+            {"state_file": str(dirs.state / "server.json")}))
+
+
+if __name__ == "__main__":
+    unittest.main()

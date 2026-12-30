@@ -1,0 +1,292 @@
+"""What the tests of the questions on the page share: a stand-in for `hermes`, and a job whose agent
+it plays.
+
+The stand-in answers `hermes chat -Q --query-file -` and `hermes config get plugins --json` as
+Hermes Agent 1.1.2 does, with its refusals: a chat keeps the toolsets with which it began, and one
+that Hermes makes for a name has all of them. What it does with a question is said by the question
+itself, by its first word. Hermes keeps the chats, and so does the stand-in: `recall` gives every
+question of its chat.
+"""
+
+import json
+import os
+import signal
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from jobos import accounts, files, paths
+from jobos.server import asking
+from jobos.server.store import Store
+
+FAKE = '''"""`hermes`, played for the tests of the questions on the page.
+
+    python -I fake.py DIR WORDS...
+
+In DIR stand `plugins.json`, what the settings hold of the plugins, and `hermes/`, the agent's home.
+Each call leaves a file in `calls/`, and each program that was started one in `pids/`."""
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+for stream in (sys.stdout, sys.stderr):
+    # Windows gives a program an older encoding for a pipe, and Hermes puts UTF-8 in its place.
+    stream.reconfigure(encoding="utf-8", errors="replace")
+place, words = Path(sys.argv[1]), sys.argv[2:]
+said = sys.stdin.buffer.read().decode("utf-8") if "--query-file" in words else ""
+(place / "calls").mkdir(exist_ok=True)
+(place / "pids").mkdir(exist_ok=True)
+call = {"words": words, "said": said, "cwd": os.getcwd(), "home": os.environ.get("HERMES_HOME"),
+        "apart": os.environ.get("APART"), "holds": sorted(os.listdir()), "pid": os.getpid()}
+number = len(list((place / "calls").iterdir()))
+(place / "calls" / f"{number:03}.tmp").write_text(json.dumps(call))
+os.replace(place / "calls" / f"{number:03}.tmp", place / "calls" / f"{number:03}.json")
+
+
+def started(pid):
+    (place / "pids" / str(pid)).touch()
+
+
+def fail(line, status=1):
+    print(line, file=sys.stderr)
+    sys.exit(status)
+
+
+started(os.getpid())
+if words[:1] != ["-p"]:
+    fail("no agent is named", 2)
+words = words[2:]
+if words == ["config", "get", "plugins", "--json"]:
+    if (place / "slow").exists():
+        time.sleep(600)
+    found = json.loads((place / "plugins.json").read_text())
+    if found is None:
+        fail("Config key not set: plugins")
+    print("a notice that Hermes prints first")
+    print(json.dumps(found))
+    sys.exit()
+
+options = {"-Q": 0, "--query-file": 1, "--source": 1, "--toolsets": 1, "--resume": 1, "-c": 1,
+           "--create-if-missing": 0}
+given, rest = {}, words[1:]
+while words[:1] == ["chat"] and rest and rest[0] in options:
+    count = options[rest[0]]
+    given[rest[0]], rest = rest[1:1 + count] or [True], rest[1 + count:]
+if words[:1] != ["chat"] or rest or given.get("--query-file") != ["-"] or "-Q" not in given:
+    fail(f"hermes: error: unrecognized arguments: {rest}", 2)
+
+(place / "chats").mkdir(exist_ok=True)
+tools = given.get("--toolsets", ["every one"])
+if "--resume" in given:
+    name = given["--resume"][0]
+    chat = place / "chats" / f"{name}.json"
+    if not chat.exists():
+        fail(f"Session not found: {name}\\nUse a session ID from a previous CLI run (hermes "
+             "sessions list).")
+    began, asked = json.loads(chat.read_text())
+    print(f'\u21bb Resumed session {name} "A title" (1 user message)', file=sys.stderr)
+else:
+    name = f"local-{number:064x}"
+    chat = place / "chats" / f"{name}.json"
+    began, asked = ["every one"] if "-c" in given else tools, []
+if began != tools:
+    fail("Error: Resume retains gateway session policy; creation overrides are unsupported on "
+         "resume. -t/--toolsets differs from this session's launch: resume without it, or start a "
+         "new session to use it.", 2)
+asked.append(said)
+chat.write_text(json.dumps([began, asked]))
+does, _, rest = said.partition(" ")
+
+
+def answer(text):
+    print(text, flush=True)
+    print(f"\\nsession_id: {name}", file=sys.stderr, flush=True)
+    sys.exit()
+
+
+def interrupted(*_):
+    print(f"\\nsession_id: {name}", file=sys.stderr, flush=True)
+    sys.exit(130)
+
+
+if does == "tell":
+    answer(rest)
+if does == "recall":
+    answer(" | ".join(asked))
+if does == "empty":
+    sys.exit()
+if does == "much":
+    sys.stdout.write("much " * 2_000_000)
+    answer("")
+if does == "bytes":
+    sys.stdout.buffer.write(b"a \\xff b\\x1b[31m red\\x1b[0m \\x07end\\r\\nnext\\n")
+    sys.stdout.flush()
+    answer("")
+if does == "fails":
+    print((place / "fails.txt").read_text(), file=sys.stderr)
+    print("half an answer that is none")
+    sys.exit(int(rest.split()[0]) if rest else 1)
+if does == "leaves":
+    # A program that goes on with the output of this one, as a gateway that it had started would.
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+    started(other.pid)
+    answer(rest)
+if does == "wait":
+    signal.signal(signal.SIGINT, interrupted)
+    (place / "waits").touch()
+    while not (place / "go").exists():
+        time.sleep(0.02)
+    answer(rest)
+if does == "deaf":
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    other = subprocess.Popen([sys.executable, "-c", "import signal, time; "
+                              "signal.signal(signal.SIGINT, signal.SIG_IGN); time.sleep(600)"])
+    started(other.pid)
+    (place / "waits").touch()
+    time.sleep(600)
+fail(f"no such question: {does}", 2)
+'''
+
+ON = {"enabled": ["jobos", "other"], "disabled": []}
+
+
+def gone(pid):
+    """Whether no process has this number any more, or one that has ended and was not taken in."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] == "Z"
+    except (OSError, IndexError):
+        return False
+
+
+class Clock:
+    def __init__(self, now=1_773_480_000.0):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+
+class Case(unittest.TestCase):
+    """A server's records with the jobs `acme` and `globex`, and an agent that has `acme`."""
+
+    LONGEST = 60.0
+    SETTLES = 5.0
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(files.patiently, tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.dirs = paths._under(self.root / "jobos")
+        paths.prepare(self.dirs)
+        self.clock = Clock()
+        self.store = Store(self.root / "server.db", clock=self.clock)
+        self.addCleanup(self.store.close)
+        self.store.add_job("acme", "Acme Ltd")
+        self.store.add_job("globex")
+        self.place = self.root / "fake"
+        self.home = self.place / "hermes"
+        self.home.mkdir(parents=True)
+        (self.home / "config.yaml").write_text("plugins: {}\n")
+        self.fake = self.place / "fake.py"
+        self.fake.write_text(FAKE, encoding="utf-8")
+        self.addCleanup(self.end_all)
+        self.has("acme")
+        self.on()
+        for name, value in (("LONGEST", self.LONGEST), ("SETTLES", self.SETTLES)):
+            patch = mock.patch.object(asking, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.command = mock.patch.object(
+            accounts, "hermes_command",
+            side_effect=lambda: [sys.executable, "-I", str(self.fake), str(self.place)])
+        self.command.start()
+        self.addCleanup(self.command.stop)
+        self.asking = asking.Asking(self.store, self.dirs)
+        self.addCleanup(self.asking.end)
+
+    # The agent
+
+    def has(self, *jobs, profile=None, home=None):
+        """JobOS's list says that the agent was given these jobs, the last one at the end."""
+        files.write_json(self.dirs.config / "agents.json", [
+            {"home": str(home or self.home), "profile": profile, "job": job} for job in jobs])
+
+    def on(self, job="acme", **more):
+        """The agent's settings have the plugin, which is on and set to this job."""
+        kept = {"job": job, "state_file": str(self.dirs.state / "server.json")} | more
+        self.plugins(ON | {"entries": {"jobos": {"settings": kept}}})
+
+    def plugins(self, kept):
+        """What the agent's settings hold of the plugins. Hermes writes its file anew with them."""
+        (self.place / "plugins.json").write_text(json.dumps(kept))
+        self.written = getattr(self, "written", 0) + 1
+        (self.home / "config.yaml").write_text(f"plugins: {{}}\n# {self.written}\n")
+
+    def calls(self, word="chat"):
+        """The calls of `hermes` with this word, in their order."""
+        found = [json.loads(path.read_text())
+                 for path in sorted((self.place / "calls").glob("*.json"))]
+        return [call for call in found if call["words"][2] == word]
+
+    def chat(self):
+        """The identifier under which the stand-in keeps the newest chat."""
+        return max(path.stem for path in (self.place / "chats").iterdir())
+
+    def pids(self):
+        return [int(path.name) for path in (self.place / "pids").glob("*")]
+
+    def end_all(self):
+        """No program of a test outlives it, also where the test has failed."""
+        for pid in self.pids():
+            if not gone(pid):
+                try:
+                    os.kill(pid, signal.SIGKILL if os.name == "posix" else signal.SIGTERM)
+                except OSError:
+                    pass
+
+    # Asking
+
+    def ask(self, text, job="acme"):
+        """Ask, and return the question as the page is told of it."""
+        self.asking.ask(job, text)
+        return self.last(job)
+
+    def last(self, job="acme"):
+        return self.asking.told(job)["questions"][-1]
+
+    def until(self, held, what="it", seconds=30):
+        """Wait until `held` gives something, and return that."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            found = held()
+            if found:
+                return found
+            time.sleep(0.02)
+        self.fail(f"{what} did not come within {seconds} seconds")
+
+    def over(self, job="acme"):
+        """The last question once the agent is done with it."""
+        return self.until(lambda: self.last(job)["state"] not in ("looking", "stopping")
+                          and self.last(job), "the end of the question")
+
+    def answered(self, text, job="acme"):
+        """What the agent answers to a question."""
+        self.ask(text, job)
+        found = self.over(job)
+        self.assertEqual((found["state"], found["says"]), ("answered", ""), found)
+        return found["answer"]
+
+    def waits(self):
+        """Wait until the agent is at the question."""
+        self.until((self.place / "waits").exists, "the agent at its question")

@@ -183,6 +183,7 @@ SILENT = {
     "front": "no tool asks for it",
     "pieces": "no tool asks for it",
     "play": "no tool asks for it",
+    "questions": "the person asks the agent there, and no tool does",
     "reader": "no tool asks for it",
     "reads": "no tool asks for it",
     "settings": "a tool looks here for whether the daily pass names the work, and hands on none",

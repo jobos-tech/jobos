@@ -165,6 +165,8 @@ TABLE: dict[str, tuple[Row, ...]] = {
         _directory("transcribe", Class.WORKING,
                    _filled(rf"{_CLIENT}-{_SEGMENT}|{_JOB}-{_MEETING}", Class.WORKING)),
         _filled("screen-text", Class.WORKING),
+        # Where an agent works that answers a question of the page. JobOS puts nothing into it.
+        _filled("ask", Class.WORKING),
         # Copies, which a server makes to have a recording played. The recording is not one of them.
         _directory("play", Class.WORKING,
                    Row(rf"jobos-play-{_JOB}-[0-9]+-[a-z0-9_]{{8}}\.mp4", Class.WORKING)),

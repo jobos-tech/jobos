@@ -15,12 +15,15 @@ an instruction, `INFORMATION`, where an answer says whose clock its times are by
 which skill the daily pass is, `PASS`, and which one a reply is written by, `REPLY`. Where JobOS
 sends the person messages about replies, it says in the place of the last what an answer to one is,
 `REPLIES`. `jobos mcp` gives the same text to an agent that has no plugin, without the last two.
+A chat in which the person asks on the server's page is told how that page shows an answer, `PAGE`.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import threading
+from pathlib import Path
 from typing import Callable
 
 from . import evening, replies, tasks
@@ -84,32 +87,64 @@ REPLIES = ("JobOS itself sends the person a message when a reply to a colleague 
 """The same where a message about a reply can go out (`replies.places`). The person answers it in
 their chat with the agent, and no turn of the agent sent it: the agent may never have seen it."""
 
+PLACE = "ask"
+"""The name of the directory beside the server's state file in which a chat works whose questions
+are asked on the server's page (`jobos.server.asking`)."""
+
+PAGE = ("The person asks in this chat on JobOS's own page and reads your answer there. Wherever "
+        "you name a moment of a day, write it as [10:17](jobos:2026-03-14T10:17), with the day and "
+        "the time by the job's clock: the page makes a link to that moment of it. It shows "
+        "paragraphs, lists, **bold** words and `code`, and everything else as plain signs, so "
+        "write no heading, no table and no other link. This chat has JobOS's tools alone.")
+"""What the section says in such a chat. The page knows a moment by this form alone, because nobody
+else can tell which day a time in an answer is of."""
+
 
 def content(read: Callable[[], dict]) -> Callable[..., str]:
     """What Hermes calls when a session begins. It is given what Hermes knows about the
-    session, which is not looked at, and gives the section for the plugin's settings as
-    `read` gives them at that moment. It never raises."""
+    session, of which the directory that it works in is looked at, and gives the section for the
+    plugin's settings as `read` gives them at that moment. It never raises."""
 
     def rendered(session=None) -> str:
         try:
-            return text(read())
+            settings = read()
+            return text(settings, is_of_page(settings, session))
         except Exception:       # a chat begins whatever happens here
             return ""
 
     return rendered
 
 
-def text(settings: dict) -> str:
-    """The section for an agent with these settings. The empty text where they name no
-    job: none is set, or the setting holds a number or a switch that Hermes made of a short
-    name, from which the job cannot be told."""
+def asked_in(settings: dict) -> Path | None:
+    """The directory in which a chat works whose questions are asked on the server's page. None
+    for an agent that was set up before it was told of the server's state file."""
+    state_file = str(settings.get("state_file") or "").strip()
+    return Path(state_file).expanduser().parent / PLACE if state_file else None
+
+
+def is_of_page(settings: dict, session) -> bool:
+    """Whether a chat is one that the server began for its page, by the directory that Hermes says
+    it works in (`cwd`). The server's process is not the one that this runs in, so nothing else of
+    it reaches here. A Hermes that does not say where a chat works gives the page an answer without
+    links."""
+    try:
+        return os.path.samefile(session["cwd"], asked_in(settings))
+    except (OSError, LookupError, TypeError, ValueError):
+        return False
+
+
+def text(settings: dict, page: bool = False) -> str:
+    """The section for an agent with these settings, and for a chat of the server's `page`. The
+    empty text where they name no job: none is set, or the setting holds a number or a switch that
+    Hermes made of a short name, from which the job cannot be told."""
     try:
         job = job_of(settings)
     except Failed:
         return ""
     # An agent of `jobos mcp` has the tools without the plugin, and so without its skills.
     always = " ".join((INFORMATION, CLOCK) if settings.get("mcp") else
-                      (INFORMATION, CLOCK, PASS, REPLIES if replies.places(settings) else REPLY))
+                      (INFORMATION, CLOCK, PASS, REPLIES if replies.places(settings) else REPLY,
+                       *((PAGE,) if page else ())))
     try:
         return _told(job, _asked(settings), always)
     except Exception:           # no answer, or one that is not what a server gives
