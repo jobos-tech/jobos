@@ -118,11 +118,13 @@ place it took, or `JobOS was up to date already:`. It ends and starts nothing: r
 from the archive of the main branch, whatever it was installed from before. What was installed
 beside it then has to be installed again, as it has after a run with `JOBOS_SOURCE` set, which
 installs from that source over the JobOS that is there.
-[ARCHITECTURE.md](../ARCHITECTURE.md#install-and-upgrade) says why the script takes each of
-these steps. On Windows the install line changes nothing while the server or the recorder runs, or
-an agent that has the tools of `jobos mcp`. It says so and names the steps: end both with `jobos
-client stop` and `jobos server stop`, close the agent, run the install line again, and start both
-again.
+[ARCHITECTURE.md](../ARCHITECTURE.md#install-and-upgrade) says why the script takes each of these
+steps. On Windows the install line changes nothing while the server, the recorder or JobOS's icon
+runs, or an agent that has the tools of `jobos mcp`. It says so and names `jobos update`, which ends
+and starts again by itself what JobOS runs. For the install line it names these steps: end the three
+with `jobos client stop`, `jobos server stop` and `jobos client icon off`, close the agent, run the
+install line again, and start them with `jobos server autostart on` and `jobos client autostart on`,
+which brings the icon back too.
 
 Where uv keeps JobOS elsewhere than usual, as after an install with `UV_TOOL_DIR` set, `jobos update`
 works there by itself. The install line that it prints names the place then: copy it whole, on
@@ -154,9 +156,9 @@ such as `server.db.before-0.0.1-a27b6a9`. It keeps all that the records held the
 delete later: `jobos server delete` names the copy and leaves it as it is. So delete it when you no
 longer need it.
 
-To go back, end the server with `jobos server stop`, and on Windows the recorder with `jobos client
-stop` as well. Then install the older JobOS with the install line and its commit, which the first
-line of that update had named, `4b066ec` for instance:
+To go back, end the server with `jobos server stop`, and on Windows the recorder and the icon as
+well, with `jobos client stop` and `jobos client icon off`. Then install the older JobOS with the
+install line and its commit, which the first line of that update had named, `4b066ec` for instance:
 
 ```
 curl -LsSf https://raw.githubusercontent.com/jobos-tech/jobos/main/install.sh | JOBOS_SOURCE=https://github.com/jobos-tech/jobos/archive/4b066ec.tar.gz sh
@@ -225,13 +227,13 @@ asks again after that time. After an install from a clone `jobos --version` give
 which is the same for every state of the clone. Then nothing tells you, and every update ends and
 starts both again where their entries had started them.
 
-On Windows, do not run a command that makes uv build the installation anew while the server or the
-recorder runs: `uv tool install --force`, `uv tool install --reinstall`, or an install that names
-another Python than JobOS runs on. `uv tool install --python 3.13` can be one of these also where
-JobOS runs on 3.13. uv then removes the installation in part and stops. No `jobos` command is left,
-and a recorder that still runs records nothing. The way out is to end both, as the `pythonw.exe`
-tasks in Task Manager where the `jobos` command no longer answers, and to run the install line
-again, which then installs JobOS anew.
+On Windows, do not run a command that makes uv build the installation anew while the server, the
+recorder or the icon runs: `uv tool install --force`, `uv tool install --reinstall`, or an install
+that names another Python than JobOS runs on. `uv tool install --python 3.13` can be one of these
+also where JobOS runs on 3.13. uv then removes the installation in part and stops. No `jobos`
+command is left, and a recorder that still runs records nothing. The way out is to end all of them,
+as the `pythonw.exe` tasks in Task Manager where the `jobos` command no longer answers, and to run
+the install line again, which then installs JobOS anew.
 
 ## Being told of a newer JobOS
 

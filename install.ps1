@@ -113,19 +113,20 @@
         $had = Test-Path -LiteralPath $tool -PathType Container
 
         # Windows cannot replace a program that runs: uv would remove the installed JobOS in part
-        # and stop, and no `jobos` command would be left. The server and the recorder are started
-        # from the tool's directory, so nothing is changed while a program runs from there.
+        # and leave no `jobos` command. The server, the recorder and the icon run from $tool.
         if ($had -and (Find-Running $tool)) {
+            $jobos = Find-Program "jobos" @($bin)
+            $call = if ((Find-Program "jobos") -eq $jobos) { "jobos" } else { "& `"$jobos`"" }
             Write-Host "JobOS runs on this computer, and Windows cannot replace a program that"
-            Write-Host "runs. Nothing was changed. The steps that work:"
-            Write-Host ""
-            Write-Host '  1. End the recorder and the server with `jobos client stop` and `jobos'
-            Write-Host '     server stop`, and close every AI agent that was given `jobos mcp`.'
-            Write-Host '     Where the `jobos` command no longer answers, end the pythonw.exe and'
-            Write-Host '     python.exe tasks of JobOS in Task Manager.'
+            Write-Host "runs. Nothing was changed. This brings JobOS up to date all the same:`n"
+            Write-Host "    $call update`n`nTo use the install line instead:`n"
+            Write-Host "  1. End the recorder, server and icon:`n`n         $call client stop"
+            Write-Host "         $call server stop`n         $call client icon off`n"
+            Write-Host '     Close every AI agent that was given `jobos mcp`. If `jobos` no longer'
+            Write-Host "     answers, end JobOS's pythonw.exe and python.exe tasks in Task Manager."
             Write-Host "  2. Run the install line again."
-            Write-Host '  3. Start both again, which for a start at login is `jobos server'
-            Write-Host '     autostart on` and `jobos client autostart on`.'
+            Write-Host "  3. Start them again, now and at each login, the icon with the recorder:`n"
+            Write-Host "         $call server autostart on`n         $call client autostart on`n"
             throw "a program of JobOS runs from $tool, so nothing was changed"
         }
         $before = if ($had) { Read-Version $bin }
@@ -171,18 +172,17 @@
             Write-Host "What was installed beside JobOS, such as the speech recognizer, has to be"
             Write-Host "installed again."
         }
-        $named = (Find-Program "jobos") -eq $jobos
+        $call = if ((Find-Program "jobos") -eq $jobos) { "jobos" } else { "& `"$jobos`"" }
         if ($had) {
             # What runs on this computer, and from which JobOS, is the command's to find out.
             Write-Host "Now run this. It starts again what still runs from an older JobOS, and"
             Write-Host "names what does not run, with the line that starts it:`n"
-            if ($named) { Write-Host "    jobos update --finish" }
-            else { Write-Host ('    & "{0}" update --finish' -f $jobos) }
+            Write-Host "    $call update --finish"
             return
         }
         Write-Host "Set this computer up with:`n"
-        if ($named) { Write-Host "    jobos setup"; return }
-        Write-Host ("    & `"{0}`" setup`n" -f $jobos)
+        if ($call -eq "jobos") { Write-Host "    jobos setup"; return }
+        Write-Host "    $call setup`n"
         # `uv tool update-shell` helps a PowerShell that finds uv by its name. One that does
         # not, as the one that uv's installer has just run in, cannot run that command either.
         if (Find-Program "uv") {

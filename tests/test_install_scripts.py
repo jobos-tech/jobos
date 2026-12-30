@@ -23,6 +23,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from jobos import autostart
 from jobos.server import engines, text_engines
 from tests.account_names import NAMES
 from tests.documents import flat, guide, read
@@ -110,6 +111,35 @@ def seeing(calls, directory, program=""):
             for call in calls]
 
 
+ENDS = ("client stop", "server stop", "client icon off")
+"""What ends each of the three that JobOS starts at login, behind the name of the command."""
+
+IN_THE_WAY = """\
+JobOS runs on this computer, and Windows cannot replace a program that
+runs. Nothing was changed. This brings JobOS up to date all the same:
+
+    {jobos} update
+
+To use the install line instead:
+
+  1. End the recorder, server and icon:
+
+         {jobos} client stop
+         {jobos} server stop
+         {jobos} client icon off
+
+     Close every AI agent that was given `jobos mcp`. If `jobos` no longer
+     answers, end JobOS's pythonw.exe and python.exe tasks in Task Manager.
+  2. Run the install line again.
+  3. Start them again, now and at each login, the icon with the recorder:
+
+         {jobos} server autostart on
+         {jobos} client autostart on
+
+"""
+"""What `install.ps1` says where a program runs from the directory of uv's tool. `{jobos}` stands
+for what starts the command in that PowerShell: its name, or its path where it has to be that."""
+
 STAND_IN = '''"""A stand-in for the programs an install script runs: `uv`, the `jobos` that uv has
 installed, what fetches uv's installer, and that installer. Each is a small script of the
 program's name that starts this one with the name in front.
@@ -134,6 +164,9 @@ to force the install.
 
 `uname` names the system STAND_IN_SYSTEM. `xcode-select` answers as on a Mac that has the
 command line tools, unless it is the call that fails.
+
+STAND_IN_ENDS names what the `jobos` of the installed JobOS ends: words that it is called with
+and the number of a process, divided by `=`, and each such pair from the next by `;`.
 
 Every answer is written in UTF-8, whatever the encoding of the console is, as uv writes its own
 on every system. STAND_IN_NOTICE is what stands before the name of a directory in uv's answer.
@@ -210,6 +243,11 @@ elif name == "xcode-select":
 elif name == "jobos":
     if damaged:
         sys.exit("error: this stand-in is the command of a damaged environment")
+    for pair in filter(None, os.environ.get("STAND_IN_ENDS", "").split(";")):
+        ends, _, number = pair.partition("=")
+        if ends == " ".join(words):
+            os.kill(int(number), 15)
+            sys.exit()
     commit = ""
     if os.path.exists(installed):
         with open(installed, encoding="utf-8") as file:
@@ -993,11 +1031,11 @@ class InstallPs1(SecondRun, Stage):
         self.addCleanup(server.shutdown)
         return f"http://127.0.0.1:{server.server_address[1]}/install.ps1"
 
-    def program_of_the_tool(self):
-        """Start a program whose file lies in the directory of uv's tool, as the server and
-        the recorder are started from there, and end it with the test. It is a copy of a
-        shell of the system, which waits for as long as its input is open, and nothing of
-        it is used but that it runs.
+    def program_of_the_tool(self, name="pythonw"):
+        """Start a program whose file lies in the directory of uv's tool under this `name`, as
+        the server, the recorder and the icon are started from there, and end it with the test.
+        It is a copy of a shell of the system, which waits for as long as its input is open, and
+        nothing of it is used but that it runs.
 
         A copy has another name than its program, and not every program runs under another
         name: where the tools of a system are the many names of one file, that file takes
@@ -1011,8 +1049,8 @@ class InstallPs1(SecondRun, Stage):
         that the file has: macOS keeps a mark on its own shells that no account may give to
         another file."""
         scripts = self.kept / "jobos" / ("Scripts" if WINDOWS else "bin")
-        scripts.mkdir(parents=True)
-        program = scripts / ("pythonw.exe" if WINDOWS else "pythonw")
+        scripts.mkdir(parents=True, exist_ok=True)
+        program = scripts / (f"{name}.exe" if WINDOWS else name)
         if WINDOWS:
             shutil.copy(Path(os.environ["SystemRoot"]) / "System32" / "cmd.exe", program)
             running = subprocess.Popen([str(program)], stdin=subprocess.PIPE,
@@ -1073,9 +1111,9 @@ class InstallPs1(SecondRun, Stage):
                 pass
 
     def test_nothing_is_changed_while_a_program_runs_from_the_directory_of_the_tool(self):
-        """Windows cannot replace a program that runs. Where the server or the recorder
-        runs, uv removes the installed JobOS in part and stops, and no `jobos` command is
-        left. So the script looks first, changes nothing, and names the steps."""
+        """Windows cannot replace a program that runs. Where the server, the recorder or the
+        icon runs, uv removes the installed JobOS in part and stops, and no `jobos` command is
+        left. So the script looks first, changes nothing, and names what a person can do."""
         self.stand_in("uv", self.bin)
         running = self.program_of_the_tool()
         stopped = f"a program of JobOS runs from {self.kept / 'jobos'}, so nothing was changed"
@@ -1083,21 +1121,40 @@ class InstallPs1(SecondRun, Stage):
             with self.subTest(source=source):
                 done = self.run_script(JOBOS_SOURCE=source)
                 self.assertStopped(done, stopped, ASKED)
-                for part in ("Windows cannot replace a program that\nruns. Nothing was changed.",
-                             "`jobos client stop`",
-                             "close every AI agent that was given `jobos mcp`.\n",
-                             "end the pythonw.exe and\n     python.exe tasks of JobOS in Task "
-                             "Manager.\n",
-                             "\n  2. Run the install line again.\n",
-                             "`jobos client autostart on`"):
-                    self.assertIn(part, done[1])
-                self.assertNotIn("Installed", done[1])
+                self.assertEqual(done[1], IN_THE_WAY.replace("{jobos}", f'& "{self.jobos}"'))
         # Once it has ended, the same line goes through.
         self.end(running)
         code, out, err = self.run_script(JOBOS_SOURCE=None)
         self.assertEqual(code, 0, err)
         self.assertEqual(self.calls(), HAD + [UPGRADE, "jobos --version"])
         self.assertTrue(out.endswith(UNKNOWN + self.last), out)
+
+    def test_the_steps_beside_a_jobos_that_runs_are_enough(self):
+        """A person types what the first step names, in the PowerShell that has refused, and runs
+        the script again. Each line ends one of the three that JobOS starts at login, and while
+        one of them runs the script refuses. PowerShell need not find `jobos` by its name there:
+        it does not in the window in which JobOS was installed first."""
+        self.stand_in("uv", self.bin)
+        for place, call in ((self.tools, f'& "{self.jobos}"'), (self.bin, "jobos")):
+            with self.subTest(call):
+                self.stand_in("jobos", place)
+                running = {words: self.program_of_the_tool(f"pythonw{number}")
+                           for number, words in enumerate(ENDS)}
+                told = {"STAND_IN_TOOL_BIN": str(place), "JOBOS_SOURCE": None, "STAND_IN_ENDS":
+                        ";".join(f"{words}={one.pid}" for words, one in running.items())}
+                for left in range(len(running), 0, -1):
+                    code, out, err = self.run_script(**told)
+                    self.assertEqual(code, 1, err)
+                    self.assertEqual(out, IN_THE_WAY.replace("{jobos}", call))
+                    typed = re.findall(r"^ {9}(\S.*)$", out, re.M)[len(running) - left]
+                    done = subprocess.run([POWERSHELL, "-NoProfile", "-Command", typed],
+                                          env=self.environment(told), stdin=subprocess.DEVNULL,
+                                          capture_output=True, timeout=300)
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                    running[ENDS[len(running) - left]].wait(30)
+                code, out, err = self.run_script(**told)
+                self.assertEqual(code, 0, err)
+                self.assertTrue(out.endswith(UNKNOWN + NOW.format(call)), out)
 
     def test_a_person_with_any_name_gets_to_the_end_of_a_first_run(self):
         """uv names its directories in UTF-8, and PowerShell reads what a program writes by the
@@ -1136,7 +1193,8 @@ class InstallPs1(SecondRun, Stage):
         self.program_of_the_tool()
         _, said, err = self.run_on_a_console_of_437(JOBOS_SOURCE=None)
         self.assertIn("jobos: a program of JobOS runs from ", err)
-        self.assertIn("Nothing was changed. The steps that work:", said)
+        self.assertIn("Nothing was changed. This brings JobOS up to date all the same:", said)
+        self.assertIn(f'& "{self.jobos}" client stop\n', said)
         self.assertEqual(self.calls(), ASKED)
 
     def test_a_notice_before_the_name_of_a_directory_is_not_taken_for_it(self):
@@ -1509,8 +1567,8 @@ class WhatTheScriptsAre(unittest.TestCase):
                 self.assertEqual(code.count(ANEW), 2)
 
     def test_only_the_powershell_script_looks_for_programs_that_run(self):
-        """A step that `install.sh` does not take. Windows cannot replace a program
-        that runs: where the server or the recorder runs, uv removes the installed JobOS in
+        """A step that `install.sh` does not take. Windows cannot replace a program that runs:
+        where the server, the recorder or the icon runs, uv removes the installed JobOS in
         part and stops, and no `jobos` command is left. So `install.ps1` looks for programs
         that run from the directory of uv's tool before the first command that changes it,
         and changes nothing where it finds one. On the other systems uv replaces the files
@@ -1522,11 +1580,23 @@ class WhatTheScriptsAre(unittest.TestCase):
         self.assertGreater(asked, code.index("tool dir"), "uv says first where the tool is")
         for changes in ("tool upgrade jobos", "tool install --python"):
             self.assertLess(asked, code.index(changes))
-        for part in ("Windows cannot replace a program that", "`jobos client stop`",
+        for part in ("Windows cannot replace a program that", "$call update`n",
                      "Task Manager", "Run the install line again", "so nothing was changed"):
             self.assertIn(part, code)
         self.assertNotRegex(self.code("install.sh"),
                             r"(?i)Get-Process|(?<![\w-])(ps|pgrep|pidof)(?![\w-])|/proc/")
+
+    def test_the_powershell_script_names_what_ends_each_role_of_jobos(self):
+        """All of them run from the directory of the tool, so one that the steps leave out keeps
+        the install line from going through however often it is run. Starting the recorder at
+        login brings the icon too."""
+        code = self.code("install.ps1")
+        self.assertEqual(sorted(autostart._WORDS), ["client", "icon", "server"])
+        for role, words in autostart._WORDS.items():
+            with self.subTest(role):
+                self.assertIn(f"$call {words} {'off' if role == 'icon' else 'stop'}", code)
+                if role != "icon":
+                    self.assertIn(f"$call {words} autostart on", code)
 
     def test_the_scripts_and_the_line_for_the_recognizer_name_one_python(self):
         """uv is told in three places which Python JobOS is installed on. The recognizer is
