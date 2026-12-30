@@ -1417,6 +1417,11 @@ another order of bytes, are converted to `bgr0`. For the same reason the feeder 
 a picture against the one before as soon as it has read it, and reads all pieces into the same small
 room (`shared.Steady`).
 
+On a computer with a Ryzen 9 7900X and a virtual display, at ten pictures a second, the two ffmpegs
+and the feeder together took 5 percent of a core while a screen of 1,920 by 1,080 pixels stood
+still, and 16 for one of 3,840 by 2,160, where the graphics chip encoded. With x264 it was 7 and 23,
+and 106 while a film filled the larger one.
+
 The recorder says in which form it wants the pictures when it starts the feeder. A recorder that
 goes on after an update has its old code and starts the new feeder. So the feeder still knows the
 forms that earlier versions asked for (`linux.FORMS`).
