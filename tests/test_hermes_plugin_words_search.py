@@ -104,6 +104,12 @@ class TheAnswer(Searched):
                  "more_lines": 0}],
             "next": "c_1:7,c_2:9", "note": LAST})
 
+    def test_a_place_that_shows_the_page_of_jobos_is_told_as_such(self):
+        """An older server says nothing of it, and of every other place nothing is told."""
+        self.answers[SEARCH] = found(place(own=False), place(), place(own=True))
+        self.assertEqual([one.get("own") for one in self.search()["places"]], [None, None, True])
+        self.assertIn("Places with `own` come last", schemas.SEARCH["description"])
+
     def test_without_an_older_place_there_is_no_word_for_one(self):
         answer = self.search()
         self.assertIn("next", answer)

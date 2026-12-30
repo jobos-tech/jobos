@@ -36,6 +36,7 @@ from __future__ import annotations
 import bisect
 import math
 import operator
+import re
 import sqlite3
 from typing import Callable, Collection, Iterable, NamedTuple, Sequence
 
@@ -270,6 +271,26 @@ def having(app: str) -> Callable[[str | None], bool]:
     if not part:
         raise Refused(400, "bad_query", "an application is asked for by a part of its name")
     return lambda name: name is not None and part in notes.compared(name)
+
+
+SIGNED_OUT = "JobOS: a day of recording"
+"""The title of the server's page before anybody has signed in (`pagefiles/index.html`)."""
+
+_BROWSER = re.compile("browser|chrom|edge|epiphany|firefox|opera|safari|vivaldi", re.IGNORECASE)
+"""What a browser has in its name, or in what its system calls it."""
+
+
+def of_the_page(jobs: Iterable[str]) -> Callable[[dict], bool]:
+    """A function that says of a window whether a browser showed JobOS's own page in it. `jobs` are
+    the names of the server's jobs.
+
+    The page has the name of its job in every title, behind a word that the title of another page
+    can begin with too, such as that of a forum in which somebody asks about JobOS. So the two count
+    together. The page of a server with other jobs is not known, nor is a title with a name that a
+    job had once."""
+    begins = (SIGNED_OUT, *(f"JobOS: {name}, " for name in jobs))
+    return lambda window: bool((window["title"] or "").startswith(begins)
+                               and _BROWSER.search(f"{window['app']} {window['name']}"))
 
 
 def named(windows: Iterable[dict], app: str) -> list[dict]:

@@ -231,7 +231,9 @@ from every view, unless you are typing in another one. The words are found as th
 server search` finds them ([The words on the screens](screen-words.md#the-words-on-the-screens)). A
 place on a screen has its times, its computer where the job has more than one, a small picture of
 that screen with a frame around each line that was found, its title, and the lines with your words
-marked. A place in a meeting has up to three of its turns, with `me` and `them` as in the
+marked. One that shows this page itself comes behind all others, with the word `itself` behind its
+title, where the computer keeps a log of its windows: your words stand in the field that you typed
+them into. A place in a meeting has up to three of its turns, with `me` and `them` as in the
 transcript, and of a turn with more than 500 letters the part around the first of your words. A
 click on a place shows its moment on the timeline, and the browser's Back button leads back to the
 place that you opened. Under each list stands what could not be searched: how far the screens are

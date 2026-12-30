@@ -175,8 +175,10 @@ def _say_screens(args: argparse.Namespace, found: dict, read: dict, names: dict[
     if places:
         tasks_cli._say()
     for place in places:
+        # Why it comes last although it can be the newest: it is JobOS's own page.
+        itself = "  (itself)" if place["own"] else ""
         tasks_cli._say(f"{by.span(place['from'], place['to'])}  {names[place['client']]}  "
-                       f"{tasks_cli._line(place['title'])}")
+                       f"{tasks_cli._line(place['title'])}{itself}")
         for line in place["lines"]:
             tasks_cli._say(QUOTED + tasks_cli._line(line["text"]))
         if place["more_lines"]:

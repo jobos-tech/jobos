@@ -255,6 +255,11 @@ all the words stand there, whatever window has them, so a line that was typed ov
 one place. It is given with its time, its computer, the title of the window that stood there last,
 and up to three lines of that screen that hold one of the words.
 
+The server's page is recorded like every window, and the words that you look for on it stand in its
+field. So the places at which a browser showed this page come behind all others, with the word
+`(itself)` at the end of the line. The server knows them by the log of the windows and by the title
+of the page, which has the name of one of its jobs. Without such a log they stand among the others.
+
 Under the places the answer says how far the screens are read: a word that is not found can also be
 one that was not read. The command that it prints saves the first of these screens as a picture.
 With a fraction of a second, also with `.000`, `jobos server frame --at` gives the picture that was

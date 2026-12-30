@@ -676,6 +676,10 @@ function inMeeting(place) {
 function onScreen(place) {
   const title = make("p", "title");
   title.appendChild(marked(place.title));
+  if (place.own) {
+    /* Why it comes last although it can be the newest: it is this page. */
+    title.append(" ", make("span", "own", "itself"));
+  }
   const one = placeOf(place, place.moment, [title, linesOf(place.lines, function (shown) {
     const item = make("li");
     item.appendChild(marked(shown.text));

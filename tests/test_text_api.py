@@ -37,7 +37,7 @@ class TheSearch(Asked):
         self.assertEqual(self.get("search", words="north", limit=1), {
             "places": [{"client": self.studio.id, "at": T0 + 609.204, "moment": f"{T0 + 609}.204",
                         "size": [1920, 1080], "from": T0 + 600, "to": T0 + 660,
-                        "title": "north.md - Notes", "more_lines": 0,
+                        "title": "north.md - Notes", "more_lines": 0, "own": False,
                         "lines": [{"text": "The north shelves", "box": [320, 120, 90, 18]}]}],
             "next": f"{self.studio.id}:{T0 + 600}000",
             "reading": {"engine": None, "sentence": self.said(), "computers": [{

@@ -314,13 +314,14 @@ def _several(known: list[dict]) -> bool:
 
 def _place(place: dict, called: dict[str, str], clock: Clock) -> dict:
     """A place that a search found, as the agent is told of it. Its `computer` and its `at` lead
-    `jobos_screen` to the picture in which the words were read."""
+    `jobos_screen` to the picture in which the words were read. `own` is there where it shows
+    JobOS's own page, which an older server does not tell."""
     return {"computer": called.get(place["client"], place["client"]),
             "from": tools._local(place["from"], clock), "to": tools._local(place["to"], clock),
             "at": tools._exactly(place["moment"], clock), "title": _cut(place["title"], TEXT),
             "lines": [{"text": _cut(line["text"], TEXT), "box": line["box"]}
                       for line in place["lines"]],
-            "more_lines": place["more_lines"]}
+            "more_lines": place["more_lines"], **({"own": True} if place.get("own") else {})}
 
 
 def _talk(place: dict, called: dict[str, str], clock: Clock, words: str) -> dict:

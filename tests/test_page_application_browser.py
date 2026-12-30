@@ -100,6 +100,30 @@ class Noted(Several):
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class ThePageItself(Noted):
+    """The laptop showed this page last, with the word that is looked for in its field."""
+
+    STEPS = SEEN + """
+    seen.all = await asks("budget");
+    """
+
+    @classmethod
+    def words(cls):
+        cls.read("laptop", "08:00", (0, ["Notes", "a budget of calc"]), (60, "nothing"),
+                 (120, ["Search", "budget"]))
+        cls.store.front.take(cls.who["laptop"], [Stretch(AT, AT + 300, [
+            (AT, "calc", SHEET, "A title"),
+            (AT + 119, "firefox", BROWSER, "JobOS: Acme Ltd, Search")])])
+
+    def test_it_comes_behind_the_others_and_says_why(self):
+        titles = [place["title"] for place in self.places("all")]
+        self.assertEqual(len(titles), 2)
+        self.assertIn(SHEET, titles[0])
+        self.assertNotIn("itself", titles[0])
+        self.assertTrue(titles[1].endswith("JobOS: Acme Ltd, Search itself"), titles[1])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Chosen(Noted):
     STEPS = SEEN + """
     seen.first = looks();

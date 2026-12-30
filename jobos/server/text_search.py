@@ -24,6 +24,9 @@ What they rest on:
   front for one that lacks the words, and one of its own for the times in which it was in front
   (`front.of_picture`). A place ends where it was left. All that is told by the log of the windows
   (`front`), so of a time without a log nothing is found (`_while`).
+- JobOS's own *page* is recorded like every window, with the words that somebody looks for in its
+  field. A place shows it all the time or not at all, and `search` gives those that do behind all
+  others. The log says which these are (`_own`), so without one there are none.
 - A *computer* is all its pairings, under the one that stands for it (`timeline.computers`).
 
 Each pairing is gone through from its newest recording back, and no farther than the answer needs.
@@ -73,7 +76,10 @@ FOR_THE_CUT = ("said", "sound", "known")
 LATEST = 32_503_680_000
 """The beginning of the year 3000. Windows has no date for a moment much later than this."""
 
-_NEXT = re.compile(r"c_[0-9a-f]+:[0-9]{1,15}(?:,c_[0-9a-f]+:[0-9]{1,15})*")
+OWN = "own"
+"""What `next` has or begins with once the places of JobOS's own page have their turn."""
+
+_NEXT = re.compile(rf"{OWN}|(?:{OWN},)?c_[0-9a-f]+:[0-9]{{1,15}}(?:,c_[0-9a-f]+:[0-9]{{1,15}})*")
 
 
 class TextError(Exception):
@@ -89,7 +95,8 @@ def search(store: Store, job: str, question: str, start: float | None = None,
            end: float | None = None, clients: Collection[str] | None = None, limit: int = GIVEN,
            after: str | None = None, app: str | None = None) -> dict:
     """The places at which every word of `question` stood on a screen of the job, the newest first
-    and `limit` of them at the most.
+    and `limit` of them at the most. Those that show JobOS's own page come behind all others, the
+    newest of them first.
 
     The words are what is left of the question when it is cut at its blanks. They are compared as
     the search of the notes compares them (`notes.compared`), and a word is found inside of a longer
@@ -112,38 +119,57 @@ def search(store: Store, job: str, question: str, start: float | None = None,
     - `lines`, those of this picture that hold one of the words, without the ones in a row that says
       no more than the title does: the first `LINES` from the top, each with `text` and `box`, its
       left, top, width and height in the recorded picture;
-    - `more_lines`, how many others there are.
+    - `more_lines`, how many others there are;
+    - `own`, whether it shows JobOS's own page.
 
-    `next` is None where there is no older place. Otherwise it is a word that has the older ones
+    `next` is None where there is no further place. Otherwise it is a word that has the further ones
     given as `after`, together with the same question. It names the pairings of which a place was
-    given, each with the `from` of the last one in thousandths of a second.
+    given, each with the `from` of the last one in thousandths of a second. Once all others are
+    given it begins with `OWN`, and is about the places of JobOS's own page alone.
 
     A question without a word, one with more than `WORDS` and an `after` that is no such word are
     refused with `bad_query`.
     """
     words = looked_for(question)
-    begun = _begun(after)
+    behind, begun = _begun(after)
     if app is not None:
         front.having(app)       # refuses one without a letter, also where nothing is searched
     first, last = _ends(start, end)
     paired = [client for client in store.clients() if client.job == job]
     stands, gone = timeline.computers(paired), deleted(store, job)
-    found = heapq.merge(
-        *(_places(store.screen_text, client.id, words, first,
-                  min(last, begun.get(client.id, math.inf)), gone.get(client.id, []),
-                  _always if app is None else _while(store.front, client.id, app))
-          for client in paired if clients is None or client.id in clients),
-        key=lambda place: (-place["to"], place["client"]))
-    # Whether there is an older one is told by the one after the last that is given.
-    places = list(itertools.islice(found, limit + 1))
-    given = places[:limit]
-    begun.update((place["client"], place["from"]) for place in given)
+    of_the_page = front.of_the_page(one["name"] for one in store.jobs())
+    met: set[bool] = set()
+
+    def places(own: bool, begun: dict[str, float]) -> Iterator[dict]:
+        """Those that show JobOS's own page, or the others, from where each pairing has `begun`."""
+        for place in heapq.merge(
+                *(_places(store.screen_text, client.id, words, first,
+                          min(last, begun.get(client.id, math.inf)), gone.get(client.id, []),
+                          _always if app is None else _while(store.front, client.id, app),
+                          _own(store.front, client.id, of_the_page))
+                  for client in paired if clients is None or client.id in clients),
+                key=lambda place: (-place["to"], place["client"])):
+            met.add(place["own"])
+            if place["own"] is own:
+                yield place
+
+    # Whether there is a further one is told by the one after the last that is given.
+    found = [] if behind else list(itertools.islice(places(False, begun), limit + 1))
+    if len(found) <= limit and not behind:
+        # All others are given. Where the first answer has met none of the page's own on its way
+        # through all of them, there is none.
+        behind, begun = after is not None or True in met, {}
+    if behind:
+        found += itertools.islice(places(True, begun), limit + 1 - len(found))
+    given = found[:limit]
+    begun.update((place["client"], place["from"]) for place in given if place["own"] is behind)
+    onward = [OWN] if behind else []
+    onward += [f"{client}:{round(1000 * at)}" for client, at in sorted(begun.items())]
     return {
         "places": [_shown(store, job, place, words,
                           [one for one in stands if stands[one] == stands[place["client"]]])
                    for place in given],
-        "next": ",".join(f"{client}:{round(1000 * at)}" for client, at in sorted(begun.items()))
-                if len(places) > limit else None}
+        "next": ",".join(onward) if len(found) > limit else None}
 
 
 def reading(store: Store, job: str, settings: dict, start: float | None = None,
@@ -344,13 +370,17 @@ def _kept(word: str) -> str:
     return word.encode("utf-8", "replace").decode()
 
 
-def _begun(after: str | None) -> dict[str, float]:
-    """For each pairing that `after` names the moment at which its last place began."""
+def _begun(after: str | None) -> tuple[bool, dict[str, float]]:
+    """Whether by `after` the places of JobOS's own page have their turn, and for each pairing that
+    it names the moment at which its last place began."""
     if after is None:
-        return {}
+        return False, {}
     if not _NEXT.fullmatch(after):
         raise TextError("bad_query", "`next` is a word that an answer to the same search gave")
-    return {client: int(at) / 1000 for client, at in (one.split(":") for one in after.split(","))}
+    parts = after.split(",")
+    behind = parts[0] == OWN
+    return behind, {client: int(at) / 1000
+                    for client, at in (one.split(":") for one in parts[behind:])}
 
 
 def back_days(settings: dict) -> int:
@@ -498,7 +528,7 @@ def _shown(store: Store, job: str, place: dict, words: list[str], pairings: list
             "lines": [{"text": line["text"],
                        "box": [line[side] for side in ("left", "top", "width", "height")]}
                       for line in lines[:LINES]],
-            "more_lines": len(lines[LINES:])}
+            "more_lines": len(lines[LINES:]), "own": place["own"]}
 
 
 # The places of one pairing
@@ -529,16 +559,34 @@ def _while(log: front.Front, client: str, app: str) -> Times:
     return times
 
 
+def _own(log: front.Front, client: str,
+         of_the_page: Callable[[dict], bool]) -> Callable[[dict, dict], bool]:
+    """A function that says of a recording of a pairing and one of its pictures whether JobOS's own
+    page was in front when the picture was taken (`front.window_of`)."""
+    @functools.lru_cache(maxsize=2)     # as in `_while`
+    def windows(start: float, end: float) -> list[dict]:
+        there = log.between([client], start - ring.LATE_SECONDS, end + ring.LATE_SECONDS)
+        return there if any(map(of_the_page, there)) else []
+
+    def own(recording: dict, picture: dict) -> bool:
+        window = front.window_of(picture, windows(recording["start"], recording["end"]))
+        return window is not None and of_the_page(window)
+
+    return own
+
+
 def _always(_: dict, picture: dict) -> list[tuple[float, float, dict]]:
     """Where no application was asked for, a picture counts for all the time for which it stands."""
     return [(picture["from"], picture["to"], {"start": -math.inf, "until": math.inf})]
 
 
 def _places(texts: Texts, client: str, words: list[str], first: float, until: float,
-            gone: list[tuple[int, int]], times: Times = _always) -> Iterator[dict]:
+            gone: list[tuple[int, int]], times: Times = _always,
+            own: Callable[[dict, dict], bool] = lambda _, __: False) -> Iterator[dict]:
     """The places of a pairing between `first` and `until`, the newest first. Each has `picture`,
     its last one, and the `size` of that, beside `client`, `from` and `to`. A picture counts for its
-    `times`, and one that has none is one that lacks the words."""
+    `times`, and one that has none is one that lacks the words. All pictures of a place show JobOS's
+    own page, or none does, and `own` says which."""
     place = None
     rows = _rows(texts, client, words, first, until)
     for recording, picture in _backward(_opened(texts, client, rows, gone), until):
@@ -549,7 +597,9 @@ def _places(texts: Texts, client: str, words: list[str], first: float, until: fl
         # One whose reading failed has no line, and so it lacks every word.
         shown = screen_text.searched("\n".join(line["text"] for line in picture["lines"]))
         there = times(recording, picture) if all(word in shown for word in words) else []
-        if place is not None and not (there and recording["run"] == place["run"]):
+        page = bool(there) and own(recording, picture)
+        if place is not None and not (there and recording["run"] == place["run"]
+                                      and page == place["own"]):
             yield place
             place = None
         for begins, ends, turn in reversed(there):
@@ -561,7 +611,7 @@ def _places(texts: Texts, client: str, words: list[str], first: float, until: fl
                 place = None
             if place is None:
                 place = {"client": client, "to": ends, "picture": picture,
-                         "size": recording["size"], "run": recording["run"]}
+                         "size": recording["size"], "run": recording["run"], "own": page}
             place["from"], place["turn"] = max(first, begins), turn
     if place is not None:
         yield place

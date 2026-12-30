@@ -356,6 +356,7 @@ class WhatIsSaidOfAPlace(Case):
             {"client": self.studio.id, "at": T0 + 9.204, "moment": "1773496809.204",
              "size": [1920, 1080],
              "from": float(T0), "to": T0 + 60.0, "title": "north.md - Notes", "more_lines": 0,
+             "own": False,
              "lines": [{"text": "The count of the north shelves", "box": [320, 120, 270, 20]}]}]})
 
     def test_it_has_the_size_of_the_picture_in_which_its_lines_stand(self):
