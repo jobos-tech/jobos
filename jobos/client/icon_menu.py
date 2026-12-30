@@ -236,6 +236,8 @@ class Menu:
         items = [item for one in _once(listed.added)
                  if (item := self._again(one, listed)) is not None]
         items += [_item(_brought(names))] * bool(names)
+        whose = leave_out.whose(how) if listed.private else ""
+        items += [_item(f"Private windows {whose}")] * bool(whose)
         items += [_item("")] * bool(items and said) + said
         looked = state in ("recording", "left_out")     # nobody looks while nothing is recorded
         return [self._in_front(front, listed) if looked else None,

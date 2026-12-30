@@ -42,7 +42,7 @@ class TheMenu(case.Computer):
         self.assertEqual(described("icon-recording.png"), read(recording))
         [listed] = [item.items for item in recording if item.text == "What is left out"]
         self.assertEqual(described("icon-left-out.png").partition(" Below them")[0],
-                         read(listed[:2]))
+                         read(listed[:3]))
         pairing.pause(self.flag, NOW + 1800)
         self.assertEqual(described("icon-paused.png"), read(self.menu.shown().menu))
 

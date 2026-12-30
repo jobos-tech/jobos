@@ -83,9 +83,10 @@ button opens it. It is made anew whenever you open it, so it is right at that mo
   by itself: one click would have your passwords recorded. A command takes one off the list, such as
   `jobos client leave-out remove 1Password`, and says what that means and how to undo it.
 - **What is left out** has an item for each application that you have added, which takes it off the
-  list. Below it stand those that JobOS brings, and what leaving out an application promises and
-  what it does not ([What is left out of the recording](leave-out.md)). Where JobOS cannot leave
-  anything out, this item says so and the menu names no application.
+  list. Below it stand those that JobOS brings, the browsers whose private windows are left out,
+  and what leaving out an application promises and what it does not ([What is left out of the
+  recording](leave-out.md)). Where JobOS cannot leave anything out, this item says so and the menu
+  names no application.
 - **Delete the last minutes** deletes the last 5 or 15 minutes or the last hour, on this computer
   and on the server, as `jobos client delete --last 15m` does. No question comes after the click.
   The first line of that menu says what goes: a recording holds five minutes and goes as a whole, so
@@ -104,7 +105,7 @@ button opens it. It is made anew whenever you open it, so it is right at that mo
 
 Behind `What is left out`:
 
-![The menu behind What is left out, from top to bottom: Record Signal again. 1Password, Bitwarden and 10 more, which JobOS brings. Below them stand three sentences that say what leaving out an application means.](icon-left-out.png)
+![The menu behind What is left out, from top to bottom: Record Signal again. 1Password, Bitwarden and 10 more, which JobOS brings. Private windows of Firefox, and of no other browser. Below them stand three sentences that say what leaving out an application means.](icon-left-out.png)
 
 When no recorder runs, `Start recording` stands above `Pause`. It starts the recorder now and at
 every login, as `jobos client autostart on` does. Where macOS or a desktop on Wayland does not let

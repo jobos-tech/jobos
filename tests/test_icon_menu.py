@@ -29,6 +29,7 @@ LEFT_OUT = f"""\
 What is left out
     Record Signal again  [record {SIGNAL}]
     1Password, Bitwarden and 10 more, which JobOS brings
+    Private windows of Firefox, and of no other browser
     --------
 {SENTENCES}"""
 
@@ -299,11 +300,33 @@ class LeftOut(Case):
         self.brings({"1Password": ["com.1password.1password", "com.agilebits.onepassword7"],
                      "KeePassXC": ["org.keepassxc.keepassxc"]})
         self.assertEqual(self.below("What is left out"), "\n".join([
-            "1Password and KeePassXC, which JobOS brings", "--------",
+            "1Password and KeePassXC, which JobOS brings",
+            "Private windows of Firefox, and of no other browser", "--------",
             case.PICTURE, case.SOUND, case.WINDOW]))
+
+    def test_the_browsers_are_named_as_the_command_names_them_and_nothing_can_be_chosen(self):
+        """`below` puts what a click asks for behind an item, and here nothing stands there."""
+        for system, line in (
+                ("windows", "Private windows of Brave, Chrome, Edge, Firefox and Opera, and of no "
+                            "other browser"),
+                ("linux", "Private windows of Edge and Firefox, and of no other browser")):
+            with self.subTest(system), mock.patch.object(leave_out, "SYSTEM", system):
+                self.assertIn(line, self.below("What is left out").splitlines())
+                self.assertIn(leave_out.whose(self.means), line)
+
+    def test_no_private_window_is_named_where_they_are_recorded(self):
+        self.means = "apps"             # by a helper application that does not know them
+        self.assertNotIn("Private", self.below("What is left out"))
+        self.means = "cut"
+        self.menu = icon_menu.Menu(self.dirs, self.fail, clock=lambda: self.now,
+                                   system=self.system)
+        self.assertIn("Private", self.below("What is left out"))
+        leave_out.leave_private_out(self.dirs, False)
+        self.assertNotIn("Private", self.below("What is left out"))
 
     def test_a_list_with_nothing_on_it_begins_with_the_sentences(self):
         self.brings({})
+        leave_out.leave_private_out(self.dirs, False)
         self.assertEqual(self.below("What is left out"),
                          "\n".join([case.PICTURE, case.SOUND, case.WINDOW]))
 
