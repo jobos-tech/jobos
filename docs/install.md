@@ -8,6 +8,12 @@ installed there, with the programs of the system that the recorder works through
 
 ## What it needs
 
+JobOS supports four desktops: Windows 11, macOS 27 on Apple silicon, Ubuntu with GNOME on Wayland,
+and Debian with Xfce on X11. What is built for others stays, and nobody develops it further for now.
+macOS 15 and 26 are not supported, only not shut out: JobOS installs there, and nobody tries it
+there now. Nor has anybody tried JobOS on a Windows computer that is used through Remote Desktop, or
+on one where two people are logged in at the same time.
+
 - Python 3.11 or newer. JobOS brings one Python package besides the standard library: `tzdata`, the
   rules of the time zones, which is data and is installed with JobOS. Transcripts of meetings need a
   speech recognizer, and the words on the screens one for text. Both are installed apart from JobOS
@@ -22,7 +28,7 @@ installed there, with the programs of the system that the recorder works through
 | System | Besides ffmpeg | Tried on |
 |---|---|---|
 | Linux with X11 | `pactl`, `xdpyinfo`, the library `libxcb` | Debian 13 with Xfce |
-| Linux with Wayland | `pactl`, GStreamer with its PipeWire source and its x264 encoder, and the system's Python with the D-Bus and GLib bindings | Debian 13 with GNOME 48, Ubuntu 26.04 and 24.04, and no other desktop |
+| Linux with Wayland | `pactl`, GStreamer with its PipeWire source and its x264 encoder, and the system's Python with the D-Bus and GLib bindings | Debian 13 with GNOME 48, Ubuntu 26.04 and 24.04, and KDE Plasma 6.3 |
 | Windows | nothing | Windows 11, without a graphics chip and with one of NVIDIA, and Windows 10 22H2 |
 | macOS 15 or later | Xcode's command line tools, with which `jobos client helper build` builds a helper application on the Mac ([`helpers/macos`](../helpers/macos/README.md)) | macOS 27.2 and 27.3 on Apple silicon |
 

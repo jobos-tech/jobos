@@ -61,8 +61,7 @@ the list and says of each part what was tried.
 
 A server runs beside Hermes and keeps the recordings of each job. Any number of work computers
 connect to it as clients: each records its own screen and sound and sends the recordings to the
-server. Server and client can be the same computer. Linux, macOS and Windows are supported in both
-roles.
+server. Server and client can be the same computer. Both run on Linux, macOS and Windows.
 
 [ARCHITECTURE.md](../ARCHITECTURE.md) describes the parts, the reasons for the design and which parts
 exist so far.

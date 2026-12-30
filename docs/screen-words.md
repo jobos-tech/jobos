@@ -368,6 +368,6 @@ the view Search offers them in the field Application ([Looking at a
 day](page.md#looking-at-a-day)).
 
 On GNOME with Wayland the windows are noted once [JobOS's
-extension](leave-out.md#gnome-with-wayland) runs. The other desktops with Wayland tell no program
-their windows, so nothing is noted there. Of what was recorded before JobOS kept this log nothing is
-noted either, and the command says for which times that is so.
+extension](leave-out.md#gnome-with-wayland) runs. JobOS does not ask the other desktops with Wayland
+for their windows, so nothing is noted there. Of what was recorded before JobOS kept this log
+nothing is noted either, and the command says for which times that is so.

@@ -23,16 +23,17 @@ no transcript. Of what JobOS keeps, read only what the commands below print.
 ## 1. Look at the computer
 
 1. Find out the system and its version, and on Linux the desktop and whether it is X11 or Wayland.
-2. JobOS was tried on these, each time in a virtual machine without a real monitor or a real
-   microphone. Tell the person so. If this computer is not among them, say that JobOS has not been
-   tried on such a one and may not record there, and ask whether to go on.
+2. JobOS supports four desktops: Windows 11, macOS 27 on Apple silicon, Ubuntu with GNOME on
+   Wayland, and Debian with Xfce on X11. What is built for others stays, and nobody develops it
+   further for now. If this computer is none of the four, tell the person so, and that JobOS may not
+   record there, and ask whether to go on. JobOS was tried on these, each time in a virtual machine
+   without a real monitor or a real microphone. Tell the person that too:
    - Linux with X11: Debian 13 with Xfce
-   - Linux with Wayland: Debian 13 with GNOME 48, Ubuntu 26.04 and 24.04, and no other desktop
+   - Linux with Wayland: Debian 13 with GNOME 48, Ubuntu 26.04 and 24.04, and KDE Plasma 6.3
    - Windows: Windows 11, without a graphics chip and with one of NVIDIA, and Windows 10 22H2
    - macOS 15 or later: macOS 27.2 and 27.3 on Apple silicon
 3. Find out how much room is free on the disk of the person's home directory, and tell them. Eight
-   hours of a Linux desktop can come to three gigabytes of video, and JobOS takes no recording that
-   would leave less than 5 gigabytes free.
+   hours of a Linux desktop can be 3 gigabytes of video, and with less than 5 free JobOS takes none.
 4. Find out whether there is a `jobos` command already. If `jobos --version` answers, run `jobos
    client status` and tell the person first whether this computer is being recorded now, and for
    which job. Then stop and ask what they want: the guide says how to [bring JobOS up to
@@ -110,13 +111,12 @@ jobos setup --job Acme --yes --no-wait
 It asks nothing itself: `--yes` starts JobOS now and at every login, and installs [the extension of
 GNOME](leave-out.md#gnome-with-wayland). But on Wayland and on macOS the system asks the person.
 Tell them so before you run it, and leave the answer to them. GNOME's dialog says that an app wants
-to share the screen, without naming JobOS. If the computer has one screen, it is chosen already, and
-Share is all it takes. Of several the person chooses those to record. macOS asks [for the microphone
-and for the screen](../helpers/macos/README.md#permissions). The command waits some minutes for the
-answer, so let it run for ten. After a no, or no answer, `jobos client allow` has the system ask
-again. Run it once the person wants that. On macOS it does not wait for the answers when it has no
-terminal, and says what the person has to answer. Once JobOS records, macOS also asks at the top
-right of the screen whether it may give notifications.
+to share the screen, without naming JobOS. A single screen is chosen already, and Share is all it
+takes. Of several the person chooses those to record. macOS asks [for the microphone and for the
+screen](../helpers/macos/README.md#permissions). The command waits some minutes for the answer, so
+let it run for ten. After a no, or no answer, run `jobos client allow` once the person wants the
+system to ask again. On macOS it does not wait when it has no terminal, and says what the person has
+to answer. Once JobOS records, macOS also asks at the top right whether it may give notifications.
 
 If they want the words read, run `jobos words install` next, for one of the two with `screens` or
 `calls` behind it. On Windows it opens a window, which stays until it asks for Enter. If it names a

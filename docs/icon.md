@@ -58,8 +58,8 @@ Ubuntu they are the package `python3-gi`, which GNOME brings. Where they are mis
 `jobos client icon on` says so and installs nothing, and everything is recorded all the same.
 
 This was tried on Debian 13, with Xfce and with GNOME 48, and on Ubuntu 24.04 and 26.04, whose GNOME
-comes with the extension. KDE Plasma has a place of its own for such icons, but JobOS has not been
-tried there.
+comes with the extension. KDE Plasma, tried on Debian 13 as well, shows the icon in its own tray,
+without an extension.
 
 ## The menu
 

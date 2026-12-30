@@ -39,9 +39,9 @@ it is missing. It starts nothing, so nothing is recorded yet. The file for a cod
 to ask you before anything is recorded. So far a Hermes agent has followed it, on virtual machines
 with Debian alone.
 
-JobOS records through `ffmpeg` and, on some systems, a few programs more. The setup says what
-your computer lacks, and [Installing JobOS](docs/install.md) has the lines for Debian, Ubuntu,
-Windows and macOS. Without Homebrew or `winget`, the setup offers that first.
+JobOS records through `ffmpeg` and, on some systems, a few programs more. The setup says what your
+computer lacks, and [Installing JobOS](docs/install.md) has the lines for it. Without Homebrew or
+`winget`, the setup offers that first.
 
 ## The first hour
 
@@ -87,8 +87,7 @@ there. What is recorded now shows within about ten minutes.
   find a word in all of your meetings.
 - [Find when words stood on a screen](docs/screen-words.md), and see that screen again.
 - See [what a day went to](docs/work.md), and [which applications were in
-  front](docs/screen-words.md#which-application-was-in-front) on a Mac, Windows, Linux with X11 and
-  GNOME with Wayland.
+  front](docs/screen-words.md#which-application-was-in-front).
 - [Keep what is known about a job](docs/notes.md): what it is about, who is who, how things are done.
 - [Keep what was decided and promised](docs/memory.md), with the words each sentence rests on.
 - [Let an AI agent answer from the recordings and the notes](docs/agents.md): Hermes Agent, which
@@ -137,12 +136,14 @@ to a second question ([Removing JobOS](docs/install.md#removing-jobos)).
 
 ## Where it stands
 
-JobOS is in early development and has no release yet: the lines above install the newest state of
-this repository, and `jobos update` brings a newer one. It was tried on Debian 13 with Xfce, on
-Debian 13 with GNOME 48, on Ubuntu 26.04, on Windows 11 and 10, and on macOS 27.2 and 27.3 on Apple
-silicon, always in a virtual machine without a real monitor or microphone. Not everything that is
-built has been tried: [the table](ARCHITECTURE.md#status) says of each part what was. If something
-fails on yours, [CONTRIBUTING.md](CONTRIBUTING.md) says how to report it.
+JobOS is in early development and has no release yet: the lines above install the newest state, and
+`jobos update` a newer one. JobOS supports four desktops: Windows 11, macOS 27 on Apple silicon,
+Ubuntu with GNOME on Wayland, and Debian with Xfce on X11. What is built for others stays, and
+nobody develops it further for now. JobOS was tried on Debian 13 with Xfce, Debian 13 with GNOME 48,
+Ubuntu 26.04, Windows 11 and 10, and macOS 27.2 and 27.3 on Apple silicon, always in a virtual
+machine without a real monitor or microphone, and on no Windows computer used through Remote
+Desktop. [The table](ARCHITECTURE.md#status) says of each part what was tried.
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to report what fails.
 
 ## The guide
 
@@ -185,11 +186,10 @@ Parts of these pages:
 
 ## How it is built
 
-JobOS is two programs, which can run on one computer or on several: a client on each recorded
-computer, and a server that keeps the recordings of all of them. The agent, its models and its chats
-are those of [Hermes Agent](https://github.com/NousResearch/hermes-agent), to which JobOS adds its
-tools as a plugin. [ARCHITECTURE.md](ARCHITECTURE.md) describes the parts and the reasons for the
-design.
+JobOS is two programs, on one computer or several: a client on each recorded computer, and a server
+that keeps the recordings. The agent, its models and its chats are those of [Hermes
+Agent](https://github.com/NousResearch/hermes-agent), to which JobOS adds its tools as a plugin.
+[ARCHITECTURE.md](ARCHITECTURE.md) describes the parts and the reasons for the design.
 
 ## License
 

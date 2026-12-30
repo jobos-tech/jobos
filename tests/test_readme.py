@@ -88,6 +88,16 @@ class Claims(unittest.TestCase):
             with self.subTest(tried=tried):
                 self.assertIn(tried.split(",")[0], stands)
 
+    def test_what_jobos_supports_is_said_in_the_same_words_in_the_guide_and_to_an_agent(self):
+        """The systems on which JobOS was tried are more than those, and a reader can take the one
+        for the other wherever only one of the two is given."""
+        needs, stands, looks = (" ".join(section(text, heading).split()) for text, heading in (
+            (INSTALL, "## What it needs"), (README, "## Where it stands"),
+            (read("docs/agent-install.md"), "## 1. Look at the computer")))
+        [supported] = re.findall(r"JobOS supports [^:]+: .+? further for now\.", needs)
+        self.assertIn(supported, stands)
+        self.assertIn(supported, looks)
+
 
 class Earlier(unittest.TestCase):
     def test_a_link_to_an_earlier_section_is_led_on(self):

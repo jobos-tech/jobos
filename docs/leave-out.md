@@ -19,7 +19,7 @@ It does this on a Mac, on Windows and on Linux with X11, and on GNOME with Wayla
 | Windows | while one of its windows can be seen, the whole picture is plain gray. The sound goes on, with what the application plays |
 | Linux with X11 | while one of its windows can be seen, the whole picture is plain gray. The sound goes on, with what the application plays |
 | GNOME with Wayland | with the extension as on Linux with X11. Without it, it is recorded like everything else |
-| other desktops with Wayland | it is recorded like everything else. These desktops tell no program which windows are open |
+| other desktops with Wayland | it is recorded like everything else. JobOS does not ask these desktops for their windows, and [supports](install.md#what-it-needs) none of them |
 
 Where the whole picture is gray, that goes for all screens in it. One such window on any of them is
 enough.

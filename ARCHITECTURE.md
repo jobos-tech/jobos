@@ -3084,8 +3084,8 @@ of the windows: which application was in front of a recorded computer, and with 
 when to when (`jobos/server/front.py`). A computer brings it with `POST /v1/front`, which
 [`docs/protocol.md`](docs/protocol.md#post-v1front) describes. The recorder writes it while the
 screen is recorded, on a Mac, on Windows, on Linux with X11, and on a GNOME that runs JobOS's
-extension ([The ring](#the-ring)). Any other desktop on Wayland tells no program its windows, so
-such a computer has no log, and neither has what a JobOS from before the log recorded.
+extension ([The ring](#the-ring)). JobOS does not ask any other desktop on Wayland for its windows,
+so such a computer has no log, and neither has what a JobOS from before the log recorded.
 
 A computer writes its log into a file for each period, like its recordings, and what one file says
 is a stretch. The table `front` in the records has a row for each window of a stretch: the pairing,

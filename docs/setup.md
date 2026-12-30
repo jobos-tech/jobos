@@ -339,9 +339,10 @@ Each step of the setup is a command of its own. With the server and the recorder
 
 ## KDE Plasma
 
-JobOS was tried on Debian 13 with Plasma 6.3.6 on Wayland. The dialog in which this desktop asks for
-the screen is called "Screen Sharing". It speaks of the requesting application, and that is JobOS. A
-click on an entry is the answer, and no button follows:
+JobOS was tried on Debian 13 with Plasma 6.3.6 on Wayland, which is none of the desktops that it
+[supports](install.md#what-it-needs). The dialog in which this desktop asks for the screen is called
+"Screen Sharing". It speaks of the requesting application, and that is JobOS. A click on an entry is
+the answer, and no button follows:
 
 - **Your monitor** stands there under the name of its maker. Click on it.
 - **Full Workspace** is there where you have several monitors. It is all of them in one picture, and
