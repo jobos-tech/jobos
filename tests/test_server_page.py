@@ -484,6 +484,13 @@ class Files(PageCase):
                 self.assertEqual(answer.headers.get_all(header), [value], (address, header))
         self.assertIn(b"/page/page.js", self.ask("GET", "/").body)
 
+    def test_the_page_asks_browsers_not_to_translate_it(self):
+        """Chrome and Edge send the text of a page to Google or Microsoft for that. They offer it by
+        themselves where a person's language is another one, and not where a page has both marks."""
+        before, _, _ = self.ask("GET", "/").body.decode("utf-8").partition("</head>")
+        self.assertRegex(before, r'\A<!doctype html>\s+<html [^>]*translate="no"')
+        self.assertIn('<meta name="google" content="notranslate">', before)
+
     def test_nothing_else_lies_beside_them(self):
         for address in ("/index.html", "/page", "/page/", "/page/index.html", "/page/page.py",
                         "/page/../app.py", "/page/%2e%2e/app.py", "/page/page.css/",

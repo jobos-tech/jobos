@@ -175,11 +175,13 @@ the recording, and nothing stayed in the menu bar after any of them. Twenty of t
 the sound was missing, and the picture went on over them as it does within a file.
 
 The server's page is served to a browser on the server's own computer and loads nothing from
-anywhere else. To play a recording, the server makes a file of it in the directory `play` under
-`state`, for your account alone, and removes the file once it is sent. A server that ends removes
-what is still there and ends the ffmpeg that was making one. What stays all the same goes when the
-server starts again: a file that a server was making or sending when it was killed, and one that
-Windows did not let it remove because a program still had it open.
+anywhere else. To translate a page, Chrome and Edge send its text to Google or Microsoft. So this
+page is marked as one that is not to be translated, and they do not offer it. To play a recording,
+the server makes a file of it in the directory `play` under `state`, for your account alone, and
+removes the file once it is sent. A server that ends removes what is still there and ends the ffmpeg
+that was making one. What stays all the same goes when the server starts again: a file that a server
+was making or sending when it was killed, and one that Windows did not let it remove because a
+program still had it open.
 
 What an agent looks at does leave the server's computer, as everything does that an agent reads: a
 picture of the screen, the words that stood on the screens, a transcript, a note, a statement, what

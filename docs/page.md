@@ -50,7 +50,9 @@ the view before. An address without a day shows the last twelve hours, or the da
 where that lies before them. The moment with which the page opens is not in the address until you
 choose it or play from it, so a tab that you load anew the next morning shows the last hours of that
 morning. When you choose another job, the page stays on the last hours or on the day that you looked
-at.
+at. The page is in English. It is marked as one that is not to be translated, and Chrome and Edge do
+not offer it: they send the text of a page to Google or Microsoft for that ([What is recorded, and
+where it goes](privacy.md)).
 
 Every time on the page is by the clock of the job ([What you set for a
 job](job.md#what-you-set-for-a-job)), and so are the day and the hours under the bars. A line under the

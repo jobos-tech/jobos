@@ -4065,10 +4065,13 @@ While the server takes no recordings for want of
 room, a sentence above every view says so.
 
 The page is an HTML file, style sheets and a script in several modules, which are shipped with the
-package and need no build step. It loads nothing else, and what it shows it asks the server for. A
-server reads these files when it starts and answers with them until it ends. An update replaces the
-installed ones under a server that runs, and a newer page expects answers that the older server does
-not give.
+package and need no build step. It loads nothing else, and what it shows it asks the server for. Two
+marks in `index.html` say that it is not to be translated: `translate="no"` on its first element,
+and the element `<meta name="google" content="notranslate">`. With both of them neither Chrome nor
+Edge offers a translation, for which they send the text of a page to Google or Microsoft. One
+without the other was not tried. A server reads these files when it starts and answers with them
+until it ends. An update replaces the installed ones under a server that runs, and a newer page
+expects answers that the older server does not give.
 
 `page.js` is the entry module: it signs in, asks the server, writes the address and has the player.
 No other file has the key or sends a request. `timeline.js`, `work.js`, `search.js`, `ask.js`,
