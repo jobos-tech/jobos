@@ -439,9 +439,9 @@ def due(store, job: str, now: float) -> dict | None:
     A look is told of once it has ended, and of its tasks those that are the person's by then: not
     one for which no reply is needed, and none that they have settled. A message waits while another
     look is at work, `TOGETHER` at the most. What an agent wrote in a chat with the person goes by
-    itself then, because they are there and wait for it. What was given out is not given out again,
-    also where nobody reported whether it was sent: the same message twice would make the person
-    doubt each number. One that could not be sent comes again, twice (`AGAIN`).
+    itself and at once, because they are there and wait for it. What was given out is not given out
+    again, also where nobody reported whether it was sent: the same message twice would make the
+    person doubt each number. One that could not be sent comes again, twice (`AGAIN`).
 
     Where nothing is ready, the message says what is wrong, once for each fault and only to somebody
     who has been at work for a while. Where nothing is read of the chats, no look is told of. The
@@ -454,16 +454,18 @@ def due(store, job: str, now: float) -> dict | None:
 
 def _ripe(store, job: str, now: float) -> tuple[list[sqlite3.Row], dict[int, sqlite3.Row]]:
     """The looks that can be told of now, and the tasks of which they tell, as `_about` gives them.
-    There is no task where nothing is to be told. While that waits for another look, there is only
-    what an agent wrote in a chat with the person."""
+    There is no task where nothing is to be told. What an agent wrote in a chat with the person goes
+    first and by itself: in a list with others it would stand without its words."""
     looks = [look for look in store._all(
         "SELECT * FROM looks WHERE job = ? AND ended > ? AND how != 'overtaken' ORDER BY id",
         (job, now - KEPT)) if _goes(look, now)]
     about = _about(store, job, looks)
+    chat = {number: look for number, look in about.items() if look["why"] == "chat"}
+    if chat:
+        return [look for look in looks if look["why"] == "chat"], chat
     if about and now - min(look["ended"] for look in about.values()) < TOGETHER and store._one(
             "SELECT 1 FROM looks WHERE job = ? AND ended IS NULL", (job,)) is not None:
-        looks = [look for look in looks if look["why"] == "chat"]
-        about = {number: look for number, look in about.items() if look["why"] == "chat"}
+        return [], {}
     return looks, about
 
 

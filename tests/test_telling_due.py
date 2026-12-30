@@ -65,6 +65,15 @@ class OneMessage(DueCase):
         self.settled(14, text="On Thursday.", look=slow)
         self.assertEqual(self.told()["looks"], [first, slow])
 
+    def test_a_reply_from_a_chat_goes_whole_and_before_those_that_are_ready_as_well(self):
+        """In one list with them it would have no words, and the person waits for these."""
+        first, second = self.looked(12, "09:12"), self.looked(14, "09:14", asked=BEN)
+        chat = self.looked(15, "09:15", why="chat", asked={"chat": "19:15@x"})
+        tell = self.told()
+        self.assertEqual((tell["looks"], tell["exact"], self.head(tell)),
+                         ([chat], [REPLY], "acme, task 15. Ada Example asks, 09:15:"))
+        self.assertEqual(self.told()["looks"], [first, second])
+
     def test_a_look_without_a_message_does_not_end_the_waiting(self):
         self.now("09:10")
         self.looked(11, "09:09", outcome="nothing")
