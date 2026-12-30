@@ -122,6 +122,15 @@ class WhatIsSent(replies_plugin_case.Case):
                     word="")
         self.assertEqual(set(self.sent()), {"tasks", "outcome", "text", "writer", "seen"})
 
+    def test_a_day_stays_where_a_model_filled_in_every_key_with_nothing(self):
+        """Nobody is told that a day is gone, so it goes only where that can be meant."""
+        for more, goes in (({}, True), ({"to_do": ""}, True), ({"what": None}, True),
+                           ({"what": ""}, False), ({"choices": []}, False), ({"same_as": 0}, False)):
+            with self.subTest(more):
+                task = self.filed()
+                self.settle(task, outcome="to_do", by="", **({"to_do": "count them"} | more))
+                self.assertEqual(self.sent().get("by", "left out"), "" if goes else "left out")
+
     def test_a_model_says_nothing_of_who_writes_or_of_what_was_given(self):
         task = self.filed()
         was = self.given(task)
