@@ -9,13 +9,13 @@
 import AppKit
 
 /// What a window has said of itself. `notAsked` is one whose application is not asked, and one
-/// without a title that has said nothing, as a menu. `untold` is one of a browser that is asked by
-/// an Apple Event and has not said for half a second what the window is: it can be a private one.
+/// without a title that has said nothing, as a menu. `untold` is one of which nobody has said for
+/// half a second what it is: it can be a private one.
 enum Said { case notAsked, nothingYet, ordinary, itIsPrivate, untold }
 
 /// What a browser answers to the question for its windows.
 enum Answer {
-    case titles([CGWindowID: String])   // what those that it names say to a screen reader
+    case titles([CGWindowID: String])   // what its windows say to a screen reader, or nothing yet
     case windows([Told], there: [There])    // all of them, and those in macOS's list after that
     case nothing                        // it is busy, or it hangs
     case gone                           // the process has ended, and macOS says nothing of it
@@ -41,13 +41,14 @@ final class Browsers {
     typealias Ask = (pid_t, Set<CGWindowID>, _ byEvent: Bool, @escaping (Answer) -> Void) -> Void
 
     /// So many times a window that says nothing is asked quickly, and after that once a second. A
-    /// sheet, as for opening a file, has a title in the list and never answers.
+    /// sheet, as for opening a file, has a title in the list, and no browser counts it among its
+    /// windows.
     static let quickly = 10
     /// So many seconds after it was refused a browser is asked again: the person can allow it at
     /// any time.
     static let refusedFor = 30.0
-    /// So many seconds the film waits for what a browser says to an Apple Event of a new window.
-    /// From then on the window is left out until it is known.
+    /// So many seconds the film waits for what a browser says of a new window. From then on the
+    /// window is left out until it is known.
     static let untoldAfter = 0.5
     /// The windows of a process that have said nothing yet, how often in a row they were asked, and
     /// when they are asked again.
@@ -59,8 +60,8 @@ final class Browsers {
     private let lock = NSLock()             // around all that follows, and never while one asks
     private var asked: [String: Marks] = [:], events: Set<String> = [], unheard: Set<String> = []
     private var said: [CGWindowID: (process: pid_t, what: Said)] = [:]
-    // The windows of the browsers under `events` that are not known, since when, and those of them
-    // that the browser does not count among its windows.
+    // The windows that are not known, since when, and those of them that the browser does not count
+    // among its windows.
     private var open: [CGWindowID: (process: pid_t, since: Double)] = [:]
     private var others: Set<CGWindowID> = []
     private var asking: Set<pid_t> = []
@@ -79,6 +80,9 @@ final class Browsers {
     /// that was refused is asked again at once.
     func take(_ list: List) {
         lock.withLock {
+            // macOS has just said that these may be heard. What it said last can be its no from
+            // the moment when the Mac was shut down.
+            for app in list.asked.keys where asked[app] == nil { refused[app] = nil }
             unheard = list.unheard
             if (list.asked, list.events) == (asked, events) { return }
             (asked, events) = (list.asked, list.events)
@@ -117,7 +121,7 @@ final class Browsers {
     func told(_ windows: [Window]) -> [Window] {
         let new = lock.withLock {
             let new = windows.filter { isToAsk($0) }
-            for one in new where events.contains(one.app.lowercased()) && open[one.number] == nil {
+            for one in new where open[one.number] == nil {
                 open[one.number] = (one.process, clock())
             }
             return new
@@ -178,9 +182,12 @@ final class Browsers {
                 refused[app] = clock() + Browsers.refusedFor
                 return
             case .titles(let titles):
+                others.subtract(windows)
+                others.formUnion(windows.subtracting(titles.keys))
                 for (number, title) in titles where !title.isEmpty {
                     said[number] = (process, asked[app]?.are(in: title) ?? false ? .itIsPrivate
                                                                                  : .ordinary)
+                    open[number] = nil
                 }
                 allowed.insert(app)
             case .windows(let told, let there):

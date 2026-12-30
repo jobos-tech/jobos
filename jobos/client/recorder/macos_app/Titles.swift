@@ -68,7 +68,7 @@ private let forApplications = dlsym(UnsafeMutableRawPointer(bitPattern: -2),
 ///
 /// macOS 27.2 puts a program that looks here on the page of the permission in System Settings,
 /// switched off, and a program that a terminal has started puts the terminal there. So nobody looks
-/// before the person has said yes to JobOS's own question (`List.hearing`, `JobOS titles allowed`).
+/// before the person has said yes to JobOS's own question (`List.hearing`).
 func hearsTitles() -> Bool {
     guard windowNumber != nil else { return false }
     guard let forApplications else { return AXIsProcessTrusted() }
@@ -94,8 +94,8 @@ func said(_ windows: [Window], _ asked: [String: Marks]) -> [CGWindowID: String]
     return said
 }
 
-/// What a process says of these windows. An application does not name one on another space, nor a
-/// sheet of a window.
+/// What a process says of these windows, and an empty title for one that it names and that has not
+/// said it. An application does not name one on another space, nor a sheet of a window.
 func titles(of process: pid_t, _ wanted: Set<CGWindowID>) -> Answer {
     func value(_ of: AXUIElement, _ name: String) -> (CFTypeRef?, AXError) {
         AXUIElementSetMessagingTimeout(of, answerSeconds)
@@ -106,13 +106,15 @@ func titles(of process: pid_t, _ wanted: Set<CGWindowID>) -> Answer {
     let (windows, error) = value(AXUIElementCreateApplication(process), kAXWindowsAttribute)
     if error == .apiDisabled { return .refused }
     guard let windowNumber, let windows = windows as? [AXUIElement] else { return .nothing }
-    var found: [CGWindowID: String] = [:]
+    var found: [CGWindowID: String] = [:], hangs = false
     for window in windows {
         var number: CGWindowID = 0
         guard windowNumber(window, &number) == .success, wanted.contains(number) else { continue }
+        found[number] = ""
+        if hangs { continue }                       // so it would with the next one
         let (title, error) = value(window, kAXTitleAttribute)
-        if error == .cannotComplete { break }       // it hangs, and so it would with the next one
-        found[number] = title as? String
+        hangs = error == .cannotComplete
+        found[number] = title as? String ?? ""
     }
     return .titles(found)
 }

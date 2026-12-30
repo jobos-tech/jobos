@@ -81,7 +81,7 @@ class TheSources(unittest.TestCase):
         self.assertEqual(whole.count("AXIsProcessTrusted()"), 1)
         self.assertEqual([row.strip() for row in whole.splitlines() if "hearsTitles()" in row], [
             "guard let list = files.list()?.hearing(hearsTitles()) else { return [:] }",
-            "var list = files.list()?.hearing(pictures && hearsTitles())",
+            "hears = hears || pictures && hearsTitles()",
             "func hearsTitles() -> Bool {",
             "let list = words.count == 3 ? "
             "FrontFiles(words[2]).list()?.hearing(hearsTitles()) : nil"])

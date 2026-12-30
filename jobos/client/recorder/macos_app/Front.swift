@@ -417,8 +417,8 @@ final class Looks {
 /// The film stands still for a second at the most while a new window of a browser has not said what
 /// it is, and while the filter does not leave a new private one out yet. After that second the
 /// private one makes the film plain, and the other one counts as an ordinary one. Not so with a
-/// browser that is asked by an Apple Event: a window that has not been told for half a second is
-/// left out as a private one is, until it is (`Said.untold`).
+/// browser that is asked: a window of which it has not said for half a second what it is is left
+/// out as a private one is, until it has (`Said.untold`).
 ///
 /// Any thread may call it.
 final class Judge {
@@ -852,10 +852,17 @@ func leaveOut(_ directory: String, of captures: [Capture]) {
     let looks = Looks(boxes, moment, log, pictures: pictures) {
         captures.count > 1 && places() != first ? nil : look(screen, applications).map(heard.told)
     }
+    // macOS is not asked again after its yes: it says no to every program while the Mac shuts down.
+    // Where the person has taken the permission back, the browser refuses the next question.
+    var hears = false
+    func mayHear() -> Bool {
+        hears = hears || pictures && hearsTitles()
+        return hears
+    }
     /// The list as it is now, for all that go by it. The answer says whether it is another one. It
-    /// is that also where macOS lets this program hear the titles from now on, or no longer.
+    /// is that also where macOS lets this program hear the titles from now on.
     func takeList() -> Bool {
-        var list = files.list()?.hearing(pictures && hearsTitles())
+        var list = files.list()?.hearing(mayHear())
         if !pictures { list?.events = [] }
         if let list { heard.take(list) }
         return looks.judges.map { $0.take(list) }.contains(true)

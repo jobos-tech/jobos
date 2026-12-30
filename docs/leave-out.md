@@ -149,8 +149,8 @@ what you need. Ordinary windows of the same browser are recorded as ever.
   browser needs longer than that where it hangs or the computer is very busy. On Windows the picture
   is gray then until Chrome, Brave, Opera or Firefox has said it, for ten seconds at the most. After
   that, and on other systems after the first second, the window is recorded until it has said that
-  it is private. Not so with Chrome, Edge and Brave on a Mac: their window is missing from the
-  picture then, until the browser has answered.
+  it is private. Not so with Safari, Chrome, Edge and Brave on a Mac: their window is missing from
+  the picture then, until the browser has answered.
 - **What leaves the private window is recorded,** such as a file that you save from it and open, a
   text that you copy into another window, or a video that it shows in a small window of its own.
   Chrome on Windows does not say of that small window that it belongs to a private one.
