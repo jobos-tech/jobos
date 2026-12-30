@@ -58,6 +58,10 @@ The rests are for whoever works at the computer. While nobody is there (`jobos.s
 none is taken and none is owed. The reading has one whole processor then and no more, because a
 recognizer is given one thread (`text_engines.environment`). When somebody comes back, the picture
 that is being read is finished, and the rest after it is taken as ever.
+
+While the battery of the computer is low (`jobos.server.battery`) no process is started, and one
+that runs ends after the picture that it reads. Only the first go at a recording for whose words
+somebody waits is made then.
 """
 
 from __future__ import annotations
@@ -82,7 +86,7 @@ from typing import Any, Callable, Collection, Iterator
 
 import jobos
 from jobos import files, paths, programs
-from jobos.server import archive, engines, memory, text_engines, transcribe
+from jobos.server import archive, battery, engines, memory, text_engines, transcribe
 from jobos.server.archive import JPEG_COLORS, Archive, ArchiveError, ffmpeg_input
 from jobos.server.store import Store
 
@@ -619,6 +623,10 @@ class Pass:
     `nobody` says whether nobody is at this computer (`unattended.now`), and is asked at each look.
     While that is so the process is told (`ALONE`), and no rest comes between two of them.
 
+    `low` says whether the battery is to be spared (`battery.Battery.is_low`), and is asked where a
+    recording waits and while a process runs. The reason stands where the others do as well
+    (`battery.WAITS`). It is the one that keeps no recording waiting for whose words somebody waits.
+
     `lock` is held for four things, all of them short: while a process is started, while what it
     has read is taken over, while its end is dealt with, and in `forget`. A deletion takes the rows
     of its recordings out of the records before it calls `forget`, and a process is started only
@@ -631,7 +639,8 @@ class Pass:
 
     def __init__(self, store: Store, archive: Archive, state: Path | str,
                  settings: dict | None = None, clock: Callable[[], float] = time.monotonic,
-                 room: memory.Room | None = None, nobody: Callable[[], bool] = lambda: False):
+                 room: memory.Room | None = None, nobody: Callable[[], bool] = lambda: False,
+                 low: Callable[[], bool] = lambda: False):
         self.store = store
         self.texts = store.screen_text
         self.archive = archive
@@ -644,8 +653,8 @@ class Pass:
         self.off = given.get("engine") == text_engines.OFF
         self.clock = clock
         self.room = room or memory.Room()
-        self.nobody = nobody
-        self.alone = False          # what that said at the last look
+        self.nobody, self.low = nobody, low
+        self.alone = False          # what `nobody` said at the last look
         self.lock = threading.Lock()
         self.child: subprocess.Popen | None = None
         self._begun: dict = {}      # what the child reads, as `_waits` gave it
@@ -665,6 +674,7 @@ class Pass:
         self._next = self._rests = self._asks = self._expires = clock()
         self._left = 0.0            # what was left of that rest when the child was started
         self._idles = False         # whether no child is started because nothing was due
+        self._spares = False        # or for the battery alone, so that a question goes before that
         self._arrived = False       # whether a recording has arrived since the last look
         # Who waits for the words of which recordings (`wait_for`), and what the child was told of
         # `HURRY` and `ALONE`.
@@ -775,7 +785,8 @@ class Pass:
             self._rests = self.clock()      # nobody is there to rest for
         if self.child is None:
             self._renew()
-        if self.child is None and not self._stays and self.clock() >= self._next:
+        if self.child is None and not self._stays and (
+                self.clock() >= self._next or self._spares and self._waited):
             self._go_on()
 
     def end(self) -> None:
@@ -831,11 +842,15 @@ class Pass:
         started = self._idles = False
         while not started:
             due = self._waits(1, wanted)
-            if rests and (due is None or (due["client"], due["name"]) not in wanted):
+            asked = due is not None and (due["client"], due["name"]) in wanted
+            if rests and not asked:
                 return
             due = due or self._waits(2)
             if due is None:
                 self._next, self._idles = self.clock() + IDLE, True
+                state = self.texts.state()
+                if state is not None and state["sentence"] == battery.WAITS:
+                    self.texts.note_state(state["engine"])      # nothing waits for it any more
                 return
             engine, sentence = text_engines.choose(self.settings)
             if engine is None:
@@ -845,6 +860,9 @@ class Pass:
             name, state = text_engines.named(engine), self.texts.state()
             if state is not None and state["engine"] != name:
                 self.texts.note_state(name)     # what is said there of another engine is over
+            if not asked and self.low():
+                self._cannot(name, battery.WAITS, IDLE)
+                return
             lacks = no_room(self.work.parent, self.archive.reserve)
             if lacks is not None:
                 self._cannot(name, lacks)
@@ -955,8 +973,8 @@ class Pass:
 
     def _tell(self) -> None:
         """Tell the child whether somebody waits for what it reads, and whether nobody is at the
-        computer. Where somebody waits for another recording alone, it ends after the picture that
-        it reads."""
+        computer. Where somebody waits for another recording alone, and where nobody waits for this
+        one and the battery is low, it ends after the picture that it reads."""
         wanted = self._wanted()
         mine = (self._begun["client"], self._begun["name"]) in wanted and self._begun["go"] == 1
         for name, holds in ((HURRY, mine), (ALONE, self.alone)):
@@ -966,7 +984,7 @@ class Pass:
             elif not holds and name in self._told:
                 files.remove(self.work / name)
                 self._told.remove(name)
-        if wanted and not mine:
+        if not mine and (wanted or self.low()):
             files.write_atomic(self.work / ENOUGH, b"")
 
     def _give_way(self) -> None:
@@ -1030,7 +1048,7 @@ class Pass:
         log has it once, also where the sentence comes with other numbers, as those of the room on
         the disk, and not at all where the settings turn the reading off."""
         self.texts.note_state(engine, sentence)
-        self._next = self.clock() + after
+        self._next, self._spares = self.clock() + after, sentence == battery.WAITS
         said = re.sub(r"\d", "", sentence)
         if said != self._said and not self.off:
             log.warning("the words on the screens are not read: %s", sentence)

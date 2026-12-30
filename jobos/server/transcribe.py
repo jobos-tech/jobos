@@ -54,7 +54,7 @@ from typing import Callable, Collection
 import jobos
 from jobos import files, paths, programs, ring
 from jobos.client import describe, pairing
-from jobos.server import clock, engines, hearing, meetings, memory
+from jobos.server import battery, clock, engines, hearing, meetings, memory
 from jobos.server.archive import Archive, ffmpeg_input
 from jobos.server.refused import Refused
 from jobos.server.store import Store
@@ -636,6 +636,11 @@ class Maker:
     for `memory.AFTER` seconds. That is no failure: the segment waits again, and the records have
     the sentence that says why (`hearing.Heard.hold`).
 
+    `low` says whether the battery of this computer is to be spared (`battery.Battery.is_low`). None
+    is started then either, and the records say so in the same place. A child that runs is left to
+    its end. It hears one file, and the next one on that file would begin anew and take more of the
+    battery in all.
+
     The server's log has a line when a segment is begun, and one when it is done, has failed, or is
     given up with its child. The lines name the meeting and the segment and hold nothing of what
     was said.
@@ -647,12 +652,12 @@ class Maker:
 
     def __init__(self, store: Store, archive: Archive, state: Path | str,
                  settings: dict | None = None, called: Callable[[], bool] = lambda: False,
-                 room: memory.Room | None = None):
+                 room: memory.Room | None = None, low: Callable[[], bool] = lambda: False):
         self.store = store
         self.archive = archive
         self.state = Path(state)
         self.settings = settings or {}
-        self.called = called
+        self.called, self.low = called, low
         self.room = room or memory.Room()
         # Before this moment the memory is not looked at again, and no child is started.
         self._next = float("-inf")
@@ -712,8 +717,11 @@ class Maker:
                     self.room.gives_back(CALLS)
 
     def _is_held(self, due: dict | None) -> bool:
-        """Whether the segment that is `due` has to wait for memory. Where it has not, what its
-        child needs is held for it, and nothing is said of a wait any more."""
+        """Whether the segment that is `due` has to wait for the battery or for memory. Where it has
+        not, what its child needs is held for it, and nothing is said of a wait any more."""
+        if due is not None and self.low():
+            self._hold(battery.WAITS)
+            return True
         free = None if due is None else self.room.takes(CALLS, engines.NEED)
         self._hold(None if free is None else memory.waits(WRITING, engines.NEED, free),
                    memory.LOOK)
@@ -721,7 +729,7 @@ class Maker:
 
     def _hold(self, sentence: str | None, seconds: float = 0) -> None:
         """Start no child for so many seconds, for the reason that `sentence` gives, or have it said
-        with None that nothing waits for memory. The log has a reason once, also where it comes with
+        with None that nothing waits for one. The log has a reason once, also where it comes with
         other numbers."""
         if sentence is not None:
             self._next = time.monotonic() + seconds
@@ -739,8 +747,8 @@ class Maker:
         self._hold(memory.waits(WRITING, engines.NEED), memory.AFTER)
 
     def end(self) -> None:
-        """End the child that runs. Its segment waits again. The records say no more what waits for
-        memory, because nobody looks at that from now on."""
+        """End the child that runs. Its segment waits again. The records say no more what keeps one
+        waiting, because nobody looks at that from now on."""
         if self.child is not None:
             self._stop()
             self._say("ended with the server; it waits again"

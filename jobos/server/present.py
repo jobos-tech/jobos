@@ -30,7 +30,8 @@ that was recorded up to the request, and otherwise a word for what stands agains
 
     elsewhere    the computer is another one than the server's, so nothing was asked of it
     late         it was not there when the wait was over, and is on its way
-    unread       for `words`: the server does not read them. It says why in every answer about them
+    unread       for `words`: the server does not read them. It says why in every answer about them.
+                 A low battery is no such reason, because what is asked for is read all the same
     paused, locked, stopped, ...
                  nothing is recorded there now, and nothing was waited for. The word is that of
                  `timeline.state`, or `stopped` where no recorder runs
@@ -55,7 +56,7 @@ from typing import Callable, Collection
 
 from jobos import files, paths
 from jobos.client import describe, pairing
-from jobos.server import job_settings, text_engines, timeline
+from jobos.server import battery, job_settings, text_engines, timeline
 from jobos.server.refused import Refused
 
 PICTURE, WORDS = "picture", "words"
@@ -142,7 +143,8 @@ class Present:
 
     def _is_unread(self, own: str) -> bool:
         state = self._store.screen_text.state()
-        return bool(text_engines.choose(self._settings)[1] or state and state["sentence"]
+        return bool(text_engines.choose(self._settings)[1]
+                    or state and state["sentence"] not in (None, battery.WAITS)
                     or own in text_engines.skipped(self._settings, self._store.clients()))
 
     def _doing(self) -> str:
