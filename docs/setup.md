@@ -6,6 +6,13 @@ This page is for whoever has [installed JobOS](install.md) and wants a computer 
 After it the computer records, and the server and the recorder start at every login where you want
 that. It also says how one server takes the recordings of several computers.
 
+- [The same by hand](#the-same-by-hand)
+- [KDE Plasma](#kde-plasma)
+- [Starting at login](#starting-at-login)
+- [What reads the words](#what-reads-the-words)
+  - [A JobOS that uv did not install](#a-jobos-that-uv-did-not-install)
+- [More computers](#more-computers)
+
 ```
 jobos setup
 ```
@@ -102,7 +109,8 @@ Wayland desktop covers the terminal, so the setup waits for Enter before it has 
 GNOME's says "An app wants to share your screen" and does not name JobOS, which that app is. With
 one screen that is chosen in it already, and Share is all it takes. With several, and with that
 extension, choose each one that is to be recorded. After Cancel nothing is recorded until `jobos
-client allow` has brought the dialog up again. macOS is asked about the helper application, which it
+client allow` has brought the dialog up again. [KDE Plasma](#kde-plasma) has a dialog of its own,
+and the setup describes that one there. macOS is asked about the helper application, which it
 calls JobOS. Where you start the recorder yourself there, the setup names the line that has macOS
 ask about your terminal instead.
 
@@ -227,8 +235,9 @@ Each step of the setup is a command of its own. With the server and the recorder
 
 2. Run that line. Then `jobos client run` starts the recorder; leave it running too. On Wayland
    the desktop has to be asked for the screen once: while the recorder runs, run `jobos client
-   allow` in another terminal and share the whole screen in the dialog the desktop shows. The
-   desktop remembers the answer, and the recorder opens the share by itself from then on. On macOS
+   allow` in another terminal and share the whole screen in the dialog the desktop shows, which on
+   [KDE Plasma](#kde-plasma) is a click on your monitor. The desktop remembers the answer, and the
+   recorder opens the share by itself from then on. On macOS
    a recorder that is started this way has the permissions of its terminal, and the helper
    application's [README](../helpers/macos/README.md#permissions) says how macOS is asked for them.
 
@@ -322,6 +331,27 @@ Each step of the setup is a command of its own. With the server and the recorder
    With `--for 30m`, `jobos client pause` ends by itself: the recorder goes on after half an hour.
    A second `jobos client run` beside a running recorder says that a recorder already runs, and
    ends.
+
+## KDE Plasma
+
+JobOS was tried on Debian 13 with Plasma 6.3.6 on Wayland. The dialog in which this desktop asks for
+the screen is called "Screen Sharing". It speaks of the requesting application, and that is JobOS. A
+click on an entry is the answer, and no button follows:
+
+- **Your monitor** stands there under the name of its maker. Click on it.
+- **Full Workspace** is there where you have several monitors. It is all of them in one picture, and
+  a click on one monitor records that one alone.
+- **New Virtual Output** is an empty screen that the desktop would make for JobOS. JobOS refuses it
+  and says so, and `jobos client allow` asks again.
+- **Rectangular Region** is a part of the screen, and nothing else would be recorded. JobOS is not
+  told that it is one.
+
+Leave "Allow restoring on future sessions" ticked. The recorder opens the share anew after each lock
+of the screen and each pause. Without that tick the desktop lets it do so only after it has asked
+you again, and until then nothing is recorded.
+
+To choose another entry, run `jobos client allow`, also while JobOS records. The dialog comes up
+again, and after you close it without an answer nothing is recorded until you have given one.
 
 ## Starting at login
 

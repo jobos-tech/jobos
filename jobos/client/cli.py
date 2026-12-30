@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from jobos import about, autostart, files, logfile, newer, own_files, paths, proof, ring
-from jobos.client import (deletions, describe, icon, leave_out_cli, leaving, pairing, run,
+from jobos.client import (deletions, describe, dialog, icon, leave_out_cli, leaving, pairing, run,
                           screens_cli)
 from jobos.client.api import NOT_KNOWN, NOT_TOLD, TOLD, Api, Refused, Unreachable, computer_name
 from jobos.client.leaving import LEAVE_SECONDS
@@ -1291,8 +1291,8 @@ def _allow(args: argparse.Namespace) -> int:
     state = Path(cfg["state_dir"])
     # Asked before the request is there: the desktop can take seconds for it, and a person who
     # leaves in that time leaves no request behind.
-    choose = CHOOSE.get(gnome_extension.state(), "If the desktop asks which screen to share, "
-                                                 "choose the whole screen and allow it.")
+    choose = (CHOOSE.get(gnome_extension.state())
+              or dialog.for_allow(getattr(args, "explained", False)))
     request, asked = state / "allow-screen.request", secrets.token_hex(8)
     try:
         files.write_json(request, {"id": asked}, private=True)

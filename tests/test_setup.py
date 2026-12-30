@@ -29,7 +29,7 @@ from unittest import mock
 import jobos
 from jobos import about, cli, connect, files, hermes, paths, ring, setup
 from jobos.client import cli as client_cli
-from jobos.client import describe, icon, leave_out, pairing, private_mac, told, uploader
+from jobos.client import describe, dialog, icon, leave_out, pairing, private_mac, told, uploader
 from jobos.client import run as client_run
 from jobos.client.recorder import needs
 from jobos.server import run as server_run
@@ -1236,7 +1236,8 @@ class WhereTheSystemHasToBeAsked(Computer):
             self.assertEqual(self.allowed, [], "the dialog is there already")
             return ""
 
-        code, out, err = self.first_run([None, None, enter], job="Acme Ltd", wait=False)
+        with mock.patch.dict(os.environ, {"XDG_CURRENT_DESKTOP": "GNOME"}):
+            code, out, err = self.first_run([None, None, enter], job="Acme Ltd", wait=False)
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(self.person.questions[2], "Press Enter to see the dialog:")
         self.assertInOrder(out, [
@@ -1244,6 +1245,14 @@ class WhereTheSystemHasToBeAsked(Computer):
             "whole screen there, if it is not chosen yet, and click Share.\nPress Enter",
             "The stand-in for the system allows the recording."])
         self.assertEqual(self.allowed, ["consent_needed"])
+
+    def test_the_dialog_is_explained_in_the_words_of_the_desktop_that_shows_it(self):
+        with mock.patch.object(dialog, "before_it", return_value="How it looks here."), \
+                mock.patch.object(client_cli, "_allow", side_effect=self.allow) as asked:
+            _, out, _ = self.first_run(job="Acme Ltd", yes=True, wait=False)
+        self.assertInOrder(out, ["and remembers the answer. How it looks here.\n",
+                                 "The stand-in for the system allows the recording."])
+        self.assertTrue(asked.call_args.args[0].explained)
 
     def test_on_macos_its_questions_are_explained_and_asked_for(self):
         code, out, err = self.first_run(job="Acme Ltd", yes=True, wait=False, system="darwin")

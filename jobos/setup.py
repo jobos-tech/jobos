@@ -31,7 +31,7 @@ from urllib.parse import urlsplit
 
 from jobos import about, connect, files, hermes, newer, paths, ring, rows, words
 from jobos.client import cli as client_cli
-from jobos.client import describe, leave_out, pairing, private_mac, told
+from jobos.client import describe, dialog, leave_out, pairing, private_mac, told
 from jobos.client.api import Api, Refused, Unreachable
 from jobos.server import page, run, running, timeline
 from jobos.server.archive import Archive
@@ -1068,12 +1068,10 @@ class Setup:
             # The dialog covers the terminal, so the person reads this before it comes.
             self.terminal.say("The desktop has to be asked before a program may see the screen. It "
                               "opens its dialog for sharing the screen next, and remembers the "
-                              "answer. GNOME's says \"An app wants to share your screen\", and "
-                              "that app is JobOS: choose the whole screen there, if it is not "
-                              "chosen yet, and click Share.")
+                              f"answer. {dialog.before_it()}")
             if self.asks:
                 self.terminal.line("Press Enter to see the dialog:")
-        return client_cli._allow(argparse.Namespace()) == 0
+        return client_cli._allow(argparse.Namespace(explained=True)) == 0
 
     def with_words(self, local: bool, recording: bool | None = None) -> None:
         """The words, and around their install the steps after step 9: it goes on while they are

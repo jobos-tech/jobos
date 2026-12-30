@@ -264,6 +264,15 @@ class OnEverySystem(unittest.TestCase):
                      "fdsink fd=1 sync=false"):
             self.assertIn(part, command)
 
+    def test_only_on_kde_does_the_pipeline_see_to_an_even_size(self):
+        for desktop, even in (("kde", True), ("gnome", False)):
+            with self.subTest(desktop), \
+                    mock.patch.object(linux, "desktops", return_value=[desktop]):
+                command = " ".join(linux.pipeline(7, 46, "15", "3", "27", "veryfast"))
+            self.assertIs(f"framerate=15/1 ! videoscale method=0 ! {linux.EVEN} ! videoconvert"
+                          in command, even)
+            self.assertIs("framerate=15/1 ! videoconvert" in command, not even)
+
     def test_the_words_that_kwins_times_need(self):
         """A picture has the time of the presentation before it there. Without one of the words the
         film is late by as long as the screen had been still, or ahead by it, or lacks the last
@@ -335,8 +344,10 @@ class Desktop(unittest.TestCase):
             "XDG_DATA_HOME": str(self.root / "data"),
             # Left over from an earlier login. No process the module starts may be given them.
             "DISPLAY": ":99", "XAUTHORITY": "/stale/cookie", "WAYLAND_DISPLAY": "stale"}))
-        # The X servers of this computer are no part of the test.
+        # The X servers of this computer are no part of the test, nor is the name of its desktop.
         self.enterContext(mock.patch.object(linux, "X11_SOCKETS", self.sockets))
+        self.desktops = self.enterContext(
+            mock.patch.object(linux, "desktops", return_value=["gnome"]))
         self.program("loginctl", """
             case "$1" in
                 list-sessions) cat sessions ;;
@@ -888,6 +899,38 @@ class Recording(Desktop):
         self.tick()
         self.assertEqual(len(self.holders), 1)
 
+    def test_on_kde_another_screen_can_be_chosen_while_one_is_recorded(self):
+        for desktop, anew in (("gnome", False), ("kde", True)):
+            with self.subTest(desktop), \
+                    mock.patch.object(linux, "desktops", return_value=[desktop]):
+                before = self.share()
+                self.ask(desktop)
+                status = self.tick()
+                self.assertIs(self.capture.holder is not before, anew)
+                self.assertEqual(status["consent_request"], "" if anew else desktop)
+                if anew:
+                    self.assertEqual(before.signals, [signal.SIGTERM])
+                    self.assertEqual(self.capture.holder.args[-1], "ask")
+                    status = self.answer(consent="granted")
+                    self.assertEqual((status["gate"], status["consent_request"]),
+                                     ("recording", desktop))
+                self.capture.close()
+                self.capture.answered = ""
+
+    def test_after_a_choice_that_is_no_screen_nothing_is_tried_before_the_person_asks(self):
+        self.wayland()
+        self.ask()
+        self.tick()
+        self.answer(error=linux.NOT_THEIRS)
+        self.capture.again_at = 0
+        status = self.tick()
+        self.assertEqual((status["gate"], status["consent"], status["error"]),
+                         ("consent_needed", "needed", linux.NOT_THEIRS))
+        self.assertEqual(len(self.holders), 1)
+        self.ask("two")
+        self.tick()
+        self.assertEqual([holder.args[-1] for holder in self.holders], ["ask", "ask"])
+
     def test_an_error_is_no_refusal_so_a_saved_permission_is_used_again_after_it(self):
         self.wayland()
         self.capture.token.write_text("saved")
@@ -1240,6 +1283,36 @@ class PortalSession(Desktop):
         self.assertEqual(said, [{"consent": "denied"}])
         self.assertEqual(list(self.token.parent.iterdir()), [])
 
+    def choosing(self, *types):
+        """The portal's responses to an opening in which screens of these types were chosen."""
+        begun = self.opening("theirs")
+        begun[2] = 0, {"streams": [(46 + number, {"size": (1920, 1080), "source_type": kind})
+                                   for number, kind in enumerate(types)],
+                       "restore_token": "theirs"}
+        return begun
+
+    def test_a_screen_that_the_portal_has_made_is_refused_and_its_permission_not_kept(self):
+        """The portal's interface has the type 4 for it. KDE's dialog has it as its first entry. A
+        permission for it that an earlier JobOS has saved goes too, because the desktop shows its
+        dialog to nobody who has one."""
+        for interactive, before in ((True, None), (True, "old"), (False, "old")):
+            with self.subTest(interactive=interactive, before=before):
+                if before:
+                    self.token.write_text(before)
+                self.dbus.Interface.return_value.Close.reset_mock()
+                said = self.hold(*self.choosing(4), interactive=interactive)
+                self.assertEqual(said, [{"error": linux.NOT_THEIRS}])
+                self.assertEqual(list(self.token.parent.iterdir()), [])
+                # The desktop takes that screen away with the session.
+                self.assertEqual(self.dbus.Interface.return_value.Close.call_count, 1)
+        self.assertEqual(self.hold(*self.choosing(1, 4), interactive=True),
+                         [{"error": linux.NOT_THEIRS}])
+
+    def test_a_monitor_is_shared(self):
+        self.assertEqual(self.hold(*self.choosing(1), signal.SIGTERM, interactive=True),
+                         [{"consent": "granted"}])
+        self.assertEqual(self.token.read_text(), "theirs")
+
     def several(self, there, *events, mode="ask", more=()):
         """The holder of a GNOME that `there` says has the extension that tells its windows. Returns
         what it said, and the options with which each session was asked for."""
@@ -1302,6 +1375,21 @@ class PortalSession(Desktop):
         self.glib.timeout_add.assert_not_called()
         self.hold_program("restore", *self.opening("second"), signal.SIGTERM)
         self.assertEqual(self.glib.timeout_add.call_count, 3)
+
+    def test_whoever_asks_for_the_dialog_of_kde_chooses_anew_and_one_screen(self):
+        """It offers a part of the screen as well. Opened from the permission for that, the share
+        would be that part again."""
+        self.desktops.return_value = ["kde"]
+        for mode, given in (("ask", None), ("restore", "old")):
+            with self.subTest(mode):
+                self.token.write_text("old")
+                said, [options] = self.several(False, *self.opening("next"), mode=mode)
+                self.assertEqual((options.get("restore_token"), options["multiple"]),
+                                 (given, False))
+                self.assertEqual(said, [{"consent": "granted"}])
+                self.assertEqual(self.token.read_text(), "next")
+        said, _ = self.several(False, *self.opening("unused")[:2], (1, {}))
+        self.assertEqual((said, self.token.exists()), ([{"consent": "denied"}], False))
 
     def test_the_program_tells_its_supervisor_why_it_failed(self):
         self.dbus.SessionBus.side_effect = RuntimeError("no session bus")
@@ -2112,6 +2200,18 @@ class FeederPipeline(Encoders):
         self.assertEqual(len(described), 4, "one for each key frame")
         self.assertEqual(len(set(described)), 1)
         self.assertNotEqual(linux.DESCRIPTION.search(large)[1], described[0])
+
+    @needs_ffmpeg
+    def test_all_screens_of_kde_are_encoded_at_an_odd_size_as_well(self):
+        """Two of them, of which one has the scale 1.05, were 3048 to 1029."""
+        with mock.patch.object(linux, "desktops", return_value=["kde"]):
+            for given, encoded in (((305, 103), "304,102"), ((128, 72), "128,72")):
+                with self.subTest(given):
+                    film = self.ring / "film.h264"
+                    film.write_bytes(self.stream(*given))
+                    self.assertEqual(subprocess.check_output(
+                        ["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of",
+                         "csv=p=0", str(film)], text=True, timeout=60).strip(), encoded)
 
     @needs_ffmpeg
     def test_ffmpeg_makes_files_of_the_stream_with_every_picture_dated(self):

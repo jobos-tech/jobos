@@ -19,10 +19,10 @@ from unittest import mock
 from jobos import about, autostart, cli, files, paths, ring
 from jobos.client import api as client_api
 from jobos.client import cli as client_cli
-from jobos.client import deletions, leave_out_cli, pairing
+from jobos.client import deletions, dialog, leave_out_cli, pairing
 from jobos.client import run as client_run
 from jobos.client.api import Refused, Unreachable
-from jobos.client.recorder import AlreadyRunning, helper_environment
+from jobos.client.recorder import AlreadyRunning, gnome_extension, helper_environment, linux
 from jobos.server import run as server_run
 from jobos.server.archive import Archive
 from jobos.server.store import Store
@@ -1414,6 +1414,20 @@ class TwoComputers(unittest.TestCase):
         code, out, err = self.answered(consent="not_needed", error="")
         self.assertEqual((code, err), (0, ""))
         self.assertIn("Nothing to allow", out)
+
+    def test_allow_says_what_to_choose_in_the_words_of_the_desktop(self):
+        with mock.patch.object(gnome_extension, "state", return_value=""), \
+                mock.patch.object(dialog, "for_allow", return_value="Click there.") as words:
+            _, out, _ = self.answered(consent="granted", error="")
+        self.assertEqual(out.splitlines()[0], "Click there.")
+        words.assert_called_once_with(False)
+
+    def test_allow_says_why_a_choice_that_is_no_screen_was_not_taken(self):
+        code, _, err = self.answered(consent="needed", portal="error", error=linux.NOT_THEIRS)
+        self.assertEqual((code, err), (
+            1, "jobos: the screen is not shared: a new virtual screen was chosen in the desktop's "
+               "dialog, on which there is nothing to record, and not your monitor. `jobos client "
+               "allow` asks again.\n"))
 
     def test_allow_takes_no_earlier_answer_for_its_own(self):
         self.recorder_status()

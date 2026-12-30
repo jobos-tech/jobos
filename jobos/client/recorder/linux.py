@@ -299,6 +299,11 @@ class Declined(Exception):
     """A person has said no in the desktop's dialog."""
 
 
+class NoScreen(Exception):
+    """What the person has chosen in the desktop's dialog is no screen of theirs. The text says what
+    it is, as the reason for which the screen is not shared."""
+
+
 class OtherScreens(Exception):
     """The saved permission does not fit the screens that are there any more. The desktop has not
     been given it."""
@@ -428,6 +433,15 @@ def display_environment() -> dict:
     """
     shown = environment(_output("systemctl", "--user", "show-environment"))
     return {name: value for name, value in shown.items() if name in DISPLAYS and value}
+
+
+def desktops() -> list[str]:
+    """The names that the desktop of this login has for itself in `XDG_CURRENT_DESKTOP`, in small
+    letters: `kde`, or `ubuntu` and `gnome`. A program that the desktop did not start, as one that
+    was typed over ssh, has them from the user's service manager."""
+    named = os.environ.get("XDG_CURRENT_DESKTOP") or environment(
+        _output("systemctl", "--user", "show-environment")).get("XDG_CURRENT_DESKTOP", "")
+    return [name for name in named.lower().split(":") if name]
 
 
 def environment(printed: str) -> dict:
@@ -1072,9 +1086,7 @@ class Capture:
         if request == self.answered:
             request = ""
         if request and self.portal == "open":
-            from jobos.client.recorder import gnome_extension
-
-            if screens.chosen(self.cfg) == screens.ALL and gnome_extension.records_all():
+            if asks_anew(records_several(screens.chosen(self.cfg))):
                 # Whoever asks for the dialog now wants to choose other screens.
                 self.close()
             else:
@@ -1287,6 +1299,14 @@ DESKTOP = "/org/freedesktop/portal/desktop"
 REQUEST = "org.freedesktop.portal.Request"
 SESSION = "org.freedesktop.portal.Session"
 
+VIRTUAL = 4
+"""The type by which the portal tells a screen that it has made for the program that asks. KDE has
+one in its dialog, as "New Virtual Output", also where a program asks for monitors alone. Nobody
+sees that screen, and it stays empty."""
+
+NOT_THEIRS = ("a new virtual screen was chosen in the desktop's dialog, on which there is nothing "
+              "to record, and not your monitor. `jobos client allow` asks again.")
+
 DISPLAY_CONFIG = "org.gnome.Mutter.DisplayConfig"
 DISPLAY_CONFIG_PATH = "/org/gnome/Mutter/DisplayConfig"
 
@@ -1348,11 +1368,12 @@ class Portal:
     later as that object's `Response` signal. `_call` makes one call of the pair.
     """
 
-    def __init__(self, dbus, glib, unix=None, several=False):
-        """`several` is whether the person may choose more than one screen."""
+    def __init__(self, dbus, glib, unix=None, several=False, anew=False):
+        """`several` is whether the person may choose more than one screen. There, and with `anew`,
+        one who asks for the dialog gets it also where a permission is saved (`asks_anew`)."""
         self.dbus = dbus
         self.glib = glib
-        self.several = several
+        self.several, self.anew = several, several or anew
         # What has the main loop call back on a Unix signal. `unix` is the binding's
         # `GLibUnix`. PyGObject 3.56 has the source there as `signal_add` and warns on every
         # use of the older name in `GLib`; earlier bindings do not have the new name.
@@ -1487,6 +1508,8 @@ class Portal:
 
         A portal refuses a token that has not the form of one, as from a damaged file. Whoever asked
         for the dialog gets it without the token then.
+
+        Raises NoScreen where a screen was chosen that the portal has made for this program.
         """
         self.patience = None if interactive else ANSWER_SECONDS
         dbus = self.dbus
@@ -1518,6 +1541,8 @@ class Portal:
             del options["restore_token"]
             self._call(self.cast.SelectSources, self.session, **options)
         started = self._call(self.cast.Start, self.session, "")
+        if any(about.get("source_type") == VIRTUAL for _node, about in started["streams"]):
+            raise NoScreen(NOT_THEIRS)
         return ([Stream.told(*one) for one in started["streams"]],
                 str(started.get("restore_token", "")))
 
@@ -1739,6 +1764,22 @@ def wait_for_light(portal) -> None:
         back = None if portal.dark() else back or time.monotonic()
 
 
+def records_several(wanted: str) -> bool:
+    """Whether the person can choose several screens in the desktop's dialog, by their choice
+    between the screens (`screens.chosen`)."""
+    from jobos.client.recorder import gnome_extension
+
+    return wanted == screens.ALL and gnome_extension.records_all()
+
+
+def asks_anew(several: bool) -> bool:
+    """Whether a person who asks for the dialog although the desktop has allowed a screen wants to
+    choose another one: where `several` can be chosen, and on KDE. Its dialog offers a part of the
+    screen as well, and the portal tells that from a monitor by nothing but its size. Without the
+    dialog nobody who has clicked on that would get away from it."""
+    return several or "kde" in desktops()
+
+
 def hold(portal, server, token_path: Path, interactive: bool) -> None:
     """Open a session and serve it, again after each SIGHUP, and tell the supervisor on
     standard output how each opening went and why the desktop ended the share: one JSON object
@@ -1750,11 +1791,14 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
     Only the dialog is asked for while the screen is dark: whoever wants it is at the screen.
 
     With a saved token the portal opens the screens of that permission and shows no dialog. Where
-    several can be chosen, whoever asks for the dialog wants to choose anew, so it is asked for
-    without one, and after a refusal no earlier permission counts any more.
+    there is something else to choose, whoever asks for the dialog wants to choose anew, so it is
+    asked for without one, and after a refusal no earlier permission counts any more.
 
     An opening that comes to nothing although no person has refused it is answered with "needed".
     The supervisor tries again later, with the token that is saved.
+
+    The permission for a screen that is not the person's is not kept, also one that an earlier JobOS
+    has saved: with it the desktop would show no dialog to whoever asks for one.
     """
     kept = Permissions(token_path, portal.several)
 
@@ -1770,7 +1814,7 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
         return
     refusals = 0
     while True:
-        anew = interactive and portal.several
+        anew = interactive and portal.anew
         try:
             if not interactive:
                 wait_for_light(portal)
@@ -1821,6 +1865,10 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
             if anew:
                 kept.forget()
             print(json.dumps({"consent": "denied"}), flush=True)
+            return
+        except NoScreen as wrong:
+            kept.forget()
+            print(json.dumps({"error": str(wrong)}), flush=True)
             return
         finally:
             portal.let_go()
@@ -1875,8 +1923,9 @@ def run_holder(address, token, pause, mode, wanted=screens.ALL) -> int:
             server.bind(str(address))
             address.chmod(0o600)
             server.listen()
-            several = wanted == screens.ALL and gnome_extension.records_all()
-            hold(Portal(dbus, GLib, glib_unix(), several), server, Path(token), mode == "ask")
+            several = records_several(wanted)
+            hold(Portal(dbus, GLib, glib_unix(), several, asks_anew(several)), server, Path(token),
+                 mode == "ask")
     except Exception as exc:
         print(json.dumps({"error": str(exc)}), flush=True)
         return 1
@@ -1971,6 +2020,10 @@ def dies_with(parent: int):
     return before
 
 
+EVEN = "video/x-raw,width=[2,16384,2],height=[2,16384,2]"
+"""The sizes of a picture that can be encoded, as GStreamer writes them: none that is odd."""
+
+
 def pipeline(fd, node, fps, gop, crf, preset) -> list[str]:
     """The GStreamer command that reads the stream and writes H.264 to its standard output.
 
@@ -1981,6 +2034,11 @@ def pipeline(fd, node, fps, gop, crf, preset) -> list[str]:
     begin with one and a change of the picture's size shows in the stream. The colors are coded as
     in the films of the other systems (`shared.COLORS`). By itself GStreamer would code a small
     picture by BT.601.
+
+    KDE gives a monitor in its own pixels, but all screens together, or a part of one, in the
+    measure of the desktop. With a scale such as 1.05 that is often an odd number, for which the
+    encoder does not start. One row or column of such a picture is left out, and with the method 0
+    no pixel is mixed from others, so that text stays sharp. Any other goes through as it is.
 
     KWin gives a picture the time of the presentation before it, so the first one is as old as the
     screen has been still. A live source waits for every picture as long as the first one was old. A
@@ -1998,12 +2056,13 @@ def pipeline(fd, node, fps, gop, crf, preset) -> list[str]:
     than the last repeat as well, and `videorate` drops it. It comes into the film by its own
     repeat, which has the time of its moment.
     """
+    even = ["!", "videoscale", "method=0", "!", EVEN] if "kde" in desktops() else []
     return ["gst-launch-1.0", "-q", "pipewiresrc", f"fd={fd}", f"path={node}",
             "do-timestamp=true", "keepalive-time=100",
             "stream-properties=props,stream.is-live=false",
             "!", "identity", "drop-buffer-flags=discont",
             "!", "videorate", "skip-to-first=true", "max-duplication-time=1000000000",
-            "!", f"video/x-raw,framerate={fps}/1",
+            "!", f"video/x-raw,framerate={fps}/1", *even,
             "!", "videoconvert", "!", "video/x-raw,format=I420,colorimetry=bt709",
             "!", "x264enc", f"speed-preset={preset}", "tune=zerolatency",
             "pass=qual", f"quantizer={crf}", f"key-int-max={int(float(gop) * float(fps))}",
