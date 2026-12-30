@@ -195,8 +195,13 @@ def leave(handler, method: str, status: int, body: dict | bytes) -> None:
     """Have a line written of an answer that gave an agent, or a program that gives no name,
     something of a job. The listener calls this once the answer is sent, so that nobody waits for
     it, and nothing that fails here reaches who asked. An answer to the page goes another way
-    (`page.send`) and does not come here."""
-    if handler.headers.get(HANDED_ON) == "no" or method != "GET" or status != 200:
+    (`page.send`) and does not come here.
+
+    A question is asked with GET. A reply that is refused because its conversation went on is told
+    what was written there since (`drafts.settle`), and that is the one refusal with such words."""
+    gave = status == 200 if method == "GET" else (
+        status == 409 and body.get("error") == "went_on")
+    if handler.headers.get(HANDED_ON) == "no" or not gave:
         return
     try:
         url = urlsplit(handler.path)

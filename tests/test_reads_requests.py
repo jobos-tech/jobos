@@ -227,6 +227,22 @@ class Given(Case):
             "the questions of colleagues 2 times"))
 
 
+    def test_what_was_written_since_with_which_a_reply_is_refused(self):
+        self.store.tasks.file("acme", self.studio.id, chats.delivery(chats.read(chats.said(5))))
+        [task] = self.store.tasks.tasks("acme")
+        reply = {"tasks": [task["id"]], "outcome": "reply", "writer": "chat",
+                 "text": "It is done.", "seen": str(chats.SINCE + 4)}
+
+        def sends(status, **changes):
+            answer = self.agent("tasks/settle", method="POST", body={**reply, **changes},
+                                status=status)
+            return json.loads(answer).get("error"), [row[1:] for row in self.rows()]
+        self.assertEqual(sends(409), ("went_on", [("tasks", None, None, None)]))
+        self.assertEqual(sends(404, tasks=[999]), ("no_task", []))
+        self.store.tasks.close("acme", task["id"], "dismissed")
+        self.assertEqual(sends(409), ("closed", []), "that holds no word of the chat")
+
+
 class NoLine(Case):
     def test_an_answer_to_the_page(self):
         """Also where a browser sent the header, which the page does not."""
