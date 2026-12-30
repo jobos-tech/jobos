@@ -196,17 +196,18 @@ def _of_a_day(settings: dict, server: Server, clock: Clock, day: date) -> dict:
     note = _note(found, say)
     told["list"] = _fitting(_day(server.job, found, say, to_name), BESIDE if to_name else LIST,
                             "(no room here for {} more of this day)")
+    shown: list[dict] = []
     if to_name:
         told |= {"without_a_name": "", "pieces": _fitting(
                     [_known(one) for one in found["known"]], KNOWN,
                     "(no room here for {} more: `piece` of jobos_work finds one by its title)")
                  or NONE_YET, "how": HOW}
-        told["without_a_name"], shown = _without_a_name(
+        told["without_a_name"], fit = _without_a_name(
             to_name, found["small"], say, MOST - AROUND - _size(told | {"open": found["open"],
                                                                       "note": note}))
         # Of a stretch without words nobody could say what it was. It can still get some.
-        _keep(settings, server.job, _listing(found, clock, to_name, [
-            one for one in to_name[:shown] if one["words"] in ("read", "in_part")]))
+        shown = [one for one in to_name[:fit] if one["words"] in ("read", "in_part")]
+    _keep(settings, server.job, _listing(found, clock, to_name, shown))
     if to_name or found["open"]:
         told["open"] = found["open"]
     return told | {"note": note}

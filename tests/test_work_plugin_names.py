@@ -187,6 +187,18 @@ class WhatWasListed(Case):
                          {"16:12": (9, "chat"), "16:19": (9, "chat"),
                           "16:20": (14, "chat"), "16:29": (14, "chat")})
 
+    def test_a_list_in_which_everything_has_a_name_counts_as_well(self):
+        """What two stretches were before is one stretch in it, and that is what was shown last."""
+        self.work()
+        self.timed(14, "09:02 09:48", "09:56 11:40", "12:25 13:54", "14:10 16:30")
+        told = self.work()
+        self.assertNotIn("without_a_name", told)
+        self.assertIn("\n      09:02 to 11:40 (2 h 30 min), 12:25 to 13:54,", told["list"])
+        self.name({"stretches": ["09:02"], "piece": 9})
+        self.assertEqual(self.has("09:02", "10:09", "11:39", "12:25"),
+                         {"09:02": (9, "chat"), "10:09": (9, "chat"), "11:39": (9, "chat"),
+                          "12:25": (14, "pass")})
+
     def test_another_chat_and_one_without_a_name_go_by_the_day_as_it_is(self):
         self.work(chat="s1")
         self.work(chat="")
