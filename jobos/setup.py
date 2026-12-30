@@ -28,7 +28,7 @@ import unicodedata
 from typing import Callable
 from urllib.parse import urlsplit
 
-from jobos import about, files, hermes, newer, paths, ring
+from jobos import about, files, hermes, newer, paths, ring, words
 from jobos.client import cli as client_cli
 from jobos.client import describe, leave_out, pairing
 from jobos.client.api import Api, Refused, Unreachable
@@ -37,7 +37,7 @@ from jobos.server.archive import Archive
 from jobos.server.store import Store, StoreError, bad_slug
 
 USAGE = """jobos setup
-       jobos setup --job NAME [--yes] [--no-autostart] [--no-wait]
+       jobos setup --job NAME [--words] [--yes] [--no-autostart] [--no-wait]
        jobos setup --join "SERVER CODE" [--name NAME] [--yes] [--no-autostart]"""
 
 WAIT_SECONDS = 60
@@ -68,6 +68,17 @@ ASKED_EVERY_SECONDS = 10
 """How often the wait for the first recording asks the server whether it still answers. The wait
 reads the server's records itself, and would not notice that the server has ended."""
 
+WORDS_CHOICES = {
+    ("screens", "calls"): "Both: about {} to fetch, {} on the disk.",
+    ("screens",): "The words on the screens: about {} to fetch, {} on the disk.",
+    ("calls",): "What is said in calls: about {} to fetch, {} on the disk."}
+"""The answers to the question about the words, by what is fetched."""
+
+WORDS_LEFT = ("jobos words install", "has the words on your screens and in calls read")
+WORDS_HOW = ("jobos words", "says how the words on your screens and in calls can be read")
+"""The command for them among those for afterward, where they are not read: the one that brings what
+is missing, and where that cannot work, the one that names a line for the person."""
+
 _ROLES = {"server": "the JobOS server", "client": "the recorder"}
 
 _WHOLE = re.compile(r"`[^`]*`|(?:(?<=: )jobos|(?:apt|brew|winget) install) [^),]*"
@@ -95,8 +106,12 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
     parser.add_argument("--name",
                         help="the name to show for this computer on the server (default: "
                              "its own)")
+    parser.add_argument("--words", action="store_true",
+                        help="have the words on the screens and in calls read, and fetch what "
+                             "reads them, as `jobos words install` does")
     parser.add_argument("--yes", action="store_true",
-                        help="ask nothing, and take every offer as its default")
+                        help="ask nothing, and take every offer as its default; the words are not "
+                             "fetched without --words")
     parser.add_argument("--no-autostart", action="store_true",
                         help="install nothing that starts at login; the setup names the "
                              "commands to run in terminals instead")
@@ -108,7 +123,8 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
 def _run(args: argparse.Namespace) -> int:
     first_run = Setup(Terminal(), Starter(), job=args.job,
                       join=" ".join(args.join) if args.join else None, name=args.name,
-                      yes=args.yes, autostart=not args.no_autostart, wait=not args.no_wait)
+                      yes=args.yes, autostart=not args.no_autostart, wait=not args.no_wait,
+                      words=args.words)
     try:
         return first_run.run()
     except (KeyboardInterrupt, EOFError):
@@ -253,13 +269,13 @@ class Terminal:
         second row, and the line after it would replace that row alone: every second would
         leave a row behind. One column less than the terminal has is therefore the most that
         is written: a longer text is cut there, and so are the blanks that cover the line
-        before.
+        before. An empty text removes the line, and the next one begins where it began.
         """
         if not sys.stdout.isatty():
             return
         room = shutil.get_terminal_size().columns - 1
         text = text[:room]
-        sys.stdout.write("\r" + text.ljust(min(self._progress, room)))
+        sys.stdout.write("\r" + text.ljust(min(self._progress, room)) + ("" if text else "\r"))
         sys.stdout.flush()
         self._progress = len(text)
 
@@ -387,11 +403,12 @@ class Setup:
 
     def __init__(self, terminal, starter, *, job: str | None = None, join: str | None = None,
                  name: str | None = None, yes: bool = False, autostart: bool = True,
-                 wait: bool = True, clock: Callable[[], float] = time.time,
+                 wait: bool = True, words: bool = False,
+                 clock: Callable[[], float] = time.time,
                  sleep: Callable[[float], None] = time.sleep, system: str = sys.platform):
         self.terminal, self.starter = terminal, starter
         self.job, self.join, self.name = job, join, name
-        self.autostart, self.wait = autostart, wait
+        self.autostart, self.wait, self.wants_words = autostart, wait, words
         self.clock, self.sleep, self.system = clock, sleep, system
         # Without a terminal nobody can answer, and with --yes nobody is to be asked: an
         # offer is then taken as its default.
@@ -400,6 +417,8 @@ class Setup:
         self.kept: set[str] = set()         # the roles whose entry is there and was not started
         self.slug = ""                      # the job's short name
         self.new_job: str | None = None     # its name, if the server does not have it yet
+        self.words_work: Install | None = None     # fetches what reads the words
+        self.words_left: tuple[str, str] | None = None      # the command for them, for the end
 
     def run(self) -> int:
         self.began = self.clock()
@@ -438,7 +457,10 @@ class Setup:
         self.explain()
         known = pairing.load(self.dirs)
         if known is not None:
-            return self.paired(known)
+            status = self.paired(known)
+            if self.wants_words:
+                self.with_words(run.reaches_only_this_computer(known.server))
+            return status
         if self.job is None and remote is None:
             remote = self.where()
         if not self.check():
@@ -453,11 +475,7 @@ class Setup:
         self.record()
         recording = self.recording()
         self.icon()
-        if recording and local:
-            self.first_recording()
-        self.agent(local)
-        self.summary(local)
-        self.look_for_newer()
+        self.with_words(local, recording)
         return 0
 
     # The steps
@@ -850,6 +868,100 @@ class Setup:
                               "remembers the answer.")
         return client_cli._allow(argparse.Namespace()) == 0
 
+    def with_words(self, local: bool, recording: bool | None = None) -> None:
+        """The words, and around their install the steps after step 9: it goes on while they are
+        taken. `recording` is whether this computer records. Without it no other step is taken, as
+        on a computer that was paired before."""
+        try:
+            self.ask_for_words(local)
+            if recording is not None:
+                if recording and local:
+                    self.first_recording()
+                self.agent(local)
+                self.summary(local)
+                self.look_for_newer()
+            self.finish_words()
+        finally:
+            # A Ctrl-C at one of the questions, or an error: nothing goes on behind the person.
+            if self.words_work is not None:
+                self.words_work.stop()
+
+    def ask_for_words(self, local: bool) -> None:
+        """After step 9: whether the words on the screens and in calls shall be read, which needs
+        what `jobos words install` brings. It is asked here because the first recording is waited
+        for next: in those minutes the computer fetches it, and nobody waits for it a second time.
+        Before the recorder ran it would have kept the first recording waiting.
+
+        It is not asked where the server is another computer, because the words are read there, nor
+        where nothing is missing, where the command could not install it, or where the disk has too
+        little room for it."""
+        if not local:
+            self.terminal.say("The words on the screens and in calls are read on the server's "
+                              "computer: `jobos words` says there whether they are.")
+            return
+        settings = run.settings(self.dirs)
+        found = words.stands(settings, self.dirs)
+        lacks = tuple(stand.kind for stand in found if stand.ours and not stand.there)
+        if not lacks:
+            return
+        why, uv = words.not_here()
+        self.words_left = WORDS_LEFT if why is None else WORDS_HOW
+        if why is not None:
+            return
+        plans = {kinds: words.plan(settings, kinds, found)
+                 for kinds in dict.fromkeys([lacks, *((kind,) for kind in lacks)])}
+        why = words.not_now(plans[lacks], self.dirs)
+        if why is not None:
+            self.terminal.say(f"The words on the screens and in calls are not read. {why}")
+            return
+        wanted = lacks if self.wants_words else None
+        if self.asks and not self.wants_words:
+            offers = list(plans)
+            choice = self.terminal.choose(
+                "JobOS can read the words on your screens and write down what is said in your "
+                "calls, so that you and your agent find later what stood there and what was said. "
+                "That is done on this computer alone. What it needs for that is fetched while the "
+                "setup goes on. Shall it?",
+                [WORDS_CHOICES[kinds].format(*map(words.size, plans[kinds].megabytes()))
+                 for kinds in offers] + ["Not now."])
+            wanted = offers[choice] if choice < len(offers) else None
+        if wanted is None:
+            return
+        self.words_left = None
+        if not self.asks or self.wants_words:
+            self.terminal.say(f"Fetching what reads the words. {words.amounts(plans[wanted])}")
+        self.words_work = words.Install(self.dirs, settings, plans[wanted], uv)
+        self.words_work.begin(places=not words.in_a_window())
+
+    def words_behind(self, row: str) -> str:
+        """`row`, which the wait for the first recording shows, and behind it how far the words are
+        where both fit into a row of a terminal of 80 columns."""
+        said = "" if self.words_work is None else self.words_work.progress()
+        both = f"{row} {said}"
+        return both if said and len(both) < 80 else row
+
+    def finish_words(self) -> None:
+        """The last step: wait for the words where they are still being fetched, and say what came
+        of it. On Windows it goes on in a window that waits for the end of this setup, which is why
+        nothing comes after it."""
+        work = self.words_work
+        if work is None:
+            return
+        if not work.done.is_set():
+            self.terminal.say("What reads the words is still being fetched. Ctrl-C ends that, and "
+                              "everything else stays as it is.")
+        try:
+            while not work.done.wait(0.2):
+                self.terminal.progress(work.progress())
+        except KeyboardInterrupt:
+            work.stop()
+            self.words_work = None
+            self.terminal.say("The words on the screens and in calls are not read. `jobos words "
+                              "install` begins again.")
+            return
+        self.words_work = None
+        words.outcome(work, self.terminal)
+
     def first_recording(self) -> None:
         """Step 10: wait for the first recording of this setup to reach the server, and show
         the screen at the start of it as a picture, cut as `jobos server frame` cuts one.
@@ -896,7 +1008,7 @@ class Setup:
                         if not self.answers():
                             self.gone()
                             return
-                    self.terminal.progress(_waiting(self.clock()))
+                    self.terminal.progress(self.words_behind(_waiting(self.clock())))
                     self.sleep(1)
             except KeyboardInterrupt:
                 self.terminal.say("The waiting has ended. The recorder goes on recording.")
@@ -1000,6 +1112,8 @@ class Setup:
             commands += [(f"jobos server invite {slug}", "adds another computer to this server"),
                          (f"jobos server timeline {slug}", "shows when the job was recorded"),
                          ("jobos server page", "shows the recordings of a day in a browser")]
+        if self.words_left:
+            commands.append(self.words_left)
         width = max(len(command) for command, _ in commands)
         for command, use in commands:
             self.terminal.say(f"  {command:{width}}  {use}")

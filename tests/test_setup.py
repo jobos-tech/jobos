@@ -402,11 +402,12 @@ class OnOneComputer(Computer):
             "jobos client pause stops the recording until `jobos client resume`",
             "jobos server invite acme-ltd adds another computer to this server",
             "jobos server timeline acme-ltd shows when the job was recorded",
-            "jobos server page shows the recordings of a day in a browser"])
+            "jobos server page shows the recordings of a day in a browser",
+            "jobos words says how the words on your screens and in calls can be read"])
         # One column of commands and one of what each is for.
         self.assertEqual({row.index("jobos") for row in rows}, {2})
         self.assertEqual(len({row.index(use) for row, use in zip(rows, (
-            "says", "stops", "adds", "shows when", "shows the recordings"))}), 1)
+            "says", "stops", "adds", "shows when", "shows the recordings", "says how"))}), 1)
 
     def test_it_begins_with_what_jobos_does_here_and_how_to_stop_it(self):
         _, out, _ = self.first_run(job="Acme Ltd", yes=True, wait=False)
@@ -1015,7 +1016,8 @@ class OnOneComputer(Computer):
                 code, out, err = self.first_run(**options)
                 self.assertEqual((code, out), (2, ""))
                 self.assertIn("usage: jobos setup\n", err)
-                self.assertIn("jobos setup --job NAME [--yes] [--no-autostart] [--no-wait]", err)
+                self.assertIn("jobos setup --job NAME [--words] [--yes] [--no-autostart] "
+                              "[--no-wait]", err)
                 self.assertIn('jobos setup --join "SERVER CODE" [--name NAME] [--yes] '
                               "[--no-autostart]", err)
                 self.assertIn("\njobos: ", err)
@@ -1263,6 +1265,8 @@ class WithAServerOnAnotherComputer(Computer):
             "`jobos server invite JOB`", f"Pairing this computer with {self.url}.",
             "This computer now records for Acme Ltd.", "The client is started",
             "The recorder is recording the screen and the sound.",
+            "The words on the screens and in calls are read on the server's computer: `jobos "
+            "words` says there whether they are.\n",
             "on the server's computer, with `jobos hermes install acme`.",
             "The recorder starts at every login.", "jobos client status", "jobos client pause",
             "On the server", "jobos server timeline acme"])
@@ -1408,16 +1412,16 @@ class CommandLine(Computer):
         with mock.patch.object(setup, "Setup", Noted):
             self.assertEqual(self.run_command("setup")[0], 7)
             self.run_command("setup", "--job", "Acme Ltd", "--yes", "--no-autostart",
-                             "--no-wait", "--name", "laptop")
+                             "--no-wait", "--name", "laptop", "--words")
             self.run_command("setup", "--join", "http://192.0.2.10:8760 AB-CD")
             self.run_command("setup", "--join", "jobos", "client", "join",
                              "http://192.0.2.10:8760", "AB-CD", "--yes")
         plain = {"job": None, "join": None, "name": None, "yes": False, "autostart": True,
-                 "wait": True}
+                 "wait": True, "words": False}
         self.assertEqual([options for _, _, options in made], [
             plain,
             {"job": "Acme Ltd", "join": None, "name": "laptop", "yes": True,
-             "autostart": False, "wait": False},
+             "autostart": False, "wait": False, "words": True},
             dict(plain, join="http://192.0.2.10:8760 AB-CD"),
             dict(plain, join="jobos client join http://192.0.2.10:8760 AB-CD", yes=True)])
         self.assertEqual({(kind, starter) for kind, starter, _ in made},
@@ -1427,7 +1431,8 @@ class CommandLine(Computer):
         code, out, _ = self.run_command("setup", "--help")
         self.assertEqual(code, 0)
         self.assertIn("usage: jobos setup\n", out)
-        self.assertIn("jobos setup --job NAME [--yes] [--no-autostart] [--no-wait]\n", out)
+        self.assertIn("jobos setup --job NAME [--words] [--yes] [--no-autostart] [--no-wait]\n",
+                      out)
         self.assertIn('jobos setup --join "SERVER CODE" [--name NAME] [--yes] '
                       "[--no-autostart]\n", out)
         self.assertIn("setup", self.run_command("--help")[1])
@@ -1563,6 +1568,15 @@ class TheTerminal(unittest.TestCase):
             terminal.say("Done.")
         self.assertEqual(out.getvalue(), "\rthree minutes\ra minute     \r" + " " * 79
                          + "\rIt is here.\nDone.\n")
+
+    def test_an_empty_progress_removes_the_line_and_the_next_one_begins_in_its_place(self):
+        out = Tty()
+        with contextlib.redirect_stdout(out):
+            terminal = setup.Terminal()
+            terminal.progress("three")
+            terminal.progress("")
+            terminal.say("Done.")
+        self.assertEqual(out.getvalue(), "\rthree\r     \rDone.\n")
 
     def test_progress_cuts_a_line_that_is_wider_than_the_terminal(self):
         """A carriage return takes the cursor to the start of the row it is in. A line that

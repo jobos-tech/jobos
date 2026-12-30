@@ -1,0 +1,259 @@
+"""The words in `jobos setup`: the one question, what is fetched while the setup goes on, and what
+it says of them at its end.
+
+uv, the packages, the network and the rest of the computer are the stand-ins of `tests.test_words`
+and `tests.test_setup`. What fetches and tries is the real thing, in its thread.
+"""
+
+import time
+import unittest
+from unittest import mock
+
+from jobos import setup, update, words
+from jobos.server import engines
+from tests import test_setup, test_words
+from tests.test_setup import NOW
+from tests.test_words import CALLS, SCREENS
+
+ANSWERS = ["On this computer", "Acme Ltd", None, None]
+"""Where the recordings go, the job, and whether the server and the recorder start at login."""
+
+FOUND = "The server finds them within half a minute, and begins with the newest recordings."
+
+
+class Case(test_setup.Computer, test_words.Case):
+    def setUp(self):
+        test_words.Case.setUp(self)
+        kept = self.tmp         # where uv and the packages are
+        test_setup.Computer.setUp(self)
+        self.tmp, self.before = kept, []
+
+    deliver = test_setup.OnOneComputer.deliver
+
+    def asked_about(self):
+        """The questions about the words."""
+        return [asked for asked in self.person.questions if "words on your screens" in asked]
+
+    def uv_is_asked(self):
+        """Wait until the packages are being fetched."""
+        deadline = time.monotonic() + 30
+        while not self.asked() and time.monotonic() < deadline:
+            time.sleep(0.02)
+
+    def afterward(self, out):
+        """The commands that the setup names for afterward, each without what it is for."""
+        rows = out[out.index("What you may need afterward:"):].splitlines()[1:]
+        return [row.strip().partition("  ")[0] for row in rows if row.startswith("  ")]
+
+
+class Question(Case):
+    def test_the_setup_asks_once_and_goes_on_waiting_for_the_recording(self):
+        """The packages are fetched in the minutes in which the first recording is waited for."""
+        self.mode(fetching=1)
+        self.clock.after(100, self.uv_is_asked)
+        self.clock.after(200, lambda: self.deliver(NOW + 3, picture=False))
+        code, out, err = self.first_run([*ANSWERS, "Both"])
+        self.assertEqual((code, err), (0, ""), out)
+        [question] = self.asked_about()
+        self.assertIn("That is done on this computer alone.", question)
+        self.assertEqual(self.asked()[0][:2], ["pip", "install"])
+        self.assertInOrder(out, [
+            "The recorder is recording", question,
+            "\n  1  Both: about 730 MB to fetch, 1.1 GB on the disk.\n",
+            "  2  The words on the screens: about 160 MB to fetch, 400 MB on the disk.\n",
+            "  3  What is said in calls: about 620 MB to fetch, 880 MB on the disk.\n",
+            "  4  Not now.\n",
+            "The first recording has arrived", "jobos server page",
+            "What reads the words is still being fetched. Ctrl-C ends that, and everything else "
+            "stays as it is.\n", f"{SCREENS}\n{CALLS}\n{FOUND}\n"])
+        self.assertTrue(out.endswith(f"\n{FOUND}\n"), out)
+        self.assertLess(max(len(row) for row in out.splitlines() if " to fetch, " in row), 80)
+        said = self.person.progressed
+        self.assertEqual(said[150], "The next recording is closed in 0 min 43 s. Words: fetched 0 "
+                                    "of 730 MB.")
+        self.assertRegex(said[195], "is on its way to the server.$", "both do not fit into a row")
+        self.assertLess(max(map(len, said)), 80)
+        self.assertNotIn("jobos words install", out)
+
+    def test_enter_takes_both(self):
+        code, out, err = self.first_run([*ANSWERS, None], wait=False)
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(self.asked()[0][-3:], ["rapidocr==3.10.1", "onnxruntime",
+                                                "faster-whisper"])
+        self.assertTrue(out.endswith(f"\n{SCREENS}\n{CALLS}\n{FOUND}\n"), out)
+
+    def test_one_of_the_two(self):
+        for answer, kind, packages in (
+                ("words on the screens", SCREENS, ["rapidocr==3.10.1", "onnxruntime"]),
+                ("said in calls", CALLS, ["faster-whisper"])):
+            with self.subTest(answer):
+                self.setUp()
+                code, out, err = self.first_run([*ANSWERS, answer], wait=False)
+                self.assertEqual((code, err), (0, ""), out)
+                asked = self.asked()[0]
+                self.assertEqual(asked[asked.index("--python") + 2:], packages)
+                self.assertTrue(out.endswith(f"\n{kind}\n{FOUND}\n"), out)
+
+    def test_only_what_is_missing_is_offered(self):
+        self.puts("faster_whisper")
+        self.holds('{ name = "faster-whisper" }')
+        code, out, err = self.first_run([*ANSWERS, "words on the screens"], wait=False)
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertIn("\n  2  Not now.\n", out)
+        self.assertNotIn("What is said in calls:", out)
+
+    def test_not_now_fetches_nothing_and_the_last_lines_name_the_command(self):
+        code, out, err = self.first_run([*ANSWERS, "Not now"], wait=False)
+        self.assertEqual((code, err, self.asked()), (0, "", []))
+        self.assertEqual(self.afterward(out)[-1], "jobos words install")
+        self.assertEqual(out.count("jobos words install"), 1)
+
+    def test_nothing_is_asked_where_nothing_is_missing(self):
+        self.puts("rapidocr", "onnxruntime", "faster_whisper")
+        self.holds('{ name = "rapidocr" }', '{ name = "onnxruntime" }',
+                   '{ name = "faster-whisper" }')
+        code, out, err = self.first_run(ANSWERS, wait=False)
+        self.assertEqual((code, err, self.asked()), (0, "", []))
+        self.assertNotIn("jobos words", out)
+
+    def test_where_the_command_cannot_do_it_the_one_that_prints_the_line_is_named(self):
+        (self.tool / "uv-receipt.toml").unlink()
+        code, out, err = self.first_run(ANSWERS, wait=False)
+        self.assertEqual((code, err, self.asked()), (0, "", []))
+        self.assertEqual(self.afterward(out)[-1], "jobos words")
+
+    def test_with_too_little_room_it_says_so_and_fetches_nothing(self):
+        self.free = 4 * 10**9
+        for given in ({}, {"words": True}):
+            with self.subTest(given):
+                self.setUp()
+                self.free = 4 * 10**9
+                code, out, err = self.first_run(ANSWERS, wait=False, **given)
+                self.assertEqual((code, err, self.asked()), (0, "", []))
+                self.assertIn("\nThe words on the screens and in calls are not read. There is too "
+                              "little room for it: 4.0 GB are free on the disk of ", out)
+                self.assertEqual(self.afterward(out)[-1], "jobos words install")
+
+
+class WithoutAQuestion(Case):
+    def test_with_yes_nothing_is_fetched(self):
+        code, out, err = self.first_run(job="Acme Ltd", yes=True, wait=False)
+        self.assertEqual((code, err, self.asked(), self.person.questions), (0, "", [], []))
+        self.assertEqual(self.afterward(out)[-1], "jobos words install")
+
+    def test_the_option_answers_with_both_beforehand(self):
+        for answers, given in (((), {"job": "Acme Ltd", "yes": True}), (ANSWERS, {})):
+            with self.subTest(given):
+                self.setUp()
+                code, out, err = self.first_run(answers, words=True, wait=False, **given)
+                self.assertEqual((code, err, self.asked_about()), (0, "", []), out)
+                self.assertInOrder(out, [
+                    "Fetching what reads the words. About 730 MB are fetched for it, and 1.1 GB of "
+                    "the disk are taken.", f"\n{SCREENS}\n{CALLS}\n{FOUND}\n"])
+
+    def test_the_option_holds_on_a_computer_that_was_set_up_before(self):
+        self.first_run(job="Acme Ltd", yes=True, wait=False)
+        code, out, err = self.first_run(words=True)
+        self.assertEqual((code, err, self.person.questions), (0, "", []), out)
+        self.assertInOrder(out, ["This computer is already paired",
+                                 "Fetching what reads the words.",
+                                 f"\n{SCREENS}\n{CALLS}\n{FOUND}\n"])
+        self.assertNotIn("What you may need afterward:", out)
+
+    def test_without_the_option_a_second_setup_says_nothing_of_them(self):
+        self.first_run(job="Acme Ltd", yes=True, wait=False)
+        code, out, err = self.first_run()
+        self.assertEqual((code, err, self.asked()), (0, "", []))
+        self.assertNotIn("words", out)
+
+
+class GoesWrong(Case):
+    def test_without_a_network_the_setup_ends_well_and_says_what_is_missing(self):
+        """What the setup is for is done: this computer records."""
+        self.mode(fetch="the network is unreachable")
+        code, out, err = self.first_run([*ANSWERS, "Both"], wait=False)
+        self.assertEqual(code, 0)
+        self.assertUntouched()
+        self.assertIn("This computer records for Acme Ltd", out)
+        self.assertTrue(err.startswith(
+            "jobos: the recognizer for the screens and the recognizer for calls are not installed. "
+            "uv did not fetch the packages. "), err)
+        self.assertTrue(err.endswith("`jobos words install` tries it again.\n"), err)
+
+    def test_ctrl_c_at_the_end_leaves_the_words_out_and_everything_else_as_it_is(self):
+        self.mode(fetching=60)
+
+        def progress(person, text):
+            if self.asked():
+                raise KeyboardInterrupt
+
+        with mock.patch.object(test_setup.Person, "progress", progress):
+            code, out, err = self.first_run([*ANSWERS, "Both"], wait=False)
+        self.assertEqual((code, err), (0, ""))
+        self.assertTrue(out.endswith("\nThe words on the screens and in calls are not read. `jobos "
+                                     "words install` begins again.\n"), out)
+        self.assertUntouched()
+
+    def test_nothing_goes_on_behind_a_setup_that_is_left_at_a_later_question(self):
+        self.mode(fetching=60)
+
+        def leaves(flow, local):
+            self.uv_is_asked()
+            raise KeyboardInterrupt
+
+        ended = []
+        with mock.patch.object(setup.Setup, "agent", leaves), \
+                mock.patch.object(words, "_end", side_effect=words._end) as end, \
+                self.assertRaises(self.failureException):
+            ended.append(self.first_run([*ANSWERS, "Both"], wait=False))
+        self.assertEqual((ended, end.call_count), ([], 1))
+        self.assertUntouched()
+
+
+class OnWindows(Case):
+    """The words see Windows here. The rest of the setup does not."""
+
+    def setUp(self):
+        super().setUp()
+        self.system, self.hindered, self.windows = "win32", None, []
+
+        def put_beside(dirs, beside):
+            self.windows.append(beside.then)
+            print("It goes on in the window.")
+            return 0
+
+        for name, value in (("hindered_beside", lambda dirs: self.hindered),
+                            ("put_beside", put_beside)):
+            patch = mock.patch.object(update, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_the_window_opens_at_the_very_end(self):
+        """It waits for the end of the setup, which runs from the directory that it changes."""
+        code, out, err = self.first_run([*ANSWERS, "Both"], wait=False, system="linux")
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertUntouched()
+        self.assertEqual(self.windows, [["words", "install", "--placed"]])
+        self.assertTrue(out.endswith("\nIt goes on in the window.\n"), out)
+        self.assertInOrder(out, ["jobos server page", "It goes on in the window."])
+
+    def test_without_the_runtime_that_the_packages_need_nothing_is_fetched(self):
+        with mock.patch.object(engines, "has_runtime", lambda: False):
+            code, out, err = self.first_run(ANSWERS, wait=False, system="linux")
+        self.assertEqual((code, err, self.asked(), self.windows), (0, "", [], []))
+        self.assertIn("\nThe words on the screens and in calls are not read. What reads the words "
+                      "needs Microsoft's Visual C++ runtime, and this Windows does not have it. "
+                      "Nothing was fetched. `winget install ", out)
+        self.assertEqual(self.afterward(out)[-1], "jobos words install")
+
+    def test_beside_what_runs_by_hand_nothing_is_fetched(self):
+        self.hindered = "Windows cannot replace a program that runs."
+        code, out, err = self.first_run(ANSWERS, wait=False, system="linux")
+        self.assertEqual((code, err, self.asked(), self.windows), (0, "", [], []))
+        self.assertIn("\nThe words on the screens and in calls are not read. Windows cannot "
+                      "replace a program that runs.\n", out)
+        self.assertEqual(self.afterward(out)[-1], "jobos words install")
+
+
+if __name__ == "__main__":
+    unittest.main()
