@@ -161,7 +161,8 @@ class _Records:
         """The messages of the conversation, the newest first, each as it was read and as an agent
         is given it."""
         read = _messages(self.store, self.job, self.task)
-        return list(zip(read, _clean(read, secrets(self.store, self.job))))[::-1]
+        there = [message for message in read if not message["gone"]]
+        return list(zip(there, _clean(read, secrets(self.store, self.job))))[::-1]
 
     def chat(self, thing: _Thing) -> dict:
         for part in _PARTS:
@@ -588,8 +589,9 @@ def _what(store: Store, job: str, task: dict, known: Collection[str]) -> str:
     at with those before it."""
     if told := task["what"] or task["to_do"]:
         return _cleaned([told], known)[0]
-    whole = store.tasks.task(job, task["id"])
-    return _clean([_message(one) for one in (*whole["earlier"], whole["asked"])], known)[-1]["text"]
+    before = [one for one in _messages(store, job, task) if one["id"] < task["message"]]
+    asked = _message(store.tasks.task(job, task["id"])["asked"])
+    return _clean([*before[-BEFORE:], asked], known)[-1]["text"]
 
 
 def _telling(text: str) -> Iterator[list[str]]:
@@ -666,20 +668,22 @@ def _cut(text: str, most: int) -> str:
 
 
 def _messages(store: Store, job: str, task: dict) -> list[dict]:
-    """The messages of the conversation of a task that are whole and that their authors did not
-    delete, the oldest first, each as `_message` has it."""
+    """The messages of the conversation of a task that are whole, the oldest first, each as
+    `_message` has it. Those that their authors deleted are among them, for `_clean`."""
     rows = store._all("SELECT * FROM messages WHERE job = ? AND source = ? "
-                      "AND conversation = ? AND waiting = 0 AND gone_at IS NULL "
-                      "ORDER BY id", (job, task["source"], task["conversation"]))
+                      "AND conversation = ? AND waiting = 0 ORDER BY id",
+                      (job, task["source"], task["conversation"]))
     return [_message({**dict(row), "files": json.loads(row["files"])}) for row in rows]
 
 
 def _message(said: dict) -> dict:
-    """A message with the moment `at` which it was sent, and with the names of its files as one
-    text, each on its line. Its texts have the blanks and the line breaks of `_lines`."""
+    """A message with the moment `at` which it was sent, with the names of its files as one text,
+    each on its line, and with whether it is `gone`, which is deleted by its author. Its texts have
+    the blanks and the line breaks of `_lines`."""
     texts = {**said, "files": "\n".join(said["files"])}
     return {**{key: said[key] for key in ("id", "author", "images")}, "own": bool(said["own"]),
-            "at": said["sent"] / 1000, **{part: "\n".join(_lines(texts[part])) for part in _PARTS}}
+            "at": said["sent"] / 1000, "gone": said.get("gone_at") is not None,
+            **{part: "\n".join(_lines(texts[part])) for part in _PARTS}}
 
 
 def _lines(text: str) -> list[str]:
@@ -693,11 +697,13 @@ _BLANKS = re.compile(r"(?<=\S)\s+")
 
 
 def _clean(messages: list[dict], known: Collection[str]) -> list[dict]:
-    """The messages of a conversation, the oldest first, as an agent is given them: without what is
-    secret in them. A password can stand in the message behind the one that names it, so they are
-    looked at as one text."""
+    """The messages of a conversation, the oldest first, as an agent is given them: without those
+    that their authors deleted, and without what is secret in the others. A password can stand in
+    the message behind the one that names it, so they are looked at as one text. The deleted ones
+    are looked at with them, because a password is still one when its name was taken back."""
     texts = iter(_cleaned([message[part] for message in messages for part in _PARTS], known))
-    return [{**message, **{part: next(texts) for part in _PARTS}} for message in messages]
+    clean = [{**message, **{part: next(texts) for part in _PARTS}} for message in messages]
+    return [message for message in clean if not message["gone"]]
 
 
 def _cleaned(texts: Iterable[str], known: Collection[str]) -> list[str]:

@@ -119,6 +119,23 @@ class WhatAnAgentIsGiven(Case):
                 self.assertIn("[password left out]", everything(given))
                 self.assertEqual(len(given["open"]), 2)
 
+    def test_a_password_stays_out_where_the_message_that_names_it_was_deleted(self):
+        """Its author took back one of the two, and what the other one says is a password still.
+        It is given nowhere: neither as what is asked, nor in the talk, nor among what is open."""
+        self.wrote(message(50, "The password:"),
+                   message(55, f"{PASSWORD}\nCan you test it with that today?"),
+                   message(60, "And did the count include the returns?"))
+        self.wrote({**message(50, "", author=""), "gone": True})
+        for second in (55, 60):
+            with self.subTest(second=second):
+                given = self.given(self.task_of(second))
+                self.assertNotIn(PASSWORD, everything(given))
+                self.assertNotIn("The password:", everything(given))
+                self.assertIn("[password left out]", everything(given["tasks" if second == 55
+                                                                       else "open"]))
+                self.assertEqual([one["id"] for one in given["said"]],
+                                 [message(115 - second, "")["id"]])
+
     def test_another_message_can_stand_between_the_two(self):
         self.wrote(message(50, "Here it is. The password:"), message(55, "Do not send it on."),
                    message(60, PASSWORD), message(65, "Does it work for you?"))
@@ -173,6 +190,14 @@ class WhatAReplyRestsOn(Case):
             with self.subTest(kept=kept):
                 self.assertEqual(self.row({"from": "chat", "quote": quote}, task=task)["quote"],
                                  kept)
+
+    def test_a_password_is_kept_nowhere_where_the_message_that_names_it_was_deleted(self):
+        task = self.wrote(message(50, "Here it is. The password:"),
+                          message(60, f"{PASSWORD}\nCan you test it?"))
+        self.wrote({**message(50, "", author=""), "gone": True})
+        self.assertEqual(self.row({"from": "chat", "quote": f"{PASSWORD} Can you test it"},
+                                  task=task)["quote"], "[password left out]\nCan you test it?")
+        self.refused({"from": "chat", "quote": "here it is the password"}, task=task)
 
     def test_what_is_kept_of_a_long_line_has_no_more_than_any_passage(self):
         task = self.wrote(message(60, f"password: {PASSWORD} is new, {'and more ' * 300}"))
