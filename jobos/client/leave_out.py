@@ -291,12 +291,20 @@ def list_file(state: Path) -> Path:
     return state / "front" / "list.json"
 
 
+def _as_a_whole(found: List) -> set[str]:
+    """What the system calls the applications of these lists."""
+    return {one.app.lower() for one in (*found.added, *found.brought)}
+
+
 def in_force(found: List) -> dict:
-    """What `put_in_force` writes for these lists, by which `front.left_out` goes."""
-    asked = {"asked": asked_windows() if found.private and found.ask_safari else {},
-             "events": sorted(by_event()) if found.private and found.ask_browsers else []
+    """What `put_in_force` writes for these lists, by which `front.left_out` goes. A browser that is
+    left out as a whole is not asked which of its windows are private."""
+    apps = _as_a_whole(found)
+    asked = {"asked": {app: one for app, one in asked_windows().items() if app not in apps}
+             if found.private and found.ask_safari else {},
+             "events": sorted({*by_event()} - apps) if found.private and found.ask_browsers else []
              } if SYSTEM == "mac" else {}
-    return {"apps": sorted({one.app.lower() for one in (*found.added, *found.brought)}),
+    return {"apps": sorted(apps),
             "titles": [], "keep_titles": found.titles,
             "private": private_windows() if found.private else {}, **asked}
 
@@ -527,9 +535,9 @@ def told(dirs: paths.Dirs, now: float) -> dict[str, str] | None:
     """What holds on a Mac for each browser that JobOS has to ask which of its windows are private,
     by its name: `ALLOWED`, `REFUSED`, `OPEN` or `UNASKED`. It is as the recorder has found it at
     its last look, and where it does not look now, as the helper application is told. Before the
-    person has said yes nobody looks. None where that is no question: on another system, where the
-    person has private windows recorded, and with a recorder or an application that does not know
-    it.
+    person has said yes nobody looks. A browser that is left out as a whole is not among them. None
+    where that is no question: on another system, where the person has private windows recorded, and
+    with a recorder or an application that does not know it.
 
     Raises what `how` and `current` do."""
     if SYSTEM != "mac" or not (found := current(dirs)).private:
@@ -553,13 +561,15 @@ def told(dirs: paths.Dirs, now: float) -> dict[str, str] | None:
 def by_name(found: List, said: Mapping[str, str]) -> dict[str, str]:
     """The same for the person's list `found`, where macOS has said this of the browsers by what it
     calls them. Of one that it says nothing of it has not asked yet. Safari is refused until macOS
-    says that it is allowed."""
+    says that it is allowed. One that is on the list itself is not among them: none of its windows
+    is recorded."""
     [safari] = asked_windows()
-    return {SAFARI: UNASKED if not found.ask_safari
-            else ALLOWED if said.get(safari) == ALLOWED else REFUSED,
-            **{name: UNASKED if not found.ask_browsers
-               else said[app] if said.get(app) in (ALLOWED, REFUSED) else OPEN
-               for app, name in by_event().items()}}
+    states = {(safari, SAFARI): UNASKED if not found.ask_safari
+              else ALLOWED if said.get(safari) == ALLOWED else REFUSED,
+              **{(app, name): UNASKED if not found.ask_browsers
+                 else said[app] if said.get(app) in (ALLOWED, REFUSED) else OPEN
+                 for app, name in by_event().items()}}
+    return {name: state for (app, name), state in states.items() if app not in _as_a_whole(found)}
 
 
 def recorded(told: Mapping[str, str] | None) -> list[str]:

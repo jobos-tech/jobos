@@ -205,6 +205,42 @@ class TheCommands(OnAMac, Commands):
         self.assertNotIn("macOS asks about", one_row(self.at_a_terminal("", "")))
         self.assertEqual(self.asks, [])
 
+    def test_a_browser_that_is_left_out_as_a_whole_is_no_question(self):
+        """The person can have it on their own list. Then none of its windows is recorded, so
+        nothing says that the private ones are, and nobody has macOS ask about it."""
+        leave_out.add(self.dirs, "com.apple.Safari", "Safari")
+        leave_out.add(self.dirs, "com.google.Chrome", "Google Chrome")
+        self.assertEqual(self.lacking(), ["Edge", "Brave"])
+        said = one_row(self.says())
+        self.assertIn("Private windows of Edge and Brave are recorded like any other window", said)
+        self.assertNotIn("Safari's", said)
+        self.recorder_says()
+        self.assertEqual(self.in_the_status(), [
+            "Private windows of Firefox are left out. Those of Edge and Brave are recorded like "
+            "any other window: `jobos client leave-out` says why."])
+        said = one_row(self.at_a_terminal(""))
+        self.assertIn("For Edge and Brave see below.", said)
+        self.assertNotIn("Safari tells", said)
+        self.assertEqual(self.asks, sorted([EDGE, BRAVE]))
+        self.assertEqual(self.in_force(), ({}, sorted([EDGE, BRAVE])))
+        self.recorder_says(edge="allowed", brave="allowed")
+        self.assertEqual(self.in_the_status(), [
+            "Private windows of Brave, Edge and Firefox are left out."])
+        leave_out.add(self.dirs, "com.microsoft.edgemac", "Microsoft Edge")
+        leave_out.add(self.dirs, "com.brave.browser", "Brave Browser")
+        self.assertEqual(self.lacking(), [])
+        self.assertEqual(self.in_force(), ({}, []))
+        self.recorder_says()
+        self.assertEqual(self.in_the_status(), ["Private windows of Firefox are left out."])
+
+    def test_it_is_a_question_again_once_it_is_not_on_that_list(self):
+        self.allow()
+        leave_out.add(self.dirs, "com.apple.Safari", "Safari")
+        self.assertEqual(self.in_force(), ({}, sorted([BRAVE, CHROME, EDGE])))
+        leave_out.remove(self.dirs, "Safari")
+        self.assertEqual([*self.in_force()[0]], [SAFARI])
+        self.assertEqual(self.lacking(), [])
+
     def test_one_who_has_allowed_safari_is_asked_about_the_others_alone(self):
         leave_out.ask_safari(self.dirs)
         self.says_macos = {SAFARI: "allowed"}

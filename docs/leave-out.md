@@ -172,7 +172,8 @@ the picture. It reads no page and changes nothing in the browser, and of the ans
 whether a window is a private one, and not the words.
 
 `jobos setup` asks you whether you want this, once the recording has begun, if one of the three is
-installed. Enter is yes. This command does it later:
+installed. Enter is yes. Neither you nor macOS is asked about a browser that is on your own list,
+because none of its windows is recorded. This command does it later:
 
 ```
 jobos client leave-out private on

@@ -149,7 +149,7 @@ def waits(names: list[str]) -> str:
 
 def _where(told: Mapping[str, str], state: str) -> list[str]:
     """Those of the browsers that JobOS asks by an Apple Event for which this holds."""
-    return [name for name in BY_EVENT if told[name] == state]
+    return [name for name in BY_EVENT if told.get(name) == state]
 
 
 def how_it_is(told: Mapping[str, str] | None) -> list[str]:
@@ -162,7 +162,7 @@ def how_it_is(told: Mapping[str, str] | None) -> list[str]:
     if asks:
         said.append(f"JobOS asks {front.named(asks)} which windows are private, and their place "
                     "and title. It reads no page and changes nothing.")
-    if told[SAFARI] == ALLOWED:
+    if told.get(SAFARI) == ALLOWED:
         said.append(f"JobOS has the permission of macOS that is called \"{permission().name}\". It "
                     "reads the titles of Safari's windows with it, and does nothing else.")
     if not_yet:
@@ -176,7 +176,7 @@ def _what_is_recorded(told: Mapping[str, str]) -> list[str]:
     new = [name for name in lacks if told[name] == UNASKED]
     off = [name for name in lacks if told[name] == REFUSED and name != SAFARI]
     return [*([refused(off)] if off else []),
-            *([refused_by_safari()] if told[SAFARI] == REFUSED else []),
+            *([refused_by_safari()] if told.get(SAFARI) == REFUSED else []),
             *([recorded(new)] if new else [])]
 
 
