@@ -31,7 +31,8 @@ they are read. In every answer a *stretch* has
 - `times`, the counted parts as `[client, from, to]`, and `clients`, the pairings that spoke for
   them, in the order in which they first did;
 - `gaps`, what lies within it and does not count, as `[from, to, why]`. `why` is `not_recorded`,
-  `deleted` or `still`, for time in which nothing happened on the screen.
+  `deleted`, `untouched`, for time in which nobody touched the computer, or `still`, for time in
+  which nothing happened on the screen.
 """
 
 from __future__ import annotations

@@ -160,7 +160,13 @@ stood in front for a second has a line, with the moment at which it came, the ap
 title, and so has another title in the same window that stood for three. Of an application on the
 list or a private window a line says that something was left out and nothing else. While nobody can
 tell the windows there is no line, nor while a new window of a browser in front has not said what it
-is. The cases in `tests/front_log_cases.json` hold both writers to the same files. A file that
+is. With each look comes for how many seconds nobody has touched a key or the mouse in the session
+that is recorded: from the counter IDLETIME of the X server, from `GetLastInputInfo` on Windows and
+from `CGEventSource` on a Mac. Once that is a minute, a line says with `untouched` since when it is
+so, and the next event ends that time with another line. Nothing else is asked about the keys and
+the mouse, and nothing else is written. While somebody uses the computer, `untouched` is null, and
+where the system does not say it the lines do not have it. The cases in
+`tests/front_log_cases.json` hold both writers to the same files. A file that
 nobody has written for ten seconds goes to the server with the report of each minute, after the
 recordings, and is deleted once the server has it. One that does not know `POST /v1/front` is asked
 again after an hour, and the files wait for 30 days. A deletion removes the files of its time before
@@ -2391,24 +2397,40 @@ Everything goes by whole minutes, so that lengths add up.
   goes on whose sound was recorded.
 - One computer speaks for each minute, however many recorded it. It is the one in whose meeting
   somebody speaks, and otherwise the one of which the most pictures were read in those five minutes,
-  because a picture is read where something changed. Where as many were read of both, as on a server
+  because a picture is read where something changed. One that nobody touched for ten minutes or more
+  speaks only where no other one was recorded. Where as many were read of both, as on a server
   that reads no screens, it is the one on which the most windows came to the front in that time, by
   the log of the windows. So a minute counts once, and a name that it gets rests on the recording of
   one pairing. A deletion on one computer then takes the names with it that rest on that one, and
   leaves the others.
+- Ten minutes or more in which nobody touched the computer do not count, by the log of the windows
+  ([Which window was in front](#which-window-was-in-front)). Whatever changed on it then changed by
+  itself, whether or not that is read. A meeting counts all the same. The minutes in which such a
+  time begins and ends had a touch, and are no part of it.
 - Ten minutes or more in which nothing happened do not count. Something happened in a minute of a
-  meeting, in one in which a line came onto a screen that was not there in the picture before, and
-  by the log of the windows ([Which window was in front](#which-window-was-in-front)) in one in
-  which another window or another title came to the front or something was left out at the person's
-  word. Digits are left out of lines and of titles, so a clock is nothing that happens, and neither
-  is a player that writes its time into its title. A line with nine tenths of its letters at the
-  same place is the same line, because a recognizer reads a line that stands still in two ways now
-  and then. Of a line from which something secret was left out only the letters around the mark have
-  to be the same. Otherwise a screen that stood still would change while the server goes over the
-  words that it has ([The words on the screens](#the-words-on-the-screens)), at the place between a
-  recording that is done and one that is not. Where the words are not all read, nobody can say
-  whether something happened, and the minutes count. The log does not change that, because whoever
-  reads a long page changes no window: it only adds what happened. Where it has another window at
+  meeting, and by the log of the windows in one in which another window or another title came to the
+  front or something was left out at the person's word. By the pictures it happened in one in which
+  more than a fifth of the lines on a screen were not there in the picture before, or in which a
+  line came that had not stood at its place in the hour before. Of such single lines those are left
+  aside whose place moves by itself: a line was new there in a quarter or more of the pictures of
+  the hour before and the hour after. Otherwise an advertisement, and a line that a recognizer reads
+  now in one way and now in the other, would make nearly every minute count on a desktop at which
+  nobody sits.
+- Digits are left out of lines and of titles, so a clock is nothing that happens, and neither is a
+  player that writes its time into its title. Whoever fills a table with figures changes nothing
+  else, so the digits do count in a minute in which the log says that somebody touched the computer,
+  and in the one after it. The clock is known by its place then. The minutes at a place are counted
+  for that and not the pictures, because on a busy screen the clock is another one in one picture of
+  many.
+- A line with nine tenths of its letters at the same place is the same line, because a recognizer
+  reads a line that stands still in two ways now and then. Of a line from which something secret was
+  left out only the letters around the mark have to be the same. Otherwise a screen that stood still
+  would change while the server goes over the words that it has ([The words on the
+  screens](#the-words-on-the-screens)), at the place between a recording that is done and one that
+  is not.
+- Where the words are not all read, nobody can say whether something happened, and the minutes count
+  unless nobody touched the computer. The windows of the log do not change that, because whoever
+  reads a long page changes no window: they only add what happened. Where there is another window at
   least once in ten minutes, the lists do not name the stretch among those that could not be
   checked.
 - A gap of fifteen minutes that do not count ends a stretch, and so does time that has a name. A
@@ -2560,6 +2582,15 @@ is a stretch. The table `front` in the records has a row for each window of a st
 from when to when, the application as the system calls it and as a person does, and the title, where
 the computer keeps titles. While something was open that is not recorded, the row says so by having
 none of the three. A stretch that names something of what was left out is not taken.
+
+Beside its rows a stretch has the times in which nobody touched a key or the mouse. The table
+`touches` keeps them, and also the time of every stretch whose computer says that at all, so that a
+time in which somebody was there is known from one of which nobody knows. Such a time can begin a
+minute before its file, because the recorder says it only after a minute. Two files can say the same
+minute, so the times of a pairing are put together when they are asked for. Whatever takes the
+windows of a time away takes these times too, in the same transaction. The cut of a day into
+stretches of work goes by them ([How a day is cut](#how-a-day-is-cut)), and nothing else does: no
+page, command or tool says how much somebody types.
 
 What a stretch says takes the place of all that was kept of its time. So a request that is sent
 again changes nothing. Of the seconds that two files share, the one that was begun later tells, from

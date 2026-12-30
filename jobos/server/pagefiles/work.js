@@ -45,6 +45,12 @@ const UNSURE = { failed: "were not read", in_part: "were read only in part" };
 /* The refusals that the server words for a person, each a whole sentence. */
 const REFUSED = ["bad_title", "title_known", "bad_sentence", "not_recorded"];
 
+/* Why recorded time does not count, by the server's word for it. */
+const QUIET = {
+  untouched: "nobody touched the computer",
+  still: "nothing changed on the screen",
+};
+
 /* What several days are asked for at once as, and any Monday. */
 const RANGES = ["week", "month"];
 const MONDAY = "2024-01-01";
@@ -638,20 +644,20 @@ function parted(one) {
   return all.concat([[from, one.to]]).filter(function (part) { return part[0] < part[1]; });
 }
 
-/* What is not counted for this reason: between the stretches, and inside of those of which the
-   length says so. Each has its computer. */
-function uncounted(why) {
+/* What is not counted for one of these reasons: between the stretches, and inside of those of which
+   the length says so. Each has its computer. */
+function uncounted(...reasons) {
   return found.aside.concat(lengths().flatMap(function (one) {
     return one.gaps.map(function (gap) { return gap.concat(one.clients[0]); });
   })).filter(function (one) {
-    return one[2] === why;
+    return reasons.includes(one[2]);
   }).sort(function (one, other) { return one[0] - other[0]; });
 }
 
 /* When the times begin that can be given to a piece, in the order in which the list has them. */
 function nameable() {
   return found.unnamed.concat(found.out).map(function (one) { return one.from; })
-    .concat(uncounted("still").map(function (one) { return one[0]; }));
+    .concat(uncounted(...Object.keys(QUIET)).map(function (one) { return one[0]; }));
 }
 
 /* The sentences of a piece for the day, its own among them, and those of the pieces that were
@@ -967,21 +973,21 @@ function taken() {
   return block;
 }
 
-/* What is not counted, and why. The time in which nothing happened can be looked at, and can count
-   all the same. Of the rest there is nothing to be seen. */
+/* What is not counted, and why. The time in which nothing happened or nobody was there can be
+   looked at, and can count all the same. Of the rest there is nothing to be seen. */
 function aside() {
-  const still = uncounted("still");
+  const quiet = uncounted(...Object.keys(QUIET));
   const gone = [["Not recorded", "not_recorded"], ["Deleted", "deleted"]].map(function (one) {
     return [one[0], uncounted(one[1])];
   }).filter(function (one) { return one[1].length; });
-  if (!still.length && !gone.length) {
+  if (!quiet.length && !gone.length) {
     return null;
   }
   const block = make("li", "rest aside");
   const list = make("ul");
-  list.append(...still.map(function ([from, to, , client]) {
+  list.append(...quiet.map(function ([from, to, why, client]) {
     return asking(joined(make("li", "loose"), [film(from, to, [client]),
-                                               make("span", "", "nothing changed on the screen")]),
+                                               make("span", "", QUIET[why])]),
       "Count it", { from: from, to: to, times: [[from, to]], back: { again: true } });
   }));
   block.append(headed("Not counted", null), list, ...gone.map(function (one) {

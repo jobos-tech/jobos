@@ -15,14 +15,20 @@ It goes by whole minutes, so that lengths add up. These are its rules:
    the other is nothing that happens, nor is an advertisement. Digits do not count, so a clock is
    none either. Nor does a line change when something secret is left out of it (`_same`). By the log
    of the windows (`jobos.server.front`) something happened where another window or another title
-   came to the front, and in every minute in which something was left out (`_Computer.used`).
+   came to the front, and in every minute in which something was left out (`_Computer.used`). Where
+   that log says that somebody touched the computer, digits do count (`_Figures`): whoever types
+   figures into a table changes nothing else.
 3. Minutes in which nothing happened do not count where `Numbers.still` or more of them follow each
    other. Where the words of the screen are not all read, nobody can say whether something did, and
    the minutes count. The log alone does not make them such a time either: whoever reads a long page
-   changes no window. But it can show that something did happen there (`_in_doubt`).
-4. One computer *speaks* for a minute, however many recorded it (`_speakers`): the one on whose
-   screen the most changed, by the pictures and then by the windows. So a minute counts once, and it
-   is known on whose recording it rests.
+   changes no window. But it can show that something did happen there (`_in_doubt`). And it can say
+   that **nobody touched the computer** for `Numbers.still` minutes or more. Then nothing happened
+   on that computer, whatever changed on its screen and whether or not that is read
+   (`_Computer.away`). A meeting goes before it, because whoever listens touches nothing.
+4. One computer *speaks* for a minute, however many recorded it (`_speakers`): one that nobody
+   touched only where that is so of all of them, and otherwise the one on whose screen the most
+   changed, by the pictures and then by the windows. So a minute counts once, and it is known on
+   whose recording it rests.
 5. A gap of `Numbers.hole` minutes that do not count ends a stretch. A shorter one lies inside of
    it and is no part of its length.
 6. A meeting is a stretch of its own, from the minute of its first word to that of its last. Where
@@ -54,7 +60,7 @@ from difflib import SequenceMatcher
 from functools import cached_property
 from itertools import groupby, pairwise, product
 from operator import itemgetter
-from typing import Callable, Collection, Iterable, Iterator, NamedTuple
+from typing import Callable, Collection, Iterable, Iterator, NamedTuple, Sequence
 
 from jobos import ring
 from jobos.server import digest, meetings, notes, scrub
@@ -73,6 +79,8 @@ _ENDING = re.compile(r"(?<=\w)\.[a-z][a-z0-9]{1,4}(?!\w)")
 """The ending of the name of a file, in a title as it is compared."""
 
 _NO_LETTER = re.compile(r"[\W\d_]+")
+_NO_SIGN = re.compile(r"[\W_]+")
+_DIGIT = re.compile(r"\d")
 
 
 @dataclass(frozen=True)
@@ -86,7 +94,8 @@ class Numbers:
     short enough for what comes back after a long break to be new. What somebody writes goes on in
     the next row, so it is seldom new at one place in a quarter of the pictures of two hours."""
 
-    still: int = 10         # minutes in which nothing happened, from which on they do not count
+    still: int = 10         # minutes in which nothing happened, or in which nobody touched the
+                            # computer, from which on they do not count
     alike: float = 0.9      # the share of the letters of a line in which it is the same one
     many: float = 1 / 5     # new lines among those of a picture, of which more tell by themselves
     around: int = 60        # minutes before a line in which it is looked for, and around its place
@@ -138,14 +147,15 @@ def cut(asked: dict, named: Collection[tuple[int, int]] = (), numbers: Numbers =
 
     `small` has what is too short to be listed, each as `[from, to, client]`, and `aside` what does
     not count between the first and the last minute that was recorded, each as `[from, to, why,
-    client]`. Why is `not_recorded`, `deleted`, or `still`, where nothing happened. The client is
+    client]`. Why is `not_recorded`, `deleted`, `untouched`, where nobody touched the computer or
+    any other that was recorded then, or `still`, where nothing else happened. The client is
     the pairing that speaks for the first minute; before time that was not recorded it is the one of
     the minute before, and of deleted time the computer from which it was deleted.
 
     Of a part of a day `aside` is what it is of the whole day, except within `numbers.still` minutes
     of the ends of that part: nobody can see there for how long nothing had happened before.
     """
-    computers = [_Computer(asked, given) for given in asked["computers"]]
+    computers = [_Computer(asked, given, numbers.still) for given in asked["computers"]]
     speakers = _speakers(computers)
     taken = {minute for begins, ends in named
              for minute in range(begins // MINUTE, ends // MINUTE)}
@@ -214,9 +224,14 @@ class _Computer:
     stood on the screen before. `changes` counts them for each period of a recording: a picture is
     taken where something changed. `windows` are those of the log, also from the time around, and
     none where the computer has no log. `waits` says that words of its screen are still to be read.
+
+    `away` has the minutes in which nobody touched a key or the mouse, of each such time that lasted
+    for `still` minutes or more, without those of a meeting. A minute in which it began or ended is
+    none of them. `attended` has those in which somebody did, and the one after each, in which its
+    effect can come onto the screen. Both are empty where the computer does not say it.
     """
 
-    def __init__(self, asked: dict, given: dict):
+    def __init__(self, asked: dict, given: dict, still: int = NUMBERS.still):
         self.given = given
         self.windows = given.get("windows") or []
         self.waits = given.get("waits", False)
@@ -239,6 +254,12 @@ class _Computer:
                 if asked["start"] <= minute * MINUTE < asked["end"]
                 and (minute in heard or minute in self.client))
         self.client.update((minute, meeting["client"]) for minute, meeting in self.meets.items())
+        self.away = {
+            minute for begins, ends in given.get("untouched", ()) if ends - begins >= still * MINUTE
+            for minute in range(math.ceil(begins / MINUTE), math.floor(ends / MINUTE))
+            if minute not in self.meets}
+        self.attended = {minute + after for begins, ends in given.get("touched", ())
+                         for minute, _ in _touched(begins, ends) for after in (0, 1)}
 
     def minute(self, number: int, doubt: bool) -> _Minute:
         meeting = self.meets.get(number)
@@ -281,10 +302,10 @@ class _Computer:
     def used(self) -> set[int]:
         """The minutes in which something happened as far as that is known without the words on the
         screen: those of a meeting, those in which another window came, and all in which something
-        was left out."""
+        was left out. What came while nobody touched the computer came by itself."""
         return {*self.meets, *(int(moment // MINUTE) for moment in self.came),
                 *(minute for window in self.windows if window["left_out"]
-                  for minute, _ in _touched(window["start"], window["until"]))}
+                  for minute, _ in _touched(window["start"], window["until"]))} - self.away
 
     @cached_property
     def shown(self) -> dict[int, dict]:
@@ -400,15 +421,25 @@ def _letters(text: str) -> _Letters:
     return _Letters(_NO_LETTER.sub("", notes.compared(rest)), rest != text)
 
 
+def _figures(text: str) -> _Letters:
+    """The same with the digits of a line. One without a digit has nothing here: what it tells, its
+    letters tell."""
+    rest = scrub.unmarked(text)
+    signs = _NO_SIGN.sub("", notes.compared(rest))
+    return _Letters(signs, rest != text) if _DIGIT.search(signs) else _NO_LETTERS
+
+
 def _happened(pictures: list[dict], alike: float, asked: Collection[int],
-              numbers: Numbers = NUMBERS) -> set[int]:
+              numbers: Numbers = NUMBERS, attended: Collection[int] = ()) -> set[int]:
     """Those of the minutes that are asked for in which a picture tells that something happened
-    (`_Screen.tells`). `pictures` are those of one computer in the order of time."""
-    screen = _Screen(pictures, alike, numbers)
+    (`_Screen.tells`), and in the minutes that somebody `attended` a figure too (`_Figures.tells`).
+    `pictures` are those of one computer in the order of time."""
+    screen, figures = _Screen(pictures, alike, numbers), _Figures(pictures, alike, numbers)
     found: set[int] = set()
     for number, picture in enumerate(pictures):
         minute = int(picture["from"] // MINUTE)
-        if minute in asked and minute not in found and screen.tells(number):
+        if minute in asked and minute not in found and (
+                screen.tells(number) or minute in attended and figures.tells(number)):
             found.add(minute)
     return found
 
@@ -434,17 +465,23 @@ class _Screen:
 
     To hold every new line to an hour of pictures would take minutes for a day. So it is noted once
     for each picture which lines came with it and which went, and at what place. A set of pictures
-    is a number here, with the bit of each picture that is in it."""
+    is a number here, with the bit of each picture that is in it (`bits`)."""
+
+    read = staticmethod(_letters)
+    """By what a line is known again."""
 
     def __init__(self, pictures: list[dict], alike: float, numbers: Numbers):
         self.pictures = pictures
         self.alike = alike
         self.numbers = numbers
         self.begins = [picture["from"] for picture in pictures]
+        self.bits: Sequence[int] = self.counted_by()
         self.follow = 0         # the pictures that have one before them without a time between
+        self.others = 0         # the bits of these
         for number, (before, picture) in enumerate(pairwise(pictures), 1):
             if picture["from"] - before["to"] <= ring.LATE_SECONDS:
                 self.follow |= 1 << number
+                self.others |= 1 << self.bits[number]
         self.letters: dict[str, _Letters] = {}
         self.kept: dict[int, _Lines] = {}
         self.new: dict[int, tuple[list[_Line], float]] = {}
@@ -452,6 +489,10 @@ class _Screen:
         self.came: dict[tuple[int, int], dict[tuple[int, int], int]] = {}
         self.going: deque[tuple[int, float, list[_Line]]] = deque()
         self.went: dict[int, dict[_Line, float]] = {}
+
+    def counted_by(self) -> Sequence[int]:
+        """The bit of each picture in a set of them. What has one bit counts once."""
+        return range(len(self.pictures))
 
     def tells(self, number: int) -> bool:
         """Whether a picture tells that something happened: it is the first one after a time without
@@ -474,7 +515,7 @@ class _Screen:
             for text, left, top, width, height in map(_BOX, self.pictures[number]["lines"]):
                 letters = self.letters.get(text)
                 if letters is None:
-                    letters = self.letters[text] = _letters(text)
+                    letters = self.letters[text] = self.read(text)
                 if letters != _NO_LETTERS:
                     found.setdefault(letters, []).append((left, top, left + width, top + height))
             if len(self.kept) > 1:
@@ -504,9 +545,10 @@ class _Screen:
             self.going.append((other, self.pictures[other - 1]["to"], [
                 (text, place) for text, places in before.items() if here.get(text) != places
                 for place in places if place not in here.get(text, ())]))
-            for _, (left, top, *_) in self.beside(other)[0]:
+            new = self.beside(other)[0] if self.follow >> other & 1 else ()
+            for _, (left, top, *_) in new:
                 there = self.came.setdefault((left // _SQUARE, top // _SQUARE), {})
-                there[left, top] = there.get((left, top), 0) | 1 << other
+                there[left, top] = there.get((left, top), 0) | 1 << self.bits[other]
         self.noted = max(self.noted, last)
         while self.going and self.going[0][0] <= number:
             _, until, lines = self.going.popleft()
@@ -517,7 +559,8 @@ class _Screen:
         """Whether a place moves by itself: in the time around a picture a line was new there in
         `moving` of the others or more. A place is known by where its line begins."""
         first, last = self.around(number)
-        others = self.follow & (1 << last) - (1 << first) & ~(1 << number)
+        others = self.others & ~(1 << self.bits[number]) & (
+            (2 << self.bits[last - 1]) - (1 << self.bits[first]))
         came, column, row = 0, place[0] // _SQUARE, place[1] // _SQUARE
         for square in product((column - 1, column, column + 1), (row - 1, row, row + 1)):
             for there, pictures in self.came.get(square, {}).items():
@@ -537,6 +580,39 @@ class _Screen:
             for other, stood in its:
                 there.setdefault(other, []).append(stood)
         return not _is_new(text, place, there, self.alike)
+
+
+class _Figures(_Screen):
+    """The same for the lines that have a digit, which are known by their digits here as well.
+
+    What keeps the clock out is that its place moves by itself. It is another one once a minute,
+    and on a busy screen that is one picture of many. So the minutes are counted for a place, and
+    not the pictures: it moves by itself where a figure was new in `moving` of the other minutes
+    around. Nor does it count for how much of the screen is new. An empty desktop may show nothing
+    but its clock."""
+
+    read = staticmethod(_figures)
+
+    def counted_by(self) -> Sequence[int]:
+        minutes = [int(begins // MINUTE) for begins in self.begins]
+        return [minute - minutes[0] for minute in minutes]
+
+    def around(self, number: int) -> tuple[int, int]:
+        """The same for whole minutes."""
+        minute, time = self.begins[number] // MINUTE, self.numbers.around
+        return (bisect_left(self.begins, (minute - time) * MINUTE),
+                bisect_left(self.begins, (minute + time + 1) * MINUTE))
+
+    def tells(self, number: int) -> bool:
+        """Whether a picture that follows on another one tells by its figures that something
+        happened."""
+        if not self.beside(number)[0]:
+            return False
+        self.note(number)
+        new = [(text, place) for text, place in self.beside(number)[0]
+               if not self.moves(place, number)]
+        return len(new) > self.numbers.many * len(self.pictures[number]["lines"]) or any(
+            not self.stood(text, place, number) for text, place in new)
 
 
 def _differ(lines: _Lines, before: _Lines, alike: float) -> list[_Line]:
@@ -586,7 +662,8 @@ def _same_title(one: _Letters, other: _Letters) -> bool:
 def _speakers(computers: list[_Computer]) -> dict[int, _Computer]:
     """The computer that speaks for each minute that was recorded, in the order of time. It is the
     one in whose meeting somebody speaks, and otherwise the one of which the most pictures were read
-    in that period of the recordings. Where as many were read of both, as on a server that reads
+    in that period of the recordings. One that nobody touched (`_Computer.away`) stands behind every
+    other, however much changed on it. Where as many were read of both, as on a server that reads
     none, it is the one on which the most windows came then. Of two that are equal it is the one
     that spoke for the minute before, and a meeting that two of them hear stays with the first."""
     found: dict[int, _Computer] = {}
@@ -597,7 +674,7 @@ def _speakers(computers: list[_Computer]) -> dict[int, _Computer]:
         if before not in meeting:
             period = minute * MINUTE // ring.PERIOD
             before = max(meeting or there, key=lambda one: (
-                one.changes[period], one.comings[period], one is before))
+                minute not in one.away, one.changes[period], one.comings[period], one is before))
         found[minute] = before
     return found
 
@@ -605,18 +682,22 @@ def _speakers(computers: list[_Computer]) -> dict[int, _Computer]:
 def _still(computers: list[_Computer], speakers: dict[int, _Computer], taken: set[int],
            numbers: Numbers) -> set[int]:
     """The minutes in which nothing happened, where `still` or more of them follow each other. One
-    whose words are not all read is none of them, because nobody can say it of that one.
+    whose words are not all read is none of them, because nobody can say it of that one. In those in
+    which nobody touched the computer that speaks nothing happened either, read or not.
 
     To hold one picture to another takes long. So that is done only for the minutes that have no
     name, and for `still` minutes on both sides of them: where nothing happened in all of these it
     is long enough, whatever was before."""
     near = {other for minute in speakers if minute not in taken
             for other in range(minute - numbers.still, minute + numbers.still + 1)}
-    happened = set().union(*(_happened(one.pictures, numbers.alike, near, numbers) | one.used
-                             for one in computers))
+    happened = set().union(*(
+        _happened(one.pictures, numbers.alike, near - one.away, numbers, one.attended) | one.used
+        for one in computers))
+    away = {minute for minute, one in speakers.items() if minute in one.away}
     quiet = (minute for minute, one in speakers.items()
-             if minute in near and minute not in happened and minute not in one.reading)
-    return _long(quiet, numbers.still)
+             if minute in away or minute in near and minute not in happened
+             and minute not in one.reading)
+    return _long(quiet, numbers.still) | away
 
 
 def _long(minutes: Iterable[int], least: int) -> set[int]:
@@ -658,7 +739,9 @@ def _not_counted(computers: list[_Computer], speakers: dict[int, _Computer], sti
             client = speakers[minute].client[minute]
         if minute in taken or (minute in speakers and minute not in still):
             continue
-        found[minute] = (("still", client) if minute in still
+        found[minute] = (("untouched", client) if minute in speakers
+                         and minute in speakers[minute].away
+                         else ("still", client) if minute in still
                          else ("deleted", gone[minute]) if minute in gone
                          else ("not_recorded", client))
     return found

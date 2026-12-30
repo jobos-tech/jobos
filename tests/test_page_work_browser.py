@@ -634,6 +634,10 @@ class States(Answered):
             loose("08:00-09:00", "booking-rules.md, Editor, 48 min", words="unread", checked=True),
             loose("09:00-09:20", words="unread", left_out=True),
             loose("09:20-10:00", words="unread")], sentence=MISSING, unread=[[0, 1]]),
+        "2026-03-15": answer(
+            [titled("Booking rules", span("12:00-15:00", gaps=["12:20-12:32 untouched"]))],
+            aside=["15:00-15:30 still", "15:30-16:20 untouched"],
+            unnamed=[loose("16:20-16:40", "Mail")]),
         "2026-03-12": answer([titled(LONG, span("08:00-18:05"))],
                              unnamed=[loose(f"{hour:02}:{minute:02}-{hour:02}:{minute + 10:02}",
                                             f"Window {hour}{minute}")
@@ -846,6 +850,27 @@ once you turn that on under Settings.""")
         self.assertEqual([text for text, _ in self.seen["2026-03-07"]["links"]], [
             "Wednesday, December 31", *map(self.written, (
                 "12:00-15:00", "15:50-16:00", "12:20-12:32", "15:30-15:50"))])
+
+    def test_time_in_which_nobody_touched_the_computer_stands_there_with_its_reason(self):
+        """Whoever watched a film then can look at it, and can say that it counts."""
+        self.day_is("2026-03-15", """
+            2 h 48 min of work in 1 piece, between 12:00 and 15:00
+            Each time opens its place in the Timeline.
+            Booking rules
+            new · named by the agent in a chat
+            2 h 48 min
+            12:00-15:00 (2 h 48 min)
+            Without a name
+            20 min
+            16:20-16:40
+            Mail
+            Not counted
+            12:20-12:32
+            nobody touched the computer
+            15:00-15:30
+            nothing changed on the screen
+            15:30-16:20
+            nobody touched the computer""")
 
     def test_on_a_day_of_two_computers_each_time_names_the_one_that_recorded_it(self):
         """One of which the page has no name is not called by its identifier."""

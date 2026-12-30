@@ -266,6 +266,10 @@ the rest of the screen is recorded, it is so while such a window is in front.
 
 While JobOS cannot tell which windows are open, nothing is noted.
 
+With the windows JobOS notes from when to when nobody touched a key or the mouse, also while
+something is left out. It is a time and nothing else: neither which key it was nor what was typed
+([What is recorded](privacy.md)).
+
 The titles of all other windows are noted as they are. If you do not want that, have JobOS note the
 applications alone:
 

@@ -29,10 +29,15 @@ from jobos.server import (clock, digest, run, tasks_cli, text_cli, text_engines,
 from jobos.server.refused import Refused
 from jobos.server.store import Store
 
-WHY = {"still": ("Not counted: ", ", nothing changed on the screen"),
+WHY = {"untouched": ("Not counted: ", ", nobody touched the computer"),
+       "still": ("Not counted: ", ", nothing changed on the screen"),
        "not_recorded": ("Not recorded: ", ""), "deleted": ("Deleted: ", "")}
 """What stands before the times that do not count and after them, by the reason that the cut
 gives."""
+
+QUIET = {"untouched": "Nobody had touched the computer",
+         "still": "Nothing had changed on the screen"}
+"""What was so in time that was recorded and does not count. A person can say that it does."""
 
 SUMS = {"work": "Work", "no_work": "No work", "unnamed": "Without a name", "out": "In no piece"}
 """What the time of a day can be, by the word that the records have for it."""
@@ -60,8 +65,8 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
         description="Show what the recorded time of a job went to: its pieces of work, each with "
                     "its number, its times and a sentence for the day, and the stretches that have "
                     "no name yet. JobOS counts every length from the recordings. Time in which "
-                    f"nothing changed on the screen for {work_cut.NUMBERS.still} minutes or more "
-                    "is not counted.")
+                    "nobody touched the computer or nothing changed on the screen for "
+                    f"{work_cut.NUMBERS.still} minutes or more is not counted.")
     show.add_argument("job")
     when = show.add_mutually_exclusive_group()
     when.add_argument("--day", help="a day such as 2026-03-14 (default: today)")
@@ -511,7 +516,7 @@ def _put(args: argparse.Namespace) -> int:
         first, until = _moment(args.first, day, by), _moment(args.until, day, by, ends=True)
         day = by.date(first)
         shown = store.work.day(args.job, day, by, settings, now)
-        times, still = _meant(shown, first, until)
+        times, quiet = _meant(shown, first, until)
         whose = "" if args.day is None else f" --day {args.day}"
         with _or_join(f"put {args.job} {args.first} {args.until}{whose} --piece"):
             piece, took = work_names.put(store, args.job, "person", times, by, settings, now,
@@ -535,10 +540,10 @@ def _put(args: argparse.Namespace) -> int:
     else:
         tasks_cli._say((f"Put {spent} into a new piece of work, {called}." if args.title is not None
                         else f"Put {spent} into {called}, which has {has} there now.") + lost)
-        if still:
-            spans = " and ".join(f"from {_span(*span, by)}" for span in still)
-            tasks_cli._say(f"Nothing had changed on the screen {spans}; it counts because you say "
-                           "so.")
+        for why, what in QUIET.items():
+            spans = " and ".join(f"from {_span(*span, by)}" for *span, its in quiet if its == why)
+            if spans:
+                tasks_cli._say(f"{what} {spans}; it counts because you say so.")
     return 0
 
 
@@ -615,18 +620,18 @@ def _moment(text: str, day: date, by: clock.Clock, ends: bool = False) -> int:
 
 def _meant(answer: dict, first: int, until: int) -> tuple[list, list]:
     """The parts of a day that a person means by two times, and what of them counts only because he
-    named it.
+    named it, each as `[from, to, why]` with a word of `QUIET`.
 
     Where the two are those of a stretch in the list of the day, he means what counts of it, and its
     gaps stay out. Any other two mean all of the time between them, also that in which nothing
-    changed on the screen."""
+    changed on the screen or nobody touched the computer."""
     for one in _stretches(answer):
         if (one["from"], one["to"]) == (first, until):
             edges = [first, *(edge for *gap, _ in one["gaps"] for edge in gap), until]
             return [part for part in zip(edges[::2], edges[1::2]) if part[0] < part[1]], []
-    return [(first, until)], [[max(begins, first), min(ends, until)]
+    return [(first, until)], [[max(begins, first), min(ends, until), why]
                               for begins, ends, why in _aside(answer)
-                              if why == "still" and begins < until and ends > first]
+                              if why in QUIET and begins < until and ends > first]
 
 
 # What is said of a day and of a time

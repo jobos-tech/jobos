@@ -68,6 +68,12 @@ A window that is in front for less than a second is not noted. Of an application
 that is left out, the log says that something was left out at that time, and neither its name nor
 its title.
 
+The log also says from when to when nobody touched a key or the mouse, for each time of a minute or
+more. That is how JobOS leaves a lunch break out of what a day went to ([What is
+counted](work.md#what-is-counted)). It notes no key, no place of the mouse and no number of either,
+and it does not ask the system for them. JobOS says nowhere how much somebody types or how busy
+somebody was.
+
 The log goes to your server with the report that the recorder makes each minute, after the
 recordings, and is deleted on this computer then. Until the server has taken it, it lies in files
 with names like `w-20260314T101500.jsonl` in the directory `front` of JobOS's state directory, which

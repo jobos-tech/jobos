@@ -530,10 +530,12 @@ def _pictures(store: Store, client: str) -> None:
 # The log of the windows
 
 def windows(client: str, first: str = "00:00", last: str = "24:00",
-            left_out: tuple[str, ...] = ()) -> list[Stretch]:
+            left_out: tuple[str, ...] = (), untouched: str | None = None) -> list[Stretch]:
     """The log that a computer would have kept of its windows from one time of the day to another,
     while it recorded: a file for each recording. Of the windows that are `left_out`, which are
-    named as in `WINDOWS`, it says no more than that something was left out."""
+    named as in `WINDOWS`, it says no more than that something was left out. `untouched` are the
+    times in which nobody touched the computer, as `times` takes them. Without that it says nothing
+    of them."""
     def told(window: str) -> tuple:
         title = WINDOWS[window][0]
         before, _, name = title.rpartition(" - ")
@@ -549,7 +551,11 @@ def windows(client: str, first: str = "00:00", last: str = "24:00",
             came = [(begins, *told(standing[1])),
                     *((at, *told(window)) for at, window, _ in changes if begins < at < ends)]
             found.append(Stretch(begins, ends, [
-                row for before, row in zip([None, *came], came) if row[1:] != (before or ())[1:]]))
+                row for before, row in zip([None, *came], came) if row[1:] != (before or ())[1:]],
+                None if untouched is None else [
+                    (max(one, begins - 60), min(other, ends))
+                    for one, other in (map(at, span.split("-")) for span in untouched.split())
+                    if one < ends and other > begins]))
     return found
 
 

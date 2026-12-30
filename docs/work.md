@@ -235,28 +235,38 @@ command lists them with their numbers.
 
 - **What was recorded, in whole minutes.** A minute counts where half of it or more was recorded,
   and it counts once, however many computers recorded it. Hours without a recording cannot be added.
+- **Not the time in which nobody touched the computer.** Where for ten minutes or more no key was
+  pressed and the mouse was not used, outside of a meeting, the time is not counted, whatever went
+  on on the screen. So a lunch break is left out, also where a chat went on meanwhile. If you used
+  another computer then that is recorded, the time counts by that one. A film or a talk that you
+  only watch is left out after ten minutes as well. If that was work, put the time into its piece of
+  work. It counts from then on, because you say so. The recorder notes such times on a Mac, on
+  Windows and on Linux with X11. Where it does not, and for what was recorded before it did, the
+  next rule stands alone.
 - **Not what stood still.** Where for ten minutes or more nothing happened on the screen and no
   other window came to the front, outside of a meeting, the time is not counted. JobOS cannot tell
-  whether you read or were away. Something happened where more than a fifth of the lines on the
-  screen became others, or where a line came that had not stood at its place for an hour. A place at
-  which another line comes all the time, such as an advertisement, is left aside, because it changes
-  without you. JobOS does not see digits that change, because a clock would never stand still, and
-  nothing of a drawing without text. So time in which you filled numbers into a table, or wrote for
-  long in one and the same field, can stand among what is not counted. If you worked then, put that
-  time into its piece of work. It counts from then on, because you say so.
+  whether you were reading. Something happened where more than a fifth of the lines on the screen
+  became others, or where a line came that had not stood at its place for an hour. A place at which
+  another line comes all the time, such as an advertisement, is left aside, because it changes
+  without you. Digits that change count while the recorder notes that somebody uses the computer,
+  and only then, because a clock would never stand still. JobOS sees nothing of a drawing without
+  text. So time in which you drew, or wrote for long in one and the same field, can stand among what
+  is not counted, and without those notes also time in which you filled numbers into a table. If you
+  worked then, put that time into its piece of work in the same way.
 - **What you leave out of the recording, as time.** While the recording leaves something out, such
   as your password manager ([What is left out of the recording](leave-out.md)), the time counts.
   Where that was so for half of a stretch or more, the list says of it that `something that is not
   recorded could be seen`. Of a stretch with less of it, the list names the window as ever. Nobody
   can say whether you sat there. On Windows and on Linux with X11 it is so for as long as the
-  picture is gray, whatever you do beside that window. So a password manager that stays open while
-  you are away counts as time as well.
+  picture is gray, whatever you do beside that window. A password manager that stays open while you
+  are away counts as time as well, unless the recorder noted that nobody touched the computer.
 - **A meeting from its first word to its last.** Without a transcript JobOS does not know these
   moments exactly, and the list says `about`.
 - **Time that is not read, as a whole.** Whoever reads a long page changes no window, and only the
   words on the screen can show that something moved. Where they are not read, all of the recorded
-  time counts. The list names the stretches in which no other window came for ten minutes or more:
-  nobody can say whether you were there. Without a recognizer ([The words on the
+  time counts but that in which nobody touched the computer. The list names the stretches in which
+  no other window came for ten minutes or more: nobody can say whether something happened there.
+  Without a recognizer ([The words on the
   screens](screen-words.md#the-words-on-the-screens)) that is so for every day, and the day is cut
   by the meetings and the titles of the windows. On Linux with Wayland, where JobOS cannot see the
   windows, there are the recordings and the meetings alone then, and no stretch has a title but the

@@ -203,14 +203,14 @@ class Case(unittest.TestCase):
                   for minute in minutes(begins, ends)}
         aside = {why: {minute for begins, ends, its, _ in found["aside"] if its == why
                        for minute in minutes(begins, ends)}
-                 for why in ("still", "not_recorded", "deleted")}
+                 for why in ("still", "untouched", "not_recorded", "deleted")}
         for begins, _, client in found["small"]:
             self.assertEqual(client, spoken[begins // 60])
         for begins, _, why, client in found["aside"]:
             if why != "deleted":
                 self.assertEqual(client, spoken[max(minute for minute in spoken
                                                     if minute <= begins // 60)])
-        self.assertEqual(set(spoken) - taken, set(counted) | aside["still"])
+        self.assertEqual(set(spoken) - taken, set(counted) | aside["still"] | aside["untouched"])
         self.assertFalse(set(counted) & (taken | set().union(*aside.values())))
         if spoken:
             self.assertEqual(set(range(min(spoken), max(spoken) + 1)) - set(spoken) - taken,

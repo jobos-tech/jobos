@@ -183,6 +183,16 @@ class ADay(CommandCase):
         self.assertEqual(self.rows()[2:13], BY_THE_WINDOWS)
         self.in_the_guide()
 
+    def test_time_in_which_nobody_touched_the_computer_has_a_reason_of_its_own(self):
+        """The words on the screen changed all the time from 15:05 to 16:12."""
+        self.log_windows(untouched="13:50-13:58 15:05-15:40")
+        rows = self.rows()
+        self.assertEqual([row for row in rows if row.startswith("Not ")], [
+            "Not counted: 15:05 to 15:40, nobody touched the computer",
+            "Not counted: 13:54 to 14:10, nothing changed on the screen",
+            "Not recorded: 09:48 to 09:56, 11:40 to 12:25"])
+        self.assertEqual(rows[0], "Tuesday 2026-03-10, acme: 5 h 44 min without a name.")
+
     def test_where_nothing_reads_the_words_the_windows_make_the_day(self):
         """It has the same parts as with every word, but for the break after the mail: nobody can
         say whether somebody sat before that window until 14:10."""

@@ -70,12 +70,14 @@ TITLE = 32
 BELOW = " " * 6
 """What stands before a line that belongs to the piece of work above it."""
 
-WHY = {"still": ("Not counted: ", ", nothing changed on the screen"),
+WHY = {"untouched": ("Not counted: ", ", nobody touched the computer"),
+       "still": ("Not counted: ", ", nothing changed on the screen"),
        "not_recorded": ("Not recorded: ", ""), "deleted": ("Deleted: ", "")}
-"""What stands before the times that do not count and after them, by the server's word for it."""
+"""What stands before the times that do not count and after them, by the server's word for it. A
+server that is newer than this plugin can have another word. Then the reason is left out."""
 
-GAPS = {"still": "nothing changed on the screen", "not_recorded": "not recorded",
-        "deleted": "deleted"}
+GAPS = {"untouched": "nobody touched the computer", "still": "nothing changed on the screen",
+        "not_recorded": "not recorded", "deleted": "deleted"}
 """The same behind such a time within a stretch."""
 
 SUMS = {"work": "Work", "no_work": "No work", "unnamed": "Without a name", "out": "In no piece"}
@@ -355,7 +357,8 @@ def _day(job: str, found: dict, say: _Say, apart: list[dict]) -> list[str]:
         said.append(f"Counts whole, because not all of its words are read: {', '.join(unchecked)}")
     aside = sorted([*(one[:3] for one in found["aside"]),
                     *(gap for one in _stretches(found) for gap in one["gaps"])])
-    for why, (before, after) in WHY.items():
+    for why in dict.fromkeys([*WHY, *(its for _, _, its in aside)]):
+        before, after = WHY.get(why, ("Not counted: ", ""))
         spans = [say.span(begins, ends) for begins, ends, its in aside if its == why]
         if spans:
             said.append(before + ", ".join(spans) + after)
@@ -418,7 +421,7 @@ def _without_a_name(stretches: list[dict], small: list[list], say: _Say,
     counted."""
     parts = []
     for one in stretches:
-        gaps = "".join(f", without {say.span(begins, ends)}, {GAPS[why]}"
+        gaps = "".join(f", without {say.span(begins, ends)}, {GAPS.get(why, 'not counted')}"
                        for begins, ends, why in one["gaps"])
         beside = say.computers(stretches, one)
         if one["meeting"] is not None or not one["rows"]:

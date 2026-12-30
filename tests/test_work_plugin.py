@@ -303,6 +303,20 @@ class AsTheCommandPrintsIt(Case):
         self.forget("13:20", "15:05")
         self.assertIn("Counts whole, because not all of its words are read: ", self.same())
 
+    def test_time_in_which_nobody_touched_the_computer(self):
+        self.log_windows(untouched="09:20-09:32")
+        self.assertIn("\nNot counted: 09:20 to 09:32, nobody touched the computer\n", self.same())
+        self.assertIn(", without 09:20 to 09:32, nobody touched the computer",
+                      self.work()["without_a_name"])
+
+    def test_a_reason_of_a_newer_server_is_left_out_and_its_time_is_told(self):
+        self.log_windows(untouched="09:20-09:32")
+        given = json.loads(json.dumps(self.day()).replace('"untouched"', '"asleep"'))
+        with mock.patch.object(server_work.Work, "day", return_value=given):
+            found = self.work()
+        self.assertIn("Not counted: 09:20 to 09:32", found["list"].splitlines())
+        self.assertIn(", without 09:20 to 09:32, not counted", found["without_a_name"])
+
     def test_what_the_recorder_left_out_is_named_so(self):
         self.log_windows(left_out=("order",))
         self.forget("09:00", "16:30")

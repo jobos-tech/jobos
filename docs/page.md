@@ -199,9 +199,9 @@ under that: time without a name, with the window that was in front the longest t
 and for how long it was there, and what you took out of a piece. Without a log of the windows it is
 the title that stood on the screen for the longest time ([What a day went to](work.md)). Of time in
 which something was left out of the recording the view says that and no more. Not counted is what
-was not recorded, and time in which nothing changed on the screen ([What is
-counted](work.md#what-is-counted)). A length says for how long the recordings show this work. It
-says nothing about how well or how hard somebody worked.
+was not recorded, and time in which nobody touched the computer or nothing changed on the screen
+([What is counted](work.md#what-is-counted)). A length says for how long the recordings show this
+work. It says nothing about how well or how hard somebody worked.
 
 "Name it" beside a time opens a field that proposes the pieces of the last weeks. Choose one, or
 give a new one a title of two to eight words. "Count it" does the same for time in which nothing

@@ -219,6 +219,15 @@ class Put(ChangeCase):
                          self.changed("put", "acme", "13:54", "14:10", "--piece", "9"),
                          "it counts already")
 
+    def test_time_in_which_he_touched_nothing_counts_because_he_says_so(self):
+        """He listened to a talk beside his mail, and then read something that stood still."""
+        self.log_windows(untouched="13:44-13:56")
+        said = self.changed("put", "acme", "13:45", "14:10", "--piece", "9").splitlines()
+        self.assertEqual(said[1:], [
+            "Nobody had touched the computer from 13:45 to 13:56; it counts because you say so.",
+            "Nothing had changed on the screen from 13:56 to 14:10; it counts because you say so."])
+        self.assertEqual({why for _, _, why, _ in self.day()["aside"]}, {"not_recorded"})
+
     def test_of_the_time_in_which_nothing_changed_the_part_that_he_put(self):
         for first, last, said in (("13:50", "14:00", "13:54 to 14:00"),
                                   ("14:05", "14:20", "14:05 to 14:10"),

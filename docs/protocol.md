@@ -354,7 +354,8 @@ stretches, the oldest first:
 {"stretches": [{"from": 1773483300, "to": 1773483600.2,
                 "rows": [[1773483300.4, "firefox", "Firefox", "Mail - user@example.com"],
                          [1773483391.0, null, null, null],
-                         [1773483412.6, "calc", "LibreOffice Calc", "north-shelves-count.ods"]]}]}
+                         [1773483412.6, "calc", "LibreOffice Calc", "north-shelves-count.ods"]],
+                "untouched": [[1773483431.2, 1773483540.7]]}]}
 ```
 
 | Field | Value |
@@ -362,12 +363,20 @@ stretches, the oldest first:
 | `from` | when the stretch begins, in seconds since 1970, with a fraction or without one as every moment here |
 | `to` | when it ends: the moment at which the client last wrote in the file |
 | `rows` | the windows in the order in which they came to the front |
+| `untouched` | the times in which nobody touched a key or the mouse of the computer, each as a list of two moments, `[<from>, <to>]`; missing where the computer does not say it |
 
 A row is a list of four: the moment at which the window came, the application as the computer's
 system calls it, the application's name for a person, and the title of the window. The title is
 `null` where the client keeps no titles. A row with `null` in all three places says that something
 was open which is not recorded, and a client sends nothing of what that was. A window was in front
 until the moment of the next row, and the last one until `to`.
+
+A time in `untouched` goes from the last key or mouse event to the next one, or to `to`. The client
+that JobOS ships gives those of a minute or more. One can have begun up to a minute before `from`,
+because a client knows of it only once it lasts for that long. The server takes no more than that
+minute of what lies before the stretch. An empty list says that the computer was used all the time,
+which is not the same as no list. A time that the server cannot read is passed over, and the rest of
+the stretch is taken. A server from before this field passes over the whole of it.
 
 The server puts what a stretch says in the place of all that it had of this client and that time, so
 a request that is sent twice changes nothing. Of the seconds that two stretches share, the one that
