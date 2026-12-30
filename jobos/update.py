@@ -62,7 +62,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Collection, Iterator, NamedTuple
+from typing import Callable, Collection, Iterator, NamedTuple
 
 from jobos import about, autostart, connect, files, hermes, newer, paths, uninstall
 from jobos.client import cli as client_cli
@@ -1558,17 +1558,18 @@ def hindered_beside(dirs: paths.Dirs) -> str | None:
     return _in_the_way(look(dirs), Beside.AGAIN) if autostart._system() == "win32" else None
 
 
-def put_beside(dirs: paths.Dirs, beside: Beside) -> int:
+def put_beside(dirs: paths.Dirs, beside: Beside, say: Callable[[str], None]) -> int:
     """Have a window put packages beside JobOS that uv has fetched already, and start again what is
-    ended for it: what an entry for the login had started. Returns the status of the command, which
-    ends now, because it runs from the directory of the tool as well."""
+    ended for it: what an entry for the login had started. `say` prints a sentence for the person,
+    in the way of the command that asks for this. Returns the status of that command, which ends
+    now, because it runs from the directory of the tool as well."""
     found = look(dirs)
     hindrance = _in_the_way(found, Beside.AGAIN)
     if hindrance:
         print(f"jobos: {hindrance}", file=sys.stderr)
         return 1
     if found.by_entry:
-        print(_again(found.by_entry, "in a moment"), flush=True)
+        say(_again(found.by_entry, "in a moment"))
     try:
         journal = _begin(paths.prepare(dirs), found, found.by_entry)
     except OSError as error:
@@ -1583,8 +1584,8 @@ def put_beside(dirs: paths.Dirs, beside: Beside) -> int:
         print(f"jobos: the window in which it goes on did not start{why} Nothing was changed, and "
               f"what runs goes on. {Beside.AGAIN} tries it again.", file=sys.stderr)
         return 1
-    print("It goes on in the window that has opened, and ends there. If that window is closed "
-          "before it asks for Enter, `jobos update --finish` starts again what was ended.")
+    say("It goes on in the window that has opened, and ends there. If that window is closed "
+        "before it asks for Enter, `jobos update --finish` starts again what was ended.")
     return status
 
 

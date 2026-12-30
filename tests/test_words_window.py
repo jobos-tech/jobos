@@ -15,7 +15,7 @@ from tests.care_update_support import PIDS, Computer
 
 SOURCE = "https://example.com/user/jobos/archive/refs/heads/main.tar.gz"
 
-BESIDE = update.Beside(["tool", "install", "--python", "3.13", "--with", "it's>=1", SOURCE],
+BESIDE = update.Beside(["tool", "install", "--python", "3.13", "--with", "it's-one", SOURCE],
                        ["words", "install", "screens", "--placed"])
 
 STOPS = ("The server and the recorder run and were started by their entries; both are started "
@@ -45,7 +45,7 @@ class Puts(Computer):
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.object(update, "_open_window", **opens), contextlib.redirect_stdout(out), \
                 contextlib.redirect_stderr(err):
-            code = update.put_beside(self.dirs, BESIDE)
+            code = update.put_beside(self.dirs, BESIDE, print)
         return code, out.getvalue(), err.getvalue()
 
     def assertRunsOn(self, answer, why):
@@ -116,7 +116,7 @@ class Puts(Computer):
                               "once that is put right.\n")
 
 
-ASKED = f"uv tool install --python 3.13 --with it's>=1 {SOURCE}"
+ASKED = f"uv tool install --python 3.13 --with it's-one {SOURCE}"
 THEN = "python -P -m jobos words install screens --placed"
 
 

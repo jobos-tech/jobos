@@ -730,12 +730,19 @@ class Windows(Beside):
         self.at_the_terminal = False
         for owner, name, value in (
                 (update, "hindered_beside", lambda dirs: self.hindered),
-                (update, "put_beside", lambda dirs, beside: self.put.append(beside)
-                 or self.status),
+                (update, "put_beside", self.put_beside),
                 (setup.Terminal, "interactive", lambda terminal: self.at_the_terminal)):
             patch = mock.patch.object(owner, name, value)
             patch.start()
             self.addCleanup(patch.stop)
+
+
+    def put_beside(self, dirs, beside, say):
+        """The stand-in for the window. What it says goes through the terminal, which breaks a
+        long sentence between its words."""
+        self.assertIsInstance(say.__self__, setup.Terminal)
+        self.put.append(beside)
+        return self.status
 
 
 class InAWindow(Windows):

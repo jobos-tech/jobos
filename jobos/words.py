@@ -785,7 +785,8 @@ def outcome(work: Install, terminal) -> int:
     status = 0
     if ready:
         then = ["words", "install", *(ready if len(ready) == 1 else []), "--placed"]
-        status = update.put_beside(work.dirs, update.Beside(work.asks(ready), then))
+        status = update.put_beside(work.dirs, update.Beside(work.asks(ready), then),
+                                   terminal.say)
     if not failures:
         return status
     for why in dict.fromkeys(failures.values()):

@@ -218,9 +218,9 @@ class OnWindows(Case):
         super().setUp()
         self.system, self.hindered, self.windows = "win32", None, []
 
-        def put_beside(dirs, beside):
+        def put_beside(dirs, beside, say):
             self.windows.append(beside.then)
-            print("It goes on in the window.")
+            say("It goes on in the window.")
             return 0
 
         for name, value in (("hindered_beside", lambda dirs: self.hindered),
