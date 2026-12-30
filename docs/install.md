@@ -174,6 +174,34 @@ setup` offers to run the line that installs what is missing of them:
   not done after 45 minutes. An ffmpeg from elsewhere with the same two encoders will do as well.
   JobOS itself has not been tried on such a Mac.
 
+## In a company's network
+
+Many companies let their computers out through a proxy alone, and some of these proxies open each
+encrypted connection and close it again with a certificate of the company's own authority. JobOS
+needs no setting for that: what it fetches comes through the proxy that `HTTPS_PROXY` names, and it
+trusts the authorities that the system trusts. A recorder asks its JobOS server past any proxy, so
+that server has to be reachable without one.
+
+This was tried on Linux alone, on Debian 13 with GNOME, behind such a proxy of our own that
+`/etc/environment` named. The install line, the setup to the first picture, the words with the
+model for calls, `jobos update` and [the daily look for a newer
+JobOS](update.md#being-told-of-a-newer-jobos) went through it. On Windows and on a Mac uv trusts
+what the system trusts without being told, and nobody has used JobOS there behind such a proxy.
+Only the install line was tried, on Windows 11 and before its last change. A proxy that asks for a
+name and a password was not tried.
+
+Some proxies let known addresses through and no others. In December 2026 these were asked for:
+
+| For | Addresses |
+|---|---|
+| The install line | `raw.githubusercontent.com`, `astral.sh`, `releases.astral.sh`, and those of `jobos update` |
+| `jobos update` | `github.com`, `codeload.github.com`, `pypi.org`, `files.pythonhosted.org` |
+| The daily look | `api.github.com` |
+| The words | `pypi.org`, `files.pythonhosted.org`, and for calls `huggingface.co`, `cas-server.xethub.hf.co`, `us.aws.cdn.hf.co` |
+
+A company can have rules on recording and on installing programs. Ask for them before the first
+recording.
+
 ## Removing JobOS
 
 ```

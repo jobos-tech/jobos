@@ -307,7 +307,8 @@ Windows, and `NO_PROXY` counts. The server or the recorder makes the look, and a
 your terminal has is known to uv and not to them. A proxy that speaks SOCKS, or whose address begins
 with `https://`, is one that JobOS cannot use. It makes no look then and does not ask GitHub past
 the proxy, while `jobos update` works, since uv can use one. This was tried with a stand-in for a
-proxy and with no real one.
+proxy and with no real one. [In a company's network](install.md#in-a-companys-network) has the
+addresses that both ask.
 
 On Windows there can be another reason: Windows fetches the root certificate that it takes for
 GitHub's when one of its own programs first needs it, as `winget` does when it installs ffmpeg.
