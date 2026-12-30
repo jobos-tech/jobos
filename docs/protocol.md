@@ -105,7 +105,7 @@ one pairing.
 | Field | Value |
 |---|---|
 | `code` | the pairing code. Hyphens, spaces and the case of its letters do not count. |
-| `name` | the name under which the owner sees this client. White space in it is tidied, it is cut to 80 characters, and a client without one is called `computer`. |
+| `name` | the name under which the owner sees this client. What cannot be printed becomes a space, white space in it is tidied, it is cut to 80 characters, and a client without one is called `computer`. |
 | `system` | `linux`, `macos` or `windows` |
 
 Other fields are not read. The client that JobOS ships also sends its `version`.

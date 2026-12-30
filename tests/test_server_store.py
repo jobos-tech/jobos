@@ -170,6 +170,24 @@ class Pairing(StoreCase):
         super().setUp()
         self.store.add_job("acme")
 
+    def test_the_name_of_a_computer_drives_no_terminal(self):
+        """The commands write it as it is: these signs would set the title, clear the screen, color
+        the line and turn it round."""
+        given = "\x1b]0;mine\x07\x1b[2J lap\x9b31mtop\u202e \ud83d\r"
+        shown = "]0;mine [2J lap 31mtop"
+        client, _ = self.store.pair(self.store.invite("acme"), given, "linux")
+        self.assertEqual(client.name, shown)
+        self.assertEqual(self.store._one("SELECT name FROM clients")["name"], shown)
+        nothing, _ = self.store.pair(self.store.invite("acme"), "\x1b\x07", "linux")
+        self.assertEqual(nothing.name, "computer")
+        letters = "Büro 2 – 工作站 🖥\ufe0f مكتب"
+        other, _ = self.store.pair(self.store.invite("acme"), letters, "macos")
+        self.assertEqual(other.name, letters)
+        # One that an earlier JobOS has kept.
+        self.store._connection.execute("UPDATE clients SET name = ? WHERE id = ?",
+                                       ("\x1b[2Jlaptop\x07", client.id))
+        self.assertEqual(self.store.client(client.id).name, "[2Jlaptop")
+
     def test_a_code_pairs_one_client_with_its_job(self):
         code = self.store.invite("acme")
         self.assertRegex(code, r"^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$")

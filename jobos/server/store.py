@@ -799,7 +799,7 @@ class Store:
         """Use a pairing code. Returns the new client and its token, which is not stored."""
         if system not in SYSTEMS:
             raise StoreError("bad_system", f"system is one of {', '.join(SYSTEMS)}")
-        name = " ".join(str(name).split())[:80] or "computer"
+        name = _name(str(name))
         token = secrets.token_urlsafe(32)
         identifier = "c_" + secrets.token_hex(6)
         now = self.clock()
@@ -1236,9 +1236,17 @@ def _report(kept: str | None) -> Any:
         return {UNREADABLE: True}
 
 
+def _name(given: str) -> str:
+    """The name that a computer gives itself, as one line of what can be printed. Commands and the
+    log write it as it is, and a control character in it would drive the terminal."""
+    printable = "".join(sign if sign.isprintable() else " " for sign in given)
+    return " ".join(printable.split())[:80] or "computer"
+
+
 def _client(row: sqlite3.Row) -> Client:
     return Client(
-        id=row["id"], name=row["name"], system=row["system"], job=row["job"],
+        # An earlier JobOS kept a name as it came.
+        id=row["id"], name=_name(row["name"]), system=row["system"], job=row["job"],
         created_at=row["created_at"], seen_at=row["seen_at"],
         status=_report(row["status"]),
         revoked_at=row["revoked_at"], left_at=row["left_at"],

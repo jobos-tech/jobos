@@ -588,7 +588,7 @@ class Reading(CommandCase):
         health, *numbers, event = [line for line in out.splitlines() if line]
         self.assertEqual([line.partition(":")[0] for line in numbers],
                          ["Read in 24 hours", "Chats"])
-        self.assertTrue(health.startswith("evil\\x1b[2J "), health)
+        self.assertTrue(health.startswith("evil [2J "), health)
         self.assertTrue(health.endswith("; the last one failed, bad\\x1b[31m: Line one. laptop "
                                         "teams last delivery\\x07 (1 failed in a row)"), health)
         self.assertTrue(event.endswith("  an unread mark was lost  A\\x1b]0;x\\x07 title"), event)

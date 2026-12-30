@@ -261,7 +261,7 @@ class Listing(Case):
         with self.store.transaction() as db:
             db.execute("UPDATE clients SET name = ? WHERE id = ?", ("a\x1b[31m\nb", self.laptop.id))
         self.asked(0, 60)
-        self.assertIn("  a\\x1b[31m b  waits\n", self.download("list", "acme")[1])
+        self.assertIn("  a [31m b  waits\n", self.download("list", "acme")[1])
 
 
 class Saving(Case):

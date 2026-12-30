@@ -147,7 +147,7 @@ class APlace(SaidCommand):
                                     "text": "\x1b[2Jcleared\x07 a\u2028  line\nand more \x9b1m"}])
         out = self.said("cleared")
         self.assertEqual(out[2:4], [
-            f"{span(T0, T0 + 2)}  x\\x1b[2J reboot  {meeting}",
+            f"{span(T0, T0 + 2)}  x [2J reboot  {meeting}",
             f"    {at(T0, '%H:%M:%S')}  m\\x1b[0m  \\x1b[2Jcleared\\x07 a line and more \\x9b1m"])
 
     def test_two_computers_of_one_name_are_told_apart(self):
