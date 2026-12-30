@@ -100,6 +100,8 @@ class Say(IconCase):
         self.assertEqual(self.say(), [12, 14])
         self.look(self.new(15))
         self.looked(16)
+        self.looked(17, why="chat")
+        self.assertEqual(self.say(), [17], "the person asked for it and waits")
         self.clock.now += 180
         self.assertEqual(self.say(), [16])
 

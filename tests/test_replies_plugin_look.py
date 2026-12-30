@@ -131,8 +131,7 @@ class ThePersonIsTold(Case):
         self.tasks(task=self.task)
         self.assertEqual(self.settle(self.task, text="No, they are apart.", word="shorter"),
                          {"job": "acme", "stored": [self.task], "left": [], "comes": "message"})
-        self.now += 180
-        [again] = self.once()
+        [again] = self.once()       # at once, although the other look is still at work
         self.assertTrue(again.startswith(f"acme, task {self.task} again, after your 'shorter'.\n"),
                         again)
 

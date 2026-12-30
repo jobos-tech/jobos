@@ -49,6 +49,20 @@ class OneMessage(DueCase):
         self.settled(14, text="On Thursday.", look=slow)
         self.assertEqual(self.told()["looks"], [slow])
 
+    def test_a_reply_that_the_person_asked_for_in_a_chat_waits_for_no_look(self):
+        """They are there, and were told that it comes within a minute. What the agent found by
+        itself goes on waiting."""
+        first = self.looked(12, "09:12")
+        slow = self.look(self.asked(14, "09:14", **BEN))
+        self.assertIsNone(self.told())
+        chat = self.looked(15, "09:15", why="chat")
+        tell = self.told()
+        self.assertEqual((tell["looks"], tell["exact"], self.head(tell)),
+                         ([chat], [REPLY], "acme, task 15. Ada Example asks, 09:15:"))
+        self.assertIsNone(self.told())
+        self.settled(14, text="On Thursday.", look=slow)
+        self.assertEqual(self.told()["looks"], [first, slow])
+
     def test_a_look_without_a_message_does_not_end_the_waiting(self):
         self.now("09:10")
         self.looked(11, "09:09", outcome="nothing")
@@ -227,6 +241,18 @@ class TheLastOfTheDay(DueCase):
         self.assertEqual((tell["looks"], tell["text"].endswith(LAST)), ([first, last], True))
         self.looked(15, "09:15", why="chat")
         self.assertNotIn(LAST, self.told()["text"])
+
+    def test_a_reply_from_a_chat_that_goes_before_it_says_nothing_of_it(self):
+        """Else the last look would count as told, and nobody would hear of its reply."""
+        self.store.looks.used = self.store.looks.most = 20
+        first = self.look(self.asked(12, "09:12"))
+        last = self.looked(14, "09:14", asked=BEN)
+        chat = self.looked(15, "09:15", why="chat", asked={"chat": "19:15@x"})
+        tell = self.told()
+        self.assertEqual((tell["looks"], LAST in tell["text"]), ([chat], False))
+        self.settled(12, text=REPLY, look=first)
+        tell = self.told()
+        self.assertEqual((tell["looks"], tell["text"].endswith(LAST)), ([first, last], True))
 
     def test_a_reply_that_was_written_in_a_chat_is_no_look_of_the_day(self):
         self.store.looks.used = self.store.looks.most = 0
