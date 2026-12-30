@@ -98,6 +98,14 @@ ASKED = ("Windows shows a question of its own, and no picture of your screens is
          "is answered.")
 """What the status says while another desktop is in front (`another_desktop`)."""
 
+NOT_TAKEN = 8
+"""The exit code of a screen feeder whose encoder takes no pictures any more (`ToEncoder`)."""
+
+HANGS_SECONDS, LOOK_SECONDS = 20, 1.0
+"""How long a picture waits for its encoder before that one counts as hanging, and the seconds from
+one look at it to the next. A slow encoder takes a picture within a few seconds on a busy
+computer."""
+
 ENCODERS = {
     "h264_qsv": ("-c:v", "h264_qsv", "-global_quality", "{crf}", "-bf", "0", "-forced_idr", "1"),
     "h264_nvenc": ("-c:v", "h264_nvenc", "-rc", "constqp", "-qp", "{crf}", "-bf", "0",
@@ -603,7 +611,8 @@ class Capture(shared.Capture):
         for none of this, and the next one reads the same screens in the same way.
 
         An encoder of the graphics chip that failed within 20 seconds of its start three times in a
-        row gives way to x264 for the rest of the run.
+        row gives way to x264 for the rest of the run. One that hangs has failed, too, and is seen
+        to have done so `HANGS_SECONDS` later.
         """
         if writer != "video":
             return
@@ -633,10 +642,10 @@ class Capture(shared.Capture):
             return
         self.misses = 0
         # Of the video writer: its encoder's process, and when the supervisor started it.
-        encoder = self.video.proc
-        failed = encoder is not None and encoder.poll() not in (None, 0)
+        encoder, soon = self.video.proc, 20 + HANGS_SECONDS if code == NOT_TAKEN else 20
+        failed = code == NOT_TAKEN or encoder is not None and encoder.poll() not in (None, 0)
         if (self.encoder == "libx264" or not failed
-                or time.time() - self.video.started_at >= 20):
+                or time.time() - self.video.started_at >= soon):
             self.failures = 0
             return
         self.failures += 1
@@ -683,6 +692,57 @@ def grab_command(ffmpeg, width, height, turn, fps, grabber, once=False):
                   "-offset_y", "0", "-video_size", f"{width}x{height}", "-i", "desktop",
                   "-vf", shape[1:]]
     return [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", *source, *RAW[once]]
+
+
+class ToEncoder:
+    """The pipe from the screen feeder to its encoder, which is not to wait for ever.
+
+    When the driver of a graphics chip is started anew, as by its update, an encoder of the chip can
+    hang: ffmpeg goes on running, takes no picture any more and writes nothing. The feeder waits in
+    the middle of a picture then, and the recorder would see only after minutes that the file does
+    not grow. So a thread looks every `LOOK_SECONDS` whether the same write is still waiting, and
+    ends the feeder after `HANGS_SECONDS` of that. The recorder starts both programs anew. The time
+    is counted in looks, because a computer that sleeps meanwhile has not waited.
+
+    Nothing is counted until the encoder has taken the first picture: a program can be slow to
+    start.
+    """
+
+    def __init__(self, out) -> None:
+        self.out = out
+        self.takes = False              # whether the encoder has taken a picture
+        self.writes = self.waiting = 0  # how many there were, and the number of the one that waits
+        self.seen = self.looks = 0      # the one that the last look saw waiting, and since how many
+        self.closed = threading.Event()
+        threading.Thread(target=self.watch, daemon=True).start()
+
+    def write(self, data) -> None:
+        self.writes += 1
+        self.waiting = self.writes if self.takes else 0
+        try:
+            self.out.write(data)
+        finally:
+            self.waiting = 0
+
+    def flush(self) -> None:
+        self.out.flush()
+        self.takes = True
+
+    def hangs(self) -> bool:
+        """One look."""
+        self.looks = self.looks + 1 if self.waiting and self.waiting == self.seen else 0
+        self.seen = self.waiting
+        return self.looks * LOOK_SECONDS >= HANGS_SECONDS
+
+    def watch(self) -> None:
+        """The thread. It ends the whole process, because the write cannot be called back."""
+        while not self.closed.wait(LOOK_SECONDS):
+            if self.hangs():
+                print("the encoder takes no pictures any more", file=sys.stderr, flush=True)
+                os._exit(NOT_TAKEN)
+
+    def close(self) -> None:
+        self.closed.set()
 
 
 def outputs() -> dict[str, tuple[int, int]]:
@@ -1013,7 +1073,8 @@ def main(argv=None) -> int:
             print("the screens are out of reach:", error, file=sys.stderr, flush=True)
             return CANNOT_GRAB
         # Before Python 3.13 `time.monotonic` counts in steps of 16 milliseconds here.
-        out = shared.Dated(out, width, height, b"NV12", fps, time.perf_counter)
+        pipe = ToEncoder(out)
+        out = shared.Dated(pipe, width, height, b"NV12", fps, time.perf_counter)
         judge = front.Judge(front_windows.look, [one.box for one in there], Path(asked.front),
                             gone_seconds=front_windows.GONE_SECONDS, idle=front_windows.idle)
         try:
@@ -1021,6 +1082,7 @@ def main(argv=None) -> int:
                                strict=first, judge=judge, plain=front.plain(width, height))
         finally:
             judge.close()
+            pipe.close()
     except KeyboardInterrupt:
         # Ctrl-C in the terminal that started the recorder, where it reaches a feeder: the
         # supervisor ends the feeder in that same moment anyway. Ending here closes the

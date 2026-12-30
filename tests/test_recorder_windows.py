@@ -635,7 +635,7 @@ class Feeders(unittest.TestCase):
         self.assertEqual(command, W.grab_command("ffmpeg.exe", 1081, 1921, 1, 15, "ddagrab"))
         self.assertEqual(still,
                          W.grab_command("ffmpeg.exe", 1081, 1921, 1, 15, "gdigrab", once=True))
-        self.assertEqual((size, to.out), (1080 * 1920 * 3 // 2, out))
+        self.assertEqual((size, to.out.out), (1080 * 1920 * 3 // 2, out))
         self.assertIs(to.clock, time.perf_counter)
         with mock.patch.object(W, "display_mode", return_value=(1081, 1921, 1)):
             self.assertTrue(same_screen())
