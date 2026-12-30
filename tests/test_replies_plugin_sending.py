@@ -36,7 +36,7 @@ PROGRAM = """
 import json, os, sys, time
 from pathlib import Path
 given = sys.stdin.buffer.read()
-print(given.decode("utf-8")), print(given.decode("utf-8"), file=sys.stderr)
+sys.stdout.buffer.write(given), sys.stderr.buffer.write(given)
 top = Path(__file__).parent.parent
 said = json.loads((top / "does.json").read_text())
 with (top / "calls.jsonl").open("a") as calls:
