@@ -505,11 +505,15 @@ class Placed(Replied):
     }
     await open(<count>);
     const own = field(<count>);
-    /* What of the view is wider than it may be, or than its own place. */
+    /* What of the view is wider than it may be, or than its own place. The line of a task that is
+       not open may cut what it says. */
     function outside() {
       const wide = Math.min(<PAGE>, document.documentElement.clientWidth);
       return all("#view-tasks *").filter(visible).filter(function (one) {
         const box = one.getBoundingClientRect();
+        if (one.closest(".line[aria-expanded='false']")) {
+          return box.right > wide + 0.5;
+        }
         return box.width > 1 && (box.left < 0 || box.right > wide + 0.5 ||
           one.scrollWidth > one.clientWidth + 1 && getComputedStyle(one).display !== "inline");
       }).map(function (one) { return one.tagName + "." + one.className; });

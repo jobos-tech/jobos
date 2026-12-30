@@ -98,6 +98,15 @@ const STAYS = " What you typed stays here until you put it away.";
 const OVER = "This reply awaits you no longer." + STAYS;
 const NEWER = "Your agent has written a newer reply." + STAYS;
 
+/* A gap that an agent left in a reply, for something that the person knows alone: `[...]`, or one
+   sign for the three dots. */
+const GAP = "\\[\\s*[.\\u2026]+\\s*\\]";
+
+/* How many of the messages that came after a reply are shown above it, the last ones, and how many
+   characters of each. All of them stand whole in the view. */
+const LAST = 3;
+const CUT = 200;
+
 /* The errors of a delivery that read nothing through nobody's fault: another program had
    the browser, or the person was looking at the reader's tab. */
 const NO_FAULT = ["busy", "shown"];
@@ -389,14 +398,17 @@ function headOf(heading, many) {
   return heads[heading.says];
 }
 
+/* The first characters of a message, as many as `most`, on one line between quotation marks. */
+function begins(text, most) {
+  const signs = Array.from(line(text));
+  return signs.length ? "\"" + signs.slice(0, most).join("") +
+    (signs.length > most ? "...\"" : "\"") : "(no words)";
+}
+
 /* What is asked: in the words of an agent that has looked at the task, and before that the first
-   words of the message between quotation marks, as many as `jobos server tasks` shows. */
+   words of the message, as many as `jobos server tasks` shows. */
 function asks(task) {
-  const signs = Array.from(line(task.text));
-  if (task.what || !signs.length) {
-    return line(task.what) || "(no words)";
-  }
-  return "\"" + signs.slice(0, FIRST).join("") + (signs.length > FIRST ? "...\"" : "\"");
+  return line(task.what) || begins(task.text, FIRST);
 }
 
 /* When a message came: its time where that was today, and its day where it was not. */
@@ -685,20 +697,40 @@ function awaiting(task) {
   });
 }
 
-/* The part of the view with the replies that await the person: what they rest on, a field for each,
-   and what stands under them all. `which` names those that are shown. Once the person leaves a
-   field, what came meanwhile is asked for again. That waits a moment, because they can have left it
-   for a button, which has to stay where it is until it is pressed. */
+/* What the others wrote since an agent read the chat for a reply: after the message that it had
+   been given last, and where nobody knows which one that was, after the reply was made. */
+function since(task, draft) {
+  return task.later.filter(function (said) {
+    return !said.own && (draft.read ? said.id > draft.read : said.sent / 1000 > draft.created);
+  });
+}
+
+/* The last of these messages, under a sentence that says how many there are. */
+function sinceOf(came) {
+  const many = came.length === 1 ? "1 message" : came.length + " messages";
+  const head = make("p", "", many + " came after this reply was written" +
+    (came.length > LAST ? ". The last " + LAST + ":" : ":"));
+  return !came.length ? [] : [head].concat(came.slice(-LAST).map(function (said) {
+    return worded("p", "", [{ quoted: line(said.author) }, ": ",
+      { quoted: begins(said.text, CUT) }]);
+  }));
+}
+
+/* The part of the view with the replies that await the person: what they rest on, what came since,
+   a field for each, and what stands under them all. `which` names those that are shown. Once the
+   person leaves a field, what came meanwhile is asked for again. That waits a moment, because they
+   can have left it for a button, which has to stay where it is until it is pressed. */
 function replyOf(number) {
-  const part = { block: make("div", "reply"), which: "", rests: make("div"), list: make("div"),
-                 fields: [], over: make("div", "over"), notes: make("div", "notes") };
+  const part = { block: make("div", "reply"), which: "", rests: make("div"),
+                 since: make("div", "since"), list: make("div"), fields: [],
+                 over: make("div", "over"), notes: make("div", "notes") };
   part.over.append(make("p"), pressed("Put it away", function () {
     part.fields = [];
     told(listed[number], whole);
     page.focus(part.fields.length ? part.fields[0].field : listed[number].line);
   }));
   part.notes.append(make("p", "hint", KEPT), make("p", "hint", NEWS));
-  part.block.append(part.rests, part.list, part.over, part.notes);
+  part.block.append(part.rests, part.since, part.list, part.over, part.notes);
   part.block.addEventListener("focusout", function () {
     setTimeout(function () {
       if (behind) {
@@ -727,6 +759,8 @@ function replied(row, task) {
         ? restsOf(row.whole, things) : make("p", "none", "It rests on nothing that is recorded.")]
         : [];
     });
+    const came = ready.length ? since(task, ready[0]) : [];
+    anew(row, part.since, came, function () { return sinceOf(came); });
     if (other) {
       part.which = which;
       part.fields = ready.map(fieldOf);
@@ -735,9 +769,7 @@ function replied(row, task) {
       });
     }
   }
-  part.fields.forEach(function (one) {
-    put(one.written, "Written " + at(one.draft.created) + " by your agent.");
-  });
+  part.fields.forEach(dated);
   part.block.hidden = !part.fields.length;
   part.notes.classList.remove("news");
 }
@@ -747,9 +779,51 @@ function typed(one) {
   return one.field.value !== one.safe;
 }
 
+/* Say when a reply was written, and which of its words stand in nothing that its writer had. What
+   it says of "tomorrow" holds for the day on which it was written alone. */
+function dated(one) {
+  const words = ["Written " + at(one.draft.created) + " by your agent." +
+    (dayOf(one.draft.created) === dayOf() ? "" : " Read the days in it once more.")];
+  one.draft.loose.forEach(function (word, index) {
+    words.push(index ? ", " : " In none of its sources: ", { quoted: "\"" + word + "\"" });
+  });
+  lines(one.written, "span", "", [words.concat(one.draft.loose.length ? "." : [])]);
+}
+
+/* The places in a text that the person has to look at, in their order: each gap, and each of these
+   words where it stands whole. */
+function places(text, words) {
+  const signs = words.map(function (word) {
+    return word.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+  });
+  return Array.from(text.matchAll(new RegExp([GAP].concat(signs).join("|"), "gu"))).filter(
+    function (found) {
+      return empties(found[0]) || !(/[\p{L}\p{N}]$/u.test(text.slice(0, found.index)) ||
+        /^[\p{L}\p{N}]/u.test(text.slice(found.index + found[0].length)));
+    });
+}
+
+/* Whether what was found is a gap. No word that the server names begins with a bracket. */
+function empties(text) {
+  return text.charAt(0) === "[";
+}
+
+/* What the button says that copies a reply: which words of it nobody has checked, two of them by
+   name, and before that how many gaps are to be filled first. */
+function copying(found) {
+  const gaps = found.filter(empties).length;
+  const words = Array.from(new Set(found)).map(function (word) { return "\"" + word + "\""; });
+  if (gaps) {
+    return gaps === 1 ? "Fill in the gap first" : "Fill in the " + gaps + " gaps first";
+  }
+  return !words.length ? "Copy" : "Copy with " + (words.length < 3 ? words.join(" and ")
+    : words.slice(0, 2).join(", ") + " and " + (words.length - 2) + " more") + " unchecked";
+}
+
 /* A reply in a field in which the person can change it, and the button that copies what stands
-   there. The same words lie behind the field, in the same type and out of sight: they give it its
-   height, so that the whole reply is always in sight. The browser is asked neither to keep what is
+   there. The same words lie behind the field, in the same type: they give it its height, so that
+   the whole reply is always in sight, and what is marked in them is seen through it. While there is
+   a gap, the button leads to it and copies nothing. The browser is asked neither to keep what is
    typed nor to check it, because some have that done elsewhere. */
 function fieldOf(draft) {
   const one = { draft: draft, block: make("div"), field: make("textarea"), safe: "",
@@ -757,14 +831,35 @@ function fieldOf(draft) {
                 controls: make("p", "controls"), denied: troubled() };
   const label = make("label", "", "Your reply");
   const button = make("button", "button");
-  const word = button.appendChild(make("span", "", "Copy"));
-  const told = teller(word, "Copied", SAYS.copied, page.aloud);
+  const word = button.appendChild(make("span"));
+  let told = null;
+
+  /* The button says what it does now. What it said of a copy before goes with that. */
+  function says(text) {
+    if (told) {
+      told(false);
+    }
+    word.textContent = text;
+    told = teller(word, "Copied", SAYS.copied, page.aloud);
+  }
+
   function filled() {
+    const text = one.field.value;
+    const found = places(text, draft.loose);
+    let from = 0;
+    empty(one.behind);
+    found.forEach(function (place) {
+      one.behind.append(text.slice(from, place.index), make("mark", "", place[0]));
+      from = place.index + place[0].length;
+    });
     /* A line break at the end takes a line in the field, and none elsewhere without a sign. */
-    one.behind.textContent = one.field.value + "\u200b";
+    one.behind.append(text.slice(from) + "\u200b");
+    says(copying(found.map(function (place) { return place[0]; })));
   }
 
   label.htmlFor = one.field.id = "reply-" + draft.id;
+  one.written.id = one.field.id + "-written";
+  one.field.setAttribute("aria-describedby", one.written.id);
   one.field.dir = one.behind.dir = "auto";
   one.field.rows = 1;
   one.field.autocomplete = "off";
@@ -778,8 +873,14 @@ function fieldOf(draft) {
   button.type = "button";
   button.addEventListener("click", function () {
     const text = one.field.value;
-    told(false);
+    const [gap] = places(text, []);
     one.denied.textContent = "";
+    if (gap) {
+      page.focus(one.field);
+      one.field.setSelectionRange(gap.index, gap.index + gap[0].length);
+      return;
+    }
+    told(false);
     copy(text).then(function () {
       one.safe = text;
       told(true);

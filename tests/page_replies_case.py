@@ -124,10 +124,11 @@ class Replied(Shown):
             return super().steps()
 
     @classmethod
-    def deliver(cls, *messages, chat=NORTH, title="Ben Sample"):
-        """What a reader read of a chat of two people."""
+    def deliver(cls, *messages, chat=NORTH, title="Ben Sample", **more):
+        """What a reader read of a chat, which has two people if `more` does not say otherwise."""
         cls.clock.now += 60
-        cls.tasks.file("acme", cls.laptop.id, delivery(read(*messages, chat=chat, title=title)))
+        cls.tasks.file("acme", cls.laptop.id,
+                       delivery(read(*messages, chat=chat, title=title, **more)))
 
     @classmethod
     def settle(cls, *tasks, outcome="reply", things=(), **more):
