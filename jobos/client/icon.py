@@ -123,8 +123,8 @@ WHERE = {"darwin": "in the menu bar", "linux": "in the panel"}
 UNSEEN = ("JobOS tells you with a notification from now on when nothing is recorded although you "
           "are at the computer.")
 """In the place of either on a desktop that has no place for the icon."""
-HIDDEN = ("Windows hides new icons behind the arrow beside the clock. Drag JobOS's out of there to "
-          "see it always.")
+HIDDEN = ("Windows can hide new icons behind the arrow beside the clock. Drag JobOS's out of there "
+          "to see it always.")
 GONE = ("JobOS's icon is gone and does not come back at login. Nobody tells you now when the "
         "recording stops. `jobos client icon on` brings it back.")
 NOT_THERE = ("does not run, so nobody tells you when the recording stops. `jobos client icon on` "

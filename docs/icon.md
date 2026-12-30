@@ -31,9 +31,9 @@ two seconds. The first line of the menu says the same in a sentence, and so does
 appears where the mouse rests on the icon. GNOME shows no such text, and Xfce none before the
 picture has changed once.
 
-Windows hides new icons behind the arrow beside the clock. Drag JobOS's out of there to see it
-always. Settings has a switch for it as well, under Personalization, Taskbar, Other system tray
-icons. Windows calls it Python there, with JobOS's picture before the name.
+Windows can hide new icons behind the arrow beside the clock. Drag JobOS's out of there to see it
+always. Windows 11 has a switch for it as well, in Settings under Personalization, Taskbar, Other
+system tray icons. Windows calls it Python there, with JobOS's picture before the name.
 
 macOS 27 has a switch for the icon of each application, in System Settings, Menu Bar, under Allow in
 the Menu Bar. Where JobOS's is off, `jobos client icon status` still says that the icon runs,

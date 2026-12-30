@@ -16,8 +16,8 @@ THERE = ("JobOS's icon is in the menu bar now. It says whether JobOS records, an
          "the computer.")
 ON_WINDOWS = ("JobOS's icon is there now. It says whether JobOS records, and lets you pause it. It "
               "also tells you with a notification when nothing is recorded although you are at the "
-              "computer. Windows hides new icons behind the arrow beside the clock. Drag JobOS's "
-              "out of there to see it always.")
+              "computer. Windows can hide new icons behind the arrow beside the clock. Drag "
+              "JobOS's out of there to see it always.")
 
 
 class Starts(stand_ins.Starts):
