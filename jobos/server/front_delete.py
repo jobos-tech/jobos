@@ -98,26 +98,29 @@ def _found(store: Store, args: argparse.Namespace, app: str, first: int, last: i
                                                    text_cli._asked_for(store, args)):
         windows = store.front.between(pairings, first, last)
         computers.append((names[client.id], pairings, windows))
+    computers.sort(key=lambda one: one[0])
     noted = [window for *_, windows in computers for window in windows]
     if not noted:
         raise ValueError(f"nothing is noted of the windows of {args.job} in that time, so nothing "
                          "can be found by the name of an application. Without --app a stretch is "
                          "deleted, whatever was in front")
-    app, there, unnoted = _meant(noted, app, args.job), [], []
-    for name, pairings, windows in sorted(computers, key=lambda one: one[0]):
+    # Before anything is said of the name: where the log has not all of the time, an application
+    # that it does not have can have been in front all the same.
+    unnoted = [text_cli._without_a_log(name, without, by) for name, pairings, _ in computers
+               if (without := text_search.unnoted(store, args.job, pairings, first, last))]
+    app, there = _meant(noted, app, args.job, unnoted), []
+    for name, pairings, windows in computers:
         its = [{**window, "name": app} for window in front.named(windows, app)
                if notes.compared(window["name"]) == notes.compared(app)]
         if its:
             there.append(_There(name, pairings, its, _stretches(store, args.job, pairings, its)))
-        without = text_search.unnoted(store, args.job, pairings, first, last)
-        if without:
-            unnoted.append(text_cli._without_a_log(name, without, by))
     return app, there, unnoted
 
 
-def _meant(windows: list[dict], asked: str, job: str) -> str:
+def _meant(windows: list[dict], asked: str, job: str, unnoted: list[str]) -> str:
     """The whole name of the one application that is meant by a name or a part of one: the one that
-    is called so, whatever the case, or else the only one that has it in its name."""
+    is called so, whatever the case, or else the only one that has it in its name. Where none has,
+    the refusal has the sentences `unnoted`."""
     called = {notes.compared(window["name"]): window["name"]
               for window in front.named(windows, asked)}
     whole = called.get(notes.compared(asked.strip()))
@@ -125,8 +128,9 @@ def _meant(windows: list[dict], asked: str, job: str) -> str:
         return whole
     part = tasks_cli._line(asked)
     if not called:
-        raise ValueError(f'no application with "{part}" in its name was in front of a recorded '
-                         f"computer of {job}, as far as that is noted")
+        raise ValueError(". ".join([
+            f'no application with "{part}" in its name was in front of a recorded computer of '
+            f"{job}, as far as that is noted", *(said.rstrip(".") for said in unnoted)]))
     if len(called) > 1:
         raise ValueError(f'more than one application has "{part}" in its name: '
                          f"{', '.join(tasks_cli._line(called[name]) for name in sorted(called))}. "

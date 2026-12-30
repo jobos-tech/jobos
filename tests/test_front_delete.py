@@ -192,7 +192,7 @@ class WhichApplication(Case):
         self.assertEqual(self.windows(), {"Text Editor"})
 
     def test_one_that_was_never_in_front_is_told(self):
-        self.noted((0, MAIL), (300, OUT), end=900)
+        self.noted((0, MAIL), (300, OUT), end=12 * P)
         for words in (("--app", "signal"), ("--app", "sig\x1bnal")):
             shown = words[1].replace("\x1b", "\\x1b")
             self.assertEqual(self.refused(*words), (
@@ -200,6 +200,22 @@ class WhichApplication(Case):
                 "computer of acme, as far as that is noted\n"))
         self.assertEqual(self.refused("--app", " "),
                          "jobos: an application is asked for by a part of its name\n")
+
+    def test_where_it_is_not_found_it_says_of_which_times_nothing_is_noted(self):
+        """Of each computer, also of a short time."""
+        tower = self.paired("tower")
+        self.period(1, tower)
+        self.noted((0, MAIL), end=2 * P)
+        nowhere = ('jobos: no application with "signal" in its name was in front of a recorded '
+                   "computer of acme, as far as that is noted. Nothing is noted of the windows of ")
+        there = "so `--app` finds nothing there"
+        self.assertEqual(self.refused("--app", "signal"), (
+            f"{nowhere}laptop from {span(T0 + 2 * P, T0 + 12 * P - 1)}, {there}. Nothing is noted "
+            f"of the windows of tower from {span(T0 + P, T0 + 2 * P - 1)}, {there}\n"))
+        first, last = T0 + 2 * P - 5, T0 + 2 * P + 4
+        self.assertEqual(
+            self.refused("--app", "signal", "--client", "laptop", *self.stretch(first, last)),
+            f"{nowhere}laptop from {span(T0 + 2 * P, last)}, {there}\n")
 
     def test_without_a_log_it_says_that_nothing_is_noted(self):
         said = ("jobos: nothing is noted of the windows of acme in that time, so nothing can be "

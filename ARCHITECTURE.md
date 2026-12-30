@@ -2181,10 +2181,10 @@ front](#which-window-was-in-front)), the text goes by it:
   a moment. Nothing is learned from it of the lines that belong to the desktop.
 
 The question can name an application. Then the text has only the pictures that were taken while that
-was in front, and the first row says so where it never was. The lines of the desktop are still
-learned from all pictures, because what stands on every screen of one application is its own. The
-times between the windows stay, those that were left out among them: nobody can say of them what was
-in front.
+was in front, and the first row says so where it never was, as far as that is noted. The lines of
+the desktop are still learned from all pictures, because what stands on every screen of one
+application is its own. The times between the windows stay, those that were left out among them:
+nobody can say of them what was in front.
 
 The text has 12,000 characters at most, whatever the length of the stretch, and always covers the
 whole of it. It tells six computers at most, those that were recorded the longest, and counts the
@@ -2330,10 +2330,11 @@ read, the sentence that says why. For each computer it has the stretches that we
 person deleted, that were read whole or in part, that are not read and that could not be read, and
 whether the settings leave its screens out. An empty answer is then not taken for a word that was
 never on a screen. Asked about one application, `reading` has for each computer also what was
-recorded and has no log of the windows (`unnoted`), and the answer repeats the name that it was
-given as `application`. A server that does not know `app` passes over it and answers for all
-applications, which the missing key tells. The request `text` counts the recordings of each computer
-by how far they are read, for the days that are read by themselves where it names no stretch.
+recorded and has no log of the windows (`unnoted`), however short the stretch is that was asked for,
+and the answer repeats the name that it was given as `application`. A server that does not know
+`app` passes over it and answers for all applications, which the missing key tells. The request
+`text` counts the recordings of each computer by how far they are read, for the days that are read
+by themselves where it names no stretch.
 
 The words that somebody looks for are what stood on a screen, what was said, what a note or a
 statement says or how an application is called, and the server's log does not get them. What follows
@@ -2378,11 +2379,13 @@ in the same pass as the words. An older JobOS refuses records that have this tab
 could leave it alone. Its deletion would take a recording and leave the titles.
 
 `jobos server front` prints for how long each application was in front of each computer and how
-often it came there, and with `--app` the windows of one (`jobos/server/front_cli.py`). The owner's
-request `front` answers with the windows, of a month at the most (`jobos/server/front_api.py`).
-`app` narrows the answer to the applications with that in their name, compared as in a search of the
-notes ([Notes](#notes)), and the answer repeats it as `application`. A server that does not know
-`app` would answer for all applications, and the key that is missing then tells that.
+often it came there, and with `--app` the windows of one (`jobos/server/front_cli.py`). It says of
+which recorded times nothing is noted, because an application that the log does not have can have
+been in front then. The owner's request `front` answers with the windows, of a month at the most
+(`jobos/server/front_api.py`). `app` narrows the answer to the applications with that in their name,
+compared as in a search of the notes ([Notes](#notes)), and the answer repeats it as `application`.
+A server that does not know `app` would answer for all applications, and the key that is missing
+then tells that.
 
 The search for words and the text of a stretch go by the log as well ([Asking for the
 words](#asking-for-the-words)), and so do the agent's tools for the two ([Hermes](#hermes)). A

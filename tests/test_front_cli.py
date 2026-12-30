@@ -108,6 +108,22 @@ class Applications(Command):
         self.assertEqual((status, out), (0, "No computer is paired for globex yet. Make a pairing "
                                             "code with: jobos server invite globex\n"))
 
+    def test_it_says_of_which_recorded_times_nothing_is_noted(self):
+        """The list has ten minutes of an hour. A time that was not recorded lacks no log."""
+        for number in range(12):
+            self.deliver(self.client, T0 + number * P, T0 + (number + 1) * P - 1)
+        self.noted((0, SHEET), end=600)
+        self.assertEqual(self.printed("--day", "2026-03-14"), [
+            "laptop, 2026-03-14:", "  LibreOffice Calc  10 min  in front once",
+            "Nothing is noted of the windows of laptop from 2026-03-14 10:25:00 to 11:14:59.",
+            HINT, SAID])
+        self.noted((900, SHEET), end=3600)
+        self.assertEqual(self.printed("--day", "2026-03-14")[2],
+                         "Nothing is noted of the windows of laptop from 2026-03-14 10:25:00 to "
+                         "10:30:00.")
+        self.noted((600, SHEET), end=900)
+        self.assertEqual(self.printed("--day", "2026-03-14")[2:], [HINT, SAID])
+
     def test_how_long_something_was_in_front(self):
         for seconds, said in ((0.2, "1 s"), (1, "1 s"), (59.4, "59 s"), (59.6, "1 min"),
                               (89, "1 min"), (90, "2 min"), (3569, "59 min"), (3570, "1 h 0 min"),
@@ -164,6 +180,35 @@ class Windows(Command):
         self.assertEqual(self.printed("--day", "2026-03-14", "--app", "left"), [
             "laptop, 2026-03-14: no application with \"left\" in its name was in front.", "",
             "tablet, 2026-03-14: nothing is noted of its windows.", SAID])
+
+
+    def test_where_the_log_has_not_all_of_the_time_it_does_not_say_that_none_was(self):
+        """Fifty minutes of the hour were recorded and are not noted."""
+        for number in range(12):
+            self.deliver(self.client, T0 + number * P, T0 + (number + 1) * P)
+        self.noted((0, SHEET), end=600)
+        self.assertEqual(self.printed("--day", "2026-03-14", "--app", "signal"), [
+            "laptop, 2026-03-14: no application with \"signal\" in its name was in front, as far "
+            "as that is noted.",
+            "Nothing is noted of the windows of laptop from 2026-03-14 10:25:00 to 11:15:00, so "
+            "`--app` finds nothing there.", SAID])
+        self.assertEqual(self.printed("--day", "2026-03-14", "--app", "calc")[1:], [
+            "  10:15:00 to 10:25:00  north-shelves-count.ods",
+            "Nothing is noted of the windows of laptop from 2026-03-14 10:25:00 to 11:15:00, so "
+            "`--app` finds nothing there.", SAID])
+
+    def test_a_time_without_a_log_can_be_short(self):
+        self.deliver(self.client, T0, T0 + P)
+        self.noted((0, SHEET), end=100)
+        self.assertEqual(self.printed("--from", str(T0 + 95), "--to", str(T0 + 104), "--app",
+                                      "signal"), [
+            "laptop, 2026-03-14 10:16:35 to 10:16:44: no application with \"signal\" in its name "
+            "was in front, as far as that is noted.",
+            "Nothing is noted of the windows of laptop from 2026-03-14 10:16:40 to 10:16:44, so "
+            "`--app` finds nothing there.", SAID])
+        self.assertEqual(self.printed("--from", str(T0 + 100), "--to", str(T0 + 104), "--app",
+                                      "signal"), [
+            "laptop, 2026-03-14 10:16:40 to 10:16:44: nothing is noted of its windows.", SAID])
 
 
 class ForAProgram(Command):

@@ -426,14 +426,16 @@ def _how_far(name: str, numbers: dict, its: dict, job: str, settings: dict, by: 
             f"{', but for ' + engines._and(said) if said else ''}.")
 
 
-def _without_a_log(name: str, unnoted: list[list[float]], by: clock.Clock) -> str:
-    """The sentence that says, where one application was asked for, where the log of a computer does
-    not reach over what was recorded: the longest such time, and how many others there are."""
+def _without_a_log(name: str, unnoted: list[list[float]], by: clock.Clock,
+                   app: bool = True) -> str:
+    """The sentence that says where the log of a computer does not reach over what was recorded: the
+    longest such time, and how many others there are. `app` says whether one application was asked
+    for."""
     begins, ends = max(unnoted, key=lambda one: one[1] - one[0])
     others = len(unnoted) - 1
     return (f"Nothing is noted of the windows of {name} from {by.span(begins, ends)}"
-            f"{' and for ' + _cli()._counted(others, 'other time') if others else ''}, so `--app` "
-            "finds nothing there.")
+            f"{' and for ' + _cli()._counted(others, 'other time') if others else ''}"
+            f"{', so `--app` finds nothing there' if app else ''}.")
 
 
 def _counts(numbers: dict, its: dict, since: str, job: str, settings: dict) -> str:

@@ -368,6 +368,16 @@ class OfOneApplication(Listener):
         long = self.rows("w" * 5000)[0]
         self.assertEqual(long, f'In front: nothing with "{"w" * 77}..." in its name, left out 21 s')
 
+    def test_where_the_log_has_not_all_of_the_time_the_text_does_not_say_that_it_never_was(self):
+        self.noted((0, SHEET), end=200)
+        self.assertEqual(self.rows("writer"), [
+            'In front: nothing with "writer" in its name, as far as that is noted'])
+        self.assertEqual(self.rows("writer", 0, 200),
+                         ['In front: nothing with "writer" in its name'])
+        self.assertEqual(self.rows("writer", 195, 203), [
+            'In front: nothing with "writer" in its name, as far as that is noted'])
+        self.assertEqual(self.rows("calc")[0], "In front: LibreOffice Calc 3 min")
+
     def test_a_time_without_a_log_is_not_said_to_have_no_application(self):
         self.assertEqual(self.rows("calc"), [""])
         answer = self.get("activity", start=T0, end=T0 + P, app="calc")

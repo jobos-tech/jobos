@@ -122,7 +122,7 @@ def search(store: Store, job: str, question: str, start: float | None = None,
     begun = _begun(after)
     if app is not None:
         front.named((), app)        # refuses one without a letter, also where nothing is searched
-    first, last = (-math.inf if start is None else start), (math.inf if end is None else end)
+    first, last = _ends(start, end)
     paired = [client for client in store.clients() if client.job == job]
     stands, gone = timeline.computers(paired), deleted(store, job)
     found = heapq.merge(
@@ -161,7 +161,7 @@ def reading(store: Store, job: str, settings: dict, start: float | None = None,
     missing between the two, the lists say.
 
     With `windows` each computer has one more such list, `unnoted`: what was recorded and has no log
-    of the windows (`_unnoted`).
+    of the windows (the function of that name).
     """
     state = store.screen_text.state()
     skipped = text_engines.skipped(settings, store.clients())
@@ -169,7 +169,7 @@ def reading(store: Store, job: str, settings: dict, start: float | None = None,
     for computer, pairings in _computers(store, job, clients):
         held = _held(store, job, pairings, start, end)
         if windows:
-            held["unnoted"] = _unnoted(store.front, pairings, held["recorded"])
+            held["unnoted"] = unnoted(store, job, pairings, start, end)
         read = [*held["read"], *held["in_part"]]
         computers.append({"client": computer.id, "skipped": computer.id in skipped, **held,
                           "read_from": min((begins for begins, _ in read), default=None),
@@ -225,7 +225,8 @@ def asked(store: Store, job: str, settings: dict, start: float, end: float, now:
     those that were in front, and are missing where the computer has no log of that time.
 
     With `app` nothing is told but the pictures that were taken while an application with that in
-    its name was in front, and of the windows its own and what was left out.
+    its name was in front, and of the windows its own and what was left out. Each computer then has
+    `unnoted` as well, what was recorded and has no log of the windows.
 
     More of it is for the cut of a day into stretches of work, which counts minutes: `in_part`, as
     `reading` has it; `pairings`, the stretches in which each pairing of the computer recorded the
@@ -263,6 +264,7 @@ def asked(store: Store, job: str, settings: dict, start: float, end: float, now:
             if windows:
                 log["windows"] = sorted([*its, *(one for one in windows if one["left_out"])],
                                         key=lambda window: window["start"])
+            log["unnoted"] = unnoted(store, job, pairings, start, end)
         computers.append({
             "client": computer.id, "name": computer.name,
             **{name: held[name] for name in ("recorded", "deleted", "unread", "in_part", "failed")},
@@ -381,29 +383,38 @@ def _held(store: Store, job: str, pairings: list[str], start: float | None,
     for state, those in itertools.groupby(zip(recordings, following),
                                           key=lambda one: one[0]["state"]):
         held[state] += _joined((one["start"], min(one["end"], begins)) for one, begins in those)
-    first, last = (-math.inf if start is None else start), (math.inf if end is None else end)
-    return {name: [[max(first, begins), min(last, ends)] for begins, ends in stretches
-                   if max(first, begins) < min(last, ends)]
-            for name, stretches in held.items()}
+    return {name: _cut(stretches, *_ends(start, end)) for name, stretches in held.items()}
 
 
-def unnoted(store: Store, job: str, pairings: list[str], start: float,
-            end: float) -> list[list[float]]:
+def unnoted(store: Store, job: str, pairings: list[str], start: float | None,
+            end: float | None) -> list[list[float]]:
     """What a computer with these pairings recorded of its screen between the two moments without a
-    log of its windows."""
-    return _unnoted(store.front, pairings, _held(store, job, pairings, start, end)["recorded"])
+    log of its windows, in the order of time and cut at both. None stands for no such end.
 
-
-def _unnoted(log: front.Front, pairings: list[str],
-             recorded: list[list[float]]) -> list[list[float]]:
-    """What of these stretches of one computer has no log of its windows. A file of the log ends
-    with its last write and the next one begins a moment later, and neither does so with its
-    recording: no more than `ring.LATE_SECONDS` without a log are none."""
+    A file of the log ends with its last write and the next one begins a moment later, and neither
+    does so with its recording. So where the log goes on beside them, no more than
+    `ring.LATE_SECONDS` without one are none. That is told by the whole recordings and those next
+    to them, and not by the time that was asked for, which can be shorter itself."""
+    first, last = _ends(start, end)
+    recorded = _joined((one["start"], one["end"]) for one in store.screen_text.recordings(
+        job, first - ring.LATE_SECONDS, last + ring.LATE_SECONDS, pairings))
     if not recorded:
         return []
-    noted = _joined(log.noted(pairings, recorded[0][0], recorded[-1][1]))
-    return [[begins, ends] for begins, ends in _without(recorded, noted)
-            if ends - begins > ring.LATE_SECONDS]
+    noted = _joined(store.front.noted(pairings, recorded[0][0], recorded[-1][1]))
+    whole = {tuple(stretch) for stretch in recorded}
+    return _cut([[begins, ends] for begins, ends in _without(recorded, noted)
+                 if ends - begins > ring.LATE_SECONDS or (begins, ends) in whole], first, last)
+
+
+def _ends(start: float | None, end: float | None) -> tuple[float, float]:
+    """The two ends of what was asked for, where None stands for no end."""
+    return (-math.inf if start is None else start), (math.inf if end is None else end)
+
+
+def _cut(stretches: list[list[float]], first: float, last: float) -> list[list[float]]:
+    """What of these stretches lies between the two moments."""
+    return [[max(first, begins), min(last, ends)] for begins, ends in stretches
+            if max(first, begins) < min(last, ends)]
 
 
 def _joined(stretches: Iterable[tuple[int, int]]) -> list[list[int]]:

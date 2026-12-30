@@ -155,6 +155,30 @@ class Requests(Log, test_text_api.Asked):
                                                                       end=889))
         self.assertEqual(self.unnoted(app="calc"), [[[889, 900], [1500, 1800]]])
 
+    def test_a_time_without_a_log_can_be_short(self):
+        """Ten seconds without a log are the moments between two files of it, or between it and its
+        recording. That is told by the whole recordings, and not by the time that was asked for."""
+        self.shown(T0, (0, "one"), ended=T0 + 300)
+        self.shown(T0 + 300, (0, "one"), ended=T0 + 600)
+        for start, end in ((100, 110), (100, 101), (295, 305)):
+            self.assertEqual(self.unnoted(app="calc", start=T0 + start, end=T0 + end),
+                             [[[start, end]]])
+        self.take(self.log((0, SHEET), end=291), self.log((302, SHEET), start=302, end=600))
+        self.assertEqual(self.unnoted(app="calc", start=T0 + 290, end=T0 + 310), [[[291, 302]]])
+        self.assertEqual(self.unnoted(app="calc", start=T0 + 293, end=T0 + 299), [[[293, 299]]],
+                         "the recording that holds it ends before the log goes on")
+        self.take(self.log((0, SHEET), end=292))
+        for start, end in ((290, 310), (293, 299), (0, 600)):
+            self.assertEqual(self.unnoted(app="calc", start=T0 + start, end=T0 + end), [[]])
+
+    def test_a_short_recording_without_any_log_is_one(self):
+        self.shown(T0, (0, "one"), ended=T0 + 300)
+        self.shown(T0 + 600, (0, "one"), ended=T0 + 607)
+        self.take(self.log((0, SHEET), end=290))
+        self.assertEqual(self.unnoted(app="calc"), [[[600, 607]]])
+        self.take(self.log((606, SHEET), start=606, end=607))
+        self.assertEqual(self.unnoted(app="calc"), [[]])
+
     def test_it_says_so_of_each_computer_and_not_of_a_time_without_a_recording(self):
         self.shown(T0, (0, "one"), ended=T0 + 300)
         laptop = self.paired("laptop")

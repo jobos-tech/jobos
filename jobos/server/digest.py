@@ -197,6 +197,8 @@ def tell(asked: dict, room: int = ROOM) -> str:
     - `meetings`, as `meetings.shown` gives them;
     - `windows`, those that were in front by the log, cut to what was asked, as
       `front.Front.between` gives them; missing where the computer has no log of that time;
+    - `unnoted`, what was recorded and has no log of the windows, as a list of stretches; it can be
+      missing where the text is about every application;
     - `around`, which can be missing: those of its pictures that were read and whose stretches lie
       shortly before or after what was asked, in the form and the order of `pictures` and without
       the plain ones (`plain`). The desktop's own lines are learned from them as well, and nothing
@@ -576,7 +578,8 @@ def _part(asked: dict, computer: dict, entries: list[_Entry], room: int) -> str:
 
     top = [f"{computer['name']}:"] if len(asked["computers"]) > 1 else []
     if "windows" in computer:
-        top.append(_in_front(computer["windows"], asked.get("application")))
+        top.append(_in_front(computer["windows"], asked.get("application"),
+                             bool(computer.get("unnoted"))))
     beside = sorted((timed(begins, ends, f"({words})")
                      for begins, ends, words in _aside(asked, computer)),
                     key=lambda one: (-one.lasted, one.begins))
@@ -602,10 +605,11 @@ def _part(asked: dict, computer: dict, entries: list[_Entry], room: int) -> str:
     return "\n".join(_laid(top, everything))
 
 
-def _in_front(windows: list[dict], application: str | None) -> str:
+def _in_front(windows: list[dict], application: str | None, in_part: bool) -> str:
     """The row that says for how long each application was in front, in `ROW` characters at most:
     the longest first, then how many others there are, and what was left out at the end. Where the
-    text is about an `application` that never was, it says that."""
+    text is about an `application` that never was, it says that, and with `in_part` that the log
+    does not have all of the time."""
     named, left_out = [], []
     for name, seconds, _ in front.lasting(windows):
         lasted = front.duration(seconds)
@@ -614,7 +618,8 @@ def _in_front(windows: list[dict], application: str | None) -> str:
         else:
             named.append(f"{_cut(_on_one_row(name) or front.NAMELESS, TITLE)} {lasted}")
     if not named and application is not None:
-        named = [f'nothing with "{_cut(_on_one_row(application), TITLE)}" in its name']
+        named = [f'nothing with "{_cut(_on_one_row(application), TITLE)}" in its name'
+                 f"{', as far as that is noted' if in_part else ''}"]
     for others in range(len(named) + 1):
         count = [f"{others} other{'' if others == 1 else 's'}"] if others else []
         row = f"In front: {', '.join([*named[:len(named) - others], *count, *left_out])}"

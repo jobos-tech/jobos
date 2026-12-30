@@ -50,7 +50,9 @@ def _front(args: argparse.Namespace) -> int:
             return text_cli._print(front_api.found(store, args.job, first, last, clients, args.app))
         windows = front_api.found(store, args.job, first, last, clients)["windows"]
         names = text_cli._names(store, args.job)
-        computers = sorted((names[client.id], pairings) for client, pairings
+        computers = sorted((names[client.id], pairings,
+                            text_search.unnoted(store, args.job, pairings, first, last))
+                           for client, pairings
                            in text_search._computers(store, args.job, clients))
     if not computers:
         tasks_cli._say(text_cli._nobody(args.job))
@@ -60,19 +62,23 @@ def _front(args: argparse.Namespace) -> int:
     when = str(by.date(first)) if whole else by.span(first, last)
     days = by.date(first) != by.date(last - 1)
     blocks = []
-    for name, pairings in computers:
+    for name, pairings, unnoted in computers:
         noted, its = ([window for window in some if window["client"] in pairings]
                       for some in (windows, wanted))
         if not noted:
             blocks.append([f"{name}, {when}: nothing is noted of its windows."])
-        elif args.app is None:
+            continue
+        if args.app is None:
             blocks.append([f"{name}, {when}:", *_applications(its)])
         elif not its:
             blocks.append([f"{name}, {when}: no application with \"{tasks_cli._line(args.app)}\" "
-                           "in its name was in front."])
+                           "in its name was in front"
+                           f"{', as far as that is noted' if unnoted else ''}."])
         else:
             blocks += ([f"{name}, {_called(app)}, {when}:", *_windows(its, app, days, by)]
                        for app in sorted({window["name"] for window in its}))
+        if unnoted:
+            blocks[-1].append(text_cli._without_a_log(name, unnoted, by, args.app is not None))
     for number, block in enumerate(blocks):
         for line in [""] * (number > 0) + block:
             tasks_cli._say(line)
