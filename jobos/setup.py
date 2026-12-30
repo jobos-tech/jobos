@@ -1206,7 +1206,8 @@ class Setup:
             return False
         line, command = hermes.installer(self.system)
         self.terminal.say("After a yes JobOS runs this line of Hermes's makers for you "
-                          f"({hermes.GUIDE}). It takes some minutes and about {takes} of the disk:")
+                          f"({hermes.GUIDE}). It takes from three minutes to half an hour, and "
+                          f"about {takes} of the disk:")
         self.terminal.say()
         self.terminal.say(f"    {line}")
         if self.terminal.choose(f"Install Hermes Agent now ({takes})?", ["Yes.", "No."], 1) != 0:

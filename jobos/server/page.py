@@ -629,17 +629,28 @@ def show(dirs: paths.Dirs, read_only: bool = False, browser: bool = True,
 def _no_terminal():
     """What is started in here can neither read nor write in the terminal of this command. On GNOME
     a browser keeps that terminal for its output, and one of its warnings would stand in the middle
-    of what the setup asks next."""
-    nowhere = os.open(os.devnull, os.O_RDWR)
-    own = [os.dup(number) for number in range(3)]
-    try:
+    of what the setup asks next.
+
+    A service, or a program without a console, can lack each of its three streams. One that cannot
+    be copied is left as it is, and no failure in here keeps the browser from being started."""
+    nowhere: list[int] = []
+    own: dict[int, int] = {}
+    with contextlib.suppress(OSError):
+        # The first of these take the numbers of streams that are closed. A copy would take them
+        # otherwise, and be lost when that number is led away.
+        while not nowhere or nowhere[-1] < 3:
+            nowhere.append(os.open(os.devnull, os.O_RDWR))
         for number in range(3):
-            os.dup2(nowhere, number)
+            with contextlib.suppress(OSError):
+                own[number] = os.dup(number)
+                os.dup2(nowhere[-1], number)
+    try:
         yield
     finally:
-        for number, kept in enumerate(own):
-            os.dup2(kept, number)
-        for one in (nowhere, *own):
+        for number, kept in own.items():
+            with contextlib.suppress(OSError):
+                os.dup2(kept, number)
+        for one in (*nowhere, *own.values()):
             os.close(one)
 
 

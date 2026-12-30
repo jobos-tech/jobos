@@ -97,14 +97,14 @@ what answers your questions about them ([Giving an agent the recordings](agents.
   the command. Then you see the line with which its makers install it, and after a yes the setup
   runs that line in your terminal. After that it asks whether to sign the agent in to your ChatGPT,
   Claude or Grok plan, and whether the agent may look into the recordings. Enter is no at each of
-  these three. On Debian 13 the install took three minutes and 3.5 GB of the disk. The setup does
-  not offer it where less than 5 GB would stay free after that, because JobOS needs them for the
-  recordings.
+  these three. On Debian 13 the install took three minutes and 3.5 GB of the disk, and on a slow
+  computer with Windows 11 it took 28 minutes. The setup does not offer it where less than 5 GB
+  would stay free after that, because JobOS needs them for the recordings.
 
 What you leave out, and what fails, is named with its command, and the setup goes on. This computer
 records by then, and nothing of this ends that. Where the server is another computer, none of it is
-asked, because the agent belongs beside the server. The install was tried on Debian 13 with Xfce,
-and not yet on macOS and Windows.
+asked, because the agent belongs beside the server. The install was tried on Debian 13 with Xfce and
+on Windows 11, and not yet on macOS.
 
 At its end the setup sums up whether this computer records now, and why where it does not, what
 starts at login, and the commands you may need afterward, among them `jobos server timeline` and

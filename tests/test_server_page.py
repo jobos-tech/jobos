@@ -532,6 +532,89 @@ sys.exit(status)
 """`jobos server page --open` with a browser that reads what is typed and writes warnings."""
 
 
+STREAMS = """
+import json, os, sys
+from jobos.server import page
+
+closed, fails, told = json.loads(sys.argv[1]), json.loads(sys.argv[2]), sys.argv[3]
+
+
+def leads_to(number):
+    try:
+        found = os.fstat(number)
+    except OSError:
+        return None
+    return [found.st_dev, found.st_ino]
+
+
+def failing(name, of):
+    does = getattr(os, name)
+
+    def one(first, *more, **named):
+        if of is None or first == of:
+            raise OSError(9, "Bad file descriptor")
+        return does(first, *more, **named)
+    return one
+
+
+for number in closed:
+    os.close(number)
+before = [leads_to(number) for number in range(40)]
+kept = {name: getattr(os, name) for name in fails}
+for name, of in fails.items():
+    setattr(os, name, failing(name, of))
+with page._no_terminal():
+    during = [leads_to(number) for number in range(3)]
+after = [leads_to(number) for number in range(40)]
+for name, does in kept.items():
+    setattr(os, name, does)
+with open(told, "w", encoding="utf-8") as file:
+    json.dump({"before": before, "during": during, "after": after}, file)
+os._exit(0)
+"""
+"""What the three streams of a program lead to while it starts a browser, and before and after
+that. The program has closed some of them, and some of the system's calls fail for it."""
+
+
+class TheStreamsOfABrowser(unittest.TestCase):
+    """A program without a console and a service can lack each of them."""
+
+    def streams(self, closed=(), **fails):
+        """Which of the three still lead during the start to what they led to before it."""
+        with tempfile.TemporaryDirectory() as directory:
+            *own, told = (Path(directory) / name for name in ("in", "out", "err", "told.json"))
+            own[0].touch()
+            with open(own[0], "rb") as given, open(own[1], "wb") as out, open(own[2], "wb") as err:
+                done = subprocess.run(
+                    [sys.executable, "-c", STREAMS, json.dumps(closed), json.dumps(fails), told],
+                    stdin=given, stdout=out, stderr=err, timeout=60,
+                    cwd=Path(cli.__file__).parent.parent)
+            self.assertEqual((done.returncode, own[2].read_text(encoding="utf-8")), (0, ""))
+            said = json.loads(told.read_text(encoding="utf-8"))
+        self.assertEqual(said["after"], said["before"], "it has its own again, and no more")
+        self.assertEqual([number for number in range(3) if said["before"][number] is None],
+                         list(closed))
+        return [number for number in range(3)
+                if said["before"][number] is not None and said["during"][number] in said["before"]]
+
+    def test_the_browser_gets_none_of_those_that_are_open_and_the_program_keeps_them(self):
+        """With two of them closed, a copy of the third must not take the number of one of these."""
+        for closed in ((), (0,), (1,), (2,), (0, 1), (1, 2), (0, 2), (0, 1, 2)):
+            with self.subTest(closed=closed):
+                self.assertEqual(self.streams(closed), [])
+
+    def test_one_that_cannot_be_copied_is_left_out(self):
+        """As one that Windows has marked as leading to no console."""
+        for number in range(3):
+            with self.subTest(number=number):
+                self.assertEqual(self.streams(dup=number), [number])
+
+    def test_no_failure_keeps_the_browser_from_being_started(self):
+        for call in ("open", "dup", "dup2"):
+            with self.subTest(call=call):
+                self.assertEqual(self.streams(**{call: None}), [0, 1, 2])
+
+
 class Command(unittest.TestCase):
     """`jobos server page`, against a server that runs for a temporary home."""
 

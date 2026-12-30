@@ -301,8 +301,8 @@ class WhereThereIsNone(Case):
             SHOWN, "JobOS answers questions through an AI agent, and it found none on this "
             "computer. Hermes Agent is one that is free and open source; it takes a ChatGPT, "
             "Claude or Grok plan, or a key of a provider.\n"
-            f"After a yes JobOS runs this line of Hermes's makers for you ({PAGE}). It takes some "
-            f"minutes and about 3.5 GB of the disk:\n\n    {LINE}\n",
+            f"After a yes JobOS runs this line of Hermes's makers for you ({PAGE}). It takes from "
+            f"three minutes to half an hour, and about 3.5 GB of the disk:\n\n    {LINE}\n",
             INSTALL, SIGN_IN, LETS_LOOK, "The Hermes agent at "])
         self.assertNotIn("recordings later", out)
         self.assertNotIn(SIGN_IN_LATER, out)
