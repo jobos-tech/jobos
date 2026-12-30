@@ -1170,7 +1170,7 @@ def main(argv=None) -> int:
         try:
             return feed_screen(command, width * height * 3 // 2, out, still, same_screen,
                                strict=first, judge=judge, plain=front.plain(width, height),
-                               running=running)
+                               running=running, until=shared.film_ends(os.environ))
         finally:
             judge.close()
             pipe.close()

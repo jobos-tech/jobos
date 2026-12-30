@@ -293,6 +293,11 @@ ten seconds after them. The sound goes on for three seconds, and so does the fil
 programs were asked for: what the person has just asked to leave out is not recorded for longer. A
 feeder that needs more time than that costs the rest of it at every change of files.
 
+The recorder can have no turn at that moment, where all processors are at work. So the environment
+of such a feeder has in `JOBOS_FILM_ENDS` the moment of the clock at which its film is over at the
+latest, in seconds since the epoch. JobOS's own feeders end by themselves then (`shared.film_ends`).
+A module need not see to it.
+
 Where the new feeder or its ffmpeg ends before the first picture, the module is told
 (`feeder_exit`), and both are started again in the next pass, whatever `next_start_at` says, while
 the old film goes on.

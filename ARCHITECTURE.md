@@ -938,6 +938,9 @@ The film before goes on meanwhile, until nine seconds after the boundary at the 
 finds no picture of a film later than ten seconds after the end of its period (`ring.LATE_SECONDS`),
 and a deletion by time would leave it. The new programs run on then, and what passes before their
 first picture is in no file. A film that is cut in the middle of its period goes on in the same way.
+The recorder tells the feeder of a film at its start when that is over at the latest
+(`shared.film_ends`), and it ends by itself then: on a computer that is fully at work the recorder
+came 3.7 seconds late to end one.
 After a change of what is left out it goes on for three seconds, and so does the sound. New programs
 that end before their first picture are started again, and the capture module hears of it, so that
 it can try its other way.

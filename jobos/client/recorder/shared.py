@@ -32,7 +32,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Callable, NamedTuple, Sequence
+from typing import Callable, Mapping, NamedTuple, Sequence
 
 from jobos import files, ring
 from jobos.client.recorder import screens
@@ -1004,9 +1004,24 @@ class Steady(Grabber):
     steady = True
 
 
+FILM_ENDS = "JOBOS_FILM_ENDS"
+"""What the environment of a feeder calls the moment at which its film is over at the latest
+(`film_ends`)."""
+
+
+def film_ends(env: Mapping[str, str]) -> float | None:
+    """The moment of the wall clock at which a feeder ends at the latest whose encoder writes one
+    film, as the recorder says it in the feeder's environment (`supervisor.Writer.start`). None for
+    a feeder that goes on from file to file, and where no recorder has said it."""
+    try:
+        return float(env[FILM_ENDS])
+    except (KeyError, ValueError):
+        return None
+
+
 def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=(),
                 clock=time.monotonic, sleep=time.sleep, strict=False, judge=None, plain=None,
-                steady=False, running=time.monotonic, wall=time.time):
+                steady=False, running=time.monotonic, wall=time.time, until=None):
     """Write the pictures of the grabbing program `command` to `out`: each new one, and the
     last one again after `REPEAT_SECONDS` without a new one. Returns the feeder's exit code.
     `command` can also be a function that starts the program, or several, and returns what stands
@@ -1047,6 +1062,10 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
     can show what nobody has seen. Where the time for a new file came meanwhile, by `wall`, the
     feeder ends: its film is over, and nobody would find a picture that it gets long after its
     period, nor delete it (`ring.LATE_SECONDS`).
+
+    `until` is the moment of `wall` at which the film is over at the latest (`film_ends`). The
+    feeder ends then, also where the recorder has no turn to end it. The time up to that is counted
+    by `clock`, because somebody can set the other one meanwhile.
     """
     def begin():
         # In this order: no picture of the program was taken before that moment.
@@ -1057,6 +1076,7 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
     (started, grabber), seen, picture, taken = begin(), 0, None, None
     rounds, period = Rounds(clock, running), wall() // ring.PERIOD
     began = good = checked = rounds.last[0]
+    over_at = float("inf") if until is None else began + until - wall()
     ask_at, given, restarts, grabbed = good + FIRST_SECONDS, False, 0, False
     plain_at = None     # when the next plain picture is due, None while the film is not plain
     try:
@@ -1064,7 +1084,7 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
             found, count = grabber.newest(seen, judge.wait() if judge else REPEAT_SECONDS)
             now, passed, over = rounds.next()
             before, period = period, wall() // ring.PERIOD
-            if over or passed > SLEPT_SECONDS and period != before:
+            if over or passed > SLEPT_SECONDS and period != before or now >= over_at:
                 return 0
             if passed > SLEPT_SECONDS:
                 good += passed      # nobody could look for a picture meanwhile

@@ -174,7 +174,13 @@ GOES_ON_SECONDS = ring.LATE_SECONDS - 1
 """How far past the end of its period a film goes on at the most while the next one has no picture
 (`Writer._next_file`). The server finds no picture of a film that lies further behind that end than
 `ring.LATE_SECONDS`, and a deletion leaves it. The second between the two is for the pass that ends
-the film."""
+the film. Where that comes later, the feeder has ended by itself (`shared.film_ends`)."""
+
+NAMED_WITHIN_SECONDS = 60
+"""How long after the start of its programs a film has its name at the latest. A feeder without a
+picture gives up after `shared.LOST_SECONDS`, or some more where a single picture is asked for, and
+an encoder can take some seconds to open. A film whose programs start so close before a boundary can
+be one of the period that begins there, and is not to end with the one before."""
 
 VAAPI_FILTERS = ("crop=trunc(iw/2)*2:trunc(ih/2)*2,hwupload,"
                  "scale_vaapi=format=nv12:out_range=tv:out_color_matrix=bt709:"
@@ -1128,9 +1134,14 @@ class Writer:
         feed = None if feeder else self.feeder_command()
         self.feeder = feeder
         if feed:
+            env = self._env()
+            if names:
+                # It ends by itself then, because this recorder can have no turn at that moment.
+                env[shared.FILM_ENDS] = str(
+                    ring.period_end(int(now()) + NAMED_WITHIN_SECONDS) + GOES_ON_SECONDS)
             self.feeder = subprocess.Popen(
                 feed, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=self.logfh,
-                env=self._env(), **CHILD)
+                env=env, **CHILD)
         try:
             self.proc = subprocess.Popen(
                 command, stdin=self.feeder.stdout if self.feeder else subprocess.DEVNULL,

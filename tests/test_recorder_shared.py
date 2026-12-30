@@ -836,6 +836,34 @@ class Screen(unittest.TestCase):
                                    wall=lambda: said + passed[2]), 0)
         return len(self.pictures(out))
 
+    def lasts(self, until, each=1.0, said=1000.0, sets=0.0, most=30):
+        """For how long the feeder goes on where a picture comes every so many seconds, by its own
+        clock, or None where it still does after the `most` of them. The wall clock says `said` at
+        first, and is set forward by `sets` seconds with the third picture."""
+        class Out(Reader):
+            pictures = 0
+
+            def flush(self):
+                self.pictures += 1
+        out = Out(most * SIZE)
+        self.assertEqual(self.feed(
+            CHANGING, SIZE, out, clock=lambda: time.monotonic() + each * out.pictures,
+            running=lambda: time.monotonic() + each * out.pictures, until=until,
+            wall=lambda: said + each * out.pictures + (sets if out.pictures > 2 else 0)), 0)
+        return None if out.pictures == most else each * out.pictures
+
+    def test_it_ends_at_the_moment_that_its_recorder_has_named(self):
+        """Although nobody ends it. A clock that somebody sets meanwhile makes it neither longer nor
+        shorter: what is told by that clock counts from its start on by the other."""
+        for sets in (0, -3600, 3600):
+            with self.subTest(sets=sets):
+                self.assertAlmostEqual(self.lasts(1009.0, sets=sets), 9, delta=1)
+        self.assertIsNone(self.lasts(None))
+
+    def test_a_film_that_begins_just_before_a_boundary_goes_on_through_its_period(self):
+        """By its own beginning the feeder would take it for one of the period that is over."""
+        self.assertIsNone(self.lasts(1509.0, each=4.0, said=1199.0))
+
     def test_it_ends_where_a_new_film_was_due_while_it_had_no_turn(self):
         """Its own film is over then, and the server finds no picture in it that comes much later.
         A shorter time goes by like a pass of the recorder that was late, and so does a clock that

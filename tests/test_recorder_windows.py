@@ -651,6 +651,11 @@ class Feeders(unittest.TestCase):
         self.assertEqual((size, to.out.out), (1080 * 1920 * 3 // 2, out))
         self.assertIs(to.clock, time.perf_counter)
         self.assertIs(screen.call_args.kwargs["running"], W.running)
+        self.assertIsNone(screen.call_args.kwargs["until"])
+        with mock.patch.dict(os.environ, {shared.FILM_ENDS: "1009.0"}):
+            _, _, told, _, _ = self.run_main(
+                "screen", "front", "ffmpeg.exe", "1081", "1921", "1", "15", "ddagrab")
+        self.assertEqual(told.call_args.kwargs["until"], 1009)
         with mock.patch.object(W, "display_mode", return_value=(1081, 1921, 1)):
             self.assertTrue(same_screen())
         with mock.patch.object(W, "display_mode", return_value=(1921, 1081, 0)):

@@ -104,12 +104,19 @@ class Judged(Case):
                               front_x11.GONE_SECONDS))
             self.assertEqual((judge.idle.__func__, judge.idle.__self__),
                              (front_x11.Display.idle, judge.look.__self__))
+            self.assertIsNone(given.kwargs["until"])
             # As large as the pictures that are read from the grabbing program.
             self.assertEqual(given.kwargs["plain"], front.plain(1366, 768))
             self.assertEqual(len(given.kwargs["plain"]), given.args[1])
             self.assertEqual([thread.is_alive() for thread in judge.threads], [False, False])
             with self.assertRaises(OSError):
                 judge.look()        # its connection to the X server is closed
+
+    def test_the_feeder_knows_when_its_film_is_over(self):
+        with mock.patch.dict(os.environ, {shared.FILM_ENDS: "1009.0"}), \
+                mock.patch.object(shared, "feed_screen", return_value=0) as feeds:
+            self.assertEqual(self.screen(), 0)
+        self.assertEqual(feeds.call_args.kwargs["until"], 1009)
 
 
 class Film(Case):

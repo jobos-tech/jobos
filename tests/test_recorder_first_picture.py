@@ -33,21 +33,25 @@ OPENS = 0.1
 
 class Feeder(recorders.Process):
     """A program that reads the screen from `began` on. Its first picture comes at the moment
-    `first`. Without one it gives up after `shared.LOST_SECONDS`."""
+    `first`. Without one it gives up after `shared.LOST_SECONDS`, and it ends at the moment
+    `until`, which the recorder tells it."""
 
-    def __init__(self, world, first):
+    def __init__(self, world, first, env):
         super().__init__()
         self.world, self.first, self.stdout = world, first, mock.Mock(closed=False)
         self.began, self.ended = world.t, NEVER
+        self.until = shared.film_ends(env) or NEVER
 
     def poll(self):
         if self.code is None and self.first > self.world.t >= self.began + shared.LOST_SECONDS:
             self.code, self.ended = shared.NO_PICTURE, self.world.t
+        if self.code is None and self.world.t >= self.until:
+            self.code, self.ended = 0, self.until
         return self.code
 
     def send_signal(self, number):
         super().send_signal(number)
-        self.ended = self.world.t
+        self.ended = min(self.ended, self.world.t)
 
 
 class Film(recorders.Process):
@@ -60,6 +64,7 @@ class Film(recorders.Process):
 
     def goes_on(self):
         """Do what there is to do up to the present moment."""
+        self.feeder.poll()
         first, until = self.feeder.first, min(self.world.t, self.feeder.ended)
         if self.code is not None or first + OPENS > until:
             return
@@ -113,12 +118,13 @@ class World(recorders.Case):
         self.capture, (self.film, self.sound) = self.made.capture, self.made.writers
         self.capture.lasting = ("audio",)       # as on X11 and on Windows
 
-    def launch(self, command, **_options):
+    def launch(self, command, env=None, **_options):
         if command == ["feeder", "video"]:
-            self.feeder = Feeder(self, self.t + self.takes(self.t))
+            self.feeder = Feeder(self, self.t + self.takes(self.t), env)
             return self.feeder
         if command[0] == "feeder":
-            return Feeder(self, self.t)
+            self.of_the_sound = Feeder(self, self.t, env)
+            return self.of_the_sound
         if "fake264" not in command:
             self.sounds.append(Sound(self))
             return self.sounds[-1]
@@ -254,6 +260,41 @@ class AtAChangeOfFiles(World):
         self.assertGreater(first[2], 308.5)
         self.assertEqual(second[0], int(second[1]))
         self.assertEqual(second[0], 315)
+
+    def test_a_film_ends_in_time_where_the_recorder_has_no_turn(self):
+        """Its feeder ends by itself, at the moment that it was told."""
+        self.records(400, (198, lambda: setattr(self, "t", self.t + 40)))
+        before, after = self.recorded()
+        self.assertEqual(before[2], ring.PERIOD + S.GOES_ON_SECONDS)
+        self.assertLess(after[1], ring.PERIOD + 50)
+
+    def test_the_next_programs_go_on_where_the_film_before_has_ended_by_itself(self):
+        """They would need their time once more. The recorder looks a second late."""
+        self.takes = lambda began: 14 if began > T0 + ring.PERIOD else 0.3
+        self.records(230, (208, lambda: setattr(self, "t", self.t + 2.5)))
+        before, after = self.recorded()
+        self.assertEqual(before[2], ring.PERIOD + S.GOES_ON_SECONDS)
+        self.assertEqual(len(self.films), 2)
+        self.assertLess(after[1], ring.PERIOD + 20)
+
+    def test_the_feeder_is_told_the_end_of_the_period_in_which_its_film_can_begin(self):
+        """The first picture can come after a boundary where the programs start before it, and the
+        film goes on through the period that begins there."""
+        for starts, ends in ((1, 309), (239, 309), (241, 609), (299, 609)):
+            with self.subTest(starts=starts):
+                self.t = T0 + starts
+                self.film.start()
+                self.assertEqual(self.feeder.until - T0, ends)
+        self.sound.start()
+        self.assertEqual(self.of_the_sound.until, NEVER, "ffmpeg cuts its files")
+
+    def test_a_film_goes_on_through_its_period_where_its_programs_start_just_before_that(self):
+        self.t = T0 + 298.5
+        self.takes = lambda began: 2.0
+        self.records(295)
+        [(name, _first, last)] = self.recorded()
+        self.assertEqual(name, 300)
+        self.assertGreater(last, 590)
 
     def test_a_question_of_the_system_in_between_is_a_hole_and_moves_no_name(self):
         """While Windows shows one, neither the old feeder nor a new one has a picture. The old one

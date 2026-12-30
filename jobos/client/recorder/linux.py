@@ -2146,7 +2146,7 @@ def screen(directory, ffmpeg, encoder, fps, wanted=screens.ALL) -> int:
         return shared.feed_screen(
             grab_command(ffmpeg, encoder, *part[2:], fps, part[:2]), width * height * 3 // 2, out,
             same_screen=same_screen, clock=awake, judge=judge, plain=front.plain(width, height),
-            steady=True)
+            steady=True, until=shared.film_ends(os.environ))
     finally:
         judge.close()
         display.close()
