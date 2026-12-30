@@ -155,7 +155,8 @@ class AtTheServer(CommandCase, Case):
         moment = int(self.meeting["start"]) + 700
         answer = self.plan(moment, moment + 1)
         self.assertEqual(answer["plan"]["replies"], {
-            "of": [tasks[1]], "tasks": [tasks[2]], "unnamed": 1, "unnamed_tasks": 2})
+            "each": [(tasks[1], 1)], "of": [tasks[1]], "tasks": [tasks[2]], "unnamed": 1,
+            "unnamed_tasks": 2})
         self.assertNotIn("23rd", json.dumps(answer))
 
 

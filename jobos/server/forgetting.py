@@ -157,12 +157,12 @@ def gone_with(db: sqlite3.Connection, job: str, rows: list[dict], stated: Iterab
     `promises` those of them that are on the list until then.
     `rounds` has for each task the first round of its drafts that goes. All of them go with
     something on which round 0 rests: what is missing or to be done can have been said before any
-    of the drafts. `replies` is how many go. The drafts of one round are one reply, of which the
-    person sends one. `of` has the numbers of their tasks, and `tasks` those of the tasks that have
-    no such reply and lose what was said of them. These tasks stay, so none of the `lines` is among
-    them. `unnamed` is how many replies name nothing that
-    they rest on, and stay. `unnamed_tasks` is of how many tasks the same holds for what was said of
-    them, where no reply to them has words.
+    of the drafts. `replies` is how many go, and `each` has the task and the round of every one. The
+    drafts of one round are one reply, of which the person sends one. `of` has the numbers of their
+    tasks, and `tasks` those of the tasks that have no such reply and lose what was said of them.
+    These tasks stay, so none of the `lines` is among them. `unnamed` is how many replies name
+    nothing that they rest on, and stay. `unnamed_tasks` is of how many tasks the same holds for
+    what was said of them, where no reply to them has words.
     """
     taken, removed = _taken(db, rows), {"statement": set(stated), "note": set(noted)}
     first: dict[int, int] = {}
@@ -198,20 +198,19 @@ def _leading(db: sqlite3.Connection, job: str, tasks: Iterable[int]) -> dict[int
 def _counted(db: sqlite3.Connection, job: str, first: dict[int, int]) -> dict:
     """What `gone_with` answers where of each of the tasks in `first` the drafts go from that round
     on."""
-    of: set[int] = set()
+    each: list[tuple[int, int]] = []
     kept: set[int] = set()                      # the tasks with a reply that stays
-    replies = unnamed = unnamed_tasks = 0
+    unnamed = unnamed_tasks = 0
     for draft in db.execute(
             "SELECT task, round, EXISTS (SELECT 1 FROM draft_sources s WHERE s.task = d.task "
             "AND s.round = d.round) AS named FROM drafts d WHERE job = ? AND gone_at IS NULL "
             "GROUP BY task, round", (job,)):
         if draft["round"] >= first.get(draft["task"], math.inf):
-            replies += 1
-            of.add(draft["task"])
+            each.append((draft["task"], draft["round"]))
         else:
             kept.add(draft["task"])
             unnamed += not draft["named"]
-    tasks = []
+    of, tasks = {task for task, _ in each}, []
     for task in db.execute(
             "SELECT id, part_of, EXISTS (SELECT 1 FROM draft_sources s WHERE s.task = t.id "
             f"AND s.round = 0) AS named FROM tasks t WHERE job = ? AND ({_SAID} OR named) "
@@ -222,7 +221,7 @@ def _counted(db: sqlite3.Connection, job: str, first: dict[int, int]) -> dict:
                 tasks.append(task["id"])
         elif not task["named"] and task["id"] not in kept:
             unnamed_tasks += 1
-    return {"rounds": first, "replies": replies, "of": sorted(of), "tasks": tasks,
+    return {"rounds": first, "replies": len(each), "each": each, "of": sorted(of), "tasks": tasks,
             "unnamed": unnamed, "unnamed_tasks": unnamed_tasks}
 
 

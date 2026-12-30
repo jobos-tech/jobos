@@ -14,7 +14,7 @@ from tests.forgetting_case import Case as Replies
 from tests.front_case import NOTES, SHEET, Log
 from tests.promises_case import Case as Promises
 from tests.statements_case import CREW, PILOT
-from tests.test_care_records_commands import CommandCase, Keyboard
+from tests.test_care_records_commands import CommandCase, Keyboard, at
 
 LOG = "The log of the windows of that time is deleted."
 LOG_HERE = "What this computer still has of the log of the windows of that time is deleted."
@@ -130,6 +130,75 @@ class AtTheServer(CommandCase, Told):
             out = self.shown()
         self.assertIn("These statements from the meetings are deleted:", out)
         self.assertNotIn("the list of tasks", out)
+
+
+class OfAnApplication(CommandCase, Told):
+    """`jobos server delete --app` of one that was in front three times on one day, each time in
+    recordings of its own."""
+
+    def setUp(self):
+        super().setUp()
+        for number in range(8):
+            self.deliver(self.client, T0 + number * P, T0 + (number + 1) * P - 1)
+        self.noted((0, SHEET), (400, NOTES), (500, SHEET), (1000, NOTES), (1010, SHEET),
+                   (2000, NOTES), (2010, SHEET), end=8 * P)
+        self.saturday = self.written("day", "Saturday", day=at(T0, "%Y-%m-%d"))["id"]
+
+    def of_replies(self, *words) -> list[str]:
+        """What the question says of the replies and of what was said of a task."""
+        status, out, err = self.deletes("--app", NOTES[1], *words, keyboard=Keyboard("n"))
+        self.assertEqual((status, err), (1, ""))
+        return [line for line in out.splitlines() if "rests on this time" in line
+                or "rest on this time" in line]
+
+    def on_the_day(self) -> dict:
+        return {"kind": "note", "note": self.saturday, "quote": "What was said."}
+
+    def seen(self, second: int) -> dict:
+        """What stood on the screen so many seconds after `T0`."""
+        return {"kind": "screen", "client": self.client.id, "at": T0 + second,
+                "until": T0 + second, "quote": "x"}
+
+    def test_what_rests_on_the_record_of_a_day_alone_is_named_where_that_goes(self):
+        """The record is in the plan of each of the three stretches, and goes with the first."""
+        task, other = self.task(1), self.task(2)
+        self.reply(task, self.on_the_day())
+        self.rests(other, 0, self.on_the_day())
+        self.assertEqual(self.of_replies(), [])
+        said = [f"1 reply loses its words, because it rests on this time. Its task stays: {task}.",
+                "What was said of 1 task goes, because it rests on this time. The task stays: "
+                f"{other}."]
+        self.assertEqual(self.of_replies("--day-notes"), said)
+        status, out, _ = self.deletes("--app", NOTES[1], "--day-notes", "--yes")
+        self.assertEqual(status, 0)
+        self.assertIn("; 1 record is deleted; 1 reply loses its words; what was said of 1 task "
+                      "goes.\n", out)
+        self.assertEqual(self.store.notes.listed("acme")[0], [])
+
+    def test_a_reply_that_rests_on_several_of_the_stretches_counts_once(self):
+        """The second reply to a message goes with the first one, and by itself as well."""
+        task = self.task()
+        self.reply(task, self.seen(450), self.seen(2005))
+        self.assertEqual(self.of_replies(), [
+            f"1 reply loses its words, because it rests on this time. Its task stays: {task}."])
+        self.reply(task, self.seen(1005), self.on_the_day())
+        for words in ([], ["--day-notes"]):
+            self.assertEqual(self.of_replies(*words), [
+                "2 replies lose their words, because they rest on this time. Their task stays: "
+                f"{task}."])
+
+    def test_a_server_of_an_older_jobos_does_not_say_which_replies_it_has_counted(self):
+        self.reply(self.task(), self.seen(450))
+        shown = deletion._Plan.shown
+
+        def older(plan):
+            found = shown(plan)
+            return {**found, "replies": {key: what for key, what in found["replies"].items()
+                                         if key != "each"}}
+
+        with mock.patch.object(deletion._Plan, "shown", older):
+            [said] = self.of_replies()
+        self.assertTrue(said.startswith("1 reply loses its words, "), said)
 
 
 class AtTheComputer(beforehand.Case, Told):

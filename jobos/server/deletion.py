@@ -488,7 +488,7 @@ class _Plan:
                               for one in self.taken],
                 "work": {key: self.worked[key] for key in ("pieces", "minutes", "sentences")},
                 "replies": {key: self.replied[key]
-                            for key in ("of", "tasks", "unnamed", "unnamed_tasks")},
+                            for key in ("each", "of", "tasks", "unnamed", "unnamed_tasks")},
                 "promises": self.replied["promises"], "windows": self.windows,
                 "copies": self.copies}
 

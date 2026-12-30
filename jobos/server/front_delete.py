@@ -70,7 +70,7 @@ def delete(args: argparse.Namespace, dirs: paths.Dirs, terminal, first: int, las
                 asked = [{"from": begins, "to": ends, "keep_notes": args.keep_notes,
                           "clients": one.pairings}
                          for one in there for begins, ends in one.stretches]
-                plans = [cli._deletion(dirs, args.job, {**one, "dry": True})[1] for one in asked]
+                plans = [cli._would_go(dirs, args, one) for one in asked]
                 # After the plans, by which the server judges later whether more goes than was
                 # shown. So none goes unseen that arrives meanwhile.
                 there = [replace(one, recordings=_recordings(store, args.job, one))
@@ -94,10 +94,8 @@ def delete(args: argparse.Namespace, dirs: paths.Dirs, terminal, first: int, las
                 return 1
             left = there
             for one, plan in zip(asked, plans):
-                days = [note["id"] for note in plan["plan"]["day_notes"]
-                        if args.day_notes and not note.get("near")]
                 status, answer = cli._deletion(dirs, args.job, {
-                    **one, "day_notes": days,
+                    **one, "day_notes": cli._days_that_go(args, plan["plan"]),
                     "within": plan["removed"] or {"from": one["from"], "to": one["to"]}})
                 if status != 200:
                     break
@@ -297,11 +295,15 @@ def _times(one: _There, by: clock.Clock) -> list[tuple[str, str]]:
 
 def _as_one(answers: list[dict]) -> dict:
     """What the server says of each stretch, as what it would say of all of them. Of a meeting that
-    loses the words of more than one of them no answer knows what becomes."""
+    loses the words of more than one of them no answer knows what becomes. A reply can rest on
+    several of them, and on the record of a day that is in the plan of each: it counts once."""
     removed = [answer["removed"] for answer in answers if answer["removed"] is not None]
     found: dict[str, dict] = {kind: {} for kind in ("clients", "meetings", "notes", "day_notes",
                                                     "statements", "downloads")}
     writing = {}
+    # A server that still runs an older JobOS does not say which replies it has counted.
+    replies = {tuple(one) for answer in answers
+               for one in answer["plan"]["replies"].get("each", ())}
     for answer in answers:
         for one in answer.get("being_written", []):
             writing[one["from"], one["to"]] = one
@@ -315,8 +317,9 @@ def _as_one(answers: list[dict]) -> dict:
     return {"removed": {"from": min(one["from"] for one in removed),
                         "to": max(one["to"] for one in removed)} if removed else None,
             **{key: sum(answer.get(key, 0) for answer in answers)
-               for key in ("recordings", "bytes", "notes", "statements", "downloads", "replies",
+               for key in ("recordings", "bytes", "notes", "statements", "downloads",
                            "unfinished")},
+            "replies": len(replies) or sum(answer["replies"] for answer in answers),
             "being_written": [*writing.values()],
             "plan": {**{kind: list(known.values()) for kind, known in found.items()},
                      "copies": answers[0]["plan"]["copies"],

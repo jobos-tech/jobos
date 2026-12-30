@@ -524,15 +524,7 @@ def _delete(args: argparse.Namespace) -> int:
     if args.client:
         asked["clients"] = _computer(args.client, paired)
 
-    def days(plan: dict) -> list[str]:
-        """The records of days that go with the option, as a plan names them."""
-        return [note["id"] for note in plan["day_notes"]
-                if args.day_notes and not note.get("near")]
-
-    status, answer = _deletion(dirs, args.job, {**asked, "dry": True})
-    if of_days := days(answer["plan"]):
-        # Only now is it known which they are, and what rests on them goes with them.
-        status, answer = _deletion(dirs, args.job, {**asked, "day_notes": of_days, "dry": True})
+    answer = _would_go(dirs, args, asked)
     while True:
         for line in _planned(answer, args, by, first, last):
             terminal.say(line)
@@ -543,7 +535,7 @@ def _delete(args: argparse.Namespace) -> int:
             return 1
         try:
             status, answer = _deletion(dirs, args.job, {
-                **asked, "day_notes": days(answer["plan"]),
+                **asked, "day_notes": _days_that_go(args, answer["plan"]),
                 "within": answer["removed"] or {"from": first, "to": last}})
         except KeyboardInterrupt:
             print(file=sys.stderr)      # below the sign that the terminal wrote for the Ctrl-C
@@ -695,6 +687,21 @@ def _deletion(dirs: paths.Dirs, job: str, body: dict) -> tuple[int, dict]:
     if refusal is not None and refusal != "changed":
         raise ValueError(answer.get("message"))
     return status, answer
+
+
+def _days_that_go(args: argparse.Namespace, plan: dict) -> list[str]:
+    """The records of days that go with `--day-notes`, as a plan names them."""
+    return [note["id"] for note in plan["day_notes"] if args.day_notes and not note.get("near")]
+
+
+def _would_go(dirs: paths.Dirs, args: argparse.Namespace, asked: dict) -> dict:
+    """What the server says that it would delete with this request. Its first answer says which
+    records of days go with the option. What rests on them goes with them, so it is asked again
+    with those."""
+    answer = _deletion(dirs, args.job, {**asked, "dry": True})[1]
+    if of_days := _days_that_go(args, answer["plan"]):
+        answer = _deletion(dirs, args.job, {**asked, "day_notes": of_days, "dry": True})[1]
+    return answer
 
 
 def _planned(answer: dict, args: argparse.Namespace, by: clock.Clock, first: int,
