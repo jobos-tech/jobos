@@ -304,6 +304,38 @@ class TheTable(Records):
         self.assertEqual(self.rows(), held)
 
 
+class WhatWaits(Records):
+    """What a reader is given who is to change nothing (`Usage.not_taken`)."""
+
+    def test_the_lines_that_wait_are_read_and_stay(self):
+        held = self.left(line(), line(job="globex", **dict.fromkeys(COUNTS)))
+        lay = self.lying(), self.waiting()
+        found = self.store.usage.not_taken(self.state)
+        self.assertEqual(sorted(tuple(one[key] for key in KEYS) for one in found), held)
+        self.assertEqual((self.lying(), self.waiting(), self.rows()), (*lay, []))
+
+    def test_what_is_no_line_is_passed_over_and_stays(self):
+        lie(self.state, b"no line")
+        (self.directory / f"{'e' * 32}.json").mkdir()
+        [held] = self.left(line())
+        lay = self.lying()
+        with self.assertNoLogs("jobos.server"):
+            [found] = self.store.usage.not_taken(self.state)
+        self.assertEqual(tuple(found.values()), held)
+        self.assertEqual(self.lying(), lay)
+
+    def test_a_line_that_is_taken_in_meanwhile_is_passed_over(self):
+        self.left(line())
+        names = usage._lines(self.directory)
+        self.take()
+        with mock.patch.object(usage, "_lines", return_value=names):
+            self.assertEqual(self.store.usage.not_taken(self.state), [])
+
+    def test_there_are_none_where_nobody_knows_the_directory_or_there_is_none(self):
+        for state in (None, self.state):
+            self.assertEqual(self.store.usage.not_taken(state), [])
+
+
 class TakingIn(Records):
     """One look."""
 

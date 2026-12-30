@@ -47,6 +47,9 @@ Two more files of the directory are read and never changed: `dropped` and `unatt
 the plugin keeps as their sizes how many requests left no line, and how many it could tell to no
 job. They are of all jobs together, because a line that was not written names none.
 
+Who is to change nothing reads the lines that wait where they lie (`Usage.not_taken`), and leaves
+them to the next look.
+
 A deletion of a stretch leaves the table alone: nothing in it was made of a recording.
 """
 
@@ -465,6 +468,23 @@ class Usage:
         names = _lines(directory)
         _sized(directory / "waiting", len(names))
         return sum(name not in self._left for name in names)
+
+    def not_taken(self, state: Path | str | None) -> list[dict]:
+        """The rows of the lines that wait in the directory `usage` of the state directory `state`,
+        each with the keys `KEYS`, and none where nobody knows that directory. No row is written
+        and no file is touched. A file that a look would set aside or leave is passed over."""
+        found: list[dict] = []
+        directory = None if state is None else Path(state) / DIRECTORY
+        names = [] if directory is None else _lines(directory)
+        if names:
+            with self._lock:
+                jobs = {slug for slug, in self._connection.execute("SELECT slug FROM jobs")}
+        for name in names:
+            with contextlib.suppress(_Left, _Odd):
+                data = _read(directory / name)
+                if data is not None:
+                    found.append(dict(zip(KEYS, _row(data, name[:32], jobs, self.clock()))))
+        return found
 
     def asked(self, job: str, edges: list[int], state: Path | str | None) -> dict:
         """What the models of a job's agent took between the moments `edges`, which are 2 or
