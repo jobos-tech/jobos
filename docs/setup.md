@@ -185,7 +185,7 @@ Each step of the setup is a command of its own. With the server and the recorder
    http://192.0.2.10:8760 has refused the recordings since 2026-03-14 10:20 and says: the server
    takes this recording when there is more room: 3.1 GB are free on its disk, and it keeps 5 GB
    free.` The recorder then waits longer after each refusal, up to five minutes. The line is gone
-   once the server has taken a recording or this computer's report again.
+   once the server answers and refuses nothing any more.
 
    Where the disk of this computer has less than about 2 gigabytes free, nothing is recorded. The
    line about the recorder says so, and with how much room it goes on by itself.

@@ -398,9 +398,9 @@ class ThePassesOfAPausedRecorder(Leaving):
             self.paused_since(10)
             self.says("no_signal")
             loop.step()
-        self.assertEqual([call.kwargs for call in passes.call_args_list], [
-            {"budget_seconds": client_run.PASS_BUDGET, "quiet": ring.QUIET},
-            {"budget_seconds": client_run.PASS_BUDGET, "quiet": 0.0}])
+        self.assertEqual([(call.kwargs["budget_seconds"], call.kwargs["quiet"])
+                          for call in passes.call_args_list],
+                         [(client_run.PASS_BUDGET, ring.QUIET), (client_run.PASS_BUDGET, 0.0)])
 
 
 if __name__ == "__main__":

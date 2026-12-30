@@ -138,6 +138,114 @@ class TheNote(Case):
         self.assertIn("again", noted)
 
 
+class TheReport(Case):
+    """How this computer stands is told to a server that takes no recording. Without it the server's
+    page and the agent's tool would say after three minutes that nothing is heard of a computer that
+    records, or that has a reason of its own for recording nothing."""
+
+    def setUp(self):
+        super().setUp()
+        self.reports, self.happens = [], {}
+        send = client_run.Api.status
+
+        def status(api, report):
+            self.reports.append((self.loop_clock.now - T0, report["waiting"]))
+            return send(api, report)
+
+        self.enterContext(mock.patch.object(client_run.Api, "status", status))
+
+    def runs(self, seconds, *ends):
+        """The upload loop runs for so long by the test's clock, with its real waits. `ends` are the
+        errors in which its passes end, None for a real pass, which every later one is. What is to
+        `happens` at some second does."""
+        case, ends, real = self, iter(ends), client_run.Uploader.run_once
+
+        class Stop:
+            def is_set(self):
+                return case.loop_clock.now - T0 >= seconds
+
+            def wait(self, for_seconds):
+                case.loop_clock.now += for_seconds
+                for at in [at for at in case.happens if case.loop_clock.now - T0 >= at]:
+                    case.happens.pop(at)()
+
+        def run_once(sending, **more):
+            if (end := next(ends, None)) is not None:
+                raise end
+            return real(sending, **more)
+
+        with mock.patch.object(client_run.Uploader, "run_once", run_once), \
+                mock.patch.object(client_run, "time", self.loop_clock), \
+                self.assertLogs("jobos.client", level="INFO"):
+            client_run.upload_until(Stop(), self.client_dirs)
+
+    def test_it_goes_every_minute_while_the_recordings_are_refused(self):
+        """The waits after a refusal become longer than the time after which a computer counts as
+        silent."""
+        self.record("v", T0)
+        with self.full(), self.assertLogs("jobos.server"):
+            self.runs(900)
+        self.assertEqual(self.reports, [(60 * n, 1) for n in range(15)])
+        self.assertEqual((self.noted()["since"], self.noted()["refusal"]), (T0, WORDS),
+                         "the recordings are refused all the same")
+        self.runs(901)
+        self.assertEqual(client_run.unsent(self.client_dirs), [])
+        self.assertIsNone(self.noted())
+
+    def test_a_pass_that_sends_something_makes_it_too(self):
+        """Where every pass has something to send, it would never be made otherwise."""
+        self.record("v", T0)
+        self.runs(10)
+        self.assertEqual((self.reports, client_run.unsent(self.client_dirs)), ([(0, 0)], []))
+
+    def test_a_server_that_does_not_answer_gets_one_call_in_each_pass(self):
+        """A report beside it would wait in vain a second time. One that has refused the pass before
+        is told how this computer stands, and where it does not answer that, the next pass is the
+        next call."""
+        self.record("v", T0)
+        calls = []
+
+        def send(_api, method, path, *_more):
+            calls.append((self.loop_clock.now - T0, f"{method} {path.split('/')[2]}"))
+            raise ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused")
+
+        for first, call in (([], "PUT segments"), ([self.refused()], "POST status")):
+            with self.subTest(call), mock.patch.object(client_run.Api, "_send", send):
+                calls.clear()
+                self.loop_clock.now = T0
+                self.runs(100, *first)
+                self.assertEqual(calls, [(0, call), (15, "PUT segments"), (45, "PUT segments")])
+
+    def test_a_report_that_is_refused_as_well_is_made_once_in_a_wait(self):
+        self.record("v", T0)
+        for end in (self.refused(), SILENT, OSError(errno.EIO, "Input/output error")):
+            with self.subTest(end):
+                self.reports.clear()
+                self.loop_clock.now = T0
+
+                def status(_api, report):
+                    self.reports.append(self.loop_clock.now - T0)
+                    raise end
+
+                with mock.patch.object(client_run.Api, "status", status):
+                    self.runs(100, *[self.refused()] * 9)
+                self.assertEqual(self.reports, [0, 15, 45])
+
+    def test_after_the_person_has_left_the_server_is_told_nothing(self):
+        """Whether they leave in the middle of a wait, in which a report would be due, or at its
+        end, where the next step finds no pairing."""
+        self.record("v", T0)
+        known = pairing.load(self.client_dirs)
+        for left in (110, 105):
+            with self.subTest(left):
+                pairing.save(self.client_dirs, known)
+                self.reports.clear()
+                self.loop_clock.now = T0
+                self.happens[left] = lambda: pairing.clear(self.client_dirs)
+                self.runs(300, *[self.refused()] * 9)
+                self.assertEqual([at for at, _waiting in self.reports], [0, 60])
+
+
 class TheStatus(Case):
     """The line about the server. Whether a recorder runs is told by its status file here."""
 

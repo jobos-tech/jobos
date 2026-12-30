@@ -668,7 +668,7 @@ def upload_until(stop: threading.Event, dirs: paths.Dirs, interval: float = INTE
     is tried again later; nothing ends the loop but `stop`. A request for a pass ends any
     wait of the loop (`ask_for_a_pass`). Since when the server has not answered or has
     refused, with its words, and when it is tried next, is noted for `jobos client status`
-    (`standstill`), until it takes a recording or a report again.
+    (`standstill`), until a pass goes through in which it takes a recording or a report.
     """
     loop = _Loop(dirs, interval, report_every)
     try:
@@ -700,6 +700,7 @@ class _Loop:
         self.api: Api | None = None
         self.known: pairing.Pairing | None = None
         self.failures = 0
+        self.refused = False                # whether the server takes no recordings now
         self.reported = float("-inf")
         self.last: Pass | None = None
         self.taken: str | None = None       # the word of the request that was taken last
@@ -713,7 +714,7 @@ class _Loop:
         another one: the person has left the job while it was under way. The next step goes by the
         pairing that is in force, and comes at once.
         """
-        dirs = self.dirs
+        dirs, self.refused = self.dirs, False
         if ring_is_kept(dirs):
             return self.interval
         current = pairing.load(dirs)
@@ -725,13 +726,14 @@ class _Loop:
         go_on_with_deletions(dirs, current, self.api, closed)
         if self.api is None:
             return self.interval
+        done = Pass()
         try:
             uploader = uploader_for(dirs, self.api)
             # What a paused recorder was recording is sent at once: `jobos client leave`
             # waits for it.
             quiet = 0.0 if closed else ring.QUIET
             budget = TRY_BUDGET if self.failures else PASS_BUDGET
-            self.last = uploader.run_once(budget_seconds=budget, quiet=quiet)
+            self.last = uploader.run_once(budget_seconds=budget, quiet=quiet, done=done)
             if self.last.sent:
                 log.info("%s", sent(self.last))
             if self.last.aside:
@@ -743,11 +745,7 @@ class _Loop:
             self.unmoved = unmoved
             # A pass with nothing to send and no report to make has asked the server nothing.
             heard = bool(self.last.sent or self.last.deleted or self.last.undeleted)
-            if time.monotonic() - self.reported >= self.report_every:
-                self.api.status(report(dirs, self.last))
-                self.reported = time.monotonic()
-                heard = True
-            if heard:
+            if self.report() or heard:
                 answered(dirs)
         except Unreachable:
             unanswered(dirs, current)
@@ -755,6 +753,7 @@ class _Loop:
         except Refused as refused:
             how = forget_ended(dirs, current, refused)
             if refused.error not in ENDED:
+                self.last, self.refused = done, True
                 raise
             if how:
                 # `left` is this computer's own doing: by a leave that is under way, or by one that
@@ -770,6 +769,29 @@ class _Loop:
             return 0.0
         return 0.0 if self.last.waiting else self.interval
 
+    def report(self) -> bool:
+        """Tell the server how this computer stands, unless it was told in the last minute
+        (`report_every`). Returns whether it was told now."""
+        if time.monotonic() - self.reported < self.report_every:
+            return False
+        self.api.status(report(self.dirs, self.last))
+        self.reported = time.monotonic()
+        return True
+
+    def report_meanwhile(self) -> None:
+        """The same between two passes, while the server takes no recordings (`refused`). It can
+        take this all the same, as one does whose disk has too little room, and nobody else tells
+        its owner that this computer records, or why it does not.
+
+        Where that is refused as well, or fails, the next pass sees to it. The pairing is looked at
+        first: a person who has left the job meanwhile tells its server nothing any more."""
+        try:
+            self.refused = self.refused and pairing.load(self.dirs) == self.known
+            if self.refused:
+                self.report()
+        except (Unreachable, Refused, OSError):
+            self.refused = False
+
     def failed(self, waits: tuple[float, ...]) -> float:
         """Count a failed pass. Returns how long to wait after it, which is the one of `waits`
         that is in turn, and notes when that wait is over."""
@@ -782,12 +804,14 @@ class _Loop:
     def wait(self, stop: threading.Event, seconds: float) -> None:
         """Wait for `seconds`, or until `stop` is set or a pass is asked for
         (`ask_for_a_pass`). A request changes nothing in the count of failures: where the
-        pass after it fails as well, the wait that is next in turn follows."""
+        pass after it fails as well, the wait that is next in turn follows. The reports go on
+        meanwhile where they can (`report_meanwhile`)."""
         until = time.monotonic() + seconds
         while not stop.is_set() and not self._asked():
             left = until - time.monotonic()
             if left <= 0:
                 return
+            self.report_meanwhile()
             stop.wait(min(left, LOOK))
 
     def _asked(self) -> bool:
