@@ -26,7 +26,7 @@ import threading
 from pathlib import Path
 from typing import Any, Iterable
 
-from . import following, tools
+from . import following, marks, tools
 from .clock import Clock
 from .tools import Failed, No, Server, answering, dated
 
@@ -136,7 +136,19 @@ GIVING = threading.Lock()
 @answering
 def tell(settings: dict, args: dict) -> dict:
     """`jobos_tasks`."""
-    return dated(functools.partial(_told, settings))(settings, args)
+    return _given(_told, settings, args)
+
+
+def _given(handler, settings: dict, args: dict) -> dict:
+    """What a tool of this module answers. The agent gives the person a reply word for word, with
+    what it rests on, and both can repeat what somebody else wrote. So Hermes finds nothing in the
+    answer to act on (`marks`), and neither in a refusal, which can have the messages that came
+    since. The sentence of a failure is JobOS's own and stays as it is: it can name a file."""
+    try:
+        return marks.broken(dated(functools.partial(handler, settings))(settings, args))
+    except No as no:
+        no.args, no.more = (marks.broken(str(no)),), marks.broken(no.more)
+        raise
 
 
 def _told(settings: dict, server: Server, clock: Clock, args: dict) -> dict:
@@ -305,7 +317,7 @@ def _meeting(server: Server, one: dict) -> str | None:
 def settle(settings: dict, args: dict) -> dict:
     """`jobos_settle`. A model that names a day that is over learns from the answer which day it
     is."""
-    return dated(functools.partial(_settled, settings))(settings, args)
+    return _given(_settled, settings, args)
 
 
 def _settled(settings: dict, server: Server, clock: Clock, args: dict) -> dict:

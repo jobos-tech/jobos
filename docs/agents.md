@@ -609,6 +609,10 @@ sessions list --source cron` lists it. `hermes cron runs ID`, with the job's ide
 cron list`, shows what became of each message. A day that holds nothing to record brings none.
 Without a delivery the answer of a run is written to a file under `cron/output` in the agent's home.
 
+The title of a web page or a mail can hold words at which Hermes does something, such as `MEDIA:`
+with a path, at which it attaches that file of your computer. In the list of the day's work, and in
+what your agent is given of your tasks, such words have a blank in them: `MEDIA :~/ letter.pdf`.
+
 `--deliver` can be given without a time, and an install without it leaves the delivery as it was.
 `--deliver off` ends the messages: the pass goes on, and its answer is only written to the file. The
 command refuses `none`, `no`, `false`, `null`, `nil` and `0` in its place, because Hermes takes none

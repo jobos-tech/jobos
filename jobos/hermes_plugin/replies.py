@@ -29,6 +29,7 @@ import sys
 from typing import Iterable
 
 from . import following, tasks, tools
+from .marks import FORMS, HIDES
 
 log = logging.getLogger(__name__)
 
@@ -71,17 +72,6 @@ the person as 345."""
 
 SIGN = "\u2060"
 """A word joiner. It is not seen, and it keeps what stands around it from being read as a mark."""
-
-FORMS = re.compile(r"media(?=:)|\[(?=\[(?:as_document|audio_as_voice)\]\])", re.IGNORECASE)
-"""What `hermes send` takes out of a text and acts on, wherever it stands. For `media:` with a path
-or with words in quotation marks it attaches that file of the person's computer, and a colleague can
-write that. It has no switch against this. The function is `BasePlatformAdapter.extract_media` in
-`gateway/platforms/base.py`, read in Hermes Agent 1.1.2."""
-
-HIDES = re.compile(r"\](?=\()|<(?=[a-z/])", re.IGNORECASE)
-"""Where a link begins whose address a messenger does not show, `[your bank](https://...)` or
-`<a href="https://...">`. A tag also makes Hermes send the whole message to Telegram as HTML, where
-``` is no mark."""
 
 FENCE = re.compile(r"([`~])(?=\1\1)")
 """What would open a block or close one."""

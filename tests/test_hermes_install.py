@@ -205,8 +205,8 @@ class Install(unittest.TestCase):
         target = self.root / "plugins" / "jobos"
         source = Path(hermes_plugin.__file__).parent
         self.assertEqual(self.tree(target), [
-            "__init__.py", "clock.py", "evening.py", "following.py", "memory.py", "plugin.yaml",
-            "replies.py", "schemas.py", "section.py", "skills/evening/SKILL.md",
+            "__init__.py", "clock.py", "evening.py", "following.py", "marks.py", "memory.py",
+            "plugin.yaml", "replies.py", "schemas.py", "section.py", "skills/evening/SKILL.md",
             "skills/meeting/SKILL.md", "skills/reply/SKILL.md", "statements.py", "tasks.py",
             "tools.py", "usage.py", "words.py", "work.py"])
         for name in self.tree(target):

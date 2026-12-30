@@ -3485,6 +3485,16 @@ short as well. An answer for a day has at most 17,000 characters. Where that is 
 the screens go first, out of the middle of the stretches that have the most, and whole stretches
 only when one row for each is still too much.
 
+The agent of the daily pass begins its message with that list, word for word, and Hermes acts on
+some words of a message: at `MEDIA:` with a path it attaches that file of the person's computer. In
+a chat the bare path of a file is enough, and it fetches a picture that stands there by its address.
+The title of a web page, a mail or a chat can have such a word in it. So a title, a sentence and a
+name in the list, and everything in the answers of `jobos_tasks` and `jobos_settle`, has a blank in
+each of them (`jobos/hermes_plugin/marks.py`), `MEDIA :` and `~/ letter.pdf`. The blank can be seen,
+because a model writes the message and leaves out a sign that it does not see. The other tools give
+the words of a screen, a meeting and a note as they are: an agent works with them, and a path in
+them has to stay one.
+
 `jobos_name_work` takes a stretch by the time at which it begins. The agent says no end and no
 length, so it can say no wrong one, and a time at which no stretch begins is refused with those at
 which one does. What the time stands for the plugin keeps from its last answer, for each chat and
@@ -5252,9 +5262,9 @@ of its places.
 
 `hermes send` acts on some words in the text, and has no switch against it. At `media:` with a path
 it attaches that file of the person's computer, and a colleague can write such a line. So the plugin
-puts a sign that nobody sees, U+2060, into every form of that kind, and into a link whose address a
-messenger would hide. On a messenger that shows blocks of code the reply stands in one: a tap copies
-it, and no star or underscore in it is taken for a mark.
+puts a sign that nobody sees, U+2060, into every form of that kind (`marks.FORMS`), and into a link
+whose address a messenger would hide. On a messenger that shows blocks of code the reply stands in
+one: a tap copies it, and no star or underscore in it is taken for a mark.
 
 `jobos hermes install` takes `--replies` and writes `replies_to` before `replies`
 (`jobos/hermes_replies.py`), because the plugin can read the settings in between and no reply is to

@@ -16,7 +16,8 @@ name what, and what is no title, only the server decides (`jobos.server.work_nam
 sentences go to the agent as they are.
 
 A title, a sentence and the name of a computer can be anybody's words. Each stands on one line here,
-with nothing in it that drives a terminal, because the agent hands the list on as it is.
+with nothing in it that drives a terminal or has Hermes attach a file (`marks`), because the agent
+hands the list on as it is.
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Callable, Iterable, Iterator
 
-from . import tools, words
+from . import marks, tools, words
 from .clock import Clock
 from .tools import Failed, No, Server, answering, dated
 
@@ -975,8 +976,8 @@ def _and(words: list[str], last: str = "and") -> str:
 
 def _line(text: str) -> str:
     """A text as it stands within a line: every run of white space, line breaks among it, is one
-    blank."""
-    return _escaped(" ".join(text.split()))
+    blank, and Hermes does nothing at it."""
+    return marks.broken(_escaped(" ".join(text.split())))
 
 
 def _escaped(text: str) -> str:
