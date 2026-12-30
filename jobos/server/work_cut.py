@@ -308,7 +308,7 @@ class _Computer:
         screen, without those of the desktop's own lines, and without the marks in the place of what
         was left out. Where no other word stands on the screen it has these: on a computer that
         shows one window all day nothing tells the desktop's lines from those of the window."""
-        is_own = digest.desktop(self.pictures)
+        is_own = digest.desktop(digest.filmed(self.pictures, self.windows))
         known: dict[str, list[str]] = {}    # by the text of a line, as most stand in many pictures
 
         def of(lines: Iterable[dict]) -> set[str]:

@@ -8,7 +8,7 @@ import random
 import unittest
 from collections import Counter
 
-from jobos.server import work_cut
+from jobos.server import digest, work_cut
 from jobos.server.work_cut import NUMBERS
 from tests import test_work_cut
 from tests.test_work_cut import (NOTHING, STANDS, T0, asked, by_chance, computer, line, meeting,
@@ -466,6 +466,26 @@ class BesideTheWordsOfTheScreen(Case):
         others = [window(20 * number, 20 * number + 20, " ".join(words(subject)[:3]), "Browser")
                   for number, subject in enumerate("xyz")]
         self.assertEqual(self.times(computer(("a", 60), windows=others)), [(0, 60, 60)])
+
+    def test_left_out_time_does_not_hide_the_lines_of_the_desktop(self):
+        """Six things with a panel over them. Of the time between them something was left out, and
+        its pictures have no words: they show nothing of the panel, and say nothing about it."""
+        parts, day = [], []
+        for number, subject in enumerate("abcdef"):
+            begins, title = 14 * number, f"Page {subject * 5}"
+            day += [shot(begins, begins + 10, [
+                line(f"Activities | Tue 10 Mar 14:{number:02}", top=2), line(title, top=10),
+                *(line(f"{subject} says {word}", top=60 + 40 * row)
+                  for row, word in enumerate(words(subject)[:5]))]),
+                shot(begins + 10, begins + 14, [])]
+            parts += [window(begins, begins + 10, title, "Browser"),
+                      left_out(begins + 10, begins + 14)]
+        one = computer((STANDS, 84), pictures=day, windows=parts)
+        self.assertEqual([minutes for *_, minutes in self.times(one)], [10, 14, 14, 14, 14, 18],
+                         "each thing for itself, with what was left out before it")
+        found = digest.stretches(asked(one), [{"meeting": None, "times": [["c_1", T0, T0 + 600]]}],
+                                 3000)
+        self.assertFalse([row for row in found[0]["rows"] if "Activities" in row])
 
     def test_time_that_is_not_read_yet_goes_on_with_the_window_that_is_there(self):
         read = computer(("a", 30))["pictures"]

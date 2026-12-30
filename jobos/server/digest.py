@@ -193,8 +193,8 @@ class _View:
 
     def __init__(self, computer: dict):
         self._windows = computer.get("windows") or []
-        scenes = _scenes(sorted([*computer.get("around", ()), *computer["pictures"]],
-                                key=lambda picture: picture["from"]))
+        scenes = _scenes(filmed(sorted([*computer.get("around", ()), *computer["pictures"]],
+                                       key=lambda picture: picture["from"]), self._windows))
         self._desktop = _desktop(scenes)
         self.titled = [(picture, title) for scene in scenes
                        for title in [_title(self.rows(scene[0]))] for picture in scene]
@@ -571,6 +571,14 @@ def plain(picture: dict, left_out: list[dict]) -> bool:
         any(one["start"] <= picture["at"] < one["until"] for one in left_out)
         or 2 * sum(max(0, min(ends, one["until"]) - max(begins, one["start"]))
                    for one in left_out) > ends - begins)
+
+
+def filmed(pictures: list[dict], windows: list[dict]) -> list[dict]:
+    """Those of the pictures of a computer that show its screen, by the `windows` of its log. The
+    others are `plain`, and the desktop's own lines are learned without them: a line that stands
+    everywhere else would seem to come and go."""
+    left_out = [turn for turn in front.turns(windows) if turn["name"] is None]
+    return [picture for picture in pictures if not plain(picture, left_out)]
 
 
 def _times(picture: dict, turns: list[dict],
