@@ -4,7 +4,7 @@ the answer, what is offered where there is none, and what the person can ask at 
 The computer is the one of `tests/test_setup.py`, with a home of its own for the settings of the
 agents. The agents are those of `tests/connect_support.py`: settings as their programs write them,
 and one stand-in for their commands. Nothing is installed and nobody is signed in: what the setup
-would run for that in the person's terminal is noted.
+would run for that in the person's terminal is noted, or fails the test where none of it may run.
 """
 
 import contextlib
@@ -54,6 +54,8 @@ class Case(test_setup.Computer):
                 mock.patch.object(setup.Setup, "hermes_installed", INSTALLS),
                 mock.patch.object(connect, "program", self.program),
                 mock.patch.object(connect, "_system", lambda: self.of),
+                # A fault in the setup must not have a test install a real Hermes.
+                mock.patch.object(hermes, "in_terminal", side_effect=AssertionError),
                 mock.patch.object(setup.Setup, "first_recording", first_recording)):
             patch.start()
             self.addCleanup(patch.stop)
