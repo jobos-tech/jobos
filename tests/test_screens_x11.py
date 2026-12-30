@@ -150,7 +150,8 @@ class Feeder(Case):
 class InTheRecorder(recorders.Case):
     def setUp(self):
         super().setUp()
-        self.enterContext(mock.patch.object(linux, "local_session", lambda: ("5", "x11", False)))
+        self.enterContext(mock.patch.object(linux, "session_and_idleness",
+                                            lambda _known: ("5", "x11", False, False)))
         self.video, _ = self.writers()
         self.capture = self.video.capture
         self.enterContext(mock.patch.object(self.capture, "_follow_devices"))

@@ -45,6 +45,9 @@ class HowItStands(Case):
         self.assertTrue(gnome_extension.records_all())      # the permission is kept for then
         self.logs_in()
         self.assertTrue(gnome_extension.records_all())
+        self.session = "none"       # logind is late, and whoever asks knows the desktop
+        self.assertTrue(gnome_extension.records_all())
+        self.session = "wayland"
         self.settings(enabled_extensions=[])
         self.logs_in()
         self.assertFalse(gnome_extension.records_all())

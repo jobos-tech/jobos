@@ -105,8 +105,9 @@ def sentences() -> list[str]:
 
 def records_all() -> bool:
     """Whether every screen that the person chooses in the desktop's dialog is recorded, now or from
-    the next login on. Without the extension one is."""
-    return state() in ("runs", "waits")
+    the next login on. Without the extension one is. For a caller who knows that this login is one
+    on Wayland."""
+    return on_wayland() in ("runs", "waits")
 
 
 def place() -> Path:

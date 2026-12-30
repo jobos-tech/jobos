@@ -944,6 +944,15 @@ The same becomes of a share on another desktop that ends it by itself and answer
 questions. While the screen is dark the holder asks for no share: GNOME casts nothing then, and the
 saved permission is lost with the request.
 
+In each pass the recorder asks logind which login is at the screen and whether it is locked. On a
+busy computer the answer can take longer than the two seconds that it waits. That says nothing of the
+login's end, so what logind said last goes on to count for up to a minute: the films are not cut, a
+locked screen stays locked, and a holder that waits for its next permission goes on waiting. Whose
+doing the end of a share was is decided once logind has answered. The recorder's log has a line for
+the first answer that is missing. Where logind is late before it has told of any login, the X display
+beside a compositor on Wayland is not recorded in its place. That is the one which the compositor
+runs for X programs, and it shows nothing else.
+
 A portal deletes a saved permission as soon as it is given it for a new session, and gives the next
 one with the answer that opens the session. Whoever ends the request in between has lost the
 permission. A busy computer can take many seconds for that answer, as at an unlock while a call is

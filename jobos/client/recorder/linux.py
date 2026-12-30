@@ -146,6 +146,9 @@ LIGHT_SECONDS = 2
 SCREENS_SECONDS = 2
 """How often it is looked whether the screens of a saved permission have come."""
 
+LOGIND_SECONDS = 60
+"""For how long what logind has said of the login goes on to count while it gives no answer."""
+
 EXTENSION_SECONDS = 10
 """How often the desktop is asked whether it tells its windows by now, while a feeder runs to which
 it did not."""
@@ -247,16 +250,31 @@ def _read(path: Path) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def _output(*command: str) -> str:
-    """What a system command prints, or "" when it fails or takes longer than two seconds."""
+def _ask(*command: str) -> str:
+    """What a system command prints. Raises OSError when it fails, and TimeoutError, which is one,
+    when it takes longer than two seconds."""
     try:
         return subprocess.check_output(command, text=True, stderr=subprocess.DEVNULL,
                                        timeout=2).strip()
-    except (OSError, subprocess.SubprocessError):
+    except subprocess.TimeoutExpired as late:
+        raise TimeoutError(str(late)) from late
+    except subprocess.SubprocessError as error:
+        raise OSError(str(error)) from error
+
+
+def _output(*command: str) -> str:
+    """The same for a caller to whom a failure is as if nothing was printed."""
+    try:
+        return _ask(*command)
+    except OSError:
         return ""
 
 
-def session_and_idleness() -> tuple[str, str, bool, bool]:
+class NoAnswer(Exception):
+    """logind has not told how it stands with a login that it told of before."""
+
+
+def session_and_idleness(known: str = "") -> tuple[str, str, bool, bool]:
     """The session to record, as `(id, type, locked, idle)`: this user's graphical login on a
     seat.
 
@@ -277,16 +295,33 @@ def session_and_idleness() -> tuple[str, str, bool, bool]:
     for a while.
 
     With neither, the id is "" and the type "none".
+
+    `known` is the id of the session that was found last. Where that is a login and logind gives
+    no answer about it now, as on a computer that is busy for some seconds, NoAnswer is raised:
+    that is no word of its end.
     """
-    found = ("", "none", False, False)
-    for line in _output("loginctl", "list-sessions", "--no-legend", "--no-pager").splitlines():
+    found, own = ("", "none", False, False), known.startswith(OWN_DISPLAY)
+    listed, late = "", False
+    try:
+        listed = _ask("loginctl", "list-sessions", "--no-legend", "--no-pager")
+    except OSError as error:
+        if known and not own:
+            raise NoAnswer from error
+        late = isinstance(error, TimeoutError)
+    for line in listed.splitlines():
         fields = line.split()
         if len(fields) < 2 or fields[1] != str(os.getuid()):
             continue
         sid = fields[0]
-        shown = _output("loginctl", "show-session", sid, "-p", "Seat", "-p", "Remote",
-                        "-p", "Class", "-p", "Type", "-p", "Active", "-p", "State",
-                        "-p", "LockedHint", "-p", "IdleHint")
+        try:
+            shown = _ask("loginctl", "show-session", sid, "-p", "Seat", "-p", "Remote",
+                         "-p", "Class", "-p", "Type", "-p", "Active", "-p", "State",
+                         "-p", "LockedHint", "-p", "IdleHint")
+        except OSError as error:
+            if sid == known:
+                raise NoAnswer from error
+            late = late or isinstance(error, TimeoutError)
+            continue
         props = dict(entry.split("=", 1) for entry in shown.splitlines() if "=" in entry)
         if (props.get("Remote") != "no" or not props.get("Seat") or props.get("Class") != "user"
                 or props.get("Type") not in ("wayland", "x11")
@@ -300,8 +335,12 @@ def session_and_idleness() -> tuple[str, str, bool, bool]:
         if not found[0]:
             found = (sid, props["Type"], locked, idle)
     if not found[0]:
-        display = own_display(display_environment())
-        if display:
+        env = display_environment()
+        display = own_display(env)
+        # Where logind was late, a login on Wayland can be there of which it has not told yet. The
+        # X display beside its compositor is the one that this runs for X programs, and shows
+        # nothing else.
+        if display and (own or not late or "WAYLAND_DISPLAY" not in env):
             return f"{OWN_DISPLAY}{display}", "x11", False, False
     return found
 
@@ -524,6 +563,8 @@ class Capture:
         self.pause = Path(cfg["pause_path"])
         self.session = None     # (id, type) of the session being recorded
         self.locked = False
+        self.known = ""         # the id of the session that was found last
+        self.unanswered = 0.0   # monotonic time since when logind gives no answer about it
         # Set when the desktop itself ended the share: the monotonic time from which logind is
         # asked whether a lock or a logout explains it (`_closed_by_whom`), and what the holder
         # found to explain it.
@@ -594,9 +635,32 @@ class Capture:
             env.pop(name, None)
         env.update(self.env)
 
+    def _look_at_the_session(self) -> tuple[str, str, bool]:
+        """The session to record, as `local_session` tells it.
+
+        While logind gives no answer about the login, it is that one with its lock as it was told
+        last, for `LOGIND_SECONDS`. To take it for ended would cut the films and end the holder,
+        and one that waits for the next permission would lose it with that."""
+        try:
+            found = session_and_idleness(self.known)[:3]
+        except NoAnswer:
+            t = time.monotonic()
+            if not self.unanswered:
+                from jobos.client.recorder import supervisor
+
+                self.unanswered = t
+                supervisor.log(self.video.logfh, f"logind gives no answer about the login at the "
+                                                 f"screen; what it said last counts for up to "
+                                                 f"{LOGIND_SECONDS} s")
+            if t - self.unanswered < LOGIND_SECONDS:
+                return *self.session, self.locked
+            return "", "none", False
+        self.known, self.unanswered = found[0], 0.0
+        return found
+
     def _session(self) -> None:
         """Find the session. When it has changed, end what belonged to the old one."""
-        sid, kind, self.locked = local_session()
+        sid, kind, self.locked = self._look_at_the_session()
         session = (sid, kind)
         if session != self.session:
             self.closed_at = 0.0
@@ -918,8 +982,11 @@ class Capture:
         that it ended."""
         if not self.closed_at or time.monotonic() < self.closed_at:
             return
+        try:
+            sid, kind, locked, idle = session_and_idleness(self.known)
+        except NoAnswer:
+            return      # it is asked again in the next pass, for as long as the login counts
         self.closed_at = 0.0
-        sid, kind, locked, idle = session_and_idleness()
         # Somebody who stops a share has just used the pointer, so a session that logind calls
         # idle was not stopped by its person.
         if (sid, kind) == self.session and not (locked or idle or self.why):
