@@ -79,6 +79,14 @@ class Requests(Case):
                 self.assertEqual((status, told["error"]), (400, "bad_request"))
         self.assertFalse(self.asked_for.exists())
 
+    def test_no_film_is_closed_for_a_picture_that_no_agent_is_given(self):
+        """By the setting of the job. The words are to be had as ever."""
+        self.store.job_settings.change("acme", {"agent_pictures": False}, "command")
+        status, told = self.ask({"wait": 30, "for": "picture"})
+        self.assertEqual((status, told["error"]), (409, "pictures_off"))
+        self.assertFalse(self.asked_for.exists())
+        self.assertEqual(self.ask({"for": "words"})[0], 200)
+
     def test_other_addresses_jobs_and_ways_of_asking(self):
         self.assertEqual(self.ask({"for": "words"}, path="/v1/owner/jobs/initech/now")[1]["error"],
                          "no_job")

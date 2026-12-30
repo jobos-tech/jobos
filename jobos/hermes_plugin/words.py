@@ -8,6 +8,9 @@ the words that are missing for words that were never on a screen, so what is mis
 answer as its `note` (`_note`). Where nothing is read, and the server says why, the reason stands in
 the place of an answer (`_refuse_unread`).
 
+A question about the last minutes has the server see to it first that these are there
+(`tools.up_to_now`). The note says then up to when they are.
+
 Both tools for the screens can be asked for one application (`application`). A server that is older
 than the log of the windows answers such a question for all of them, and that answer is not passed
 off as narrowed (`_about`).
@@ -26,6 +29,7 @@ from __future__ import annotations
 import json
 import math
 from itertools import pairwise
+from typing import Iterable
 
 from . import tools
 from .clock import Clock, signed
@@ -60,10 +64,6 @@ JobOS's own has the command that installs a recognizer, and between 500 and 600 
 TIMES = 3
 """How many times of one kind a note tells for a computer. It counts the others."""
 
-LATELY = 15 * 60
-"""Seconds after which the words of a time are to be there: a recording ends with its period of five
-minutes, is then sent, and is read when its turn comes."""
-
 KINDS = {"unread": "The words of these times{of} are not read",
          "in_part": "The words of these times{of} are read in part",
          "failed": "The words of these times{of} could not be read",
@@ -88,20 +88,25 @@ def activity(settings: dict, args: dict) -> dict:
     chosen = tools._client(server, args.get("computer"), known)
     changes = clock.turns(math.floor(begins), math.ceil(ends))
     app = _application(args)
+    clients = [client["id"] for client in chosen] if chosen else None
+    said = {}
+    if args.get("minutes") and ends - begins <= tools.LATELY:
+        said = tools.up_to_now(server, tools.FOR_THE_WORDS, clients)
     parts = [_about(app, server.about_job(
         "activity", start=_asked(first), end=_asked(last), offset=clock.offset(first) // 60,
-        client=[client["id"] for client in chosen] if chosen else None, app=app))
+        client=clients, app=app))
         for first, last in pairwise([begins, *changes, ends])]
     text = parts[0]["text"]
     for change, part in zip(changes, parts[1:]):
         text += f"\n{_changed(change, clock)}\n{part['text']}"
     reading, now = _in_one([part["reading"] for part in parts]), parts[-1]["now"]
     _refuse_unread(reading)
+    called = _called(server, known) if _several(known) else {}
     return {"job": server.job, "clock": clock.said, "from": tools._local(begins, clock),
             "to": tools._local(ends, clock), "now": tools._local(now, clock),
             **_narrowed_to(parts[0]), "text": text,
-            "note": _note(reading, _called(server, known) if _several(known) else {}, ends, now,
-                          clock)}
+            "note": _note(reading, called, ends, now, clock,
+                          lately=tools.behind(said, tools.FOR_THE_WORDS, called, clock))}
 
 
 def _application(args: dict) -> str | None:
@@ -348,14 +353,15 @@ def _refuse_unread(reading: dict) -> None:
 
 
 def _note(reading: dict, names: dict[str, str], end: float | None, now: float, clock: Clock,
-          deleted: bool = False, found: bool = True) -> str | None:
+          deleted: bool = False, found: bool = True, lately: Iterable[str] = ()) -> str | None:
     """What an answer cannot know, by the server's `reading` for what was asked about
     (`text_search.reading`): a remark on each line, and None where there is nothing to say.
 
     `names` has what each computer is called, by its identifier, and is empty where the job has one
     computer, which then needs no name. `end` is where what was asked about ends, None where it goes
     on. The times are by `clock`. With `deleted` those are told that a person had deleted, and where
-    no place was `found` the note says from when to when the screens are read.
+    no place was `found` the note says from when to when the screens are read. `lately` are the
+    remarks on the last minutes (`tools.behind`), where these were asked for.
 
     A note has `NOTE` characters at the most. The remarks are told in their order as far as there is
     room for them, and the last sentence counts the others.
@@ -371,6 +377,7 @@ def _note(reading: dict, names: dict[str, str], end: float | None, now: float, c
                     + _cut(sentence, SENTENCE))
     said += [f"By the server's settings the screen{of(one)} is not read."
              for one in computers if one["skipped"]]
+    said += lately
     if not any(one["recorded"] for one in computers):
         said.append(f"No screen{of(computers[0]) if len(computers) == 1 else ''} is recorded in "
                     "what was asked for.")
@@ -383,7 +390,7 @@ def _note(reading: dict, names: dict[str, str], end: float | None, now: float, c
                  f"{tools._local(one['read_to'], clock)}."
                  for one in computers if one["read_from"] is not None]
     # Where new recordings are not read, a person would wait for these words in vain.
-    if ((end is None or now - end < LATELY) and not sentence
+    if ((end is None or now - end < tools.LATELY) and not sentence and not lately
             and not all(one["skipped"] for one in computers)):
         said.append("The words of the last minutes come once their recording has arrived and is "
                     "read.")

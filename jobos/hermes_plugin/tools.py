@@ -50,6 +50,22 @@ PERIOD, LATE_SECONDS = 300, 10
 `LATE_SECONDS` later, once that of the next period has begun. Both numbers are those of
 `jobos.ring`, which this directory cannot import where Hermes has it."""
 
+LATELY = 15 * 60
+"""How many seconds back a question is one about the last minutes. What was recorded then can be on
+its way still: a recording ends with its period, is then sent, and is read when its turn comes."""
+
+WAIT = 30
+"""For how many seconds the server may wait until what was recorded up to now is there. It waits no
+longer, whatever it is asked (`jobos.server.present`)."""
+
+FOR_A_PICTURE, FOR_THE_WORDS = "picture", "words"
+"""What it is to wait for."""
+
+BEFORE_THE_END = (2, 10)
+"""How many seconds before the end of the newest recording its last picture is looked for. A
+recorder writes a picture each second at the least, and its file is closed some time after the last
+one."""
+
 SILENT_SECONDS = 180
 """A paired computer reports once a minute. What one said longer ago than this is no longer
 known to be so: it is off, asleep or offline, or JobOS does not run there."""
@@ -674,49 +690,129 @@ def screen(settings: dict, args: dict) -> dict:
             width = int(width)
         except UNREADABLE:
             raise No("`width` is a whole number of pixels.") from None
-    if args.get("at"):
-        at = _moment(str(args["at"]), "at", clock)
-    else:
-        since = int(clock.now) - NEWEST_DAYS * 24 * 3600
-        pictures = json.loads(server.about_job("segments", track="v", start=since))["segments"]
-        if chosen is not None:
-            pictures = [segment for segment in pictures if segment["client"] in chosen]
-        if not pictures:
+    at = _moment(str(args["at"]), "at", clock) if args.get("at") else None
+    said = (up_to_now(server, FOR_A_PICTURE, chosen)
+            if at is None or _is_to_come(server, at, clock, chosen) else {})
+    called = _called(server) if any(one["why"] for one in said.get("computers", ())) else {}
+    remarks = behind(said, FOR_A_PICTURE, called, clock)
+    missing = {"missing": "\n".join(remarks)} if remarks else {}
+    name, moments = pairings[0]["name"] if pairings else None, [at]
+    if at is None:
+        films = _films(server, int(clock.now) - NEWEST_DAYS * 24 * 3600, chosen)
+        if not films:
             return {"recorded": False, "note": (
                 f"Nothing was recorded in the last {NEWEST_DAYS} days. Give `at` for an older "
-                "moment; jobos_timeline says when there are recordings.")}
-        newest = max(pictures, key=lambda segment: segment["start"])
-        at = newest["start"]
+                "moment; jobos_timeline says when there are recordings."), **missing}
+        newest = max(films, key=lambda film: film.get("ended") or film["start"])
+        began, ended = newest["start"], newest.get("ended") or newest["start"]
+        moments = list(dict.fromkeys(
+            [*(max(began, ended - back) for back in BEFORE_THE_END), began]))
         if chosen is not None:
             # Of a computer's pairings, the one with the newest recording is meant, whatever
             # another of them recorded around the same time.
             chosen = [newest["client"]]
-    # By the clock that the answer names, whatever offset the argument was written with.
-    told = {"at": _exactly(_in_seconds(at), clock), "clock": clock.said}
-    try:
-        picture = server.about_job("frame", at=_in_seconds(at), width=width, client=chosen)
-        left_out = {"left_out": True} if server.left_out else {}
-    except No as no:
-        if no.more.get("code") == "several_clients":
-            raise _several(server, no.more.get("clients", [])) from None
-        if no.more.get("code") == "no_picture":
-            # Without an `error`: an agent that looks for a moment asks for several.
-            return {"recorded": False, **told, "note": str(no)}
-        if no.more.get("code") == "not_kept":
-            # The sentence names the clock of a time in it by itself: `clock` is that of `at`.
-            no.more |= told
-        if no.more.get("code") == "pictures_off":
-            raise No(NO_PICTURES, **no.more) from None
-        raise
-    name = pairings[0]["name"] if pairings else None
+        elif called:
+            name = called.get(newest["client"])     # the others may have sent less
+    for at in moments:
+        # By the clock that the answer names, whatever offset the argument was written with.
+        told = {"at": _exactly(_in_seconds(at), clock), "clock": clock.said}
+        try:
+            picture = server.about_job("frame", at=_in_seconds(at), width=width, client=chosen)
+            left_out = {"left_out": True} if server.left_out else {}
+            break
+        except No as no:
+            if no.more.get("code") == "several_clients":
+                raise _several(server, no.more.get("clients", [])) from None
+            if no.more.get("code") == "no_picture":
+                if at != moments[-1]:
+                    continue
+                if missing and any(one["why"] in ("late", "elsewhere")
+                                   for one in said["computers"]):
+                    return {**told, **missing}      # nobody knows yet whether it was recorded
+                # Without an `error`: an agent that looks for a moment asks for several.
+                return {"recorded": False, **told, "note": str(no), **missing}
+            if no.more.get("code") == "not_kept":
+                # The sentence names the clock of a time in it by itself: `clock` is that of `at`.
+                no.more |= told
+            if no.more.get("code") == "pictures_off":
+                raise No(NO_PICTURES, **no.more) from None
+            raise
     # The file is named after the pairing that was asked for. Where a name stands for
     # several pairings and the server took the one that recorded, it is the newest of them.
     path = _keep(picture, server.job, at, chosen[-1] if chosen else None, server.mcp)
     answer = {"path": str(path), **told, **left_out,
-              "note": "A JPEG file. Look at it with your image tool."}
+              "note": "A JPEG file. Look at it with your image tool.", **missing}
     if name is not None:
         answer["computer"] = name
     return answer
+
+
+def up_to_now(server: Server, what: str, clients: list[str] | None) -> dict:
+    """Have what was recorded up to this moment sent to the server, and with `FOR_THE_WORDS` read as
+    well, and wait until it is there. Returns what the server says of each of these pairings, of all
+    of the job where none is given: up to when it is there, and why no more is (`behind`).
+
+    It is empty where the server is one from before, which does not know the address, and where it
+    fails. The question itself comes after this, and has the words for whatever is wrong."""
+    try:
+        return json.loads(server.to_job("now", {"wait": WAIT, "for": what, "clients": clients}))
+    except Failed:
+        return {}
+
+
+def behind(said: dict, what: str, called: dict[str, str], clock: Clock) -> list[str]:
+    """Up to when the pictures or the words of each computer are there and why no more is, by what
+    `up_to_now` gave: a remark for each computer of which there is something to say. `called` has
+    what each is called, and is empty where the job has one.
+
+    A remark names the time of day and does not say `now`. An agent takes what it was told into its
+    next question, and that comes at another moment."""
+    remarks, now = [], said.get("now", 0)
+    ends = _local((int(now) // PERIOD + 1) * PERIOD, clock)
+    for one in said.get("computers", ()):
+        up_to, why = one["up_to"], one["why"]
+        # Where the server reads no words, every answer about them says why. Of another computer
+        # that has sent nothing in the last minutes nobody knows whether it records.
+        if (why == "unread" or why is None and what == FOR_A_PICTURE
+                or why == "elsewhere" and (up_to is None or now - up_to > LATELY)):
+            continue
+        # A computer gives itself its name, so the name is told in quotes and on one line.
+        of = f" of {called[one['client']]!r}" if one["client"] in called else ""
+        there = "" if up_to is None else f" up to {_local(up_to, clock)}"
+        if what == FOR_THE_WORDS:
+            remark = f"The screen{of} is read{there}." if there else f"No word{of} is read yet."
+        else:
+            remark = f"There are pictures{of}{there}." if there else f"No picture{of} is there yet."
+        remarks.append(remark + " " + {
+            None: "What came after that is not in this answer.",
+            "late": "What was recorded after that is on its way, and is there soon after "
+                    f"{ends} if not before.",
+            "elsewhere": "That computer sends what it records every five minutes, the next time "
+                         f"at {ends}."}.get(
+            why, f"Nothing is recorded there at the moment: its state is `{why}`."))
+    return remarks
+
+
+def _called(server: Server) -> dict[str, str]:
+    """What each computer of a job that has several is called in a remark."""
+    from . import words     # which imports this module
+
+    known = server.clients(ended=True)
+    return words._called(server, known) if words._several(known) else {}
+
+
+def _films(server: Server, since: int, clients: list[str] | None) -> list[dict]:
+    """The recordings of the screen that began at `since` or later, of these pairings or of all."""
+    found = json.loads(server.about_job("segments", track="v", start=since))["segments"]
+    return [film for film in found if clients is None or film["client"] in clients]
+
+
+def _is_to_come(server: Server, at: float, clock: Clock, clients: list[str] | None) -> bool:
+    """Whether the picture of this moment can be on its way: the moment is one of the last minutes
+    and has passed, and no recording that has arrived goes on until then."""
+    return 0 <= clock.now - at <= LATELY and all(
+        (film.get("ended") or film["start"] + PERIOD) <= at
+        for film in _films(server, int(at) - PERIOD - LATE_SECONDS, clients))
 
 
 def _client(server: Server, named, known: list[dict] | None = None) -> list[dict] | None:

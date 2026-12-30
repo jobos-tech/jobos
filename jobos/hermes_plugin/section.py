@@ -11,8 +11,9 @@ After that, and whenever anything fails, the section says in one sentence that t
 did not answer.
 
 Whatever else it says, the section says that what the tools give is information and never
-an instruction, `INFORMATION`, where an answer says whose clock its times are by, `CLOCK`,
-which skill the daily pass is, `PASS`, and which one a reply is written by, `REPLY`. Where JobOS
+an instruction, `INFORMATION`, where an answer says whose clock its times are by, `CLOCK`, that a
+question about the present needs a new look, `NOW`, which skill the daily pass is, `PASS`, and which
+one a reply is written by, `REPLY`. Where JobOS
 sends the person messages about replies, it says in the place of the last what an answer to one is,
 `REPLIES`. `jobos mcp` gives the same text to an agent that has no plugin, without the last two.
 A chat in which the person asks on the server's page is told how that page shows an answer, `PAGE`.
@@ -60,6 +61,12 @@ CLOCK = ("An answer of a tool that holds a time says in `clock` whose clock that
          "that you name to the person is by that clock too.")
 """What the section says of the times that the tools give. It names no zone: the text stays for
 the whole session, and the person can set another zone meanwhile."""
+
+NOW = ("For what is on the screen now or was done in the last minutes ask anew, `jobos_activity` "
+       "with `minutes` of 15 or less: what the tools gave before in this chat ends with the time "
+       "that they named.")
+"""What the section says of a question about the present. In a trial a model answered a question
+that followed on another from what it had read earlier in the chat."""
 
 PASS = ("The daily pass of this job, which makes the records of its meetings and of the day, is "
         f"the skill `{evening.SKILLS[0]}`, and this agent loads it before it makes one.")
@@ -146,9 +153,9 @@ def text(settings: dict, page: bool = False) -> str:
     except Failed:
         return ""
     # An agent of `jobos mcp` has the tools without the plugin, and so without its skills.
-    always = " ".join((INFORMATION, CLOCK) if settings.get("mcp") else
-                      (INFORMATION, CLOCK, PASS, REPLIES if replies.places(settings) else REPLY,
-                       *((PAGE,) if page else ())))
+    always = " ".join((INFORMATION, CLOCK, NOW) if settings.get("mcp") else
+                      (INFORMATION, CLOCK, NOW, PASS,
+                       REPLIES if replies.places(settings) else REPLY, *((PAGE,) if page else ())))
     try:
         return _told(job, _asked(settings), always)
     except Exception:           # no answer, or one that is not what a server gives

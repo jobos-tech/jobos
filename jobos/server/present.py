@@ -49,7 +49,7 @@ from typing import Callable, Collection
 
 from jobos import files, paths
 from jobos.client import describe, pairing
-from jobos.server import text_engines, timeline
+from jobos.server import job_settings, text_engines, timeline
 from jobos.server.refused import Refused
 
 PICTURE, WORDS = "picture", "words"
@@ -228,4 +228,6 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
             or not isinstance(clients, list | None)):
         raise Refused(400, "bad_request", f"`for` is `{PICTURE}` or `{WORDS}`, `wait` a number of "
                                           "seconds from 0 on, and `clients` a list")
+    if what == PICTURE:
+        job_settings.give_a_picture(handler.service.store, job)     # no agent is given one then
     return 200, asked.told(job, what, min(wait, LONGEST), clients)

@@ -92,7 +92,9 @@ class InHermes(Beside):
             CLIENTS: (200, {"clients": [LAPTOP]}), "/v1/owner/jobs": (200, {"jobs": [
                 {"slug": "acme"}]}),
             JOB + "/activity": told(), JOB + "/search": found(place()),
-            JOB + "/frame": (200, b"a picture"), JOB + "/timeline": (200, {"stretches": [
+            JOB + "/frame": (200, b"a picture"), JOB + "/segments": (200, {"segments": [
+                {"client": "c_1", "start": T - 60, "ended": T + 1}]}),
+            JOB + "/timeline": (200, {"stretches": [
                 {"client": "c_1", "start": T - 60, "end": T}]}),
             JOB + "/meetings": (200, {"meetings": [MEETING]}),
             JOB + "/meetings/m": (200, {"meeting": MEETING, "turns": []}),
@@ -382,8 +384,9 @@ class TheList(unittest.TestCase):
                 for schema, handler in zip(self.tools, self.written.handlers)}
         for name, expected in {
                 "jobos_computers": {"jobs", "clients"}, "jobos_timeline": {"timeline", "clients"},
-                "jobos_activity": {"activity", "clients"}, "jobos_search": {"search", "clients"},
-                "jobos_screen": {"segments", "frame", "clients"},
+                "jobos_activity": {"activity", "clients", "now"},
+                "jobos_search": {"search", "clients"},
+                "jobos_screen": {"segments", "frame", "clients", "now"},
                 "jobos_meetings": {"meetings", "clients"}, "jobos_said": {"said", "clients"},
                 "jobos_transcript": {"meetings", "clients"},
                 "jobos_recall": {"notes", "statements"},
