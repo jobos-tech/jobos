@@ -326,6 +326,29 @@ class InForce(Case):
                 self.assertEqual(self.names("added"), ["Signal"])
         self.assertEqual(leave_out.browsers("plain"), ["Edge", "Firefox"])
 
+    def test_on_a_mac_the_browsers_that_have_to_be_asked_stand_by_themselves(self):
+        """The helper application reads lists of texts there and nothing else. One that was built
+        before does not look at `asked`, and goes on with `private` as it is."""
+        for system, there in (("mac", True), ("windows", False), ("linux", False)):
+            with self.subTest(system):
+                self.on(system)
+                self.put()
+                self.assertIs("asked" in self.in_force(), there)
+        self.on("mac")
+        self.put()
+        found = self.in_force()
+        self.assertEqual(list(found["private"]), ["org.mozilla.firefox"])
+        self.assertEqual(sorted(found["asked"]), [
+            "com.apple.safari", "com.brave.browser", "com.google.chrome",
+            "com.microsoft.edgemac"])
+        self.assertIn(", Private Browsing", found["asked"]["com.apple.safari"]["ends"])
+        self.assertEqual(len(found["asked"]["com.apple.safari"]["starts"]), 1)
+        for one in (*found["private"].values(), *found["asked"].values()):
+            for texts in one.values():
+                self.assertEqual({list, str}, {type(texts), *map(type, texts)})
+        leave_out.leave_private_out(self.dirs, False)
+        self.assertEqual((self.in_force()["private"], self.in_force()["asked"]), ({}, {}))
+
     def test_one_of_an_older_jobos_learns_of_private_windows_also_beside_a_damaged_list(self):
         """The one in force stays then. That it says nothing of them is no word of the person's."""
         older = {"apps": [SIGNAL], "titles": [], "keep_titles": False}

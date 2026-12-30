@@ -1,13 +1,16 @@
 """Make `jobos/client/recorder/private_windows.json` anew, by which private windows are known.
 
     python3 helpers/private_windows.py --firefox PACKS --edge LOCALES --chrome LOCALES \\
-        --brave LOCALES --opera LOCALES > jobos/client/recorder/private_windows.json
+        --brave LOCALES --opera LOCALES --edge-mac RESOURCES --safari RESOURCES \\
+        > jobos/client/recorder/private_windows.json
 
 PACKS is a directory with Firefox's language packs, one `.xpi` for each language, as Mozilla
 publishes them with a release (`releases/VERSION/linux-x86_64/xpi/` on its server). It can be given
 more than once, as for a release and an extended support release. LOCALES is the directory of an
 installed browser with its texts, one `.pak` for each language: `locales`, or `localization` in
-Opera's.
+Opera's. RESOURCES is one of a Mac, which has a directory for each language: `Resources` in the
+framework that Edge's application brings, and in
+`/System/Library/PrivateFrameworks/Safari.framework`.
 
 Every mark is the end of a text that the browser itself puts together, in each language that it has:
 
@@ -18,6 +21,10 @@ Every mark is the end of a text that the browser itself puts together, in each l
 - Chrome, Brave and Opera say it only in the name that a window has for screen readers, behind
   their own name. Windows tells that name. Vivaldi has the same text and does not use it, so it is
   not here.
+- On a Mac the title that a screen reader hears is such a name. Chrome and Brave have the same texts
+  there. Edge has others than in its title elsewhere. Safari puts its text behind the title of the
+  page, and in Thai before it, which is a mark of its own (`starts`). macOS tells these titles only
+  to a program that the person has allowed it, so these browsers stand under `mac_asked`.
 
 The texts are found by what they are in English, because their numbers differ from one release to
 the next. The program needs nothing but Python and asks nothing of the network.
@@ -27,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import plistlib
 import re
 import struct
 import sys
@@ -53,12 +61,17 @@ CHROMIUM = (
     ("Edge", {"windows": ["msedge.exe"], "linux": ["microsoft-edge", "com.microsoft.edge"]},
      "$1 - [InPrivate]",
      [f"$1 - {EDGE}{channel}" for channel in ("", " Beta", " Dev", " Canary")], True),
-    ("Chrome", {"windows": ["chrome.exe"]}, "$1 (Incognito)",
+    ("Chrome", {"windows": ["chrome.exe"], "mac_asked": ["com.google.chrome"]}, "$1 (Incognito)",
      [f"$1 - Google Chrome{channel}" for channel in ("", " Beta", " Dev", " Canary")], False),
-    ("Brave", {"windows": ["brave.exe"]}, "$1 (Private)",
+    ("Brave", {"windows": ["brave.exe"], "mac_asked": ["com.brave.browser"]}, "$1 (Private)",
      [f"$1 - Brave{channel}" for channel in ("", " Beta", " Dev", " Nightly")], False),
     ("Opera", {"windows": ["opera.exe"]}, "$1 (Private)", ["$1 - Opera"], False),
+    ("Edge-Mac", {"mac_asked": ["com.microsoft.edgemac"]}, "$1 (InPrivate)",
+     [f"$1 - Microsoft Edge{channel}" for channel in ("", " Beta", " Dev", " Canary")], False),
 )
+
+SAFARI = "%@, Private Browsing"
+"""By which Safari finds its text for the title of a private window, in every language."""
 
 
 # -- the texts of a browser that is made from Chromium ---------------------------------------------
@@ -90,15 +103,17 @@ def pak(path: Path) -> dict[int, str]:
 
 
 def chromium_ends(locales: Path, private: str, names: list[str], name_last: bool) -> set[str]:
-    """What stands behind the title of the page in each language, `private` and one of `names`."""
-    english = pak(locales / "en-US.pak")
+    """What stands behind the title of the page in each language, `private` and one of `names`. On
+    a Mac each language has a directory of its own, `en.lproj` for the English."""
+    english = pak(next((one for one in (locales / "en-US.pak", locales / "en.lproj" / "locale.pak")
+                        if one.exists()), locales / "en-US.pak"))
 
     def numbers(text):
         return [number for number, one in english.items() if one == text]
     if not numbers(private) or not numbers(names[0]):
         raise ValueError(f"{locales}: the text {private!r} or {names[0]!r} is not there")
     ends = set()
-    for path in sorted(locales.glob("*.pak")):
+    for path in sorted((*locales.glob("*.pak"), *locales.glob("*.lproj/locale.pak"))):
         said = pak(path)
         for one in map(said.get, numbers(private)):
             for other in (said.get(number) for name in names for number in numbers(name)):
@@ -110,6 +125,25 @@ def chromium_ends(locales: Path, private: str, names: list[str], name_last: bool
 
 def behind_the_page(text: str) -> str:
     return text.rpartition("$1")[2].translate(DIRECTION).rstrip("\n")
+
+
+# -- the texts of Safari ---------------------------------------------------------------------------
+
+def safari_marks(resources: Path) -> tuple[set[str], set[str]]:
+    """What stands behind the title of the page in each language, and what stands before it where
+    nothing does behind it."""
+    ends, starts = set(), set()
+    for path in sorted(resources.glob("*.lproj/Localizable.strings")):
+        text = plistlib.loads(path.read_bytes()).get(SAFARI, "").translate(DIRECTION)
+        # The place of the title. In Thai it has a word more, `%[tt]@`.
+        found = re.fullmatch(r"(.*?)%(?:\[\w+\])?@(.*)", text)
+        if found and found[2]:
+            ends.add(found[2])
+        elif found and found[1]:
+            starts.add(found[1])
+    if not ends:
+        raise ValueError(f"{resources}: no language there has the text {SAFARI!r}")
+    return ends, starts
 
 
 # -- the texts of Firefox --------------------------------------------------------------------------
@@ -205,9 +239,10 @@ def written(entries: list[dict]) -> str:
         yield row
     rows = ["{", f' "from": {quoted(FROM[0])},', f' "anew": {quoted(FROM[1])},', ' "browsers": [']
     for place, entry in enumerate(entries):
-        head, first = ([f"{quoted(key)}: {quoted(value)}," for key, value in entry.items()
-                        if key != "ends" and (key == "first") is later] for later in (False, True))
-        rows += [*filled(["{" + head[0], *head[1:]], " ", "  "), *(f"   {one}" for one in first)]
+        head, own = ([f"{quoted(key)}: {quoted(value)}," for key, value in entry.items()
+                      if key != "ends" and (key in ("first", "starts")) is later]
+                     for later in (False, True))
+        rows += [*filled(["{" + head[0], *head[1:]], " ", "  "), *(f"   {one}" for one in own)]
         ends = [quoted(one) + "," for one in entry["ends"]]
         ends[-1:] = [one[:-1] for one in ends[-1:]]
         rows += ['   "ends": [', *filled(ends, "   ", "   "),
@@ -223,7 +258,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0])
     parser.add_argument("--firefox", type=Path, action="append", required=True, metavar="PACKS")
     for name, *_ in CHROMIUM:
-        parser.add_argument(f"--{name.lower()}", type=Path, required=True, metavar="LOCALES")
+        parser.add_argument(f"--{name.lower()}", type=Path, required=True,
+                            metavar="RESOURCES" if name.endswith("-Mac") else "LOCALES")
+    parser.add_argument("--safari", type=Path, required=True, metavar="RESOURCES")
     args = parser.parse_args()
     mac, other = firefox_ends(args.firefox)
     first = ["", NAME]
@@ -236,8 +273,12 @@ def main() -> int:
          "first": first, "ends": [";PrivateBrowsingAUMID", *sorted(other)]},
         {"name": "Firefox", "mac": ["org.mozilla.firefox"], "first": first, "ends": sorted(mac)}]
     for name, systems, private, names, name_last in CHROMIUM:
-        ends = chromium_ends(getattr(args, name.lower()), private, names, name_last)
-        entries.append({"name": name, **systems, "ends": sorted(ends)})
+        ends = chromium_ends(getattr(args, name.lower().replace("-", "_")), private, names,
+                             name_last)
+        entries.append({"name": name.partition("-")[0], **systems, "ends": sorted(ends)})
+    ends, starts = safari_marks(args.safari)
+    entries.append({"name": "Safari", "mac_asked": ["com.apple.safari"], "starts": sorted(starts),
+                    "ends": sorted(ends)})
     sys.stdout.reconfigure(encoding="utf-8")
     print(written(entries), end="")
     return 0

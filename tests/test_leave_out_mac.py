@@ -422,6 +422,119 @@ STORIES += [
 ]
 
 
+# -- stories: browsers that say to a screen reader alone which window is private -------------------
+
+OWL, YAK = "com.example.owl", "com.example.yak"
+HEARD = {**LISTED, "asked": {OWL: {"ends": [" - Owl (Private)"]},
+                             YAK: {"starts": ["Privately: "], "ends": [", hidden"]}}}
+
+
+def says(app, title, number, words=None, **more):
+    """A window of such a browser, with its title in the list and what it says when it is asked."""
+    return {**window(app, [100, 100, 900, 600], title=title, **more), "number": number,
+            "says": words}
+
+
+NOTES = says(OWL, "Notes", 1, "Notes - Owl", front=True)
+SECRET = says(OWL, "Mail", 2, "Mail - Owl (Private)", front=True)
+SHEET = says(OWL, "Open", 3)
+WITHOUT_SECRET = {"cut": [OWL], "keeps": {OWL: [1]}}
+
+
+def hears(*windows, allowed=True, running=(OWL, YAK, EDITOR)):
+    at, what = begin(HEARD, running, [*windows])
+    return at, {**what, "hears": allowed}
+
+
+STORIES += [
+    story("an ordinary window is asked once, whatever its title is later",
+          [hears(NOTES, window(EDITOR, WHOLE, title="Letter")), *stream(0.05, 1.95),
+           (1.0, {"windows": [says(OWL, "Mail", 1, "Mail - Owl (Private)")]})],
+          written(0.05, 1.95), 1.99, wants=False, looks=40, asked=[[0.0, OWL, [1]]]),
+    story("a private one holds the film until the filter leaves it out, and nothing is plain",
+          [hears(NOTES), *stream(0.05, 3.05), (1.0, {"windows": [SECRET, NOTES]}),
+           (1.32, WITHOUT_SECRET)],
+          written(0.05, 0.95) + written(1.45, 3.05), 3.09, wants=False, cut=1,
+          asked=[[0.0, OWL, [1]], [1.0, OWL, [2]]],
+          now={"at": 3.09, "front": {"app": OWL, "name": "Owl"}, "left_out": ["Owl (private)"],
+               "how": "cut", "since": 1.05, "seen": None, "error": ""}),
+    story("without the permission nobody is asked and it is a window like all others",
+          [hears(NOTES, allowed=False), *stream(0.05, 1.95), (1.0, {"windows": [SECRET, NOTES]})],
+          written(0.05, 1.95), 1.99, wants=False, looks=2, asked=[]),
+    story("the permission counts from the moment at which it is there",
+          [hears(SECRET, NOTES, allowed=False), *stream(0.05, 2.55), (1.02, {"hears": True})],
+          written(0.05, 1.05) + [[1.1, "plain"]], 2.59, wants=True, asked=[[1.05, OWL, [1, 2]]]),
+    story("and until it is taken away",
+          [hears(SECRET, NOTES), (0.0, WITHOUT_SECRET), *stream(0.05, 2.55),
+           (1.02, {"hears": False})],
+          written(0.15, 2.55), 2.59, wants=True, asked=[[0.0, OWL, [1, 2]]],
+          now={"at": 2.59, "front": {"app": OWL, "name": "Owl"}, "left_out": [], "how": "cut",
+               "since": None, "seen": None, "error": ""}),
+    story("a browser that hangs holds the film for a second, and is covered once it has answered",
+          [hears(NOTES), (0.5, {"answers": {OWL: None}}), *stream(0.05, 4.05),
+           (1.0, {"windows": [SECRET, NOTES]}), (3.0, {"answers": {OWL: 0.02}}),
+           (3.5, WITHOUT_SECRET)],
+          written(0.05, 0.95) + written(2.05, 3.15) + [[3.25, "plain"]] + written(3.65, 4.05), 4.09,
+          asked=[[0.0, OWL, [1]], [1.0, OWL, [2]], [2.1, OWL, [2]], [3.2, OWL, [2]]]),
+    story("one that hangs does not keep another from being asked",
+          [hears(NOTES), (0.5, {"answers": {OWL: None}}), *stream(0.05, 1.55),
+           (1.0, {"windows": [says(YAK, "Mail", 7, "Privately: Mail"), SECRET, NOTES]})],
+          written(0.05, 0.95), 1.59, asked=[[0.0, OWL, [1]], [1.0, OWL, [2]], [1.0, YAK, [7]]],
+          now={"at": 1.59, "front": {"app": OWL, "name": "Owl"}, "left_out": ["Yak (private)"],
+               "how": "cut", "since": 1.05, "seen": None, "error": ""}),
+    story("a sheet never answers: it holds the film for a second and is then asked once a second",
+          [hears(NOTES), *stream(0.05, 4.55), (1.0, {"windows": [SHEET, NOTES]})],
+          written(0.05, 0.95) + written(2.05, 4.55), 4.59, wants=False, asked=[
+              [0.0, OWL, [1]], *([round(1 + 0.15 * times, 2), OWL, [3]] for times in range(10)),
+              [3.4, OWL, [3]], [4.45, OWL, [3]]]),
+    story("a new window is asked at once and quickly also while such a sheet is there",
+          [hears(SHEET, NOTES), (3.5, {"windows": [says(OWL, "Mail", 2, ""), SHEET, NOTES]}),
+           (3.8, {"windows": [SECRET, SHEET, NOTES]})],
+          None, 5.0, wants=True, asked=[
+              [0.0, OWL, [1, 3]], *([round(times / 5, 1), OWL, [3]] for times in range(1, 10)),
+              [2.9, OWL, [3]], [3.5, OWL, [2, 3]], [3.7, OWL, [2, 3]], [3.9, OWL, [2, 3]],
+              [4.1, OWL, [3]], [4.3, OWL, [3]], [4.5, OWL, [3]], [4.7, OWL, [3]],
+              [4.9, OWL, [3]]]),
+    story("beside a private window it is not let through, because it can be that one's",
+          [hears(SECRET, NOTES), (0.0, WITHOUT_SECRET), (1.0, {"windows": [SHEET, SECRET, NOTES]})],
+          [[0.25, "single"]], 4.0, wants=False),
+    story("a menu is not asked and holds nothing",
+          [hears(NOTES), *stream(0.05, 1.95), (1.0, {"windows": [says(OWL, "", 4), NOTES]})],
+          written(0.05, 1.95), 1.99, wants=False, asked=[[0.0, OWL, [1]]]),
+    story("what a window has said counts also while it has no title",
+          [hears(SECRET, NOTES), (0.0, WITHOUT_SECRET), *stream(0.05, 1.95),
+           (1.0, {"windows": [{**SECRET, "title": ""}, NOTES]})],
+          written(0.15, 1.95), 1.99, wants=False, asked=[[0.0, OWL, [1, 2]]],
+          now={"at": 1.99, "front": {"app": OWL, "name": "Owl"}, "left_out": ["Owl (private)"],
+               "how": "cut", "since": 0.05, "seen": None, "error": ""}),
+    story("one that comes back from another space is known at once and not asked again",
+          [hears(SECRET, NOTES), (0.0, WITHOUT_SECRET), (1.0, {"windows": [NOTES]}),
+           (1.72, {"cut": []}), *stream(2.05, 4.05), (3.0, {"windows": [SECRET, NOTES]}),
+           (3.22, WITHOUT_SECRET)],
+          [[0.25, "single"], [1.95, "single"]] + written(2.05, 2.95) + written(3.35, 4.05), 4.09,
+          wants=False, asked=[[0.0, OWL, [1, 2]]]),
+    story("the name of a page makes no window a private one, and the direction of writing none an "
+          "ordinary one",
+          [hears(*({**one, "box": [300 * at, 0, 300, 300]} for at, one in enumerate((
+              says(OWL, "Mail - Owl (Private)", 1, "Mail - Owl (Private) - Owl"),
+              says(YAK, "Mail", 7, "Mail, hidden, Privately: , Hidden"),
+              says(YAK, "Mail", 8, "Mail\u200f,\u202a hidden\u202c\u200f", front=True))))),
+           (0.5, {"cut": [YAK], "keeps": {YAK: [7]}})],
+          None, 1.05, wants=False, asked=[[0.0, OWL, [1]], [0.0, YAK, [7, 8]]],
+          now={"at": 1.05, "front": {"app": YAK, "name": "Yak"}, "left_out": ["Yak (private)"],
+               "how": "cut", "since": 0.1, "seen": None, "error": ""}),
+    story("the windows of a browser that has ended are forgotten",
+          [hears(SHEET, NOTES), (2.0, {"running": [YAK, EDITOR], "windows": WORK}),
+           (2.1, {"running": [OWL, YAK, EDITOR]}), (2.3, {"windows": [SHEET]}),
+           (2.4, {"windows": [SHEET, NOTES]})],
+          None, 2.5, asked=[
+              [0.0, OWL, [1, 3]], *([round(times / 5, 1), OWL, [3]] for times in range(1, 10)),
+              [2.3, OWL, [3]], [2.4, OWL, [1, 3]]]),
+    {**story("a private window of a browser that is asked is left out of no sound",
+             [hears(SECRET, NOTES)], [], 0.95, wants=False, looks=1), "sound": True},
+]
+
+
 # -- stories: two screens, each with a stream, a filter and a judge of its own --------------------
 
 SCREENS = [[0, 0, 1920, 1080], [1920, 0, 1920, 1080]]
@@ -534,6 +647,13 @@ SEVERAL = [
           (1.22, {**LETS_THROUGH, "of": 1}), (1.52, {**LETS_THROUGH, "of": 0})],
          written(0.05, 1.05) + written(1.65, 1.95), later(0.05, 1.05) + later(1.35, 1.95), 1.99,
          wants=[False, False], cut=[1, 1]),
+    both("a window that is asked is asked once for both, and holds the film of its own screen",
+         [hears({**NOTES, "box": [0, 0, 900, 600]}), *streams(0.05, 1.95),
+          (1.0, {"windows": [{**SECRET, "box": [2000, 0, 900, 600]},
+                             {**NOTES, "box": [0, 0, 900, 600]}]}),
+          (1.22, {**WITHOUT_SECRET, "of": 1}), (1.52, {**WITHOUT_SECRET, "of": 0})],
+         written(0.05, 1.95), later(0.05, 0.95) + later(1.35, 1.95), 1.99, wants=[False, False],
+         cut=[1, 1], asked=[[0.0, OWL, [1]], [1.0, OWL, [2]]]),
 ]
 """The film of each is a list of its own here."""
 
@@ -647,6 +767,10 @@ LOGGED = [
             (6.0, {"windows": [fox("Fox", 3, front=True), PAGE]}),
             (6.3, {"windows": [fox("Letter", 3, front=True), PAGE]})], None, 9.0),
      [(0, (FOX, "Fox", "News")), (3.3, LEFT_OUT), (6.3, (FOX, "Fox", "Letter"))]),
+    (story("so it is with one that says it to a screen reader alone",
+           [begin({**HEARD, "keep_titles": True}, [OWL], [NOTES]), (0.0, {"hears": True}),
+            (3.0, {"windows": [SECRET, NOTES]}), (3.5, WITHOUT_SECRET)], None, 6.0),
+     [(0.1, (OWL, "Owl", "Notes")), (3.1, LEFT_OUT)]),
     (story("where the look fails nothing is noted",
            [begin(TITLED, windows=WRITING), *stream(0.05, 9.05), (3.0, {"windows": None}),
             (5.0, {"windows": NEWS})], None, 9.09),
@@ -770,11 +894,13 @@ class TheHelperItself(unittest.TestCase):
                 self.assertEqual(answer, {name: one[name] for name in ("seen", "left_out")})
 
     def test_each_story_has_its_film(self):
-        """The pictures, the looks and what is told, on a clock that nobody waits for."""
+        """The pictures, the looks, what is told and who is asked, on a clock that nobody waits
+        for. Of several applications that are asked at one moment none is the first."""
         for one, answer in zip(STORIES, self.judged(STORIES)):
+            answer["asked"].sort()
             with self.subTest(one["case"]):
-                for name in ("film", "looks", "wants", "cut", "now"):
-                    if name in one:
+                for name in ("film", "looks", "wants", "cut", "now", "asked"):
+                    if one.get(name) is not None:
                         self.assertEqual(answer[name], one[name], name)
 
     def test_each_story_of_two_screens_has_the_film_of_each(self):
@@ -782,7 +908,7 @@ class TheHelperItself(unittest.TestCase):
             films = [[[at, what] for at, of, what in answer["film"] if of == number]
                      for number in range(len(one["screens"]))]
             with self.subTest(one["case"]):
-                for name in ("film", "looks", "wants", "cut", "now"):
+                for name in ("film", "looks", "wants", "cut", "now", "asked"):
                     if name in one:
                         self.assertEqual({**answer, "film": films}[name], one[name], name)
 
@@ -862,6 +988,7 @@ class TheHelperItself(unittest.TestCase):
                               stdin=subprocess.DEVNULL, timeout=60)
         self.assertEqual(json.loads(done.stdout)["leaves_out"], 2)
         self.assertIs(json.loads(done.stdout)["every_screen"], True)
+        self.assertIsInstance(json.loads(done.stdout)["hears_titles"], bool)
 
     def test_the_windows_of_this_mac_are_told_with_the_fields_of_a_window(self):
         done = subprocess.run([self.program, "windows"], capture_output=True,

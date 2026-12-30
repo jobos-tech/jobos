@@ -129,7 +129,7 @@
     ": [InPrivate]: Microsoft\u200b Edge Beta", ": [InPrivate]: Microsoft\u200b Edge Canary",
     ": [InPrivate]: Microsoft\u200b Edge Dev"
    ]},
-  {"name": "Chrome", "windows": ["chrome.exe"],
+  {"name": "Chrome", "windows": ["chrome.exe"], "mac_asked": ["com.google.chrome"],
    "ends": [
     " - Chrome (시크릿 모드)", " - Chrome Canary (시크릿 모드)", " - Chrome 베타 (시크릿 모드)",
     " - Google Chrome (Anonimno)", " - Google Chrome (Anonymní režim)",
@@ -231,7 +231,7 @@
     "– „Google Chrome““ (Inkognito)", "“ – „Google Chrome Beta““ (Inkognito)",
     "“ – „Google Chrome Canary““ (Inkognito)", "“ – „Google Chrome Dev““ (Inkognito)"
    ]},
-  {"name": "Brave", "windows": ["brave.exe"],
+  {"name": "Brave", "windows": ["brave.exe"], "mac_asked": ["com.brave.browser"],
    "ends": [
     " - Beta ya Brave (Faragha)", " - Brave (Faragha)", " - Brave (Gizli)",
     " - Brave (Incógnito)", " - Brave (Kişisel)", " - Brave (Maxfiy)",
@@ -313,6 +313,46 @@
     " – Opera (Privé)", " – Opera (privat)", " – Opera (privátne)", " – Opera (prywatne)",
     " – Opera (Таен)", " – Opera (конфіденційно)", " – „Opera“ (privatusis)",
     "- Opera (தனிப்பட்ட)", "\u00a0–\u00a0Opera (yksityinen)"
+   ]},
+  {"name": "Edge", "mac_asked": ["com.microsoft.edgemac"],
+   "ends": [
+    " - Microsoft Edge (InPrivate)", " - Microsoft Edge Beta (InPrivate)",
+    " - Microsoft Edge Beta ሰርጥ (InPrivate)", " - Microsoft Edge Canary (InPrivate)",
+    " - Microsoft Edge Dev (InPrivate)", " - Microsoft Edge பீட்டா (InPrivate)",
+    " - نسخه بتای Microsoft Edge (InPrivate)", " -Microsoft Edge (InPrivate)",
+    " -Microsoft Edge Beta (InPrivate)", " -Microsoft Edge Canary (InPrivate)",
+    " -Microsoft Edge DEV (InPrivate)", " -Microsoft Edge Dev (InPrivate)",
+    " – Microsoft Edge (InPrivate)", " – Microsoft Edge (inPrivate)",
+    " – Microsoft Edge (v režime InPrivate)", " – Microsoft Edge Beta (InPrivate)",
+    " – Microsoft Edge Beta (inPrivate)", " – Microsoft Edge Beta (v režime InPrivate)",
+    " – Microsoft Edge Canary (InPrivate)", " – Microsoft Edge Canary (inPrivate)",
+    " – Microsoft Edge Canary (v režime InPrivate)", " – Microsoft Edge Dev (InPrivate)",
+    " – Microsoft Edge Dev (inPrivate)", " – Microsoft Edge Dev (v režime InPrivate)",
+    " – Microsoft Edge béta (InPrivate)", " – „Microsoft Edge Beta“ („InPrivate“)",
+    " – „Microsoft Edge Canary“ („InPrivate“)", " – „Microsoft Edge Dev“ („InPrivate“)",
+    " – „Microsoft Edge“ („InPrivate“)", " — Microsoft Edge (InPrivate)",
+    " — Microsoft Edge Beta (InPrivate)", " — Microsoft Edge Canary (InPrivate)",
+    " — Microsoft Edge Dev (InPrivate)", " —— Microsoft Edge Canary (InPrivate)",
+    "-Microsoft Edge (InPrivate)", "-Microsoft Edge Beta (InPrivate)",
+    "-Microsoft Edge Canary (InPrivate)", "-Microsoft Edge Dev (InPrivate)",
+    ": Microsoft Edge (InPrivate)", ": Microsoft Edge (inPrivate)",
+    ": Microsoft Edge Beta (InPrivate)", ": Microsoft Edge Beta (inPrivate)",
+    ": Microsoft Edge Canary (InPrivate)", ": Microsoft Edge Canary (inPrivate)",
+    ": Microsoft Edge Dev (InPrivate)", ": Microsoft Edge Dev (inPrivate)",
+    "\u00a0— Microsoft Edge Beta (InPrivate)"
+   ]},
+  {"name": "Safari", "mac_asked": ["com.apple.safari"],
+   "starts": ["ท่องเว็บแบบส่วนตัวเรื่อง"],
+   "ends": [
+    " con navegación privada", ", Duyệt riêng tư", ", Navegação Privada", ", Pelayaran Peribadi",
+    ", Penelusuran Pribadi", ", Privat nettlesing", ", Private Browsing", ", anonymné prezeranie",
+    ", anonymní procházení", ", navegació privada", ", navegación privada", ", navegação privada",
+    ", navigare privată", ", navigation privée", ", navigazione privata", ", privat browser",
+    ", privat surfning", ", privatno pretraživanje", ", privát böngészés", ", privémodus",
+    ", przeglądanie prywatne", ", yksityinen selaus", ", zasebno brskanje", ", Özel Dolaşma",
+    ", Ιδιωτική περιήγηση", ", приватний перегляд", ", частный доступ", ", בגלישה פרטית",
+    ", गोपनीय ब्राउज़िंग", ", „Privates Surfen“", ", 개인정보 보호 브라우징", "، التصفح الخاص",
+    "、プライベートブラウズ", "，「私密瀏覽」", "，无痕浏览", "，私密瀏覽"
    ]}
  ]
 }

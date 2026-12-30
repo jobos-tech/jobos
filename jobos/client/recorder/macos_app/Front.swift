@@ -6,8 +6,10 @@
 // {"com.example.browser": {"ends": [" - Private"], "first": ["Browser"]}}}. A window is left out
 // when its application is among `apps`, when its title has a word of `titles`, both in small
 // letters, or when it is of a browser of `private` and its title has one of the `ends` of a private
-// window. One that has a title of `first` has not said yet which kind it is. `keep_titles` is
-// whether the log of the windows keeps their titles (Log.swift).
+// window. One that has a title of `first` has not said yet which kind it is. `asked` has browsers
+// of the same form that say it to a screen reader alone (Titles.swift). They count only while macOS
+// lets this program hear that. `keep_titles` is whether the log of the windows keeps their titles
+// (Log.swift).
 //
 // The rule by which a window can be seen is the same on every system. It is written here and in
 // jobos/client/recorder/front.py, and the cases of tests/front_cases.json hold the two together:
@@ -69,8 +71,9 @@ struct Window {
     let box: Box
     let solid: Bool         // whether nothing behind it shows through it
     let front: Bool         // whether it takes what is typed
-    var process: pid_t = 0  // whose it is. This and its number are for this program alone
+    var process: pid_t = 0  // whose it is. This and what follows are for this program alone
     var number: CGWindowID = 0
+    var said = Said.notAsked    // to a screen reader, where its application is asked for that
 
     /// It as `JobOS windows` tells it.
     var fields: [String: Any] {
@@ -107,9 +110,11 @@ struct List: Equatable {
     var apps: Set<String> = []
     var titles: [String] = []
     var keepsTitles = false
-    // By the browser: the ends of the title of a private window, and the titles of a new one.
-    var ends: [String: [String]] = [:]
+    // By the browser: the marks in the title of a private window, and the titles of a new one.
+    var marks: [String: Marks] = [:]
     var first: [String: Set<String>] = [:]
+    // The browsers whose windows say it to a screen reader alone, with the marks of what they say.
+    var asked: [String: Marks] = [:]
 
     /// The list that a JSON object holds, or nil where it is none.
     init?(_ fields: Any?) {
@@ -118,35 +123,46 @@ struct List: Equatable {
         (self.apps, self.titles) = (Set(apps), titles)
         keepsTitles = fields["keep_titles"] as? Bool ?? false
         let browsers = fields["private"] as? [String: [String: [String]]] ?? [:]
-        ends = browsers.mapValues { ($0["ends"] ?? []).filter { !$0.isEmpty } }
+        marks = browsers.mapValues(Marks.init)
         first = browsers.mapValues { Set($0["first"] ?? []) }
+        asked = (fields["asked"] as? [String: [String: [String]]] ?? [:]).mapValues(Marks.init)
+    }
+
+    /// The list as it counts by whether macOS lets this program hear what windows say to a screen
+    /// reader. Without that the windows of the browsers under `asked` are like all others.
+    func hearing(_ allowed: Bool) -> List {
+        var list = self
+        if !allowed { list.asked = [:] }
+        return list
     }
 
     func has(_ app: String) -> Bool { apps.contains(app.lowercased()) }
 
     /// Whether it is a browser of which private windows are left out.
-    func knows(_ app: String) -> Bool { ends[app.lowercased()] != nil }
-
-    /// Whether a browser says by the end of the title that the window is a private one. The end is
-    /// compared character by character, without the marks for the direction of writing.
-    func isPrivate(_ window: Window) -> Bool {
-        guard let ends = ends[window.app.lowercased()] else { return false }
-        var title = String.UnicodeScalarView()
-        title.append(contentsOf: window.title.unicodeScalars.filter {
-            switch $0.value {
-            case 0x200E, 0x200F, 0x202A...0x202E, 0x2066...0x2069: return false
-            default: return true
-            }
-        })
-        return ends.contains {
-            String(title).range(of: $0, options: [.literal, .anchored, .backwards]) != nil
-        }
+    func knows(_ app: String) -> Bool {
+        marks[app.lowercased()] != nil || asked[app.lowercased()] != nil
     }
 
-    /// Whether the title is one that every window of this browser has at first. A menu and a tip
-    /// have none at all, and nobody waits for them.
+    /// Whether a browser says that its window is a private one: to a screen reader, where it is
+    /// asked for that, and otherwise in the title.
+    func isPrivate(_ window: Window) -> Bool {
+        window.said == .itIsPrivate
+            || marks[window.app.lowercased()]?.are(in: window.title) ?? false
+    }
+
+    /// Whether the window has yet to say what it is: it was asked and has not answered, or its
+    /// title is one that every window of this browser has at first. A menu and a tip have none at
+    /// all, and nobody waits for them.
     func isOpen(_ window: Window) -> Bool {
-        !window.title.isEmpty && first[window.app.lowercased()]?.contains(window.title) ?? false
+        window.said == .nothingYet || !window.title.isEmpty
+            && first[window.app.lowercased()]?.contains(window.title) ?? false
+    }
+
+    /// Whether a window of a browser is known for an ordinary one. One that never says what it is
+    /// can belong to a private one, as a sheet does.
+    func isOrdinary(_ window: Window) -> Bool {
+        asked[window.app.lowercased()] != nil ? window.said == .ordinary
+            : !window.title.isEmpty && !isPrivate(window)
     }
 
     func names(_ window: Window) -> Bool {
@@ -558,8 +574,7 @@ final class Judge {
         }.map(\.process))
         return Dictionary(grouping: known.filter { browsers.contains($0.process) }, by: \.process)
             .mapValues { all in
-                Set(all.filter { !$0.title.isEmpty && !list.isPrivate($0) && !waits($0, now) }
-                    .map(\.number))
+                Set(all.filter { list.isOrdinary($0) && !waits($0, now) }.map(\.number))
             }
     }
 
@@ -803,14 +818,22 @@ func leaveOut(_ directory: String, of captures: [Capture]) {
     }
     let screen = Screen(pixels: boxes.dropFirst().reduce(boxes[0]) { $0.around($1) },
                         scale: main.scale)
+    // Each question to a browser runs on a thread that nothing else waits for.
+    let heard = Titles(moment) { process, windows, then in
+        DispatchQueue.global(qos: .userInitiated).async { then(titles(of: process, windows)) }
+    }
     let looks = Looks(boxes, moment, log, pictures: pictures) {
-        captures.count > 1 && places() != first ? nil : look(screen, applications)
+        captures.count > 1 && places() != first ? nil : look(screen, applications).map(heard.told)
     }
-    let list = files.list()
-    for (one, judge) in zip(captures, looks.judges) {
-        one.judge = judge
-        judge.take(list)
+    /// The list as it is now, for all that go by it. The answer says whether it is another one. It
+    /// is that also where macOS lets this program hear the titles from now on, or no longer.
+    func takeList() -> Bool {
+        let list = files.list()?.hearing(pictures && hearsTitles())
+        if let list { heard.take(list.asked) }
+        return looks.judges.map { $0.take(list) }.contains(true)
     }
+    for (one, judge) in zip(captures, looks.judges) { (one.judge, one.heard) = (judge, heard) }
+    _ = takeList()
     func cutAnew() { captures.forEach { $0.cutAnew() } }
     // Not the notification of a start, which macOS does not send for an application without an
     // icon in the Dock. This one is told while the main thread runs its event loop.
@@ -819,6 +842,7 @@ func leaveOut(_ directory: String, of captures: [Capture]) {
         let running = Dictionary(all.runningApplications.map {
             ($0.processIdentifier, $0.bundleIdentifier ?? $0.localizedName ?? "")
         }) { $1 }
+        heard.runs(Set(running.keys))
         looks.judges.forEach { $0.runs(running) }
         cutAnew()
     })
@@ -851,10 +875,7 @@ func leaveOut(_ directory: String, of captures: [Capture]) {
         }
         if !found && !second { return }
         disk.async {
-            let list = files.list()
-            if looks.judges.map({ $0.take(list) }).contains(true) {
-                DispatchQueue.main.async(execute: cutAnew)
-            }
+            if takeList() { DispatchQueue.main.async(execute: cutAnew) }
             if pictures { files.keep(looks.told(Date().timeIntervalSince1970)) }
             log?.write()
         }
@@ -930,7 +951,8 @@ extension Capture {
             out = cutOut.filter { judge.lists($0.key) }
             for one in judge.listed(content.applications) { out[one.processID] = one }
             if film != nil {
-                kept = judge.apart(content.windows.map(Window.init))
+                let windows = content.windows.map(Window.init)
+                kept = judge.apart(heard?.known(windows) ?? windows)
                 for one in content.applications where kept[one.processID] != nil {
                     out[one.processID] = one
                 }
@@ -1005,6 +1027,12 @@ func screens(_ one: [String: Any]) -> [Box]? {
 /// 10:15 on 14 March 2026 in UTC. A window is of the process of its application, or of that of the
 /// application `process_of`. With `sound` it is the story of the stream of the sound.
 ///
+/// `hears` is whether macOS lets the program hear what windows say to a screen reader. Without that
+/// word it does not. A window can have what it `says` there, and an answer has what was so when the
+/// question came. `answers` has for an application how many seconds it takes for one from then on,
+/// a fiftieth without that word. With null it gives none, which is known after `answerSeconds`. The
+/// story's answer has each question as `asked`: its moment, the application and the windows.
+///
 /// Where the case has several `screens`, a step with `of` is for the screen with that number alone:
 /// its picture, or the filter of its stream. In the film the number then stands behind the moment,
 /// and `wants` and `cut` have an answer for each screen.
@@ -1014,7 +1042,9 @@ func filmed(_ one: [String: Any]) -> [String: Any] {
     let several = one["screens"] != nil
     var now = 0.0, windows: [Window]? = [], count = 0, beats = 0, film: [[Any]] = []
     var singles: [(at: Double, here: () -> Void)] = [], takes: Double? = 0.05
-    var numbers: [String: pid_t] = [:]
+    var answers: [(at: Double, here: () -> Void)] = [], takesFor: [String: Double?] = [:]
+    var numbers: [String: pid_t] = [:], list: Any?, hears = false
+    var says: [CGWindowID: String] = [:], asked: [[Any]] = []
     func rounded(_ value: Double) -> Double { (value * 1000).rounded() / 1000 }
     func number(_ app: String) -> pid_t {
         let known = numbers[app.lowercased()] ?? pid_t(numbers.count + 1)
@@ -1022,9 +1052,16 @@ func filmed(_ one: [String: Any]) -> [String: Any] {
         return known
     }
     let log = (one["log"] as? String).map { WindowLog($0) { 1773483300 + now } }
+    let heard = Titles({ now }) { process, windows, then in
+        let app = numbers.first { $0.value == process }!.key
+        asked.append([rounded(now), app, windows.sorted().map(Int.init)])
+        let seconds = takesFor[app] ?? 0.02
+        let told = seconds == nil ? nil : says.filter { windows.contains($0.key) }
+        answers.append((now + (seconds ?? Double(answerSeconds)), { then(told) }))
+    }
     let looks = Looks(boxes, { now }, log, pictures: one["sound"] == nil) {
         count += 1
-        return windows
+        return windows.map(heard.told)
     }
     let made = looks.judges.enumerated().map { number, judge in
         func wrote(_ what: Any) {
@@ -1038,13 +1075,25 @@ func filmed(_ one: [String: Any]) -> [String: Any] {
     while true {
         let step = steps.first?["at"] as? Double ?? .infinity
         let picture = singles.first?.at ?? .infinity
-        now = min(step, picture, Double(beats) / 10)
+        answers.sort { $0.at < $1.at }
+        let answer = answers.first?.at ?? .infinity
+        now = min(step, picture, answer, Double(beats) / 10)
         if now > until { break }
         if step == now {
             let step = steps.removeFirst(), of = step["of"] as? Int
-            if let list = step["list"] { looks.judges.forEach { $0.take(List(list)) } }
+            if let word = step["hears"] { hears = word as? Bool ?? false }
+            if let word = step["list"] { list = word }
+            if step["list"] != nil || step["hears"] != nil {
+                let list = List(list)?.hearing(hears)
+                if let list { heard.take(list.asked) }
+                looks.judges.forEach { $0.take(list) }
+            }
+            for (app, seconds) in step["answers"] as? [String: Any] ?? [:] {
+                takesFor[app] = .some(seconds as? Double)
+            }
             if let running = step["running"] as? [String] {
                 let numbers = running.map { (number($0), $0) }
+                heard.runs(Set(numbers.map(\.0)))
                 looks.judges.forEach { $0.runs(Dictionary(uniqueKeysWithValues: numbers)) }
             }
             if let seen = step["windows"] {
@@ -1052,6 +1101,7 @@ func filmed(_ one: [String: Any]) -> [String: Any] {
                     var one = Window($0)
                     one.process = number($0["process_of"] as? String ?? one.app)
                     one.number = $0["number"] as? CGWindowID ?? 0
+                    says[one.number] = $0["says"] as? String
                     return one
                 }
             }
@@ -1069,6 +1119,8 @@ func filmed(_ one: [String: Any]) -> [String: Any] {
             if let taken = step["picture"] as? Double { made[of ?? 0].arrived(taken, taken) }
         } else if picture == now {
             singles.removeFirst().here()
+        } else if answer == now {
+            answers.removeFirst().here()
         } else {
             _ = looks.beat(beats % 10 == 0)
             beats += 1
@@ -1080,7 +1132,7 @@ func filmed(_ one: [String: Any]) -> [String: Any] {
     let told = looks.told(now).mapValues { ($0 as? Double).map(rounded) ?? $0 }
     let wants = looks.judges.map(\.needsCut), cut = looks.judges.map(\.leavesOut.count)
     return ["film": film, "looks": count, "wants": several ? wants : wants[0],
-            "cut": several ? cut : cut[0], "now": told]
+            "cut": several ? cut : cut[0], "now": told, "asked": asked]
 }
 
 /// The windows of a case that can be seen on one of its screens, and those of them that its list

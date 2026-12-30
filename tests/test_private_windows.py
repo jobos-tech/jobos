@@ -8,6 +8,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import plistlib
 import struct
 import sys
 import tempfile
@@ -50,12 +51,42 @@ SEEN = (
     ("mac", "org.mozilla.firefox", "Private Browsing explained", False),
 )
 
+HEARD = (
+    # The same of what a window on a Mac says to a screen reader.
+    ("com.apple.Safari", "Start Page, Private Browsing", True),
+    ("com.apple.Safari", "Shelves, Private Browsing", True),
+    ("com.apple.Safari", "Shelves", False),
+    ("com.apple.Safari", "Private Browsing explained", False),
+    ("com.apple.Safari", "\u200fShelves, \u05d1\u05d2\u05dc\u05d9\u05e9\u05d4 "
+                         "\u05e4\u05e8\u05d8\u05d9\u05ea", True),
+    ("com.google.Chrome", "Untitled - Google Chrome (Incognito)", True),
+    ("com.google.Chrome", "New Incognito Tab - Google Chrome (Incognito)", True),
+    ("com.google.Chrome", "Shelves - Google Chrome", False),
+    ("com.google.Chrome", "Shelves - Google Chrome (\u05d2\u05dc\u05d9\u05e9\u05d4 "
+                          "\u05d1\u05e1\u05ea\u05e8)", True),
+    ("com.microsoft.edgemac", "Shelves - Microsoft Edge (InPrivate)", True),
+    ("com.microsoft.edgemac", "Shelves \u200f- Microsoft Edge\u200f (InPrivate)", True),
+    ("com.microsoft.edgemac", "Shelves - Microsoft Edge", False),
+    ("com.brave.Browser", "Shelves - Brave (Private)", True),
+    ("com.brave.Browser", "Shelves - Brave (\u05d2\u05dc\u05d9\u05e9\u05d4 "
+                          "\u05d1\u05e1\u05ea\u05e8)", True),
+    ("com.brave.Browser", "Shelves - Brave", False),
+)
+
 
 def known(system):
     """What the file says of the browsers of a system, as `front/list.json` has it."""
     return {app: {"ends": one["ends"], "first": one.get("first", [])}
             for one in json.loads(FILE.read_text("utf-8"))["browsers"]
             for app in one.get(system, ())}
+
+
+def heard():
+    """What it says of the browsers on a Mac whose windows say it to a screen reader alone, as
+    `front.is_private` takes it."""
+    return {app: {"ends": one["ends"], "starts": one.get("starts", []), "first": [], "asked": True}
+            for one in json.loads(FILE.read_text("utf-8"))["browsers"]
+            for app in one.get("mac_asked", ())}
 
 
 def window(app, title="", *, box=(0, 0, 900, 600), solid=True, mark="", new=False):
@@ -103,6 +134,28 @@ class TheFile(unittest.TestCase):
                 self.assertIs(front.is_private(one, listed), private)
                 self.assertFalse(front.is_private(window(app, title), listed), "the title alone")
 
+    def test_the_title_for_a_screen_reader_tells_a_private_window_on_a_mac(self):
+        """The one in the list of windows is that of the page alone, whatever that is called."""
+        listed = {"apps": [], "titles": [], "private": heard()}
+        for app, said, private in HEARD:
+            with self.subTest(app=app, said=said):
+                self.assertIs(front.is_private(window(app, "Shelves", mark=said), listed), private)
+                self.assertFalse(front.is_private(window(app, said), listed), "its title alone")
+                self.assertFalse(front.is_private(window(app, said, mark=None), listed))
+                self.assertFalse(front.is_private(window("org.mozilla.firefox", mark=said),
+                                                  {**listed, "private": known("mac")}))
+
+    def test_the_mark_can_stand_before_the_title_of_the_page(self):
+        [start] = heard()["com.apple.safari"]["starts"]
+        listed = {"apps": [], "titles": [], "private": heard()}
+        for said, private in ((f"{start}Shelves", True), (f"\u200f{start}\u200fShelves", True),
+                              (f"Shelves {start}", False), (start[:-1], False)):
+            with self.subTest(said):
+                one = window("com.apple.Safari", "Shelves", mark=said)
+                self.assertIs(front.is_private(one, listed), private)
+        self.assertFalse(front.is_private(window("com.google.Chrome", mark=f"{start}Shelves"),
+                                          listed), "no other browser has one there")
+
     def test_no_page_makes_an_ordinary_window_a_private_one(self):
         """Whatever it is called, also as a private window ends in some language: the browser puts
         the end of an ordinary window behind it. On a Mac Firefox puts nothing there."""
@@ -119,16 +172,25 @@ class TheFile(unittest.TestCase):
             for end in browsers[app]["ends"]:
                 for one in (window(app, end + behind), window(app, "x", mark=end + behind)):
                     self.assertFalse(front.is_private(one, listed), (app, end))
+        listed = {"apps": [], "titles": [], "private": heard()}
+        for app, behind in (("com.google.chrome", " - Google Chrome"),
+                            ("com.microsoft.edgemac", " - Microsoft Edge"),
+                            ("com.brave.browser", " - Brave")):
+            self.assertGreater(len(heard()[app]["ends"]), 30)
+            for end in heard()[app]["ends"]:
+                self.assertFalse(front.is_private(window(app, end, mark=end + behind), listed),
+                                 (app, end))
 
     def test_every_end_can_be_compared(self):
         """None is empty, which every title would end with, or has a mark for the direction of
         writing, which the rule takes out of the title alone."""
-        for system in ("mac", "windows", "linux"):
-            for app, one in known(system).items():
+        for browsers in (*map(known, ("mac", "windows", "linux")), heard()):
+            for app, one in browsers.items():
                 self.assertEqual(app, app.lower())
                 self.assertEqual(sorted(set(one["ends"])), sorted(one["ends"]))
-                for end in one["ends"]:
-                    self.assertGreater(len(end), 6, (app, end))
+                for end in (*one["ends"], *one.get("starts", ())):
+                    # Those of Safari are the shortest, with four signs of Chinese and a comma.
+                    self.assertGreater(len(end), 4 if app == "com.apple.safari" else 6, (app, end))
                     self.assertEqual(end, end.translate(front.DIRECTION))
 
     def test_each_system_has_the_browsers_whose_windows_tell_it(self):
@@ -137,6 +199,8 @@ class TheFile(unittest.TestCase):
         self.assertEqual(names, {
             "mac": ["Firefox"], "windows": ["Firefox", "Edge", "Chrome", "Brave", "Opera"],
             "linux": ["Firefox", "Edge"]})
+        self.assertEqual(sorted(heard()), ["com.apple.safari", "com.brave.browser",
+                                           "com.google.chrome", "com.microsoft.edgemac"])
 
 
 class TheRule(unittest.TestCase):
@@ -263,6 +327,36 @@ class TheProgram(unittest.TestCase):
             (place / f"{language.replace('_', '-')}.pak").write_bytes(data)
         return place
 
+    def resources(self, name, /, **languages):
+        """A directory of a Mac, with a directory in it for each language."""
+        place = self.root / name
+        for language, (file, data) in languages.items():
+            (place / f"{language}.lproj").mkdir(parents=True)
+            (place / f"{language}.lproj" / file).write_bytes(data)
+        return place
+
+    def safari(self, **languages):
+        return self.resources("safari", **{
+            language: ("Localizable.strings", plistlib.dumps(
+                {"Open": "Open", **({"%@, Private Browsing": text} if text else {})}))
+            for language, text in languages.items()})
+
+    def test_safari_in_every_language_that_has_the_text(self):
+        ends, starts = self.program.safari_marks(self.safari(
+            en="%@, Private Browsing", he="\u200f%@, \u200f\u05e4\u05e8\u05d8\u05d9\u05ea",
+            th="\u0e2a\u0e48\u0e27\u0e19\u0e15\u0e31\u0e27%[tt]@", es="%@ con", xx="", yy="Private",
+            zz="%@"))
+        self.assertEqual(ends, {", Private Browsing", ", \u05e4\u05e8\u05d8\u05d9\u05ea", " con"})
+        self.assertEqual(starts, {"\u0e2a\u0e48\u0e27\u0e19\u0e15\u0e31\u0e27"})
+        with self.assertRaisesRegex(ValueError, "no language there has the text"):
+            self.program.safari_marks(self.root)
+
+    def test_a_browser_that_is_made_from_chromium_on_a_mac(self):
+        place = self.resources("mac", en=("locale.pak", pak({7: "$1 (P)", 9: "$1 - Brand"})),
+                               de=("locale.pak", pak({7: "$1 (Privat)", 9: "$1 \u2013 Brand"})))
+        self.assertEqual(self.program.chromium_ends(place, "$1 (P)", ["$1 - Brand"], False),
+                         {" - Brand (P)", " \u2013 Brand (Privat)"})
+
     def test_firefox_in_every_language_that_has_the_messages(self):
         mac, other = self.program.firefox_ends([self.packs(
             en=(BRAND, TITLES.format("Private Browsing")), cs=WITH_CASES,
@@ -324,6 +418,9 @@ class TheProgram(unittest.TestCase):
                 ("opera", ("$1 (Private)", "$1 - Opera"))):
             self.locales(name, en_US=pak(dict(enumerate(texts, 1)), wide=name == "edge"))
             words += [f"--{name}", str(self.root / name)]
+        words += ["--edge-mac", str(self.resources("edge-mac", en=("locale.pak", pak(
+            {1: "$1 (InPrivate)", 2: "$1 - Microsoft Edge"}, wide=True)))),
+            "--safari", str(self.safari(en="%@, Private Browsing", th="Privat %@"))]
         out = io.TextIOWrapper(io.BytesIO(), encoding="ascii")
         with mock.patch.object(sys, "argv", words), contextlib.redirect_stdout(out):
             self.assertEqual(self.program.main(), 0)
@@ -335,7 +432,9 @@ class TheProgram(unittest.TestCase):
             ("Edge", [f" - [InPrivate] - {EDGE}", f" - [InPrivate] - {EDGE} Beta"]),
             ("Chrome", [" - Google Chrome (Incognito)", " - Google Chrome Dev (Incognito)"]),
             ("Brave", [" - Brave (Private)", " - Brave Nightly (Private)"]),
-            ("Opera", [" - Opera (Private)"])])
+            ("Opera", [" - Opera (Private)"]), ("Edge", [" - Microsoft Edge (InPrivate)"]),
+            ("Safari", [", Private Browsing"])])
+        self.assertEqual([one["starts"] for one in browsers if "starts" in one], [["Privat "]])
         self.assertEqual([(one.get("windows"), one.get("linux"), one.get("mac"))
                           for one in browsers],
                          [(["firefox.exe"], ["firefox", "firefox-esr", "firefox_firefox",
@@ -343,7 +442,11 @@ class TheProgram(unittest.TestCase):
                           (None, None, ["org.mozilla.firefox"]),
                           (["msedge.exe"], ["microsoft-edge", "com.microsoft.edge"], None),
                           *(([f"{name}.exe"], None, None) for name in ("chrome", "brave",
-                                                                         "opera"))])
+                                                                         "opera")),
+                          (None, None, None), (None, None, None)])
+        self.assertEqual([one.get("mac_asked") for one in browsers],
+                         [None, None, None, ["com.google.chrome"], ["com.brave.browser"], None,
+                          ["com.microsoft.edgemac"], ["com.apple.safari"]])
 
 
 if __name__ == "__main__":

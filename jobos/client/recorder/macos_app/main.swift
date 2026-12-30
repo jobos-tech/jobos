@@ -21,11 +21,13 @@
 //   JobOS users                         the processes that listen to a microphone or play now, as
 //                                       one line of JSON (Calls.swift)
 //   JobOS state                         what macOS allows this application, as one line of JSON:
-//                                       {"every_screen":true,"leaves_out":2,
+//                                       {"every_screen":true,"hears_titles":false,"leaves_out":2,
 //                                       "microphone":"granted","screen":true}. The microphone is
-//                                       "granted", "denied" or "unknown", and the first two say
-//                                       that this program can record several screens and that it
-//                                       knows the list of what is left out
+//                                       "granted", "denied" or "unknown". `every_screen` and
+//                                       `leaves_out` say that this program can record several
+//                                       screens and that it knows the list of what is left out,
+//                                       and `hears_titles` whether it may hear what windows say to
+//                                       a screen reader (Titles.swift)
 //   JobOS                               ask the person for what is missing, also with any word
 //                                       that begins with a hyphen
 //   JobOS agent PLIST                   whether macOS starts the launchd agent of the file PLIST
@@ -154,6 +156,7 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     // what decides which pictures are written.
     var judge: Judge?
     var film: Film<CVPixelBuffer>?
+    var heard: Titles?      // what browsers say of their windows to a screen reader
     /// What macOS was asked for on the main queue and has not answered yet: a single picture, or
     /// another filter.
     let asked = DispatchGroup()
@@ -603,7 +606,7 @@ func microphoneState() -> String {
 func state() -> [String: Any] {
     // 1 stands for the applications of the list alone, 2 for the private windows of browsers too.
     ["screen": CGPreflightScreenCaptureAccess(), "microphone": microphoneState(), "leaves_out": 2,
-     "every_screen": true]
+     "every_screen": true, "hears_titles": hearsTitles()]
 }
 
 /// What a process that has just started is told. A process that runs already keeps getting the

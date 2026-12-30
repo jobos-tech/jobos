@@ -20,7 +20,9 @@ directory:
                 private windows are known (`is_private`, `undecided`). The names and the words are
                 in small letters. The recorder and the command that changes the list write it, and
                 every judge reads it. The one that an older JobOS has written has no `private`, and
-                JobOS's own browsers count then.
+                JobOS's own browsers count then. On a Mac `asked` has further browsers, of the same
+                form. They say it to a screen reader alone, and count only while macOS lets the
+                helper application hear that. An older one does not look at them.
     now.json    what a judge knows at this moment. `jobos client status` reads it, and so does the
                 judge of the next feeder. It names applications that are left out, so it stays on
                 this computer.
@@ -67,8 +69,8 @@ class Window:
     """Whether it takes what is typed."""
     mark: str | None = ""
     """What a browser says of its window beside the title, where the system has that: Windows has
-    the identifier by which its task bar groups the window, and the name for screen readers. None
-    until there is an answer."""
+    the identifier by which its task bar groups the window, and the name for screen readers. On a
+    Mac it is the title that a screen reader hears. None until there is an answer."""
     new: bool = field(default=False, compare=False)
     """Whether it came up less than `HOLD_SECONDS` ago, so that its browser may still have to say
     whether it is a private one."""
@@ -126,8 +128,11 @@ def is_private(window: Window, listed: dict) -> bool:
     known = _browser(window, listed)
     if known is None:
         return False
-    return any(said.translate(DIRECTION).endswith(tuple(known["ends"]))
-               for said in (window.title, window.mark or ""))
+    # The title of such a window on a Mac is that of the page alone, and says nothing of it.
+    said = [window.mark or ""] if known.get("asked") else [window.title, window.mark or ""]
+    return any(one.translate(DIRECTION).endswith(tuple(known["ends"]))
+               or one.translate(DIRECTION).startswith(tuple(known.get("starts", ())))
+               for one in said)
 
 
 def undecided(windows: list[Window], screens: Sequence[Box], listed: dict) -> bool:

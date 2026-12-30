@@ -32,7 +32,7 @@ from jobos.client.recorder import macos, macos_build, needs, supervisor
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ROOT / "jobos" / "client" / "recorder" / "macos_app"
 FILES = ("main.swift", "Calls.swift", "Face.swift", "Front.swift", "Log.swift", "Menu.swift",
-         "Info.plist", "JobOS.entitlements", "JobOS.icns", "build.sh")
+         "Titles.swift", "Info.plist", "JobOS.entitlements", "JobOS.icns", "build.sh")
 SWIFT = tuple(sorted(name for name in FILES if name.endswith(".swift")))
 """Those of them that are compiled, in the order in which the shell names them."""
 

@@ -110,7 +110,9 @@ def _browsers() -> tuple[dict, ...]:
     """The browsers whose private windows can be told: for each its name and, under `mac`, `windows`
     and `linux`, what these systems call it. `ends` has the ends of the titles of such windows, or
     of what else they say of themselves, and `first` the titles that a window can have before its
-    browser has said whether it is one (`front.is_private`, `front.undecided`).
+    browser has said whether it is one (`front.is_private`, `front.undecided`). A title that begins
+    in such a way has it under `starts`. Under `mac_asked` is what a Mac calls one that says it to a
+    screen reader alone.
 
     The file says where the ends are from and which program makes it anew."""
     held = importlib.resources.files("jobos.client.recorder").joinpath("private_windows.json")
@@ -203,7 +205,8 @@ def put_in_force(person: Path, state: Path) -> None:
     JobOS's own do, for whoever judges the pictures. `apps` is what this system calls the
     applications, in small letters. `titles`, for words of titles by which a window is left out, is
     empty, and `keep_titles` says whether the log of the windows keeps their titles. `private` has
-    by what the private windows of each browser are known, and nothing where they are recorded.
+    by what the private windows of each browser are known, and nothing where they are recorded. So
+    has `asked` on a Mac, for the browsers whose windows say it to a screen reader alone.
 
     A file that says so already is left alone, because whoever goes by it reads another one anew.
     Raises `Unreadable`, and `OSError` where the file cannot be written. Where the person's list
@@ -239,9 +242,10 @@ def list_file(state: Path) -> Path:
 
 def in_force(found: List) -> dict:
     """What `put_in_force` writes for these lists, by which `front.left_out` goes."""
+    asked = {"asked": asked_windows() if found.private else {}} if SYSTEM == "mac" else {}
     return {"apps": sorted({one.app.lower() for one in (*found.added, *found.brought)}),
             "titles": [], "keep_titles": found.titles,
-            "private": private_windows() if found.private else {}}
+            "private": private_windows() if found.private else {}, **asked}
 
 
 def private_windows() -> dict:
@@ -249,6 +253,13 @@ def private_windows() -> dict:
     `front/list.json` has it."""
     return {app: {"ends": one["ends"], "first": one.get("first", [])}
             for one in _browsers() for app in one.get(SYSTEM, ())}
+
+
+def asked_windows() -> dict:
+    """The same of the browsers on a Mac whose windows say it to a screen reader alone, as `asked`
+    has it. Every value is a list, which is all that the helper application reads there."""
+    return {app: {key: one[key] for key in ("starts", "ends") if key in one}
+            for one in _browsers() for app in one.get("mac_asked", ())}
 
 
 def seen_now(state: Path, now: float) -> dict:
