@@ -191,6 +191,23 @@ class OfFilesThatFfmpegCuts(Asked):
         self.request.mkdir()
         self.assertEqual(self.rests(30), [])
 
+    def test_an_encoder_that_ends_during_the_look_fails_nothing(self):
+        """The name that was found says when its film began, also once nobody writes it any more."""
+        self.one_pass()
+        self.grows(40)
+        self.rests(10)
+        self.asks()
+        film, seen = self.made.writers[0], []
+
+        def poll():
+            seen.append(self.t)
+            return None if len(seen) == 1 else 1
+
+        with mock.patch.object(film.proc, "poll", poll):
+            self.assertFalse(self.made.close_on_request())
+            self.assertGreater(len(seen), 0)
+        self.assertEqual(self.made.requested[1:], (ring.segment_name("v", T0 + 40), T0 + 40))
+
     def test_the_end_of_its_period_closes_the_film_where_that_is_near(self):
         """No two files get one name, and nothing is done for the request after that."""
         self.t = T0 + 270.0

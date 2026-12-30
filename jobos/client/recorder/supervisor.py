@@ -2117,7 +2117,9 @@ class Ring:
             return False
         why, waits = ASKED_BY[who]
         writer, listing, t = self.writers[0], self.listing(), now()
-        name, began = writer.writing(listing), writer.began(listing)
+        # The encoder can end at any moment, so its film is looked up once.
+        name = writer.writing(listing)
+        began = ring.parse_name(name)[1] if name else None
         new = self.requested[0] != word
         film, since = (None, 0.0) if new else self.requested[1:]
         if film is None and any(size for found, size, _mtime in listing.segments(writer.prefix)
