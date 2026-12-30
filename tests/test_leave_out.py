@@ -21,7 +21,7 @@ from unittest import mock
 from jobos import files, paths
 from jobos.client import leave_out
 from jobos.client.leave_out import Listed
-from jobos.client.recorder import front, linux, modules
+from jobos.client.recorder import front, front_gnome, linux, modules
 from jobos.client.recorder import supervisor as S
 from jobos.client.recorder.front import Window
 from tests import test_recorder_change_of_files as recorder
@@ -46,6 +46,9 @@ class Case(unittest.TestCase):
         self.file = self.dirs.config / "leave-out.json"
         self.on(self.system)
         self.day("2026-03-14")
+        # A desktop on Wayland is asked whether it is a GNOME. That of this computer is not.
+        self.enterContext(mock.patch.dict(os.environ,
+                                          DBUS_SESSION_BUS_ADDRESS="unix:path=/nowhere"))
 
     def on(self, system):
         self.enterContext(mock.patch.object(leave_out, "SYSTEM", system))
@@ -546,6 +549,11 @@ class Finding(Case):
 
 class Asked(Case):
     """What the capture module and the desktop answer."""
+
+    def setUp(self):
+        super().setUp()
+        # The desktop under the tests is not asked. It can be a GNOME with JobOS's extension.
+        self.enterContext(mock.patch.multiple(front_gnome, there=lambda: False, version=lambda: 0))
 
     def settings(self, **settings):
         self.dirs.config.mkdir(parents=True, exist_ok=True)

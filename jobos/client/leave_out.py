@@ -391,10 +391,22 @@ def sentences(dirs: paths.Dirs) -> list[str]:
 
 def asked(dirs: paths.Dirs) -> tuple[str, list[str]]:
     """`how` and `sentences`, for whoever needs both. The module and the desktop are asked once."""
+    from jobos.client.recorder import gnome_extension
+
     cfg = _settings(dirs)
     answer = _how(cfg)
-    said = front.sentences(answer, bool(answer) or _tells_windows(cfg))
+    said = front.sentences(answer, True) if answer or _tells_windows(cfg) \
+        else gnome_extension.sentences() or front.sentences(answer, False)
     return answer if answer in front.PROMISED else "", said
+
+
+def lacks_extension(dirs: paths.Dirs) -> bool:
+    """Whether applications could be left out here if GNOME had JobOS's extension, and it is not
+    installed. Raises what `how` does."""
+    from jobos.client.recorder import gnome_extension
+
+    return SYSTEM == "linux" and _built_in(_settings(dirs)) \
+        and gnome_extension.state() == "missing"
 
 
 def look(dirs: paths.Dirs) -> tuple[list[front.Window], list[front.Box]] | None:
@@ -446,7 +458,9 @@ def _how(cfg: dict) -> str:
 
 
 def _tells_windows(cfg: dict) -> bool:
-    """Whether the desktop tells other programs which windows are open. One on Wayland does not."""
-    from jobos.client.recorder import linux
+    """Whether the desktop tells which windows are open. One on Wayland does not, unless it is a
+    GNOME with JobOS's extension."""
+    from jobos.client.recorder import front_gnome, linux
 
-    return SYSTEM != "linux" or not _built_in(cfg) or linux.local_session()[1] != "wayland"
+    return SYSTEM != "linux" or not _built_in(cfg) or linux.local_session()[1] != "wayland" \
+        or front_gnome.there()

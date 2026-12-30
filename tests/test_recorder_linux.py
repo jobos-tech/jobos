@@ -317,8 +317,10 @@ class Desktop(unittest.TestCase):
             made.mkdir()
         self.enterContext(mock.patch.dict(os.environ, {
             "PATH": str(self.bin), "XDG_RUNTIME_DIR": str(self.root / "runtime"),
-            # The session bus of this computer is no part of the test.
+            # The session bus of this computer is no part of the test, nor are the extensions of
+            # the desktop that its person has.
             "DBUS_SESSION_BUS_ADDRESS": f"unix:path={self.root / 'no-bus'}",
+            "XDG_DATA_HOME": str(self.root / "data"),
             # Left over from an earlier login. No process the module starts may be given them.
             "DISPLAY": ":99", "XAUTHORITY": "/stale/cookie", "WAYLAND_DISPLAY": "stale"}))
         # The X servers of this computer are no part of the test.

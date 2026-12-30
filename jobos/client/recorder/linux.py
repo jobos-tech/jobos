@@ -366,13 +366,35 @@ def environment(printed: str) -> dict:
     return env
 
 
-def look(cfg: dict) -> tuple[list[front.Window], list[front.Box]]:
-    """The windows on the X display, from front to back, and the place of what is recorded of that
-    display, for a command that has to say what is open. Raises OSError with a sentence where the
-    display does not tell it.
+def _listed(cfg: dict) -> list[str]:
+    """The applications on the list in force. None where no recorder has written it yet."""
+    try:
+        return files.read_json(Path(cfg["state_dir"], "front", "list.json"))["apps"]
+    except (OSError, LookupError, TypeError):
+        return []
 
-    Each window is there once: by the word of its class that is on the list in force, where one is,
-    and otherwise by the second. One of which nothing can be seen has no place."""
+
+def look(cfg: dict) -> tuple[list[front.Window], list[front.Box]]:
+    """The windows on the desktop, from front to back, and the place of what is recorded of it, for
+    a command that has to say what is open. Raises OSError with a sentence where the desktop does
+    not tell it.
+
+    Each window is there once, by the name that is on the list in force, where one of its names is.
+    Otherwise it has the second word of its class on X11, and on GNOME the first name that the
+    desktop has for it. One of which nothing can be seen has no place."""
+    if local_session()[1] == "wayland":
+        desktop = front_gnome.Desktop()
+        try:
+            there = desktop.windows()
+        except OSError as error:
+            raise OSError(f"GNOME did not tell which windows are open: {error}") from error
+        finally:
+            desktop.close()
+        listed = _listed(cfg)
+        # Which of its screens the desktop shows the recorder, no command is told.
+        return [replace(one.window, app=next(
+            (name for name in one.names if name.lower() in listed), one.window.app))
+            for one in there], [front_gnome.EVERYWHERE]
     # The display that the recorder records. The command can have been typed over ssh.
     os.environ.update(display_environment())
     try:
@@ -384,10 +406,7 @@ def look(cfg: dict) -> tuple[list[front.Window], list[front.Box]]:
             display.close()
     except OSError as error:
         raise OSError(f"The X server did not tell which windows are open: {error}") from error
-    try:
-        listed = files.read_json(Path(cfg["state_dir"], "front", "list.json"))["apps"]
-    except (OSError, LookupError, TypeError):
-        listed = []
+    listed = _listed(cfg)
     seen = front.seen(front_x11.rows(there), screens_)
     return [replace(one.window, app=one.first if one.first.lower() in listed else one.window.app,
                     box=one.window.box if any(one.window is each for each in seen) else NOWHERE)
@@ -1003,6 +1022,8 @@ class Capture:
         """Ask before a feeder starts whether the desktop tells its windows, which decides which one
         it is, and have a feeder replaced to which it did not once it does. One that is told them
         ends by itself where the desktop stops doing so (`gnome.desktop`)."""
+        from jobos.client.recorder import gnome_extension
+
         runs = self.video.feeder is not None
         if runs and (self.tells or time.monotonic() < self.ask_at):
             return
@@ -1010,6 +1031,11 @@ class Capture:
         tells = front_gnome.there()
         if not runs:
             self.tells = tells
+            gnome_extension.refresh()
+            if not tells:
+                # The next feeder looks at no windows, so what one before it saw is over.
+                with contextlib.suppress(OSError):
+                    os.unlink(os.path.join(self.front, "now.json"))
         elif tells:
             self.video.stop("the desktop tells its windows now")
             self._renew_share()

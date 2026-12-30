@@ -17,6 +17,7 @@ desktop, the look raises `OSError`.
 from __future__ import annotations
 
 import json
+import re
 import struct
 import time
 from dataclasses import dataclass, replace
@@ -28,6 +29,10 @@ LIST = "org.gnome.Shell", "/tech/jobos/Windows", "tech.jobos.Windows1", "List"
 """Whom the question goes to, the object, its interface and the method, as the extension has them.
 Its answer is a text in JSON: under `windows` a list of them from front to back, and under `idle`
 for how many seconds nobody has touched a key or the mouse, where the desktop knows that."""
+
+VERSION = ("org.gnome.Shell", "/org/gnome/Shell", "org.freedesktop.DBus.Properties", "Get",
+           "org.gnome.Shell", "ShellVersion")
+"""The question which GNOME it is, whose answer is a text such as 48.7 or 50.beta."""
 
 ABSENT = "the extension of GNOME that JobOS brings gives no answer"
 """How the reason begins with which a look fails."""
@@ -137,3 +142,17 @@ def there() -> bool:
         return False
     finally:
         desktop.close()
+
+
+def version() -> int:
+    """Which GNOME has the desktop of this account, such as 48. 0 where it is another desktop."""
+    bus = Bus(ANSWER_SECONDS)
+    try:
+        bus.connect()
+        [said] = bus.ask([VERSION])
+        found = None if bus.refused else re.search(rb"\d+", said)
+        return int(found[0]) if found else 0
+    except OSError:
+        return 0
+    finally:
+        bus.close()

@@ -309,9 +309,9 @@ class Server:
 
 class Bus:
     """`address` is what a login says of it. `says` has the properties of the shell by their names,
-    each a truth value; one that is missing there is refused. Each question is in `asked`: whom it
-    is for, the path, and what is asked for. While it is `silent`, nobody gets an answer. With
-    `leaves` it ends the connection at a question.
+    each a truth value or a text; one that is missing there is refused. Each question is in
+    `asked`: whom it is for, the path, and what is asked for. While it is `silent`, nobody gets an
+    answer. With `leaves` it ends the connection at a question.
 
     `windows` is what JobOS's extension of GNOME's shell gives (`gnome_shell`), a text, or an
     `Exception` whose text it answers as an error. Without it nobody has such an object.
@@ -377,11 +377,15 @@ class Bus:
                             3 if isinstance(self.windows, Exception) else 2, serial, b"s",
                             self.held(str(self.windows))))
                     continue
-                yes = self.says.get(words[1])
+                has, kind, form = self.says.get(words[1]), 2, b"v"
+                if has is None:
+                    kind, form, body = 3, b"s", self.held("error 48: nobody has it")
+                elif isinstance(has, str):
+                    body = b"\x01s\0\0" + self.held(has)
+                else:
+                    body = b"\x01b\0\0" + struct.pack("=I", has)
                 if not self.silent:
-                    client.sendall(
-                        self.message(3, serial, b"s", self.held("nobody has it")) if yes is None
-                        else self.message(2, serial, b"v", b"\x01b\0\0" + struct.pack("=I", yes)))
+                    client.sendall(self.message(kind, serial, form, body))
         except (OSError, LookupError, struct.error):
             client.close()
 

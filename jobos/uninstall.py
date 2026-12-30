@@ -72,7 +72,7 @@ from jobos.client import run as client_run
 from jobos.client.api import NOT_TOLD, Api, Refused as ServerRefused, Unreachable
 from jobos.client.reader import browser
 from jobos.client.reader import run as reader_run
-from jobos.client.recorder import macos, macos_build, macos_sign
+from jobos.client.recorder import gnome_extension, macos, macos_build, macos_sign
 from jobos.client.uploader import Pass
 from jobos.own_files import Class, Entry, Kind
 from jobos.server import run as server_run
@@ -393,7 +393,8 @@ def look(dirs: paths.Dirs, typed: tuple[str, ...] = ()) -> Plan:
     data = () if stuck else _data(stays, ringed, asked)
     sessions = _sessions(dirs, known if on else None)
     shared = (*(() if unheld else _about_reader(dirs, on, sessions)),
-              *([] if unheld or held & {"client", "icon"} else _about_application(settings)),
+              *([] if unheld or held & {"client", "icon"} else
+                (*_about_application(settings), *_about_extension())),
               *([] if stuck or held else _about_temporary(agents)))
     return Plan(
         dirs, found, settings, ring_, roles, known, own_server, waiting, agents, pids,
@@ -462,7 +463,8 @@ def _plan_beside(dirs: paths.Dirs, settings: dict | None, found: tuple[Entry, ..
               *([Thing(f"{home} in {_and(there)}")] if there else []),
               *(Thing(f"the plugin in the Hermes agent at {one['home']}") for one in agents),
               *_about_reader(dirs, on, _sessions(dirs, known if on else None)),
-              *_about_name(), *_about_application(settings), *_about_temporary(agents))
+              *_about_name(), *_about_application(settings), *_about_extension(),
+              *_about_temporary(agents))
     notes = [f"The {role.noun} ends with this JobOS. `{_jobos(*_switch(role.name), 'on')}` of the "
              "other one starts it again." for role in own if role.entry or role.runs is not False]
     if data and "--delete-data" in typed:
@@ -1526,6 +1528,7 @@ def _grouped(files_of: Iterable[Entry], name) -> list[Group]:
 LOGS = "logs and working files"
 WINDOWS = "the log of the windows that were in front"
 CERTIFICATE = "the certificate of the helper application and its key"
+EXTENSION = "the extension of GNOME that tells JobOS the open windows"
 
 
 def _working(found: Iterable[Entry]) -> list[Group]:
@@ -2416,6 +2419,20 @@ def _about_application(settings: dict | None) -> list[Thing]:
     return said
 
 
+def _extension() -> Path | None:
+    """Where the extension of GNOME is that JobOS has installed. None where it is not."""
+    if autostart._system() != "linux":
+        return None
+    place = gnome_extension.place()
+    return place if place.is_dir() else None
+
+
+def _about_extension() -> list[Thing]:
+    place = _extension()
+    return [Thing(f"{EXTENSION}, with its entry in GNOME's settings", place,
+                  _size(_files_in(place)), EXTENSION)] if place else []
+
+
 def _other_applications(settings: dict | None) -> list[Path]:
     """The helper applications that JobOS did not put where they are, or that are not its own. No
     step of this command touches one, wherever it is."""
@@ -2889,6 +2906,7 @@ def _remove(plan: Plan, delete: bool, keep_tool: bool, terminal: Terminal) -> in
                 _remove_name(report)
         _end_reader(plan, report)
         _remove_application(plan, report, still)
+        _remove_extension(plan, report, still)
         _leave_agents(plan, report, terminal)
         _take_entries_out(plan, report, terminal)
         if has_left and not still:
@@ -3770,6 +3788,26 @@ def _remove_application(plan: Plan, report: Report, still: set[str]) -> None:
     if [path for path in builds if _remove_whole(path, report)]:
         report.removed.append("What was left of a build of the application is removed from "
                               f"{builds[0].parent}.")
+
+
+def _remove_extension(plan: Plan, report: Report, still: set[str]) -> None:
+    """Remove the extension of GNOME and its entry in GNOME's settings, and nothing else there."""
+    place = _extension()
+    if place is None:
+        return
+    stays = "with the recorder" if "client" in still else \
+        f"for {shared_with}" if (shared_with := _shared_with(plan, report)) else ""
+    if stays:
+        report.kept.append(f"{_capital(EXTENSION)} stays {stays}.")
+        return
+    try:
+        gnome_extension.remove()
+    except OSError as error:
+        report.left.append(_sentence(f"{_capital(EXTENSION)} is not removed: {_why(error)}")
+                           + f" `{_by_hand(place, whole=True)}` removes it.")
+    else:
+        report.removed.append(f"{_capital(EXTENSION)} is removed, and its entry in GNOME's "
+                              "settings.")
 
 
 def _remove_preferences(report: Report, again: str) -> None:

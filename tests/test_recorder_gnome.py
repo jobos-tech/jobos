@@ -22,7 +22,7 @@ from unittest import mock
 
 from jobos import files
 from jobos.client import front_log, recorder
-from jobos.client.recorder import front, front_gnome, gnome, linux, shared
+from jobos.client.recorder import front, front_gnome, gnome, gnome_extension, linux, shared
 from tests import test_recorder_wayland as passes
 from tests import x_stand_in
 from tests.test_front_gnome import told, window
@@ -619,6 +619,15 @@ class Passes(passes.Passes):
         self.assertEqual(self.tick()["gate"], "recording")
         self.assertEqual(self.feeder(), ["jobos.client.recorder.gnome", "desktop"])
 
+    def test_the_installed_extension_is_brought_up_to_date_with_each_start_of_a_feeder(self):
+        with mock.patch.object(gnome_extension, "refresh") as brought:
+            self.recording()
+            before = brought.call_count
+            self.assertGreaterEqual(before, 1)
+            self.capture.ask_at = 0
+            self.tick()
+            self.assertEqual(brought.call_count, before)
+
     def test_one_that_is_still_missing_changes_nothing(self):
         self.recording()
         feeder, before = self.video.feeder, self.asked
@@ -632,7 +641,12 @@ class Passes(passes.Passes):
     def test_where_it_is_given_up_the_next_feeder_records_as_without_it(self):
         self.there = True
         self.recording()
+        seen = Path(self.capture.front, "now.json")
+        files.write_json(seen, {"error": "nobody can tell"})
         self.there = False
+        self.capture.ask_at = 0
+        self.tick()
+        self.assertTrue(seen.exists())
         self.video.feeder.returncode = linux.NEW_FILE
         self.tick()
         self.assertEqual(self.capture.holder.signals, [signal.SIGHUP])
@@ -640,6 +654,7 @@ class Passes(passes.Passes):
         self.capture.holder.say(consent="granted")
         self.tick()
         self.assertEqual(self.feeder(), ["jobos.client.recorder.linux", "feed"])
+        self.assertFalse(seen.exists())     # or the status would go on saying so
 
 
 if __name__ == "__main__":

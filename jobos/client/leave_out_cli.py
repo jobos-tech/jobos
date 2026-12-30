@@ -79,6 +79,12 @@ def add_parser(actions: argparse._SubParsersAction) -> None:
     private.add_argument("out", choices=("on", "off"))
     private.set_defaults(run=_answers(_private))
 
+    if leave_out.SYSTEM == "linux":
+        extension = verbs.add_parser("extension", help="install the extension of GNOME that tells "
+                                                       "JobOS the open windows, or take it away")
+        extension.add_argument("wanted", choices=("on", "off"))
+        extension.set_defaults(run=_answers(_extension))
+
     windows = verbs.add_parser("windows", help="show the windows that are open now, without their "
                                                "titles, and which of them are left out")
     windows.set_defaults(run=_answers(_windows))
@@ -285,6 +291,29 @@ def _private(args: argparse.Namespace, dirs: paths.Dirs) -> int:
     else:
         _print("Private windows are recorded from now on, like every other window. `jobos client "
                "leave-out private on` undoes this.")
+    return 0
+
+
+def _extension(args: argparse.Namespace, dirs: paths.Dirs) -> int:
+    from jobos.client.recorder import gnome_extension
+
+    was = gnome_extension.state()
+    if not was:
+        return _refused("JobOS has an extension for GNOME from version "
+                        f"{gnome_extension.OLDEST} on, on Wayland. This desktop is another one.")
+    if args.wanted == "off":
+        if was == "missing":
+            _print("The extension is not installed.")
+            return 0
+        gnome_extension.remove()
+        _print("The extension is gone, and so is its entry in GNOME's settings.",
+               gnome_extension.SENTENCES["missing"])
+        return 0
+    is_now = was if was == "runs" else gnome_extension.install()
+    if is_now != "runs":
+        _print(gnome_extension.SENTENCES[is_now])
+        return 0 if is_now == "waits" else 1
+    _print("GNOME tells JobOS the open windows. `jobos client leave-out` says what is left out.")
     return 0
 
 

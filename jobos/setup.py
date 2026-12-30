@@ -560,6 +560,7 @@ class Setup:
                 return 1
         if not self.pair(remote):
             return 1
+        self.extension()
         self.record()
         recording = self.recording()
         self.icon()
@@ -589,6 +590,11 @@ class Setup:
         which the setup stops before it records."""
         try:
             how, said = leave_out.asked(self.dirs)
+            if not how and leave_out.lacks_extension(self.dirs):
+                said = ["Password managers are recorded here like everything else, because GNOME "
+                        "tells no program which windows are open. JobOS brings a small extension "
+                        "of the desktop that changes this. It comes up before the first "
+                        "recording."]
         except ValueError:
             return
         self.terminal.say("Password managers are left out of the pictures from the start, and you "
@@ -616,6 +622,7 @@ class Setup:
             self.terminal.say("The recorder does not run, and nothing is recorded until it does.")
             if not self.check():
                 return 1
+            self.extension()
             self.record()
             self.recording()
             self.icon()
@@ -843,6 +850,34 @@ class Setup:
         self.known = pairing.load(self.dirs)
         self.slug = self.slug or str(self.known.job.get("slug", ""))
         return True
+
+    def extension(self) -> None:
+        """Before step 7, on a GNOME that tells its windows to no program: the extension that tells
+        them to JobOS. It stands in front of the first recording, because it decides what is left
+        out of the pictures. Where nobody can be asked it is installed, as what starts JobOS at the
+        login is, because without it a password manager is recorded."""
+        from jobos.client.recorder import gnome_extension
+
+        try:
+            if not leave_out.lacks_extension(self.dirs):
+                return
+        except ValueError:
+            return
+        self.terminal.say("GNOME tells no program which windows are open. JobOS brings a small "
+                          "extension of the desktop that tells it to JobOS alone. It counts from "
+                          "your next login on.")
+        if self.offer("Install the extension?",
+                      ["Yes.", "No. Password managers are recorded then."]) != 0:
+            self.terminal.say("`jobos client leave-out extension on` installs it later.")
+            return
+        try:
+            said = gnome_extension.SENTENCES.get(gnome_extension.install())
+        except OSError as error:
+            self.terminal.say(f"The extension is not installed. {error}. `jobos client leave-out "
+                              "extension on` tries it again.")
+            return
+        self.terminal.say(said or "GNOME tells JobOS the open windows from now on.")
+        self.terminal.say("`jobos client leave-out extension off` takes the extension away again.")
 
     def record(self) -> None:
         """Step 7: start the recorder, or say how the person starts it. Where it runs and

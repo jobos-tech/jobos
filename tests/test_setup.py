@@ -29,7 +29,7 @@ from unittest import mock
 import jobos
 from jobos import about, cli, connect, files, hermes, paths, ring, setup
 from jobos.client import cli as client_cli
-from jobos.client import describe, icon, pairing, screens_cli, uploader
+from jobos.client import describe, icon, leave_out, pairing, screens_cli, uploader
 from jobos.client import run as client_run
 from jobos.client.recorder import needs
 from jobos.server import run as server_run
@@ -46,6 +46,7 @@ CODE = re.compile(r"[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}")
 LEAVE = "Ctrl-C ends the waiting, and the recorder goes on."
 ASKS = setup.Setup.answers      # how the setup asks whether a server answers, unreplaced
 OTHER = setup.Setup.other       # how it asks what else answers at the port, unreplaced
+LACKS = leave_out.lacks_extension       # how it asks for the extension of GNOME, unreplaced
 
 HERMES = '''"""A stand-in for `hermes`: it notes what it is asked, and names the home of its agent,
 which has no plugin and no settings."""
@@ -246,6 +247,8 @@ class Computer(unittest.TestCase):
                 # And of several screens in `tests/test_screens_command.py`. Those of the computer
                 # on which the tests run are not asked for.
                 mock.patch.object(screens_cli, "at_the_setup", lambda _dirs: []),
+                # And of the extension of GNOME in `tests/test_gnome_extension.py`.
+                mock.patch.object(leave_out, "lacks_extension", lambda _dirs: False),
                 mock.patch.object(client_cli, "_allow", self.allow)):
             patch.start()
             self.addCleanup(patch.stop)

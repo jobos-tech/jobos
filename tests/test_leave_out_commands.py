@@ -5,6 +5,7 @@ A test says what the capture module answers and which windows are open. Neither 
 computer nor what is installed on it are looked at."""
 
 import json
+import os
 import re
 import unittest
 from datetime import date
@@ -16,7 +17,7 @@ from jobos import about, files, setup, uninstall
 from jobos.client import cli as client_cli
 from jobos.client import describe, leave_out, leave_out_cli
 from jobos.client import run as client_run
-from jobos.client.recorder import front, linux, shared
+from jobos.client.recorder import front, front_gnome, linux, shared
 from jobos.client.recorder import supervisor as S
 from jobos.client.recorder.front import Window
 from tests import care_client_support as support
@@ -80,6 +81,9 @@ class Computer(support.Computer):
         self.how, self.windows, self.asked = "plain", None, 0
         self.enterContext(mock.patch.object(S, "capture_module", self.module))
         self.enterContext(mock.patch.object(leave_out, "SYSTEM", "windows"))
+        # A desktop on Wayland is asked whether it is a GNOME. That of this computer is not.
+        self.enterContext(mock.patch.dict(os.environ,
+                                          DBUS_SESSION_BUS_ADDRESS="unix:path=/nowhere"))
         self.enterContext(mock.patch.multiple(leave_out, _own=lambda: OWN,
                                               _browsers=lambda: BROWSERS))
         self.file = leave_out.settings_file(self.dirs)
@@ -104,6 +108,7 @@ class Computer(support.Computer):
     def on(self, system, kind=None):
         self.enterContext(mock.patch.object(leave_out, "SYSTEM", system))
         self.enterContext(mock.patch.object(linux, "local_session", lambda: ("2", kind, False)))
+        self.enterContext(mock.patch.multiple(front_gnome, there=lambda: False, version=lambda: 0))
 
     def on_a_mac(self):
         """With the real list, as the document shows it."""
