@@ -9,6 +9,7 @@ by 1080 pixels, whose copies have 14,400 dots, it was
 
     nothing changed, or the last digit of a clock did        0
     a text cursor appeared                                   2
+    a word of seven letters was written in a small font     14
     one word was replaced                                   29
     one more line was written                               56
     a text was scrolled by three lines                   1,489
@@ -94,7 +95,8 @@ the copies differed by more then."""
 
 SAME = 16
 """In how many dots two copies may differ and count as the same screen: more than a text cursor and
-a pointer that was moved change together, and fewer than one word does."""
+a pointer that was moved change together. Some letters are as few, so the last picture of the same
+screen is the one that is read (`choose`)."""
 
 MANY = 0.1
 """The share of all dots from which on a change is taken for another window or another page."""
@@ -284,10 +286,13 @@ def choose(moments: list[int], differ: Callable[[int, int], int], dots: int,
     The first one is always chosen, whatever the recording before it showed. So the words of a
     recording depend on that recording alone.
 
-    `at` is the moment at which the picture was taken, and `from` and `to` are the stretch for which
-    it stands. The stretches follow each other without a gap: each begins with the first key frame
-    that no longer was the same as the chosen one before it. A change that went back before it was
-    chosen belongs to the stretch in which it came.
+    Read is the last picture that is the same as the chosen one. The letters that somebody wrote
+    after that can be too few dots for another screen, and only the later pictures have them.
+
+    `at` is the moment at which the picture that is read was taken, and `from` and `to` are the
+    stretch for which it stands. The stretches follow each other without a gap: each begins with the
+    first key frame that no longer was the same as the chosen one before it. A change that went back
+    before it was chosen belongs to the stretch in which it came.
 
     Of more than `MOST` the one that stood the shortest is given up, of two alike the earlier one,
     and the one after it takes over its stretch. The first and the last are never given up.
@@ -297,6 +302,7 @@ def choose(moments: list[int], differ: Callable[[int, int], int], dots: int,
     for k, at in enumerate(moments):
         if held is not None and differ(held, k) <= SAME:
             seen = k
+            chosen[-1][0] = at
             continue
         last = k + 1 == len(moments)
         rests = last or differ(k, k + 1) <= SAME

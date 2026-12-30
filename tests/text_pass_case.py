@@ -151,9 +151,13 @@ def line(text: str, left: int = 10, top: int = 10, width: int = 90, height: int 
 
 def shown(screens: str) -> tuple[list[int], list[bytes]]:
     """The moments and the small copies of a recording with a key frame every five seconds. Each
-    letter of `screens` is what one of them shows, and two letters differ in every dot."""
-    return ([5000 * number for number in range(len(screens))],
-            [bytes([10 * (ord(letter) - ord("a"))]) * 400 for letter in screens])
+    letter of `screens` is what one of them shows, and two letters differ in every dot. A capital
+    one is the screen of the small one with a few letters more on it, which are ten dots."""
+    copies = []
+    for letter in screens:
+        more = [255] * 10 if letter.isupper() else []
+        copies.append(bytes([*more, *[10 * (ord(letter.lower()) - ord("a"))] * (400 - len(more))]))
+    return [5000 * number for number in range(len(screens))], copies
 
 
 def pictures(directory: Path, screens: str, moments: list[int] | None = None):

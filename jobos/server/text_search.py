@@ -104,7 +104,8 @@ def search(store: Store, job: str, question: str, start: float | None = None,
     - `at`, the exact moment of its last picture, and `moment`, the same as text with its three
       decimals. The request `frame` takes that text as `at` and shows this picture. Where the next
       recording has a picture of the very same moment, it shows that one. The moment can lie before
-      `from`: a picture stands until the next one, also over a look into another application;
+      `from` or after `to`: a picture stands for as long as the screen looks so, also over a look
+      into another application;
     - `size`, the width and the height of this picture as it was recorded. A `box` is in these
       measures, and `frame` can give the picture in others;
     - `title`, that of the window in this picture (`digest.heading`);

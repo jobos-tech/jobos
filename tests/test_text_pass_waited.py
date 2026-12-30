@@ -23,36 +23,36 @@ class WithoutARest(child.Case):
         (self.work / text_pass.HURRY).write_bytes(b"")
 
     def test_it_reads_on_at_once_and_owes_the_rest_of_every_stage(self):
-        self.takes = {"out": 1, PROBE: 2, 25000: 4, 10000: 8, 0: 16}
+        self.takes = {"out": 1, PROBE: 2, 30000: 4, 20000: 8, 5000: 16}
         self.hurry()
         self.assertEqual(self.go(), 0)
         self.assertEqual(self.clock.slept, [])
         self.assertEqual(self.ended(), {"owes": 3 * (1 + 2 + 4 + 8 + 16), "broken": None,
                                         "failure": None})
-        self.assertEqual(sorted(self.states()), [0, 10000, 25000])
+        self.assertEqual(sorted(self.states()), [5000, 20000, 30000])
 
     def test_it_owes_ten_minutes_at_the_most(self):
-        self.takes = {25000: 150, 10000: 8 * 3600, 0: 100}
+        self.takes = {30000: 150, 20000: 8 * 3600, 5000: 100}
         self.hurry()
         self.go()
         self.assertEqual(self.ended()["owes"], 600)
 
     def test_a_rest_that_it_is_in_ends_with_the_next_second(self):
-        self.takes = {25000: 10, 10000: 1}
+        self.takes = {30000: 10, 20000: 1}
         sleep = self.clock.sleep
         self.clock.sleep = lambda seconds: (sleep(seconds),
                                             self.hurry() if len(self.clock.slept) == 4 else None)
         self.go()
         self.assertEqual(len(self.clock.slept), 4)
-        self.assertEqual(self.given, [PROBE, 25000, 10000, 0])
+        self.assertEqual(self.given, [PROBE, 30000, 20000, 5000])
         self.assertEqual(self.ended()["owes"], 26 + 3)
 
     def test_once_nobody_waits_any_more_it_rests_for_all_that_it_owes(self):
-        self.takes = {25000: 2, 10000: 3, 0: 1}
+        self.takes = {30000: 2, 20000: 3, 5000: 1}
         self.hurry()
 
         def lines(at):
-            if at == 10000:
+            if at == 20000:
                 (self.work / text_pass.HURRY).unlink()
             return [line("read")]
 
@@ -62,11 +62,11 @@ class WithoutARest(child.Case):
         self.assertEqual(self.ended()["owes"], 3)
 
     def test_it_ends_all_the_same_where_the_server_has_enough(self):
-        self.takes = {25000: 2}
+        self.takes = {30000: 2}
         self.hurry()
         self.lines = lambda at: (self.work / "enough").write_bytes(b"") and [] or []
         self.go()
-        self.assertEqual(self.given, [PROBE, 25000])
+        self.assertEqual(self.given, [PROBE, 30000])
         self.assertEqual(self.ended()["owes"], 6)
 
     def test_no_rest_is_noted_that_is_not_taken(self):
@@ -76,7 +76,7 @@ class WithoutARest(child.Case):
             noted.append(value.get("stage"))
             real(path, value)
 
-        self.takes = {"out": 1, PROBE: 2, 25000: 4}
+        self.takes = {"out": 1, PROBE: 2, 30000: 4}
         self.hurry()
         with mock.patch.object(text_pass.files, "write_json", write):
             self.go()

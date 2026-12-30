@@ -90,11 +90,19 @@ class OneGo(Case):
         self.assertEqual(self.go(ended=START + 33), 0)
         self.assertEqual(self.left("read.json"), {
             "engine": "hooked 1.0", "size": [1920, 1080],
-            "chosen": [[0, 0, 10000, 1], [10000, 10000, 25000, 1], [25000, 25000, 33000, 1]],
-            "read": [[at, self.lines(at)] for at in (25000, 10000, 0)]})
+            "chosen": [[5000, 0, 10000, 1], [20000, 10000, 25000, 1], [30000, 25000, 33000, 1]],
+            "read": [[at, self.lines(at)] for at in (30000, 20000, 5000)]})
         self.assertEqual(self.ended(), {"owes": 0, "broken": None, "failure": None})
         [[path, directory, ffmpeg], _] = self.got_out.call_args
         self.assertEqual((path, directory, ffmpeg), (self.tmp / "v.mkv", self.work, "ffmpeg"))
+
+    def test_a_word_that_is_finished_behind_the_first_picture_of_its_screen_is_read(self):
+        self.screens = "aabBBcc"
+        self.lines = lambda at: [line("marigold" if at >= 15000 else "marigol")]
+        self.go()
+        self.assertEqual(self.states(), {5000: "marigol", 20000: "marigold", 30000: "marigold"})
+        self.assertIn([20000, 10000, 25000, 1], self.left("read.json")["chosen"],
+                      "for as long as the screen looked so")
 
     def test_the_records_take_what_it_left(self):
         store = Store(self.tmp / "server.db", clock=lambda: START + 3600)
@@ -111,15 +119,15 @@ class OneGo(Case):
                          ("read", "hooked 1.0", [1920, 1080]))
         self.assertEqual([(picture["at"], picture["to"], picture["lines"])
                           for picture in kept["pictures"]],
-                         [(START, START + 10, self.lines(0)),
-                          (START + 10, START + 25, self.lines(10000)),
-                          (START + 25, START + 35, self.lines(25000))])
+                         [(START + 5, START + 10, self.lines(5000)),
+                          (START + 20, START + 25, self.lines(20000)),
+                          (START + 30, START + 35, self.lines(30000))])
 
     def test_the_last_stretch_ends_where_the_recording_is_known_to_have_ended(self):
         for ended, last in ((None, 35000), (START + 32, 32000), (START + 300, 35000)):
             with self.subTest(ended=ended):
                 self.go(ended=ended)
-                self.assertEqual(self.left("read.json")["chosen"][-1], [25000, 25000, last, 1])
+                self.assertEqual(self.left("read.json")["chosen"][-1], [30000, 25000, last, 1])
 
     def test_the_program_that_gets_the_pictures_out_is_the_one_of_the_settings(self):
         task = {"form": text_pass.FORM, "path": "v.mkv", "start": START, "ended": None, "go": 1,
@@ -138,22 +146,22 @@ class OneGo(Case):
 
 class InTwoGoes(Case):
     screens = "aabbbbccdddddeeffffffggghh"
-    #          0 2   6 8    13 15    21 24     the first key frame of each screen
+    #           1   5 7    12 14    20 23 25   the last key frame of each screen
 
-    FIRST = [120000, 75000, 40000, 10000, 105000]
+    FIRST = [125000, 100000, 60000, 25000, 115000]
     """The last one first, and then those that stood the longest: for 30, 25, 20 and 15 seconds."""
 
     def test_the_first_reads_the_last_picture_and_the_four_that_stood_the_longest(self):
         self.go()
         self.assertEqual(self.given, [PROBE, *self.FIRST])
         self.assertEqual({at: go for at, _, _, go in self.left("read.json")["chosen"]},
-                         {0: 2, 10000: 1, 30000: 2, 40000: 1, 65000: 2, 75000: 1, 105000: 1,
-                          120000: 1})
+                         {5000: 2, 25000: 1, 35000: 2, 60000: 1, 70000: 2, 100000: 1, 115000: 1,
+                          125000: 1})
 
     def test_of_two_that_stood_alike_the_earlier_one_is_read(self):
         self.screens = "aabbccddeeffgg"
         self.go()
-        self.assertEqual(self.given, [PROBE, 60000, 0, 10000, 20000, 30000])
+        self.assertEqual(self.given, [PROBE, 65000, 5000, 15000, 25000, 35000])
 
     def test_five_are_the_whole_reading_and_the_sixth_waits_for_the_second(self):
         for screens, waiting in (("aabbccddee", 0), ("aabbccddeeff", 1)):
@@ -203,10 +211,10 @@ class WhatIsInTheDirectory(Case):
         self.assertEqual(list(self.work.glob("*.jpg")), [])
 
     def test_the_picture_is_gone_before_the_child_rests(self):
-        self.takes = {120000: 1}
+        self.takes = {125000: 1}
         there = []
         sleep = self.clock.sleep
-        self.clock.sleep = lambda seconds: (there.append((self.work / "025.jpg").exists()),
+        self.clock.sleep = lambda seconds: (there.append((self.work / "026.jpg").exists()),
                                             sleep(seconds))
         self.go()
         self.assertEqual(there, [False] * 3)
@@ -229,7 +237,7 @@ class WhatIsInTheDirectory(Case):
         self.assertEqual(told, [InTwoGoes.FIRST[:number] for number in range(5)])
 
     def test_the_stage_is_written_before_it_begins(self):
-        self.takes = {"out": 1, PROBE: 2, 120000: 3}
+        self.takes = {"out": 1, PROBE: 2, 125000: 3}
         seen = []
         self.got_out.side_effect = lambda *given: (seen.append(self.left("stage.json")),
                                                    self.get_out(*given))[1]
@@ -244,7 +252,7 @@ class WhatIsInTheDirectory(Case):
         self.assertEqual([stage for stage in seen if "until" not in stage], [
             {"stage": "pictures", "at": None, "since": 5000},
             {"stage": "engine", "at": None, "since": 5004},
-            {"stage": "picture", "at": 120000, "since": 5012},
+            {"stage": "picture", "at": 125000, "since": 5012},
             *({"stage": "picture", "at": at, "since": 5024} for at in InTwoGoes.FIRST[1:])])
 
 
@@ -273,12 +281,12 @@ class TheEngine(Case):
 
     def test_one_that_raises_on_the_third_picture_reads_the_fourth(self):
         self.screens = "aabbccddee"
-        self.fails = {10000}
+        self.fails = {15000}
         self.go()
-        self.assertEqual(self.given, [PROBE, 40000, 0, 10000, 20000, 30000])
-        self.assertEqual(self.states(), {40000: "the screen at 40000", 0: "the screen at 0",
-                                         10000: None, 20000: "the screen at 20000",
-                                         30000: "the screen at 30000"})
+        self.assertEqual(self.given, [PROBE, 45000, 5000, 15000, 25000, 35000])
+        self.assertEqual(self.states(), {45000: "the screen at 45000", 5000: "the screen at 5000",
+                                         15000: None, 25000: "the screen at 25000",
+                                         35000: "the screen at 35000"})
         self.assertIsNone(self.ended()["broken"])
         for path in self.work.iterdir():
             self.assertNotIn(SCREEN, files.patiently(path.read_text, "utf-8"), path.name)
@@ -286,7 +294,7 @@ class TheEngine(Case):
     def test_a_screen_without_words_is_read_and_has_none(self):
         self.lines = lambda at: []
         self.go()
-        self.assertEqual(self.left("read.json")["read"], [[25000, []], [10000, []], [0, []]])
+        self.assertEqual(self.left("read.json")["read"], [[30000, []], [20000, []], [5000, []]])
 
     def test_it_has_to_show_that_it_works_before_the_first_picture(self):
         self.go()
@@ -316,12 +324,12 @@ class NoFaultOfTheRecording(Case):
 
     def test_a_picture_that_fails_for_want_of_room_goes_on_waiting(self):
         """An engine may write files beside the picture, and fails where the disk is full."""
-        self.fails = {10000}
+        self.fails = {20000}
         self.free_room.return_value = 5_100_000_000
         self.go(reserve=5 * GIGABYTE)
-        self.assertEqual(self.states(), {25000: "the screen at 25000"})
+        self.assertEqual(self.states(), {30000: "the screen at 30000"})
         self.assertEqual(self.ended()["broken"], NO_ROOM)
-        self.assertEqual(self.given, [PROBE, 25000, 10000])
+        self.assertEqual(self.given, [PROBE, 30000, 20000])
 
     def test_an_ffmpeg_that_cannot_be_started_is_none_either(self):
         self.got_out.side_effect = FileNotFoundError(errno.ENOENT, "No such file or directory")
@@ -350,14 +358,14 @@ class NoFaultOfTheRecording(Case):
 
 class Resting(Case):
     def test_three_seconds_follow_one_after_each_kind_of_stage(self):
-        self.takes = {"out": 1, PROBE: 2, 25000: 4, 10000: 8, 0: 16}
+        self.takes = {"out": 1, PROBE: 2, 30000: 4, 20000: 8, 5000: 16}
         self.go()
         self.assertEqual(self.clock.slept, [1.0] * (3 + 6 + 12 + 24))
         self.assertEqual(self.ended()["owes"], 48, "the thread takes the rest after the last")
         self.assertEqual(self.clock.now, 5000 + 4 * 1 + 4 * 2 + 4 * 4 + 4 * 8 + 16)
 
     def test_the_share_of_the_settings_decides(self):
-        self.takes = {25000: 6.0, 0: 1.5}
+        self.takes = {30000: 6.0, 5000: 1.5}
         for share, rest, owes in ((50, 6, 1.5), (5, 19 * 6, 19 * 1.5), (100, 0, 0)):
             with self.subTest(share=share):
                 self.clock.slept.clear()
@@ -372,7 +380,7 @@ class Resting(Case):
             noted.append(value.get("stage"))
             real(path, value)
 
-        self.takes = {"out": 1, PROBE: 2, 25000: 4}
+        self.takes = {"out": 1, PROBE: 2, 30000: 4}
         with mock.patch.object(files, "write_json", write):
             self.go(share=100)
         self.assertEqual([stage for stage in noted if stage],
@@ -381,16 +389,16 @@ class Resting(Case):
     def test_without_a_share_it_is_the_one_of_the_engines(self):
         self.assertEqual(text_engines.SHARE, 25)
         with mock.patch.object(text_engines, "SHARE", 50):
-            self.takes = {0: 7}
+            self.takes = {5000: 7}
             self.go()
         self.assertEqual(self.ended()["owes"], 7)
 
     def test_a_clock_that_jumps_by_eight_hours_costs_ten_minutes_and_no_picture(self):
         """A computer that slept in the middle of a picture, on a system whose clock goes on."""
-        self.takes = {10000: 8 * 3600}
+        self.takes = {20000: 8 * 3600}
         self.go()
         self.assertEqual(sum(self.clock.slept), 600)
-        self.assertEqual(self.states(), {at: f"the screen at {at}" for at in (25000, 10000, 0)})
+        self.assertEqual(self.states(), {at: f"the screen at {at}" for at in (30000, 20000, 5000)})
 
     def test_a_rest_is_over_when_its_time_has_come_though_it_was_slept_through(self):
         self.takes = {"out": 100}
@@ -412,26 +420,26 @@ class Enough(Case):
         (self.work / "enough").write_bytes(b"")
 
     def test_it_ends_with_the_picture_that_it_reads(self):
-        self.takes = {25000: 2, 10000: 5}
-        self.lines = lambda at: (self.enough() if at == 10000 else None) or [line("read")]
+        self.takes = {30000: 2, 20000: 5}
+        self.lines = lambda at: (self.enough() if at == 20000 else None) or [line("read")]
         self.assertEqual(self.go(), 0)
-        self.assertEqual(self.given, [PROBE, 25000, 10000])
-        self.assertEqual(self.states(), {25000: "read", 10000: "read"}, "what it has read is kept")
+        self.assertEqual(self.given, [PROBE, 30000, 20000])
+        self.assertEqual(self.states(), {30000: "read", 20000: "read"}, "what it has read is kept")
         self.assertEqual(self.ended(), {"owes": 15, "broken": None, "failure": None})
 
     def test_it_ends_out_of_its_rest_and_owes_what_is_left_of_that(self):
-        self.takes = {25000: 10}
+        self.takes = {30000: 10}
         sleep = self.clock.sleep
         self.clock.sleep = lambda seconds: (sleep(seconds),
                                             self.enough() if len(self.clock.slept) == 4 else None)
         self.go()
-        self.assertEqual(self.given, [PROBE, 25000])
+        self.assertEqual(self.given, [PROBE, 30000])
         self.assertEqual(self.ended()["owes"], 26)
 
     def test_it_ends_where_no_rest_is_due_as_well(self):
         self.lines = lambda at: self.enough() or []
         self.go(share=100)
-        self.assertEqual(self.given, [PROBE, 25000])
+        self.assertEqual(self.given, [PROBE, 30000])
 
 
 class AsAProcess(unittest.TestCase):
@@ -482,13 +490,13 @@ class Started(Engines):
                                                "OMP_NUM_THREADS": "8", "JOBOS_TEST": "kept"}):
             child = self.start()
             self.assertEqual(child.wait(WAIT), 0)
-        self.assertEqual([note["name"] for note in self.notes()], [PROBE, "003.jpg", "001.jpg"])
+        self.assertEqual([note["name"] for note in self.notes()], [PROBE, "004.jpg", "002.jpg"])
         for note in self.notes():
             self.assertEqual(note["variables"], text_engines.environment())
             self.assertIn(note["nice"], (19, None))
         read = files.read_json(self.work / "read.json")
         self.assertEqual([[at, [found["text"] for found in what]] for at, what in read["read"]],
-                         [[10000, [f"{SCREEN} 003"]], [0, [f"{SCREEN} 001"]]])
+                         [[15000, [f"{SCREEN} 004"]], [5000, [f"{SCREEN} 002"]]])
         self.assertEqual(files.read_json(self.work / "outcome.json"),
                          {"owes": 0, "broken": None, "failure": None})
 
@@ -518,9 +526,9 @@ class Started(Engines):
                          {"form": text_pass.FORM, "go": 2})
 
     def test_it_is_ended_with_all_that_it_started(self):
-        self.script(_003="hangs")
+        self.script(_004="hangs")
         child = self.start()
-        note = self.noted("003.jpg", child)
+        note = self.noted("004.jpg", child)
         text_pass.end_child(child)
         self.assertIsNotNone(child.returncode)
         self.assertTrue(child.stdin.closed)
@@ -530,9 +538,9 @@ class Started(Engines):
     def test_what_it_left_running_when_it_ended_by_itself_is_ended_too(self):
         if os.name != "posix":
             self.skipTest("nothing on Windows ends what a process that is gone had started")
-        self.script(_003="hangs")
+        self.script(_004="hangs")
         child = self.start()
-        note = self.noted("003.jpg", child)
+        note = self.noted("004.jpg", child)
         os.kill(child.pid, signal.SIGKILL)
         child.wait(WAIT)
         text_pass.end_child(child)
@@ -550,9 +558,9 @@ class Started(Engines):
         ran.assert_not_called()
 
     def test_it_ends_itself_and_what_it_started_when_the_server_is_gone(self):
-        self.script(_003="hangs")
+        self.script(_004="hangs")
         child = self.start()
-        note = self.noted("003.jpg", child)
+        note = self.noted("004.jpg", child)
         child.stdin.close()         # as the system does where the server died
         self.assertIsNotNone(child.wait(WAIT))
         self.assertTrue(self.gone(note["child"]))
@@ -592,8 +600,8 @@ class WithFfmpeg(Case):
         self.assertEqual(self.go(ended=START + 20), 0)
         read = self.left("read.json")
         self.assertEqual((read["size"], read["chosen"]),
-                         ([320, 180], [[0, 0, 10000, 1], [10000, 10000, 20000, 1]]))
-        self.assertEqual(self.states(), {10000: "003.jpg of 320x180", 0: "001.jpg of 320x180"})
+                         ([320, 180], [[5000, 0, 10000, 1], [15000, 10000, 20000, 1]]))
+        self.assertEqual(self.states(), {15000: "004.jpg of 320x180", 5000: "002.jpg of 320x180"})
 
 
 REAL = text_pass.get_out

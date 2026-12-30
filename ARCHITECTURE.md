@@ -2583,10 +2583,16 @@ recording depend on that recording alone. No more than twenty are chosen: of mor
 the shortest are given up, but never the first one and the last. No more than eighty are got out of
 a file, because one that a paired computer delivered can have any number.
 
+Two pictures count as the same screen where no more than sixteen dots differ. That is a text cursor
+and a pointer that was moved, and some letters are as little: in an editor with a small font a word
+of seven letters was 14 or 15 dots. So the picture that is read is not the chosen one but the last
+that is the same as it, which has what somebody wrote after the chosen one was taken. What differed
+by so little and was gone again in the last one is not read.
+
 The choice is made once for a delivery and kept in the row, so a later go at the recording reads
 what is left of it. A picture that was read is not read again, also where the settings name another
-engine since. The row has the name of the engine that read last. For each chosen picture the row has
-the moment at which it was taken, by which the server can cut the same picture again
+engine since. The row has the name of the engine that read last. For each picture that is read the
+row has the moment at which it was taken, by which the server can cut the same picture again
 ([Pipelines](#pipelines)), and the stretch for which it stands, both to the thousandth of a second.
 A line that stands in several pictures of a recording is kept once, with its place on the screen, as
 long as no side of its box moves by more than twelve pixels. So a box can be up to twelve pixels off
@@ -2772,11 +2778,15 @@ front](#which-window-was-in-front)), the text goes by it:
   was left out last. It has 200 characters at most and counts the applications for which it has no
   room.
 - A picture is one of the application that was in front when it was taken, also where that was
-  before the stretch began. It is told for the times in which that application was in front while
-  the picture stands, and never under the name of another one. What nobody noted of that time is
-  told without a name, as all is where there is no log. The moment of a picture is known to a
-  second: where another application came within it, the picture is one of the two, and counts for
-  the one that was in front for longer.
+  before the stretch began or after it ended. It is told for the times in which that application was
+  in front while the picture stands, and never under the name of another one. What nobody noted of
+  that time is told without a name, as all is where there is no log. The moment of a picture is
+  known to a second: where another application came within it, the picture is one of the two, and
+  counts for the one that was in front for longer while the picture stands. That time counts from
+  its beginning, because the picture that is read is the last one of its screen, and the next window
+  often comes within that second. A picture that was taken after the next recording began, or less
+  than a second after the last write of the log, is one of the application that was in front until
+  then.
 - The title of a scene is the application and the title of the window that was in front for most of
   these times. The topmost row is told as the other rows are, unless the title has all of it.
 - No window goes over a time that was left out or one of which the log has nothing. Where the same

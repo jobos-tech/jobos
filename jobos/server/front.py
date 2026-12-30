@@ -227,12 +227,18 @@ def _at_picture(picture: dict, every: list[dict]) -> dict | None:
     The moment is known to `EXACT_SECONDS`. Where another one came to the front within them, the
     picture can be of either, and is of the one that was in front for longer while it stands. So the
     first picture of a recording is of the first window of the log that was begun with it. Where
-    something was left out in these seconds, it is of the other one all the same."""
-    at, ends = picture["at"], picture["to"]
-    near = [turn for turn in during(every, picture["from"], ends)
-            if turn["start"] < min(at + EXACT_SECONDS, ends) and at < turn["until"]]
+    something was left out in these seconds, it is of the other one all the same.
+
+    The last picture of a recording can have been taken after the next one began, which ends its
+    stretch, or up to `EXACT_SECONDS` after the last write of the log. It is of the one that was in
+    front until then."""
+    begins, ends = picture["from"], picture["to"]
+    at = min(picture["at"], ends)
+    there = during(every, begins, ends)
+    near = ([turn for turn in there if turn["start"] < at + EXACT_SECONDS and at < turn["until"]]
+            or [turn for turn in there if 0 <= at - turn["until"] < EXACT_SECONDS])
     return max(near, default=None, key=lambda turn: (
-        turn["name"] is not None, min(ends, turn["until"]) - max(at, turn["start"])))
+        turn["name"] is not None, min(ends, turn["until"]) - max(begins, turn["start"])))
 
 
 def lasting(windows: Iterable[dict]) -> list[tuple[str | None, float, int]]:

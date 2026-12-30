@@ -271,7 +271,7 @@ def tell(asked: dict, room: int = ROOM) -> str:
     - `meetings`, as `meetings.shown` gives them;
     - `windows`, those that were in front by the log, as `front.Front.between` gives them, also
       shortly before what was asked and after it: a picture that stands there can have been taken
-      earlier. They are missing where the computer has no log of that time;
+      earlier or later. They are missing where the computer has no log of that time;
     - `unnoted`, what was recorded and has no log of the windows, as a list of stretches; it can be
       missing where the text is about every application;
     - `around`, which can be missing: those of its pictures that were read and whose stretches lie

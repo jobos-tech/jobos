@@ -257,12 +257,12 @@ class WithAProcess(WithProcesses):
     way of giving the pass to the deletions."""
 
     def test_the_process_and_what_it_started_are_gone_when_the_deletion_answers(self):
-        self.script(_001="hangs")
+        self.script(_002="hangs")
         reading = text_pass.Pass(self.store, self.archive, self.state, self.settings)
         thread = text_pass.start(reading, self.stop)
         self.addCleanup(self.ended, thread)
-        note = self.noted("001.jpg")
-        self.comes_to({0: "waiting", 10000: f"{SCREEN} 003"})
+        note = self.noted("002.jpg")
+        self.comes_to({5000: "waiting", 15000: f"{SCREEN} 004"})
         answer = self.another(reader=reading).by_owner("acme", {
             "from": T0, "to": T0 + 10, "within": {"from": T0, "to": T0 + P}})
         self.assertEqual((answer["recordings"], answer["unfinished"]), (1, 0))

@@ -96,6 +96,9 @@ those that `min_free_gb` keeps free, and waits while that is missing.
 Not every moment is read. The server looks at one picture for every five seconds of a recording and
 reads those that show something new, up to 20 of a recording. A screen that never stands still, as
 in a film, it reads every thirty seconds. What stood there for some seconds only can be missing.
+A few letters are too little to count as something new, and in a small font a short word is as well.
+So of a screen on which nothing else changes the server reads the last picture, and finds a word as
+you left it.
 
 The words lie in the server's records, the file `server.db` under `data`: each line with its time
 and its place on the screen. A backup or any other copy of that file holds them too. When

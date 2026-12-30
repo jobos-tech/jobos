@@ -117,6 +117,38 @@ class InAnApplication(Case):
         self.assertEqual(self.found("one", app="calc")[0], (300, 300.8))
         self.assertEqual(self.found("one", app="mail")[0], (0.8, 5))
 
+    def test_a_picture_taken_just_before_another_window_came_is_of_the_one_that_stood_there(self):
+        """The one that is read of a screen is the last one that looks so, and the next window can
+        have come within the second to which its moment is known."""
+        self.shown(T0, (0, "one", 55), (60, "-", 100), ended=T0 + 300)
+        self.noted((0, MAIL), (55.3, SHEET), end=300)
+        self.assertEqual(self.found("one", app="mail"), [(0, 55.3)])
+        self.assertEqual(self.found("one", app="calc"), [])
+
+    def test_one_that_was_left_before_the_moment_is_none_of_the_two(self):
+        """However much of the stretch it was in front for."""
+        self.shown(T0, (0, "-"), (49, "one", 55), (59, "-"), ended=T0 + 300)
+        self.noted((0, MAIL), (54.9, SHEET), end=300)
+        self.assertEqual(self.found("one", app="calc"), [(54.9, 59)])
+        self.assertEqual(self.found("one", app="mail"), [])
+
+    def test_a_picture_can_be_taken_after_the_next_recording_began(self):
+        """The time from there on is that one's. The picture is of what was in front before."""
+        self.shown(T0, (0, "-"), (200, "one", 302), ended=T0 + 303)
+        self.shown(T0 + 300, (0, "-"), ended=T0 + 600)
+        self.noted((0, NOTES), (199.7, SHEET), (301, MAIL), end=600)
+        self.assertEqual(self.found("one", app="calc"), [(200, 300)])
+        self.assertEqual(self.found("one", app="mail"), [])
+
+    def test_the_log_can_end_a_moment_before_the_last_picture(self):
+        """It is written once a second."""
+        for ends, found in ((297.1, [(0, 297.1)]), (297, [])):
+            with self.subTest(ends=ends):
+                self.studio = self.client = self.paired(f"studio {ends}")
+                self.shown(T0, (0, "one", 298), ended=T0 + 299)
+                self.take(self.log((0, SHEET), end=ends))
+                self.assertEqual(self.found("one", app="calc", clients=[self.client.id]), found)
+
     def test_an_application_that_was_left_before_the_picture_was_taken_has_none_of_it(self):
         """Although the picture stands for that time too."""
         self.shown(T0, (0, "one", 9), ended=T0 + 300)
@@ -244,12 +276,12 @@ class WhatAPlaceIsCalled(Case):
         self.shown(T0, (0, "one", 9.5), (20, "-"), ended=T0 + 60)
         other = ("calc", "LibreOffice Calc", "south.ods")
         for windows, title in (
-                (((0, MAIL), (10.4, SHEET)), "LibreOffice Calc: north-shelves-count.ods"),
-                (((0, MAIL), (10.5, SHEET)), "Mail: Inbox - user@example.com"),
+                (((0, MAIL), (9.9, SHEET)), "LibreOffice Calc: north-shelves-count.ods"),
+                (((0, MAIL), (10.1, SHEET)), "Mail: Inbox - user@example.com"),
                 (((0, OUT), (10.4, SHEET)), "LibreOffice Calc: north-shelves-count.ods"),
                 (((0, SHEET), (9.7, OUT)), "LibreOffice Calc: north-shelves-count.ods"),
                 # Its application goes before its window, as where one application is asked for.
-                (((0, MAIL), (10.3, SHEET), (10.9, other)),
+                (((0, MAIL), (9.9, SHEET), (10.6, other)),
                  "LibreOffice Calc: north-shelves-count.ods")):
             with self.subTest(windows=windows):
                 self.noted(*windows, end=60)
@@ -270,7 +302,7 @@ class WhatAPlaceIsCalled(Case):
         laptop = self.paired("laptop")
         self.shown(T0, (0, [self.BAR, "", "The north shelves"], 30), ended=T0 + 60)
         self.noted((0, SHEET), end=60, client=laptop)
-        self.take(self.log((0, SHEET), end=29.9), self.log((31, SHEET), start=31, end=31.5),
+        self.take(self.log((0, SHEET), end=28.9), self.log((31, SHEET), start=31, end=31.5),
                   self.log((45, MAIL), start=45, end=60))
         self.assertEqual(self.titles(), ["LibreOffice Calc: north-shelves-count.ods"],
                          "a moment between two files of the log")

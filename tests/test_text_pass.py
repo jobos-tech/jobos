@@ -568,7 +568,7 @@ class TheKeptChoice(Reading):
     process is the real one, run in this process, with pictures that the test gives it."""
 
     SCREENS = "aabbbccddeeffgg"
-    CHOSEN = [0, 10000, 25000, 35000, 45000, 55000, 65000]
+    CHOSEN = [5000, 20000, 30000, 40000, 50000, 60000, 70000]
 
     def setUp(self):
         super().setUp()
@@ -1158,12 +1158,12 @@ class WithProcesses(Records):
 class Processes(WithProcesses):
     def test_a_recording_is_read_from_its_delivery_to_its_words(self):
         thread = self.runs()
-        self.comes_to({0: f"{SCREEN} 001", 10000: f"{SCREEN} 003"})
+        self.comes_to({5000: f"{SCREEN} 002", 15000: f"{SCREEN} 004"})
         self.assertEqual(self.texts.recording(self.studio.id, self.name)["engine"],
                          "scripted 1.0")
         self.until(lambda: not self.work.exists(), "the directory stays")
         self.assertEqual([note["name"] for note in self.notes()],
-                         ["probe.jpg", "003.jpg", "001.jpg"])
+                         ["probe.jpg", "004.jpg", "002.jpg"])
         self.assertEqual((thread.name, thread.daemon), ("jobos-text", True))
         self.ended(thread)
         self.assertEqual(len(self.said.lines), 1, self.said.lines)
@@ -1171,16 +1171,16 @@ class Processes(WithProcesses):
                       self.said.lines[0])
 
     def test_an_engine_that_ends_its_process_over_a_picture_loses_that_picture_alone(self):
-        self.script(_003="ends")
+        self.script(_004="ends")
         self.runs()
-        self.comes_to({0: f"{SCREEN} 001", 10000: "failed"})
+        self.comes_to({5000: f"{SCREEN} 002", 15000: "failed"})
         self.assertEqual([note["name"] for note in self.notes() if note["name"] != "probe.jpg"],
-                         ["003.jpg", "001.jpg", "003.jpg"])
+                         ["004.jpg", "002.jpg", "004.jpg"])
 
     def test_one_that_never_comes_back_is_ended_with_what_it_started(self):
-        self.script(_003="hangs")
+        self.script(_004="hangs")
         self.runs()
-        note = self.noted("003.jpg")
+        note = self.noted("004.jpg")
         self.script()
         ended, end_child = threading.Event(), text_pass.end_child
 
@@ -1195,26 +1195,26 @@ class Processes(WithProcesses):
             self.assertTrue(ended.wait(WAIT), "the process that hangs was not ended")
         self.assertTrue(self.gone(note["pid"]))
         self.assertTrue(self.gone(note["child"]))
-        self.comes_to({0: f"{SCREEN} 001", 10000: f"{SCREEN} 003"})
+        self.comes_to({5000: f"{SCREEN} 002", 15000: f"{SCREEN} 004"})
 
     def test_a_server_that_ends_in_the_middle_of_a_picture_leaves_nothing_behind(self):
-        self.script(_001="hangs")
+        self.script(_002="hangs")
         thread = self.runs()
-        note = self.noted("001.jpg")
+        note = self.noted("002.jpg")
         self.ended(thread)
         self.assertTrue(self.gone(note["pid"]))
         self.assertTrue(self.gone(note["child"]))
         self.assertFalse(self.work.exists())
-        self.assertEqual(self.read(self.name), {0: "waiting", 10000: f"{SCREEN} 003"})
+        self.assertEqual(self.read(self.name), {5000: "waiting", 15000: f"{SCREEN} 004"})
         self.stop.clear()
         self.script()
         self.runs()
-        self.comes_to({0: f"{SCREEN} 001", 10000: f"{SCREEN} 003"})
+        self.comes_to({5000: f"{SCREEN} 002", 15000: f"{SCREEN} 004"})
 
     def test_what_an_engine_raises_and_prints_over_a_picture_is_nowhere(self):
-        self.script(_001="raises", _003="raises")
+        self.script(_002="raises", _004="raises")
         self.runs()
-        self.comes_to({0: "failed", 10000: "failed"})
+        self.comes_to({5000: "failed", 15000: "failed"})
         self.until(lambda: not self.work.exists(), "the directory stays")
         self.nowhere(SCREEN)
 
@@ -1261,7 +1261,7 @@ class TheServer(WithProcesses):
 
     def test_it_reads_what_was_delivered_with_the_engine_of_its_settings(self):
         self.serves()
-        self.comes_to({0: f"{SCREEN} 001", 10000: f"{SCREEN} 003"})
+        self.comes_to({5000: f"{SCREEN} 002", 15000: f"{SCREEN} 004"})
 
     def test_the_directory_of_an_earlier_one_goes_before_it_deletes_or_answers(self):
         real, seen = deletion.Deletions.finish, []
@@ -1282,7 +1282,7 @@ class TheServer(WithProcesses):
                 self.assertTrue(server.ended())
 
     def test_it_ends_the_reading_before_it_closes_the_records(self):
-        self.script(_001="hangs")
+        self.script(_002="hangs")
         there, closed = [], threading.Event()
         end, close = text_pass.Pass.end, Store.close
 
@@ -1296,7 +1296,7 @@ class TheServer(WithProcesses):
             close(store)
 
         server, stop = self.serves()
-        self.noted("001.jpg")
+        self.noted("002.jpg")
         with mock.patch.object(text_pass.Pass, "end", late), \
                 mock.patch.object(Store, "close", noted):
             stop.set()
