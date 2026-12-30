@@ -29,7 +29,7 @@ from pathlib import Path
 from unittest import mock
 
 from jobos import files, hermes_plugin
-from jobos.hermes_plugin import evening, usage
+from jobos.hermes_plugin import evening, replies, usage
 from tests.test_hermes_plugin_evening import SKILLS, Context, load, settled
 
 LOG = "jobos.hermes_plugin.usage"
@@ -256,9 +256,13 @@ class Forms(Case):
 
 class For(Case):
     def test_the_daily_pass_another_run_and_no_run_are_told_apart(self):
-        self.assertEqual(evening.NAME, "jobos-evening")
+        self.assertEqual((evening.NAME, replies.NAMED), ("jobos-evening", "jobos-reply-{}"))
         for run, word in ((None, "chats"), (Run(), "daily_pass"),
                           (Run(source="direct", scheduled_instant=None), "daily_pass"),
+                          (Run(job_name="jobos-reply-57"), "replies"),
+                          (Run(job_name="jobos-reply-"), "scheduled"),
+                          (Run(job_name="my-jobos-reply-57"), "scheduled"),
+                          (Run(job_name="jobos-reply-57b"), "scheduled"),
                           (Run(job_name="weekly-report"), "scheduled"),
                           (Run(job_name="jobos-evening-2"), "scheduled"),
                           (Run(job_name=""), "scheduled")):

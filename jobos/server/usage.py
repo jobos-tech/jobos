@@ -138,11 +138,17 @@ WHAT = {
               "What you asked in the agent's chats, with what its helpers asked for it."),
     "daily_pass": ("The daily pass",
                    "Once a day the agent makes the records of the job's meetings and of the day."),
+    "replies": ("The replies",
+                "What colleagues asked you, looked at one chat at a time, and the replies to it."),
     "scheduled": ("Other scheduled jobs",
                   "What runs in Hermes at a time that somebody set, beside the daily pass."),
 }
 """The words for what a request was for, each with its name and with what is said of it. A row can
 have another word, which a later plugin wrote: it is kept, and shown as it is."""
+
+SWITCHED_ON = ("replies",)
+"""Of these words the ones that are told only of a job that has had such a request. The person has
+to switch on what asks, and is not shown before that what it could take."""
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS usage (
@@ -473,10 +479,11 @@ class Usage:
                         many left no line: `number`, and `last`, when it last grew. They are of
                         all jobs together and since counting began.
         `all`           the sums of the period, `incomplete`, `failure` and `models`
-        `what`          an entry for each word of `WHAT` and for every other word that the job's
-                        rows have: `what`, its `name`, what it `does`, its sums, `tasks`,
-                        `last`, `failure` and `models`. The largest amount of new input and
-                        output comes first, and then they stand by their words.
+        `what`          an entry for each word of `WHAT`, but for those of `SWITCHED_ON` that
+                        the job's rows do not have, and for every other word that they have:
+                        `what`, its `name`, what it `does`, its sums, `tasks`, `last`,
+                        `failure` and `models`. The largest amount of new input and output
+                        comes first, and then they stand by their words.
         `bars`          for each bar `from`, `to`, and under `what` the sums of each word that
                         has a request in it, without `failed`
 
@@ -533,7 +540,8 @@ class Usage:
                 named["requests"] += 1
                 named["failed"] += ended != "answered"
         total, models = _sums(), {}
-        words = {word: (_sums(), {}) for word in (*WHAT, *lasts)}
+        words = {word: (_sums(), {}) for word in (*WHAT, *lasts)
+                 if word in lasts or word not in SWITCHED_ON}
         bars = [{"from": first, "to": last, "what": {}} for first, last in pairwise(edges)]
         for (bar, what, provider, model), cell in cells.items():
             of_word, its_models = words.setdefault(what, (_sums(), {}))

@@ -45,7 +45,7 @@ import threading
 import time
 from collections.abc import Mapping
 
-from . import evening
+from . import evening, tasks
 
 log = logging.getLogger(__name__)
 
@@ -80,9 +80,9 @@ read from the cache and without what was written there. The further names are wh
 call the same count. Hermes's `prompt_tokens` is not among the names of `new`: it is the whole
 input, with the cached and the written part."""
 
-CHATS, PASS, SCHEDULED = "chats", "daily_pass", "scheduled"
+CHATS, PASS, REPLIES, SCHEDULED = "chats", "daily_pass", "replies", "scheduled"
 """What a request was for: a chat of the person, with the helpers that it sends off; the daily
-pass; another scheduled run."""
+pass; a look at what a colleague asked, for a reply; another scheduled run."""
 
 ANSWERED, FAILED, LATE = "answered", "error", "time"
 STATUS = {401: "sign_in", 403: "sign_in", 402: "limit", 429: "limit", 404: "model",
@@ -150,14 +150,17 @@ def job(setting) -> str:
 
 def what(ctx) -> str:
     """What a request is for that is made where this is called. Hermes says which run of a cron
-    job executes there: none is a chat, the run of the plugin's own job is the daily pass, and
-    every other run is a scheduled one. So is a run that Hermes cannot be asked for, or whose
-    name it does not give: nobody watches such a request either."""
+    job executes there: none is a chat, the runs of the plugin's own jobs for the daily pass and
+    for a look are known by their names, and every other run is a scheduled one. So is a run that
+    Hermes cannot be asked for, or whose name it does not give: nobody watches such a request
+    either."""
     try:
         run = ctx.current_cron_execution()
         if run is None:
             return CHATS
-        return PASS if run.job_name == evening.NAME else SCHEDULED
+        if run.job_name == evening.NAME:
+            return PASS
+        return REPLIES if tasks.LOOK.fullmatch(run.job_name) else SCHEDULED
     except Exception:
         return SCHEDULED
 

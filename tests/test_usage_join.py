@@ -102,7 +102,8 @@ class WithoutAServer(Halves, Command):
         """A request of each kind, for each purpose and with each ending. A line also keeps its
         form where a hook is given other values than those of Hermes Agent 1.1.2."""
         agent = self.agent()
-        for agent.run in (Run(), Run(job_name="weekly-report"), None):
+        for agent.run in (Run(), Run(job_name="jobos-reply-57"), Run(job_name="weekly-report"),
+                          None):
             for hook in plugin.REQUESTS:
                 agent.call(hook, **GIVEN[hook]())
         for status in (*plugin.STATUS, 500, None):

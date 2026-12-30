@@ -1,10 +1,10 @@
 """`jobos hermes status`: whether an agent has JobOS, and what comes from it by itself.
 
-It is asked where something did not come: the record of a meeting, or the message of a daily pass.
-Hermes tells nobody of most reasons for that. It takes a job whose chat is not there, and runs none
-while its gateway is away. So everything that has to hold is looked at here, in the order in which
-one thing needs the other, and what does not hold is said with the command that changes it. The
-command ends with status 1 where something that is switched on cannot work.
+It is asked where something did not come: the record of a meeting, the message of a daily pass or a
+reply. Hermes tells nobody of most reasons for that. It takes a job whose chat is not there, and
+runs none while its gateway is away. So everything that has to hold is looked at here, in the order
+in which one thing needs the other, and what does not hold is said with the command that changes it.
+The command ends with status 1 where something that is switched on cannot work.
 
 Nothing is changed. The server is asked with the settings that Hermes holds for the plugin, as the
 agent's tools ask it. Hermes's jobs are read from its own file, since `hermes cron list` has no form
@@ -14,15 +14,16 @@ for programs.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import sys
 from datetime import datetime
 from pathlib import Path
 
-from jobos import hermes, hermes_plugin, hermes_records, paths
+from jobos import hermes, hermes_plugin, hermes_records, hermes_replies, paths
 from jobos.hermes import HermesFailed, by_hand
-from jobos.hermes_plugin import clock, evening, following, tools
-from jobos.server import run
+from jobos.hermes_plugin import clock, evening, following, replies, tasks, tools
+from jobos.server import looks, run
 from jobos.server.store import Store, StoreError
 
 FORM = "%Y-%m-%d %H:%M"
@@ -75,14 +76,19 @@ class Agent:
         if settings is None:
             return
         self.clock, self.title, self.newest, self.untold = None, self.agent["job"], None, []
+        self.looks: dict | None = None
         self._server(settings)
-        on = following.is_on(settings["records"])
+        on, drafts = following.is_on(settings["records"]), replies.is_on(settings["replies"])
         passes = str(settings["evening"] or "").strip()
         self.runs = following.has_scheduler(self.home)
-        if (on or passes) and not self.runs:
-            self.fails(hermes_records.no_gateway(on, bool(passes)))
+        if (on or passes or drafts) and not self.runs:
+            self.fails(hermes_records.no_gateway(on, bool(passes), drafts))
         self._daily_pass(passes)
         self._meetings(on, settings["deliver"], bool(passes))
+        if drafts:
+            self._replies(settings)
+        elif settings["replies"] not in ("", None):     # who never set them is told nothing of them
+            self.holds(hermes_replies.off(self.again))
 
     def _settings(self) -> dict | None:
         """The plugin's settings, None where the agent has no plugin that is on or cannot be
@@ -136,8 +142,8 @@ class Agent:
         return self.holds(f"{has}. Its server answers at {said['address']}, and {newest}.")
 
     def _kept(self) -> None:
-        """What the records of this computer say of the job: its name, its newest recording, and
-        the meetings whose record did not come."""
+        """What the records of this computer say of the job: its name, its newest recording, the
+        meetings whose record did not come, and in `looks` how it stands with the replies."""
         path = run.store_path(self.dirs)
         if not path.is_file():
             return
@@ -147,6 +153,10 @@ class Agent:
                 self.title = store.job(self.agent["job"])["name"]
                 self.newest = store.newest(self.agent["job"])
                 self.untold = store.records.without_a_record(self.agent["job"])
+                now = store.clock()
+                self.looks = {**store.looks.today(self.agent["job"], now), "now": now,
+                              "not_sent": store.looks.not_sent(self.agent["job"]),
+                              "is_read": bool(store.tasks.reader(self.agent["job"]))}
             finally:
                 store.close()
         except StoreError:
@@ -192,12 +202,7 @@ class Agent:
         to = following.place(deliver)
         if not to:
             return self.fails(hermes_records.no_place(deliver, self.again))
-        missing, _ = hermes_records.held_against(to, hermes_records.chats(self.asked))
-        if missing:
-            self.fails(f"The record of each meeting is to go to `{missing[0]}`, and Hermes lists "
-                       f"no such place for this agent. `{self.again} --deliver TARGET` names "
-                       f"another, and `{by_hand(self.profile, 'send --list')}` shows them.")
-        else:
+        if not self._lacks("The record of each meeting", to):
             self.holds("The records of meetings are on: each is written a few minutes after the "
                        f"meeting's end and goes {hermes_records.message_goes(to)}.")
         over = [job for job in following.made(self.home) if job.get("last_run_at")]
@@ -212,6 +217,54 @@ class Agent:
                        f"no record: {row['tries']} runs brought none, and there is no other. "
                        f"{writes}")
         return None
+
+    @functools.cached_property
+    def _chats(self) -> dict[str, list[dict]] | None:
+        return hermes_records.chats(self.asked)
+
+    def _lacks(self, what: str, to: str) -> bool:
+        """Whether Hermes does not list a place to which something is to go, which is said."""
+        missing, _ = hermes_records.held_against(to, self._chats)
+        if missing:
+            self.fails(f"{what} is to go to `{missing[0]}`, and Hermes lists no such place for "
+                       f"this agent. `{self.again} --deliver TARGET` names another, and "
+                       f"`{by_hand(self.profile, 'send --list')}` shows them.")
+        return bool(missing)
+
+    def _replies(self, settings: dict) -> None:
+        """What there is to say of the replies, which are on."""
+        places = ",".join(replies.places(settings))
+        if not (places and self._lacks("The message about a reply", places)):
+            self.holds(f"The replies are on. {hermes_replies.DRAFTS}. "
+                       + hermes_replies.where(settings, None, self.again))
+        if self.looks is not None:
+            self._drafting(**self.looks)
+        over = [job for job in following.made(self.home, tasks.SKILLS) if job.get("last_run_at")]
+        if over:
+            last = max(over, key=lambda job: str(job["last_run_at"]))
+            self._outcome(last, f"The last look at a chat (\"{last.get('name')}\")")
+
+    def _drafting(self, now: float, asked_at: float | None, used: int, most: int, tells: bool,
+                  not_sent: list[int], is_read: bool) -> None:
+        """Whether an agent looks at the chats, and whether its messages arrive, by what the records
+        say (`Looks.today`)."""
+        if not is_read:
+            self.fails(hermes_replies.NOT_READ)
+        if self.runs and (asked_at is None or now - asked_at > looks.NUMBERS.asked):
+            since = "yet" if asked_at is None else f"since {self._time(asked_at)}"
+            self.fails(f"No agent has asked for a chat to look at {since}, although a gateway "
+                       "runs. One that was started before the replies were there asks after "
+                       f"{hermes.gateway_restart(self.agent)}.")
+        elif asked_at is not None:
+            self.holds(f"An agent last asked for a chat to look at on {self._time(asked_at)}.")
+        if used >= most:
+            self.holds(looks.sentence("limit", most))
+        if not_sent:
+            which = f"task {not_sent[0]}" if len(not_sent) == 1 else \
+                f"the tasks {hermes._in_words([str(task) for task in not_sent])}"
+            self.fails(f"The message about {which} could not be sent. What it said is on the page "
+                       f"of JobOS under Tasks, and `{by_hand(self.profile, 'send --list')}` shows "
+                       "the places that Hermes knows.")
 
     def _outcome(self, job: dict, what: str) -> None:
         """Say how the last run of a job ended, where that was not well."""

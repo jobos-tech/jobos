@@ -138,7 +138,18 @@ class Answering(Records):
                           ("scheduled", "Other scheduled jobs", None, 0)])
         self.assertEqual(answer["bars"], [{"from": D0, "to": D1, "what": {}},
                                           {"from": D1, "to": D2, "what": {}}])
-        self.assertEqual(list(usage.WHAT), ["chats", "daily_pass", "scheduled"])
+        self.assertEqual(list(usage.WHAT), ["chats", "daily_pass", "replies", "scheduled"])
+
+    def test_the_replies_are_told_once_there_was_a_request_for_them(self):
+        """Whoever has not switched them on is not shown what they could take. A request from before
+        the days that are asked for is one too."""
+        self.took(line(at=D0 - 5, what="chats"))
+        self.assertNotIn("replies", [entry["what"] for entry in self.asked()["what"]])
+        self.took(line(at=D0 - 3, what="replies"))
+        [entry] = [entry for entry in self.asked()["what"] if entry["what"] == "replies"]
+        self.assertEqual((entry["name"], entry["does"], entry["last"], entry["requests"]),
+                         ("The replies", "What colleagues asked you, looked at one chat at a time, "
+                                         "and the replies to it.", D0 - 3, 0))
 
     def test_a_request_without_all_counts_is_in_the_sums_with_what_it_has_and_marks_them(self):
         """Each count by itself. New input is what was not in the cache and what was written

@@ -366,7 +366,7 @@ class Week(InUsage):
         week = self.seen["week"]
         self.assertEqual(week["heads"], ["What it was for", "Not used in this period",
                                          "Models and tokens", "How this is counted"])
-        (chats, does), (daily, records), (scheduled, runs) = usage.WHAT.values()
+        (chats, does), (daily, records), _, (scheduled, runs) = usage.WHAT.values()
         self.assertEqual([one[:2] for one in week["used"]],
                          [[chats, "72,372+ tokens in 8 requests"],
                           [daily, "45,418 tokens in 2 requests"]])
@@ -572,7 +572,8 @@ class Nothing(InUsage):
         self.assertEqual([one["press"] for one in (never, lately)], ["", ""],
                          "and nothing can be pressed to have it alone")
         self.assertEqual([one[0] for one in lately["idle"]],
-                         [name for name, _ in usage.WHAT.values()])
+                         [name for word, (name, _) in usage.WHAT.items()
+                          if word not in usage.SWITCHED_ON])
         self.assertEqual([one[2][-1] for one in lately["idle"]],
                          [f"Last used on {self.day(at('2026-03-02 12:00'))}.",
                           f"Last used on {self.day(at('2026-03-03 12:00'))}.", "Not used yet."])

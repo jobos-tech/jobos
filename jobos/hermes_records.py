@@ -58,15 +58,15 @@ def chats(asked: hermes.Hermes) -> dict[str, list[dict[str, str]]] | None:
         begins = re.search(r"^\{", said, re.MULTILINE)
         found = json.JSONDecoder().raw_decode(said, begins.start())[0]["platforms"]
         return {platform.lower(): [
-            {"id": str(one["id"]), "name": _plain(one.get("name") or one["id"]),
-             "type": _plain(one.get("type") or ""), "in": str(one.get("guild") or "")}
+            {"id": str(one["id"]), "name": plain(one.get("name") or one["id"]),
+             "type": plain(one.get("type") or ""), "in": str(one.get("guild") or "")}
             for one in listed if one.get("id") not in (None, "")
             and not re.search(r"[\s,]", str(one["id"]))] for platform, listed in found.items()}
     except (HermesFailed, LookupError, TypeError, ValueError, AttributeError):
         return None
 
 
-def _plain(name: object) -> str:
+def plain(name: object) -> str:
     """A name as it can be printed: in one line, without what moves a cursor, and not too long."""
     shown = "".join(letter for letter in " ".join(str(name).split()) if letter.isprintable())
     return shown if len(shown) <= NAME_CHARACTERS else shown[:NAME_CHARACTERS - 3] + "..."
@@ -136,7 +136,7 @@ def model(asked: hermes.Hermes) -> str:
     own, runs = read("model"), read("cron")
     named = (runs.get("model_provider") or own.get("provider"),
              runs.get("model") or own.get("default"))
-    return ", ".join(_plain(name) for name in named if name and isinstance(name, str))
+    return ", ".join(plain(name) for name in named if name and isinstance(name, str))
 
 
 NONE = "No record of a meeting is written soon after its end"
@@ -144,14 +144,16 @@ NONE = "No record of a meeting is written soon after its end"
 
 def no_place(deliver: object, again: str) -> str:
     """That the records are on and the setting `deliver` names no place."""
-    holds = f"`{_plain(deliver)}`, which names no place" if deliver else "empty"
+    holds = f"`{plain(deliver)}`, which names no place" if deliver else "empty"
     return f"{NONE}: the setting `deliver` is {holds}. `{again} --deliver TARGET` names one."
 
 
-def no_gateway(meetings: bool, daily: bool) -> str:
-    """That what is switched on cannot run: the records of `meetings`, the `daily` pass, or both."""
-    what = " and ".join(said for said, on in (("meetings are not told", meetings),
-                                              ("the daily pass does not run", daily)) if on)
+def no_gateway(meetings: bool, daily: bool, replies: bool = False) -> str:
+    """That what is switched on cannot run: the records of `meetings`, the `daily` pass, the
+    `replies`, or several of them."""
+    what = hermes._in_words([said for said, on in (
+        ("meetings are not told", meetings), ("the daily pass does not run", daily),
+        ("no reply is drafted", replies)) if on])
     return (f"{what[0].upper()}{what[1:]}: no gateway of this agent runs its scheduled jobs. "
             f"`{by_hand('default', 'gateway install')}` has one start by itself.")
 
@@ -163,17 +165,32 @@ def message_goes(target: str) -> str:
     return f"to {described(target, None)}"
 
 
+def unchecked(to: str, listed: dict[str, list[dict]] | None) -> list[str]:
+    """The line on the places of a delivery of which Hermes does not tell whether they are there.
+    None where it tells of each."""
+    _, unsure = held_against(to, listed)
+    names = " and ".join(f"`{name}`" for name in unsure)
+    if not names:
+        return []
+    return ["Hermes did not say which chats it knows, so nobody could check whether a message "
+            f"arrives at {names}." if listed is None else
+            f"Hermes lists no chat of {names}, so nobody could check whether a message arrives "
+            "there."]
+
+
 class Meetings:
     """What `jobos hermes install` does about the records of meetings of one agent. `again` is the
     command as a person types it for this agent, `profile` the agent's name in Hermes, and
-    `records` and `deliver` are what the two options were given, None where one was not.
+    `records` and `deliver` are what the two options were given, None where one was not. A place
+    turns the records on where nobody has said anything about them, but not one that was named for
+    the replies of the agent: then `is_for_them` is false.
 
     Raises `HermesFailed` where Hermes does not say what is set."""
 
     def __init__(self, asked: hermes.Hermes, again: str, profile: str | None,
-                 records: str | None, deliver: str | None):
+                 records: str | None, deliver: str | None, is_for_them: bool = True):
         self.asked, self.again, self.profile = asked, again, profile
-        self.records, self.deliver = records, deliver
+        self.records, self.deliver, self.is_for_them = records, deliver, is_for_them
         self.listed: dict[str, list[dict]] | None = None    # the chats, once they were asked for
         self.was_asked = False      # whether the person has read what a record costs
         had = asked.setting(f"{hermes.ENTRY}.settings")
@@ -194,22 +211,27 @@ class Meetings:
             # The place from before, for which nobody may have looked.
             to = following.place(self.had.get("deliver"))
         if to and to != hermes.SENDS_NONE:
-            self.listed = chats(self.asked)
-            missing, _ = held_against(to, self.listed)
-            if missing:
-                return self._refusal(missing[0])
-            if self.records is None and self._never():
+            if why := self.refusal(to):
+                return why
+            if self.records is None and self._never() and self.is_for_them:
                 self.records = "on"
         elif to is None and self.records is None and self._never() and terminal:
             self._ask(terminal)
         return ""
 
-    def _refusal(self, name: str) -> str:
-        said = (f"Hermes lists no `{name}` for this agent, and nobody would be told of a record "
-                "that did not arrive there. So nothing was changed.")
+    def refusal(self, to: str, option: str = "--records on") -> str:
+        """Why a delivery is refused, of which Hermes does not list every place, and the empty text
+        where it does or does not say. `option` is what the command was given that needs it."""
+        self.listed = chats(self.asked)
+        missing, _ = held_against(to, self.listed)
+        if not missing:
+            return ""
+        lost = ("nobody would be told of a record that did not arrive there"
+                if self.is_for_them or self.records == "on" else "a reply would not arrive there")
+        said = f"Hermes lists no `{missing[0]}` for this agent, and {lost}. So nothing was changed."
         if self.deliver is None:
             said += (" The setting `deliver` names that place from before, and "
-                     f"`{self.again} --records on --deliver TARGET` names another.")
+                     f"`{self.again} {option} --deliver TARGET` names another.")
         places = _places(self.listed or {})
         others = "`inbox` and `off` are taken as well."
         if not places:
@@ -290,14 +312,17 @@ class Meetings:
         return {key: value for key, value in (("deliver", self.deliver), ("records", self.records))
                 if value is not None}
 
-    def said(self, since: str, home: Path) -> list[str]:
+    def now(self, key: str) -> object:
+        """What the setting `deliver` or `records` holds once everything is written."""
+        return self.values().get(key, self.had.get(key))
+
+    def said(self, since: str, home: Path, replies: bool = False) -> list[str]:
         """What there is to say of the records once everything is written, as lines. `since` says
-        from when on a gateway goes by it. Of what the command left alone nothing is said, but for
-        records that nobody can write."""
-        records = self.had.get("records") if self.records is None else self.records
-        deliver = self.had.get("deliver") if self.deliver is None else self.deliver
+        from when on a gateway goes by it, and `replies` whether the agent drafts replies too. Of
+        what the command left alone nothing is said, but for records that nobody can write."""
+        deliver = self.now("deliver")
         to, ends = following.place(deliver), NONE
-        if not following.is_on(records):
+        if not following.is_on(self.now("records")):
             if self.records is not None:
                 return [f"{ends}, {since}. `{self.again} --records on --deliver TARGET` has each "
                         "sent to you."]
@@ -312,17 +337,10 @@ class Meetings:
         lines = []
         changed = bool(self.values())
         if changed:
-            _, unsure = held_against(to, self.listed)
-            lines.append(self._where(to, since, not unsure))
-            if unsure:
-                names = " and ".join(f"`{name}`" for name in unsure)
-                lines.append(
-                    "Hermes did not say which chats it knows, so nobody could check whether a "
-                    f"message arrives at {names}." if self.listed is None else
-                    f"Hermes lists no chat of {names}, so nobody could check whether a message "
-                    "arrives there.")
+            unsure = unchecked(to, self.listed)
+            lines += [self._where(to, since, not unsure), *unsure]
         if not following.has_scheduler(home):
-            lines.append(no_gateway(True, False))
+            lines.append(no_gateway(True, False, replies))
         elif changed:
             lines.append("Records are written only while Hermes's gateway runs: "
                          f"`{by_hand(self.profile, 'cron status')}` says whether it does.")

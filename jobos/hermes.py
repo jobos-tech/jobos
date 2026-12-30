@@ -27,7 +27,8 @@ the pass work without what stood on the recorded screens, which the plugin then 
 
 The same place gets the record of each meeting a few minutes after its end, where `--records` is on.
 What is said and asked about these records is in `jobos.hermes_records`, and so is the look at
-whether Hermes knows the place.
+whether Hermes knows the place. Where `--replies` is on, it also gets the replies that the agent
+drafts to what colleagues ask in the work chats (`jobos.hermes_replies`).
 
 JobOS keeps a list of the agents that it was installed for, `agents.json` beside its settings:
 the plugin's files are copies, and an update of JobOS finds through it the agents whose copies
@@ -103,12 +104,19 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
                               "its end, a run of its model each time, and send it to the target of "
                               "`--deliver` (default: as it was set before; at first a target turns "
                               "it on, and a terminal is asked where none is named)")
+    install.add_argument("--replies", metavar="on|here|off",
+                         help="have the agent draft a reply a few minutes after somebody asks the "
+                              "person something in a chat that JobOS reads, a run of its model for "
+                              "each look at a chat: with `on` it is sent to the target of "
+                              "`--deliver`, with `here` the computer that reads the chats says "
+                              "that it is ready, and `off` ends it (default: as it was set before, "
+                              "and off at first)")
     install.add_argument("--deliver", metavar="TARGET|off",
                          help="have the records sent as messages, that of a meeting after its end "
-                              "and the day's when a daily pass is done, to a target as `hermes "
-                              "cron create --deliver` takes it, such as telegram, telegram:123456 "
-                              "or inbox, or `off` to send none (default: as it was set before, and "
-                              "none at first)")
+                              "and the day's when a daily pass is done, and the replies where they "
+                              "are on, to a target as `hermes cron create --deliver` takes it, "
+                              "such as telegram, telegram:123456 or inbox, or `off` to send none "
+                              "(default: as it was set before, and none at first)")
     install.set_defaults(run=_install)
 
     status = actions.add_parser(
@@ -400,9 +408,9 @@ class Removed(NamedTuple):
 
 def remove(dirs: paths.Dirs, agent: dict) -> Removed:
     """Take JobOS out of an agent: its plugin is switched off, the plugin's lines go out of the
-    agent's settings, the daily job is removed and those that are to write the record of a meeting,
-    and then the plugin's files. An agent that has nothing left of it is taken off the list. Prints
-    nothing, and what fails is told in `left`.
+    agent's settings, the daily job is removed and those that are to write the record of a meeting
+    or a reply, and then the plugin's files. An agent that has nothing left of it is taken off the
+    list. Prints nothing, and what fails is told in `left`.
 
     First it looks whose agent this is. One whose settings name the files of another JobOS keeps
     everything and is taken off this JobOS's list. Where that cannot be told, or this account
@@ -425,7 +433,8 @@ def remove(dirs: paths.Dirs, agent: dict) -> Removed:
         left = ["The `hermes` command was not found. So the plugin's lines are still in "
                 f"{home / 'config.yaml'}, and the daily job `{hermes_plugin.evening.NAME}` is "
                 "still there if the agent had one."]
-        left += [_waits(home, job) + "." for job in hermes_plugin.following.waiting(home)]
+        left += [_waits(home, job, what) + "." for skills, what in ITS_JOBS
+                 for job in hermes_plugin.following.waiting(home, skills)]
     else:
         hermes, nothing = Hermes(command, _name(agent)), "Nothing was removed from"
         try:
@@ -524,15 +533,19 @@ def _remove_pictures(agent: dict) -> tuple[list[str], list[str]]:
             if places else []), left
 
 
-def _waits(home: Path, job: str) -> str:
-    """That a job for the record of a meeting is still there, as the beginning of a sentence."""
-    return (f"The job `{job}` of the Hermes agent at {home}, which is to write the record of a "
-            "meeting, is still there")
+ITS_JOBS = ((hermes_plugin.following.SKILLS, "to write the record of a meeting"),
+            (hermes_plugin.tasks.SKILLS, "to draft a reply"))
+"""The skills of the jobs that the plugin makes for one run each, and what such a job is for."""
+
+
+def _waits(home: Path, job: str, what: str) -> str:
+    """That such a job is still there, as the beginning of a sentence."""
+    return f"The job `{job}` of the Hermes agent at {home}, which is {what}, is still there"
 
 
 def _out_of_hermes(hermes: Hermes, agent: dict) -> tuple[list[str], list[str], bool]:
     """Take out what only Hermes can: the plugin's switch, its lines in the settings, its daily
-    job, and its jobs for the record of a meeting that have not begun. Returns what was done, what
+    job, and its jobs for one run each that have not begun (`ITS_JOBS`). Returns what was done, what
     is left, and whether the plugin is off. Each step is taken whatever came of the one before it.
 
     The plugin is switched off before its job is removed. Hermes can load a plugin once more
@@ -574,17 +587,17 @@ def _out_of_hermes(hermes: Hermes, agent: dict) -> tuple[list[str], list[str], b
             is_off = is_off and words[0] != "plugins"
     # Hermes ends the run of a job that is removed, so one in work stays. The plugin is off by now
     # and makes no other.
-    gone = 0
-    for waits in hermes_plugin.following.waiting(home):
-        try:
-            gone += hermes.take_away("cron", "remove", waits, none=f"'{waits}' not found")
-        except HermesFailed as error:
-            left.append(f"{_waits(home, waits)}: {error}")
-    if gone:
-        done.append(f"{gone} job{'' if gone == 1 else 's'} of the Hermes agent at {home} that "
-                    f"{'was' if gone == 1 else 'were'} to write the record of a meeting "
-                    f"{'is' if gone == 1 else 'are'} removed. {'It' if gone == 1 else 'They'} had "
-                    "not begun.")
+    for skills, what in ITS_JOBS:
+        gone = 0
+        for waits in hermes_plugin.following.waiting(home, skills):
+            try:
+                gone += hermes.take_away("cron", "remove", waits, none=f"'{waits}' not found")
+            except HermesFailed as error:
+                left.append(f"{_waits(home, waits, what)}: {error}")
+        if gone:
+            done.append(f"{gone} job{'' if gone == 1 else 's'} of the Hermes agent at {home} that "
+                        f"{'was' if gone == 1 else 'were'} {what} {'is' if gone == 1 else 'are'} "
+                        f"removed. {'It' if gone == 1 else 'They'} had not begun.")
     return done, left, is_off
 
 
@@ -774,12 +787,13 @@ def _option(args: argparse.Namespace, name: str) -> str | None:
 
 
 def _install(args: argparse.Namespace) -> int:
-    from jobos import accounts, hermes_records      # which import this module
+    from jobos import accounts, hermes_records, hermes_replies      # which import this module
 
     # The daily pass and its delivery are written on request. `jobos setup` installs with a
     # job and an agent alone, and so does a person who leaves the pass as it is.
     evening, deliver = _option(args, "evening"), _option(args, "deliver")
     screens, records = _option(args, "evening_screens"), _option(args, "records")
+    replies = _option(args, "replies")
     if evening not in (None, "off") and hermes_plugin.evening.schedule(evening) is None:
         print("jobos: --evening takes a time of day written HH:MM, such as 18:30, or the "
               f"word off. It was given {evening!r}.", file=sys.stderr)
@@ -790,6 +804,10 @@ def _install(args: argparse.Namespace) -> int:
         return 2
     if records is not None and records.lower() not in ("on", "off"):
         print(f"jobos: --records takes the word on or off, and not {records!r}.", file=sys.stderr)
+        return 2
+    if replies is not None and replies.lower() not in hermes_replies.WORDS:
+        print(f"jobos: --replies takes the word on, here or off, and not {replies!r}.",
+              file=sys.stderr)
         return 2
     if deliver is not None and deliver.split() != [deliver]:
         print("jobos: --deliver takes one word without spaces, as `hermes cron create "
@@ -808,6 +826,8 @@ def _install(args: argparse.Namespace) -> int:
         store = Store(run.store_path(dirs))     # records that cannot be opened are refused
         try:
             job = store.job(args.job)
+            looks = store.job_settings.all(job["slug"])["looks"]
+            is_read = bool(store.tasks.reader(job["slug"]))
         finally:
             store.close()
     except StoreError as error:
@@ -854,19 +874,23 @@ def _install(args: argparse.Namespace) -> int:
         meetings = hermes_records.Meetings(
             hermes, f"jobos hermes install {job['slug']}"
                     + (f" --profile {args.profile}" if args.profile else ""),
-            args.profile, records and records.lower(), deliver)
-        if why := meetings.settle(hermes_records.somebody_there()):
+            args.profile, records and records.lower(), deliver,
+            is_for_them=replies is None)
+        drafts = hermes_replies.Replies(meetings, job["slug"], replies and replies.lower(), looks,
+                                        is_read)
+        terminal = hermes_records.somebody_there()
+        if why := meetings.settle(terminal) or drafts.settle(terminal):
             print(f"jobos: {why}", file=sys.stderr)
             return 2
         deliver = meetings.deliver
-        values |= meetings.values()
+        values |= meetings.values() | drafts.values()
         target = copy_plugin(home)
         for key, value in values.items():
             # Only the job can be a text that Hermes would store as something else: the
             # other values are paths, an address, a time of day, the plugin's word for a pass
             # without the screens and a delivery, and none of the deliveries that Hermes knows
-            # is such a text. Of `on` and `off` for the records Hermes makes the two values of a
-            # switch, and the plugin takes them so.
+            # is such a text. Of `on` and `off` for the records and for the replies Hermes makes
+            # the two values of a switch, and the plugin takes them so.
             hermes.ask("config", "set", f"{ENTRY}.settings.{key}",
                        as_text(value) if key == "job" else value)
         # Hermes does nothing where it is to switch on a plugin that is on, and a gateway that
@@ -940,7 +964,7 @@ def _install(args: argparse.Namespace) -> int:
         # here. So it is said what becomes of one.
         print(f"{kept} `--deliver TARGET` has the day's record sent to you as a message, to "
               "`telegram` for example. A delivery that was set before is kept.")
-    for line in meetings.said(since, home):
+    for line in meetings.said(since, home, drafts.are_on()) + drafts.said(since, home):
         print(line)
     accounts.hint(hermes, args.profile)
     return 0
