@@ -108,7 +108,8 @@ class Desktop:
         return self.window(handle).region
 
     def GetClassNameW(self, handle, room, size):
-        room.value = self.window(handle).kind[:size - 1]
+        size = 2 * size % 65536 // 2        # Windows counts the bytes of the room in 16 bits.
+        room.value = self.window(handle).kind[:max(0, size - 1)]
         return len(room.value)
 
     def GetWindowTextW(self, handle, room, size):
@@ -681,6 +682,12 @@ class OnWindows(unittest.TestCase):
         self.assertEqual(len(self.find("JobOS test window")), 1)
         self.tell(child, "show 7")      # SW_SHOWMINNOACTIVE
         self.assertEqual(self.find("JobOS test window", there=False), [])
+
+    def test_the_class_of_a_window_is_told(self):
+        self.open("JobOS class test window")
+        self.find("JobOS class test window")
+        [handle] = [one for one in W.every() if self.title(one) == "JobOS class test window"]
+        self.assertEqual(W.class_of(handle), "Static")
 
     def test_a_window_that_shows_what_is_behind_it_is_not_solid(self):
         self.open("JobOS layered test window", "80000")

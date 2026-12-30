@@ -94,9 +94,10 @@ def look() -> list[front.Window]:
                    c_uint32)
     room = ctypes.create_unicode_buffer(LONGEST + 1)
 
-    def words(name, handle):
+    def titled(handle):
         room.value = ""
-        function("user32", name, c_int, c_void_p, c_wchar_p, c_int)(handle, room, len(room))
+        function("user32", "GetWindowTextW", c_int, c_void_p, c_wchar_p, c_int)(
+            handle, room, len(room))
         return room.value
 
     def cloaked(handle):
@@ -120,11 +121,11 @@ def look() -> list[front.Window]:
         placed, shown = placed and not in_small, affinity(handle)
         left, top, right, bottom = (NOWHERE if shown in WITHHELD and not in_small else
                                     box if placed else ANYWHERE)
-        kind = words("GetClassNameW", handle)
+        kind = class_of(handle)
         process = maker(handle, kind)
         processes.add(process)
         app, name = program(process)
-        title = words("GetWindowTextW", handle)
+        title = titled(handle)
         found.append(front.Window(
             app, name, title, (left, top, right - left, bottom - top),
             placed and shown == 0 and covers(handle), handle == ahead and kind not in SURFACES,
@@ -296,6 +297,16 @@ def every() -> list[int]:
     if not function("user32", "EnumWindows", c_int, c_void_p, ctypes.c_ssize_t)(each, 0):
         raise ctypes.WinError(last_error())
     return handles
+
+
+def class_of(handle: int) -> str:
+    """The class of a window, by which Windows tells what kind of window it is.
+
+    No class has a name of more than 256 characters. The room has to be a small one: Windows counts
+    its bytes in 16 bits, so the 32,768 characters that a title can need would be none."""
+    room = ctypes.create_unicode_buffer(257)
+    function("user32", "GetClassNameW", c_int, c_void_p, c_wchar_p, c_int)(handle, room, len(room))
+    return room.value
 
 
 def maker(handle: int, kind: str) -> int:
