@@ -1244,6 +1244,25 @@ class PortalSession(Desktop):
                 (options["types"], options["cursor_mode"], options["persist_mode"]), (1, 2, 2))
             self.assertIs(options["multiple"], False)
 
+    def test_a_new_choice_that_the_desktop_is_not_to_remember_takes_the_earlier_one_away(self):
+        """A person takes the tick away in the dialog, and the portal gives no token. The next start
+        would bring back what they had chosen before, which can be more than now."""
+        self.token.write_text("old")
+        self.assertEqual(self.hold(*self.opening(""), signal.SIGTERM, interactive=True),
+                         [{"consent": "granted"}])
+        self.assertEqual(list(self.token.parent.iterdir()), [])
+
+    def test_a_portal_that_gives_no_new_token_for_the_saved_one_leaves_that(self):
+        self.token.write_text("old")
+        self.assertEqual(self.hold(*self.opening(""), signal.SIGTERM), [{"consent": "granted"}])
+        self.assertEqual(self.token.read_text(), "old")
+
+    def test_a_share_that_the_desktop_does_not_remember_is_not_opened_again_by_itself(self):
+        """That would show a dialog for which nobody has asked."""
+        self.assertEqual(self.hold(*self.opening(""), signal.SIGHUP, interactive=True),
+                         [{"consent": "granted"}, {"consent": "needed"}])
+        self.assertEqual(self.cast.CreateSession.call_count, 1)
+
     def test_a_restore_whose_dialog_nobody_answers_is_withdrawn_after_two_minutes(self):
         said = self.hold(*self.opening("unused")[:2], "timeout")
         self.assertEqual(said, [{"consent": "needed"}])

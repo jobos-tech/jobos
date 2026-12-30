@@ -353,7 +353,7 @@ click on an entry is the answer, and no button follows:
 
 Leave "Allow restoring on future sessions" ticked. The recorder opens the share anew after each lock
 of the screen and each pause. Without that tick the desktop lets it do so only after it has asked
-you again, and until then nothing is recorded.
+you again, and until then nothing is recorded. JobOS then forgets what you had allowed before, too.
 
 To choose another entry, run `jobos client allow`, also while JobOS records. The dialog comes up
 again, and after you close it without an answer nothing is recorded until you have given one.

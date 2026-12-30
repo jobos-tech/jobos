@@ -1869,6 +1869,10 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
 
     The permission for a screen that is not the person's is not kept, also one that an earlier JobOS
     has saved: with it the desktop would show no dialog to whoever asks for one.
+
+    A person can choose without letting the desktop remember it. No token comes then, and those from
+    before are forgotten, because the next opening would bring back what was chosen earlier. Such a
+    share is not opened again by itself.
     """
     kept = Permissions(token_path, portal.lists)
 
@@ -1910,6 +1914,8 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
             if replacement:
                 kept.save(replacement, names, token, alone)
                 token = replacement
+            elif interactive:
+                kept.forget()
             if portal.let_go():
                 return
             print(json.dumps(answer), flush=True)
@@ -1922,6 +1928,9 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
                 return
             # The person granted this share once; its replacement must not ask again.
             interactive = False
+            if not kept.kept():
+                print(json.dumps({"consent": "needed"}), flush=True)
+                return
         except OtherScreens:
             continue
         except TimeoutError:

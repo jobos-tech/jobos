@@ -146,6 +146,7 @@ class Plasma(wayland.World):
         self.case = case
         self.allowed = {}       # the token of each permission, with what the person chose
         self.chooses = None     # what they choose in the dialog, None for Cancel
+        self.ticked = True      # whether they let the desktop remember it
         self.given = []         # the token of each request, "" for one that shows the dialog
         self.names = {}         # what PipeWire says of each stream
         self.shares = None      # what is shared now
@@ -188,7 +189,7 @@ class Shares(wayland.Portal):
             if not token:
                 self._respond("Start", options, code=1)
             return      # the dialog stands there, and nobody has asked for it
-        token = f"token {len(world.given)}"
+        token = f"token {len(world.given)}" if world.ticked else ""
         node = 45 + len(world.given)
         world.allowed[token], world.shares = chosen, chosen
         world.names[node] = "0,0 3048x1029" if chosen == world.ALL else chosen
@@ -330,6 +331,17 @@ class OnPlasma(Kernel, wayland.Holding):
                              ((LAPTOP, DESK), DESK), ((LAPTOP, HALL), LAPTOP)):
             with self.subTest(here):
                 self.assertEqual(self.recorded(*here), shared)
+
+    def test_a_choice_without_the_tick_leaves_none_of_the_earlier_ones(self):
+        """Neither for the monitors that are there nor for those of another place."""
+        self.allow(Plasma.ALL, LAPTOP, DESK)
+        self.allow(DESK)
+        self.world.ticked = False
+        self.allow(LAPTOP, LAPTOP, DESK)
+        self.assertEqual(Permissions(self.token, True).kept(), [])
+        for here in (LAPTOP, DESK), (DESK,), (LAPTOP,):
+            with self.subTest(here):
+                self.assertIsNone(self.recorded(*here))
 
     def test_another_monitor_at_the_same_connector_is_asked_for(self):
         self.allow(DESK)
