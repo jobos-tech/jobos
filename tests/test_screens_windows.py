@@ -401,7 +401,7 @@ class Feeder(unittest.TestCase):
             "-init_hw_device", "d3d11va=card:1", "-filter_hw_device", "card", "-filter_complex",
             "ddagrab=output_idx=2:framerate=15:dup_frames=0,hwdownload,format=bgra,"
             "transpose=cclock,scale=1280:1024:out_color_matrix=bt709:out_range=tv,format=nv12",
-            "-fps_mode", "passthrough", "-f", "rawvideo", "-"])
+            "-threads", "1", "-fps_mode", "passthrough", "-f", "rawvideo", "-"])
 
     def test_a_screen_that_desktop_duplication_has_not_makes_way_for_gdi(self):
         words = (*self.WORDS[:-1], "ddagrab", "0,0,1920,1080,0", "1920,0,1920,1080,0")

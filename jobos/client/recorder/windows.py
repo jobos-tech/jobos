@@ -619,9 +619,14 @@ class Capture(shared.Capture):
 SHAPE = "scale={}:{}:out_color_matrix=bt709:out_range=tv,format=nv12"
 """The filters that make the picture of a screen one of the film, of this width and height."""
 
-RAW = {False: ("-fps_mode", "passthrough", "-f", "rawvideo", "-"),
-       True: ("-fps_mode", "passthrough", "-frames:v", "1", "-f", "rawvideo", "-")}
-"""How a grabbing program writes its pictures, by whether it is to write one alone."""
+RAW = {False: ("-threads", "1", "-fps_mode", "passthrough", "-f", "rawvideo", "-"),
+       True: ("-threads", "1", "-fps_mode", "passthrough", "-frames:v", "1", "-f", "rawvideo",
+              "-")}
+"""How a grabbing program writes its pictures, by whether it is to write one alone.
+
+One thread writes them. With several, which is what ffmpeg takes by itself, it gives a picture out
+only when it gets the next one. `ddagrab` has a next one only when the screen changes again, so a
+page that somebody opens and reads would not be in the film before they turn to something else."""
 
 
 def grab_command(ffmpeg, width, height, turn, fps, grabber, once=False):
