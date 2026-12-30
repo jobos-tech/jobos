@@ -73,7 +73,8 @@ class Claims(unittest.TestCase):
     def test_jobos_takes_every_command_that_is_named(self):
         """In a sentence as in a block: a stranger types what stands here before anything else."""
         commands = [code for code in codes(README) if code.split()[0] == "jobos"]
-        self.assertLess({"jobos setup", "jobos server page", "jobos client pause"}, set(commands))
+        self.assertLess({"jobos setup", "jobos server page --open", "jobos client pause"},
+                        set(commands))
         for command in commands:
             with self.subTest(command=command):
                 self.assertEqual(refused(command), "")

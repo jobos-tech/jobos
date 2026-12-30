@@ -1199,6 +1199,9 @@ class RunKey(Fixture):
         self.assertEqual(said.splitlines()[-1], "It runs without a window, and writes what it "
                          f"would print to {paths.dirs().state / 'server.log'}.")
 
+    def test_the_setup_says_where_the_output_goes_as_well(self):
+        self.assertEqual(autostart.on("server", asks=True), autostart.on("server"))
+
     def test_the_recorders_value_runs_the_recorder(self):
         autostart.on("client")
         self.assertEqual(self.value("JobOS client"), f'"{self.pythonw}" -P -m jobos client run')

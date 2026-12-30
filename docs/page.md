@@ -349,13 +349,13 @@ and one that pairs another computer. The last line of the view says when there i
 than the one on the server's computer, and has the command that brings it ([Being told of a newer
 JobOS](update.md#being-told-of-a-newer-jobos)).
 
-The address signs one browser in, once, within two minutes. The sign-in lasts twelve hours and
-ends when the server starts again; `jobos server page` then prints a new address. Opened in a tab
-that shows the page already, an address begins a clean page there, and one that was used before
-signs that tab out. The page loads nothing from another computer, and the server shows it to a
-browser on its own computer only. On a computer that other people have accounts on, paste the
-address and leave `--open` out: a browser that is started with an address shows it to the other
-accounts until the page has used it.
+The address signs one browser in, once, within two minutes. The sign-in lasts twelve hours and ends
+when the server starts again; `jobos server page` then prints a new address. Opened in a tab that
+shows the page already, an address begins a clean page there, and one that was used before signs
+that tab out. The page loads nothing from another computer, and the server shows it to a browser on
+its own computer only. On a computer that other people have accounts on, paste the address and leave
+`--open` out, and answer no where `jobos setup` offers to open the page: a browser that is started
+with an address shows it to the other accounts until the page has used it.
 
 Before you show your screen to others, sign the browser in with `jobos server page --read-only`.
 With that sign-in nothing can be changed and no value of a variable can be read. The page says

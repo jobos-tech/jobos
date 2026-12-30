@@ -134,16 +134,19 @@ class TheSetup(OnAMac):
         self.assertEqual(err, f"{client_cli.MACOS_REFUSES}\n")
         self.assertTrue(err.endswith(f" {NO_RESTART}\n"), err)
 
-    def test_what_is_noted_of_a_role_on_another_system_is_said_as_before(self):
-        """Only the notes about macOS's question are left to the setup."""
+    def test_of_a_logout_on_linux_the_command_tells_and_the_setup_does_not(self):
+        """The recorder of this computer ends there too, so there is nothing to do."""
         answer = mock.Mock(returncode=0, stdout="no\n")
         with mock.patch.object(autostart, "_way", autostart._Systemd), \
                 mock.patch.multiple(autostart._Systemd, ready=lambda way: None,
                                     current=lambda way: False, active=lambda way: False,
                                     install=lambda way, start, active: None), \
                 mock.patch.object(autostart, "_ask", return_value=answer):
-            said = setup.Starter().start("server")
-        self.assertIn("It stops when you log out, because this account does not linger.", said)
+            by_the_setup, by_the_command = setup.Starter().start("server"), autostart.on("server")
+        self.assertNotIn("log out", by_the_setup)
+        self.assertEqual(by_the_command, (
+            f"{by_the_setup}\nIt stops when you log out, because this account does not linger. "
+            "`loginctl enable-linger` keeps it running."))
 
 
 class TheCommand(OnAMac):

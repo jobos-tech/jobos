@@ -67,18 +67,17 @@ On macOS, and on a Linux desktop with Wayland, the system asks you as well, and 
 before you allow it there.
 
 A recording is closed every five minutes. The setup waits for the first one, twelve minutes at the
-most, and saves a picture of your screen from it, so that you see that it works. After that you can
-look at your day in a browser, on the computer that keeps the recordings:
+most, and offers to open your screen from it in your browser, so that you see that it works. Later
+this command opens the page, on the computer that keeps the recordings:
 
 ```
-jobos server page
+jobos server page --open
 ```
 
-This prints an address, which works once and for two minutes. The page opens with the newest picture
-that was recorded. Above it stands a bar for each computer with its last twelve hours, and in the
-bar a block where something was recorded: in the first hour a small one, near the right end. Click
-into a block to see the screen at that moment, and play the recording from there. What is recorded
-now shows within about ten minutes.
+It shows the newest picture that was recorded. Above it stands a bar for each computer with its last
+twelve hours, and in the bar a block where something was recorded: in the first hour a small one,
+near the right end. Click into a block to see the screen at that moment, and play the recording from
+there. What is recorded now shows within about ten minutes.
 
 ## What you can do with it
 

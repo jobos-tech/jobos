@@ -234,6 +234,9 @@ class Computer(unittest.TestCase):
                 # `tests/test_setup_agents.py`.
                 mock.patch.object(connect, "able", lambda: []),
                 mock.patch.object(setup.Setup, "hermes_installed", lambda flow: False),
+                # And the look at the first recording in `tests/test_setup_first_look.py`.
+                mock.patch.object(setup, "_browser_has_a_window", lambda system: False),
+                mock.patch("webbrowser.open", side_effect=AssertionError("a real browser")),
                 mock.patch.object(needs, "check", self.check),
                 # What the setup says of an icon is in `tests/test_icon_setup.py`.
                 mock.patch.dict(icon._FACES, clear=True),
@@ -414,7 +417,7 @@ class OnOneComputer(Computer):
             "jobos client pause stops the recording until `jobos client resume`",
             "jobos server invite acme-ltd adds another computer to this server",
             "jobos server timeline acme-ltd shows when the job was recorded",
-            "jobos server page shows the recordings of a day in a browser",
+            "jobos server page --open shows the recordings of a day in your browser",
             "jobos words says how the words on your screens and in calls can be read"])
         # One column of commands and one of what each is for.
         self.assertEqual({row.index("jobos") for row in rows}, {2})
@@ -1299,6 +1302,14 @@ class WithAServerOnAnotherComputer(Computer):
             "On the server, `jobos server timeline acme` shows when the job was recorded, "
             "and `jobos server page` shows the recordings of a day in a browser.",
             " ".join(out.split()))
+
+    def test_no_browser_is_opened_here(self):
+        """The page of that server opens there."""
+        with mock.patch.object(setup, "_browser_has_a_window", return_value=True):
+            code, out, err = self.first_run([None],
+                                            join=f"jobos client join {self.url} {self.code}")
+        self.assertEqual((code, err), (0, ""))
+        self.assertNotIn("your browser", out)
 
     def test_a_line_that_is_not_the_line_is_asked_for_again(self):
         code, out, err = self.first_run(["another computer", "which line?",

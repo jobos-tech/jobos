@@ -68,7 +68,9 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO, Callable, Iterable
+from urllib.parse import urlencode
 
+from jobos import paths
 from jobos.server import play
 from jobos.server.refused import Refused
 
@@ -595,6 +597,28 @@ def send(handler, status: int, body: Any) -> None:
             play.remove(path)
     if handler._unread:
         handler._take_the_rest()
+
+
+def show(dirs: paths.Dirs, read_only: bool = False, browser: bool = True,
+         **words: object) -> tuple[str, bool]:
+    """Have this computer's browser open the page of the server that runs here, signed in
+    (`address`), at what `words` name: the `job`, the `view`, the `day`, the `client` and the
+    moment `at`, as the page writes them into its own address. Returns the address and whether a
+    browser was started with it. Without `browser` none is.
+
+    Raises `ValueError` with a sentence where no server runs here, and as `address` does."""
+    import webbrowser
+
+    from jobos.server import run, running
+
+    found = running.find(dirs)
+    if found is None:
+        raise ValueError("no server runs on this computer; start it with: jobos server run")
+    there = address(running.reach(found.get("host")), found["port"], run.owner_token(dirs),
+                    read_only)
+    if words:
+        there += f"&{urlencode(words)}"
+    return there, browser and webbrowser.open(there)
 
 
 def address(host: str, port: int, owner_token: str, read_only: bool = False) -> str:

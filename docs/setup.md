@@ -15,12 +15,18 @@ it, and asks where the recordings are kept:
 
 - **On this computer, which is then the server too.** The setup asks what the job is called, or
   which of the server's jobs is meant, offers to start the server and the recorder, and pairs the
-  two without showing a code. Then it waits for the first recording and saves a picture of the
-  screen from it:
+  two without showing a code. Then it waits for the first recording and asks whether you want to
+  look at your screen as it was recorded. Enter is a yes: your browser opens [the server's
+  page](page.md), signed in, at that moment, and the setup goes on in the terminal. After a no it
+  saves the picture and says where:
 
   ```
   This is your screen as it was recorded at 10:15:02: /home/you/.local/state/jobos/acme-20260314T101502.jpg
   ```
+
+  It says where without a question with `--yes`, where nobody can answer, and where no browser can
+  open a window: on Linux without a display, and on a Mac and on Windows over SSH. The picture is
+  written for your account alone.
 
   A recording is closed every five minutes on the clock and reaches the server shortly after. The
   setup names the next two ends of a period: a recorder that begins its first recording only after
@@ -29,11 +35,10 @@ it, and asks where the recordings are kept:
   place of that line. Ctrl-C ends the waiting and not the recorder, and two minutes after the second
   end the setup stops waiting by itself, which is seven to twelve minutes after it began to wait. It
   stops as well where the server no longer answers, and names the command that starts the server
-  again. The picture is written for your account alone. Where the recorder does not record within a
-  minute of its start or of your answer to the system's question, for one because no picture of the
-  screen has been written yet, and where you did not allow the recording, the setup says what the
-  recorder is doing, names `jobos client status` and `jobos client check` for later, and does not
-  wait for a first recording.
+  again. Where the recorder does not record within a minute of its start or of your answer to the
+  system's question, for one because no picture of the screen has been written yet, and where you
+  did not allow the recording, the setup says what the recorder is doing, names `jobos client
+  status` and `jobos client check` for later, and does not wait for a first recording.
 - **On a JobOS server on another computer.** The setup asks for the line that `jobos server
   invite JOB` printed there ([More computers](#more-computers)), pairs this computer with that
   server and offers to start the recorder.
@@ -100,7 +105,7 @@ and not yet on macOS and Windows.
 
 At its end the setup sums up whether this computer records now, and why where it does not, what
 starts at login, and the commands you may need afterward, among them `jobos server timeline` and
-`jobos server page` for the server's computer.
+`jobos server page --open` for the server's computer.
 
 One question comes last: whether JobOS may ask GitHub once a day for a newer one ([Being told of a
 newer JobOS](update.md#being-told-of-a-newer-jobos)). Enter is a yes. The computer is set up by

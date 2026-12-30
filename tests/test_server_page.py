@@ -564,6 +564,7 @@ class Command(unittest.TestCase):
         self.assertEqual((code, err), (0, ""))
         [address] = re.findall(r"^\s+(http\S+)$", out, re.MULTILINE)
         opened.assert_called_once_with(address)
+        self.assertTrue(out.endswith(f"    {address}\n"), "the option is not named to its user")
         self.assertEqual(self.exchange(port, address.partition("#ticket=")[2])[0], 201)
 
     ONCE = "within two minutes. It signs one browser in, once, and that browser can "
@@ -578,8 +579,10 @@ class Command(unittest.TestCase):
         for words, can, changes in self.KINDS:
             with self.subTest(words=words):
                 code, out, err, _ = self.run_command("server", "page", *words)
-                said, blank, address = out.splitlines()
-                self.assertEqual((code, err, blank), (0, "", ""))
+                said, blank, address, below, last = out.splitlines()
+                self.assertEqual((code, err, blank, below), (0, "", "", ""))
+                self.assertEqual(last, "With `--open` the command opens it in this computer's "
+                                       "browser itself.")
                 self.assertEqual(said, f"Open this address in a browser on this computer {can}")
                 status, answer = self.exchange(port, address.partition("#ticket=")[2])
                 self.assertEqual((status, answer["changes"]), (201, changes))
@@ -612,7 +615,7 @@ class Command(unittest.TestCase):
         with mock.patch.object(page, "ticket", older):
             code, out, err, _ = self.run_command("server", "page", "--read-only")
         self.assertEqual((code, err), (0, ""))
-        said, _, address = out.splitlines()
+        said, _, address = out.splitlines()[:3]
         self.assertTrue(said.endswith(self.LOOK), said)
         self.assertEqual(self.exchange(port, address.partition("#ticket=")[2])[0], 201)
 

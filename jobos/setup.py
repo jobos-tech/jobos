@@ -33,7 +33,7 @@ from jobos import about, connect, files, hermes, newer, paths, ring, words
 from jobos.client import cli as client_cli
 from jobos.client import describe, leave_out, pairing, screens_cli
 from jobos.client.api import Api, Refused, Unreachable
-from jobos.server import run, running, timeline
+from jobos.server import page, run, running, timeline
 from jobos.server.archive import Archive
 from jobos.server.store import Store, StoreError, bad_slug
 
@@ -381,6 +381,16 @@ def _recorded_time(start: int) -> str:
     minute = math.ceil(start / 60) * 60
     return (_shown(minute, "%H:%M") if minute < ring.period_end(start)
             else _shown(start, "%H:%M:%S"))
+
+
+def _browser_has_a_window(system: str) -> bool:
+    """Whether a browser that is started here can open a window in front of the person. Without a
+    display `webbrowser` takes one that is made of text, and that would take over the terminal in
+    which the setup asks. Over SSH the window of a Mac or of Windows opens on a screen in front of
+    which nobody may sit."""
+    if system == "linux":
+        return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+    return not os.environ.get("SSH_CONNECTION")
 
 
 def _waiting(now: float) -> str:
@@ -1019,8 +1029,9 @@ class Setup:
         words.outcome(work, self.terminal)
 
     def first_recording(self) -> None:
-        """Step 10: wait for the first recording of this setup to reach the server, and show
-        the screen at the start of it as a picture, cut as `jobos server frame` cuts one.
+        """Step 10: wait for the first recording of this setup to reach the server, and show the
+        screen at the start of it: on the page, where the person wants that, and otherwise as a
+        picture, cut as `jobos server frame` cuts one.
 
         The first recording is one of this pairing that began after the setup did. The job
         may hold recordings of other computers, and what an earlier pairing for the same job
@@ -1087,13 +1098,43 @@ class Setup:
                 return
         finally:
             store.close()
+        self.shown = start
+        taken = f"This is your screen as it was recorded at {_shown(start, '%H:%M:%S')}"
+        if self.looked_at(start, taken):
+            return
         target = self.dirs.state / f"{self.slug}-{_shown(start, '%Y%m%dT%H%M%S')}.jpg"
         # A picture of the screen is recorded content: it is written for the account that
         # set this computer up, as `jobos server frame` writes one.
         files.write_atomic(target, picture, private=True)
-        self.shown = start
-        self.terminal.say("This is your screen as it was recorded at "
-                          f"{_shown(start, '%H:%M:%S')}: {target}")
+        self.terminal.say(f"{taken}: {target}")
+
+    def looked_at(self, start: int, taken: str) -> bool:
+        """Offer to open the server's page in the person's browser, signed in, at `start`, the
+        moment of which `taken` tells. Whether it was opened.
+
+        A Ctrl-C is a no and does not end the setup: it can have been meant for the wait, which
+        ended a moment ago, or for a browser that `webbrowser` waits for."""
+        if not self.asks or not _browser_has_a_window(self.system):
+            return False
+        try:
+            if self.terminal.choose(f"{taken}. Do you want to look at it in your browser?",
+                                    ["Yes.", "No."]) != 0:
+                return False
+            _, opened = page.show(self.dirs, job=self.slug, view="timeline",
+                                  client=self.known.client, at=start)
+        except (KeyboardInterrupt, EOFError):
+            print()     # below the question
+            return False
+        except (OSError, ValueError) as error:
+            why = isinstance(error, OSError) and paths.refused(error) or error
+            self.terminal.say(f"The page could not be opened: {why}.")
+            return False
+        if not opened:
+            self.terminal.say("No browser could be started.")
+            return False
+        self.terminal.say("The page opens in your browser. If none appears, `jobos server page` "
+                          "prints an address to open in one. The setup goes on here.")
+        return True
 
     def gone(self) -> None:
         """Say that the server has ended while the first recording was waited for, and what
@@ -1286,7 +1327,8 @@ class Setup:
         if local:
             commands += [(f"jobos server invite {slug}", "adds another computer to this server"),
                          (f"jobos server timeline {slug}", "shows when the job was recorded"),
-                         ("jobos server page", "shows the recordings of a day in a browser")]
+                         ("jobos server page --open",
+                          "shows the recordings of a day in your browser")]
         if self.words_left:
             commands.append(self.words_left)
         width = max(len(command) for command, _ in commands)

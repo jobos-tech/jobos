@@ -40,7 +40,7 @@ import tempfile
 import time
 from pathlib import Path
 from typing import Any, Callable
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlsplit
 
 import jobos
 from jobos import files, paths, talk
@@ -526,7 +526,6 @@ def open_the_page(dirs: paths.Dirs, system: str = sys.platform, view: str = "tim
     the clock of the job, because the page reads it by that one. With "tasks" as the `view` it is
     that of the item about the tasks. Returns the status."""
     import sqlite3
-    import webbrowser
 
     from jobos.server import clock, page, running
     from jobos.server import run as server_run
@@ -538,8 +537,8 @@ def open_the_page(dirs: paths.Dirs, system: str = sys.platform, view: str = "tim
 
         os.environ.update(linux.display_environment())
     try:
-        known, found = pairing.load(dirs), running.find(dirs)
-        if known is None or found is None:
+        known = pairing.load(dirs)
+        if known is None or running.find(dirs) is None:
             raise ValueError("the server does not run on this computer, or does not answer")
         words = {"job": known.job["slug"], "view": view}
         if view == "timeline":
@@ -548,9 +547,8 @@ def open_the_page(dirs: paths.Dirs, system: str = sys.platform, view: str = "tim
                 words["day"] = clock.of(store, known.job["slug"]).date(time.time())
             finally:
                 store.close()
-        address = page.address(running.reach(found.get("host")), found["port"],
-                               server_run.owner_token(dirs))
-        if not webbrowser.open(f"{address}&{urlencode(words)}"):
+        _, opened = page.show(dirs, **words)
+        if not opened:
             raise ValueError("no browser could be started. `jobos server page` prints an address "
                              "to open in one")
     except (OSError, ValueError, StoreError, sqlite3.Error) as error:

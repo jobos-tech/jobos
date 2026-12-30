@@ -18,7 +18,6 @@ import re
 import sqlite3
 import sys
 import time
-import webbrowser
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
@@ -456,24 +455,22 @@ def _page(args: argparse.Namespace) -> int:
     """Print the address that signs a browser in to the page of the running server, and
     with `--open` hand it to this computer's browser. `jobos.server.page` says what the
     ticket in that address is."""
-    dirs = paths.dirs()
-    found = running.find(dirs)
-    if found is None:
-        raise ValueError("no server runs on this computer; start it with: jobos server run")
-    address = page.address(running.reach(found.get("host")), found["port"],
-                           run.owner_token(dirs), args.read_only)
+    address, opened = page.show(paths.dirs(), args.read_only, browser=args.open)
     can = ("look for twelve hours and changes nothing" if args.read_only else
            "change what the page offers for twelve hours")
     once = f"within two minutes. It signs one browser in, once, and that browser can {can}"
     if not args.open:
         print(f"Open this address in a browser on this computer {once}:")
-    elif webbrowser.open(address):
+    elif opened:
         print("The page opens in this computer's browser. If none appears, open this address "
               f"yourself {once}:")
     else:
         print(f"No browser could be started. Open this address in one on this computer {once}:")
     print()
     print(f"    {address}")
+    if not args.open:
+        print()
+        print("With `--open` the command opens it in this computer's browser itself.")
     return 0
 
 

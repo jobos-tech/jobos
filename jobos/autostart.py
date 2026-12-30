@@ -250,7 +250,9 @@ def on(role: str, asks: bool = False) -> str:
     """Install the entry that starts `role` at login, and start the role. Returns the
     sentences to print. `asks` is whether the caller goes on to have macOS ask the person
     for what the recorder needs, as `jobos setup` does. What there is to know of macOS's
-    questions is then left to the caller, who says it when they come.
+    questions is then left to the caller, who says it when they come. That caller sets the
+    recorder up on this computer as well. A logout from Linux ends both, so nothing is said of
+    the server's end there.
 
     With the entry in place and the role running, nothing is changed. A role that runs
     already, started by hand, is not started a second time: the entry is installed and takes
@@ -330,7 +332,7 @@ def on(role: str, asks: bool = False) -> str:
     # A way's notes are about a role that its entry started. The way is told when the role
     # that runs now is one that a person started, of which a note may not be true. The notes
     # of launchd's way are all about macOS's questions.
-    if not (asks and isinstance(way, _Launchd)):
+    if not (asks and isinstance(way, (_Launchd, _Systemd))):
         said += way.notes(by_hand)
     return "\n".join(said)
 
