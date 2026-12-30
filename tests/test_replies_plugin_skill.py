@@ -142,9 +142,17 @@ class TheSkill(unittest.TestCase):
                       "reply, and a day or a name that they put right there holds here as well.",
                       step("reply", 4))
 
+    def test_what_was_said_last_counts(self):
+        """A search for two words that stand together in an older meeting does not show what a later
+        one changed."""
+        self.assertIn("What was said last counts, also against `known`: before a day or a number "
+                      "goes into the reply, ask `jobos_said` for the matter by its one name, such "
+                      "as \"pilot\", and read the newest place.", step("reply", 4))
+
     def test_a_word_of_a_meeting_can_have_been_misheard(self):
         self.assertIn("Any word of a meeting can have been misheard, so read also what stands "
-                      "under `alone`", step("reply", 4))
+                      "under `alone`: \"the ten ants of unit 4\" are its tenants, and the reply "
+                      "has the right word, or `[...]` where you cannot tell it.", step("reply", 4))
 
     def test_the_text_of_the_tool_names_it(self):
         self.assertIn("In Hermes, load the skill `jobos:reply` before you write a reply.",

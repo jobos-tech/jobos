@@ -73,7 +73,8 @@ class TheWhole(Case):
             "open": [{"number": task["id"], "what": "I have to tell the warehouse by noon.",
                       "by": None}],
             "known": [{"from": "note", "id": fact, "text": "Counting",
-                       "quote": "the count of the north shelves is by hand."}],
+                       "quote": "the count of the north shelves is by hand.",
+                       "at": f"{DAY} 16:15"}],
             "style": "", "changed": [], "person": "User Name, also User, U. Name", "job": "acme",
             "chat": {"title": "Ben Sample", "kind": "two"},
             "clock": f"Times are acme's clock, UTC. It is {DAY} 16:15 now.",
@@ -298,12 +299,15 @@ class WhatIsKnown(Case):
         statement = self.statement(self.held())
         note = self.note("One.\nThe returns come on Friday.\nThree.", "What comes back")
         given = self.known("Are the returns counted?")
+        said = self.store.statements.one("acme", statement)["at"]
+        written = self.store.notes.note("acme", note)["changed"]
         self.assertEqual(sorted(given, key=lambda one: one["from"]), [
             {"from": "note", "id": note, "text": "What comes back",
-             "quote": "The returns come on Friday."},
+             "quote": "The returns come on Friday.", "at": self.by.written(written, rests._TIME)},
             {"from": "statement", "id": statement,
              "text": "Returns are counted apart from Monday on.",
-             "quote": "returns are counted apart from Monday on"}])
+             "quote": "returns are counted apart from Monday on",
+             "at": self.by.written(said, rests._TIME)}])
         for one in given:
             self.assertTrue(self.row({key: one[key] for key in ("from", "id", "quote")}))
 

@@ -511,7 +511,7 @@ def given(store: Store, root: Path, job: str, tasks: list[int], by: Clock,
     - `open`: what else is open with these people: `number`, `what` is asked and `by` which day.
     - `known`: statements and notes in which a word of the messages stands by which one can tell
       them (`_telling`): where a reply can have it `from`, the `id`, the `text` or the title of a
-      note, and a `quote`.
+      note, a `quote`, and `at` which moment that was said, or the note last written.
     - `style`: what the person says about how they write.
     - `changed`: a `reply` that an agent wrote to another task, beside the `word` with which the
       person sent it back and the time `at` which they did, or beside what they `sent` in its place.
@@ -556,7 +556,8 @@ def given(store: Store, root: Path, job: str, tasks: list[int], by: Clock,
             ("tasks", _asked(asked, room, by)),
             ("said", talk[:latest]),
             ("open", _open(store, job, tasks, {one["author"] for one in asked}, known)),
-            ("known", _known(store, job, " ".join(scrub.unmarked(one["text"]) for one in asked))),
+            ("known", _known(store, job, " ".join(scrub.unmarked(one["text"]) for one in asked),
+                             by)),
             ("changed", _sent_back(store, job, place, tasks, known, by)
              + _changed(store, job, place, known)),
             ("said", talk[latest:])):
@@ -707,7 +708,7 @@ def _telling(text: str) -> Iterator[list[str]]:
         yield list(dict.fromkeys(found))[:TELLING]
 
 
-def _known(store: Store, job: str, text: str) -> list[dict]:
+def _known(store: Store, job: str, text: str, by: Clock) -> list[dict]:
     """The statements and the notes of the job in which a telling word of a question stands, those
     with the most of these words first and of several with as many the newest."""
     for words in _telling(text):
@@ -732,7 +733,8 @@ def _known(store: Store, job: str, text: str) -> list[dict]:
                         "quote": "" if at is None else piece.around(at, at)}))
         if found:
             first = sorted(found, key=lambda one: (-times[one], -found[one][0]))
-            return [found[one][1] for one in first[:KNOWN]]
+            return [{**found[one][1], "at": by.written(found[one][0], _TIME)}
+                    for one in first[:KNOWN]]
     return []
 
 
