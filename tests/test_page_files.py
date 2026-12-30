@@ -36,11 +36,11 @@ SIZES = {
     "downloads.css": 2_000,
     "downloads.js": 19_000,
     "index.html": 11_000,
-    "page.css": 31_000,
-    "page.js": 40_000,
+    "page.css": 32_000,
+    "page.js": 43_000,
     "settings.js": 16_000,
     "tasks.js": 79_000,
-    "timeline.js": 59_000,
+    "timeline.js": 60_000,
     "memory.css": 5_000,
     "memory.js": 36_000,
     "reads.css": 2_000,
@@ -481,8 +481,8 @@ class Files(unittest.TestCase):
                                         r"underWay\.signal;", self.script)), 2)
         self.assertEqual(self.script.count("turned();"), 3)
         self.assertNotIn("++turnOf.screen", self.script)
-        self.assertEqual(len(re.findall(r"signal\)", read("timeline.js"))), 3,
-                         "the pieces, frame and play")
+        self.assertEqual(len(re.findall(r"signal\)", read("timeline.js"))), 4,
+                         "the pieces, frame in a width and in the picture's own size, and play")
         self.assertIn("turned(true);\n      state.played = null;\n      return underWay.signal;",
                       read("timeline.js"))
         self.assertEqual(read("stretch.js").count("const signal = view.turn();"), 2)

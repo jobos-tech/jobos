@@ -78,7 +78,7 @@
               <tr id="key-d"><th scope="row"><kbd>d</kbd></th><td>What a file of the chosen stretch would hold, before it is built. Esc takes the question back.</td></tr>
               <tr><th scope="row"><kbd>[</kbd> <kbd>]</kbd></th><td>The beginning of the chosen stretch a minute earlier, and a minute later.</td></tr>
               <tr><th scope="row"><kbd>{</kbd> <kbd>}</kbd></th><td>The end of the chosen stretch a minute earlier, and a minute later.</td></tr>
-              <tr><th scope="row"><kbd>Esc</kbd></th><td>Stop watching, or else take the stretch back.</td></tr>
+              <tr><th scope="row"><kbd>Esc</kbd></th><td>Show the picture as a whole again, or else stop watching, or else take the stretch back.</td></tr>
               <tr><th scope="row"><kbd>&rarr;</kbd> <kbd>&uarr;</kbd></th><td>On a bar: a minute forward, and ten with Shift.</td></tr>
               <tr><th scope="row"><kbd>&larr;</kbd> <kbd>&darr;</kbd></th><td>On a bar: a minute back, and ten with Shift.</td></tr>
               <tr><th scope="row"><kbd>Home</kbd> <kbd>End</kbd></th><td>On a bar: its first and its last picture.</td></tr>
@@ -118,7 +118,10 @@
           <p id="moment" class="moment">No moment is chosen.</p>
           <p id="in-front" class="moment window" hidden></p>
           <div id="screen" class="screen">
-            <img id="picture" alt="" hidden>
+            <button type="button" id="enlarge" class="enlarge" aria-label="Show the picture in its own size" aria-describedby="picture" hidden>
+              <img id="picture" alt="" hidden>
+              <img id="large" alt="" hidden>
+            </button>
             <video id="player" controls playsinline hidden></video>
           </div>
           <p id="controls" class="controls">

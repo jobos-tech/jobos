@@ -868,6 +868,15 @@ const frame = byId("screen");
 const picture = byId("picture");
 const video = byId("player");
 
+/* The picture lies in a button. `large` is the same one in its own size, for a press on that. */
+const enlarge = byId("enlarge");
+const large = byId("large");
+
+/* The point of the picture that is to stay where it is when `large` takes its place, and where the
+   page stood before that and stands since. */
+let point = [0, 0];
+let stood = null;
+
 /* How many times its height the recording is wide. */
 let shape = null;
 
@@ -880,17 +889,30 @@ const player = {
      shown once it is loaded, because only then is its size known. */
   still: function (blob, words) {
     const before = picture.getAttribute("src");
+    whole();
     if (blob) {
       picture.alt = words;
       picture.src = URL.createObjectURL(blob);
     } else {
       picture.removeAttribute("src");
       picture.hidden = true;
+      enlarge.hidden = true;
     }
     if (before) {
       URL.revokeObjectURL(before);
     }
   },
+
+  /* Show the picture that is there in its own size, in which `blob` has it. What lies at the point
+     `kept` stays where it is in the window. That is given in parts of the picture's width and of
+     its height. */
+  enlarge: function (blob, kept) {
+    point = kept;
+    large.src = URL.createObjectURL(blob);
+  },
+
+  /* Show the whole picture again. False where it is shown already. */
+  whole: whole,
 
   /* Play a recording that began at the moment `start`, from its second `from` on, and up to the
      moment `end` or to its own end (null). `moved(at)` is called with every second, `over(at)` when
@@ -980,9 +1002,60 @@ function fit() {
 picture.addEventListener("load", function () {
   shape = picture.naturalWidth / picture.naturalHeight;
   picture.hidden = false;
+  enlarge.hidden = false;
   fit();
   reveal(byId("controls"));
 });
+
+/* Have the picture in its own size in the frame, or the whole one. The section of the screen is as
+   high as the window for the first, which the style sheet sees to, and its frame scrolls. */
+function grown(is) {
+  large.hidden = !is;
+  picture.hidden = is;
+  frame.parentNode.classList.toggle("large", is);
+  enlarge.setAttribute("aria-label",
+    is ? "Show the picture as a whole" : "Show the picture in its own size");
+}
+
+/* The page moves so that the section is in sight. The point that is kept lies where it was in the
+   window then, as far as the picture reaches, or in the middle where the frame is not at that
+   place. */
+large.addEventListener("load", function () {
+  const box = picture.getBoundingClientRect();
+  const before = window.scrollY;
+  grown(true);
+  reveal(byId("controls"));
+  const now = frame.getBoundingClientRect();
+  function scrolled(own, place, room) {
+    return own - (place < 0 || place > room ? room / 2 : place);
+  }
+  const [across, down] = point;
+  frame.scrollTo(
+    scrolled(across * large.width,
+             box.left + across * box.width - now.left - frame.clientLeft, frame.clientWidth),
+    scrolled(down * large.height,
+             box.top + down * box.height - now.top - frame.clientTop, frame.clientHeight));
+  stood = { before: before, since: window.scrollY };
+});
+
+/* The page goes back to where it stood too, unless the person has moved it since. */
+function whole() {
+  const file = large.getAttribute("src");
+  if (file) {
+    large.removeAttribute("src");
+    URL.revokeObjectURL(file);
+  }
+  if (large.hidden) {
+    return false;
+  }
+  const stays = window.scrollY !== stood.since;
+  grown(false);
+  fit();
+  if (!stays) {
+    window.scrollTo(0, stood.before);
+  }
+  return true;
+}
 
 window.addEventListener("resize", fit);
 

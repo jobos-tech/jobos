@@ -7,7 +7,9 @@
    day in the address. They are asked for again every minute, and so is the day that runs, with the
    words of the meeting whose transcript is shown: that one may still be going on. */
 
-import { SAYS, Trouble, byId, drawn, empty, make, reveal, sentence } from "./common.js";
+import {
+  SAYS, Trouble, byId, drawn, empty, make, presses, reveal, sentence
+} from "./common.js";
 import {
   dayOf, lastHours, longDay, marks, minute, moved, shortDay, startOf, time, whose
 } from "./clock.js";
@@ -102,6 +104,7 @@ const state = {
   heard: null,          /* the meeting whose transcript is shown, and its lines (`spelled`) */
   lines: [],
   spoken: null,         /* the turn among them to which their list has followed the moment */
+  pictured: 0,          /* the request (`turnOf.screen`) whose picture is shown */
   played: null          /* the recording in the player: its pairing, start and end */
 };
 
@@ -156,6 +159,7 @@ export function init(given) {
       play([state.client], Math.floor(state.at), null);
     }
   });
+  presses(byId("enlarge"), enlarged);
   byId("day").addEventListener("change", function () {
     if (startOf(byId("day").value) !== null) {
       load(byId("day").value, null, null);
@@ -1035,10 +1039,15 @@ function listen(meeting, one) {
 }
 
 /* The keys of the view: `j` chooses the next meeting of the list, and `k` the one before. Where
-   none is chosen both choose the last one. The others are those of the chosen stretch. */
+   none is chosen both choose the last one. Escape shows the whole picture again where it is shown
+   in its own size. The others are those of the chosen stretch, and so is Escape otherwise. */
 function keyed(event) {
   const way = { j: 1, k: -1 }[event.key];
   if (state.drawn === null) {
+    return null;
+  }
+  if (event.key === "Escape" && page.player.whole()) {
+    event.preventDefault();
     return null;
   }
   if (!way) {
@@ -1226,7 +1235,40 @@ async function choose(named, at, held, back = 0, offered = false) {
   if (turn !== turnOf.screen) {
     return;
   }
+  state.pictured = turn;
   page.player.still(blob, "The screen of " + nameOf(client) + " at " + dated(at, time(at)));
+}
+
+/* A press on the picture shows it in its own size, and another one shows the whole picture again.
+   The server is asked for the same moment without a width. Until it has answered, and while the
+   picture of another moment is on its way, a press does nothing. The point under the pointer stays
+   where it is. A key presses at no point, and the picture begins in its corner then. */
+async function enlarged(event) {
+  const button = byId("enlarge");
+  const trouble = byId("trouble");
+  const turn = turnOf.screen;
+  if (page.player.whole() || button.hasAttribute("aria-busy") || state.pictured !== turn) {
+    return;
+  }
+  const box = byId("picture").getBoundingClientRect();
+  const point = !event.detail ? [0, 0]
+    : [(event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height];
+  let blob = null;
+  trouble.textContent = "";
+  button.setAttribute("aria-busy", "true");
+  try {
+    blob = await (await page.ask("frame", { job: page.job().slug },
+      { at: state.written, client: state.client }, underWay.signal)).blob();
+  } catch (found) {
+    if (turn === turnOf.screen) {
+      trouble.textContent = sentence(found);
+      reveal(trouble);
+    }
+  }
+  button.removeAttribute("aria-busy");
+  if (blob && turn === turnOf.screen) {
+    page.player.enlarge(blob, point);
+  }
 }
 
 /* Show the picture of the chosen moment in the place of what is watched. The moment is the one that

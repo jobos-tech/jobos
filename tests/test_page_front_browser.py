@@ -1354,7 +1354,8 @@ class LongTitles(Noted, Sized):
     seen.inside = Array.from(byId("applications").querySelectorAll("ul")).map(function (one) {
       return one.scrollWidth - one.clientWidth;
     });
-    seen.tags = byId("shown").querySelectorAll("b, i, img:not(#picture, #pictures img)").length;
+    seen.tags = byId("shown").querySelectorAll(
+      "b, i, img:not(#picture, #large, #pictures img)").length;
     seen.title = document.title;
     """
 

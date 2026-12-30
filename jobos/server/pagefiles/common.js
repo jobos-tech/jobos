@@ -8,8 +8,8 @@
 /* For how many milliseconds a button says that it did what it is for. */
 const MOMENT = 2000;
 
-/* For how many milliseconds after a press no button that `pressed` made takes another one, and
-   whether these are not over yet. */
+/* For how many milliseconds after a press no button of `presses` takes another one, and whether
+   these are not over yet. */
 const PAUSE = 500;
 let resting = false;
 
@@ -211,12 +211,21 @@ export function reveal(last) {
 export function pressed(says, act, className = "quiet") {
   const button = make("button", className, says);
   button.type = "button";
+  presses(button, function () {
+    return act();
+  });
+  return button;
+}
+
+/* Have a button that is on the page already take its presses in the same way. `act` gets the
+   event. */
+export function presses(button, act) {
   button.addEventListener("keydown", function (event) {
     if (event.repeat && event.key === "Enter") {
       event.preventDefault();
     }
   });
-  button.addEventListener("click", function () {
+  button.addEventListener("click", function (event) {
     if (resting) {
       return null;
     }
@@ -224,9 +233,8 @@ export function pressed(says, act, className = "quiet") {
     setTimeout(function () {
       resting = false;
     }, PAUSE);
-    return act();
+    return act(event);
   });
-  return button;
 }
 
 /* Buttons that say what they did */

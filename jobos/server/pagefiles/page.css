@@ -646,6 +646,59 @@ h2 {
   height: auto;
 }
 
+/* The picture is a button that shows it in its own size. The ring of the keyboard's place is around
+   the frame, because the frame cuts off what lies beyond it. */
+.enlarge {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+
+.enlarge:focus-visible {
+  outline: none;
+}
+
+.screen:has(.enlarge:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+/* In its own size the section is as high as the window. The frame has what the lines above it and
+   below it leave of that, and scrolls. A picture that is smaller than the frame lies in its
+   middle, and a larger one begins in its corner. */
+.viewer.large {
+  display: flex;
+  flex-flow: column;
+  align-items: stretch;
+  height: 100svh;
+}
+
+.viewer.large > :not(.screen) {
+  flex: none;
+}
+
+.viewer.large .screen {
+  flex: 1 1 0;
+  place-items: start;
+  overflow: auto;
+}
+
+.large .enlarge {
+  max-width: none;
+  margin: auto;
+  cursor: zoom-out;
+}
+
+.large .enlarge img {
+  max-width: none;
+}
+
+.enlarge[aria-busy] {
+  cursor: progress;
+}
+
 /* The space under the button is part of what the script brings into sight. */
 .controls {
   margin-top: 0.75rem;

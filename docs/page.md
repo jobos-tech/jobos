@@ -107,6 +107,10 @@ was in front of the computer then, its application and its title follow, as in
 `Firefox: Mail - user@example.com`. For a moment that was left out it says
 `Something was open here that is not recorded.`
 
+To read small text, click the picture: it is shown in its own size then, in a frame that scrolls,
+with the point that you clicked where it was, and another click, Escape or another moment shows the
+whole picture again.
+
 Beside the player stands the transcript of the meeting that holds the chosen moment. Its list goes
 to what was said at that moment, and on with the recording while it plays. Where you have scrolled
 it away from the words that are spoken, it stays, until you choose another moment or have these

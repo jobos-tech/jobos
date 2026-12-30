@@ -410,7 +410,8 @@ class Table(Pressed):
             [["[", "]"], "The beginning of the chosen stretch a minute earlier, and a minute "
                          "later."],
             [["{", "}"], "The end of the chosen stretch a minute earlier, and a minute later."],
-            [["Esc"], "Stop watching, or else take the stretch back."],
+            [["Esc"], "Show the picture as a whole again, or else stop watching, or else take the "
+                      "stretch back."],
             [["→", "↑"], "On a bar: a minute forward, and ten with Shift."],
             [["←", "↓"], "On a bar: a minute back, and ten with Shift."],
             [["Home", "End"], "On a bar: its first and its last picture."],
