@@ -80,7 +80,9 @@ from when to when something was left out, and not what it was. The descriptions 
 and `jobos_screen` ask the model not to guess.
 
 `jobos_said` finds words in the transcripts of the meetings, and its `note` says how many of the
-meetings have none. `jobos_transcript` gives the whole of a meeting that it names.
+meetings have none. A recognizer mishears a word now and then, and then no place has all the words
+that the agent asks for. It is told in that case where each of them was said by itself.
+`jobos_transcript` gives the whole of a meeting that `jobos_said` names.
 
 The tools take and give every time by the clock of the job ([What you set for a
 job](job.md#what-you-set-for-a-job)), and each answer that holds a time says whose clock that is. Where

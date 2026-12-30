@@ -16,7 +16,9 @@ The server writes one text by one distance from UTC. So a stretch in which the c
 or back is asked for in parts, and their texts stand under each other.
 
 What was said is found in the transcripts of the meetings, and that answer has nothing of a screen.
-Its `note` says how many of the meetings have no transcript.
+Its `note` says how many of the meetings have no transcript. A word that was misheard hides the
+place from a search for it and others, so where no place has them all, the answer says where each of
+them stands by itself (`_alone`).
 """
 
 from __future__ import annotations
@@ -42,6 +44,10 @@ TEXT = 200
 TURN = 500
 """How many characters are told of a turn. That is about what somebody says in half a minute. A
 recognizer of the person's own can give a whole meeting as one turn."""
+
+ALONE, NEWEST = 4, 2
+"""How many words are looked for by themselves where no place has them all, and how many places are
+told of each."""
 
 NOTE = 1000
 """How many characters a note has at the most."""
@@ -207,9 +213,21 @@ def spoken(settings: dict, args: dict) -> dict:
     clock, known, _, query = _looked_for(server, args)
     found = json.loads(server.about_job("said", **query))
     called = _called(server, known)
-    return {"job": server.job, "clock": clock.said,
-            "places": [_talk(place, called, clock, query["words"]) for place in found["places"]],
+    places = [_talk(place, called, clock, query["words"]) for place in found["places"]]
+    alone = {} if places or query["next"] else _alone(server, query, called, clock)
+    return {"job": server.job, "clock": clock.said, "places": places,
+            **({"alone": alone} if alone else {}),
             "next": found["next"], "note": _without(found["missing"])}
+
+
+def _alone(server: Server, query: dict, called: dict[str, str], clock: Clock) -> dict[str, list]:
+    """The newest places of each of the words by itself, and nothing for a single one."""
+    words = list(dict.fromkeys(query["words"].split()))
+    if len(words) == 1:
+        return {}
+    return {word: [_talk(place, called, clock, word) for place in json.loads(
+        server.about_job("said", **query | {"words": word}))["places"][:NEWEST]]
+            for word in words[:ALONE]}
 
 
 def _looked_for(server: Server, args: dict) -> tuple[Clock, list[dict], tuple, dict]:

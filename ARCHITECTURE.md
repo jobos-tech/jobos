@@ -4101,8 +4101,11 @@ and an answer says only that something was: the text of a stretch with `(left ou
 ([Meetings and transcripts](#meetings-and-transcripts)). It takes the arguments of `jobos_search`,
 except `application`. A place names its meeting as `jobos_transcript` takes it, and its turns are
 lines of that tool. Of a turn with more than 500 characters it tells the part in which a word
-stands, because a recognizer of the person's own can give a whole meeting as one turn. Its `note`
-says how many of the meetings have no transcript, and what speech recognition lacks.
+stands, because a recognizer of the person's own can give a whole meeting as one turn. Where no
+place has all the words, it asks for each of the first four by itself and gives its newest two
+places under `alone`, since a word that was misheard hides the place from a search for it and
+others. Its `note` says how many of the meetings have no transcript, and what speech recognition
+lacks.
 
 Before a tool does its work it also removes the pictures of what a person had deleted. It asks the
 server for the job's deletions where the directory of the job's pictures holds one, once a minute at

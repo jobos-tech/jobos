@@ -115,7 +115,7 @@ class TheSkill(unittest.TestCase):
             tools = {name for name in named if name.startswith("jobos_")} - {"jobos_"}
             self.assertLessEqual(tools, {name for name, _ in EVERY_TOOL})
         given = {"tasks", "said", "open", "known", "word", "before", "style", "changed", "comes",
-                 "left"}
+                 "left", "alone"}
         takes = {"choices", "rests_on", "to_do", "by", "same_as"}
         outcomes = {"missing", "nothing"}
         self.assertLessEqual(takes, set(SETTLE))
@@ -136,6 +136,10 @@ class TheSkill(unittest.TestCase):
                 ("to_do", "in {to_do} characters at the most.")):
             with self.subTest(key=key):
                 self.assertIn(says.format(**drafts.MOST), SETTLE[key]["description"])
+
+    def test_a_word_of_a_meeting_can_have_been_misheard(self):
+        self.assertIn("Any word of a meeting can have been misheard, so read also what stands "
+                      "under `alone`", step("reply", 4))
 
     def test_the_text_of_the_tool_names_it(self):
         self.assertIn("In Hermes, load the skill `jobos:reply` before you write a reply.",
