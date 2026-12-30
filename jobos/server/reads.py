@@ -105,6 +105,8 @@ WHAT = {
     "notes": Kind("notes of the job", None, "notes of the job once", "notes of the job {} times"),
     "statements": Kind("the memory of the job", None, "the memory of the job once",
                        "the memory of the job {} times"),
+    "tasks": Kind("what colleagues asked, and the replies", None,
+                  "the questions of colleagues once", "the questions of colleagues {} times"),
 }
 """The words for what was read, in the order in which the sum of a day has them."""
 

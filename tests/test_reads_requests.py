@@ -11,6 +11,7 @@ from urllib.parse import quote
 
 from jobos import ring
 from jobos.server import app, downloads, page, reads, reads_api, text_engines
+from tests import test_server_tasks as chats
 from tests.said_case import Meetings
 from tests.test_usage_server import Running
 from tests.text_search_case import OWNER, T0, WAITS, P, Served
@@ -206,6 +207,24 @@ class Given(Case):
             reads_api.clock.of(self.store, "acme"))["answers"]
         for what in ("statements", f"statements/{answer['written']['id']}"):
             self.assertEqual(self.left(what), ("statements", None, None, None))
+
+    def test_what_colleagues_asked_and_the_replies(self):
+        for what in ("tasks", "tasks?state=open"):
+            self.agent(what)
+        self.assertEqual(self.rows(), [], "nobody asked anything")
+        self.store.tasks.file("acme", self.studio.id, chats.delivery(chats.read(chats.said(5))))
+        [task] = self.store.tasks.tasks("acme")
+        for what in ("tasks", "tasks?state=new", f"tasks/{task['id']}",
+                     f"tasks/{task['id']}?as=chat"):
+            with self.subTest(what=what):
+                self.assertEqual(self.left(what), ("tasks", None, None, None))
+        self.agent("tasks?state=closed")
+        self.agent("tasks/999", status=404)
+        self.assertEqual(self.rows(), [])
+        told = reads.WHAT["tasks"]
+        self.assertEqual((told.said, told.once, told.often.format(2)), (
+            "what colleagues asked, and the replies", "the questions of colleagues once",
+            "the questions of colleagues 2 times"))
 
 
 class NoLine(Case):

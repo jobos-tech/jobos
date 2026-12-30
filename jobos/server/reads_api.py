@@ -151,6 +151,11 @@ def _work(store, job: str, query: dict, body: dict) -> tuple | None:
     return "work", first[0], last[1], None
 
 
+def _tasks(store, job: str, query: dict, body: dict) -> tuple | None:
+    """The list has what colleagues asked, and one task what was written around it as well."""
+    return ("tasks", None, None, None) if body.get("tasks", True) else None
+
+
 GIVES = {
     "activity": _activity,
     "frame": _frame,
@@ -160,6 +165,7 @@ GIVES = {
     "said": lambda store, job, query, body: ("search_said", *_asked(query), None),
     "search": lambda store, job, query, body: ("search", *_asked(query), None),
     "statements": _statements,
+    "tasks": _tasks,
     "timeline": _timeline,
     "work": _work,
 }
@@ -178,7 +184,6 @@ SILENT = {
     "reader": "no tool asks for it",
     "reads": "no tool asks for it",
     "settings": "a tool looks here for whether the daily pass names the work, and hands on none",
-    "tasks": "no tool asks for it",
     "usage": "no tool asks for it",
     "variables": "no tool asks for it",
 }
