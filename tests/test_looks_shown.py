@@ -258,7 +258,7 @@ class ToldLast(LooksCase):
         """Two looks that have ended, each with its tasks."""
         first, *its = self.at_work(ASKED, "And the south ones?")
         for task in its:
-            self.stores(first, task)
+            self.stores(first, task, outcome="missing", text="the date")
         other = self.asks(chat=OTHER_CHAT)
         second = self.next()
         self.given(second)

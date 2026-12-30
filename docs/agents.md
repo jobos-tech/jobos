@@ -734,12 +734,13 @@ than three days and what came before you first switched the replies on, and it l
 twice at the most.
 
 A message to you waits up to three minutes while the agent looks at another chat, so that the
-replies of a busy hour come together. Up to three short ones stand whole in one message. More of
-them, or longer ones, are a list with a line for each, and your answer with a number gives you that
-reply. Where Hermes does not say within a minute that a message was sent, JobOS sends it again,
-after one and after five minutes, so one can come twice. JobOS also writes to you there when three
-looks in a row stored nothing, and when nothing was read of your chats for half an hour while you
-were at work.
+replies of a busy hour come together. A reply to one of several messages of the same chat does not
+wait for the others: it comes as soon as it is ready, and what is left comes when the look has
+ended. Up to three short ones stand whole in one message. More of them, or longer ones, are a list
+with a line for each, and your answer with a number gives you that reply. Where Hermes does not say
+within a minute that a message was sent, JobOS sends it again, after one and after five minutes, so
+one can come twice. JobOS also writes to you there when three looks in a row stored nothing, and
+when nothing was read of your chats for half an hour while you were at work.
 
 **What a day costs.** A look is one run of your agent's model and can answer several questions of
 one chat. One that fails is tried a second time. There are 20 looks a day at the most, and six in

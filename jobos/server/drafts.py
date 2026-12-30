@@ -586,6 +586,8 @@ def settle(store, root: Path, job: str, body: dict, by: Clock, now: float) -> di
                 _store(store, db, asked, found, rows, loose, day, now)
             if here:
                 store.looks.in_a_chat(db, found[0], asked["tasks"], now)
+            elif left and asked["outcome"] == "reply":
+                store.looks.ahead(db, asked["look"], found[0], asked["tasks"], now)
             # Read here, so that no reply is among them that is stored after this one was taken.
             to_send = _to_send(store, job, found) if asked["outcome"] == "taken" else None
     except (_WentOn, Refused) as no:

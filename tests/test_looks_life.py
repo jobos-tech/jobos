@@ -110,11 +110,39 @@ class Stored(LooksCase):
         self.assertEqual(self.rows("how", "tasks"),
                          [("stored", json.dumps([first, second, third]))])
 
+    def test_a_reply_that_is_ready_before_its_end_has_a_row_of_its_own(self):
+        """Nobody is at work on it, and it is no look of the day."""
+        row = "why", "tasks", "how", "tries", "asked_at", "began", "ended", "told", "tells"
+        look, first, second, third, last = self.at_work(ASKED, "And the south ones?",
+                                                        "Who counts them?", "When?")
+        used = self.looks.today("acme", self.clock.now)["used"]
+        self.stores(look, second, outcome="missing", text="the date")
+        self.assertEqual(self.rows(*row, ahead=True), [])
+        self.clock.now += MINUTE
+        self.stores(look, first, third)
+        self.assertEqual(self.rows(*row, ahead=True), [
+            ("rule", json.dumps([first, third]), "stored", 0, *[self.clock.now] * 3, None, 0)])
+        self.assertEqual({row["look"] for row in self.store._all("SELECT look FROM drafts")},
+                         {look})
+        self.assertEqual(self.looks.today("acme", self.clock.now)["used"], used)
+        self.stores(look, last)
+        self.assertEqual((len(self.rows(ahead=True)), self.rows("how")), (1, [("stored",)]))
+
+    def test_that_of_a_look_that_the_person_asked_for_says_so(self):
+        first, second = self.asks(), self.asks("And the south ones?")
+        self.tasks.mine("acme", first)
+        drafts.ask(self.store, "acme", first, None, self.clock.now, "page")
+        look = self.next()
+        self.given(look)
+        self.assertEqual(self.about(look), [first, second])
+        self.stores(look, first)
+        self.assertEqual(self.rows("why", ahead=True), [("asked",)])
+
     def test_one_reply_to_all_of_them_is_one_result(self):
         look, first, second = self.at_work(ASKED, "And the south ones?")
         self.assertEqual(self.stores(look, first, second),
                          {"stored": [first, second], "left": [], "comes": None, "to_send": None})
-        self.assertEqual(self.rows("how"), [("stored",)])
+        self.assertEqual((self.rows("how"), self.rows(ahead=True)), ([("stored",)], []))
 
     def test_what_needs_no_reply_is_set_aside_and_not_closed(self):
         """Nobody watched the run that says so. One click brings the task back."""
@@ -139,7 +167,7 @@ class Stored(LooksCase):
             refused = self.refused(409, "not_yours", self.stores, look, task)
             self.assertEqual(str(refused), f"Task {task} is none of those that this look still has "
                                            "to settle.")
-        self.refused(404, "no_look", self.stores, look + 1, second)
+        self.refused(404, "no_look", self.stores, look + 9, second)
         self.refused(404, "no_look", self.stores, look, self.asks(job="globex"), job="globex")
         self.refused(404, "no_look", self.stores, 2 ** 70, second)
 

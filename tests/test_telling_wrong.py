@@ -215,11 +215,13 @@ class Agent(LooksCase):
                 if between != "overtaken":
                     self.settled(first + 2, text="Yes.", look=look)
                 if between == "given_up":
+                    self.now("11:08")
                     self.given_up(look)
                 self.tasks.close("acme", first + 2, "dismissed")
-                self.assertEqual(self.store.looks.of("acme", self.newest())["how"],
+                self.assertEqual(self.store.looks.of("acme", look or self.newest())["how"],
                                  "stored" if between == "chat" else between)
                 self.gives_up(first + 4, "11:10", "11:20")
+                self.gives_up(first + 5, "11:20", "11:30")
                 self.assertEqual(self.told() is None, breaks)
 
     def test_it_counts_the_messages_and_not_the_looks(self):

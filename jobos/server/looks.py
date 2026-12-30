@@ -42,6 +42,9 @@ closes it, takes it or has it wait, its message is deleted, or an agent stores s
 chat. What the look has to say of it afterward is refused, so that nothing goes over what the person
 did.
 
+A reply can be ready while its look goes on with another task. It then has a row beside that of the
+look (`Looks.ahead`), so that the person is told of it at once and not at the end of the look.
+
 The table `looks` has a row for each look. It holds numbers and times, and no word of anybody. When
 an agent last asked is kept beside the form of the records (`meta`), because a command opens the
 records itself and has to say as well that no agent asks.
@@ -546,21 +549,34 @@ class Looks:
     def not_sent(self, job: str) -> list[int]:
         """The open tasks of whose reply no message reached the person, although it was given out
         as often as it is."""
-        return self._still_open(self._store._all(
-            "SELECT tasks FROM looks WHERE job = ? AND told = 'failed' AND tells >= ?",
-            (job, GIVEN_OUT)))
+        return self._still_open(job, self._store._all(
+            "SELECT id, tasks FROM looks WHERE job = ? AND told = 'failed' AND tells >= ? "
+            "ORDER BY id", (job, GIVEN_OUT)))
 
     def told_last(self, job: str) -> list[int]:
         """The open tasks that the last message to the person was about, or the last notice. What
         they answer without a number can be about these. A message of which nobody reported anything
         counts, because it can have arrived."""
-        return self._still_open(self._store._all(
-            "SELECT tasks FROM looks WHERE job = ?1 AND told != 'failed' AND told_at = "
-            "(SELECT MAX(told_at) FROM looks WHERE job = ?1 AND told != 'failed')", (job,)))
+        return self._still_open(job, self._store._all(
+            "SELECT id, tasks FROM looks WHERE job = ?1 AND told != 'failed' AND told_at = "
+            "(SELECT MAX(told_at) FROM looks WHERE job = ?1 AND told != 'failed') ORDER BY id",
+            (job,)))
 
-    def _still_open(self, looks: list) -> list[int]:
-        """The tasks of these looks that are on the list, each by itself."""
-        found = {task for look in looks for task in json.loads(look["tasks"])}
+    def last_at(self, job: str, looks: list) -> dict[int, int]:
+        """The last look at each task of these looks, which come in the order of their numbers.
+        That one tells the person of the task, and no message about another one names it."""
+        last: dict[int, int] = {}
+        for look in self._store._all("SELECT id, tasks FROM looks WHERE job = ? AND id >= ? "
+                                     "ORDER BY id", (job, looks[0]["id"])) if looks else ():
+            last |= dict.fromkeys(json.loads(look["tasks"]), look["id"])
+        return last
+
+    def _still_open(self, job: str, looks: list) -> list[int]:
+        """The tasks of which these looks told the person and that are on the list, each by
+        itself."""
+        last = self.last_at(job, looks)
+        found = {task for look in looks for task in json.loads(look["tasks"])
+                 if last[task] == look["id"]}
         return [task for task in sorted(found) if self._store._one(
             "SELECT 1 FROM tasks WHERE id = ? AND part_of IS NULL "
             "AND state NOT IN ('aside', 'closed')", (task,))]
@@ -679,9 +695,17 @@ class Looks:
         self.moved(db, task["id"], at)
         self._over(db, task, [task["id"]], at, "overtaken")
 
-    def _over(self, db, first, tasks: list[int], at: float, how: str) -> int:
+    def ahead(self, db, look: int, first, tasks: list[int], at: float) -> None:
+        """A look that goes on has stored a reply to these tasks, which is ready with the `first`
+        one. It has a row of its own, as a reply from a chat has, so that a message goes now, comes
+        again where it could not be sent, and leaves the rest to the message of the look. Nobody was
+        given that row, so it is no look of the day. The reply itself still names the look that
+        wrote it."""
+        self._over(db, first, tasks, at, "stored", self.of(first["job"], look)["why"])
+
+    def _over(self, db, first, tasks: list[int], at: float, how: str, why: str = "chat") -> int:
         """Write the row of something that ended as it began. -> its number."""
-        look = self._made(db, _place(first), "chat", at)
+        look = self._made(db, _place(first), why, at)
         db.execute("UPDATE looks SET tasks = ?1, began = ?2, ended = ?2, how = ?3 WHERE id = ?4",
                    (json.dumps(tasks), at, how, look))
         return look

@@ -362,36 +362,23 @@ def _goes(look: sqlite3.Row, now: float) -> bool:
 def _about(store, job: str, looks: list[sqlite3.Row]) -> dict[int, sqlite3.Row]:
     """The tasks of which these looks tell the person, by their numbers, each with its look. It is
     the last one at the task, whose result is the one that holds."""
-    if not looks:
-        return {}
-    last: dict[int, int] = {}
-    for look in store._all("SELECT id, tasks FROM looks WHERE job = ? AND id >= ? ORDER BY id",
-                           (job, looks[0]["id"])):
-        last |= dict.fromkeys(json.loads(look["tasks"]), look["id"])
     # A task that is part of another one is not listed. It is told with that one.
-    his = {task["id"]: task for task in store.tasks.tasks(job, "open") if task["who"] == "you"}
+    his = {task["id"] for task in store.tasks.tasks(job, "open")
+           if task["who"] == "you" and (task["draft"] or task["missing"] or task["to_do"])}
+    last = store.looks.last_at(job, looks)
     return {number: look for look in looks for number in json.loads(look["tasks"])
-            if number in his and last[number] == look["id"] and _stored(store, look, his[number])}
-
-
-def _stored(store, look: sqlite3.Row, task: dict) -> bool:
-    """Whether a look stored something of a task that the person is told of. One that was given up
-    can have written a reply all the same, to another of its tasks. What else such a task has can be
-    from before it."""
-    if look["how"] == "given_up":
-        return store._one("SELECT 1 FROM drafts WHERE task = ? AND look = ? AND state = 'ready'",
-                          (task["id"], look["id"])) is not None
-    return bool(task["draft"] or task["missing"] or task["to_do"])
+            if number in his and last[number] == look["id"]}
 
 
 def _last(store, job: str, looks: list[sqlite3.Row], now: float) -> tuple[list[int], str]:
     """The number of the look among these after which this day has none any more, unless the person
-    asks for one, and which it was, such as "20 of 20". Nothing twice where there is none. What an
-    agent wrote in a chat with the person is no look of the day."""
+    asks for one, and which it was, such as "20 of 20". Nothing twice where there is none. The row
+    of a reply that an agent wrote in a chat with the person, or before the end of a look, is no
+    look of the day: nobody was given it."""
     today = store.looks.today(job, now)
-    [newest] = store._one("SELECT MAX(id) FROM looks WHERE job = ? AND why != 'chat'", (job,))
-    if 0 < today["used"] == today["most"] and any(
-            look["id"] == newest and look["how"] == "stored" for look in looks):
+    [newest] = store._one("SELECT MAX(id) FROM looks WHERE job = ? AND (tries > 0 OR how IS NULL)",
+                          (job,))
+    if 0 < today["used"] == today["most"] and any(look["id"] == newest for look in looks):
         return [newest], f"{today['used']} of {today['most']}"
     return [], ""
 
@@ -459,11 +446,13 @@ def due(store, job: str, now: float) -> dict | None:
     the message, and `exact` has the replies that stand in it, as they were stored.
 
     A look is told of once it has ended, and of its tasks those that are the person's by then: not
-    one for which no reply is needed, and none that they have settled. A message waits while another
-    look is at work, `TOGETHER` at the most. What an agent wrote in a chat with the person goes by
-    itself and at once, because they are there and wait for it. What was given out is not given out
-    again, also where nobody reported whether it was sent: the same message twice would make the
-    person doubt each number. One that could not be sent comes again, twice (`AGAIN`).
+    one for which no reply is needed, and none that they have settled. A reply that is ready while
+    its look goes on with another task is told at once, and the end of the look brings what is left.
+    Any other message waits while a look is at work, `TOGETHER` at the most, and goes with one that
+    does not wait. What an agent wrote in a chat with the person goes by itself and at once, because
+    they are there and wait for it. What was given out is not given out again, also where nobody
+    reported whether it was sent: the same message twice would make the person doubt each number.
+    One that could not be sent comes again, twice (`AGAIN`).
 
     Where nothing is ready, the message says what is wrong, once for each fault and only to somebody
     who has been at work for a while. Where nothing is read of the chats, no look is told of. The
@@ -477,16 +466,20 @@ def due(store, job: str, now: float) -> dict | None:
 def _ripe(store, job: str, now: float) -> tuple[list[sqlite3.Row], dict[int, sqlite3.Row]]:
     """The looks that can be told of now, and the tasks of which they tell, as `_about` gives them.
     There is no task where nothing is to be told. What an agent wrote in a chat with the person goes
-    first and by itself: in a list with others it would stand without its words."""
+    first and by itself: in a list with others it would stand without its words. A look that was
+    given up has nothing to tell: the replies that it wrote before have rows of their own, and what
+    else its tasks have is from before it."""
     looks = [look for look in store._all(
-        "SELECT * FROM looks WHERE job = ? AND ended > ? AND how != 'overtaken' ORDER BY id",
+        "SELECT * FROM looks WHERE job = ? AND ended > ? AND how = 'stored' ORDER BY id",
         (job, now - KEPT)) if _goes(look, now)]
     about = _about(store, job, looks)
     chat = {number: look for number, look in about.items() if look["why"] == "chat"}
     if chat:
         return [look for look in looks if look["why"] == "chat"], chat
-    if about and now - min(look["ended"] for look in about.values()) < TOGETHER and store._one(
-            "SELECT 1 FROM looks WHERE job = ? AND ended IS NULL", (job,)) is not None:
+    # Without a try it is the row of a reply whose look goes on (`Looks.ahead`).
+    if about and all(look["tries"] for look in about.values()) \
+            and now - min(look["ended"] for look in about.values()) < TOGETHER and store._one(
+                "SELECT 1 FROM looks WHERE job = ? AND ended IS NULL", (job,)) is not None:
         return [], {}
     return looks, about
 

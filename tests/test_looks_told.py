@@ -5,7 +5,7 @@ import unittest
 
 from jobos.server import drafts, telling
 from tests.looks_case import DAY, HOUR, MINUTE, LooksCase, Served
-from tests.replies_case import REPLY
+from tests.replies_case import ASKED, REPLY
 from tests.test_server_tasks import OTHER_CHAT
 
 
@@ -46,6 +46,38 @@ class Chain(LooksCase):
         self.later(HOUR)
         self.assertIsNone(self.tell())
         self.assertEqual(self.looks.not_sent("acme"), [task])
+
+    def test_a_reply_before_the_end_of_its_look_has_a_message_of_its_own(self):
+        """What the person answers without a number, and what the page says of a message that did
+        not go, is about the task of that message alone. The look is still one of the day."""
+        look, first, second = self.at_work(ASKED, "And the south ones?")
+        self.stores(look, first)
+        tell = self.tell()
+        self.assertEqual((tell["exact"], self.looks.told_last("acme")), ([REPLY], [first]))
+        for wait in (60, 300):
+            self.looks.told("acme", tell["looks"], self.clock.now, "2")
+            self.assertEqual((self.looks.told_last("acme"), self.looks.not_sent("acme")), ([], []))
+            self.clock.now += wait
+            self.assertEqual(self.tell(), tell)
+        self.looks.told("acme", tell["looks"], self.clock.now, "2")
+        self.assertEqual(self.looks.not_sent("acme"), [first])
+        self.stores(look, second, text="No.")
+        tell = self.tell()
+        self.assertEqual((tell["looks"], tell["exact"]), ([look], ["No."]))
+        self.looks.told("acme", tell["looks"], self.clock.now)
+        self.assertEqual((self.looks.told_last("acme"), self.looks.not_sent("acme")),
+                         ([second], [first]))
+        self.assertEqual(self.looks.today("acme", self.clock.now)["used"], 1)
+
+    def test_a_message_of_the_end_that_did_not_go_is_not_about_what_was_told_before(self):
+        look, first, second = self.at_work(ASKED, "And the south ones?")
+        self.stores(look, first)
+        self.looks.told("acme", self.tell()["looks"], self.clock.now)
+        self.stores(look, second, text="No.")
+        for wait in (60, 300, 0):
+            self.looks.told("acme", self.tell()["looks"], self.clock.now, "2")
+            self.clock.now += wait
+        self.assertEqual(self.looks.not_sent("acme"), [second])
 
     def test_what_an_agent_writes_in_a_chat_goes_the_same_way(self):
         task = self.asks()

@@ -102,9 +102,6 @@ def counted(store: Any, job: str, first: int, last: int, by: Clock, state: Path 
     drafts = store._all(
         f"SELECT *, LENGTH(text) AS letters FROM drafts WHERE job = ? AND created_at >= ? "
         f"AND writer IN {WRITERS} ORDER BY task, round, id", (job, first))
-    told = {look["id"]: look for look in store._all(
-        "SELECT id, why, told, told_at FROM looks WHERE job = ? AND told_at >= ?", (job, first))
-        if look["told"] in _TOLD}
     its = {task["id"]: task for task in store._all(
         "SELECT id, source, conversation, message, version, filed_at, closed_at, aside_at, why, "
         "was, kept, missing || to_do != '' AS said, CASE aside_at WHEN filed_at THEN text END "
@@ -117,6 +114,7 @@ def counted(store: Any, job: str, first: int, last: int, by: Clock, state: Path 
                in itertools.groupby(drafts, key=itemgetter("task", "round"))]
     for reply, later in itertools.pairwise(written):
         reply.next = later if later.task is reply.task else None
+    _told(store, job, first, written)
     replies = [reply for reply in written if reply.at < last]
     fates = collections.Counter(reply.fate() for reply in replies)
     came = _came_of(store, job, handed, its, written)
@@ -139,8 +137,8 @@ def counted(store: Any, job: str, first: int, last: int, by: Clock, state: Path 
         "loose": _loose([reply for reply in replies if reply.has_words]),
         "wrong": {"all": sum(reply.wrong for reply in replies),
                   "sent": sum(reply.wrong and reply.sent is not None for reply in replies)},
-        "unread": _unread([reply for reply in replies if reply.sent and reply.has_words], told),
-        "seconds": _seconds(replies, told, _there(store, job, first, last)),
+        "unread": _unread([reply for reply in replies if reply.sent and reply.has_words]),
+        "seconds": _seconds(replies, _there(store, job, first, last)),
         "tokens": _tokens(store, job, first, last, len(handed), state),
     }
 
@@ -259,6 +257,7 @@ class _Reply:
     def __init__(self, drafts: list, task: Any):
         self.drafts, self.task = drafts, task
         self.next: _Reply | None = None         # the reply to the same task that came after it
+        self.told: Any = None       # the look by whose message the person was told of it (`_told`)
         self.at, self.writer, self.look = (drafts[0][key] for key in
                                            ("created_at", "writer", "look"))
         # Whoever quotes the message and answers in words of their own has not used the reply.
@@ -299,26 +298,38 @@ def _loose(replies: list[_Reply]) -> dict | None:
             "of": len(replies)} if replies else None
 
 
-def _unread(replies: list[_Reply], told: dict[int, Any]) -> dict | None:
+def _told(store: Any, job: str, first: int, replies: list[_Reply]) -> None:
+    """Note at each of these replies the look by whose message the person was told of it. One that
+    was ready before the end of its look has a row of its own from the moment at which it was
+    stored (`Looks.ahead`), and the message of the look says nothing of it."""
+    rows = store._all("SELECT id, tasks, why, tries, ended, told, told_at FROM looks "
+                      "WHERE job = ? AND ended >= ?", (job, first))
+    by = {look["id"]: look for look in rows}
+    ahead = {(task, look["ended"]): look for look in rows if not look["tries"]
+             for task in json.loads(look["tasks"])}
+    for reply in replies:
+        look = ahead.get((reply.task["id"], reply.at), by.get(reply.look))
+        reply.told = look if look is not None and look["told"] in _TOLD else None
+
+
+def _unread(replies: list[_Reply]) -> dict | None:
     """How many of these replies, which were sent, nobody can have read before. The time to read one
     begins when the person was told of it, and when it was written where they were not told or had
     sent it before."""
     def unread(reply: _Reply) -> bool:
-        sent = int(reply.sent["sent_message"]) / 1000
-        look = told.get(reply.look)
+        sent, look = int(reply.sent["sent_message"]) / 1000, reply.told
         since = look["told_at"] if look and look["told_at"] <= sent else reply.at
         return sent - since < GLANCE + reply.sent["letters"] / LETTERS
 
     return {"all": sum(map(unread, replies)), "of": len(replies)} if replies else None
 
 
-def _seconds(replies: list[_Reply], told: dict[int, Any],
-             there: Callable[[float], bool]) -> dict | None:
+def _seconds(replies: list[_Reply], there: Callable[[float], bool]) -> dict | None:
     """How long it took from a message to the moment at which the person was told of the reply. One
     reply can answer several messages, and its task is that of the oldest. When a message was edited
     nobody knows, so the reply to a later version is none of these."""
-    waits = [told[reply.look]["told_at"] - looks._asked_at(reply.task) for reply in replies
-             if reply.look in told and told[reply.look]["why"] == "rule"
+    waits = [reply.told["told_at"] - looks._asked_at(reply.task) for reply in replies
+             if reply.told and reply.told["why"] == "rule"
              and reply.task["version"] == 1 and there(looks._asked_at(reply.task))]
     return {"half": _within(waits, 5), "most": _within(waits, 9), "of": len(waits)} \
         if waits else None

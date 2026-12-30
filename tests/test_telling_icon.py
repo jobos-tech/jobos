@@ -105,6 +105,13 @@ class Say(IconCase):
         self.clock.now += 180
         self.assertEqual(self.say(), [16])
 
+    def test_a_reply_is_said_before_the_end_of_its_look(self):
+        look = self.look(self.new(12), self.asked(13, "09:13", chat="19:12@x"))
+        self.settled(12, text=REPLY, look=look)
+        self.assertEqual((self.say(), self.say()), ([12], []))
+        self.settled(13, text=REPLY, look=look)
+        self.assertEqual((self.say(), self.say()), ([13], []))
+
     def test_what_an_agent_could_not_send_is_said_here_once_it_asks_no_more(self):
         self.looked(12)
         self.reported(self.told(), "2")

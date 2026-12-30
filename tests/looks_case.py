@@ -90,9 +90,11 @@ class LooksCase(RepliesCase):
         return self.sent({"tasks": list(tasks), "outcome": outcome, "writer": "look",
                           "look": look, **words, **more}, job)
 
-    def rows(self, *keys):
-        """What the records hold of the looks, the oldest first."""
-        found = [dict(row) for row in self.store._all("SELECT * FROM looks ORDER BY id")]
+    def rows(self, *keys, ahead=False):
+        """What the records hold of the looks, the oldest first, or with `ahead` the rows of the
+        replies that were ready before the end of their look."""
+        found = [row for row in map(dict, self.store._all("SELECT * FROM looks ORDER BY id"))
+                 if ahead == (row["how"] == "stored" and row["why"] != "chat" and not row["tries"])]
         return [tuple(row[key] for key in keys) for row in found] if keys else found
 
     def about(self, look):

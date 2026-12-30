@@ -331,6 +331,32 @@ class WhatIsLeft(Counting):
             self.assertEqual(self.counted()["unread"]["all"], unread)
         self.assertEqual(self.counted()["seconds"]["of"], 1)
 
+    def test_a_reply_before_the_end_of_its_look_was_told_when_its_own_message_went(self):
+        """The message of the end is about the other one, and says nothing of the first."""
+        first, second = self.look((None, 60), (None, 59))
+        text = self.lived.stores(first)
+        self.lived.passes(MINUTE)
+        self.lived.tells()
+        self.lived.passes(9 * MINUTE)
+        self.lived.stores(second)
+        self.lived.tells()
+        self.assertEqual(self.counted()["seconds"], {"half": 182, "most": 720, "of": 2})
+        self.assertEqual({key: value for key, value in self.counted()["looks"].items() if value},
+                         {"all": 1, "reply": 1})
+        self.lived.writes(self.chat, text)
+        self.assertEqual(self.counted()["unread"], {"all": 0, "of": 1})
+
+    def test_one_whose_own_message_did_not_go_was_not_told_with_the_end_of_its_look(self):
+        first, second = self.look((None, 60), (None, 59))
+        self.lived.stores(first)
+        with self.assertLogs("jobos.server", "WARNING"):
+            self.lived.tells(why="2")
+        self.lived.passes(9 * MINUTE)
+        self.store._connection.execute("UPDATE looks SET tells = 3")
+        self.lived.stores(second)
+        self.lived.tells()
+        self.assertEqual(self.counted()["seconds"], {"half": 660, "most": 660, "of": 1})
+
     def test_nobody_knows_when_a_message_was_edited(self):
         task, message, _ = self.lived.comes(self.chat)
         self.lived.look = self.lived.next()
