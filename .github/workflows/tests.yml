@@ -14,9 +14,9 @@ permissions:
 
 # One after another the tests take nearly half an hour on Linux and three quarters of an hour on
 # Windows, much of it waiting. So the test modules are dealt out to several jobs, the `part` of each
-# matrix, by the time that they take (`tests/parts.py`). A job then takes ten to twelve minutes, and
-# about sixteen on macOS. GitHub runs five Macs at once and has each job wait for one, so more parts
-# would not have a run end sooner.
+# matrix, by the time that they take (`tests/parts.py`). A job then takes fifteen to twenty-three
+# minutes, by how busy its machine is. GitHub runs five Macs at once and has each job wait for one,
+# so more parts would not have a run end sooner.
 #
 # A job that hangs, or whose packages come slowly, ends at its limit and not after the six hours a
 # job may otherwise run. The slowest part is to stay well below it. The suite grows: raise the
@@ -25,7 +25,7 @@ permissions:
 jobs:
   linux:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -59,7 +59,7 @@ jobs:
   # those that once showed a fault and some of the others. This job takes all of them.
   states:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -75,7 +75,7 @@ jobs:
     # The newest macOS, with the Python of most installs, and the oldest that the guide allows. A
     # runner with the oldest is hard to get, and a job that finds none is dropped after a while.
     runs-on: ${{ matrix.python == '3.13' && 'macos-latest' || 'macos-15' }}
-    timeout-minutes: 25
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -103,7 +103,7 @@ jobs:
 
   windows:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
