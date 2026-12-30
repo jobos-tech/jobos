@@ -385,6 +385,11 @@ class APiece(Case):
         self.assertEqual(self.work(piece="gardening"), {
             **SAID, "note": "No piece of work has these words in its title or in a sentence."})
 
+    def test_a_very_long_number_or_word_is_not_repeated_whole(self):
+        for piece in ("4" * 1_000, "x" * 1_000):
+            self.assertEqual(self.work(piece=piece), self.work(piece="gardening"))
+        self.assertIn("no piece of work 999999999999999.", self.work(piece="9" * 15)["error"])
+
     def test_a_number_may_be_given_as_one_and_a_blank_is_none(self):
         self.assertIn("14  Booking", self.work(piece=14)["list"])
         self.assertEqual(self.work(piece="  ")["day"], "2026-03-10")

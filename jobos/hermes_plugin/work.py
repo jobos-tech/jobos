@@ -124,6 +124,10 @@ NUMBER = re.compile(r"(\d{1,15})(\.0)?")
 NOT_READ = ("Nothing was written, because something in this call has the wrong form. Put it right "
             "and send the whole call again.")
 
+REFUSED, REPEATED = 10, 80
+"""How many refusals an answer has at the most, and how many characters one of them repeats of an
+argument. Of what is left out it says how much that is."""
+
 MIDWAY = ("What stands in `done` went through before this. jobos_work shows what is there now, and "
           "whether the rest went through as well.")
 """What stands beside a call that failed after it had begun to change something."""
@@ -171,7 +175,7 @@ def _told(settings: dict, server: Server, clock: Clock, args: dict) -> dict:
             return told | {"note": SWITCHED_OFF}
         if piece:
             return told | _of_a_piece(server, clock, piece)
-        first, last, *_ = tools._days(args, clock)
+        first, last, *_ = _days_in(args, clock)
         if first != last:
             return told | _of_days(server, first, last)
         return told | _of_a_day(settings, server, clock, last)
@@ -632,7 +636,7 @@ def name(settings: dict, args: dict) -> dict:
 def _name(settings: dict, server: Server, clock: Clock, args: dict) -> dict:
     writer = settings.get("writer", "unattended")
     entries, corrections = _read(args)
-    day = tools._days({"day": args.get("day")}, clock)[1].isoformat()
+    day = _days_in({"day": args.get("day")}, clock)[1].isoformat()
     with _older_told():
         if writer == "pass" and not _names_work(server):
             return {"job": server.job, "note": SWITCHED_OFF}
@@ -692,9 +696,10 @@ def _written_down(settings: dict, server: Server, clock: Clock, listing: Listing
     told |= {"day": day, "named": [answers[place] for place in sorted(answers)
                                    if "refused" not in answers[place]],
              **({"corrected": corrected} if corrected else {}),
-             "refused": [{"stretches": entries[place]["stretches"],
-                          "why": answers[place]["refused"]}
-                         for place in sorted(answers) if "refused" in answers[place]] + wrong}
+             "refused": _first([{"stretches": _repeated(entries[place]["stretches"]),
+                                 "why": answers[place]["refused"]}
+                                for place in sorted(answers) if "refused" in answers[place]]
+                               + wrong)}
     if not any(found["sums"].values()):
         return told | {"list": _nothing(found)}
     return told | {"list": _fitting(_day(server.job, found, _say(server, clock, found), []),
@@ -752,7 +757,7 @@ def _read(args: dict) -> tuple[list[dict], list[dict]]:
             except No as no:
                 wrong.append(f"Entry {place} of `{name}`: {no}")
     if wrong:
-        raise No(" ".join([NOT_READ, *wrong]))
+        raise No(" ".join([NOT_READ, *_first(wrong)]))
     _apart(read["work"], lambda begins: [begins])
     return read["work"], read["correct"]
 
@@ -768,7 +773,7 @@ def _apart(entries: list[dict], parts: Callable[[str], Iterable]) -> None:
             both += [f"Entries {other} and {place} of `work` both have the time from {begins}, and "
                      "a stretch belongs into one of them." for other in sorted(others)]
     if both:
-        raise No(" ".join([NOT_READ, *both]))
+        raise No(" ".join([NOT_READ, *_first(both)]))
 
 
 def _to_give(one: dict) -> dict:
@@ -834,13 +839,37 @@ def _entry(one: dict, listing: Listing, writer: str) -> dict:
 
 def _no_stretch(unknown: list[str], listing: Listing, writer: str) -> str:
     """What is said where no stretch begins at a time, with the times at which one does."""
-    said = f"No stretch of {listing.day} that has no name begins at {_and(unknown, 'or')}."
+    said = (f"No stretch of {listing.day} that has no name begins at "
+            f"{_and(_repeated(unknown), 'or')}.")
     if listing.bare:
         said += f" Those that do begin at {_and(listing.bare)}."
     others = [one for one in listing.times if one not in listing.bare]
     if others and writer != "pass":
         said += f" Those that have one begin at {_and(others)}."
     return said
+
+
+def _first(refused: list) -> list:
+    """As many of these refusals as an answer has, and how many there are beside them."""
+    others = len(refused) - REFUSED
+    return [*refused[:REFUSED], f"... and {others} more"] if others > 0 else refused
+
+
+def _repeated(times: list[str]) -> list[str]:
+    """The times that an entry gave, as a refusal repeats them."""
+    told = times
+    for count in range(min(len(times), REPEATED // len("09:02")), 0, -1):
+        told = times[:count] + [f"{len(times) - count} more"] * (count < len(times))
+        if len(", ".join(told)) <= REPEATED:
+            break
+    return told
+
+
+def _days_in(args: dict, clock: Clock) -> tuple:
+    """The days for which the arguments ask, as `tools._days` has them. Its refusal repeats the
+    `day`, so one that is too long to be any is cut before."""
+    given = args.get("day")
+    return tools._days(args | {"day": words._cut(str(given), REPEATED)} if given else args, clock)
 
 
 def _taken_out(server: Server, writer: str, entry: dict) -> dict:

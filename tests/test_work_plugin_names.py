@@ -116,20 +116,65 @@ class ADay(Case):
             "error": "`day` is 'tuesday', which is not a day like 2026-03-14.",
             "today": "2026-03-10", "clock": CLOCK})
 
-    def test_an_answer_with_very_many_refusals_has_a_bound(self):
-        """The list gives way: what was refused has to be sent again."""
-        self.with_names_of_a_day()
-        said = self.said("jobos_name_work", day="2026-03-10", work=[
-            {"stretches": [f"0{number // 60}:{number % 60:02}"], "piece": 14}
-            for number in range(70)])
+    def test_an_answer_has_ten_refusals_and_says_how_many_more_there_are(self):
+        self.assertEqual(self.name(*NAMED)["refused"], [])
+        at_night = [f"0{number // 60}:{number % 60:02}" for number in range(70)]
+        for entries, corrections, more in ((10, 0, 0), (11, 0, 1), (70, 0, 60), (6, 6, 2)):
+            with self.subTest(entries=entries, corrections=corrections):
+                answer = self.name(
+                    *({"stretches": [begins], "piece": 14} for begins in at_night[:entries]),
+                    correct=[{"piece": 41 + number, "title": "Rules"}
+                             for number in range(corrections)])
+                self.assertEqual(answer["refused"][10:],
+                                 [f"... and {more} more"] if more else [])
+                self.assertEqual([one["stretches"] for one in answer["refused"][:6]],
+                                 [[begins] for begins in at_night[:6]])
+                self.assertNotIn("no room here", answer["list"])
+
+    def test_a_refusal_repeats_eighty_characters_of_an_argument(self):
+        times = [f"0{number // 60}:{number % 60:02}" for number in range(400)]
+        [refused] = self.name({"stretches": times * 9, "piece": 14})["refused"]
+        self.assertEqual(refused["stretches"], [*times[:10], "3590 more"])
+        self.assertLessEqual(len(", ".join(refused["stretches"])), 80)
+        self.assertTrue(refused["why"].startswith(
+            "No stretch of 2026-03-10 that has no name begins at " + ", ".join(times[:10])
+            + " or 3590 more. Those that do begin at 09:02, "), refused["why"])
+        [refused] = self.name({"stretches": times[:11], "piece": 14})["refused"]
+        self.assertEqual(refused["stretches"], times[:11])
+        for name in ("jobos_work", "jobos_name_work"):
+            error = json.loads(self.said(name, day="x" * 20_000))["error"]
+            self.assertEqual(error, f"`day` is '{'x' * 79}\u2026', which is not a day like "
+                                    "2026-03-14.")
+
+    def test_a_call_with_very_many_wrong_entries_names_ten_of_them(self):
+        for entries, correct, of, more in (
+                ([{}] * 70, [], "work", 60), ([], ["x"] * 11, "correct", 1),
+                ([{"stretches": ["09:02"]}] * 70, [], "work", 59)):
+            with self.subTest(of=of, more=more):
+                error = self.name(*entries, correct=correct)["error"]
+                self.assertEqual(error.count(f" of `{of}`"), 10)
+                self.assertTrue(error.endswith(f" ... and {more} more"), error[-60:])
+                self.assertLess(len(error), 1_600)
+
+    def test_the_list_gives_way_to_long_refusals(self):
+        """What was refused has to be sent again."""
+        minutes = range(at("05:00"), at("05:00") + 60 * 110, 60)
+        day = self.day()
+        day["pieces"] = [{"id": number, "title": "x " * 20, "counts": True, "writer": "pass",
+                          "minutes": 1, "before": None, "sentences": [{"text": "x" * 290}],
+                          "stretches": [{"from": begins, "to": begins + 60, "minutes": 1,
+                                         "clients": [DESK], "gaps": [],
+                                         "times": [[DESK, begins, begins + 60]]}]}
+                         for number, begins in enumerate(minutes)]
+        day["sums"]["work"] = len(minutes)
+        with mock.patch.object(type(self.store.work), "day", return_value=day):
+            said = self.said("jobos_name_work", day="2026-03-10", work=[
+                {"stretches": [f"0{hour}:{minute}" for minute in range(10, 21)], "piece": 14}
+                for hour in range(4)] + [{"stretches": [f"1{hour}:{minute}"], "piece": 14}
+                                         for hour in range(8, 10) for minute in range(20, 25)])
         self.assertLessEqual(len(said), 17_000)
         self.assertGreater(len(said), 16_000)
-        answer = json.loads(said)
-        self.assertEqual(len(answer["refused"]), 70)
-        self.assertRegex(answer["list"], r"\n\(no room here for \d+ more of this day\)$")
-
-    def with_names_of_a_day(self):
-        self.assertEqual(self.name(*NAMED)["refused"], [])
+        self.assertRegex(json.loads(said)["list"], r"\n\(no room here for \d+ more of this day\)$")
 
     def test_the_list_of_a_day_with_very_many_names_has_a_bound(self):
         day = self.day()
