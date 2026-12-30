@@ -294,7 +294,9 @@ Description=JobOS {noun}
 ExecStart={command}
 Restart=on-failure
 RestartSec=10
-{more}# The stop signal goes to the main process alone, which ends what it started itself and
+{more}# Where the memory runs out and Linux ends one of its programs, the others go on.
+OOMPolicy=continue
+# The stop signal goes to the main process alone, which ends what it started itself and
 # closes its recordings. It has a minute for that.
 KillMode=mixed
 TimeoutStopSec=60

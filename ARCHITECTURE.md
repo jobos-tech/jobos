@@ -274,6 +274,13 @@ systemd's count of the failures back, so that the wait begins at ten seconds aga
 between two starts is always the same, so there a recorder that refuses its settings is started
 again and again until they are corrected. Windows starts nothing again.
 
+The units of the server and of the recorder have the line `OOMPolicy=continue`, which systemd knows
+since version 243; an older one passes over it. Where the memory of a Linux computer runs out, the
+system ends one program, and without that line systemd then stops the whole unit of it: the loss of
+the program that reads a picture would end the server, and that of an encoder the recorder. With it
+the server and the recorder go on, and start such a program again as they do after any other end of
+it.
+
 Whatever systemd says of a unit, `on` restarts it where its role does not run. systemd calls a unit
 active until its process has ended, and a role that was told to end ceases to answer before that. A
 restart waits for the end of that process and starts the role after it.
