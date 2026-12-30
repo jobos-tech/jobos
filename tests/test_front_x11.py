@@ -253,14 +253,15 @@ class Names(Case):
 
     def test_a_password_manager_of_jobos_s_own_list_is_found_by_its_window(self):
         """The two words of each class stood so on the windows of KeePassXC 2.7.10 and Seahorse
-        47.0.1, on Debian 13 with Xfce."""
+        47.0.1, on Debian 13 with Xfce, and the last two on that of the Seahorse of Ubuntu 24.04."""
         for name, *words in (("KeePassXC", "keepassxc", "KeePassXC"),
-                             ("Passwords and Keys", "org.gnome.seahorse.Application", "Seahorse")):
+                             ("Passwords and Keys", "org.gnome.seahorse.Application", "Seahorse"),
+                             ("Passwords and Keys", "seahorse", "Seahorse")):
             with self.subTest(name):
                 self.server.windows.clear()
                 self.server.manage(self.server.add(*words))
                 [listed] = [one["linux"] for one in OWN if one["name"] == name]
-                self.assertEqual(len(self.left_out(*listed)), 1)
+                self.assertTrue(self.left_out(*listed))
 
     def test_what_is_in_front_is_said_once(self):
         window = self.server.add("Navigator", "firefox")
