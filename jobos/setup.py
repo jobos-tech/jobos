@@ -924,7 +924,7 @@ class Setup:
         if not records(self.status(), self.clock(), self.held(), self.paused()):
             self.terminal.say("Waiting for the recorder to record.")
         if self.wait_for(self.recorder_runs, BY_HAND_SECONDS if by_hand else WAIT_SECONDS):
-            self.ask_for_a_first_film()
+            self.ask_for_the_first_film()
             asked = False
             deadline = self.clock() + WAIT_SECONDS
             while True:
@@ -953,7 +953,7 @@ class Setup:
                               "client check` whether something that it needs is missing.")
         return recording
 
-    def ask_for_a_first_film(self) -> None:
+    def ask_for_the_first_film(self) -> None:
         """Have the recorder that runs now close its first film after twenty seconds, so that the
         person sees their screen from it soon (`first_recording`), or finds it on the page of a
         server on another computer. They pass while the setup says what the recorder does and asks
@@ -961,15 +961,16 @@ class Setup:
         from jobos.client.recorder import supervisor
 
         with contextlib.suppress(OSError, ValueError):
-            supervisor.ask_for_a_first_film(supervisor.load_config(supervisor.settings_path()),
-                                            self.clock())
+            supervisor.ask_for_the_film(
+                supervisor.load_config(supervisor.settings_path())["state_dir"], self.clock(),
+                supervisor.SETUP)
 
     def first_ends(self) -> float:
         """When the recorder closes that film, which is counted from its first picture. Close to
-        the end of a period it leaves it to that (`supervisor.Ring.first_film`)."""
+        the end of a period it leaves it to that (`supervisor.Ring.close_on_request`)."""
         from jobos.client.recorder import supervisor
 
-        ends = self.first_picture + supervisor.FIRST_SECONDS
+        ends = self.first_picture + supervisor.SHORTEST_SECONDS
         closes = ring.period_end(int(self.first_picture))
         return closes if closes - ends <= supervisor.NEAR_A_CUT_SECONDS else ends
 
@@ -1161,7 +1162,7 @@ class Setup:
         setup records.
 
         The recorder was asked to close its first film after twenty seconds
-        (`ask_for_a_first_film`), which are counted down here from the first picture on
+        (`ask_for_the_first_film`), which are counted down here from the first picture on
         (`_first_film`). Often they are over by now, and the film is there: then nothing is
         said of a wait. It has `ON_ITS_WAY_SECONDS` to arrive.
 

@@ -1,5 +1,6 @@
-"""The first recording of a computer that is being set up: the recorder closes it after twenty
-seconds, where `jobos setup` has asked for that, and goes on with the next one.
+"""A film that is closed before the end of its period, because somebody waits for it: `jobos setup`
+for the first one of a computer, or whoever asks about the last minutes. The recorder closes it once
+it has twenty seconds, and goes on with the next one.
 
 The recorder is that of `tests/test_recorder_listening.py`, with a stand-in for its programs and a
 clock that the tests move.
@@ -29,11 +30,11 @@ class Asked(listening.WhatTheRecorderDoes):
         self.made.capture.lasting = self.lasting
         self.t = T0 + 40.0
         self.made.listening.close_now = lambda t: None
-        self.request = S.first_request(self.cfg)
+        self.request = S.film_request(self.cfg["state_dir"])
         self.request.parent.mkdir()
 
-    def asks(self):
-        S.ask_for_a_first_film(self.cfg, self.t)
+    def asks(self, who=S.SETUP):
+        S.ask_for_the_film(self.cfg["state_dir"], self.t, who)
         self.assertTrue(self.request.is_file())
 
     def grows(self, at, size=1000):
@@ -125,12 +126,28 @@ class OfFilesThatFfmpegCuts(Asked):
         self.assertEqual(self.rests(19.75), [])
         self.assertEqual(self.rests(1, self.both_begin), [80.25])
 
-    def test_during_a_pause_it_waits_for_ten_minutes(self):
-        for pause, changes in ((570, 1), (601, 0)):
-            with self.subTest(pause=pause):
+    def test_a_question_about_the_last_minutes_closes_it_as_well(self):
+        self.one_pass()
+        self.grows(40)
+        self.rests(10)
+        self.asks(S.QUESTION)
+        self.assertEqual(self.rests(9.5), [], "it has the twenty seconds first, as for the setup")
+        self.assertEqual(self.rests(1, self.both_begin), [60.0])
+        self.assertFalse(self.request.exists())
+        self.assertEqual(self.asked, [[40]])
+        self.assertIn("a new file of each, because somebody asks about the last minutes",
+                      self.log_text())
+        self.assertNotIn("the setup", self.log_text())
+
+    def test_during_a_pause_it_waits_for_as_long_as_somebody_waits_for_it(self):
+        """The setup does for ten minutes, and whoever asks about the last ones for one."""
+        for who, pause, changes in ((S.SETUP, 570, 1), (S.SETUP, 601, 0),
+                                    (S.QUESTION, 36, 1), (S.QUESTION, 45, 0),
+                                    (S.QUESTION, 61, 0)):
+            with self.subTest(who=who, pause=pause):
                 self.t += 3600
                 self.one_pass(sig="")
-                self.asks()
+                self.asks(who)
                 self.assertEqual(self.rests(pause, sig=""), [])
                 self.assertTrue(self.request.is_file())
                 self.one_pass()
@@ -162,8 +179,11 @@ class OfFilesThatFfmpegCuts(Asked):
         self.one_pass()
         self.grows(40)
         self.rests(30)
-        for text in ("", "{", "[]", "3", json.dumps({"id": 7, "at": self.t}), '{"id": "x"}',
-                     json.dumps({"id": "x", "at": "now"}), json.dumps({"id": "x", "at": None})):
+        said = {"id": "x", "at": self.t, "for": S.SETUP}
+        for text in ("", "{", "[]", "3", json.dumps(said | {"id": 7}), '{"id": "x"}',
+                     json.dumps(said | {"at": "now"}), json.dumps(said | {"at": None}),
+                     json.dumps({"id": "x", "at": self.t}), json.dumps(said | {"for": "nobody"}),
+                     json.dumps(said | {"for": [S.SETUP]})):
             with self.subTest(text=text):
                 self.request.write_text(text, encoding="utf-8")
                 self.assertEqual(self.rests(6), [])
@@ -204,7 +224,7 @@ class OfFilesThatFfmpegCuts(Asked):
     def test_the_upload_loop_is_asked_once_the_next_film_is_there(self):
         self.one_pass()
         self.grows(40)
-        self.made.first_closed = ring.segment_name("v", T0 + 40)
+        self.made.closed_early = ring.segment_name("v", T0 + 40)
         self.rests(12)
         self.assertEqual(self.asked, [])
 
@@ -403,9 +423,9 @@ class OfFilesThatHaveProgramsOfTheirOwn(Asked):
             with self.subTest(began=began), mock.patch.object(audio, "encoders", [
                     (audio.proc, ring.segment_name("a", T0 + began))]):
                 self.t = T0 + 60.5
-                self.assertTrue(self.made.first_film())
+                self.assertTrue(self.made.close_on_request())
                 self.assertEqual([one.cut for one in self.made.writers].count(True), changes)
-                self.made.first_done = ""
+                self.made.request_done = ""
                 self.asks()
                 for one in self.made.writers:
                     one.cut = False
@@ -464,8 +484,8 @@ class WithoutSound(Asked):
 class TheRequest(recorders.Case):
     def test_one_that_cannot_be_written_is_done_without(self):
         with mock.patch.object(files, "write_json", side_effect=OSError("full")):
-            S.ask_for_a_first_film(self.cfg, T0)
-        self.assertFalse(S.first_request(self.cfg).exists())
+            S.ask_for_the_film(self.cfg["state_dir"], T0, S.SETUP)
+        self.assertFalse(S.film_request(self.cfg["state_dir"]).exists())
 
 
 if __name__ == "__main__":

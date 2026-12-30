@@ -37,7 +37,7 @@ class Case(test_setup.Computer):
         self.enterContext(mock.patch.object(setup.timeline, "frame", return_value=PICTURE))
         self.requests, self.first, self.reaches = [], NOW, 4
         with mock.patch.dict("os.environ", {"JOBOS_HOME": str(self.home)}):
-            self.request = supervisor.first_request(supervisor.defaults())
+            self.request = supervisor.film_request(supervisor.defaults()["state_dir"])
         self.clock.passes.append(self.recorder_looks)
 
     def recorder_looks(self):
@@ -45,7 +45,7 @@ class Case(test_setup.Computer):
         The server has the film `reaches` seconds later."""
         if self.recorder_says is None or not self.knows or not self.request.is_file():
             return
-        if self.clock.now >= self.first + supervisor.FIRST_SECONDS:
+        if self.clock.now >= self.first + supervisor.SHORTEST_SECONDS:
             self.requests.append(json.loads(self.request.read_text(encoding="utf-8")))
             self.request.unlink()
             start, ended = int(self.first), int(self.clock.now)
@@ -95,7 +95,7 @@ class TheShortFilm(Case):
         self.clock.after(90, self.recorder)
         self.first = NOW + 95
         self.setup(autostart=False)
-        self.assertEqual(self.requests, [{"id": mock.ANY, "at": NOW + 90}])
+        self.assertEqual(self.requests, [{"id": mock.ANY, "at": NOW + 90, "for": "setup"}])
         self.assertFalse(self.request.exists(), "and no second one")
 
     def test_the_seconds_are_counted_from_the_first_picture(self):
@@ -272,7 +272,7 @@ class OnAnotherServer(test_setup.WithAServerOnAnotherComputer):
         code, _, err = self.first_run([None],
                                       join=f"jobos client join {self.url} {self.code}")
         self.assertEqual((code, err, self.clock.now), (0, "", NOW))
-        self.assertTrue(supervisor.first_request(supervisor.defaults()).is_file())
+        self.assertTrue(supervisor.film_request(supervisor.defaults()["state_dir"]).is_file())
 
 
 for _name in dir(test_setup.WithAServerOnAnotherComputer):      # which are run in their own class
