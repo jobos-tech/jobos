@@ -18,8 +18,9 @@ It goes by whole minutes, so that lengths add up. These are its rules:
    other. Where the words of the screen are not all read, nobody can say whether something did, and
    the minutes count. The log alone does not make them such a time either: whoever reads a long page
    changes no window. But it can show that something did happen there (`_in_doubt`).
-4. One computer *speaks* for a minute, however many recorded it (`_speakers`). So a minute counts
-   once, and it is known on whose recording it rests.
+4. One computer *speaks* for a minute, however many recorded it (`_speakers`): the one on whose
+   screen the most changed, by the pictures and then by the windows. So a minute counts once, and it
+   is known on whose recording it rests.
 5. A gap of `Numbers.hole` minutes that do not count ends a stretch. A shorter one lies inside of
    it and is no part of its length.
 6. A meeting is a stretch of its own, from the minute of its first word to that of its last. Where
@@ -228,28 +229,39 @@ class _Computer:
                        any(_WORD.search(notes.compared(line["text"])) for line in lines), doubt)
 
     @cached_property
-    def used(self) -> set[int]:
-        """The minutes in which something happened as far as that is known without the words on the
-        screen: those of a meeting, those in which another window came to the front or another title
-        into the one that is there, and all in which something was left out.
+    def came(self) -> list[float]:
+        """The moments at which another window came to the front by the log, or another title into
+        the one that is there.
 
         A title is known again by its letters, as a line is, and by all of them: no recognizer has
         read it. What was in front before the first window of the log nobody knows, so that one is
         not known to be another."""
-        found, before = set(self.meets), None
+        found, before = [], None
         letters: dict[str | None, _Letters] = {}
         for window in self.windows:
             title = window["title"]
             if title not in letters:
                 letters[title] = _letters(title or "")
-            if window["left_out"]:
-                found.update(minute for minute, _ in _touched(window["start"], window["until"]))
             now = window["app"], window["name"], letters[title]
             if before is not None and not (
                     now[:2] == before[:2] and _same_title(now[2], before[2])):
-                found.add(int(window["start"] // MINUTE))
+                found.append(window["start"])
             before = now
         return found
+
+    @cached_property
+    def comings(self) -> Counter:
+        """How many windows came (`came`) in each period of a recording."""
+        return Counter(int(moment // ring.PERIOD) for moment in self.came)
+
+    @cached_property
+    def used(self) -> set[int]:
+        """The minutes in which something happened as far as that is known without the words on the
+        screen: those of a meeting, those in which another window came, and all in which something
+        was left out."""
+        return {*self.meets, *(int(moment // MINUTE) for moment in self.came),
+                *(minute for window in self.windows if window["left_out"]
+                  for minute, _ in _touched(window["start"], window["until"]))}
 
     @cached_property
     def shown(self) -> dict[int, dict]:
@@ -432,8 +444,9 @@ def _same_title(one: _Letters, other: _Letters) -> bool:
 def _speakers(computers: list[_Computer]) -> dict[int, _Computer]:
     """The computer that speaks for each minute that was recorded, in the order of time. It is the
     one in whose meeting somebody speaks, and otherwise the one of which the most pictures were read
-    in that period of the recordings. Of two that are equal it is the one that spoke for the minute
-    before, and a meeting that two of them hear stays with the first."""
+    in that period of the recordings. Where as many were read of both, as on a server that reads
+    none, it is the one on which the most windows came then. Of two that are equal it is the one
+    that spoke for the minute before, and a meeting that two of them hear stays with the first."""
     found: dict[int, _Computer] = {}
     before = None
     for minute in sorted(set().union(*(one.client for one in computers))):
@@ -441,7 +454,8 @@ def _speakers(computers: list[_Computer]) -> dict[int, _Computer]:
         meeting = [one for one in there if minute in one.meets]
         if before not in meeting:
             period = minute * MINUTE // ring.PERIOD
-            before = max(meeting or there, key=lambda one: (one.changes[period], one is before))
+            before = max(meeting or there, key=lambda one: (
+                one.changes[period], one.comings[period], one is before))
         found[minute] = before
     return found
 

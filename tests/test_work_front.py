@@ -47,10 +47,11 @@ def unread(minutes: int, client: str = "c_1", **more) -> dict:
                     **{"pictures": [], "unread": spans((0, minutes)), **more})
 
 
-def titled(*parts, **more) -> dict:
+def titled(*parts, client: str = "c_1", **more) -> dict:
     """A computer of which only the log of its windows is known, with these parts as `fronts` takes
     them."""
-    return unread(round(sum(minutes for *_, minutes in parts)), windows=fronts(*parts), **more)
+    return unread(round(sum(minutes for *_, minutes in parts)), client,
+                  windows=fronts(*parts, client=client), **more)
 
 
 class Case(test_work_cut.Case):
@@ -233,10 +234,15 @@ class NotRead(Case):
         self.assertEqual(self.checked(one)[0], (0, 16, True))
 
     def test_a_window_that_comes_on_another_computer_is_enough(self):
-        """Somebody sits at one of the two."""
+        """Somebody sits at one of the two. The other one speaks, because a picture of it was read
+        in each recording."""
         other = unread(40, client="c_2", windows=[
             {**one, "client": "c_2"} for one in self.every(4, 40)])
-        one = unread(40, windows=[window(0, 40, "a long page")])
+        begins = range(0, 40, 5)
+        one = computer((STANDS, 40), windows=[window(0, 40, "a long page")],
+                       pictures=[shot(minute, minute + 1, [line("one")]) for minute in begins],
+                       unread=spans(*((minute + 1, minute + 5) for minute in begins)))
+        self.assertEqual({client for client, *_ in work_cut.spoken(asked(one, other))}, {"c_1"})
         self.assertEqual(self.checked(one, other), [(0, 40, True)])
         self.assertEqual(self.checked({**one, "windows": []}, other), [(0, 40, False)],
                          "this computer has no log, and what is said of it stays as it was")
@@ -398,6 +404,56 @@ class TheWordsOfTheTitles(Case):
                                  [(0, 20, 20), (20, 30, 10), (30, 50, 20)])
                 self.assertEqual(self.times(titled((*RULES, 20), (title, "", 4), (*RULES, 20))),
                                  [(0, 44, 44)])
+
+
+class WhoSpeaks(Case):
+    """Which of two computers speaks for a minute where the pictures do not tell it."""
+
+    IDLE = titled(("Lock screen", "Desktop", 60))
+    USED = titled(*[(*RULES, 3), (*WIKI, 2)] * 12, client="c_2")
+
+    def spoken(self, *computers) -> list[list]:
+        return [[client, (begins - T0) // 60, (ends - T0) // 60]
+                for client, begins, ends in work_cut.spoken(asked(*computers))]
+
+    def test_it_is_the_one_on_which_windows_come(self):
+        """The first computer stands still with one window, and somebody works at the second."""
+        for both in ((self.IDLE, self.USED), (self.USED, self.IDLE)):
+            self.assertEqual(self.spoken(*both), [["c_2", 0, 60]])
+            [found] = self.cut(*both)["stretches"]
+            self.assertEqual((found["clients"], found["checked"]), (["c_2"], True))
+
+    def test_without_a_log_the_day_is_what_it_was(self):
+        bare = [{key: value for key, value in one.items() if key != "windows"}
+                for one in (self.IDLE, self.USED)]
+        self.assertEqual(work_cut.cut(asked(*bare)), {
+            "stretches": [{"from": T0, "to": T0 + 3600, "minutes": 60, "clients": ["c_1"],
+                           "times": [["c_1", T0, T0 + 3600]], "gaps": [], "meeting": None,
+                           "words": "unread"}],
+            "small": [], "aside": []})
+
+    def test_a_title_that_counts_is_one_window(self):
+        """A player writes its time there, on a computer at which nobody sits."""
+        plays = titled(*((f"Song {number}", "Player", 0.5) for number in range(120)))
+        self.assertEqual(self.spoken(plays, self.USED), [["c_2", 0, 60]])
+
+    def test_the_windows_are_counted_in_the_five_minutes_of_a_recording(self):
+        busy, still = [(*RULES, 1), (*WIKI, 1.5)] * 2, (*WIKI, 5)
+        first = titled(*busy, still, still, *busy)
+        second = titled(still, *busy, still, still, client="c_2")
+        self.assertEqual(self.spoken(first, second),
+                         [["c_1", 0, 5], ["c_2", 5, 15], ["c_1", 15, 20]],
+                         "where they are equal it is the one of the minute before")
+
+    def test_the_pictures_that_were_read_go_first(self):
+        for shows in ("a", STANDS):         # five pictures in each recording, and one
+            read = computer((shows, 60), windows=self.IDLE["windows"])
+            with self.subTest(shows=shows):
+                self.assertEqual(self.spoken(self.USED, read), [["c_1", 0, 60]])
+        read = computer(("a", 60), windows=self.IDLE["windows"])
+        self.assertEqual(self.spoken(read, computer(("b", 60), client="c_2",
+                                                    windows=self.USED["windows"])),
+                         [["c_2", 0, 60]], "as many of both")
 
 
 class BesideTheWordsOfTheScreen(Case):

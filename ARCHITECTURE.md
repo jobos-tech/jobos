@@ -2240,9 +2240,11 @@ Everything goes by whole minutes, so that lengths add up.
   goes on whose sound was recorded.
 - One computer speaks for each minute, however many recorded it. It is the one in whose meeting
   somebody speaks, and otherwise the one of which the most pictures were read in those five minutes,
-  because a picture is read where something changed. So a minute counts once, and a name that it
-  gets rests on the recording of one pairing. A deletion on one computer then takes the names with
-  it that rest on that one, and leaves the others.
+  because a picture is read where something changed. Where as many were read of both, as on a server
+  that reads no screens, it is the one on which the most windows came to the front in that time, by
+  the log of the windows. So a minute counts once, and a name that it gets rests on the recording of
+  one pairing. A deletion on one computer then takes the names with it that rest on that one, and
+  leaves the others.
 - Ten minutes or more in which nothing happened do not count. Something happened in a minute of a
   meeting, and in one in which a line came onto a screen that was not there in the picture before.
   Digits are left out of that, so a clock is nothing that happens. A line with nine tenths of its
