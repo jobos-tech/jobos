@@ -632,11 +632,15 @@ class Looks:
         in that conversation goes along. The task is `working` from now on where an agent asks for
         work. Where none does it stays what it is until one takes it.
 
-        One that waits there takes the task as well. With `anew` it has a look of its own: the
-        person has said something of the last reply, and a look is given one such word."""
+        One that waits there takes the task as well. One that waits for its next try does so only
+        where the task is its own: the others that are left of it are `new` or `working` (`left`),
+        and this one can stay what it is. With `anew` it has a look of its own too: the person has
+        said something of the last reply, and a look is given one such word."""
         waits = None if anew else self._store._one(
-            "SELECT id FROM looks WHERE job = ? AND source = ? AND conversation = ? "
+            "SELECT * FROM looks WHERE job = ? AND source = ? AND conversation = ? "
             "AND how IS NULL AND began IS NULL", _place(task))
+        if waits and waits["tries"] and task["id"] not in self.left(waits):
+            waits = None
         look = waits["id"] if waits else self._made(db, _place(task), "asked", now)
         # A reply that awaited them when they asked first awaits them again after the last try.
         db.execute("UPDATE looks SET why = 'asked', asked_at = ? WHERE id = ? AND why != 'asked'",

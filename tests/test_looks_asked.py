@@ -182,6 +182,21 @@ class Asks(AskedCase):
         self.assertEqual(self.next(), look)
         self.assertEqual(self.rows("why", "tries", "asked_at"), [("asked", 2, self.clock.now)])
 
+    def test_beside_one_that_waits_for_its_second_try_another_task_has_its_own(self):
+        """The first look is by the rule, and its task is new again. The other one is the person's,
+        and stays it until an agent asks for work."""
+        look, first = self.at_work()
+        second = self.one(text="And the south ones?")
+        self.later(HOUR)
+        self.looks.over("acme")
+        self.ask_for(second)
+        self.assertEqual(self.states(first, second), ["new", "yours"])
+        self.assertEqual(self.rows("id", "why", "tries", "tasks"),
+                         [(look, "rule", 1, f"[{first}]"), (look + 1, "asked", 0, f"[{second}]")])
+        self.assertEqual(self.next(), look + 1)
+        self.assertEqual([one["number"] for one in self.given(look + 1)["tasks"]], [second, first])
+        self.assertEqual(self.rows("how"), [("overtaken",), (None,)])
+
     def test_one_whose_try_is_over_is_asked_for_anew(self):
         """Nobody has taken it back yet: no agent asks and no reader delivers."""
         for tries, rows in ((1, [("asked", 2, None)]),
