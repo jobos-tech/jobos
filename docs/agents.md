@@ -322,6 +322,11 @@ Ctrl-C, and works no further. On Windows, and wherever Hermes does not react to 
 closed instead. Hermes may then go on with the question for a while, which takes from your plan, and
 the view says so.
 
+The agent is told to look up each question anew, also where the chat seems to hold the answer,
+because a later meeting can have changed it. Where two meetings differ, it is to give you the newest
+one and to name the older one too. No tool of the agent deletes a recording, pauses JobOS or leaves
+an application out. It is told where you do these things yourself.
+
 JobOS keeps the questions and the answers in the server's memory alone, for a day at the longest and
 until the server ends. Hermes keeps the chat, as it keeps every other one. The command that deletes
 it there stands at the foot of the view, `hermes -p default sessions delete` with the identifier of

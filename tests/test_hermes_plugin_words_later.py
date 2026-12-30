@@ -138,7 +138,8 @@ WHOLE = {
          "cost": ["me: What does a new upright cost?"]}),
     "Was kostet eine neue St\u00fctze und wann kommt sie": (
         "Und wann kommt eine neue, und was macht sie?",
-        "Was kostet eine neue St\u00fctze?", "Die St\u00fctzen sind jetzt bei dreihundertzehn Euro.",
+        "Was kostet eine neue St\u00fctze?",
+        "Die St\u00fctzen sind jetzt bei dreihundertzehn Euro.",
         {"kostet": ["me: Was kostet eine neue St\u00fctze?"],
          "St\u00fctze": ["them: Die St\u00fctzen sind jetzt bei dreihundertzehn Euro.",
                           "me: Was kostet eine neue St\u00fctze?"]})}

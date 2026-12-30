@@ -12,6 +12,7 @@ from unittest import mock
 
 from jobos import cli, files
 from jobos.client import icon_menu, leave_out, pairing
+from jobos.hermes_plugin import section
 from tests import icon_case as case
 from tests.icon_case import FIREFOX, NOW, SIGNAL, drawn
 
@@ -480,6 +481,24 @@ class Refused(Case):
                     DELETE))
         pairing.pause(self.flag)
         self.assertIn("Resume now", self.texts())
+
+
+class WhatAnAgentNames(Case):
+    """An agent that is asked on the server's page for what the person alone can do names the item
+    of this menu for it, with its minutes."""
+
+    def test_each_of_these_items_is_there(self):
+        minutes = {"5m": 5, "15m": 15, "1h": 60}
+        items = {item.text: [item.key.split()[1:] for item in item.items]
+                 for item in self.menu.shown().menu}
+        for name, read in (("Delete the last minutes", minutes.get),
+                           ("Pause", lambda seconds: int(seconds) // 60)):
+            with self.subTest(item=name):
+                *most, last = [str(read(*given)) for given in items[name] if given]
+                self.assertIn(f"`{name}` ({', '.join(most)} or {last})", section.PAGE)
+        self.assertIn("`Leave out`, for the application in front;", section.PAGE)
+        self.assertEqual([text for text in items if text.startswith("Leave out ")],
+                         ["Leave out Firefox from now on"])
 
 
 class TheCommand(unittest.TestCase):

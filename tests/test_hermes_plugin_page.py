@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import hermes_plugin
+from jobos import cli, hermes_plugin
 from jobos.hermes_plugin import section
 from jobos.hermes_plugin.tools import Failed
 
@@ -37,10 +37,27 @@ class OfThePage(unittest.TestCase):
         self.assertTrue(told.endswith(section.PAGE), told)
         self.assertIn("[10:17](jobos:2026-03-14T10:17)", section.PAGE)
 
-    def test_the_tool_that_it_is_not_to_call_is_one_that_it_has(self):
+    def test_the_tools_that_it_names_are_some_that_it_has(self):
+        """The one that it is not to call, and the one that it is to ask again."""
         named = re.findall(r"`(jobos_\w+)`", section.PAGE)
-        self.assertEqual(named, ["jobos_screen"])
-        self.assertIn(named[0], [schema["name"] for schema, _ in hermes_plugin.TOOLS])
+        self.assertEqual(named, ["jobos_screen", "jobos_said"])
+        self.assertLessEqual({*named}, {schema["name"] for schema, _ in hermes_plugin.TOOLS})
+
+    def test_what_a_later_meeting_has_changed_is_looked_up(self):
+        """A model answers a second question from what the chat has read for the first one."""
+        self.assertIn("Look up each question anew, also where this chat seems to hold the answer: "
+                      "a later meeting can have changed it. Ask `jobos_said` for the matter by one "
+                      "name, such as \"pilot\". Where two places differ, the newest is the answer, "
+                      "and you name the older one too.", section.PAGE)
+
+    def test_the_command_that_it_names_is_one_that_there_is(self):
+        """What the person alone can do it names with its place. `tests/test_icon_menu.py` holds the
+        menu to it."""
+        self.assertIn("Only the person can delete, pause or leave an application out: say so, and "
+                      "name the place.", section.PAGE)
+        [command] = re.findall(r"`jobos ([^`]+)`", section.PAGE)
+        args = cli.build_parser().parse_args(command.split())
+        self.assertEqual((args.command, args.action, args.day), ("client", "delete", "2026-03-14"))
 
     def test_every_other_chat_is_told_nothing_of_it(self):
         other = self.state / "other" / "ask"

@@ -16,7 +16,8 @@ question about the present needs a new look, `NOW`, which skill the daily pass i
 one a reply is written by, `REPLY`. Where JobOS
 sends the person messages about replies, it says in the place of the last what an answer to one is,
 `REPLIES`. `jobos mcp` gives the same text to an agent that has no plugin, without the last two.
-A chat in which the person asks on the server's page is told how that page shows an answer, `PAGE`.
+A chat in which the person asks on the server's page is told how that page shows an answer, that a
+later meeting can have changed what the chat holds, and what the person alone can do, `PAGE`.
 """
 
 from __future__ import annotations
@@ -99,16 +100,28 @@ PLACE = "ask"
 are asked on the server's page (`jobos.server.asking`)."""
 
 PAGE = ("The person asks in this chat on JobOS's own page and reads your answer there. Wherever "
-        "you name a moment of a day, write it as [10:17](jobos:2026-03-14T10:17), with the day and "
+        "you name a recorded moment, write it as [10:17](jobos:2026-03-14T10:17), with the day and "
         "the time by the job's clock: the page makes a link to that moment of it. It shows "
         "paragraphs, lists, **bold** words and `code`, and everything else as plain signs, so "
         "write no heading, no table and no other link. This chat has JobOS's tools alone, and none "
         "looks at a picture, so do not call `jobos_screen` in it: tell from the words what a "
-        "screen showed, and name the moment, which the person can open to see it.")
+        "screen showed, and name the moment, which the person can open to see it. Look up each "
+        "question anew, also where this chat seems to hold the answer: a later meeting can have "
+        "changed it. Ask `jobos_said` for the matter by one name, such as \"pilot\". Where two "
+        "places differ, the newest is the answer, and you name the older one too. Only the person "
+        "can delete, pause or leave an application out: say so, and name the place. The menu of "
+        "JobOS's icon has `Delete the last minutes` (5, 15 or 60), `Pause` (5, 15, 30 or 60) and "
+        "`Leave out`, for the application in front; an older day goes with `jobos client delete "
+        "--day 2026-03-14` on that computer.")
 """What the section says in such a chat. The page knows a moment by this form alone, because nobody
 else can tell which day a time in an answer is of. The tool that looks at a picture is one of
 Hermes's own, and the chat has none of those (`evening.TOOLSETS`). A model that was not told so by
-the name of the tool had the picture made each time, and then answered from the words."""
+the name of the tool had the picture made each time, and then answered from the words.
+
+A model answers a second question from what the chat has read for the first one, and gives the price
+of an older meeting where a newer one has changed it. Asked to delete something it says that it
+cannot, and nothing of where the person can. No tool gives it these places, so they stand here with
+the minutes of the menu, without which it named some that the menu has not."""
 
 
 def content(read: Callable[[], dict]) -> Callable[..., str]:

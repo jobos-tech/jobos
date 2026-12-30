@@ -3697,7 +3697,10 @@ chat alone. The plugin knows such a chat by the same directory. It runs in Herme
 no variable of the server reaches it. Its section of the system prompt says how the page shows an
 answer, and asks for a moment in the form `[10:17](jobos:2026-03-14T10:17)`, because nobody else can
 tell of which day a time is. It also tells the agent not to ask for the picture of a screen: the
-tool that looks at one is Hermes's own, and is not in this chat.
+tool that looks at one is Hermes's own, and is not in this chat. It asks for a new look at each
+question, because a model answers a second one from what the chat holds already, and a later meeting
+can have changed that. And it names the places at which the person deletes, pauses and leaves an
+application out, which no tool can do and no tool tells.
 
 Hermes takes a text that begins with `/` for one of its commands, also where the command line gives
 it one question, and no toolset holds for that. A quick command of the agent's settings runs in a
