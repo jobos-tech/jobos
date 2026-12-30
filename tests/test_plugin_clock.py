@@ -191,7 +191,15 @@ def each_tool(case, now):
                 "task": 12, "from": "Ben Sample", "sent": shown(case, AT, WEEKDAY),
                 "asks": "Does QF hold?", "state": "the person's to do", "wrote": {
                     "sent": shown(case, AT + 60, WEEKDAY), "text": "I'll look."}}],
-             "note": f"The chats were last read on {shown(case, NOW, WEEKDAY)}."})}
+             "note": f"The chats were last read on {shown(case, NOW, WEEKDAY)}."}),
+        "jobos_settle": (
+            {"tasks": [12], "outcome": "to_do", "to_do": "count again",
+             "rests_on": [{"from": "screen", "at": at(AT) + ".204", "quote": "Shelf 4 of 12"}]},
+            {("POST", JOB + "/tasks/settle"): (200, {"stored": [12], "left": [], "comes": None})},
+            {"written": {"tasks": [12], "outcome": "to_do", "to_do": "count again",
+                         "writer": "unattended", "rests_on": [
+                             {"from": "screen", "at": f"{AT}.204", "quote": "Shelf 4 of 12"}]}},
+            {"today": today, "job": "acme", "stored": [12], "left": []})}
 
 
 class Clocks(Noting, Beside):
@@ -347,10 +355,11 @@ class TheHourThatComesTwice(Clocks):
             more = {"jobos_activity": {"from": at, "to": JOBS.written(moment + 60, ISO)},
                     "jobos_screen": {"at": at}}
             for name, args in EVERY_TOOL:
-                if name in ("jobos_add_statements", "jobos_work", "jobos_name_work", "jobos_tasks"):
-                    # The first answers with a day and with no time. The next two write their times
-                    # into a text, which `tests/test_work_plugin.py` holds, and the last one with
-                    # the day of the week.
+                if name in ("jobos_add_statements", "jobos_settle", "jobos_work",
+                            "jobos_name_work", "jobos_tasks"):
+                    # The first two answer with a day and with no time. The next two write their
+                    # times into a text, which `tests/test_work_plugin.py` holds, and the last one
+                    # with the day of the week.
                     continue
                 with self.subTest(tool=name, at=at):
                     given = self.by_the_plugin(name, more.get(name, args))

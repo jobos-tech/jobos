@@ -160,9 +160,11 @@ class Calls(Served):
                  "jobos_tasks": ({"list": "answered"}, "note")}
         # An agent over MCP can name the time of a day, and a tool of Hermes that does not say who
         # calls it cannot. So these two differ, as `tests/test_work_plugin.py` and
-        # `tests/test_work_plugin_names.py` have it.
+        # `tests/test_work_plugin_names.py` have it. The same is so of a reply, which
+        # `tests/test_replies_plugin_settle.py` has.
         self.assertEqual({*asked, "jobos_screen", "jobos_add_statements", "jobos_work",
-                          "jobos_name_work"}, {*registered({})}, "a tool is not asked")
+                          "jobos_name_work", "jobos_settle"}, {*registered({})},
+                         "a tool is not asked")
         program = self.program()
         # The first record of a day is a new note, and each one after it replaces that.
         self.by_the_plugin(program, "jobos_remember", record)

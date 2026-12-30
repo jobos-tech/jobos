@@ -34,7 +34,7 @@ TOOLS = ((schemas.COMPUTERS, tools.computers), (schemas.TIMELINE, tools.timeline
          (schemas.RECALL, memory.recall), (schemas.REMEMBER, memory.remember),
          (schemas.ADD_STATEMENTS, statements.add),
          (schemas.WORK, work.tell), (schemas.NAME_WORK, work.name),
-         (schemas.TASKS, tasks.tell))
+         (schemas.TASKS, tasks.tell), (schemas.SETTLE, tasks.settle))
 """The tools, each with what the model reads of it and the handler that answers. A handler is
 given the settings, with `scheduled`, `writer`, `follows`, `no_screens`, `chat` and `agent` beside
 them, and the arguments, and returns JSON text. `register` gives them to Hermes, and in JobOS

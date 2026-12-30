@@ -6,6 +6,7 @@ from jobos.hermes_plugin import tasks
 from jobos.server import drafts
 from tests import rests_case, statements_plugin_case
 from tests.rests_case import OTHER_CHAT, message, own
+from tests.statements_plugin_case import UTC
 from tests.test_hermes_plugin_evening_screens import Execution
 
 ASKED = "Did the count of the north shelves include the returns?"
@@ -40,6 +41,24 @@ class Case(statements_plugin_case.Case, rests_case.Case):
         """What `jobos_tasks` answers in a chat, or in the `run` of a cron job."""
         self.context.run = run
         return self.call("jobos_tasks", chat, **args)
+
+    def settle(self, *numbers: int, outcome: str = "reply", run=None, chat: str = "s1",
+               **args) -> dict:
+        """What `jobos_settle` answers, but for the day and the clock. A reply that is given no text
+        has one."""
+        self.context.run = run
+        if outcome == "reply" and not args.get("choices"):
+            args = {"text": REPLY, **args}
+        given = self.call("jobos_settle", chat, tasks=list(numbers), outcome=outcome, **args)
+        if "failed" not in given:
+            self.assertEqual((given.pop("today"), given.pop("clock")), ("2026-03-14", UTC))
+        return given
+
+    def sent(self) -> dict:
+        """The one result that the server was asked to store since this was last looked at."""
+        [body] = [body for method, what, body in self.asked()
+                  if (method, what) == ("POST", "tasks/settle")]
+        return body
 
     def of(self, number: int) -> dict:
         """A task as the records have it."""

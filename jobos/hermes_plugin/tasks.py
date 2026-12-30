@@ -1,8 +1,10 @@
-"""The tasks of a job in the tools: what others ask of the person in their work chats.
+"""The tasks of a job in the tools: what others ask of the person in their work chats, and what
+comes of it.
 
 A reader delivers the messages of the chats, and the server makes a task of each one that asks
 something of the person. `tell` lists the tasks, or gives one whole: the message with the talk
-around it, where the task stands, the reply that is there, and what is known of the matter.
+around it, where the task stands, the reply that is there, and what is known of the matter. `settle`
+stores what comes of one, such as a reply. Nothing here sends anything to anybody: the person does.
 
 An agent is given the words of a chat without what is secret in them, which the server leaves out
 where it is asked `as=chat`. An older one passes over that and gives them as they were read. So
@@ -19,11 +21,11 @@ from __future__ import annotations
 import functools
 import json
 import threading
-from typing import Iterable
+from typing import Any, Iterable
 
 from . import tools
 from .clock import Clock
-from .tools import No, Server, answering, dated
+from .tools import Failed, No, Server, answering, dated
 
 LISTS = {"open": "Nothing is open.", "answered": "Nothing was set aside in the last 24 hours."}
 """The lists that can be asked for, each with what is said of one that has nothing."""
@@ -55,6 +57,20 @@ server writes those around one task in the same way."""
 
 FOR_AGENT = {"as": "chat"}
 """What a question for tasks has beside the rest."""
+
+OURS = ("writer", "look", "seen")
+"""What the plugin says of a result, and no model."""
+
+RULES = ("unattended", "not_here")
+"""The server's words for what it does not let this agent store. It answers these with the status
+that a wrong token has too, and has done its work all the same: an agent counts a failure against
+all of the tools together."""
+
+NOT_GIVEN = ("This chat was not given task {} by jobos_tasks, or JobOS was started anew since. A "
+             "reply is stored only to a conversation that the chat was given.")
+NO_SCREEN = ("This run is given nothing that stood on a screen, so nothing that it stores can rest "
+             "on one.")
+"""What is said of a result that the server is not sent."""
 
 OLDER = ("This JobOS server does not hand the tasks of a job to an agent yet. `jobos update` on "
          "its computer brings it up to date.")
@@ -203,6 +219,71 @@ def _meeting(server: Server, one: dict) -> str | None:
                                         start=int(one["at"]) - 24 * 3600, end=int(one["at"]) + 1))
     return next((meeting["id"] for meeting in found["meetings"]
                  if meeting["client"] == one["client"] and meeting["end"] >= one["at"]), None)
+
+
+# What comes of a task
+
+@answering
+def settle(settings: dict, args: dict) -> dict:
+    """`jobos_settle`. A model that names a day that is over learns from the answer which day it
+    is."""
+    return dated(functools.partial(_settled, settings))(settings, args)
+
+
+def _settled(settings: dict, server: Server, clock: Clock, args: dict) -> dict:
+    """The server stores a result or refuses it with a sentence, which the agent is given as it
+    is."""
+    given = args.get("tasks")
+    numbers = [tools._number(one) for one in (given if isinstance(given, list) else [given])]
+    if not numbers or 0 in numbers:
+        raise No(f"`tasks` is {given!r}, which is not a list of the numbers of tasks.")
+    # A model can fill in every key that the tool has. What it left empty is left out, but for the
+    # one of which an empty text says something.
+    body = {key: value for key, value in args.items() if key not in OURS and (
+        value or key == "to_do" and value == "")} | {
+            "tasks": numbers, "writer": settings.get("writer", "unattended")}
+    if body.get("outcome") == "reply":
+        body["seen"] = seen(settings, server.job, numbers)
+        if body["seen"] is None:
+            raise No(NOT_GIVEN.format(", ".join(map(str, numbers))))
+    things = body.get("rests_on")
+    if settings.get("no_screens") and "screen" in _places(things):
+        raise No(NO_SCREEN)
+    if isinstance(things, list):
+        body["rests_on"] = [_timed(one, clock) for one in things]
+    try:
+        answer = json.loads(server.to_job("tasks/settle", body))
+    except Failed as failed:
+        code = failed.more.get("code")
+        if code == "not_found":
+            raise No(OLDER) from None
+        if "seen" in failed.more:
+            # The refusal has what this chat was not given yet, so the next reply is to that.
+            _keep(settings, server.job, numbers, failed.more.pop("seen"))
+        if code in RULES:
+            raise No(str(failed), **failed.more) from None
+        raise
+    return {"job": server.job, **{key: value for key, value in answer.items() if value is not None}}
+
+
+def _places(things: Any) -> list:
+    """From where the things are on which a result is said to rest."""
+    return [one.get("from") for one in things if isinstance(one, dict)] \
+        if isinstance(things, list) else []
+
+
+def _timed(one: Any, clock: Clock) -> Any:
+    """A thing on which a result rests, with its time as the moment that it is by the clock of the
+    job. A screen is found by it, and one that cannot be read is refused there. Beside anything else
+    it is left out: a line of a transcript begins with the time of the day alone."""
+    if not isinstance(one, dict) or not one.get("at"):
+        return one
+    try:
+        return one | {"at": tools._in_seconds(tools._moment(str(one["at"]), "at", clock))}
+    except No:
+        if one.get("from") == "screen":
+            raise
+        return {key: value for key, value in one.items() if key != "at"}
 
 
 # What a chat was given

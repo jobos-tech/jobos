@@ -435,7 +435,7 @@ class Server:
         failed = response.status >= 500 or response.status in (401, 403)
         raise (Failed if failed else No)(
             str(said.get("message") or f"the JobOS server answered {response.status}"),
-            code=code, **({"clients": said["clients"]} if "clients" in said else {}))
+            code=code, **{key: said[key] for key in BESIDE if key in said})
 
     def about_job(self, what: str, seconds: float = TIMEOUT, handed_on: bool = True,
                   **query) -> bytes:
@@ -525,6 +525,10 @@ def _exactly(moment: str, clock: Clock) -> str:
     seconds, point, thousandths = moment.partition(".")
     return _local(int(seconds), clock, point + thousandths)
 
+
+BESIDE = ("clients", "tasks", "said", "seen")
+"""What a refusal of the server can have for a tool beside its sentence: the computers that a name
+stands for, and a conversation as it is now (`tasks.settle`)."""
 
 NAME_CHARACTERS = 200
 """How many characters of an agent's name the server is sent. It keeps fewer, and refuses a request

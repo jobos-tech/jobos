@@ -97,7 +97,8 @@ class InHermes(Beside):
             JOB + "/notes": (200, {"notes": [], "more": False}), JOB + "/work": worked(),
             ("POST", JOB + "/work/names"): (200, {"names": [], "day": worked()[1]}),
             JOB + "/settings": (200, {"switches": [{"name": "name_work", "on": True}]}),
-            JOB + "/tasks": (200, {"tasks": [], "aside": {}, "last": T, "as": "chat"})}
+            JOB + "/tasks": (200, {"tasks": [], "aside": {}, "last": T, "as": "chat"}),
+            ("POST", JOB + "/tasks/settle"): (200, {"stored": [12], "left": [], "comes": None})}
         self.now = T + 0.75
         patch = mock.patch.object(tempfile, "tempdir", str(self.where))
         patch.start()
@@ -343,7 +344,8 @@ was written down, and the time that it is by the clock of the job. `said` finds 
 transcripts of the meetings and nowhere else, which `test_hermes_plugin_words_said` holds with the
 same words on a screen. A statement rests on words of a meeting or of a document, or on what the
 person said. A task has what colleagues wrote. Its reply can rest on a passage of a screen, which
-`jobos_tasks` leaves out in a pass without the screens (`test_replies_plugin_tasks`)."""
+`jobos_tasks` leaves out in a pass without the screens (`test_replies_plugin_tasks`), and which
+`jobos_settle` has nobody look up there (`test_replies_plugin_settle`)."""
 
 
 class TheList(unittest.TestCase):
@@ -387,7 +389,7 @@ class TheList(unittest.TestCase):
                 "jobos_add_statements": {"statements"},
                 "jobos_work": {"work", "clients", "settings", "text"},
                 "jobos_name_work": {"work", "clients", "settings", "text"},
-                "jobos_tasks": {"tasks", "meetings"}}.items():
+                "jobos_tasks": {"tasks", "meetings"}, "jobos_settle": {"tasks"}}.items():
             with self.subTest(tool=name):
                 self.assertEqual(asks[name], expected | {"clock"})
 

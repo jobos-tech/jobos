@@ -38,7 +38,7 @@ Hermes gateway that is running loads a plugin when it is switched on. Where the 
 already, the command switches it off and on again for that, and the gateway has what was set. One
 gateway serves all agents. If it still answers without the tools, start it again with `hermes -p
 default gateway restart`, or with `hermes -p NAME gateway restart` where that agent has a gateway of
-its own. A session started afterward has fourteen tools:
+its own. A session started afterward has fifteen tools:
 
 | Tool | What the agent learns |
 |---|---|
@@ -56,6 +56,7 @@ its own. A session started afterward has fourteen tools:
 | `jobos_work` | what a day or several days went to: the pieces of work with their hours, and for one day their times and what has no name yet, with what stood on the screens; or one piece of work, and where you left it |
 | `jobos_name_work` | gives the time of a day that has no name yet to pieces of work, and in a chat changes what an agent has named, as you ask for it |
 | `jobos_tasks` | what others ask of you in your work chats: the open messages, those that are yours to answer first, or one of them with the talk around it, the reply that is there, and what is known of the matter |
+| `jobos_settle` | stores what comes of such a message: a reply for you to send, what has to be known for one, that none is needed, or what is to be done; it sends nothing |
 
 `jobos_activity` and `jobos_search` answer from the words that the server has read on the recorded
 screens, so they need a recognizer on the server's computer ([The words on the
@@ -102,7 +103,8 @@ Eleven of the tools read what the server has and change nothing there. `jobos_re
 of the job and nothing else, `jobos_add_statements` adds statements
 ([What was decided and promised](memory.md)) and changes none that is there, and `jobos_name_work`
 says what the time of a day went to ([What the time went to](work.md)) and changes nothing that you
-have named without an agent. All of the tools ask
+have named without an agent. `jobos_settle` stores what comes of a message that asks something of
+you. All of the tools ask
 the server on this computer and no other: the
 plugin sends the owner token to a loopback address only, and only after the listener there has shown
 that it holds the same token ([What is recorded, and where it
@@ -718,7 +720,7 @@ and anything on macOS or Windows.
 
 ## Giving another agent the recordings
 
-An agent other than Hermes can have the same fourteen tools, if it takes tools by the Model Context
+An agent other than Hermes can have the same fifteen tools, if it takes tools by the Model Context
 Protocol from a program that it starts. For Claude Code, the Claude application, Codex, Cursor, VS
 Code and Gemini CLI one command sets that up. On the computer that runs the server, and as the
 account that runs it:
@@ -886,8 +888,8 @@ tools that there were then through the program. Claude Code 2.1.358, Codex 0.180
 each, each started the program from its entry and had the eleven tools of that day, and `jobos
 disconnect` took the entries out. No model of theirs was asked, so what these agents do with the
 tools in a chat is not known. No model at all has used `jobos_activity`, `jobos_search`,
-`jobos_said`, `jobos_add_statements`, `jobos_work`, `jobos_name_work` or `jobos_tasks` through the
-program. The entries for the Claude application, Cursor and VS Code are made as their makers'
+`jobos_said`, `jobos_add_statements`, `jobos_work`, `jobos_name_work`, `jobos_tasks` or
+`jobos_settle` through the program. The entries for the Claude application, Cursor and VS Code are made as their makers'
 documentation says, and have not been tried.
 
 ## What your agents have read
