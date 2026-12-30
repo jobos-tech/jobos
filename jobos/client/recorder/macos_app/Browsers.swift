@@ -182,11 +182,12 @@ final class Browsers {
                 refused[app] = clock() + Browsers.refusedFor
                 return
             case .titles(let titles):
+                // The person can have changed their list since the question.
+                guard let marks = asked[app] else { break }
                 others.subtract(windows)
                 others.formUnion(windows.subtracting(titles.keys))
                 for (number, title) in titles where !title.isEmpty {
-                    said[number] = (process, asked[app]?.are(in: title) ?? false ? .itIsPrivate
-                                                                                 : .ordinary)
+                    said[number] = (process, marks.are(in: title) ? .itIsPrivate : .ordinary)
                     open[number] = nil
                 }
                 allowed.insert(app)
