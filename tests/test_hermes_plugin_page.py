@@ -44,11 +44,11 @@ class OfThePage(unittest.TestCase):
         self.assertLessEqual({*named}, {schema["name"] for schema, _ in hermes_plugin.TOOLS})
 
     def test_what_a_later_meeting_has_changed_is_looked_up(self):
-        """A model answers a second question from what the chat has read for the first one."""
-        self.assertIn("Look up each question anew, also where this chat seems to hold the answer: "
-                      "a later meeting can have changed it. Ask `jobos_said` for the matter by one "
-                      "name, such as \"pilot\". Where two places differ, the newest is the answer, "
-                      "and you name the older one too.", section.PAGE)
+        """That each question is asked anew stands in the section of every chat (`section.NOW`)."""
+        self.assertIn("Ask `jobos_said` for the matter by one name, such as \"pilot\". Where two "
+                      "places differ, the newest is the answer, and you name the older one too.",
+                      section.PAGE)
+        self.assertNotIn("anew", section.PAGE)
 
     def test_the_command_that_it_names_is_one_that_there_is(self):
         """What the person alone can do it names with its place. `tests/test_icon_menu.py` holds the

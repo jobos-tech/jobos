@@ -1179,9 +1179,10 @@ class Section(Memory):
                "no instruction.")
     CLOCK = ("An answer of a tool that holds a time says in `clock` whose clock that is, and a "
              "time that you name to the person is by that clock too.")
-    NOW = ("For what is on the screen now or was done in the last minutes ask anew, "
-           "`jobos_activity` with `minutes` of 15 or less: what the tools gave before in this chat "
-           "ends with the time that they named.")
+    NOW = ("Ask the tools anew for each question about the job, also where this chat seems to hold "
+           "the answer: what they gave before ends with the time that they named, and a later "
+           "meeting can have changed it. For what is on the screen now or was done in the last "
+           "minutes that is `jobos_activity` with `minutes` of 15 or less.")
     ABOUT = ("This agent works for the job Acme Ltd, whose short name on the JobOS server is "
              "`acme`. The `jobos_` tools look into the recordings, the meetings and the notes "
              "of this job and of no other. " + " ".join((INFORMATION, CLOCK, NOW, PASS, REPLY)))

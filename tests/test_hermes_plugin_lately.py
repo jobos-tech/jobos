@@ -362,6 +362,12 @@ class WhatIsTold(unittest.TestCase):
                       schemas.SCREEN["parameters"]["properties"]["at"]["description"])
         self.assertIn("`minutes` of 15 or less", section.NOW)
 
+    def test_what_was_agreed_is_asked_anew_as_well(self):
+        """A model named the day that the chat had read, and a later meeting had moved it."""
+        self.assertIn("Ask the tools anew for each question about the job, also where this chat "
+                      "seems to hold the answer: what they gave before ends with the time that "
+                      "they named, and a later meeting can have changed it.", section.NOW)
+
     def test_the_section_says_it_to_every_agent(self):
         for more in ({}, {"mcp": True}):
             settings = hermes_plugin.SETTINGS | {"job": "acme"} | more

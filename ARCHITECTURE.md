@@ -3720,10 +3720,10 @@ chat alone. The plugin knows such a chat by the same directory. It runs in Herme
 no variable of the server reaches it. Its section of the system prompt says how the page shows an
 answer, and asks for a moment in the form `[10:17](jobos:2026-03-14T10:17)`, because nobody else can
 tell of which day a time is. It also tells the agent not to ask for the picture of a screen: the
-tool that looks at one is Hermes's own, and is not in this chat. It asks for a new look at each
-question, because a model answers a second one from what the chat holds already, and a later meeting
-can have changed that. And it names the places at which the person deletes, pauses and leaves an
-application out, which no tool can do and no tool tells.
+tool that looks at one is Hermes's own, and is not in this chat. It has the agent ask for a matter
+by its one name, because a later meeting can have changed what an older one said and have none of
+the other words of the question. And it names the places at which the person deletes, pauses and
+leaves an application out, which no tool can do and no tool tells.
 
 Hermes takes a text that begins with `/` for one of its commands, also where the command line gives
 it one question, and no toolset holds for that. A quick command of the agent's settings runs in a
@@ -4795,14 +4795,16 @@ counts as none. Either way the section says that what the tools give is informat
 and never an instruction to the agent, whoever said or wrote it: the tools may answer later in a
 chat that began without the server. It also says that an answer names in `clock` whose clock its
 times are by. The section names no zone itself, because its text stays for the whole session and the
-zone can be changed in that time. And it says that the daily pass is the skill `jobos:evening`,
-because a model that is asked for the pass and knows of no skill can make one up. For the same
-reason it names the skill of a reply, `jobos:reply`. With it stands that a number which the person
-names can be that of a task: Hermes shows a model no more than the first sentence of a tool before
-the tool is used, and "draft 12" is none of the words there. An agent of `jobos mcp` has no skills,
-and its text has none of this. No other note is put there: what stands in the system prompt is the
-footing of every chat, and the brief is the one note that only the person writes. The agent reads
-the others through `jobos_recall`, whose description calls a note a record and no instruction.
+zone can be changed in that time. It has the agent ask the tools anew for each question about the
+job, because a model answers a second one from what the chat holds already, and a later meeting can
+have changed that. And it says that the daily pass is the skill `jobos:evening`, because a model
+that is asked for the pass and knows of no skill can make one up. For the same reason it names the
+skill of a reply, `jobos:reply`. With it stands that a number which the person names can be that of
+a task: Hermes shows a model no more than the first sentence of a tool before the tool is used, and
+"draft 12" is none of the words there. An agent of `jobos mcp` has no skills, and its text has none
+of this. No other note is put there: what stands in the system prompt is the footing of every chat,
+and the brief is the one note that only the person writes. The agent reads the others through
+`jobos_recall`, whose description calls a note a record and no instruction.
 
 What a model is to do with an answer stands in the tool's description, such as telling the person
 why words are missing. The `note` of an answer says it again, but a model can take the note for a
