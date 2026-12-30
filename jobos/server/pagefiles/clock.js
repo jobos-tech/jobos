@@ -2,7 +2,9 @@
 
    It goes by the time zone of the job that was chosen, and by the clock of the computer on which
    the browser runs where none was, where the job has no zone, and where the browser does not know
-   it. A time is written as the reader's language writes it.
+   it. A day is written as the reader's language writes it. A time has the hours 0 to 23 in every
+   language, as the agent's tools and the commands write it. The two fields for the ends of a
+   stretch are drawn by the browser, which shows a time there in its own way.
 
    A moment is a number of seconds since 1970, and a day is a text such as 2026-03-14. An address
    has a moment as a text, and what writes a time or asks for the day of a moment takes that too.
@@ -56,7 +58,8 @@ function formats(zone) {
     numbers: new Intl.DateTimeFormat("en", Object.assign({ timeZone: zone }, NUMBERS))
   };
   Object.keys(FORMS).forEach(function (name) {
-    made[name] = new Intl.DateTimeFormat(undefined, Object.assign({ timeZone: zone }, FORMS[name]));
+    made[name] = new Intl.DateTimeFormat(undefined,
+      Object.assign({ timeZone: zone, hourCycle: "h23" }, FORMS[name]));
   });
   return made;
 }
@@ -234,8 +237,8 @@ export function hours(day, clock = offset) {
 /* The same for any other stretch. An hour begins with the stretch, where the clock shows a full
    hour, and where the clock is changed, and it ends where the next one begins. Its `name` is the
    hour that the clock shows then, `0` to `23`, and its `label` the same as the reader's language
-   writes it. Where the clock shows that hour before a change and after it, the offset stands behind
-   both, also when only one of the two lies in the stretch. */
+   writes it, such as 09 or 9 Uhr. Where the clock shows that hour before a change and after it, the
+   offset stands behind both, also when only one of the two lies in the stretch. */
 export function marks(first, last, clock = offset) {
   const changes = turns(first - 2 * FURTHEST, last + 2 * FURTHEST, clock);
   const found = [];

@@ -115,7 +115,7 @@ SIGHT = """
     /* What the browser writes for each minute of the Tuesday, by what `tests/work_case.py` calls
        it. */
     const format = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit",
-                                                        timeZone: /*ZONE*/ });
+                                                        hourCycle: "h23", timeZone: /*ZONE*/ });
     seen.writes = {};
     for (let minute = 0; minute < 1440; minute += 1) {
       const name = [minute / 60, minute % 60].map(function (number) {
@@ -1122,7 +1122,7 @@ class Crossing(Working):
     seen.whose = byId("clock").textContent;
     seen.there = await then(function () { arrows()[0].click(); });
     seen.time = plain(new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit",
-      timeZone: /*OTHER*/ }).format(/*TURN*/ * 1000));
+      hourCycle: "h23", timeZone: /*OTHER*/ }).format(/*TURN*/ * 1000));
     """
 
     @classmethod

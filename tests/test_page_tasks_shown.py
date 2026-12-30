@@ -196,8 +196,8 @@ class Headed(Shown):
     def test_a_line_has_the_time_of_a_message_of_today_and_the_day_of_an_older_one(self):
         """The messages of the test came on one afternoon in December."""
         self.assertEqual(set(self.seen["came"].values()), {"Thu, Dec 24"})
-        self.assertEqual(self.seen["today"][str(self.second)], "01:56 PM")
-        self.assertEqual(self.seen["today"][str(self.late)], "01:47 PM")
+        self.assertEqual(self.seen["today"][str(self.second)], "13:56")
+        self.assertEqual(self.seen["today"][str(self.late)], "13:47")
 
     def test_an_open_task_says_whole_what_is_missing_or_to_be_done(self):
         self.assertEqual((self.seen["missing"], self.seen["to do"], self.seen["none"]),
@@ -439,7 +439,7 @@ class SetAside(Aside):
     def test_the_line_has_what_the_person_wrote_after_the_message(self):
         """It stands beside the question, so the person sees whether it was the answer. The other
         reasons are in the headings, and one whose message is not known has its heading too."""
-        self.assertEqual(self.seen["own"], "You wrote here on Wednesday, December 23 at 04:26 AM, "
+        self.assertEqual(self.seen["own"], "You wrote here on Wednesday, December 23 at 04:26, "
                                            'after the question: "sure, <b>later</b> today"')
         self.assertEqual(self.seen["quoted"], "sure, <b>later</b> today")
         self.assertEqual(self.seen["others"], [""] * 4)
@@ -673,7 +673,7 @@ class Empty(Shown):
     def test_where_nothing_waits_the_page_says_until_when_the_chats_were_read(self):
         says, items, hidden = self.seen["nothing"]
         self.assertRegex(says, r"^Nothing waits for you\. The last message was read on Thursday, "
-                               r"December 24 at 01:4\d PM\.$")
+                               r"December 24 at 13:4\d\.$")
         self.assertEqual((items, hidden), (0, True), "and nothing is said of what is set aside")
 
     def test_where_nothing_was_read_it_says_what_switches_the_reader_on(self):

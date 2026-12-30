@@ -35,7 +35,7 @@ class OfThePage(unittest.TestCase):
         """Hermes gives a mapping that nobody can write into, with texts alone."""
         told = self.told(types.MappingProxyType({"session_id": "s", "cwd": str(self.place)}))
         self.assertTrue(told.endswith(section.PAGE), told)
-        self.assertIn("[10:17](jobos:2026-03-14T10:17)", section.PAGE)
+        self.assertIn("[21:17](jobos:2026-03-14T21:17)", section.PAGE)
 
     def test_the_tools_that_it_names_are_some_that_it_has(self):
         """The one that it is not to call, and the one that it is to ask again."""

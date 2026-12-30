@@ -496,12 +496,16 @@ class Files(unittest.TestCase):
                          "the small pictures, what there is to play, and each file")
         self.assertIn("      signal: signal\n", read("page.js"))
 
-    def test_every_time_is_written_as_the_readers_language_writes_it(self):
-        """The hours under the bars too. Written in one way for every reader, they would
-        say 15 beside a meeting at 3 PM. One format is the same for everybody: the offset is
-        read from its numbers, and nothing is written with it."""
-        made = re.findall(r"new Intl\.DateTimeFormat\(([^,]+),.*?([A-Z]{2,})", self.script)
-        self.assertEqual(made, [('"en"', "NUMBERS"), ("undefined", "FORMS")])
+    def test_a_day_is_written_as_the_readers_language_does_and_a_time_by_24_hours(self):
+        """The hours under the bars too. In a language of twelve hours the page would say 9:20 PM
+        beside an answer of the agent with 21:20, and a time without the rule would stand beside
+        one with it. One format is the same for everybody: the offset is read from its numbers, and
+        nothing is written with it."""
+        made = re.findall(r"new Intl\.DateTimeFormat\(([^,]+),\s*Object\.assign\((\{.*?\}), "
+                          r"(\w+)", self.script)
+        self.assertEqual(made, [
+            ('"en"', "{ timeZone: zone }", "NUMBERS"),
+            ("undefined", '{ timeZone: zone, hourCycle: "h23" }', "FORMS")])
         lists = dict(re.findall(r"^const (\w+) = \{\n(.*?)\n\};", read("clock.js"),
                                 re.DOTALL | re.MULTILINE))
         self.assertEqual(re.findall(r"^  (\w+): \{", lists["FORMS"], re.MULTILINE),
@@ -517,9 +521,10 @@ class Files(unittest.TestCase):
                           ".hour.format", ".day.format", ".date.format", ".near.format",
                           ".weekday.format", ".number.format", ".span.formatRangeToParts"])
         for other in ("getHours", "getMinutes", "getSeconds", "toLocale", "toISOString",
-                      "toTimeString", "hour12", "hourCycle"):
+                      "toTimeString", "hour12"):
             with self.subTest(other=other):
-                self.assertNotIn(other, self.script.replace(lists["NUMBERS"], ""))
+                self.assertNotIn(other, self.script)
+        self.assertEqual(self.script.count("hourCycle"), 2, "no form has an hour of its own way")
 
     def test_no_day_and_no_time_is_that_of_the_browsers_own_calendar(self):
         """The page goes by the clock of a job, and a `Date` without the word UTC goes by that of

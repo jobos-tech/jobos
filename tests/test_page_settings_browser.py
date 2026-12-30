@@ -46,8 +46,8 @@ WRITES = """
     /* What the browser writes of a moment by a zone, in the forms of the page. */
     function writes(moment, zone) {
       function by(form) {
-        return new Intl.DateTimeFormat(undefined, Object.assign({ timeZone: zone }, form))
-          .format(moment * 1000);
+        return new Intl.DateTimeFormat(undefined,
+          Object.assign({ timeZone: zone, hourCycle: "h23" }, form)).format(moment * 1000);
       }
       return {
         time: by({ hour: "2-digit", minute: "2-digit", second: "2-digit" }),

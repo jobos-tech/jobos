@@ -57,7 +57,9 @@ job](job.md#what-you-set-for-a-job)), and so are the day and the hours under the
 title says so: `Times are acme's clock (UTC).` Where the job has no time zone, the page goes by the
 clock of the computer on which your browser runs. The line says that instead and, unless the sign-in
 only reads, has a link to where you set one. When a command sets a time zone while the page is open,
-load the page again.
+load the page again. The page writes a day in the language of your browser, and a time by 24 hours,
+as in `21:20`, which is how your agent and the commands write it. The two fields for a stretch are
+the browser's own and can show the same time as `09:20 PM`.
 
 On a bar, a low block is where the computer was recorded, and a high one is where it played sound:
 somebody spoke in a call, or a video played. The server judges each recording of five minutes as a

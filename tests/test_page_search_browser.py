@@ -182,7 +182,7 @@ class Searched(Settled):
     /* From when to when, as the reader's language writes it, with the page's word between. */
     function lasts(from, to, zone) {
       return new Intl.DateTimeFormat(undefined,
-        { dateStyle: "medium", timeStyle: "short", timeZone: zone })
+        { dateStyle: "medium", timeStyle: "short", timeZone: zone, hourCycle: "h23" })
         .formatRange(from * 1000, to * 1000).replace(/\\s*\\u2013\\s*/u, " to ");
     }
     /* What has the keyboard's place: the field, a place by its number, or an id or a text. */

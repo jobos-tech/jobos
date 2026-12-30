@@ -19,6 +19,8 @@ import json
 import re
 import unittest
 
+from jobos.hermes_plugin import clock as plugin_clock
+from jobos.hermes_plugin import tools
 from tests.clock_case import CASES, FILE, NOBODYS_ZONE, signed
 from tests.test_page2_bars import DAY
 from tests.test_page_browser import chrome
@@ -81,8 +83,8 @@ class Clocked(Viewed):
     const CASES = /*CASES*/;
     /* What the browser writes for each hour of a day. */
     seen.labels = Array.from({ length: 24 }, function (_, number) {
-      return new Intl.DateTimeFormat(undefined, { hour: "numeric", timeZone: "UTC" })
-        .format(number * 3600000);
+      return new Intl.DateTimeFormat(undefined,
+        { hour: "numeric", timeZone: "UTC", hourCycle: "h23" }).format(number * 3600000);
     });
     /* The clock of a case, as the page's functions take one. */
     function by(one) {
@@ -278,9 +280,9 @@ class Written(Clocked):
 
     STEPS = MADE_UP + """
     const FORMS = {
-      time: { hour: "2-digit", minute: "2-digit", second: "2-digit" },
-      minute: { hour: "2-digit", minute: "2-digit" },
-      when: { dateStyle: "medium", timeStyle: "short" }
+      time: { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" },
+      minute: { hour: "2-digit", minute: "2-digit", hourCycle: "h23" },
+      when: { dateStyle: "medium", timeStyle: "short", hourCycle: "h23" }
     };
     const alone = {};
     Object.keys(FORMS).forEach(function (name) {
@@ -371,7 +373,7 @@ class Written(Clocked):
                     self.assertEqual(written, alone)
 
     def test_a_time_that_comes_twice_is_written_with_its_offset_and_no_other_one_is(self):
-        """A time, one without seconds, and one with its day, each in the reader's language."""
+        """A time, one without seconds, and one with its day in the reader's language."""
         for case, seen in zip(CASES, self.seen["around"], strict=True):
             again = self.again(case)
             for moment, found in zip(self.around(case), seen, strict=True):
@@ -416,6 +418,88 @@ class Written(Clocked):
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class TwentyFourHours(Clocked):
+    """The page writes a time by the clock of 24 hours, whatever the reader's language does, because
+    the agent's tools do and its answer stands beside the page's own times."""
+
+    LANGUAGES = {"en-US": 12, "en-AU": 12, "hi-IN": 12, "ko-KR": 12, "es-CO": 12, "en-GB": 24,
+                 "de-DE": 24, "es-ES": 24, "fr-FR": 24, "ja-JP": 24}
+    """By how many hours the clock of the language goes where nobody asks for one."""
+
+    TIMES = ("00:00:00", "00:05:07", "01:00:00", "09:20:30", "11:59:59", "12:00:00", "12:05:07",
+             "13:00:00", "21:20:30", "23:59:59")
+
+    STEPS = """
+    const browser = Intl.DateTimeFormat;
+    seen.languages = {};
+    /*LANGUAGES*/.forEach(function (language) {
+      /* The page names no language, so it gets the one of the browser. */
+      Intl.DateTimeFormat = function (named, form) { return new browser(named || language, form); };
+      clock.chosen({ slug: "acme", name: "Acme Ltd", zone: /*ZONE*/ });
+      seen.languages[language] = {
+        hours: new browser(language, { hour: "numeric" }).resolvedOptions().hour12 ? 12 : 24,
+        times: /*MOMENTS*/.map(function (moment) {
+          return {
+            time: clock.time(moment), minute: clock.minute(moment), hour: clock.hour(moment),
+            timed: clock.timed(moment), when: clock.when(moment),
+            lasted: clock.fromTo(moment, moment + 1200), field: clock.wall(moment)
+          };
+        })
+      };
+    });
+    Intl.DateTimeFormat = browser;
+    """
+
+    @classmethod
+    def moments(cls):
+        return [DAY + BEHIND + sum(int(part) * unit for part, unit in
+                                   zip(time.split(":"), (HOUR, 60, 1))) for time in cls.TIMES]
+
+    @classmethod
+    def given(cls):
+        return {"LANGUAGES": list(cls.LANGUAGES), "MOMENTS": cls.moments(), "ZONE": NOBODYS_ZONE}
+
+    def every(self):
+        """What the page writes of each moment in each language, behind the language, the time and
+        the moment."""
+        return [(language, *one) for language, seen in self.seen["languages"].items()
+                for one in zip(self.TIMES, self.moments(), seen["times"], strict=True)]
+
+    def test_it_is_the_same_in_a_language_of_twelve_hours_and_in_one_of_24(self):
+        self.assertEqual({name: seen["hours"] for name, seen in self.seen["languages"].items()},
+                         self.LANGUAGES)
+        for language, time, _, found in self.every():
+            with self.subTest(language=language, time=time):
+                self.assertEqual((found["time"], found["minute"], found["field"]),
+                                 (time, time[:5], time))
+                self.assertEqual(found["timed"], f"{time} -{BEHIND // HOUR}:00")
+                self.assertEqual([int(one) for one in re.findall(r"\d+", found["hour"])],
+                                 [int(time[:2])])
+
+    def test_a_day_with_its_time_and_what_lasted_have_it_too(self):
+        """How many digits the hour has there is the language's, and so is what parts it from the
+        minutes."""
+        def ends(text):
+            return [int(one) for one in re.findall(r"\d+", text)[-2:]]
+        for language, time, moment, found in self.every():
+            with self.subTest(language=language, time=time):
+                self.assertEqual(ends(found["when"]), ends(time[:5]))
+                self.assertEqual([ends(one) for one in found["lasted"].split(" to ")],
+                                 [ends(time[:5]), ends(self.written(moment + 1200))])
+
+    def test_the_agents_tools_write_a_moment_in_the_same_way(self):
+        for language, time, moment, found in self.every():
+            with self.subTest(language=language, time=time):
+                self.assertEqual(found["minute"], self.written(moment))
+
+    @staticmethod
+    def written(moment):
+        """The hours and minutes of a moment as a tool of the agent has them in its answer."""
+        by = plugin_clock.Clock("acme", True, "", moment, lambda seconds: -BEHIND)
+        return tools._local(moment, by)[11:16]
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Chosen(Clocked):
     """The clock of the job that is chosen, in a browser on another one."""
 
@@ -435,8 +519,8 @@ class Chosen(Clocked):
     }
     /* What a format of the browser itself writes, by a zone or by the browser's own clock. */
     function writes(form, moment, zone) {
-      return new Intl.DateTimeFormat(undefined, Object.assign({ timeZone: zone }, form))
-        .format(moment * 1000);
+      return new Intl.DateTimeFormat(undefined,
+        Object.assign({ timeZone: zone, hourCycle: "h23" }, form)).format(moment * 1000);
     }
     function written(moment, zone) {
       return {

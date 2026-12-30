@@ -229,7 +229,7 @@ class Stands(Replied):
             ["Something is missing: Which release is meant. <b>Ben</b> knows it."],
             ["What this rests on"], "beside"))
         [[place, address, words]] = seen["rests"]
-        self.assertEqual((place, words), ("In a meeting at 10:01 AM, the others",
+        self.assertEqual((place, words), ("In a meeting at 10:01, the others",
                                           '"the release that Ada tests"'))
         self.assertIn(f"client={self.laptop.id}&at={MET + 60}", address)
 
@@ -237,7 +237,7 @@ class Stands(Replied):
         seen = self.of("todo")
         self.assertEqual(seen["says"], ["To do by Friday, December 25: send the list"])
         self.assertEqual([place for place, _, _ in seen["rests"]],
-                         ["In a statement from the meeting at 10:00 AM, you"])
+                         ["In a statement from the meeting at 10:00, you"])
         promises = self.of("promises")
         self.assertEqual((promises["says"], promises["heads"], promises["rests"]),
                          (["To do by Thursday, December 24: send the list"], [], []))
@@ -445,7 +445,7 @@ class Said(Replied):
         self.assertIn("The words of 1 reply are forgotten.", forgotten["word"]["says"])
         self.assertEqual(forgotten["aloud"], "The words of 1 reply are forgotten.")
         [_, by, gone, _, _, sends] = forgotten["under"]
-        self.assertRegex(gone, r"^Its words were taken out at \d\d:\d\d [AP]M\.$")
+        self.assertRegex(gone, r"^Its words were taken out at \d\d:\d\d\.$")
         self.assertIn("counted by themselves now", sends, "what stands in the chat stays")
         with self.store.transaction() as db:
             self.assertEqual([tuple(row) for row in db.execute(

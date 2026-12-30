@@ -29,9 +29,10 @@ ONLY_READS = ("This page only reads. To dismiss this task, run the command below
 NO_TASK = "The server answered: this job has no task of that number."
 
 # What the lines of the test's own say first: the moments of the test as the page writes
-# them, in the browser's own language.
+# them, the day in the browser's own language.
 MOMENTS = """
-    const format = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+    const format = new Intl.DateTimeFormat(undefined,
+      { dateStyle: "medium", timeStyle: "short", hourCycle: "h23" });
     seen.moments = TIMES.map(function (time) { return format.format(new Date(time)); });
 """
 

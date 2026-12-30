@@ -195,13 +195,13 @@ class Opened(Replied):
         itself. What has no place on the page has no link."""
         [heard, shown, wrote, stated, document, day, fact, gone] = self.seen["rests"]
         self.assertEqual([one[0] for one in self.seen["rests"]], list("12345678"))
-        self.assertEqual(heard[1::2], ["In a meeting at 10:24 AM, the others",
+        self.assertEqual(heard[1::2], ["In a meeting at 10:24, the others",
                                        '"returns are counted apart from Monday on"'])
         self.assertEqual(shown[1::2], [
-            f"On your screen on Wednesday, December 23 at 04:05 PM, {MARKUP}",
+            f"On your screen on Wednesday, December 23 at 16:05, {MARKUP}",
             '"1,204 without returns"'])
-        self.assertEqual(wrote[1], "In this chat on Wednesday, December 23 at 04:26 AM")
-        self.assertEqual(stated[1], "In a statement from the meeting at 10:16 AM, you")
+        self.assertEqual(wrote[1], "In this chat on Wednesday, December 23 at 04:26")
+        self.assertEqual(stated[1], "In a statement from the meeting at 10:16, you")
         self.assertEqual(document[1:], ["In a statement of the memory", None, f'"{MARKUP}"'])
         self.assertEqual(day[1], "In the record of Wednesday, December 23, The day in short")
         self.assertEqual(fact[1:3], ["In a note, Counting", None])
@@ -234,7 +234,7 @@ class Opened(Replied):
                                              "words": "The returns came on Friday."},
                          "and the address keeps the day that was chosen in the film")
         self.assertEqual(self.seen["far"], [
-            ["1", "In this chat on Wednesday, December 23 at 04:26 AM", None,
+            ["1", "In this chat on Wednesday, December 23 at 04:26", None,
              '"The south comes first."']], "one that the view does not show has no link")
 
     def test_what_is_typed_stays_while_the_person_looks_at_the_film(self):

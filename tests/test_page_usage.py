@@ -1157,8 +1157,8 @@ class Waiting(InUsage):
 LABELS = """
     /* What the browser writes for each hour of a day. */
     seen.labels = Array.from({ length: 24 }, function (_, number) {
-      return new Intl.DateTimeFormat(undefined, { hour: "numeric", timeZone: "UTC" })
-        .format(number * 3600000);
+      return new Intl.DateTimeFormat(undefined,
+        { hour: "numeric", timeZone: "UTC", hourCycle: "h23" }).format(number * 3600000);
     });
 """
 

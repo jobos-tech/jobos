@@ -997,14 +997,17 @@ LIES = """
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Narrow(Lately, Sized):
-    """A window in which an hour is narrower than its number. The last one of the range is the first
-    of a day."""
+    """A window in which an hour is narrower than its number, as in German, which writes 0 Uhr. The
+    last one of the range is the first of a day."""
 
     WINDOW = (500, 900)
 
     STEPS = LIES + """
     await begun();
     await sleep(500);
+    document.querySelectorAll("#bars .hours li").forEach(function (hour) {
+      hour.firstElementChild.append(" Uhr");
+    });
     seen.covered = covered();
     const last = document.querySelector("#bars .hours li:last-child");
     seen.ends = [last, ...last.children].map(function (one) { return written(one); });

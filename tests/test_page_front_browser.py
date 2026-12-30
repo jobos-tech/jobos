@@ -1036,7 +1036,7 @@ class ADayThatTheClockCuts(Noted):
         self.near(row, row["blocks"], (self.first, self.last), (self.last, BACK.ends))
 
     def test_a_time_that_comes_twice_has_its_offset_behind_it(self):
-        moment = r"\S+( [AP]M)? \+\d\d:\d\d"
+        moment = r"\S+ \+\d\d:\d\d"
         self.assertRegex(self.seen["under"], f"^{moment} to {moment}, LibreOffice Calc")
         self.assertRegex(self.seen["list"][0][2][0], f"^{moment} to {moment} {SHEET[2][0]}$")
 

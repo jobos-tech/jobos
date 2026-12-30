@@ -102,7 +102,7 @@ PLACE = "ask"
 are asked on the server's page (`jobos.server.asking`)."""
 
 PAGE = ("The person asks in this chat on JobOS's own page and reads your answer there. Wherever "
-        "you name a recorded moment, write it as [10:17](jobos:2026-03-14T10:17), with the day and "
+        "you name a recorded moment, write it as [21:17](jobos:2026-03-14T21:17), with the day and "
         "the time by the job's clock: the page makes a link to that moment of it. It shows "
         "paragraphs, lists, **bold** words and `code`, and everything else as plain signs, so "
         "write no heading, no table and no other link. This chat has JobOS's tools alone, and none "
@@ -115,9 +115,11 @@ PAGE = ("The person asks in this chat on JobOS's own page and reads your answer 
         "application in front; an older day goes with `jobos client delete --day 2026-03-14` on "
         "that computer.")
 """What the section says in such a chat. The page knows a moment by this form alone, because nobody
-else can tell which day a time in an answer is of. The tool that looks at a picture is one of
-Hermes's own, and the chat has none of those (`evening.TOOLSETS`). A model that was not told so by
-the name of the tool had the picture made each time, and then answered from the words.
+else can tell which day a time in an answer is of. The time in it is one of the evening, so that it
+shows a model the clock of 24 hours by which the page writes its own. The tool that looks at a
+picture is one of Hermes's own, and the chat has none of those (`evening.TOOLSETS`). A model that
+was not told so by the name of the tool had the picture made each time, and then answered from the
+words.
 
 With the words of the question a model finds the meeting that has them all, and the newer one that
 changed a price may have but one of them. So it is to ask for the matter by its name. Asked to

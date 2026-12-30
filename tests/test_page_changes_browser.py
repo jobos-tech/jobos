@@ -202,7 +202,7 @@ class Dismissed(Dismissing):
     const read = new Date((await (await real.call(window, "/v1/owner/jobs/acme/tasks",
       { headers: { Authorization: "Bearer " + JSON.parse(kept()).key } })).json()).last * 1000);
     seen.read = [{ weekday: "long", month: "long", day: "numeric" },
-                 { hour: "2-digit", minute: "2-digit" }].map(function (form) {
+                 { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }].map(function (form) {
       return new Intl.DateTimeFormat(undefined, form).format(read);
     }).join(" at ");
     seen.stamp = window.stamp;

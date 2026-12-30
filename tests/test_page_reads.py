@@ -469,7 +469,7 @@ class OfADay(InReads):
     def test_a_link_shows_the_film_and_the_row_leads_back_to_the_day(self):
         film = self.seen["film"]
         self.assertEqual(film["title"], "Acme Ltd, Friday, March 13, 2026")
-        self.assertRegex(film["moment"], "^laptop, .*8:15:00 PM$")
+        self.assertRegex(film["moment"], "^laptop, .*20:15:00$")
         self.assertEqual((film["words"]["at"], film["words"]["client"]),
                          (str(at("2026-03-13 20:15")), self.who["laptop"]))
         self.assertEqual((self.seen["way"]["views"], self.seen["way"]["words"]["about"]),

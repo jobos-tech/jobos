@@ -3805,7 +3805,7 @@ directory, which is empty: no file of wherever the server was started is read in
 refuses a file that a question names with `@file:`, because it takes files from the directory of the
 chat alone. The plugin knows such a chat by the same directory. It runs in Hermes's gateway, where
 no variable of the server reaches it. Its section of the system prompt says how the page shows an
-answer, and asks for a moment in the form `[10:17](jobos:2026-03-14T10:17)`, because nobody else can
+answer, and asks for a moment in the form `[21:17](jobos:2026-03-14T21:17)`, because nobody else can
 tell of which day a time is. It also tells the agent not to ask for the picture of a screen: the
 tool that looks at one is Hermes's own, and is not in this chat. It has the agent ask for a matter
 by its one name, because a later meeting can have changed what an older one said and have none of
@@ -3939,6 +3939,10 @@ time zone of each, so the page knows the clock before it shows a time. A script 
 only how a moment is written in a zone. `clock.js` reads from that how far the clock is from UTC,
 and reckons days and hours with it by the rules of `jobos/server/clock.py`. Where the browser does
 not know the zone, the times are by the browser's own clock, and the line under the title says so.
+A day is written as the reader's language writes it. A time has the hours 0 to 23 in every language,
+because the agent's tools and the commands write it so, and an answer of the agent stands beside the
+page's own times. The two fields for the ends of a stretch are of the type `time`. The browser draws
+them, with AM and PM where its language has them, and no attribute changes that in Chrome.
 After it has saved settings the page asks for the jobs again. Where the job has another zone by
 then, the view that is shown is left and shown anew, and any other one drops its times when it is
 shown the next time. A zone that a command sets meanwhile reaches a page that is open when it asks

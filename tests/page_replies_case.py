@@ -74,7 +74,7 @@ READING = """
 
 def minute(moment: float) -> str:
     """A time of the day as the page writes it in the Chrome of the tests."""
-    return datetime.fromtimestamp(moment, timezone.utc).strftime("%I:%M %p")
+    return datetime.fromtimestamp(moment, timezone.utc).strftime("%H:%M")
 
 
 class Replied(Shown):

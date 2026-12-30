@@ -44,7 +44,7 @@ def standings(looks, job, now):
             for task, one in STANDINGS(looks, job, now).items()}
 
 
-STOPPED = (r"No agent asks for work since \d\d:\d\d [AP]M\. "
+STOPPED = (r"No agent asks for work since \d\d:\d\d\. "
            r"Replies are drafted while they are on and Hermes's gateway runs\.")
 
 PASSING = """
@@ -429,7 +429,8 @@ class AskedFor(Looked):
                          (["It is looked at next, as you asked."], [], False))
         self.assertEqual((aloud, typed, on_the_line, bold),
                          (f"Task {self.ready} is with your agent again.", "", True, 0))
-        self.assertRegex(line, r'M, you sent it back .*M: "shorter, and <b>we</b> said Thursday"$')
+        self.assertRegex(line, r', \d\d:\d\d, you sent it back .*, \d\d:\d\d: '
+                               '"shorter, and <b>we</b> said Thursday"$')
         word = {"word": "shorter, and <b>we</b> said Thursday"}
         self.assertEqual(self.seen["sent"], [
             [f"tasks/{self.new}/ask", {}], *[[f"tasks/{self.ready}/ask", word]] * 2])

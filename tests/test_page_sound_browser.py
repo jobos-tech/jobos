@@ -65,8 +65,8 @@ class Heard(Viewed):
       });
     }
     function minute(at) {
-      return new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" })
-        .format(at * 1000);
+      return new Intl.DateTimeFormat(undefined,
+        { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at * 1000);
     }
     /* What the line under the bars says, and what it has as its title. */
     function titled() {

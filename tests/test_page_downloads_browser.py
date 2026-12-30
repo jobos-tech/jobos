@@ -731,8 +731,8 @@ class OverAChange(Downloading):
         (line,) = self.seen["question"]["lines"]
         before, after = (signed(offset) for offset in (BACK.before, BACK.after))
         self.assertRegex(line, re.compile(
-            rf"\AThe file begins at \S+( [AP]M)? {re.escape(before)}, 3 seconds before the "
-            rf"stretch, because .*, and ends at \S+( [AP]M)? {re.escape(after)}\. It takes "))
+            rf"\AThe file begins at \S+ {re.escape(before)}, 3 seconds before the "
+            rf"stretch, because .*, and ends at \S+ {re.escape(after)}\. It takes "))
         self.assertEqual(BACK.before - BACK.after, HOUR)
 
     def test_the_list_tells_the_two_hours_apart(self):
