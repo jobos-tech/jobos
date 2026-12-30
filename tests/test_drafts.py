@@ -390,11 +390,28 @@ class WithoutAReply(RepliesCase):
         self.settle(task, to_do="call Ben Sample")
         whole = self.tasks.task("acme", task)
         self.assertEqual((whole["to_do"], whole["by"], whole["rests_on"]),
-                         ("call Ben Sample", None, []), "another thing has a day of its own")
+                         ("call Ben Sample", "2026-12-28", []), "what is left out stays as it was")
         self.settle(task, to_do="")
         whole = self.tasks.task("acme", task)
         self.assertEqual((whole["to_do"], whole["by"], whole["rests_on"]), ("", None, []))
         self.assertEqual(self.tasks._all("SELECT * FROM draft_sources"), [])
+
+    def test_the_day_stays_until_it_or_the_thing_is_taken_away(self):
+        """An agent that writes the thing in better words says nothing of the day, and the person
+        would miss it. An empty text takes away what it stands for, and the thing its day."""
+        for number, (more, thing, day) in enumerate((
+                ({"to_do": "send the whole list"}, "send the whole list", "2026-12-25"),
+                ({"by": "2026-12-28"}, "send the list", "2026-12-28"),
+                ({"by": ""}, "send the list", None), ({"to_do": ""}, "", None),
+                ({"to_do": "call Ben", "by": ""}, "call Ben", None),
+                ({"to_do": "", "by": ""}, "", None), ({}, "send the list", "2026-12-25"),
+                ({"outcome": "to_do", "to_do": "call Ben"}, "call Ben", "2026-12-25")), 1):
+            with self.subTest(more=more):
+                task = self.filed(number)
+                self.settle(task, outcome="to_do", to_do="send the list", by="2026-12-25")
+                self.settle(task, **more)
+                whole = self.tasks.task("acme", task)
+                self.assertEqual((whole["to_do"], whole["by"]), (thing, day))
 
     def test_what_a_text_rests_on_stays_as_long_as_the_text_does(self):
         """A deletion finds the words of an agent by these rows alone."""

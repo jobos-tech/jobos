@@ -437,8 +437,9 @@ def settle(store, root: Path, job: str, body: dict, by: Clock, now: float) -> di
     - `what` is asked, on one line;
     - `rests_on`, what the reply rests on, or what is missing or to be done, or the reason, each as
       `rests.look_up` reads it. What rests on a chat is for tasks of that chat alone;
-    - `to_do`, what is left for the person to do, also beside a reply, and `by` which day. A result
-      that does not name them leaves them as they are, and an empty text takes them away;
+    - `to_do`, what is left for the person to do, also beside a reply, and `by` which day. What a
+      result does not name of the two stays as it is. An empty text takes it away, and an empty
+      `to_do` its day as well;
     - `waits_for`, whose answer the person waits for once a reply that asks is sent;
     - `same_as`, the number of another open task, of whatever chat, that is the same thing. It
       becomes a part of the first of `tasks`;
@@ -508,8 +509,8 @@ def _store(store, db, asked: dict, found: list, rows: list[dict], loose: list[li
     if asked["what"]:
         said["what"] = asked["what"]
     if asked["to_do"] is not None:
-        said |= {"to_do": asked["to_do"], "deadline": day}
-    elif day is not None:
+        said["to_do"] = asked["to_do"]
+    if asked["by"] is not None or asked["to_do"] == "":
         said["deadline"] = day
     number = _drafted(db, first, asked, loose, now) if outcome == "reply" else 0
     _rest(db, first, number, rows, said)
