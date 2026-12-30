@@ -74,6 +74,11 @@ def add_parser(actions: argparse._SubParsersAction) -> None:
     titles.add_argument("keep", choices=("on", "off"))
     titles.set_defaults(run=_answers(_titles))
 
+    private = verbs.add_parser("private", help="leave the private windows of browsers out, or "
+                                               "have them recorded")
+    private.add_argument("out", choices=("on", "off"))
+    private.set_defaults(run=_answers(_private))
+
     windows = verbs.add_parser("windows", help="show the windows that are open now, without their "
                                                "titles, and which of them are left out")
     windows.set_defaults(run=_answers(_windows))
@@ -108,7 +113,8 @@ def _list(args: argparse.Namespace, dirs: paths.Dirs) -> int:
     if args.json:
         print(json.dumps({
             "how": how, "sentences": said, "seen_now": now.get("left_out") or [],
-            "error": now.get("error") or "", "titles": found.titles,
+            "error": now.get("error") or "", "titles": found.titles, "private": found.private,
+            "browsers": leave_out.browsers(),
             **{part: [asdict(one) for one in getattr(found, part)]
                for part in ("added", "brought", "taken_off")}}, indent=2))
         return 0
@@ -133,10 +139,16 @@ def _print_the_list(found: leave_out.List) -> None:
         _print_entry(one[0], f"you put it on the list{_on(one[1])}")
     if found.brought:
         _print_entry(", ".join(_names(found.brought)), "password managers, which JobOS brings")
+    if found.private:
+        _print_entry("private windows", f"of {front.named(leave_out.browsers())}, and of no other "
+                                        "browser")
     if found.taken_off:
         names = _names(found.taken_off)
         _print(f"{front.named(names)} {'is' if len(names) == 1 else 'are'} recorded, because you "
                f"took {'it' if len(names) == 1 else 'them'} off the list.")
+    if not found.private:
+        _print("Private windows are recorded, because you said so. `jobos client leave-out private "
+               "on` undoes this.")
 
 
 def _print_entry(name: str, note: str) -> None:
@@ -259,6 +271,22 @@ def _titles(args: argparse.Namespace, dirs: paths.Dirs) -> int:
     return 0
 
 
+def _private(args: argparse.Namespace, dirs: paths.Dirs) -> int:
+    how, said = leave_out.asked(dirs)
+    out, of = args.out == "on", front.named(leave_out.browsers())
+    leave_out.leave_private_out(dirs, out)
+    if not how:
+        _print(f"Private windows are {'on' if out else 'off'} the list.", *said)
+    elif out:
+        _print(f"Private windows of {of} are left out from now on. Those of every other browser "
+               "are recorded, because JobOS cannot tell them from ordinary ones here. `jobos "
+               "client leave-out private off` undoes this.")
+    else:
+        _print("Private windows are recorded from now on, like every other window. `jobos client "
+               "leave-out private on` undoes this.")
+    return 0
+
+
 # -- the windows -----------------------------------------------------------------------------------
 
 def _windows(args: argparse.Namespace, dirs: paths.Dirs) -> int:
@@ -275,7 +303,8 @@ def _windows(args: argparse.Namespace, dirs: paths.Dirs) -> int:
         state = "can be seen" if any(one is other for other in seen) else "cannot be seen"
         if any(one is other for other in left_out):
             state += " and is left out" if how else " and is on the list"
-        print(f"  {one.name} ({one.app}): {state}")
+        kind = ", private" if front.is_private(one, listed) else ""
+        print(f"  {one.name} ({one.app}{kind}): {state}")
     return 0
 
 

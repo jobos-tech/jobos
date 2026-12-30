@@ -229,6 +229,8 @@ class ADamagedList(Case):
         '{"remove": [7]}': "`remove` is no list of names",
         '{"titles": "off"}': "`titles` is neither true nor false",
         '{"titles": 0}': "`titles` is neither true nor false",
+        '{"private": "off"}': "`private` is neither true nor false",
+        '{"private": null}': "`private` is neither true nor false",
     }
 
     def test_it_is_not_taken_for_an_empty_one(self):
@@ -273,10 +275,19 @@ class InForce(Case):
                      "remove": ["bitwarden"]})
         with mock.patch.object(leave_out, "_own", lambda: (
                 {"name": "Bitwarden", "windows": ["bitwarden.exe"]},
-                {"name": "KeePassXC", "windows": ["keepassxc.exe"], "linux": ["keepassxc"]})):
+                {"name": "KeePassXC", "windows": ["keepassxc.exe"], "linux": ["keepassxc"]})), \
+                mock.patch.object(leave_out, "_browsers", lambda: (
+                    {"name": "Fox", "windows": ["fox.exe", "fox-beta.exe"], "linux": ["fox"],
+                     "first": [""], "ends": [" (Private)"]},
+                    {"name": "Fox", "mac": ["org.example.fox"], "ends": [" - Private"]},
+                    {"name": "Cat", "windows": ["cat.exe"], "ends": [" [Private]"]})):
             self.put()
+            self.assertEqual(leave_out.browsers(), ["Cat", "Fox"])
+        fox = {"ends": [" (Private)"], "first": [""]}
         self.assertEqual(self.in_force(), {
-            "apps": ["keepassxc.exe", "signal.exe"], "titles": [], "keep_titles": True})
+            "apps": ["keepassxc.exe", "signal.exe"], "titles": [], "keep_titles": True,
+            "private": {"fox.exe": fox, "fox-beta.exe": fox,
+                        "cat.exe": {"ends": [" [Private]"], "first": []}}})
 
     def test_it_says_whether_the_titles_of_the_windows_are_kept(self):
         """They are until the person says otherwise, and what else is on the list stays."""
@@ -291,6 +302,24 @@ class InForce(Case):
             leave_out.add(self.dirs, "org.example.notes", "Notes")
             leave_out.remove(self.dirs, "Notes")
             self.assertIs(self.in_force()["keep_titles"], keep)
+
+    def test_private_windows_are_left_out_until_the_person_says_otherwise(self):
+        for system, app in (("mac", "org.mozilla.firefox"), ("windows", "msedge.exe"),
+                            ("linux", "firefox-esr")):
+            with self.subTest(system):
+                self.on(system)
+                self.put()
+                self.assertIn(app, self.in_force()["private"])
+                self.assertIs(leave_out.current(self.dirs).private, True)
+                leave_out.leave_private_out(self.dirs, False)
+                leave_out.add(self.dirs, SIGNAL, "Signal")
+                self.assertEqual(self.in_force()["private"], {})
+                self.assertIs(leave_out.current(self.dirs).private, False)
+                self.assertIn(SIGNAL, self.in_force()["apps"])
+                leave_out.leave_private_out(self.dirs, True)
+                self.assertIn(app, self.in_force()["private"])
+                self.assertEqual(self.names("added"), ["Signal"])
+        self.assertEqual(leave_out.browsers(), ["Edge", "Firefox"])
 
     def test_a_list_that_says_the_same_is_left_alone(self):
         """Whoever goes by it reads another file anew."""

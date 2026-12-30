@@ -8,6 +8,10 @@ off. `front/list.json` in the state directory is made of the two. It has what th
 applications, and nothing else. The commands write it with the person's list, and the recorder sees
 to it in each of its passes (`put_in_force`), so that a newer JobOS and a change by hand count too.
 
+The private windows of browsers are left out as well, until the person says otherwise. By what they
+are known stands in `recorder/private_windows.json`, and `front/list.json` has the part of it that
+is about this system.
+
 What is on the list stays on this computer. The recorder reports none of it to the server.
 """
 
@@ -62,6 +66,8 @@ class List:
     """What JobOS would leave out by itself if the person had not taken it off."""
     titles: bool = True
     """Whether the log of the windows (`front_log`) keeps their titles."""
+    private: bool = True
+    """Whether the private windows of the browsers that JobOS knows are left out (`browsers`)."""
 
 
 class Unreadable(ValueError):
@@ -98,6 +104,23 @@ def _own() -> tuple[dict, ...]:
     return tuple(json.loads(held.read_text("utf-8")))
 
 
+@functools.cache
+def _browsers() -> tuple[dict, ...]:
+    """The browsers whose private windows can be told: for each its name and, under `mac`, `windows`
+    and `linux`, what these systems call it. `ends` has the ends of the titles of such windows, or
+    of what else they say of themselves, and `first` the titles that a window can have before its
+    browser has said whether it is one (`front.is_private`, `front.undecided`).
+
+    The file says where the ends are from and which program makes it anew."""
+    held = importlib.resources.files("jobos.client.recorder").joinpath("private_windows.json")
+    return tuple(json.loads(held.read_text("utf-8"))["browsers"])
+
+
+def browsers() -> list[str]:
+    """The names of the browsers whose private windows are left out on this system."""
+    return sorted(one["name"] for one in _browsers() if SYSTEM in one)
+
+
 def _merged(person: dict) -> List:
     taken_off = {name.lower() for name in person["remove"]}
     own = [Listed(app, one["name"]) for one in _own() if not one.get("off")
@@ -107,7 +130,8 @@ def _merged(person: dict) -> List:
                      one["since"] if isinstance(one.get("since"), str) else "")
               for one in person["add"]),
         tuple(one for one in own if one.name.lower() not in taken_off),
-        tuple(one for one in own if one.name.lower() in taken_off), person.get("titles", True))
+        tuple(one for one in own if one.name.lower() in taken_off), person.get("titles", True),
+        person.get("private", True))
 
 
 def current(dirs: paths.Dirs) -> List:
@@ -153,6 +177,13 @@ def keep_titles(dirs: paths.Dirs, keep: bool) -> None:
     _write(dirs, {**_read(settings_file(dirs)), "titles": keep})
 
 
+def leave_private_out(dirs: paths.Dirs, out: bool) -> None:
+    """Leave the private windows of browsers out from now on, or have them recorded.
+
+    Raises `Unreadable`, and `OSError` where the list cannot be written."""
+    _write(dirs, {**_read(settings_file(dirs)), "private": out})
+
+
 def _write(dirs: paths.Dirs, person: dict) -> None:
     files.write_json(settings_file(dirs), person, private=True)
     put_in_force(settings_file(dirs), kept_in(dirs))
@@ -162,7 +193,8 @@ def put_in_force(person: Path, state: Path) -> None:
     """Have `front/list.json` in the directory `state` say what the person's list `person` and
     JobOS's own do, for whoever judges the pictures. `apps` is what this system calls the
     applications, in small letters. `titles`, for words of titles by which a window is left out, is
-    empty, and `keep_titles` says whether the log of the windows keeps their titles.
+    empty, and `keep_titles` says whether the log of the windows keeps their titles. `private` has
+    by what the private windows of each browser are known, and nothing where they are recorded.
 
     A file that says so already is left alone, because whoever goes by it reads another one anew.
     Raises `Unreadable`, and the file stays as it is then, and `OSError` where it cannot be
@@ -190,7 +222,10 @@ def list_file(state: Path) -> Path:
 def in_force(found: List) -> dict:
     """What `put_in_force` writes for these lists, by which `front.left_out` goes."""
     return {"apps": sorted({one.app.lower() for one in (*found.added, *found.brought)}),
-            "titles": [], "keep_titles": found.titles}
+            "titles": [], "keep_titles": found.titles,
+            "private": {app: {"ends": one["ends"], "first": one.get("first", [])}
+                        for one in _browsers() for app in one.get(SYSTEM, ())
+                        if found.private}}
 
 
 def seen_now(state: Path, now: float) -> dict:
@@ -226,8 +261,9 @@ def _read(path: Path) -> dict:
             raise Unreadable(path, "an entry of `add` has no `app` or no `name`")
     if not (isinstance(person["remove"], list) and all(map(_said, person["remove"]))):
         raise Unreadable(path, "`remove` is no list of names")
-    if not isinstance(person.get("titles", True), bool):
-        raise Unreadable(path, "`titles` is neither true nor false")
+    for key in ("titles", "private"):
+        if not isinstance(person.get(key, True), bool):
+            raise Unreadable(path, f"`{key}` is neither true nor false")
     return person
 
 

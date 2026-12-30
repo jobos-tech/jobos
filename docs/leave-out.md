@@ -41,6 +41,7 @@ Left out of what this computer records:
   1Password, Bitwarden, Enpass, Keeper, KeePassXC, Keychain Access, LastPass, MacPass,
   NordPass, Passwords, Proton Pass, RoboForm
                           password managers, which JobOS brings
+  private windows         of Firefox, and of no other browser
 KeePassXC is left out of the picture now, and the rest is recorded.
 
 An application on this list is in no picture and in no word that JobOS takes from your screen,

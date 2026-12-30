@@ -207,6 +207,35 @@ class Windows(Case):
                          [f"One{number}" for number in reversed(range(300))])
         self.assertEqual(found[-1].window.title, "a\ufffdb")
 
+    def test_a_title_is_read_to_its_end(self):
+        """There stands whether the window of a browser is a private one. A page can have a title of
+        4096 letters, each of three bytes."""
+        title = "\u4e00" * 4096 + " \u2014 Mozilla Firefox Private Browsing"
+        self.server.manage(self.server.add("Navigator", "firefox",
+                                           holds={"_NET_WM_NAME": title}))
+        self.assertEqual(self.display().windows()[0].window.title, title)
+
+    def test_a_window_is_new_for_a_second_whatever_becomes_of_it(self):
+        """From the first look that knows it on, also where that is one that did not show it."""
+        old = self.server.add("Navigator", "firefox", holds={"_NET_WM_NAME": "Mozilla Firefox"})
+        small = self.server.add("Navigator", "firefox", drawn=False)
+        self.server.manage(old, small)
+        display, now = self.display(), [100.0]
+        with mock.patch.object(X, "time", mock.Mock(monotonic=lambda: now[0])):
+            def new():
+                return [one.new for one in display.look() if one.app == "firefox"]
+            self.assertEqual(new(), [True])
+            now[0] += 0.99
+            self.assertEqual(new(), [True])
+            now[0] += 0.01
+            self.assertEqual(new(), [False])
+            self.server.windows[small].drawn = True
+            self.assertEqual(new(), [False, False], "it was there all the time")
+            self.server.manage(small)
+            self.assertEqual(new(), [False])
+            self.server.manage(small, old)
+            self.assertEqual(new(), [True, False], "a number that was gone is that of another one")
+
     def test_no_window_is_open(self):
         """A list without a window is no missing list, and what is drawn beside it, as a tip, is not
         taken for a window."""

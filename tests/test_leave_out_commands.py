@@ -30,7 +30,11 @@ OWN = ({"name": "Bitwarden", "windows": ["bitwarden.exe"]},
        {"name": "Proton Pass", "windows": ["protonpass.exe"]})
 """JobOS's own list in these tests, so that another name on the real one changes none of them."""
 
-THE_REAL_ONE = leave_out._own
+BROWSERS = ({"name": "Firefox", "windows": ["firefox.exe"], "ends": [" Private Browsing"]},
+            {"name": "Edge", "windows": ["msedge.exe"], "linux": ["edge"], "ends": [" [P]"]})
+"""And the browsers whose private windows are left out."""
+
+THE_REAL_ONES = {"_own": leave_out._own, "_browsers": leave_out._browsers}
 PLAIN = """\
 An application on this list is in no picture and in no word that JobOS takes from your screen,
 from the moment its window comes up until it has gone.
@@ -76,7 +80,8 @@ class Computer(support.Computer):
         self.how, self.windows, self.asked = "plain", None, 0
         self.enterContext(mock.patch.object(S, "capture_module", self.module))
         self.enterContext(mock.patch.object(leave_out, "SYSTEM", "windows"))
-        self.enterContext(mock.patch.object(leave_out, "_own", lambda: OWN))
+        self.enterContext(mock.patch.multiple(leave_out, _own=lambda: OWN,
+                                              _browsers=lambda: BROWSERS))
         self.file = leave_out.settings_file(self.dirs)
 
     def module(self):
@@ -102,7 +107,7 @@ class Computer(support.Computer):
     def on_a_mac(self):
         """With the real list, as the document shows it."""
         self.enterContext(mock.patch.object(leave_out, "SYSTEM", "mac"))
-        self.enterContext(mock.patch.object(leave_out, "_own", THE_REAL_ONE))
+        self.enterContext(mock.patch.multiple(leave_out, **THE_REAL_ONES))
 
     def seen(self, *names, how="plain", error="", ago=3):
         """What the last look at the windows has found."""
@@ -137,6 +142,7 @@ class TheList(Computer):
   1Password, Bitwarden, Enpass, Keeper, KeePassXC, Keychain Access, LastPass, MacPass,
   NordPass, Passwords, Proton Pass, RoboForm
                           password managers, which JobOS brings
+  private windows         of Firefox, and of no other browser
 KeePassXC can be seen now, so no picture is recorded until its window has gone.
 
 """ + PLAIN + NOTED + COMMANDS)
@@ -158,6 +164,7 @@ On the list for when it does:
   Signal                  you put it on the list on 29 December
   Bitwarden, KeePassXC, Proton Pass
                           password managers, which JobOS brings
+  private windows         of Edge and Firefox, and of no other browser
 """ + COMMANDS)
         self.on("linux", "wayland")
         said = " ".join(self.says().split())
@@ -179,7 +186,7 @@ On the list for when it does:
                 ([], {}, None), (["Signal"], {"ago": 31}, None), (["Signal"], {"ago": -31}, None)):
             with self.subTest(names=names, **more):
                 self.seen(*names, **more)
-                found = self.says().partition("which JobOS brings\n")[2]
+                found = self.says().partition("and of no other browser\n")[2]
                 self.assertEqual(" ".join(found.partition("An application on")[0].split()),
                                  said or "")
 
@@ -214,7 +221,8 @@ On the list for when it does:
         found = json.loads(self.says("--json"))
         self.assertEqual(found, {
             "how": "plain", "sentences": front.sentences("plain", True), "seen_now": ["Signal"],
-            "error": "access denied", "titles": True,
+            "error": "access denied", "titles": True, "private": True,
+            "browsers": ["Edge", "Firefox"],
             "added": [{"app": "signal.exe", "name": "Signal", "since": "2026-12-29"}],
             "brought": [{"app": app, "name": name, "since": ""} for app, name in (
                 ("keepassxc.exe", "KeePassXC"), ("protonpass.exe", "Proton Pass"))],
@@ -401,6 +409,65 @@ From the next window on JobOS notes the titles of the windows that are in front 
         path.write_text('{"add": [', "utf-8")
         self.assertIn(str(path), self.refuses("titles", "off"))
         self.assertEqual(path.read_text("utf-8"), '{"add": [')
+
+
+class PrivateWindows(Computer):
+    def in_force(self):
+        return sorted(files.read_json(leave_out.list_file(self.dirs.state))["private"])
+
+    def test_they_are_switched_off_and_on_and_the_list_says_which_it_is(self):
+        self.assertEqual(" ".join(self.says("private", "off").split()),
+                         "Private windows are recorded from now on, like every other window. "
+                         "`jobos client leave-out private on` undoes this.")
+        self.assertEqual(self.in_force(), [])
+        said = " ".join(self.says().split())
+        self.assertIn("which JobOS brings Private windows are recorded, because you said so. "
+                      "`jobos client leave-out private on` undoes this. ", said)
+        self.assertNotIn("no other browser", said)
+        self.assertIs(json.loads(self.says("--json"))["private"], False)
+        self.assertEqual(" ".join(self.says("private", "on").split()),
+                         "Private windows of Edge and Firefox are left out from now on. Those of "
+                         "every other browser are recorded, because JobOS cannot tell them from "
+                         "ordinary ones here. `jobos client leave-out private off` undoes this.")
+        self.assertEqual(self.in_force(), ["firefox.exe", "msedge.exe"])
+        self.assertIn("\n  private windows         of Edge and Firefox, and of no other browser\n",
+                      self.says())
+
+    def test_on_a_mac_firefox_alone_is_named(self):
+        """Whoever uses another browser there would take "browsers" for a promise."""
+        self.on_a_mac()
+        self.how = "cut"
+        self.assertIn("\n  private windows         of Firefox, and of no other browser\n",
+                      self.says())
+        self.assertIn("Private windows of Firefox are left out from now on. Those of every other "
+                      "browser are recorded,", " ".join(self.says("private", "on").split()))
+
+    def test_where_nothing_is_left_out_nothing_is_promised(self):
+        self.how = ""
+        for word in ("on", "off"):
+            self.assertEqual(self.says("private", word),
+                             f"Private windows are {word} the list.\n" + NOT_YET)
+
+    def test_a_list_that_cannot_be_read_is_not_written_over(self):
+        self.file.write_text('{"add": [', "utf-8")
+        self.assertIn(str(self.file), self.refuses("private", "off"))
+        self.assertEqual(self.file.read_text("utf-8"), '{"add": [')
+
+    def test_whoever_asks_can_see_whether_a_window_is_known_for_a_private_one(self):
+        self.windows = [window("firefox.exe", "Firefox", (0, 0, 9, 9), "Fox Private Browsing"),
+                        window("firefox.exe", "Firefox", (9, 0, 9, 9), "Private Browsing, a page")]
+        self.assertEqual(self.says("windows"), """The windows from front to back:
+  Firefox (firefox.exe, private): can be seen and is left out
+  Firefox (firefox.exe): can be seen
+""")
+
+    def test_what_is_said_while_one_can_be_seen(self):
+        self.seen("Firefox (private)")
+        self.assertIn("\nFirefox (private) can be seen now, so no picture is recorded until its "
+                      "window has gone.\n", self.says())
+        [said] = leave_out_cli.in_the_status(self.dirs, described.status(), self.clock.now)
+        self.assertEqual(said, "A window of Firefox (private) can be seen, so no picture is "
+                               "recorded until it has gone. The sound goes on.")
 
 
 class TheWindows(Computer):

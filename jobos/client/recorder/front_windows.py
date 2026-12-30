@@ -12,11 +12,12 @@ on every system.
 from __future__ import annotations
 
 import ctypes
-from ctypes import byref, c_int, c_uint32, c_void_p, c_wchar_p
+import threading
+import time
+from ctypes import byref, c_int, c_uint32, c_ushort, c_void_p, c_wchar_p
 
-from jobos.client import front_log
 from jobos.client.recorder import front
-from jobos.client.recorder.windows import function, last_error
+from jobos.client.recorder.windows import GUID, call, function, last_error, release
 
 GONE_SECONDS = 1.2
 """How long a picture can still show a window after the last look that had it. Windows says at once
@@ -57,10 +58,17 @@ field for it with its title over that, and the title is in a picture of the scre
 NOWHERE = 0, 0, 0, 0
 """The edges of a window that is in no picture."""
 
+LONGEST = 32767
+"""How many characters of a title are read, which is as many as a window has at the most. What tells
+a private window stands at the end of its title, however long the one of the page is."""
+
 PROGRAMS: dict[int, tuple[int, str, str]] = {}
 """For each process that had a window in the last look: an open handle of it, the name of its file,
 and what a person calls the program. While the handle is open, Windows gives the number of the
 process to no other one."""
+
+ASKED: dict[int, Asked] = {}
+"""What each window of a browser has been asked, by its handle and for as long as it is there."""
 
 
 def look() -> list[front.Window]:
@@ -74,6 +82,9 @@ def look() -> list[front.Window]:
     nothing is left out for it, and it is still known which program has it and that it is in front.
     Among the small pictures it counts as any other one, because its title stands there.
 
+    A window of a browser that says more of itself than its title (`QUESTIONS`) is asked for that
+    when a look finds it first, and no look waits for the answer.
+
     Raises OSError where Windows does not tell them. No two threads may be in it at once.
     """
     visible = function("user32", "IsWindowVisible", c_int, c_void_p)
@@ -81,7 +92,7 @@ def look() -> list[front.Window]:
     exists = function("user32", "IsWindow", c_int, c_void_p)
     ask = function("dwmapi", "DwmGetWindowAttribute", c_int, c_void_p, c_uint32, c_void_p,
                    c_uint32)
-    room = ctypes.create_unicode_buffer(front_log.TITLE_LONGEST + 1)
+    room = ctypes.create_unicode_buffer(LONGEST + 1)
 
     def words(name, handle):
         room.value = ""
@@ -95,8 +106,10 @@ def look() -> list[front.Window]:
         return value.value != 0
     in_small = any(visible(handle) and not cloaked(handle) for handle in previews())
     ahead = function("user32", "GetForegroundWindow", c_void_p)()
-    found, processes = [], set()
-    for handle in every():
+    found, processes, there = [], set(), every()
+    for handle in ASKED.keys() - set(there):
+        del ASKED[handle]
+    for handle in there:
         if not visible(handle) or not in_small and (minimized(handle) or cloaked(handle)):
             continue
         box = (c_int * 4)()
@@ -111,12 +124,95 @@ def look() -> list[front.Window]:
         process = maker(handle, kind)
         processes.add(process)
         app, name = program(process)
+        title = words("GetWindowTextW", handle)
         found.append(front.Window(
-            app, name, words("GetWindowTextW", handle), (left, top, right - left, bottom - top),
-            placed and shown == 0 and covers(handle), handle == ahead and kind not in SURFACES))
+            app, name, title, (left, top, right - left, bottom - top),
+            placed and shown == 0 and covers(handle), handle == ahead and kind not in SURFACES,
+            *(says(handle, process, app) if title else ())))
     for process in PROGRAMS.keys() - processes:
         function("kernel32", "CloseHandle", c_int, c_void_p)(PROGRAMS.pop(process)[0])
     return found
+
+
+class Asked:
+    """The question that a window of a browser is asked, and its answer.
+
+    The answer is that of another program, which can be busy or hang. So a thread waits for it, one
+    for each window, and asks again until there is one or the window has gone."""
+
+    def __init__(self, handle: int, process: int, question) -> None:
+        self.handle, self.process, self.question = handle, process, question
+        self.since = time.monotonic()
+        self.said: str | None = None
+
+    def ask(self) -> None:
+        function("ole32", "CoInitializeEx", c_int, c_void_p, c_uint32)(None, 0)
+        try:
+            while self.said is None and ASKED.get(self.handle) is self:
+                self.said = self.question(self.handle)
+                if self.said is None:
+                    time.sleep(front.LOOK_SECONDS)
+        finally:
+            function("ole32", "CoUninitialize", None)()
+
+
+def says(handle: int, process: int, app: str) -> tuple[str | None, bool]:
+    """What the window says of itself beside its title, None while the answer is out, and whether
+    the pictures are to wait for it (`front.Window`). An answer counts for as long as the window is
+    there. A handle that another process has by now is that of another window."""
+    question = QUESTIONS.get(app.lower())
+    if question is None:
+        return "", False
+    asked = ASKED.get(handle)
+    if asked is None or asked.process != process:
+        asked = ASKED[handle] = Asked(handle, process, question)
+        threading.Thread(target=asked.ask, daemon=True).start()
+    waits = asked.said is None and time.monotonic() - asked.since < front.HOLD_SECONDS
+    return asked.said, waits
+
+
+def identifier(handle: int) -> str | None:
+    """The identifier by which the task bar groups a window (`System.AppUserModel.ID`), "" for one
+    that has none, and None where Windows does not tell it. Firefox gives its private windows one of
+    their own, before it shows them and in every language."""
+    store, value = c_void_p(), Value()
+    if function("shell32", "SHGetPropertyStoreForWindow", c_int, c_void_p, c_void_p, c_void_p)(
+            handle, byref(GUID(PROPERTY_STORE)), byref(store)) != 0:
+        return None
+    try:
+        call(store, 5, byref(Key(GROUPED_BY, 5)), byref(value), types=(c_void_p, c_void_p))
+        # A text is of the kind VT_LPWSTR.
+        return ctypes.wstring_at(value.content) if value.kind == 31 and value.content else ""
+    except OSError:
+        return None
+    finally:
+        function("ole32", "PropVariantClear", c_int, c_void_p)(byref(value))
+        release(store)
+
+
+QUESTIONS = {"firefox.exe": identifier}
+"""For the browsers whose private windows are known by more than the title, by the files of their
+programs in small letters: the function that asks a window of it."""
+
+
+class Key(ctypes.Structure):
+    """PROPERTYKEY."""
+
+    _fields_ = [("format", GUID), ("number", c_uint32)]
+
+    def __init__(self, format, number):
+        super().__init__(GUID(format), number)
+
+
+class Value(ctypes.Structure):
+    """PROPVARIANT: the kind of a value and the value, which is an address for a text."""
+
+    _fields_ = [("kind", c_ushort), ("reserved", c_ushort * 3), ("content", c_void_p),
+                ("more", c_void_p)]
+
+
+PROPERTY_STORE = "886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"         # IPropertyStore
+GROUPED_BY = "9f4c2855-9f79-4b39-a8d0-e1d42de1d5f3"             # with 5, System.AppUserModel.ID
 
 
 def affinity(handle: int) -> int | None:

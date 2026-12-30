@@ -5,6 +5,7 @@
 """
 
 import ctypes
+import dataclasses
 import itertools
 import subprocess
 import sys
@@ -13,7 +14,7 @@ import time
 import unittest
 from unittest import mock
 
-from jobos.client import front_log
+from jobos.client import front_log, leave_out
 from jobos.client.recorder import front, windows
 from jobos.client.recorder import front_windows as W
 
@@ -142,6 +143,15 @@ class Desktop:
             value._obj[:] = [left, top, left + width, top + height]
         return 0
 
+    # What a thread needs that asks a browser.
+
+    def CoInitializeEx(self, reserved, kind):
+        assert (reserved, kind) == (None, 0), "COINIT_MULTITHREADED"
+        return 0
+
+    def CoUninitialize(self):
+        return None
+
     # The programs.
 
     def OpenProcess(self, access, inherit, number):
@@ -210,9 +220,11 @@ class Windows(Case):
             front.Window("Editor.exe", "Example Editor", "Untitled", (-8, 0, 1936, 1040), True,
                          False)])
 
-    def test_a_look_has_a_title_as_long_as_the_log_keeps_it(self):
-        title = "x" * front_log.TITLE_LONGEST
-        self.assertEqual(self.look(Made(10, title))[0].title, title)
+    def test_a_look_has_a_title_to_its_end(self):
+        """There stands whether the window of a browser is a private one, and a page can have a
+        title of 4096 letters. The log keeps the beginning of it."""
+        for title in ("x" * front_log.TITLE_LONGEST, "x" * 4096 + " - [InPrivate] - Edge"):
+            self.assertEqual(self.look(Made(10, title))[0].title, title)
 
     def test_a_minimized_a_hidden_and_a_cloaked_window_are_not_in_a_look(self):
         """A window on another virtual desktop is cloaked: there, and drawn nowhere."""
@@ -404,8 +416,115 @@ class Programs(Case):
         self.assertEqual(sorted(self.desktop.open.values()), [10])
 
 
+class Browsers(Case):
+    """What a browser is asked for beside the title of its window. In these tests a thread runs at
+    the moment that it is started, or not before the test says so."""
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch.dict(W.ASKED, clear=True))
+        self.enterContext(mock.patch.dict(W.QUESTIONS, {"fox.exe": self.answer}, clear=True))
+        self.desktop.programs |= {30: "C:\\Apps\\Fox.exe", 31: "C:\\Apps\\Fox.exe"}
+        self.now, self.waits, self.started, self.asked = 100.0, False, [], []
+        self.answers = {}           # by the handle: a text, or None for no answer
+        self.enterContext(mock.patch.object(W, "threading", mock.Mock(Thread=self.thread)))
+        self.enterContext(mock.patch.object(W, "time", mock.Mock(monotonic=lambda: self.now,
+                                                                 sleep=self.sleep)))
+
+    def answer(self, handle):
+        self.asked.append(handle)
+        return self.answers.get(handle, "")
+
+    def thread(self, target, daemon):
+        self.assertTrue(daemon, "a browser that hangs keeps no feeder")
+        self.started.append(target)
+        return mock.Mock(start=lambda: None if self.waits else target())
+
+    def sleep(self, seconds):
+        """The question goes on without an answer: the window goes after ten of them."""
+        self.assertEqual(seconds, front.LOOK_SECONDS)
+        self.assertLess(len(self.asked), 11, "a window that has gone is asked on")
+        if len(self.asked) == 10:
+            W.ASKED.clear()
+
+    def said(self, *windows):
+        return [(one.mark, one.new) for one in self.look(*windows)]
+
+    def test_an_answer_counts_for_as_long_as_the_window_is_there(self):
+        one, other = Made(30, "Shelves - Fox"), Made(30, "Shelves - Fox")
+        self.answers = {one.handle: "PRIVATE"}
+        self.assertEqual(self.said(one, other), [("PRIVATE", False), ("", False)])
+        for title in ("Tick 1 - Fox", "Tick 2 - Fox"):
+            one.title = title
+            self.assertEqual(self.said(one, other)[0], ("PRIVATE", False))
+        one.minimized = True
+        self.assertEqual(self.said(one, other), [("", False)])
+        one.minimized, self.now = False, self.now + 60
+        self.assertEqual(self.said(one, other)[0], ("PRIVATE", False))
+        self.assertEqual(self.asked, [one.handle, other.handle], "each was asked once")
+
+    def test_a_handle_that_stands_for_another_window_is_asked_anew(self):
+        one = Made(30, "Shelves - Fox")
+        self.answers = {one.handle: "PRIVATE"}
+        self.said(one)
+        self.answers = {}
+        one.process = 31
+        self.assertEqual(self.said(one), [("", False)], "another process")
+        self.answers = {one.handle: "PRIVATE"}
+        self.assertEqual(self.said(one), [("", False)])
+        self.assertEqual(self.said(), [])
+        self.assertEqual(self.said(one), [("PRIVATE", False)], "it was gone for a look")
+
+    def test_no_look_waits_and_the_pictures_do_so_for_a_second(self):
+        self.waits = True
+        one = Made(30, "Shelves - Fox")
+        for later, new in ((0, True), (0.9, True), (0.99, True), (1.0, False), (600, False)):
+            self.now = 100.0 + later
+            self.assertEqual(self.said(one), [(None, new)], later)
+        self.assertEqual(len(self.started), 1, "one thread waits for the answer")
+        self.answers = {one.handle: "PRIVATE"}
+        self.started[0]()
+        self.assertEqual(self.said(one), [("PRIVATE", False)], "it counts whenever it comes")
+
+    def test_a_question_without_an_answer_is_asked_again_until_the_window_has_gone(self):
+        one = Made(30, "Shelves - Fox")
+        self.answers = {one.handle: None}
+        self.look(one)
+        self.assertEqual(self.asked, [one.handle] * 10)
+
+    def test_only_a_window_with_a_title_is_asked_and_only_one_of_these_browsers(self):
+        """A menu and a tip of a browser are windows too, and have none."""
+        self.assertEqual(self.said(Made(30), Made(20, "Vault"), Made(10, "Fox")),
+                         [("", False)] * 3)
+        self.assertEqual(self.started, [])
+
+    def test_the_browsers_that_are_asked_are_those_of_the_file(self):
+        """Whoever is asked and not known there would be asked for nothing."""
+        with mock.patch.object(leave_out, "SYSTEM", "windows"):
+            known = leave_out.in_force(leave_out.List((), (), ()))["private"]
+        self.assertLessEqual(set(QUESTIONS), set(known))
+        self.assertIs(QUESTIONS["firefox.exe"], W.identifier)
+
+
+QUESTIONS = dict(W.QUESTIONS)
+
+
 class ForACommand(Case):
     """`windows.look`, by which the commands print what is open."""
+
+    def test_a_browser_gets_its_second_to_answer(self):
+        waiting, looks = front.Window("fox.exe", "Fox", "Fox", (0, 0, 9, 9), True, True, None,
+                                      True), []
+
+        def look():
+            looks.append(None)
+            return [waiting if len(looks) < 4 else dataclasses.replace(waiting, mark="PRIVATE",
+                                                                       new=False)]
+        with mock.patch.object(windows, "display_mode", return_value=(64, 48, 0)), \
+                mock.patch.object(windows.time, "sleep") as sleep, \
+                mock.patch.object(W, "look", look):
+            [found], _screen = windows.look({})
+        self.assertEqual((found.mark, sleep.call_count), ("PRIVATE", 3))
 
     def test_the_windows_and_the_screen_that_is_recorded(self):
         self.desktop.windows = [Made(20, "vault", (0, 0, 10, 10))]
@@ -438,9 +557,27 @@ OPENS = textwrap.dedent('''
     user32.ShowWindow.argtypes = c_void_p, c_int
     user32.SetWindowDisplayAffinity.argtypes = c_void_p, c_uint32
     user32.SetWindowRgn.argtypes = c_void_p, c_void_p, c_int
+    def group(window, _number):
+        """Give the window an identifier for the task bar, as Firefox does with a private one."""
+        def guid(text):
+            made = (ctypes.c_ubyte * 16)()
+            ctypes.windll.ole32.CLSIDFromString(c_wchar_p(text), made)
+            return bytes(made)
+        store = c_void_p()
+        words = ctypes.create_unicode_buffer("Example.Group;PrivateBrowsingAUMID")
+        key = ctypes.create_string_buffer(guid("{9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}")
+                                          + (5).to_bytes(4, "little"), 20)
+        value = (c_void_p * 3)(31, ctypes.addressof(words), None)      # VT_LPWSTR
+        ctypes.windll.ole32.CoInitializeEx(None, 0)
+        ctypes.windll.shell32.SHGetPropertyStoreForWindow(
+            c_void_p(window), guid("{886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99}"), ctypes.byref(store))
+        table = ctypes.cast(ctypes.cast(store, ctypes.POINTER(c_void_p))[0],
+                            ctypes.POINTER(c_void_p))
+        ctypes.WINFUNCTYPE(c_int, c_void_p, c_void_p, c_void_p)(table[6])(store, key, value)
+        ctypes.WINFUNCTYPE(c_int, c_void_p)(table[7])(store)
     region = ctypes.WinDLL("gdi32").CreateRectRgn
     region.restype = c_void_p
-    does = {"show": user32.ShowWindow, "keep": user32.SetWindowDisplayAffinity,
+    does = {"show": user32.ShowWindow, "keep": user32.SetWindowDisplayAffinity, "group": group,
             "cut": lambda window, side: user32.SetWindowRgn(window, region(0, 0, side, side), 1)}
     # A visible window without a border, which takes the front from nobody (WS_EX_NOACTIVATE).
     window = make(0x08000000 | int(sys.argv[2], 16), "STATIC", sys.argv[1], 0x90000000,
@@ -515,11 +652,58 @@ class OnWindows(unittest.TestCase):
             (one,) = self.find("JobOS kept test window")
             self.assertEqual((one.box[2] * one.box[3] > 0, one.solid), (placed, solid), command)
 
+    def test_the_identifier_of_a_window_is_told(self):
+        """One that the program gave it, none for another window, and no answer for no window."""
+        child = self.open("JobOS grouped test window")
+        self.find("JobOS grouped test window")
+        [handle] = [one for one in W.every() if self.title(one) == "JobOS grouped test window"]
+        ole32 = ctypes.WinDLL("ole32")
+        ole32.CoInitializeEx(None, 0)
+        self.addCleanup(ole32.CoUninitialize)
+        self.assertEqual(W.identifier(handle), "")
+        self.tell(child, "group 0")
+        self.assertEqual(W.identifier(handle), "Example.Group;PrivateBrowsingAUMID")
+        self.assertIsNone(W.identifier(0))
+
+    def settle(self):
+        """Wait until each browser that is open has answered. The first question starts up COM in
+        this process, which keeps the handles that it opens for that."""
+        end = time.monotonic() + 10
+        while any(one.said is None for one in list(W.ASKED.values())):
+            self.assertLess(time.monotonic(), end, "a browser did not answer")
+            time.sleep(0.02)
+
+    def test_a_question_leaves_no_handle_behind(self):
+        """Fifty questions to a window of this test, each on a thread of its own."""
+        self.open("JobOS asked test window")
+        [mine] = self.find("JobOS asked test window")
+        [handle] = [one for one in W.every() if self.title(one) == "JobOS asked test window"]
+        me, count = ctypes.c_void_p(-1), ctypes.c_uint32()
+        kernel32 = ctypes.WinDLL("kernel32")
+        with mock.patch.dict(W.QUESTIONS, {mine.app.lower(): W.identifier}):
+            for turn in range(51):
+                W.ASKED.clear()
+                W.look()
+                self.settle()
+                self.assertEqual(W.ASKED[handle].said, "")
+                if turn == 0:
+                    kernel32.GetProcessHandleCount(me, ctypes.byref(count))
+                    before = count.value
+        kernel32.GetProcessHandleCount(me, ctypes.byref(count))
+        self.assertLess(count.value, before + 20)
+
+    def title(self, handle):
+        room = ctypes.create_unicode_buffer(100)
+        W.function("user32", "GetWindowTextW", ctypes.c_int, ctypes.c_void_p, ctypes.c_wchar_p,
+                   ctypes.c_int)(handle, room, 100)
+        return room.value
+
     def test_a_look_costs_little_and_leaves_no_handle_behind(self):
         count = ctypes.c_uint32()
         kernel32 = ctypes.WinDLL("kernel32")
         me = ctypes.c_void_p(-1)
         W.look()
+        self.settle()
         kernel32.GetProcessHandleCount(me, ctypes.byref(count))
         before, began = count.value, time.perf_counter()
         for _ in range(100):

@@ -1,5 +1,5 @@
-"""The film and the log of the windows while a browser opens a window: the pictures wait until it has
-said whether the window is a private one, and no picture shows one that is."""
+"""The film and the log of the windows while a browser opens a window: the pictures wait until it
+has said whether the window is a private one, and no picture shows one that is."""
 
 import unittest
 from unittest import mock

@@ -26,6 +26,7 @@ import socket
 import struct
 import sys
 import threading
+import time
 from ctypes import POINTER, Structure, byref, c_char_p, c_int, c_uint32, c_void_p
 from dataclasses import dataclass, replace
 from urllib.parse import unquote
@@ -135,6 +136,7 @@ class Display:
         # server refuses the question what shape a window has.
         self.shapes = self.ask([number_of("SHAPE", 98)])[0][9]
         self.shell = Shell()
+        self.known: dict[int, float] = {}   # since when a look knows each window, shown or not
 
     def library(self, name, result, *arguments):
         """Call a function of `libxcb`. Each argument is given with its kind."""
@@ -178,8 +180,10 @@ class Display:
 
     def held(self, window, name) -> bytes:
         """The question what `window` holds under a name of `NAMES` or a number: 4 KB of it, which
-        is room for a thousand windows."""
-        return question(20, window, self.atoms.get(name, name), 0, 0, 1024)
+        is room for a thousand windows, and 32 KB of a title. What tells a private window stands at
+        the end of the title, however long the one of the page is."""
+        return question(20, window, self.atoms.get(name, name), 0, 0,
+                        8192 if name == "_NET_WM_NAME" else 1024)
 
     def size(self) -> tuple[int, int]:
         """The width and the height of the display at this moment, in pixels."""
@@ -218,6 +222,8 @@ class Display:
         in_small = self.in_small([(child, one) for child, one in own_ones
                                   if one[27] and child not in manager], name, extent(place))
         apart = any(one in name for one in ONE_AT_A_TIME)
+        now = time.monotonic()
+        self.known = {window: self.known.get(window, now) for window in windows}
         found, each = [], len(ABOUT) + 4
         for number in reversed(range(len(windows))):
             geometry, corner, attributes, shape, *properties = \
@@ -241,8 +247,9 @@ class Display:
             box, parts = covers(geometry, corner, shape, holds)
             if in_small:
                 box, parts = (0, 0, *extent(place)), []
+            new = now - self.known[windows[number]] < front.HOLD_SECONDS
             found.append(Shown(front.Window(second, second, text(holds["_NET_WM_NAME"]), box, False,
-                                            ahead), first, parts))
+                                            ahead, new=new), first, parts))
         return found
 
     def in_small(self, popups, name, screen) -> bool:

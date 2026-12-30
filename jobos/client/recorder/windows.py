@@ -155,14 +155,19 @@ def display_mode() -> tuple[int, int, int]:
 def look(cfg: dict) -> tuple[list, tuple[int, int]]:
     """The windows on the screen, from front to back (`front.Window`), and the width and the height
     of the main screen, which is the one that is recorded. For a command that has to say what is
-    open. Raises OSError with a sentence where Windows does not tell it."""
+    open. A browser that has yet to say what its windows are gets its second for that. Raises
+    OSError with a sentence where Windows does not tell it."""
     from jobos.client.recorder import front_windows
 
     width, height, _ = display_mode()
     if not width:
         raise OSError("Windows names no screen that could be recorded.")
     try:
-        return front_windows.look(), (width, height)
+        found = front_windows.look()
+        while any(one.new for one in found):
+            time.sleep(0.05)
+            found = front_windows.look()
+        return found, (width, height)
     except OSError as error:
         raise OSError(f"Windows did not tell which windows are open: {error.strerror}") from error
 
