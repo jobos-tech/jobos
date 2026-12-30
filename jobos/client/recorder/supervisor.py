@@ -182,13 +182,10 @@ picture gives up after `shared.LOST_SECONDS`, or some more where a single pictur
 an encoder can take some seconds to open. A film whose programs start so close before a boundary can
 be one of the period that begins there, and is not to end with the one before."""
 
-VAAPI_FILTERS = ("crop=trunc(iw/2)*2:trunc(ih/2)*2,hwupload,"
-                 "scale_vaapi=format=nv12:out_range=tv:out_color_matrix=bt709:"
-                 "out_color_primaries=bt709:out_color_transfer=bt709")
+VAAPI_FILTERS = "crop=trunc(iw/2)*2:trunc(ih/2)*2," + shared.CHIP_FILTERS
 """The filters of the VA-API encoder. The crop makes both dimensions even, which 4:2:0 H.264
 needs, and copies no pixels. The grabbed BGRX picture is then uploaded and converted to NV12
-on the GPU. The colors are tagged explicitly because the converted stream would otherwise
-keep the grab's RGB matrix tag on YUV data, which tells a player to decode the planes as RGB."""
+on the GPU."""
 
 LOCK = "recorder.lock"
 """The file beside the segments on which the running recorder holds a lock. It is empty, and

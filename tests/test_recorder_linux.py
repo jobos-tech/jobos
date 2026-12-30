@@ -222,11 +222,11 @@ class OnEverySystem(unittest.TestCase):
         self.assertEqual(self.capture.lasting, ("audio",))
         self.assertEqual(self.capture.first_picture_seconds, 0)
         encoder, arguments = self.capture.video_arguments()
-        self.assertEqual((encoder, arguments[:12]), ("libx264", [
-            *linux.shared.COLORS, "-f", "matroska", "-i", "-"]))
+        self.assertEqual((encoder, arguments[:8]), ("libx264", [
+            *linux.shared.SCREEN_COLORS, "-f", "matroska", "-i", "-"]))
         self.assertEqual(self.capture.feeder_command("video"), [
             sys.executable, "-B", "-m", "jobos.client.recorder.linux", "screen",
-            str(self.capture.front), "ffmpeg", "libx264", "30"])
+            str(self.capture.front), "ffmpeg", "bgr0", "30"])
         self.assertEqual(self.capture.front, Path(self.writers[0].cfg["state_dir"], "front"))
         self.assertIsNone(self.capture.feeder_command("audio"))
 

@@ -168,34 +168,47 @@ UNFINISHED_TOKEN = re.compile(r"portal-token(s\.json)?\.[a-z0-9_]{8}\.tmp")
 """The name under which `files.write_atomic` writes the restore token, or those for each set of
 screens (`permissions.LIST`), before it moves the file into its place."""
 
-ENCODERS = {
-    "libx264": (
-        "scale=trunc(iw/2)*2:trunc(ih/2)*2:out_color_matrix=bt709:out_range=tv,format=yuv420p",
-        b"I420",
-        shared.COLORS, ("-c:v", "libx264", "-preset", "{video_preset}", "-crf", "{video_crf}",
-                        "-qmin", "{finest}", "-threads", "4", "-thread_type", "slice",
-                        *shared.COLORS)),
-    "vaapi": (
-        "crop=trunc(iw/2)*2:trunc(ih/2)*2,scale=out_color_matrix=bt709:out_range=tv,format=nv12",
-        b"NV12",
-        ("-vaapi_device", "{vaapi_device}"),
-        ("-vf", "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709,"
-                "hwupload",
-         "-c:v", "h264_vaapi", "-rc_mode", "CQP", "-qp", "{video_qp}", "-bf", "0")),
+FORMS = {
+    "bgr0": (b"BGR\0", 4, "format=bgr0"),
+    "libx264": (b"I420", 1.5, "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"),
+    "vaapi": (b"NV12", 1.5, "scale=out_color_matrix=bt709:out_range=tv,format=nv12"),
 }
-"""How the picture of an X display is made and encoded, for each encoder that the supervisor chooses
-from (`supervisor.Writer.video_encoder`): the filters of the program that grabs, the form of its raw
-pictures (`shared.Dated`), and the words of the writer's ffmpeg before and after its input, with the
-names of settings in braces. `finest` is none of them, but made of `video_crf` (`shared.finest`).
+"""The forms in which the feeder of an X display hands on its pictures, by the word with which the
+recorder starts it (`Capture.feeder_command`): the four letters by which the stream names the form
+(`shared.Dated`), how many bytes there are for each pixel, and the filters by which ffmpeg makes a
+picture of that form.
 
-The film is the one that ffmpeg makes where it grabs and encodes in one program, as it does without
-a capture module (`supervisor.Writer.video_command`). Both code the colors by BT.709 in limited
-range, and the film says so (`shared.COLORS`).
+`bgr0` is how nearly every X server has its pixels, so nothing is converted for a picture that is
+passed over because it equals the one before it. The writer's ffmpeg codes the colors of the rest.
+
+The other two have the names of encoders. They are for a recorder that was started before an update
+and goes on with its own code, as one does that a person has started by hand. It starts the feeder
+of the new JobOS with such a word, and its ffmpeg expects colors that are coded already."""
+
+X264 = ("-c:v", "libx264", "-preset", "{video_preset}", "-crf", "{video_crf}", "-qmin", "{finest}",
+        "-threads", "4", "-thread_type", "slice", *shared.COLORS)
+"""The words by which the writer's ffmpeg encodes with x264, with the names of settings in braces.
+`finest` is none of them, but made of `video_crf` (`shared.finest`).
 
 x264 gets four threads that share each picture. By itself it takes three threads for every two
 processors, each at work on a picture of its own, and holds back as many pictures as it has threads.
 A screen at rest gives it one a second, so a file would grow for the first time after 22 seconds
 with 4 processors and after 50 with 24. This way it is 13 seconds on every computer."""
+
+ENCODERS = {
+    "libx264": (shared.SCREEN_COLORS,
+                ("-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", *X264)),
+    "vaapi": (("-vaapi_device", "{vaapi_device}"),
+              ("-vf", shared.CHIP_FILTERS,
+               "-c:v", "h264_vaapi", "-rc_mode", "CQP", "-qp", "{video_qp}", "-bf", "0")),
+}
+"""How the picture of an X display is encoded, for each encoder that the supervisor chooses from
+(`supervisor.Writer.video_encoder`): the words of the writer's ffmpeg before and after its input,
+which are pictures in the form `bgr0`.
+
+The film is the one that ffmpeg makes where it grabs and encodes in one program, as it does without
+a capture module (`supervisor.Writer.video_command`). Both code the colors by BT.709 in limited
+range, and the film says so (`shared.COLORS`)."""
 
 AS_THEY_COME = ("-enc_time_base", "1:1000", "-g", "600", "-force_key_frames",
                 "expr:gte(t,n_forced*{gop_seconds})")
@@ -777,18 +790,17 @@ class Capture:
         tells its windows, and on every other one a stream that is encoded already."""
         if not self.wayland:
             encoder = self.video.video_encoder()
-            _filters, _form, before, after = ENCODERS[encoder]
+            before, after = ENCODERS[encoder]
             finest = shared.finest(self.cfg["video_crf"])
             return encoder, [word.format(**self.cfg, finest=finest) for word in (
                 *before, "-f", "matroska", "-i", "-", *after, *AS_THEY_COME)]
         if self.tells:
-            _filters, _form, before, after = ENCODERS["libx264"]
             finest = shared.finest(self.cfg["video_crf"])
             # The writer lasts. So each picture is encoded at once, as in the other pipeline, or
             # ffmpeg would name a file seconds later than its first picture was taken.
             return "libx264", [word.format(**self.cfg, finest=finest) for word in (
-                *shared.UNSTUDIED, *before, "-f", "matroska", "-i", "-", "-fps_mode", "passthrough",
-                *after, "-tune", "zerolatency", *AS_THEY_COME)]
+                *shared.UNSTUDIED, *shared.COLORS, "-f", "matroska", "-i", "-",
+                "-fps_mode", "passthrough", *X264, "-tune", "zerolatency", *AS_THEY_COME)]
         # The stream is bare H.264 without times; ffmpeg dates the pictures by counting them at
         # the frame rate. It names its first file when it opens it, which is after it has
         # studied its input, so it is told to study next to nothing: the name must be the time
@@ -818,8 +830,8 @@ class Capture:
         cfg = self.cfg
         if not self.wayland:
             self.given = screens.chosen(cfg)
-            return self._program("screen", self.front, cfg["ffmpeg"], self.video.video_encoder(),
-                                 cfg["fps"], *([self.given] if self.given == screens.MAIN else []))
+            return self._program("screen", self.front, cfg["ffmpeg"], "bgr0", cfg["fps"],
+                                 *([self.given] if self.given == screens.MAIN else []))
         if self.tells:
             # A film that is to take over from one that still runs waits for a picture of each
             # screen. GNOME gives a second reader none before something changes there, and the one
@@ -2084,28 +2096,35 @@ def feed(address, fps, gop, crf, preset) -> int:
 
 # -- the feeder on X11 ----------------------------------------------------------------------
 
-def grab_command(ffmpeg, encoder, width, height, fps, corner=(0, 0)) -> list[str]:
-    """The ffmpeg command that writes the pictures of the X display raw, `fps` a second, in the form
-    that `encoder` takes; or those of a part of it, of which `corner` is the left upper one.
+def grab_command(ffmpeg, form, width, height, fps, corner=(0, 0), copies=False) -> list[str]:
+    """The ffmpeg command that writes the pictures of the X display raw, `fps` a second, in one of
+    `FORMS`; or those of a part of it, of which `corner` is the left upper one. The film has even
+    sides alone, so the last column and the last row of an odd one are left out.
 
     Raw pictures carry no size, so the program is told how large the display is. It ends where the
-    display has become smaller. ffmpeg also takes a raw stream for one of a fixed rate: it writes a
+    display has become smaller.
+
+    With `copies` ffmpeg passes on the bytes that it has read, for a display that has its pixels in
+    that form (`front_x11.Display.bgr0`). A filter and an encoder copy each picture once more, also
+    where they change nothing, and for a large display at rest that is a good part of all work.
+
+    Otherwise ffmpeg converts them, and takes the raw stream for one of a fixed rate: it writes a
     picture twice, or leaves one out, where two are not exactly a tick apart. So each gets the time
     of its number, and is written once. `-r` is part of that: ffmpeg no longer knows the rate of
     pictures that were given a time, and takes 25 a second.
 
-    One thread writes them. With one for each processor, which is what ffmpeg takes by itself, it
+    One thread writes those. With one for each processor, which is what ffmpeg takes by itself, it
     gives a picture out only when it gets the next one. The feeder dates a picture by the moment at
     which it comes, so every one in the film would be late by a tick. Each of the threads would keep
     the room of a picture as well.
     """
-    filters = ENCODERS[encoder][0]
+    made = ("-c:v", "copy") if copies else (
+        "-vf", f"{FORMS[form][2]},setpts=N/({fps}*TB)", "-r", str(fps), "-threads", "1")
     return [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
             "-f", "x11grab", "-framerate", str(fps), "-draw_mouse", "1",
             *(("-grab_x", str(corner[0]), "-grab_y", str(corner[1])) if any(corner) else ()),
-            "-video_size", f"{width}x{height}", "-i", os.environ.get("DISPLAY", ""),
-            "-vf", f"{filters},setpts=N/({fps}*TB)", "-r", str(fps), "-threads", "1",
-            "-f", "rawvideo", "-"]
+            "-video_size", f"{width & ~1}x{height & ~1}", "-i", os.environ.get("DISPLAY", ""),
+            *made, "-f", "rawvideo", "-"]
 
 
 def awake() -> float:
@@ -2125,11 +2144,12 @@ def tell_size(wanted) -> int:
     return 0
 
 
-def screen(directory, ffmpeg, encoder, fps, wanted=screens.ALL) -> int:
+def screen(directory, ffmpeg, form, fps, wanted=screens.ALL) -> int:
     """The program `screen`: write the pictures of the X display that `DISPLAY` names to standard
     output, each new one, and the last one again once a second; or those of its main screen alone,
     where `main` is `wanted`. In the place of those in which a window can be seen that is left out,
-    a plain one is written; `directory` has the list. Returns the exit code."""
+    a plain one is written; `directory` has the list. `form` is one of `FORMS`. Returns the exit
+    code."""
     try:
         display = front_x11.Display()
         part, there = recorded_part(display, wanted), every_monitor(display)
@@ -2145,14 +2165,16 @@ def screen(directory, ffmpeg, encoder, fps, wanted=screens.ALL) -> int:
         except OSError:
             return False        # the X server is gone, and the screen with it
     width, height = (side & ~1 for side in part[2:])
-    out = shared.Dated(sys.stdout.buffer, width, height, ENCODERS[encoder][1], float(fps), awake)
+    (letters, each, _filters), own = FORMS[form], form == "bgr0"
+    out = shared.Dated(sys.stdout.buffer, width, height, letters, float(fps), awake)
     judge = front.Judge(display.look, [part], Path(directory), awake,
                         gone_seconds=front_x11.GONE_SECONDS, idle=display.idle)
     try:
         return shared.feed_screen(
-            grab_command(ffmpeg, encoder, *part[2:], fps, part[:2]), width * height * 3 // 2, out,
-            same_screen=same_screen, clock=awake, judge=judge, plain=front.plain(width, height),
-            steady=True, until=shared.film_ends(os.environ))
+            grab_command(ffmpeg, form, *part[2:], fps, part[:2], copies=own and display.bgr0),
+            int(width * height * each), out, same_screen=same_screen, clock=awake, judge=judge,
+            plain=front.plain(width, height, bgr0=own), steady=True,
+            until=shared.film_ends(os.environ))
     finally:
         judge.close()
         display.close()

@@ -1,8 +1,9 @@
 """The picture of an X display: the feeder that has each in hand, and the film, which is the one
 that ffmpeg makes where it grabs and encodes by itself.
 
-No display is read. The X server is `x_stand_in`, and in the place of the ffmpeg that would grab
-stands a program that hands the words on to the real one, with a generated picture for the display.
+No display is read. The X server is `x_stand_in`. ffmpeg reads the pictures from it where a test is
+about their form (`Pixels`). Elsewhere a program stands in the place of the ffmpeg that would grab,
+and hands the words on to the real one, with a generated picture for the display.
 """
 
 import contextlib
@@ -12,6 +13,7 @@ import json
 import os
 import shutil
 import signal
+import struct
 import subprocess
 import sys
 import tempfile
@@ -23,13 +25,20 @@ from unittest import mock
 
 from jobos import files
 from jobos.client import leave_out, recorder
-from jobos.client.recorder import linux, shared, supervisor
-from tests import x_stand_in
+from jobos.client.recorder import front, linux, shared, supervisor
+from tests import color_patches, x_stand_in
 
 FFMPEG, FFPROBE = shutil.which("ffmpeg"), shutil.which("ffprobe")
 needs_ffmpeg = unittest.skipUnless(FFMPEG and FFPROBE, "needs ffmpeg and ffprobe")
 linux_only = unittest.skipUnless(sys.platform == "linux", "the feeder of an X display is for Linux")
 QUIET = ("-hide_banner", "-loglevel", "error", "-nostdin")
+
+
+def reads_displays(test):
+    """Skip `test` where the ffmpeg here was built without what reads an X display."""
+    told = subprocess.run([FFMPEG, "-hide_banner", "-devices"], capture_output=True, timeout=60)
+    if b" x11grab " not in told.stdout:
+        test.skipTest("needs an ffmpeg that reads X displays")
 
 
 def until(true, seconds=60):
@@ -67,20 +76,23 @@ class Case(unittest.TestCase):
 
     def screen(self, source, real=False):
         """A program in the place of ffmpeg that has the generated picture `source` for the display,
-        or what the picture file `source` holds at each moment. With `real` the pictures come at
-        their times and without an end, as from a display."""
+        or what the picture file `source` holds at each moment. Of a generated one it takes the part
+        for which it is asked. With `real` the pictures come at their times and without an end, as
+        from a display."""
         path = self.root / "ffmpeg"
         path.write_text(f"""#!{sys.executable}
 import os, sys
 words = sys.argv[1:]
 if "x11grab" in words:
     rate = words[words.index("-framerate") + 1]
+    part = words[words.index("-video_size") + 1].split("x") if "-video_size" in words else ()
+    cut = "," + ":".join(["crop=" + part[0], part[1], "0", "0"]) if part else ""
     words[words.index("x11grab") - 1:words.index("-i") + 2] = [
         "-threads", "1", "-analyzeduration", "1", "-fpsprobesize", "0", "-re", "-f", "image2",
         "-loop", "1", "-framerate", rate, "-i", {source!r}
         ] if {source.endswith(".ppm")} else [
         *{['-re'] if real else []!r}, "-f", "lavfi", "-i",
-        {source!r} + ("" if "rate=" in {source!r} else ":rate=" + rate) + ",format=bgr0"]
+        {source!r} + ("" if "rate=" in {source!r} else ":rate=" + rate) + ",format=bgr0" + cut]
 os.execv({FFMPEG!r}, [{FFMPEG!r}, *words])
 """, encoding="utf-8")
         path.chmod(0o700)
@@ -115,11 +127,12 @@ class Words(Case):
     def test_x264_shares_each_picture_among_four_threads_and_holds_none_back_for_them(self):
         video, audio = self.writers()
         self.assertEqual(video.capture.video_arguments(), ("libx264", [
-            *shared.COLORS, "-f", "matroska", "-i", "-",
+            *shared.SCREEN_COLORS, "-f", "matroska", "-i", "-",
+            "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "28", "-qmin", "23",
             "-threads", "4", "-thread_type", "slice", *shared.COLORS, *self.LASTS]))
         self.assertEqual(video.feeder_command(), recorder.helper(
-            "linux", "screen", self.root / "state" / "front", self.cfg["ffmpeg"], "libx264", 10,
+            "linux", "screen", self.root / "state" / "front", self.cfg["ffmpeg"], "bgr0", 10,
             python=self.cfg["python"]))
         self.assertIsNone(audio.feeder_command())
         # Each file of the picture has a feeder of its own, and its name is the second in which it
@@ -133,54 +146,61 @@ class Words(Case):
             self.assertEqual(words[words.index("-crf") + 1:words.index("-crf") + 4],
                              [str(crf), "-qmin", finest])
 
-    def test_the_graphics_chip_gets_pictures_that_are_converted_and_say_how(self):
+    def test_the_graphics_chip_converts_the_pictures_as_for_a_single_program(self):
         self.cfg |= {"video_encoder": "vaapi", "vaapi_device": "/dev/dri/chip", "video_qp": 24}
         video, _audio = self.writers()
+        with mock.patch.object(supervisor, "vaapi_usable", return_value=True):
+            alone = video.__class__("video", "v", self.cfg, io.StringIO()).video_command("v.mkv")
+        cut, filters = alone[alone.index("-vf") + 1].split(",", 1)
+        self.assertEqual((cut, filters[:21]), ("crop=trunc(iw/2)*2:trunc(ih/2)*2",
+                                               "hwupload,scale_vaapi="))
         self.assertEqual(video.capture.video_arguments(), ("vaapi", [
-            "-vaapi_device", "/dev/dri/chip", "-f", "matroska", "-i", "-",
-            "-vf", "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709,"
-                   "hwupload",
+            "-vaapi_device", "/dev/dri/chip", "-f", "matroska", "-i", "-", "-vf", filters,
             "-c:v", "h264_vaapi", "-rc_mode", "CQP", "-qp", "24", "-bf", "0", *self.LASTS]))
-        self.assertEqual(video.feeder_command()[-3:], [self.cfg["ffmpeg"], "vaapi", "10"])
-        with mock.patch.dict(os.environ, {"DISPLAY": ":7"}):
-            words = linux.grab_command("ffmpeg", "vaapi", 1367, 769, "10")
-        self.assertIn("scale=out_color_matrix=bt709:out_range=tv,format=nv12,", " ".join(words))
+        self.assertEqual(video.feeder_command()[-3:], [self.cfg["ffmpeg"], "bgr0", "10"])
 
     def test_the_display_of_the_session_is_grabbed_as_the_supervisor_would_grab_it(self):
         with mock.patch.dict(os.environ, {"DISPLAY": ":7"}):
-            words = linux.grab_command("ffmpeg", "libx264", 1367, 769, "10")
+            words = linux.grab_command("ffmpeg", "bgr0", 1367, 769, "10")
         alone = supervisor.Writer("video", "v", self.cfg, io.StringIO()).video_command("v.mkv")
         for word in ("-f", "-framerate", "-draw_mouse", "-i"):
             self.assertEqual(words[words.index(word) + 1], alone[alone.index(word) + 1])
-        self.assertEqual(words[words.index("-video_size") + 1], "1367x769")
+        # The film has even sides alone, so the program is asked for no others.
+        self.assertEqual(words[words.index("-video_size") + 1], "1366x768")
         # ffmpeg has that word only since its release 5.1. The supervisor adds the one that the
         # ffmpeg here knows.
         for told in (words, self.writers()[0].capture.video_arguments()[1]):
             self.assertNotIn("-fps_mode", told)
 
-    def test_one_thread_writes_the_pictures_of_the_display(self):
+    def test_one_thread_writes_the_pictures_that_are_converted(self):
         """By itself ffmpeg takes a thread for each processor. On a computer with a single one it
         keeps nothing back, so the words are held here as well."""
-        for encoder in linux.ENCODERS:
-            with self.subTest(encoder):
-                words = linux.grab_command("ffmpeg", encoder, 1367, 769, "10")
+        for form in linux.FORMS:
+            with self.subTest(form):
+                words = linux.grab_command("ffmpeg", form, 1367, 769, "10")
                 self.assertEqual(words.count("-threads"), 1)
                 at = words.index("-threads")
                 self.assertEqual(words[at + 1], "1")
                 # Behind the input: in front of it the words are for what reads the display.
                 self.assertGreater(at, words.index("-i"))
 
-    def test_an_encoder_that_fails_gives_way_in_both_programs(self):
+    def test_pictures_that_are_passed_on_go_through_no_filter_and_no_encoder(self):
+        words = linux.grab_command("ffmpeg", "bgr0", 1366, 768, "10", copies=True)
+        self.assertEqual(words[words.index("-i") + 2:], ["-c:v", "copy", "-f", "rawvideo", "-"])
+        other = linux.grab_command("ffmpeg", "bgr0", 1366, 768, "10")
+        self.assertEqual(words[:words.index("-i") + 2], other[:other.index("-i") + 2])
+
+    def test_an_encoder_that_fails_gives_way_to_x264(self):
         self.cfg["video_encoder"] = "auto"
         video, _audio = self.writers()
         with mock.patch.object(supervisor, "vaapi_usable", return_value=True) as usable:
             for _ in range(3):
                 self.assertIn("h264_vaapi", video.video_command("v.mkv"))
-                self.assertIn("vaapi", video.feeder_command())
+                fed = video.feeder_command()
                 video.started_at = supervisor.now()
                 video._note_exit()
             self.assertIn("libx264", video.video_command("v.mkv"))
-        self.assertIn("libx264", video.feeder_command())
+        self.assertEqual(video.feeder_command(), fed, "either takes the same pictures")
         self.assertEqual((usable.call_count, video.encoder), (1, "libx264"))
 
     def test_an_encoder_whose_feeder_ended_has_not_failed(self):
@@ -216,7 +236,8 @@ class Words(Case):
 class Films(Case):
     """What the writer's ffmpeg makes of the pictures of a feeder."""
 
-    SIZE = 160 * 90 * 3 // 2
+    SHOWN, SIZE = 160 * 90 * 4, 160 * 90 * 3 // 2
+    """The bytes of a picture of the display, and of one of the film."""
 
     def encoded(self, pictures, times, shape=(160, 90)):
         """The film of pictures that are written at `times`."""
@@ -225,7 +246,7 @@ class Films(Case):
         path = self.root / "fed.mkv"
         run = subprocess.Popen([FFMPEG, *QUIET, "-y", *words, *supervisor.FLUSHED, str(path)],
                                stdin=subprocess.PIPE, stderr=subprocess.PIPE)
-        out = shared.Dated(run.stdin, *shape, b"I420", 10, clock=lambda: self.now)
+        out = shared.Dated(run.stdin, *shape, b"BGR\0", 10, clock=lambda: self.now)
         for picture, moment in zip(pictures, times, strict=True):
             self.now = 1000.0 + moment
             out.write(picture)
@@ -234,13 +255,27 @@ class Films(Case):
         self.assertEqual(run.returncode, 0)
         return path
 
+    def coded(self, pictures, shape=(160, 90)):
+        """What the writer's ffmpeg makes of them for its encoder."""
+        _encoder, words = self.writers()[0].capture.video_arguments()
+        given, moment = io.BytesIO(), itertools.count()
+        out = shared.Dated(given, *shape, b"BGR\0", 10, clock=lambda: next(moment) / 10)
+        for picture in pictures:
+            out.write(picture)
+        done = subprocess.run([FFMPEG, *QUIET, *words[:words.index("-c:v")], "-f", "rawvideo", "-"],
+                              input=given.getvalue(), capture_output=True, timeout=120)
+        self.assertEqual((done.returncode, done.stderr), (0, b""))
+        return done.stdout
+
 
 @linux_only
 @needs_ffmpeg
 class TheFilm(Films):
-    """The film of the feeder beside the one of a single ffmpeg, picture by picture."""
+    """The film of the feeder beside the one of a single ffmpeg, picture by picture. The display has
+    even sides. Of an odd one x264's single program makes the whole picture smaller by one pixel,
+    and the feeder leaves out the last column and the last row (`Pixels`)."""
 
-    WIDE, HIGH, COUNT = 161, 91, 57
+    WIDE, HIGH, COUNT = 160, 90, 57
     MOVES = f"testsrc2=size={WIDE}x{HIGH}:duration=5.7"
 
     def alone(self):
@@ -255,10 +290,10 @@ class TheFilm(Films):
     def grabbed(self):
         """What the program that grabs hands over, picture by picture."""
         with mock.patch.dict(os.environ, {"DISPLAY": ":7"}):
-            command = linux.grab_command(self.cfg["ffmpeg"], "libx264", self.WIDE, self.HIGH, "10")
+            command = linux.grab_command(self.cfg["ffmpeg"], "bgr0", self.WIDE, self.HIGH, "10")
         done = subprocess.run(command, capture_output=True, timeout=120)
         self.assertEqual((done.returncode, done.stderr), (0, b""))
-        return [done.stdout[at:at + self.SIZE] for at in range(0, len(done.stdout), self.SIZE)]
+        return [done.stdout[at:at + self.SHOWN] for at in range(0, len(done.stdout), self.SHOWN)]
 
     def test_the_encoder_gets_the_very_pictures_of_the_single_program(self):
         self.screen(self.MOVES)
@@ -270,7 +305,7 @@ class TheFilm(Films):
         grabbed = self.grabbed()
         self.assertEqual(len(grabbed), self.COUNT)
         self.assertEqual(len(set(grabbed)), self.COUNT)
-        self.assertEqual(b"".join(grabbed), done.stdout)
+        self.assertEqual(self.coded(grabbed), done.stdout)
 
     def test_the_film_has_the_size_the_rate_the_length_and_the_pictures_of_the_single_one(self):
         self.screen(self.MOVES)
@@ -292,14 +327,15 @@ class TheFilm(Films):
     def test_a_still_screen_takes_the_room_and_has_the_sharpness_of_the_single_film(self):
         """The single program encodes ten equal pictures a second, and the feeder hands over one.
         x264 makes a picture finer the longer it stands."""
-        self.WIDE, self.HIGH, self.SIZE = 640, 360, 640 * 360 * 3 // 2
+        self.WIDE, self.HIGH = shape = 640, 360
+        self.SHOWN, self.SIZE = 640 * 360 * 4, 640 * 360 * 3 // 2
         self.screen(f"testsrc2=size={self.WIDE}x{self.HIGH}:rate=10,"
                     "loop=loop=199:size=1:start=0,trim=end_frame=200")
         subprocess.run(self.alone(), check=True, timeout=120)
         before, picture = self.root / "alone.mkv", self.grabbed()[0]
-        after = self.encoded([picture] * 20, range(20), (self.WIDE, self.HIGH))
+        after, wanted = self.encoded([picture] * 20, range(20), shape), self.coded([picture], shape)
         self.assertLess(after.stat().st_size, 1.15 * before.stat().st_size)
-        off, was_off = (sum(abs(a - b) for a, b in zip(self.pictures(film, self.SIZE)[-1], picture))
+        off, was_off = (sum(abs(a - b) for a, b in zip(self.pictures(film, self.SIZE)[-1], wanted))
                         for film in (after, before))
         self.assertLess(off, 1.25 * was_off)
 
@@ -307,10 +343,10 @@ class TheFilm(Films):
         """The film gives a picture the time at which it comes. This display has one, and the next
         after a thousand seconds."""
         self.screen(f"testsrc2=size={self.WIDE}x{self.HIGH}:rate=1/1000,realtime=limit=2000")
-        for encoder in linux.ENCODERS:
-            with self.subTest(encoder), mock.patch.dict(os.environ, {"DISPLAY": ":7"}):
+        for form, (_letters, each, _filters) in linux.FORMS.items():
+            with self.subTest(form), mock.patch.dict(os.environ, {"DISPLAY": ":7"}):
                 grabber = shared.Steady(linux.grab_command(
-                    self.cfg["ffmpeg"], encoder, self.WIDE, self.HIGH, "10"), self.SIZE)
+                    self.cfg["ffmpeg"], form, self.WIDE, self.HIGH, "10"), int(160 * 90 * each))
                 self.addCleanup(grabber.close)
                 self.assertTrue(until(lambda: grabber.count == 1, 30),
                                 "a picture is kept back until there is another one")
@@ -327,14 +363,14 @@ class TheFilm(Films):
 class InTheFile(Films):
     def test_a_picture_keeps_its_time_also_in_the_middle_of_a_tenth(self):
         times = [0.0, 0.149, 0.251, 0.349, 0.451, 0.549, 1.549, 2.551]
-        grays = [bytes([20 + 10 * number]) * self.SIZE for number in range(len(times))]
+        grays = [bytes([20 + 10 * number]) * self.SHOWN for number in range(len(times))]
         _stream, packets, _lasts = self.probed(self.encoded(grays, times))
         self.assertEqual(sorted(float(one["pts_time"]) for one in packets), times)
 
     def test_a_key_frame_comes_every_five_seconds_however_few_pictures_there_are(self):
         # A screen at rest: one picture a second, and none in the middle.
         times = [*range(12), *(12 + number / 10 for number in range(30))]
-        path = self.encoded([bytes([90]) * self.SIZE] * len(times), times)
+        path = self.encoded([bytes([90]) * self.SHOWN] * len(times), times)
         _stream, packets, _lasts = self.probed(path)
         keys = [float(one["pts_time"]) for one in packets if "K" in one["flags"]]
         self.assertEqual(keys, [0.0, 5.0, 10.0])
@@ -351,12 +387,94 @@ class InTheFile(Films):
         self.addCleanup(run.wait, 60)
         self.addCleanup(run.stdin.close)
         moment = iter(range(100))
-        out = shared.Dated(run.stdin, 160, 90, b"I420", 10, clock=lambda: next(moment))
-        picture = os.urandom(self.SIZE)
+        out = shared.Dated(run.stdin, 160, 90, b"BGR\0", 10, clock=lambda: next(moment))
+        picture = os.urandom(self.SHOWN)
         for _ in range(13):
             out.write(picture)
         out.flush()
         self.assertTrue(until(lambda: path.exists() and path.stat().st_size > 2000))
+
+
+@linux_only
+@needs_ffmpeg
+@x_stand_in.needs_xcb
+class Pixels(Case):
+    """The form of the pictures. ffmpeg reads them from the X server, whatever pixels that has."""
+
+    BLUE_FIRST = {}, lambda red, green, blue: bytes((blue, green, red, 90))
+    AS_THEY_ARE = BLUE_FIRST, ({"depth": 32}, BLUE_FIRST[1])
+    CONVERTED = (
+        ({"depth": 16, "bits": 16},
+         lambda red, green, blue: struct.pack("<H", red >> 3 << 11 | green >> 2 << 5 | blue >> 3)),
+        ({"bits": 24}, lambda red, green, blue: bytes((blue, green, red))),
+        ({"highest_first": True}, lambda red, green, blue: bytes((90, red, green, blue))))
+    """The kinds of a display (`x_stand_in.Shows`), and the bytes that each has for a color."""
+
+    def setUp(self):
+        super().setUp()
+        reads_displays(self)
+        self.server = x_stand_in.Server(161, 91)
+        self.addCleanup(self.server.close)
+        # No two pixels beside each other have the same color, and 16 bits have room for each.
+        self.colors = [[(8 * (column % 32), 4 * (row % 64), 8 * ((column + row) % 32))
+                        for column in range(161)] for row in range(91)]
+
+    def show(self, how, pixel):
+        self.server.shows = x_stand_in.Shows(
+            [b"".join(pixel(*color) for color in row) for row in self.colors], **how)
+
+    def handed(self, form="bgr0"):
+        """What the feeder is told of its pictures, and one that its program hands over."""
+        with mock.patch.dict(os.environ, {"DISPLAY": self.server.name}), \
+                mock.patch.object(shared, "feed_screen", return_value=0) as feeds, \
+                mock.patch.object(linux.sys, "stdout", mock.Mock()):
+            self.assertEqual(linux.screen(str(self.root), FFMPEG, form, "10"), 0)
+            command, size, out = feeds.call_args.args
+            with contextlib.closing(shared.Steady(command, size)) as grabber:
+                picture, count = grabber.newest(0, 60)
+        self.assertEqual(count, 1, grabber.why() if grabber.ended else "no picture")
+        return command, out.head, feeds.call_args.kwargs["plain"], picture
+
+    def test_the_picture_is_the_display_cut_to_even_sides(self):
+        """The last column and the last row of an odd one are missing, and nothing has moved."""
+        wanted = [color for row in self.colors[:90] for color in row[:160]]
+        for how, pixel in (*self.AS_THEY_ARE, *self.CONVERTED):
+            with self.subTest(**how):
+                self.show(how, pixel)
+                _command, head, plain, picture = self.handed()
+                self.assertIn(b"BGR\0", head)
+                self.assertEqual(plain, front.plain(160, 90, bgr0=True))
+                self.assertEqual((len(picture), len(plain)), (160 * 90 * 4, 160 * 90 * 4))
+                off = max(abs(found - color) for channel in range(3) for found, color in zip(
+                    picture[2 - channel::4], (one[channel] for one in wanted)))
+                # Five bits of a color are made into eight.
+                self.assertLessEqual(off, 7 if how.get("bits") == 16 else 0)
+
+    def test_only_what_has_the_form_already_is_passed_on_as_it_is(self):
+        for kinds, copies in ((self.AS_THEY_ARE, True), (self.CONVERTED, False)):
+            for how, pixel in kinds:
+                with self.subTest(**how):
+                    self.show(how, pixel)
+                    command, _head, _plain, picture = self.handed()
+                    self.assertEqual("copy" in command, copies)
+                    if copies:
+                        self.assertEqual(set(picture[3::4]), {90}, "the byte that nobody uses")
+
+    def test_a_recorder_from_before_an_update_gets_the_pictures_that_it_asks_for(self):
+        """It goes on with its own code until it is started again, starts the feeder of the new one,
+        and asks by the name of its encoder. Its ffmpeg takes pictures of which the colors are coded
+        already."""
+        wanted = [color_patches.coded(color)[0] for row in self.colors[:90] for color in row[:160]]
+        for form, letters in (("libx264", b"I420"), ("vaapi", b"NV12")):
+            for how, pixel in (self.BLUE_FIRST, self.CONVERTED[0]):
+                with self.subTest(form, **how):
+                    self.show(how, pixel)
+                    command, head, plain, picture = self.handed(form)
+                    self.assertNotIn("copy", command)
+                    self.assertIn(letters, head)
+                    self.assertEqual((plain, len(picture)), (front.plain(160, 90), len(plain)))
+                    self.assertLess(max(abs(found - light) for found, light in zip(
+                        picture, wanted)), 9 if how else 2)
 
 
 @linux_only
@@ -403,6 +521,30 @@ class Recording(Recorder):
         self.assertGreater(len(packets), 10)
         self.assertEqual((self.video.encoder, self.log()), ("libx264", ""))
 
+    def test_a_display_that_ffmpeg_reads_has_its_colors_on_the_film(self):
+        reads_displays(self)
+        self.server.size = wide, high = 160, 90
+        picture = color_patches.tiled([bytes((blue, green, red, 0)) for red, green, blue
+                                       in color_patches.PATCHES], wide, high)
+        self.server.shows = x_stand_in.Shows(
+            [picture[at:at + 4 * wide] for at in range(0, len(picture), 4 * wide)])
+        self.video, _audio = self.writers()
+        self.addCleanup(self.video.stop)
+        self.video.start()
+        self.assertTrue(until(lambda: self.video.output_bytes() > 0))
+        time.sleep(1.5)
+        self.video.stop()
+        self.assertEqual(self.log(), "")
+        [path] = self.files()
+        self.assertEqual(color_patches.marks(path), color_patches.MARKS)
+        film = self.pictures(path, wide * high * 3 // 2)[0]
+        for patch, (across, down) in zip(color_patches.PATCHES, color_patches.middles(wide, high)):
+            blue = wide * high + down // 2 * (wide // 2) + across // 2
+            found = film[down * wide + across], film[blue], film[blue + wide * high // 4]
+            with self.subTest(patch):
+                for value, wanted in zip(found, color_patches.coded(patch)):
+                    self.assertAlmostEqual(value, wanted, delta=3)
+
     def test_a_still_screen_gives_one_picture_a_second(self):
         self.start("color=gray:size=161x91")
         began = time.monotonic()
@@ -439,7 +581,7 @@ class Recording(Recorder):
                 mock.patch.object(linux, "awake", side_effect=lambda: next(slept, 3600.0)), \
                 mock.patch.object(sys, "stdout", out):
             self.assertEqual(linux.screen(Path(self.cfg["state_dir"], "front"),
-                                          self.cfg["ffmpeg"], "libx264", "10"), 0)
+                                          self.cfg["ffmpeg"], "bgr0", "10"), 0)
         self.assertTrue(ends.is_alive(), "it ended with the X server alone")
         ends.cancel()
         ends.join()

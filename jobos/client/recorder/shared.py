@@ -94,6 +94,13 @@ writes pictures that are coded so already. ffmpeg knows nothing of a raw picture
 BT.601 and converts it to what the words behind the input ask for, so the colors would be converted
 twice."""
 
+CHIP_FILTERS = ("hwupload,scale_vaapi=format=nv12:out_range=tv:out_color_matrix=bt709:"
+                "out_color_primaries=bt709:out_color_transfer=bt709")
+"""The filters that bring a picture with the pixels of a screen onto a graphics chip and have the
+chip code its colors, for its encoder (VA-API, on Linux). The colors are tagged explicitly because
+the converted stream would otherwise keep the RGB matrix tag of the screen on YUV data, which tells
+a player to decode the planes as RGB."""
+
 QUALITY = ("-g", "600", "-force_key_frames", "expr:gte(t,n_forced*{gop})", *COLORS)
 """Arguments that follow the encoder's own on both systems. The capture module fills in `{gop}`.
 

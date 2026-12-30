@@ -104,15 +104,25 @@ class TheFilmOf(unittest.TestCase):
         self.shows_the_screen()
 
     def test_an_x_display_that_a_feeder_hands_to_x264(self):
-        """One ffmpeg grabs the display and codes the picture, and the writer's encodes it."""
-        grab = linux.grab_command(FFMPEG, "libx264", WIDTH, HEIGHT, 10)
-        grab[grab.index("x11grab") - 1:grab.index("-i") + 2] = raw("bgr0")
-        handed = io.BytesIO()
-        shared.Dated(handed, WIDTH, HEIGHT, linux.ENCODERS["libx264"][1], 10).write(
-            self.run_program(grab, SCREEN))
+        """One ffmpeg grabs the display, and the writer's codes the picture and encodes it."""
         video = mock.Mock(**{"video_encoder.return_value": "libx264"})
         writer = capture(linux, session=("1", "x11"), video=video)
-        self.write(writer.video_arguments()[1], handed.getvalue())
+        self.write(writer.video_arguments()[1], self.handed_over("bgr0"))
+        self.shows_the_screen()
+
+    def handed_over(self, form):
+        """The stream of the feeder with one picture of the display."""
+        grab, handed = linux.grab_command(FFMPEG, form, WIDTH, HEIGHT, 10), io.BytesIO()
+        grab[grab.index("x11grab") - 1:grab.index("-i") + 2] = raw("bgr0")
+        shared.Dated(handed, WIDTH, HEIGHT, linux.FORMS[form][0], 10).write(
+            self.run_program(grab, SCREEN))
+        return handed.getvalue()
+
+    def test_an_x_display_whose_recorder_is_from_before_an_update(self):
+        """It goes on with the words that it knows, here those of x264, for the pictures of the new
+        feeder."""
+        self.write([*shared.COLORS, "-f", "matroska", "-i", "-", "-c:v", "libx264", "-preset",
+                    "veryfast", "-crf", "28", *shared.COLORS], self.handed_over("libx264"))
         self.shows_the_screen()
 
     def test_wayland(self):

@@ -95,31 +95,37 @@ class Feeder(Case):
         with mock.patch.object(shared, "feed_screen", feed_screen), \
                 mock.patch.object(linux.sys, "stdout", mock.Mock()), \
                 contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(linux.screen(str(self.front), "ffmpeg", "libx264", "10", *more), 0)
+            self.assertEqual(linux.screen(str(self.front), "ffmpeg", "bgr0", "10", *more), 0)
         return found[0]
 
     def test_the_whole_display_is_grabbed_as_ever(self):
         command, size, options, same = self.feeds()
-        self.assertEqual(command, linux.grab_command("ffmpeg", "libx264", 1121, 481, "10"))
+        self.assertEqual(command, linux.grab_command("ffmpeg", "bgr0", 1121, 481, "10"))
         self.assertNotIn("-grab_x", command)
-        self.assertEqual((size, same), (1120 * 480 * 3 // 2, True))
+        self.assertEqual((size, same), (1120 * 480 * 4, True))
         self.assertEqual(options["judge"].screens, [(0, 0, 1121, 481)])
 
     def test_the_main_screen_alone_is_cut_from_it(self):
         command, size, options, same = self.feeds("main")
         at = command.index("-video_size")
         self.assertEqual(command[at - 4:at + 2],
-                         ["-grab_x", "640", "-grab_y", "100", "-video_size", "481x381"])
+                         ["-grab_x", "640", "-grab_y", "100", "-video_size", "480x380"])
         self.assertEqual([word for word in command if word not in command[at - 4:at + 2]],
-                         [word for word in linux.grab_command("ffmpeg", "libx264", 481, 381, "10")
-                          if word not in ("-video_size", "481x381")])
-        self.assertEqual((size, same), (480 * 380 * 3 // 2, True))
+                         [word for word in linux.grab_command("ffmpeg", "bgr0", 481, 381, "10")
+                          if word not in ("-video_size", "480x380")])
+        self.assertEqual((size, same), (480 * 380 * 4, True))
         self.assertEqual(options["judge"].screens, [RIGHT])
-        self.assertEqual(options["plain"], front.plain(480, 380))
+        self.assertEqual(options["plain"], front.plain(480, 380, bgr0=True))
 
     def test_with_one_screen_the_program_is_the_same_whatever_is_chosen(self):
         self.server.monitors = [((0, 0, 1121, 481), True)]
         self.assertEqual(self.feeds("main")[0], self.feeds()[0])
+
+    def test_a_display_that_loses_its_last_row_ends_the_feeder(self):
+        """The program that grabs would go on: it never read that row, and no picture has it."""
+        def shorter():
+            self.server.size = 1121, 480
+        self.assertIs(self.feeds(meanwhile=shorter)[3], False)
 
     def test_another_main_screen_ends_the_feeder(self):
         def other():
@@ -165,7 +171,7 @@ class InTheRecorder(recorders.Case):
     def test_the_choice_reaches_the_feeder(self):
         every = self.words()
         self.assertEqual(every[1:], ["ffmpeg" if not recorders.FFMPEG else recorders.FFMPEG,
-                                     "libx264", "10"], "as ever")
+                                     "bgr0", "10"], "as ever")
         self.cfg["screens"] = "main"
         self.assertEqual(self.words(), [*every, "main"])
 

@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 
 from jobos import cli
-from jobos.client.recorder import front, shared
+from jobos.client.recorder import front, linux, shared
 from jobos.client.recorder.front import Window
 
 TABLE = json.loads(Path(__file__).with_name("front_cases.json").read_text("utf-8"))
@@ -150,6 +150,19 @@ class Plain(unittest.TestCase):
             self.assertEqual(len(picture), wide * high * 3 // 2)
             self.assertEqual(set(picture[:wide * high]), {48})
             self.assertEqual(set(picture[wide * high:]), {128})
+            self.assertEqual(front.plain(wide, high, bgr0=True),
+                             bytes((37, 37, 37, 0)) * (wide * high))
+
+    @unittest.skipUnless(FFMPEG, "needs ffmpeg")
+    def test_the_film_of_an_x_display_has_the_same_gray(self):
+        """The feeder writes it in the colors of a screen there, and x264's ffmpeg converts it."""
+        _before, words = linux.ENCODERS["libx264"]
+        coded = subprocess.run(
+            [FFMPEG, "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr0", "-video_size", "64x36",
+             "-i", "-", *words[:words.index("-c:v")], "-f", "rawvideo", "-"],
+            input=front.plain(64, 36, bgr0=True), stdout=subprocess.PIPE, timeout=60,
+            check=True).stdout
+        self.assertEqual(coded, front.plain(64, 36))
 
     @unittest.skipUnless(FFMPEG, "needs ffmpeg")
     def test_ffmpeg_reads_it_as_that_gray(self):

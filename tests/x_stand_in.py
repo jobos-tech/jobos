@@ -1,5 +1,6 @@
 """An X server that draws nothing, for the tests of what JobOS asks of one, and a session bus with
-the shell of a desktop on it (`Bus`).
+the shell of a desktop on it (`Bus`). A test can say what is to be seen on its display (`Shows`),
+and ffmpeg reads that as from any other.
 
 The server speaks the protocol to the real `libxcb`, on a loopback port, and answers from what a
 test has put into it. So the tests need no display, and they see what becomes of an answer, of an
@@ -25,6 +26,9 @@ SCREENS = 140
 """The number of the requests about the screens that show the display (RandR)."""
 COUNTERS = 134
 """The number of the requests about counters (SYNC)."""
+REFUSED = 150
+"""The number of the requests of the extensions that ffmpeg takes for granted. The server refuses
+each of them, and ffmpeg then reads the pictures without shared memory and draws no mouse."""
 
 
 def there() -> bool:
@@ -66,6 +70,17 @@ class Window:
     within: int = ROOT
 
 
+@dataclass
+class Shows:
+    """What is to be seen on a display, row by row, in the form that its server has pixels in: how
+    many bits of a color there are (`depth`), in how many bits each pixel lies, and whether the
+    highest of its bytes comes first."""
+    rows: list[bytes]
+    depth: int = 24
+    bits: int = 32
+    highest_first: bool = False
+
+
 class Server:
     """`name` is what `DISPLAY` says of it, and `size` the display's width and height. `windows` has
     the windows by their numbers, from back to front. The number of each question that came is in
@@ -74,7 +89,8 @@ class Server:
     no such extension. `monitors` has for each screen the part of the display that it shows and
     whether it is the main one. While it is None the server has not heard of them. `counters` has
     the values of its counters by their names, and is None on a server that has none. It names them
-    to nobody who has not said before which version of those requests they speak.
+    to nobody who has not said before which version of those requests they speak. `shows` is what
+    the display shows, and is None on a server that nobody reads a picture from.
 
     A client that has asked for it hears of each window that comes up on the display and that goes
     (`add`, `hide`, `end`), behind every answer that it has got until then and before every one that
@@ -85,6 +101,7 @@ class Server:
         self.windows, self.holds, self.numbers = {}, {}, itertools.count(0x200000)
         self.atoms, self.events, self.before = {"WM_CLASS": WM_CLASS}, False, ()
         self.shapes, self.monitors, self.counters, self.version = True, None, None, None
+        self.shows: Shows | None = None
         self.hearing: dict[socket.socket, int] = {}     # and the last request of each
         self.listening = socket.socket()
         for number in itertools.count(100):
@@ -217,12 +234,17 @@ class Server:
                 self.hearing.pop(client, None)
 
     def welcome(self):
-        width, height = self.size
+        (width, height), shows = self.size, self.shows
         screens = [struct.pack("<IIIIIHHHHHHIBBBB", root, 1, 0xffffff, 0, 0, width, height, 300,
-                               200, 1, 1, 0x21, 0, 0, 24, 0) for root in (*self.before, ROOT)]
+                               200, 1, 1, 0x21, 0, 0, shows.depth if shows else 24, 0)
+                   for root in (*self.before, ROOT)]
+        # The depths of which the server says how their pixels lie. Its own is behind another one.
+        forms = [struct.pack("<BBB5x", *one) for one in (
+            ((1, 1, 32), (shows.depth, shows.bits, 32)) if shows else ())]
         # Each window that a client makes would have a number from the second of these on.
         rest = struct.pack("<IIIIHHBBBBBBBB4x", 1, 0x200000, 0x1fffff, 0, 0, 65535, len(screens),
-                           0, 0, 0, 32, 32, 8, 255) + b"".join(screens)
+                           len(forms), bool(shows and shows.highest_first), 0, 32, 32, 8,
+                           255) + b"".join(forms + screens)
         return struct.pack("<BxHHH", 1, 11, 0, len(rest) // 4) + rest
 
     def answer(self, kind, detail, body):
@@ -233,6 +255,7 @@ class Server:
             return 0, struct.pack("<I", self.atom(body[4:4 + length].decode())), b""
         if kind == 98:                                                          # QueryExtension
             there = {b"SHAPE": self.shapes and SHAPES,
+                     b"MIT-S": self.shows and REFUSED, b"XFIXE": self.shows and REFUSED,
                      b"RANDR": self.monitors is not None and SCREENS,
                      b"SYNC": self.counters is not None and COUNTERS}.get(body[4:9]) or 0
             return 0, struct.pack("<BB", there > 0, there), b""
@@ -259,12 +282,19 @@ class Server:
                 value = self.counters[named[struct.unpack("<I", body)[0]]]
                 return 0, struct.pack("<iI", value >> 32, value & 0xFFFFFFFF), b""
             return 2                                                                      # BadValue
+        if kind == 73 and self.shows:                                                   # GetImage
+            left, top, width, height = struct.unpack_from("<4xhhHH", body)
+            each = self.shows.bits // 8
+            return self.shows.depth, struct.pack("<I", 0x21), b"".join(
+                padded(row[left * each:(left + width) * each])
+                for row in self.shows.rows[top:top + height])
         if kind not in (3, 14, 15, 20, 40, SHAPES if self.shapes else 3):
             return 1                                                                # BadRequest
         [number] = struct.unpack_from("<I", body)
         window = self.windows.get(number)
         if number == ROOT:
-            window = Window((0, 0, *self.size), self.holds)
+            window = Window((0, 0, *self.size), self.holds,
+                            depth=self.shows.depth if self.shows else 24)
         if window is None:
             return 9 if kind == 14 else 3                               # BadDrawable, BadWindow
         left, top, width, height = window.box

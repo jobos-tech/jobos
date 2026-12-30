@@ -132,6 +132,7 @@ class Display:
         for _ in range(number.value):
             self.library("xcb_screen_next", None, (c_void_p, byref(screens)))
         self.root = screens.root[0]
+        self.bgr0 = self._has_bgr0(setup, ctypes.string_at(screens.root, 40)[38])
         self.socket = socket.socket(
             fileno=os.dup(self.library("xcb_get_file_descriptor", c_int, ours)))
         self.socket.setblocking(True)
@@ -145,6 +146,19 @@ class Display:
         self.counter: bytes | None = None   # the question of `idle`, None until it is known
         self.hears = False          # whether the server says which windows come up
         self.came: set[int] = set()         # those that no window manager frames, since a look
+
+    def _has_bgr0(self, setup, depth) -> bool:
+        """Whether the pixels of a display with colors of `depth` bits are what ffmpeg calls `bgr0`:
+        blue, green, red and a byte that nobody uses. It is so nearly everywhere. A remote desktop
+        can have 16 bits, though, and a server on another kind of processor the other order. ffmpeg
+        decides it by the same three things, which the server says of itself (`setup`)."""
+        known = (c_void_p, setup)
+        forms = ctypes.string_at(
+            self.library("xcb_setup_pixmap_formats", c_void_p, known),
+            8 * self.library("xcb_setup_pixmap_formats_length", c_int, known))
+        bits = {forms[at]: forms[at + 1] for at in range(0, len(forms), 8)}
+        lowest_first = ctypes.string_at(setup, 40)[30] == 0
+        return depth in (24, 32) and bits.get(depth) == 32 and lowest_first
 
     def library(self, name, result, *arguments):
         """Call a function of `libxcb`. Each argument is given with its kind."""

@@ -20,9 +20,10 @@ from jobos import files
 from jobos.client.recorder import front, front_x11, linux, shared
 from tests import x_stand_in
 from tests.test_front_windows_feeder import GRABS, until
-from tests.test_recorder_windows import grabbing, picture
+from tests.test_recorder_windows import grabbing
 
-WITHOUT, WITH, PLAIN = picture(20), picture(200), front.plain(64, 48)
+SIZE = 64 * 48 * 4
+WITHOUT, WITH, PLAIN = bytes([20]) * SIZE, bytes([200]) * SIZE, front.plain(64, 48, bgr0=True)
 MINIMIZED = {"_NET_WM_STATE": ("_NET_WM_STATE_HIDDEN",)}
 
 
@@ -78,13 +79,13 @@ class Case(unittest.TestCase):
         window.drawn, window.holds = True, {**window.holds, "_NET_WM_STATE": ()}
         self.shown.touch()
 
-    def screen(self, pipe=None, encoder="libx264"):
+    def screen(self, pipe=None):
         """Run the feeder until it ends. Returns its exit code."""
         with mock.patch.object(linux, "grab_command", return_value=grabbing(
-                GRABS, self.shown, self.starts)), \
+                f"\n    SIZE = {SIZE}{GRABS}", self.shown, self.starts)), \
                 mock.patch.object(linux.sys, "stdout", mock.Mock(buffer=pipe)), \
                 contextlib.redirect_stderr(io.StringIO()):
-            return linux.screen(str(self.front), "ffmpeg", encoder, "10")
+            return linux.screen(str(self.front), "ffmpeg", "bgr0", "10")
 
 
 class Judged(Case):
@@ -106,7 +107,7 @@ class Judged(Case):
                              (front_x11.Display.idle, judge.look.__self__))
             self.assertIsNone(given.kwargs["until"])
             # As large as the pictures that are read from the grabbing program.
-            self.assertEqual(given.kwargs["plain"], front.plain(1366, 768))
+            self.assertEqual(given.kwargs["plain"], front.plain(1366, 768, bgr0=True))
             self.assertEqual(len(given.kwargs["plain"]), given.args[1])
             self.assertEqual([thread.is_alive() for thread in judge.threads], [False, False])
             with self.assertRaises(OSError):

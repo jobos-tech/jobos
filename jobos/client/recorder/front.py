@@ -194,11 +194,16 @@ def _without(part: tuple[int, int, int, int],
             if piece[0] < piece[2] and piece[1] < piece[3]]
 
 
-def plain(width: int, height: int) -> bytes:
+def plain(width: int, height: int, bgr0: bool = False) -> bytes:
     """The picture that stands in the place of those that are left out: one dark gray, as the
     feeders deliver a picture (NV12 in the range from 16 to 235), with nothing written on it. The
     words of the screen are read from the pictures, and every search for a word on this one would
-    find it."""
+    find it.
+
+    With `bgr0` it has the pixels of a screen, as the feeder of an X display delivers one: blue,
+    green, red and a byte that nobody uses. The film has the same gray of both."""
+    if bgr0:
+        return b"\x25\x25\x25\0" * (width * height)
     return b"\x30" * (width * height) + b"\x80" * (width * height // 2)
 
 
