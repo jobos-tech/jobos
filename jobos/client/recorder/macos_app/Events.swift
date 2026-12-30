@@ -38,13 +38,14 @@ struct There {
 ///
 /// A window is found in the list by its place. By its title it is where two have one place, and
 /// where it is at none that the browser tells: Stage Manager lists those at the side of the screen
-/// with the place of their small picture. A window can also be moved between the answer and the
-/// list. So none is taken for an ordinary one while a private one of the answer is `lost`, and for
-/// nothing while its title is that of a window of the other kind elsewhere.
+/// with the place of their small picture, and the browser tells where they are on the stage. A
+/// window can also be moved between the answer and the list. So none is taken for an ordinary one
+/// while a private one of the answer can be `lost`, and for nothing while its title is that of a
+/// window of the other kind elsewhere.
 ///
 /// `nothingYet` stands for one that the browser does not count among its windows, as a sheet or a
-/// message, which is known only where none is lost. A window that is not known is not in what this
-/// returns.
+/// message. That is known only where none is lost and none has its title. A window that is not
+/// known is not in what this returns. With the kinds that it finds as `known` it can find more.
 func kinds(_ open: Set<CGWindowID>, _ told: [Told], _ there: [There],
            _ known: (CGWindowID) -> Said?) -> [CGWindowID: Said] {
     /// Both round to whole points, and not always to the same one.
@@ -54,9 +55,12 @@ func kinds(_ open: Set<CGWindowID>, _ told: [Told], _ there: [There],
             && abs(one.top + one.height - other.top - other.height) < 2
     }
     let new = there.filter { known($0.number) == nil }
-    func isLost(_ told: Told) -> Bool { !new.contains { same($0.box, told.box) } }
     // Those that are known stand for themselves, and what is left is of the others.
     var rest = told, away: [There] = []
+    /// Whether the list has fewer windows at this place than the browser tells.
+    func isLost(_ one: Told) -> Bool {
+        new.filter { same($0.box, one.box) }.count < rest.filter { same($0.box, one.box) }.count
+    }
     for one in there where known(one.number) != nil {
         let isPrivate = known(one.number) == .itIsPrivate
         let places = rest.indices.filter {
@@ -72,20 +76,23 @@ func kinds(_ open: Set<CGWindowID>, _ told: [Told], _ there: [There],
             $0.isPrivate == isPrivate && $0.title == one.title && isLost($0)
         }) { rest.remove(at: place) }
     }
-    let lost = rest.filter(isLost)
+    let isAnyLost = rest.contains(where: isLost)
+    let isPrivateLost = rest.contains { $0.isPrivate && isLost($0) }
     var found: [CGWindowID: Said] = [:]
     for one in new where open.contains(one.number) {
         let here = rest.filter { same($0.box, one.box) }
-        if here.isEmpty && lost.isEmpty { found[one.number] = .nothingYet }
+        let named = rest.filter { $0.title == one.title }
+        if here.isEmpty && named.isEmpty && !isAnyLost { found[one.number] = .nothingYet }
+        let hereNamed = here.filter { $0.title == one.title }
         let isOneKind = Set(here.map(\.isPrivate)).count == 1
-        let fits = isOneKind ? here
-            : (here.isEmpty ? lost : here).filter { $0.title == one.title }
+        let fits = isOneKind ? here : here.isEmpty ? named : hereNamed
         guard Set(fits.map(\.isPrivate)).count == 1, let isPrivate = fits.first?.isPrivate,
-              here.contains(where: { $0.title == one.title }) || !rest.contains(where: {
-                  $0.title == one.title && $0.isPrivate != isPrivate
-              }) else { continue }
+              !hereNamed.isEmpty || !named.contains(where: { $0.isPrivate != isPrivate })
+        else { continue }
         if isPrivate { found[one.number] = .itIsPrivate }
-        else if !lost.contains(where: \.isPrivate) { found[one.number] = .ordinary }
+        else if !isPrivateLost && (!here.isEmpty || named.contains(where: isLost)) {
+            found[one.number] = .ordinary
+        }
     }
     return found
 }
@@ -252,7 +259,12 @@ func marks(_ windows: [Window], _ events: Set<String>) -> [CGWindowID: String] {
         switch soon({ tells(process, asks: false) }) {
         case .refused: continue
         case .windows(let told, let there):
-            let found = kinds(open, told, there) { _ in nil }
+            var found: [CGWindowID: Said] = [:]
+            for _ in 0..<3 {
+                found.merge(kinds(open, told, there) {
+                    found[$0] == .nothingYet ? nil : found[$0]
+                }) { $1 }
+            }
             for one in open {
                 marks[one] = found[one].map { $0 == .itIsPrivate ? "private" : "ordinary" }
                     ?? "perhaps private"
