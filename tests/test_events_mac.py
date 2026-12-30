@@ -350,6 +350,14 @@ STORIES = [
           written(0.05, 0.95) + written(1.85, 3.95), 3.99, wants=True, asked=[
               [0.0, GNU, [1]], *([round(1 + 0.15 * times, 2), GNU, [4]] for times in range(10)),
               [3.4, GNU, [4]]]),
+    story("windows that are there when the person says yes are waited for as new ones are",
+          [browses(SECRET, PAGE, listed=LISTED, answers={GNU: 0.3}), *stream(0.05, 2.95),
+           (2.0, {"list": TELLS}), (2.42, WITHOUT_SECRET)],
+          written(0.05, 1.95) + written(2.55, 2.95), 2.99, wants=False,
+          asked=[[2.0, GNU, [1, 2]]]),
+    story("a change of the list that asks no other browser has nobody wait",
+          [browses(SHEET, PAGE), *stream(1.05, 2.95), (2.0, {"list": {**TELLS, "apps": [EDITOR]}}),
+           (2.0, {"windows": [SHEET, PAGE]})], written(1.05, 2.95), 2.99, wants=True),
     story("a private window that comes to the place of an ordinary one while both are new is not "
           "taken for that one",
           [browses(tells(GNU, "Mail", 2, PRIVATE, front=True, **ELSEWHERE),

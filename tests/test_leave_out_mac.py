@@ -469,7 +469,7 @@ STORIES += [
           written(0.05, 1.95), 1.99, wants=False, looks=2, asked=[], looked=0, browsers={}),
     story("the permission counts from the moment at which it is there",
           [hears(SECRET, NOTES, allowed=False), *stream(0.05, 2.55), (1.02, {"hears": True})],
-          written(0.05, 1.05) + [[1.1, "plain"]], 2.59, wants=True, asked=[[1.05, OWL, [1, 2]]]),
+          written(0.05, 0.95) + [[2.1, "plain"]], 2.59, wants=True, asked=[[1.05, OWL, [1, 2]]]),
     story("and until it is taken away",
           [hears(SECRET, NOTES), (0.0, WITHOUT_SECRET), *stream(0.05, 2.55),
            (1.02, {"hears": False})],

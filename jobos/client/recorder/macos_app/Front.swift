@@ -152,10 +152,10 @@ struct List: Equatable {
         marks[app.lowercased()] != nil || isAsked(app)
     }
 
-    /// Whether it is a browser that is asked which of its windows are private.
-    private func isAsked(_ app: String) -> Bool {
-        asked[app.lowercased()] != nil || events.contains(app.lowercased())
-    }
+    /// The browsers that are asked which of their windows are private.
+    var everyAsked: Set<String> { events.union(asked.keys) }
+
+    private func isAsked(_ app: String) -> Bool { everyAsked.contains(app.lowercased()) }
 
     /// Whether a browser says that its window is a private one: where it is asked, and otherwise in
     /// the title. One that has not said it in time counts as one.
@@ -546,6 +546,9 @@ final class Judge {
     @discardableResult func take(_ list: List?) -> Bool {
         lock.withLock {
             guard let list, list != self.list else { return false }
+            // Of a browser that is asked from now on nobody knows yet what its windows are, so
+            // they count as new ones.
+            if !list.everyAsked.isSubset(of: self.list?.everyAsked ?? []) { born = [:] }
             self.list = list
             count()
             return true
