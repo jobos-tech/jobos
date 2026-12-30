@@ -105,6 +105,7 @@ class StandIn:
 
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1" if keeps else "HTTP/1.0"
+            timeout = 10        # a test that fails can leave its connection open, and has to end
 
             def do_GET(self):
                 stand_in.reply(self, "GET")

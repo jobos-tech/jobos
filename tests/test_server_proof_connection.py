@@ -117,11 +117,8 @@ class InAll(Asks):
         listener = socket.create_server(("127.0.0.1", 0))
 
         def sends():
-            while True:
-                try:
-                    peer, _ = listener.accept()
-                except OSError:
-                    return
+            while not over.is_set():        # closing a listener wakes nobody who waits at it
+                peer, _ = listener.accept()
                 with peer:
                     try:
                         for at in range(len(says)):
@@ -133,15 +130,15 @@ class InAll(Asks):
                     except OSError:
                         pass
 
-        thread = threading.Thread(target=sends)
+        thread = threading.Thread(target=sends, daemon=True)
         thread.start()
 
         def ends():
             over.set()
             with socket.socket() as last:       # or it waits for the next one
                 last.connect_ex(listener.getsockname())
-            listener.close()
             thread.join(10)
+            listener.close()
 
         self.addCleanup(ends)
         return listener.getsockname()[1]
