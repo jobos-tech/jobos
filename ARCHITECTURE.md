@@ -2295,10 +2295,12 @@ a line that was typed over ten minutes is one place. It ends at a picture that l
 not be read, at a recording that has one of the words nowhere, is not read or was given up, at a
 time that was deleted, and where no recording began within ten seconds after one that ended. A
 picture that still waits for its reading ends nothing. A place has its pairing and its times. Of its
-last picture it has the exact moment, the title of the window, by the rules of the text of a
-stretch, and the first three lines beside the title that have one of the words, each with its box.
-The boxes are in the measures of the recorded picture, so a place also has the width and the height
-of that (`size`): `frame` gives the picture in another width where it is asked for one.
+last picture it has the exact moment, the title, and the first three lines beside the title that
+have one of the words, each with its box. The title is the topmost row of that picture without the
+lines of the desktop. It is not taken from another picture of the same scene, which can be of
+another application. The boxes are in the measures of the recorded picture, so a place also has the
+width and the height of that (`size`): `frame` gives the picture in another width where it is asked
+for one.
 
 A recorder begins a file before it ends the one before, so two recordings of a pairing can both hold
 some seconds. For everything that is said of the words, those seconds count for the later recording

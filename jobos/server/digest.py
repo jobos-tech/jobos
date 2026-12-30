@@ -247,22 +247,20 @@ def tell(asked: dict, room: int = ROOM) -> str:
 
 
 def heading(pictures: list[dict], at: float) -> dict:
-    """What the search says of the picture that was taken at `at`: `title`, the title of the scene
-    in which it stands, and `own`, the places in its `lines` of those that stand in a row with the
-    title's text.
+    """What the search says of the picture that was taken at `at`: `title`, its topmost row, and
+    `own`, the places in its `lines` of those that stand in a row with that text.
 
     `pictures` are those of one computer around that moment, in the form and the order in which
-    `tell` is given them, and one of them was taken at exactly `at`. The title is `(no words)` where
-    the scene's first picture has no row, and `own` is empty where no row of the picture has the
-    title's text. Nothing of `pictures` is changed.
+    `tell` is given them, and one of them was taken at exactly `at`. The desktop's own lines are
+    learned from them. The title is the picture's own and not that of its scene: two pictures are
+    one scene by how much they have in common, and can be of two applications. It is `(no words)`,
+    and `own` is empty, where the picture has no row. Nothing of `pictures` is changed.
     """
-    scenes = _scenes(pictures)
-    desktop = _desktop(scenes)
-    scene, picture = next((scene, picture) for scene in scenes for picture in scene
-                          if picture["at"] == at)
-    title = _title(_rows(scene[0]["lines"], desktop))
+    desktop = _desktop(_scenes(pictures))
+    rows = _rows(next(one for one in pictures if one["at"] == at)["lines"], desktop)
+    title = _title(rows)
     return {"title": title,
-            "own": sorted(place for row in _rows(picture["lines"], desktop)
+            "own": sorted(place for row in rows
                           if notes.compared(row.text) == notes.compared(title)
                           for place in row.lines)}
 
@@ -423,7 +421,7 @@ def _rows(lines: list[dict], desktop: dict[str, list[tuple[int, int, int, int]]]
 
 
 def _title(rows: list[_Row]) -> str:
-    """The title of a scene whose first picture has these rows."""
+    """The title of a picture with these rows, and of a scene that begins with it."""
     return rows[0].text if rows else NO_WORDS
 
 

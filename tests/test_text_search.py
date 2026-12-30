@@ -417,13 +417,14 @@ class WhatIsSaidOfAPlace(Case):
         self.assertEqual([(place["title"], place["lines"], place["more_lines"])
                           for place in self.places("south")], [("south.md", [], 0)])
 
-    def test_its_title_is_that_of_the_scene_in_which_its_last_picture_stands(self):
-        """A menu that was opened over a window gives it no new title."""
+    def test_its_title_is_that_of_its_last_picture(self):
+        """And not of one that shows much the same, which can be of another application."""
         said = "The count of the north shelves began on Monday"
-        self.shown(T0, (0, ["north.md - Notes", said]), (60, ["A menu", "", said]), ended=T0 + 120)
-        [place] = self.places("menu")
+        self.shown(T0, (0, ["Inbox", said]), (60, ["north.md - Notes", "", said]), ended=T0 + 120)
+        [place] = self.places("monday")
+        self.assertEqual((place["from"], place["to"]), (T0, T0 + 120))
         self.assertEqual(place["title"], "north.md - Notes")
-        self.assertEqual([one["text"] for one in place["lines"]], ["A menu"])
+        self.assertEqual([one["text"] for one in place["lines"]], [said])
 
     def test_the_title_is_learned_from_an_hour_before_the_moment_to_an_hour_after_it(self):
         """Four scenes tell a panel from the title of a window. Two of them lie an hour away."""

@@ -164,6 +164,16 @@ class InAnApplication(Case):
         [place] = self.places("one", app="calc")
         self.assertEqual((place["at"], place["title"]), (T0 + 61.5, "one b"))
 
+    def test_a_place_has_no_title_of_another_application(self):
+        """Two windows that show much the same are one scene in the text of a stretch, and that has
+        the title of its first picture."""
+        said = "The count of the north shelves began on Monday"
+        self.shown(T0, (0, ["Inbox", "", said]), (60, ["north-shelves.ods", "", said]),
+                   ended=T0 + 120)
+        self.noted((0, MAIL), (60, SHEET), end=120)
+        for app, title in (("calc", "north-shelves.ods"), ("mail", "Inbox")):
+            self.assertEqual([place["title"] for place in self.places("count", app=app)], [title])
+
     def test_each_computer_has_a_log_of_its_own(self):
         laptop = self.paired("laptop")
         for client in (self.studio, laptop):

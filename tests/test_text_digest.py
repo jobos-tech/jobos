@@ -591,12 +591,13 @@ class WhatIsNotWords(Case):
 
 
 class Heading(Case):
-    def test_a_picture_in_the_middle_of_a_scene_has_the_title_of_the_first_one(self):
-        pictures = [shot(0, 60, "Notes", "the same in all of them"),
-                    shot(60, 120, "A menu", "the same in all of them"),
-                    shot(120, 180, "Another menu", "the same in all of them")]
-        for picture in pictures:
-            self.assertEqual(digest.heading(pictures, picture["at"])["title"], "Notes")
+    def test_a_picture_has_the_title_that_it_shows_and_none_of_another_one(self):
+        """The three are one scene, whose title in the text is that of the first."""
+        pictures = [shot(60 * number, 60 * number + 60, title, "the same in all of them")
+                    for number, title in enumerate(("Notes", "Mail", "Table"))]
+        self.assertEqual(titles(*pictures), ["Notes"])
+        for picture, title in zip(pictures, ("Notes", "Mail", "Table")):
+            self.assertEqual(digest.heading(pictures, picture["at"]), {"title": title, "own": [0]})
 
     def test_with_four_scenes_the_line_of_the_desktop_is_no_title_and_with_three_it_is(self):
         panel = [[line("Files", 4, 0)]] * 4
@@ -609,14 +610,9 @@ class Heading(Case):
         pictures = [shot(0, 60, line("Mail", 34, 900), line("the same in both", 400),
                          line("Notes", 30, 200)),
                     shot(60, 120, line("the same in both", 400), line("MAIL", 90, 900),
-                         line("A menu", 4), line("notes", 88, 200), line("Mail", 700))]
-        for at, own in ((T0, [0, 2]), (T0 + 60, [1, 3])):
-            self.assertEqual(digest.heading(pictures, at), {"title": "Notes | Mail", "own": own})
-
-    def test_own_is_empty_where_the_picture_does_not_have_the_title(self):
-        pictures = [shot(0, 60, "Notes", "the same in both"),
-                    shot(60, 120, "A menu", "the same in both")]
-        self.assertEqual(digest.heading(pictures, T0 + 60), {"title": "Notes", "own": []})
+                         line("Notes | Mail", 700), line("notes", 88, 200), line("Mail", 800))]
+        for at, title, own in ((T0, "Notes | Mail", [0, 2]), (T0 + 60, "notes | MAIL", [1, 2, 3])):
+            self.assertEqual(digest.heading(pictures, at), {"title": title, "own": own})
 
     def test_a_picture_without_words_has_no_title(self):
         pictures = [shot(0, 60, "Notes"), shot(60, 120), shot(120, 180, "Mail")]
