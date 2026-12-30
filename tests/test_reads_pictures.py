@@ -12,7 +12,7 @@ from unittest import mock
 
 from jobos import cli, hermes
 from jobos.hermes_plugin import tools
-from jobos.server import timeline
+from jobos.server import page, timeline
 from tests.test_job_cli import CommandCase
 from tests.test_mcp_tools import Served, registered
 from tests.test_reads_requests import Case
@@ -53,6 +53,17 @@ class AtTheListener(Case):
         key = self.service.page.exchange(self.service.page.ticket())
         self.assertEqual(self.asked(200, token=key, Host=f"127.0.0.1:{self.address[1]}"),
                          b"a picture")
+
+    def test_a_recording_with_the_picture_is_refused_as_the_picture_is(self):
+        """No tool asks for one, and a program that knows the address could."""
+        key = self.service.page.exchange(self.service.page.ticket())
+        by_page = {"token": key, "Host": f"127.0.0.1:{self.address[1]}"}
+        with mock.patch.object(page, "played", return_value={"a": "recording"}):
+            for on, status in ((True, 200), (False, 409)):
+                self.pictures(on)
+                answer = json.loads(self.agent(f"play?at={T0}", status=status))
+                self.assertEqual(answer.get("error"), None if on else "pictures_off")
+                self.agent(f"play?at={T0}", **by_page)
 
     def test_the_switch_is_that_of_the_job_and_stops_nothing_but_pictures(self):
         self.store.add_job("globex")

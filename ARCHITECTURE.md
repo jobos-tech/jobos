@@ -2805,13 +2805,13 @@ where there is no such line.
 
 The setting `agent_pictures` of a job is a switch that keeps the pictures of the screens from
 agents. The server holds it and not the tool, because an older copy of the plugin does not know it.
-While it is off, `frame` is refused to everybody but the page with the error `pictures_off`, and
-`jobos_screen` says that the person gives agents no pictures and which tools have the words. The
-status is 409: of a 403 the plugin says that JobOS failed, and an agent can give up all of the tools
-after a few of those. The server's sentence names no command, because an agent that can use a
-terminal could run it. An older JobOS would not know the setting and would hand the pictures out, so
-the records have a step for it that changes nothing in them, and an older JobOS does not open them
-afterward.
+While it is off, `frame` and `play` are refused to everybody but the page with the error
+`pictures_off`, and `jobos_screen` says that the person gives agents no pictures and which tools
+have the words. The status is 409: of a 403 the plugin says that JobOS failed, and an agent can give
+up all of the tools after a few of those. The server's sentence names no command, because an agent
+that can use a terminal could run it. An older JobOS would not know the setting and would hand the
+pictures out, so the records have a step for it that changes nothing in them, and an older JobOS
+does not open them afterward.
 
 Tried on Debian 13 with a server, its commands and `jobos mcp` as programs of their own in a home of
 their own. A script opened `jobos mcp` under the name of Claude Code and used seven of its tools:

@@ -963,9 +963,10 @@ jobos server job set acme --agent-pictures off
 keeps the pictures of the screens from the agents of a job and leaves them the words. From the next
 question on, also in a chat that is under way, `jobos_screen` gives no picture. It says that you
 give agents none, and that `jobos_activity` and `jobos_search` still have the words that stood on
-the screens. Every other program that asks the server with the owner token is refused the picture as
-well. The switch is on until you turn it off, and `--agent-pictures on` gives the pictures again.
-The view Settings of the server's page has it as "The picture tool for agents".
+the screens. Every other program that asks the server with the owner token for the picture of a
+moment, or for the recording that holds it, is refused as well. The switch is on until you turn it
+off, and `--agent-pictures on` gives the pictures again. The view Settings of the server's page has
+it as "The picture tool for agents".
 
 You still see the pictures on the page, and `jobos server frame` still cuts them out for you. This
 is no fence either, because an agent that can use a terminal can run that command. An agent keeps

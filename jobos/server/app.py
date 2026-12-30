@@ -889,6 +889,8 @@ class Handler(BaseHTTPRequestHandler):
                 return 201, page.ticket(self)
             match = re.fullmatch(r"/v1/owner/jobs/([^/]+)/play", path)
             if method == "GET" and match:
+                if not self.of_page:
+                    job_settings.give_a_picture(service.store, match.group(1))
                 return 200, page.played(self, match.group(1), parse_qs(url.query))
         answer = page.route(self, method, path)
         if answer is not None:
