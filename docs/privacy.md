@@ -290,9 +290,14 @@ makes its files and directories closed to them. What an earlier JobOS has left o
 the server or the recorder starts, and the log says of how many files that was so. The three
 directories themselves, the settings files that you write and whatever is not JobOS's keep the
 rights that they have. A program of others that JobOS starts for you, such as Hermes, `uv` or your
-browser, makes its files as it does without JobOS. On Windows a file has the rights of the directory
-in which it is made, and what is below `%LOCALAPPDATA%` is for you, the system and the
-administrators.
+browser, makes its files as it does without JobOS.
+
+On Windows a file has its rights from the directory in which it is made, and JobOS makes the three
+directories for your account, the system and the administrators alone. A folder that you copy to
+another place has the rights of that place, and at the top of a disk other accounts can read and
+change what is there. Where one of the three directories is open to others, the server and the
+recorder close it when they start, with all that is in it, and `jobos client status` says so once.
+The directory around the three stays as it is.
 
 The owner token is the key to everything the server keeps: whoever holds it can ask the server for
 the recordings, the pictures of the screen and the words on them, the transcripts, the notes, the

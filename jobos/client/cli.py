@@ -879,8 +879,8 @@ def _status(args: argparse.Namespace) -> int:
     entered = connect.told(dirs)
     if entered:
         print(entered)
-    if outdated := newer.line(dirs):
-        print(outdated)
+    for line in filter(None, (own_files.told_of_closing(dirs), newer.line(dirs))):
+        print(line)
     return 0
 
 

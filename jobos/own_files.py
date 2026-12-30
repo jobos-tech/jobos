@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import contextlib
 import enum
+import json
 import logging
 import os
 import re
@@ -27,7 +28,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from jobos import paths, ring
+from jobos import files, paths, ring, windows_rights
 
 log = logging.getLogger(__name__)
 
@@ -193,7 +194,7 @@ TABLE: dict[str, tuple[Row, ...]] = {
         _replaced(r"portal-token(?:s\.json)?", Class.WORKING),
         _replaced(r"deletions\.json", Class.WORKING),
         _directory("(?:deletions|ring-kept)", Class.WORKING, Row(r"recorder\.lock", Class.WORKING)),
-        _replaced(r"(?:update|helper|newer|told)\.json", Class.WORKING),
+        _replaced(r"(?:update|helper|newer|told|closed)\.json", Class.WORKING),
         # What JobOS has entered into the settings of AI agents (`jobos.connect`).
         _replaced(r"agent-entries\.json", Class.WORKING),
         Row(r"update\.window", Class.WORKING),
@@ -275,11 +276,14 @@ def close_to_others(dirs: paths.Dirs) -> int:
     Those at the top of the three directories are, and with a directory all that is below it. The
     three themselves are the person's to arrange and stay as they are. So does what JobOS has not
     made: what the table does not know, a link and what it leads to, the settings that a person
-    writes and what the passes keep. On Windows a mode says nothing, and nothing is changed there.
+    writes and what the passes keep. On Windows a file has its rights from the directory in which it
+    is made, and there the three themselves are closed (`_close_on_windows`).
 
     What cannot be closed stays as it is. There are disks that keep no rights of files."""
+    if os.name != "posix":
+        return _close_on_windows(dirs)
     closed = 0
-    for name, rows in TABLE.items() if os.name == "posix" else ():
+    for name, rows in TABLE.items():
         top = getattr(dirs, name)
         with contextlib.suppress(OSError):
             for entry in os.scandir(top) if os.stat(top).st_mode & _OTHERS else ():
@@ -300,6 +304,42 @@ def close_to_others(dirs: paths.Dirs) -> int:
 
 
 _OTHERS = stat.S_IRWXG | stat.S_IRWXO
+
+
+def _close_on_windows(dirs: paths.Dirs) -> int:
+    """Close each of the three directories that is open to other accounts. JobOS makes them closed,
+    and so one was copied to where it is, or made by the person. A note of it waits for the next
+    `jobos client status` (`told_of_closing`)."""
+    closed = []
+    for top in (dirs.config, dirs.data, dirs.state):
+        try:
+            if top.is_dir() and windows_rights.close(top):
+                closed.append(str(top))
+        except OSError as error:
+            log.warning("other accounts of this computer can read %s, and that could not be "
+                        "changed: %s", top, _words(error))
+    if closed:
+        log.info("closed to the other accounts of this computer: %s", ", ".join(closed))
+        with contextlib.suppress(OSError):
+            files.write_json(files.private_dir(dirs.state) / _CLOSED, closed)
+    return len(closed)
+
+
+_CLOSED = "closed.json"
+
+
+def told_of_closing(dirs: paths.Dirs) -> str:
+    """The sentence for the person about directories that a start has closed, once; else an empty
+    one."""
+    note = dirs.state / _CLOSED
+    try:
+        closed = json.loads(note.read_text(encoding="utf-8"))
+        note.unlink()
+    except (OSError, ValueError):
+        return ""
+    return (f"Other accounts of this computer could read what JobOS keeps in {', '.join(closed)}. "
+            "A folder that is copied to another place has the rights of that place. JobOS has "
+            "closed it to them now.")
 
 
 class _Walk:

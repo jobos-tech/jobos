@@ -4763,6 +4763,18 @@ directory that is closed. The three directories themselves stay as they are, and
 settings that a person writes, what the passes keep and what the table does not know. An access list
 beside the mode of a file is not looked at.
 
+On Windows a mode says nothing, and a file has its rights from the directory in which it is made.
+Python makes a directory with the mode 0o700 there so that it takes none from the one above it: the
+system, the administrators and the account have all of them, and so it is below. It does so since
+3.11.10, 3.12.4 and 3.13. A folder that a person copies to another place does not keep that, and an
+older Python has not done it. At the top of a disk every account can read and change what is copied
+there. So the same look at a start asks Windows who is granted something in each of the three
+directories (`jobos/windows_rights.py`). Where that is anybody else, one call of `icacls` leaves the
+rights to those three, by the numbers of the accounts, because their names are in the language of
+the Windows. The files below have them from the directory. The log says so, and `jobos client
+status` does once, from the note `closed.json`. Where a disk keeps no rights, the log has a warning
+at each start. The directory above the three is never touched.
+
 ### Where programs are looked for
 
 On Windows a program that is named without its directory is looked for first in the directory in

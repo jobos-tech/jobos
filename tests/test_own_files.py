@@ -83,6 +83,7 @@ WORKING = {
         "what the helper application was built from": "helper.json",
         "what the last look for a newer JobOS found": "newer.json",
         "what a person was told of the recording": "told.json",
+        "that a start has closed the directories on Windows": "closed.json",
         "what JobOS has entered into AI agents": "agent-entries.json",
     },
     "config": {
@@ -163,7 +164,8 @@ WRITTEN_ANEW = {
               "front/icon.json", "front/replies.json", "front/icon.png", "icon.log.pid",
               "allow-screen.request", "portal-token", "portal-tokens.json", "deletions.json",
               "update.json",
-              "helper.json", "newer.json", "told.json", "agent-entries.json"),
+              "helper.json", "newer.json", "told.json", "closed.json",
+              "agent-entries.json"),
     "data": ("ring/status.json", "ring/tracks.json", "jobs/acme/meetings/20260314T1015-0123.json",
              "jobs/acme/meetings/20260314T1015-0123.txt"),
     "config": ("client.json", "reader.json", "owner-token", "agents.json", "look.json",
