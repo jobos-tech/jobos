@@ -173,8 +173,8 @@ struct List: Equatable {
             && first[window.app.lowercased()]?.contains(window.title) ?? false
     }
 
-    /// Whether a window of a browser is known for an ordinary one. One that never says what it is
-    /// can belong to a private one, as a sheet does.
+    /// Whether a window is known for none that a browser calls private. One that never says what it
+    /// is can belong to one that is left out, as a sheet does.
     func isOrdinary(_ window: Window) -> Bool {
         isAsked(window.app) ? window.said == .ordinary
             : !window.title.isEmpty && !isPrivate(window)
@@ -419,6 +419,9 @@ final class Looks {
 /// leaves the browser out but for the windows that are known for ordinary ones (`kept`). So its
 /// next private window is in no picture from the beginning. Its next ordinary one is in it once
 /// the filter lets it in, and its menus and tips are not before the last private one has gone.
+/// So it is with a window of any application that is left out for words in its title. It stays left
+/// out for two seconds after they have gone from there (`hasWords`): a browser can show the old
+/// page until the next one of the site is there, with the address of that one in the title.
 ///
 /// The film stands still for a second at the most while a new window of a browser has not said what
 /// it is, and while the filter does not leave a new private one out yet. After that second the
@@ -433,6 +436,9 @@ final class Judge {
     static let cutSeconds = 0.1
     /// How long the film stands still at the most for a new window of a browser (`HOLD_SECONDS`).
     static let holdSeconds = 1.0
+    /// How long a window stays left out in all once the words of the list have gone from its title
+    /// (`TITLE_SECONDS`).
+    static let titleSeconds = 2.0
     /// A window, by its process and its number.
     private struct Seen: Hashable {
         let process: pid_t, number: CGWindowID
@@ -459,8 +465,10 @@ final class Judge {
     // Of the browsers whose windows the filter tells apart: the windows that it lets through, and
     // those that it is to let through by the last look.
     private var kept: [pid_t: Set<CGWindowID>] = [:], wanted: [pid_t: Set<CGWindowID>] = [:]
-    private var privates: Set<CGWindowID> = []      // the private windows that the last look saw
-    private var last: [pid_t: Double] = [:] // when a look saw one of its browser last
+    // The windows that the last look saw of those that the filter is to leave out by themselves.
+    private var privates: Set<CGWindowID> = []
+    private var last: [pid_t: Double] = [:] // when a look saw one of its application last
+    private var worded: [CGWindowID: Double] = [:]  // when words of the list were in a title last
     private var born: [CGWindowID: Double] = [:]    // when a look saw each window first
     private var waited: [Seen: Double] = [:]        // when the film did last for one of a browser
     private var seen: [Seen: Double] = [:]  // when a look saw a window last that a picture can show
@@ -540,8 +548,8 @@ final class Judge {
     /// Whether a window is left out by the list, or because its process is of an application of it.
     fileprivate func isOut(_ window: Window, _ now: Double) -> Out {
         lock.withLock {
-            guard let list, !waits(window, now) else { return .notYetKnown }
-            return list.names(window) || ours.contains(window.process) ? .yes : .no
+            guard list != nil, !waits(window, now) else { return .notYetKnown }
+            return isNamed(window, now) || ours.contains(window.process) ? .yes : .no
         }
     }
 
@@ -602,26 +610,46 @@ final class Judge {
         leavesOut == processes && lock.withLock { kept == keeping }
     }
 
-    /// The processes of the browsers that have a private window among `windows`, each with the
-    /// numbers of those that are known for ordinary ones. So it is for half a second after a
-    /// private one has gone, whose last picture can be on its way. An application of the list is no
-    /// such browser: all of it is left out.
+    /// Whether words of the list are in the title of the window, or were so until a moment ago.
+    private func hasWords(_ window: Window, _ now: Double) -> Bool {
+        list?.catches(window) ?? false
+            || now - (worded[window.number] ?? -.infinity) < Judge.titleSeconds
+    }
+
+    /// Whether the window is one to be left out.
+    private func isNamed(_ window: Window, _ now: Double) -> Bool {
+        list?.names(window) ?? false || hasWords(window, now)
+    }
+
+    /// The processes of the applications that have a window among `windows` that is left out by
+    /// itself, a private one or one for its title, each with the numbers of those that are known
+    /// for others. So it is for half a second after the last such window has gone, whose last
+    /// picture can be on its way. An application of the list is none of them, because all of it is
+    /// left out.
     ///
-    /// It counts for every process of such a browser. macOS 27.2 leaves out an application and not
-    /// a process, and the ordinary windows of another one would be missing.
+    /// It counts for every process of such an application. macOS 27.2 leaves out an application
+    /// and not a process, and the other windows of another one would be missing.
     func apart(_ windows: [Window]) -> [pid_t: Set<CGWindowID>] {
         lock.withLock { apart(windows, clock()) }
     }
 
     private func apart(_ windows: [Window], _ now: Double) -> [pid_t: Set<CGWindowID>] {
         guard let list else { return [:] }
-        let known = windows.filter { list.knows($0.app) && !list.has($0.app) }
-        let browsers = Set(known.filter {
-            list.isPrivate($0) || now - (last[$0.process] ?? -.infinity) < Judge.goneSeconds
+        let known = windows.filter {
+            (list.knows($0.app) || !list.titles.isEmpty) && !list.has($0.app)
+                && !ours.contains($0.process)
+        }
+        let these = Set(known.filter {
+            isNamed($0, now) || now - (last[$0.process] ?? -.infinity) < Judge.goneSeconds
         }.map(\.app))
-        return Dictionary(grouping: known.filter { browsers.contains($0.app) }, by: \.process)
+        return Dictionary(grouping: known.filter { these.contains($0.app) }, by: \.process)
             .mapValues { all in
-                Set(all.filter { list.isOrdinary($0) && !waits($0, now) }.map(\.number))
+                // Of a browser only what macOS names as its own can be asked what it is.
+                let isBrowser = all.contains { list.knows($0.app) }
+                return Set(all.filter {
+                    list.isOrdinary($0) && !hasWords($0, now) && !waits($0, now)
+                        && (!isBrowser || list.knows($0.app))
+                }.map(\.number))
             }
     }
 
@@ -727,30 +755,38 @@ final class Judge {
         (names, shown, uncut) = ([], false, false)
         if let windows, let list {
             born = Dictionary(windows.map { ($0.number, born[$0.number] ?? now) }) { one, _ in one }
-            let hidden = windows.filter { !list.has($0.app) && list.isPrivate($0) }
+            for one in windows where list.catches(one) { worded[one.number] = now }
+            worded = worded.filter {
+                !list.titles.isEmpty && now - $0.value < Judge.titleSeconds
+            }
+            let hidden = windows.filter { !list.has($0.app) && isNamed($0, now) }
             privates = Set(hidden.map(\.number))
-            let browsers = Set(hidden.map(\.app))
-            for one in windows where browsers.contains(one.app) { last[one.process] = now }
+            let these = Set(hidden.map(\.app))
+            for one in windows where these.contains(one.app) { last[one.process] = now }
             wanted = apart(windows, now)
-            for one in leftOut(windows, list, screen).map({ windows[$0] }) {
-                let isPrivate = !list.has(one.app) && list.isPrivate(one)
-                let kind = list.has(one.app) ? "" : !isPrivate ? " (by its title)"
+            for (place, one) in windows.enumerated()
+            where isNamed(one, now) && canBeSeen(place, windows, screen) {
+                let isWhole = list.has(one.app)     // or it is this window alone
+                let kind = isWhole ? "" : !list.isPrivate(one) ? " (by its title)"
                     : one.said == .untold ? " (perhaps private)" : " (private)"
                 let name = (one.name.isEmpty ? one.app : one.name) + kind
                 if !names.contains(name) { names.append(name) }
                 if isOut(one, taken) { continue }
-                if isPrivate && now - (born[one.number] ?? now) < Judge.holdSeconds {
+                if !isWhole && now - (born[one.number] ?? now) < Judge.holdSeconds {
                     waited[Seen(one)] = now
                     continue
                 }
-                (shown, seen[Seen(one)]) = (true, now)
-                if list.has(one.app) && cut[one.process] == nil { uncut = true }
+                shown = true
+                // The words were in its title last at `worded`, and two seconds are all it gets.
+                seen[Seen(one)] = list.names(one) ? now
+                    : (worded[one.number] ?? now) + Judge.titleSeconds - Judge.goneSeconds
+                if isWhole && cut[one.process] == nil { uncut = true }
             }
             for one in windows {
                 if waits(one, now) {
                     if one.box.within(screen).isEmpty || isOut(one, taken) { continue }
                     waited[Seen(one)] = now
-                } else if !list.names(one) { waited[Seen(one)] = nil }     // it is an ordinary one
+                } else if !isNamed(one, now) { waited[Seen(one)] = nil }   // it is an ordinary one
             }
         }
         if !error.isEmpty { seen[Judge.unknown] = now }

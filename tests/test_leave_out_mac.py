@@ -119,6 +119,7 @@ LISTED = {"apps": [VAULT], "titles": []}
 WORK = [window(EDITOR, WHOLE, front=True)]
 OPEN = [window(VAULT, [100, 100, 400, 300], front=True), window(EDITOR, WHOLE)]
 IN_FRONT = {"app": EDITOR, "name": "Editor"}
+MOVED = {**window(BROWSER, [600, 0, 900, 900], title="Example Bank"), "number": 1}
 
 
 def story(says, steps, film, until, **told):
@@ -197,7 +198,7 @@ STORIES = [
     story("a word of a title is looked for with each picture, whatever runs",
           [begin({"apps": [], "titles": ["example bank"]}, running=[]), *stream(0.05, 2.35),
            (1.32, {"windows": [window(BROWSER, WHOLE, title="Example Bank - Browser")]}),
-           (1.62, {"windows": [window(BROWSER, WHOLE, title="Example news - Browser")]})],
+           (1.62, {"windows": []})],
           written(0.05, 1.25) + [[1.35, "plain"]] + written(2.15, 2.35), 2.39),
     story("a window whose application macOS did not tell of is found within a second",
           [begin(running=[]), *stream(0.05, 2.35), (0.42, {"windows": OPEN}),
@@ -287,11 +288,12 @@ STORIES = [
            (1.52, {"cut": [VAULT, BROWSER]})], written(0.05, 1.95), 1.99),
     story("the picture that the stream brings by itself is enough",
           [begin(), (1.0, {"cut": [VAULT]}), (1.08, {"picture": 1.07})], [[1.08, 1.07]], 9.0),
-    story("the filter does not leave out what a word of a title names",
+    story("a window that is left out for a word of its title is covered until the filter has it",
           [begin({"apps": [VAULT], "titles": ["example bank"]}, running=[VAULT, BROWSER]),
            (0.0, {"cut": [VAULT]}), *stream(0.05, 1.55),
-           (1.0, {"windows": [window(BROWSER, [600, 0, 900, 900], title="Example Bank"), *OPEN]})],
-          written(0.05, 0.95) + [[1.0, "plain"]], 1.59, wants=False,
+           (0.0, {"windows": [{**MOVED, "title": "News"}, *WORK]}),
+           (1.0, {"windows": [MOVED, *OPEN]})],
+          written(0.05, 0.95) + [[1.0, "plain"]], 1.59, wants=True,
           now={"at": 1.59, "front": {"app": VAULT, "name": "Vault"}, "how": "plain", "since": 1.0,
                "left_out": ["Browser (by its title)", "Vault"], "seen": 1.55, "error": ""}),
     story("a look that fails changes nothing while the filter leaves out all that runs",
@@ -420,6 +422,105 @@ STORIES += [
           written(0.05, 1.95), 1.99, wants=False),
     {**story("the sound of a browser is left out for no window of it",
              [browses(HIDDEN, PAGE)], [], 0.95, wants=False, looks=1), "sound": True},
+]
+
+
+# -- stories: a window that is left out for words in its title -------------------------------------
+
+WORDED = {**WATCHED, "titles": ["example bank"]}
+
+
+def tab(title, number, app=BROWSER, **more):
+    """A window of a program of which nobody knows private windows."""
+    return {**window(app, [100, 100, 900, 600], title=title, **more), "number": number}
+
+
+BANK = tab("Example Bank - Accounts", 1, front=True)
+OTHER = {**tab("Letter", 2), "box": [1000, 100, 900, 600]}
+NEXT = tab("example.com/payments", 1, front=True)
+WITHOUT_BANK = {"cut": [BROWSER], "keeps": {BROWSER: [2]}}
+
+
+def reads(*windows, running=(BROWSER, FOX, EDITOR)):
+    return begin(WORDED, running, [*windows])
+
+
+STORIES += [
+    story("the filter leaves out the one window, and the rest of the application is recorded",
+          [reads(tab("News", 1), OTHER), *stream(0.05, 3.05), (1.0, {"windows": [BANK, OTHER]}),
+           (1.32, WITHOUT_BANK)],
+          written(0.05, 0.95) + [[1.0, "plain"]] + written(1.45, 3.05), 3.09, wants=False, cut=1,
+          now={"at": 3.09, "front": {"app": BROWSER, "name": "Browser"}, "how": "cut",
+               "left_out": ["Browser (by its title)"], "since": 1.0, "seen": 1.4, "error": ""}),
+    story("a new window with the words holds the film until then, as a private one does",
+          [reads(OTHER), *stream(0.05, 3.05), (1.0, {"windows": [BANK, OTHER]}),
+           (1.32, WITHOUT_BANK)],
+          written(0.05, 0.95) + written(1.45, 3.05), 3.09, wants=False),
+    story("so it does where the words have gone from there before the filter has it",
+          [reads(OTHER), *stream(0.05, 2.55), (1.0, {"windows": [BANK, OTHER]}),
+           (1.3, {"windows": [NEXT, OTHER]}), (1.62, WITHOUT_BANK)],
+          written(0.05, 0.95) + written(1.75, 2.55), 2.59, wants=False),
+    story("the words come into a window that such a filter lets through",
+          [reads(BANK, OTHER), (0.0, WITHOUT_BANK), *stream(0.05, 2.05),
+           (1.0, {"windows": [BANK, {**OTHER, "title": "Example Bank - Payments"}]}),
+           (1.32, {"cut": [BROWSER], "keeps": {BROWSER: []}})],
+          written(0.15, 0.95) + [[1.0, "plain"]] + written(1.45, 2.05), 2.09, wants=False),
+    story("it stays left out for two seconds after the words have gone",
+          [reads(BANK, OTHER), (0.0, WITHOUT_BANK), *stream(0.05, 2.85),
+           (1.0, {"windows": [NEXT, OTHER]})], written(0.15, 2.85), 2.89, wants=False,
+          now={"at": 2.89, "front": {"app": BROWSER, "name": "Browser"}, "how": "cut",
+               "left_out": ["Browser (by its title)"], "since": 0.0, "seen": None, "error": ""}),
+    story("and then the filter is to let that window through",
+          [reads(BANK, OTHER), (0.0, WITHOUT_BANK), *stream(0.05, 3.05),
+           (1.0, {"windows": [NEXT, OTHER]})], written(0.15, 3.05), 3.09, wants=True),
+    story("and the application as a whole half a second later",
+          [reads(BANK, OTHER), (0.0, WITHOUT_BANK), *stream(0.05, 3.65),
+           (1.0, {"windows": [NEXT, OTHER]}),
+           (3.1, {"cut": [BROWSER], "keeps": {BROWSER: [1, 2]}}), (3.55, {"cut": []})],
+          written(0.15, 3.65), 3.69, wants=False, cut=0),
+    story("a window that is covered comes back after the same two seconds",
+          [reads(tab("News", 1), OTHER), *stream(0.05, 4.25), (1.0, {"windows": [BANK, OTHER]}),
+           (2.0, {"windows": [NEXT, OTHER]})],
+          written(0.05, 0.95) + [[1.0, "plain"]] + written(4.05, 4.25), 4.29),
+    story("the words of the next page come before that is over",
+          [reads(BANK, OTHER), (0.0, WITHOUT_BANK), *stream(0.05, 4.05),
+           (1.0, {"windows": [NEXT, OTHER]}),
+           (2.8, {"windows": [tab("Example Bank - Payments", 1), OTHER]}),
+           (3.0, {"windows": [NEXT, OTHER]})], written(0.15, 4.05), 4.09, wants=False),
+    story("words that are taken off the list hold no window back",
+          [reads(BANK, OTHER), (0.0, WITHOUT_BANK), (1.0, {"list": WATCHED})],
+          [[0.25, "single"]], 1.65, wants=True),
+    story("a window without a title is not let through beside it",
+          [reads(BANK, OTHER), (0.0, WITHOUT_BANK), (1.0, {"windows": [tab("", 3), BANK, OTHER]})],
+          [[0.25, "single"]], 2.0, wants=False),
+    story("of a browser a private window beside it is not either",
+          [reads(tab("Example Bank", 2, FOX), PAGE), (0.0, LETS_THROUGH),
+           (1.0, {"windows": [{**OTHER, **HIDDEN, "number": 3, "box": OTHER["box"]},
+                              tab("Example Bank", 2, FOX), PAGE]})],
+          [[0.25, "single"]], 2.0, wants=False,
+          now={"at": 2.0, "front": {"app": FOX, "name": "Fox"}, "how": "cut", "since": 0.0,
+               "left_out": ["Fox (private)", "Fox (by its title)"], "seen": None, "error": ""}),
+    story("nor one of its process for which macOS has not told its identifier yet",
+          [reads(tab("Example Bank", 2, FOX), PAGE), (0.0, LETS_THROUGH),
+           (1.0, {"windows": [{**tab("Mail", 3, "Fox"), "process_of": FOX},
+                              tab("Example Bank", 2, FOX), PAGE]})],
+          [[0.25, "single"]], 2.0, wants=False),
+    story("a private window with the words is called a private one",
+          [reads(fox("Example Bank \u2014 Private Browsing", 2), PAGE), (0.0, LETS_THROUGH)],
+          [[0.25, "single"]], 0.95, wants=False,
+          now={"at": 0.95, "front": None, "how": "cut", "since": 0.0, "seen": None, "error": "",
+               "left_out": ["Fox (private)"]}),
+    story("an application of the list is left out as a whole, whatever its titles say",
+          [reads(tab("Example Bank", 1, VAULT), tab("Notes", 2, VAULT), running=[VAULT]),
+           (0.0, {"cut": [VAULT]})], [[0.0, "plain"], [0.25, "single"]], 0.95, wants=False,
+          now={"at": 0.95, "front": None, "how": "cut", "since": 0.0, "seen": 0.0, "error": "",
+               "left_out": ["Vault"]}),
+    story("also while macOS has told its process and not its identifier",
+          [reads(*({**tab(title, number, "Vault"), "process_of": VAULT}
+                   for number, title in enumerate(("Example Bank", "Notes"), 1)), running=[VAULT]),
+           (0.0, {"cut": [VAULT]})], [[0.25, "single"]], 0.95, wants=False),
+    {**story("the sound of its application goes on", [reads(BANK, OTHER)], [], 0.95, wants=False),
+     "sound": True},
 ]
 
 
@@ -803,6 +904,10 @@ LOGGED = [
             (3.0, {"windows": [window(BROWSER, WHOLE, front=True, title="My Pension")]})],
            None, 6.0),
      [(0, LETTER), (3, LEFT_OUT)]),
+    (story("nor while the words have just gone from there",
+           [begin({**TITLED, "titles": ["example bank"]}, [EDITOR, BROWSER], [BANK, OTHER]),
+            (0.0, WITHOUT_BANK), (3.0, {"windows": [NEXT, OTHER]})], None, 6.0),
+     [(0, LEFT_OUT), (4.9, (BROWSER, "Browser", "example.com/payments"))]),
     (story("a private window is not named, and a new one is noted once it has said what it is",
            [begin({**WATCHED, "keep_titles": True}, [FOX], [{**PAGE, "front": True}]),
             (3.0, {"windows": [fox("Fox", 2, front=True), PAGE]}),
