@@ -179,16 +179,18 @@ setup` offers to run the line that installs what is missing of them:
 Many companies let their computers out through a proxy alone, and some of these proxies open each
 encrypted connection and close it again with a certificate of the company's own authority. JobOS
 needs no setting for that: what it fetches comes through the proxy that `HTTPS_PROXY` names, and it
-trusts the authorities that the system trusts. A recorder asks its JobOS server past any proxy, so
-that server has to be reachable without one.
+trusts the authorities that the system trusts. It tells uv so with variables, and uv takes a
+variable before what a `uv.toml` says. A recorder asks its JobOS server past any proxy, so that
+server has to be reachable without one.
 
 This was tried on Linux alone, on Debian 13 with GNOME, behind such a proxy of our own that
 `/etc/environment` named. The install line, the setup to the first picture, the words with the
 model for calls, `jobos update` and [the daily look for a newer
 JobOS](update.md#being-told-of-a-newer-jobos) went through it. On Windows and on a Mac uv trusts
 what the system trusts without being told, and nobody has used JobOS there behind such a proxy.
-Only the install line was tried, on Windows 11 and before its last change. A proxy that asks for a
-name and a password was not tried.
+Only the install line was tried, on Windows 11 and before its last change. On a Mac the daily look
+would get no answer, because Python does not read the keychain. A proxy that asks for a name and a
+password was not tried.
 
 Some proxies let known addresses through and no others. In December 2026 these were asked for:
 

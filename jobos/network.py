@@ -30,7 +30,10 @@ def context() -> ssl.SSLContext:
     key. So the same JobOS would work behind such a proxy with one Python and not with the next,
     while the browsers, `curl` and uv work there. What makes a certificate one to trust is checked
     as ever: that an authority of the system's store has signed it, that it is for the name of the
-    server, and that it is neither old nor from the future."""
+    server, and that it is neither old nor from the future.
+
+    On macOS Python does not read the keychain, where a company puts its authority, so a certificate
+    of that one is refused there."""
     made = ssl.create_default_context()
     made.verify_flags &= ~ssl.VERIFY_X509_STRICT
     made.set_alpn_protocols(["http/1.1"])       # as `http.client` has it in one that it makes
@@ -62,14 +65,16 @@ def for_models() -> None:
 
 def for_uv(system: str | None = None) -> dict[str, str]:
     """The variables with which uv trusts what the system trusts. None where this process has one of
-    them: then the person has chosen.
+    them: then the person has chosen. A choice in uv's file of settings, `uv.toml`, is not looked
+    at, and uv takes a variable before it.
 
     On Linux uv goes by a list of authorities that it brings along, and is told to trust the
-    system's beside it. A system without a store of its own works as before. On Windows and macOS
-    uv goes by the system's store alone since 0.14, and is told so for an older one that knows the
-    second of the words. For one that is older still nothing is said on Windows: it took the
-    certificates that lie in the store at that moment, and Windows fetches many only when one of
-    its own programs asks for them."""
+    system's beside it. One before 0.13.17 can go by the one or the other: it takes the system's
+    then, and fetches nothing on a system that has no store. On Windows and macOS uv goes by the
+    system's store alone since 0.14, and is told so for an older one that knows the second of the
+    words. For one that is older still nothing is said on Windows: it took the certificates that
+    lie in the store at that moment, and Windows fetches many only when one of its own programs
+    asks for them."""
     if any(os.environ.get(name) for name in UV_STORE):
         return {}
     system = system or sys.platform
