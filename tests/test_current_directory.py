@@ -184,6 +184,43 @@ class Starts(AmongNamesakes):
         self.assertEqual(self.loaded(), [])
 
 
+@unittest.skipUnless(sys.platform == "linux", "the recorder starts another Python on Linux alone")
+class InAnOlderPython(AmongNamesakes):
+    """The distribution's Python, which has the bindings of the desktop, can be older than 3.11. To
+    such a one the variable of a helper says nothing. Here the variable is taken from it."""
+
+    def setUp(self):
+        super().setUp()
+        self.older = self.tmp / "older"
+        self.older.write_text(
+            f"#!/bin/sh\nunset PYTHONSAFEPATH\nexec '{sys.executable}' \"$@\"\n", encoding="utf-8")
+        self.older.chmod(0o755)
+
+    def test_it_loads_the_files_of_the_directory_whatever_a_helper_is_told(self):
+        self.runs([self.older, "-m", "wave"], recorder.helper_environment(dict(os.environ)))
+        self.assertEqual(self.loaded(), ["wave"])
+
+    def test_the_question_whether_it_can_hold_a_share_of_the_screen(self):
+        with contextlib.chdir(self.there):
+            linux.has_bindings(str(self.older))
+        self.assertEqual(self.loaded(), [])
+
+    def test_the_program_that_holds_the_share(self):
+        """It ends at once: the bus that it is given is not there, or it has no bindings for one."""
+        cfg = {**supervisor.defaults(), "holder_python": str(self.older)}
+        writers = [mock.Mock(cfg=cfg, logfh=subprocess.DEVNULL) for _ in range(2)]
+        capture = linux.Capture(cfg, writers, None)
+        self.addCleanup(capture.close)
+        with contextlib.chdir(self.there), mock.patch.dict(os.environ, {
+                "XDG_RUNTIME_DIR": str(self.tmp),
+                "DBUS_SESSION_BUS_ADDRESS": f"unix:path={self.tmp / 'nobody'}"}):
+            capture._start("one")
+        self.assertIsNotNone(capture.holder, "it was started")
+        self.assertIn(b"error", capture.holder.stdout.read())
+        self.assertNotEqual(capture.holder.wait(60), None)
+        self.assertEqual(self.loaded(), [])
+
+
 class WhereAnEntryStarts(AmongNamesakes):
     def test_it_is_left_to_the_system_and_the_document_says_where_that_is(self):
         """An entry that named a directory of its own would make the sentence wrong."""

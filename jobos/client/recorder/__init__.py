@@ -62,7 +62,9 @@ def helper_environment(env: dict[str, str]) -> dict[str, str]:
     The other keeps it from taking a module out of the current directory, where it would look
     first: a person's `json.py` there would be run in the place of Python's own. `-P` says the
     same in the command, but an interpreter older than Python 3.11, as the distribution's can
-    be that runs a helper, ends with an error at that option. It passes over the variable.
+    be that runs a helper, ends with an error at that option. It passes over the variable, so
+    whoever starts a helper in such a one does it in a directory without files of others
+    (`linux.NO_ONES`).
     """
     env["PYTHONSAFEPATH"] = "1"
     root = str(Path(__file__).resolve().parents[3])

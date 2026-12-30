@@ -226,6 +226,11 @@ NOWHERE = 0, 0, 0, 0
 SYSTEM_PYTHON = "/usr/bin/python3"
 """The distribution's interpreter, which can import the distribution's `dbus` and `gi`."""
 
+NO_ONES = "/"
+"""The directory in which that one is started. Before Python 3.11 it takes a module out of the
+present directory first, whatever `helper_environment` says. That can be one into which others put
+files, such as that of the downloads. In this one only the system has some."""
+
 NO_BINDINGS = ("the interpreter {python} lacks a binding of the desktop ({lacking}). Debian and "
                "Ubuntu: sudo apt install python3-dbus python3-gi, or name an interpreter that has "
                "them as \"holder_python\" in the recorder's settings")
@@ -239,7 +244,7 @@ def has_bindings(python: str) -> bool:
         tried = subprocess.run(
             [python, "-c", "import dbus, dbus.mainloop.glib, gi.repository.GLib"],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            env=helper_environment(dict(os.environ)), timeout=20)
+            env=helper_environment(dict(os.environ)), cwd=NO_ONES, timeout=20)
     except (OSError, subprocess.SubprocessError):
         return False
     return tried.returncode == 0
@@ -897,7 +902,7 @@ class Capture:
             # A line that was read ahead into a buffer would be missed.
             self.holder = subprocess.Popen(
                 command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, bufsize=0,
-                stderr=self.video.logfh, env=env, preexec_fn=self.die_with_parent)
+                stderr=self.video.logfh, env=env, cwd=NO_ONES, preexec_fn=self.die_with_parent)
         except OSError as exc:
             self._failed(str(exc), request)
             return
