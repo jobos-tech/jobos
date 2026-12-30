@@ -296,7 +296,9 @@ def _connection() -> http.client.HTTPSConnection:
     from urllib import parse, request
 
     named = request.getproxies()
-    address = named.get("https") or named.get("all")
+    # Where the settings of a computer name one of SOCKS alone, only the name of the entry says so:
+    # on a Mac Python gives it an address that begins with `http://`.
+    address = named.get("https") or named.get("all") or (named.get("socks") and "socks://")
     if not address or request.proxy_bypass(HOST):
         return http.client.HTTPSConnection(HOST, timeout=SECONDS)
     proxy = parse.urlsplit(address if "://" in address else f"http://{address}")

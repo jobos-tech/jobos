@@ -142,8 +142,12 @@ class Through(Case):
 
     def test_the_settings_of_the_system(self):
         """Python reads them on macOS and Windows where no variable is set."""
+        socks = "http://127.0.0.1:9"
         for found, past, through in (({"https": self.address}, False, True),
-                                     ({"https": self.address}, True, False), ({}, False, False)):
+                                     ({"https": self.address}, True, False), ({}, False, False),
+                                     ({"https": self.address, "socks": socks}, False, True),
+                                     ({"all": self.address, "socks": socks}, False, True),
+                                     ({"socks": socks}, True, False)):
             with self.subTest(found=found, past=past), \
                     mock.patch.object(urllib.request, "getproxies", lambda: found), \
                     mock.patch.object(urllib.request, "proxy_bypass", lambda host: past):
@@ -202,6 +206,18 @@ class NoAnswer(Case):
         for scheme in ("socks4", "socks5", "socks5h", "https"):
             with self.subTest(scheme):
                 self.silent(self.address.replace("http", scheme))
+        self.assertEqual((self.straight, self.proxy.told), (0, []))
+
+    def test_nor_is_one_that_is_named_as_one_of_socks_alone(self):
+        """As in the settings of a Mac, whose Python gives it an address like that of any other. To
+        speak to it as to one of HTTP would be no way to GitHub either."""
+        for found in ({"socks": self.address}, {"socks": self.address.replace("http", "socks")},
+                      {"http": self.address, "ftp": self.address, "socks": self.address}):
+            with self.subTest(found), \
+                    mock.patch.object(urllib.request, "getproxies", lambda: found):
+                self.now += test_newer.DAY
+                self.assertEqual(self.look(), 0)
+                self.assertIsNotNone(newer.last(self.dirs).silent_since)
         self.assertEqual((self.straight, self.proxy.told), (0, []))
 
     def test_an_address_that_is_none(self):
