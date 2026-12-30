@@ -101,10 +101,9 @@ there. What is recorded now shows within about ten minutes.
 - [Record several computers](docs/setup.md#more-computers), and keep the recordings on one.
 - [See at an icon whether it records](docs/icon.md), pause it there, and be told when nothing is
   recorded.
-- [Leave applications out of the recording](docs/leave-out.md). On a Mac, on Windows, on Linux with
-  X11 and on GNOME with Wayland the password managers that JobOS knows are left out from the start.
-  On GNOME that takes [an extension of the desktop](docs/leave-out.md#gnome-with-wayland), which the
-  setup offers and which counts from your next login on.
+- [Leave applications out of the recording](docs/leave-out.md). The password managers that JobOS
+  knows are left out from the start on a Mac, on Windows and on Linux with X11, and on GNOME with
+  Wayland from your next login on.
 
 The words of a meeting and those on the screens need a recognizer each, about 700 MB for both. The
 setup offers them, and `jobos words install` fetches them later. The chats have not been read with a

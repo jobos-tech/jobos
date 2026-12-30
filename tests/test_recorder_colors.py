@@ -5,6 +5,7 @@ system, and the film is read again.
 """
 
 import io
+import os
 import shutil
 import subprocess
 import sys
@@ -13,7 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos.client.recorder import linux, macos, shared, supervisor, windows
+from jobos.client.recorder import gnome, linux, macos, shared, supervisor, windows
 from tests.color_patches import MARKS, PATCHES, coded, marks, middles, nv12, tiled
 
 FFMPEG = shutil.which("ffmpeg")
@@ -125,8 +126,36 @@ class TheFilmOf(unittest.TestCase):
         feeder[feeder.index("pipewiresrc"):feeder.index("!")] = [
             "fdsrc", "fd=0", "!", "rawvideoparse", "format=bgrx", f"width={WIDTH}",
             f"height={HEIGHT}", "framerate=10/1"]
-        writer = capture(linux, session=("1", "wayland"))
+        writer = capture(linux, session=("1", "wayland"), tells=False)
         self.write(writer.video_arguments()[1], self.run_program(feeder, SCREEN * 3))
+        self.shows_the_screen()
+
+    def test_gnome_with_the_extension(self):
+        """GStreamer codes the picture, the feeder hands it on as it is, and ffmpeg encodes it."""
+        if not shutil.which("gst-launch-1.0") or not shutil.which("gst-inspect-1.0"):
+            self.skipTest("needs GStreamer")
+        for element in ("rawvideoparse", "videorate", "videoconvert", "gdppay"):
+            if subprocess.run(["gst-inspect-1.0", "--exists", element]).returncode:
+                self.skipTest(f"needs GStreamer's {element}")
+        with tempfile.TemporaryFile() as screen:
+            screen.write(SCREEN * 3)
+            screen.seek(0)
+            given = os.dup(screen.fileno())
+        command = gnome.pipeline(given, 0, "10")
+        command[command.index("pipewiresrc"):command.index("!")] = [
+            "fdsrc", f"fd={given}", "!", "rawvideoparse", "format=bgrx", f"width={WIDTH}",
+            f"height={HEIGHT}", "framerate=10/1"]
+        with mock.patch.object(gnome, "pipeline", return_value=command):
+            share = gnome.Share(given, 0, "10")
+        self.addCleanup(share.close)
+        with share.changed:
+            self.assertTrue(share.changed.wait_for(lambda: share.count or share.ended, 30))
+        stream, moments = io.BytesIO(), iter((0.0, 0.1, 0.2))
+        feeder = gnome.Written(stream, WIDTH, HEIGHT, b"NV12", 10.0, lambda: next(moments))
+        for _ in range(3):
+            feeder.write(share.picture)
+        writer = capture(linux, session=("1", "wayland"), tells=True)
+        self.write(writer.video_arguments()[1], stream.getvalue())
         self.shows_the_screen()
 
 
