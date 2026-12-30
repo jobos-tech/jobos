@@ -259,9 +259,15 @@ def not_now(plan: Plan, dirs: paths.Dirs, asks: bool) -> str | None:
     """Why nothing is fetched on this computer at the moment, and what to do about it. None where
     nothing is in the way. On Windows that is said before the minutes that the fetching takes. A
     runtime that is missing there is not in the way where somebody can be asked about it (`asks`)
-    and winget can bring it (`bring_runtime`)."""
-    from jobos import update
+    and winget can bring it (`bring_runtime`).
 
+    Another install that is at work goes before the rest: its programs run from the directory of
+    JobOS too, and it takes the room that this one would need."""
+    from jobos import update
+    from jobos.client.recorder import supervisor
+
+    if supervisor.claimed(dirs.state, LOCK):
+        return AT_IT
     why = too_little_room(plan, dirs)
     if why is not None or not plan.lacks:
         return why
@@ -762,8 +768,9 @@ def in_a_window() -> bool:
 
 UNTOUCHED = "Nothing of JobOS was changed, and what runs goes on."
 
-AT_IT = ("another `jobos words install` or a setup does the same on this computer now. Nothing was "
-         "begun beside it, and `jobos words` says how both stand once it has ended.")
+AT_IT = ("Another `jobos words install` or a setup is installing what reads the words on this "
+         "computer. Nothing was begun beside it, and `jobos words` says how both stand once it has "
+         "ended.")
 
 
 def follow(work: Install, terminal) -> None:

@@ -201,6 +201,9 @@ SCREENS = "The words on the screen are read with rapidocr 3.10.1, at a quarter o
 CALLS = "What is said in calls is written down with faster-whisper and its model small."
 NO_SCREENS = "The words on the screen are not read: no text recognition is installed."
 NO_CALLS = "What is said in calls is not written down: no speech recognition is installed."
+AT_IT = ("Another `jobos words install` or a setup is installing what reads the words on this "
+         "computer. Nothing was begun beside it, and `jobos words` says how both stand once it has "
+         "ended.")
 MINUTES = "{ name = 'jobos-pass-minutes', editable = '/opt/minutes' }"
 
 
@@ -505,10 +508,7 @@ class Installs(Beside):
         log.write_text("theirs", encoding="utf-8")
         with supervisor.claim(self.dirs.state, words.LOCK):
             code, out, err = self.run_command("install")
-        self.assertEqual((code, err), (1, (
-            "jobos: another `jobos words install` or a setup does the same on this computer now. "
-            "Nothing was begun beside it, and `jobos words` says how both stand once it has "
-            "ended.\n")))
+        self.assertEqual((code, err), (1, f"jobos: {AT_IT}\n"))
         self.assertEqual((self.asked(), theirs.is_dir(), log.read_text(encoding="utf-8")),
                          ([], True, "theirs"))
         self.assertEqual(self.run_command("install")[0], 0)
@@ -832,6 +832,19 @@ class InAWindow(Windows):
         self.assertEqual(self.run_command("install"),
                          (1, "", "jobos: Windows cannot replace a program that runs.\n"))
         self.assertEqual((self.asked(), self.put), ([], []))
+
+    def test_another_install_that_is_at_work_is_named_before_anything_else(self):
+        """The programs of that one run from the directory of JobOS as well, and what it has fetched
+        can be what the room is missing for."""
+        self.hindered = "Windows cannot replace a program that runs."
+        for free in (10**12, 10**9):
+            self.free = free
+            with self.subTest(free=free), supervisor.claim(self.dirs.state, words.LOCK):
+                self.assertEqual(self.run_command("install"), (1, "", f"jobos: {AT_IT}\n"))
+        self.assertEqual((self.asked(), self.put), ([], []))
+        self.free = 10**12
+        self.assertEqual(self.run_command("install"), (1, "", f"jobos: {self.hindered}\n"),
+                         "once that one has ended")
 
     def test_at_the_end_of_the_window_it_is_tried_where_it_is_now(self):
         self.puts("rapidocr", "onnxruntime", "faster_whisper")

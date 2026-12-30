@@ -11,10 +11,11 @@ import unittest
 from unittest import mock
 
 from jobos import setup, update, words
+from jobos.client.recorder import supervisor
 from jobos.server import engines
 from tests import test_setup, test_words
 from tests.test_setup import NOW
-from tests.test_words import CALLS, SCREENS
+from tests.test_words import AT_IT, CALLS, SCREENS
 
 ANSWERS = ["On this computer", "Acme Ltd", None, None]
 """Where the recordings go, the job, and whether the server and the recorder start at login."""
@@ -122,6 +123,17 @@ class Question(Case):
         code, out, err = self.first_run(ANSWERS, wait=False)
         self.assertEqual((code, err, self.asked()), (0, "", []))
         self.assertEqual(self.afterward(out)[-1], "jobos words")
+
+    def test_beside_an_install_that_is_at_work_it_says_so_and_asks_nothing(self):
+        for given in ({}, {"words": True}):
+            with self.subTest(given):
+                self.setUp()
+                with supervisor.claim(self.dirs.state, words.LOCK):
+                    code, out, err = self.first_run(ANSWERS, wait=False, **given)
+                self.assertEqual((code, err, self.asked()), (0, "", []))
+                self.assertIn(f"\nThe words on the screens and in calls are not read. {AT_IT}\n",
+                              out)
+                self.assertEqual(self.asked_about(), [])
 
     def test_with_too_little_room_it_says_so_and_fetches_nothing(self):
         self.free = 4 * 10**9

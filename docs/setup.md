@@ -286,7 +286,8 @@ Each step of the setup is a command of its own. With the server and the recorder
    have it open for itself, and a disk can fail at one:
    `/home/you/.local/share/jobos/ring/v-20260314T101500.mkv cannot be used: Permission denied. This
    recording waits until it can be read, and the others are sent without it.` The recorder tries it
-   again every 15 seconds.
+   again every 15 seconds. Of several that wait like this each has its line, for the four oldest at
+   the most.
 
    Where the disk of this computer has less than about 2 gigabytes free, nothing is recorded. The
    line about the recorder says so, and with how much room it goes on by itself.

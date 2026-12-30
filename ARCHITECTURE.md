@@ -4623,7 +4623,8 @@ which JobOS had been installed.
 
 On Windows the window of an update takes the second step ([Updating](#updating)), with other words
 for uv and with a command of JobOS to run at its end (`update.Beside`). Before anything is fetched
-the command looks for what the window could not end, and for Microsoft's Visual C++ runtime, by the
+the command asks the lock, because the programs of another install run from the directory of JobOS
+too. It then looks for what the window could not end, and for Microsoft's Visual C++ runtime, by the
 file `msvcp140.dll` among the system's: the error of a library that cannot be loaded comes only
 after the fetching, and in the language of the system. winget installs the runtime after a yes to a
 question of its own, in the person's terminal and with nothing accepted for them.

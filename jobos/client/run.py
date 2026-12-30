@@ -360,12 +360,23 @@ def unsent(dirs: paths.Dirs) -> list[ring.Segment]:
     return [segment for segment in _undelivered(dirs) if segment.start >= since]
 
 
-def unread(dirs: paths.Dirs) -> OSError | None:
-    """Why the oldest of the `unsent` cannot be read at this moment, None where it can. The others
-    are sent without it, so one that stays unreadable is the oldest before long."""
-    for segment in unsent(dirs)[:1]:
-        return cannot_read(pairing.ring_dir(dirs) / segment.name)
-    return None
+NAMED = 4
+"""How many recordings that cannot be read are looked for (`unread`): the picture and the sound of
+two periods."""
+
+
+def unread(dirs: paths.Dirs) -> list[OSError]:
+    """Why the oldest of the `unsent` cannot be read at this moment, an error for each, up to the
+    first one that can. The others are sent without them, so those that stay unreadable are the
+    oldest before long. There are `NAMED` at the most, because a disk that fails can take long over
+    each."""
+    found = []
+    for segment in unsent(dirs)[:NAMED]:
+        refused = cannot_read(pairing.ring_dir(dirs) / segment.name)
+        if refused is None:
+            break
+        found.append(refused)
+    return found
 
 
 def of_an_earlier_pairing(dirs: paths.Dirs) -> list[ring.Segment]:

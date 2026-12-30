@@ -835,8 +835,8 @@ def _status(args: argparse.Namespace) -> int:
     # The ring keeps the newest recording of each track, delivered or not.
     waiting = f", {len(run.unsent(dirs)) or 'none'} still to be delivered" if held else ""
     print(f"{_recordings(held)} in the ring at {pairing.ring_dir(dirs)}{waiting}.")
-    if known is not None and (unread := run.unread(dirs)) is not None:
-        print(_waits_unread(unread))
+    for refused in run.unread(dirs) if known is not None else ():
+        print(_waits_unread(refused))
     if earlier:
         be, they, them = (("is", "It is", "it") if len(earlier) == 1
                           else ("are", "They are", "them"))

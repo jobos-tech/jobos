@@ -157,7 +157,8 @@ class ThePass(Case):
                 held.chmod(0)
             done = self.uploader.run_once()
             self.assertEqual((list(done.unread), done.waiting), ([held.name], 1))
-            self.assertIsInstance(client_run.unread(self.client_dirs), PermissionError)
+            [refused] = client_run.unread(self.client_dirs)
+            self.assertIsInstance(refused, PermissionError)
         self.assertEqual(self.uploader.run_once().sent, [held.name])
 
 
@@ -205,6 +206,26 @@ class TheCommands(Case):
         at = out.index(f"{self.refusal(self.names[0])}. {WAITS}")
         self.assertIn(f" in the ring at {self.ring}, 1 still to be delivered.", out[at - 1])
         self.assertNotIn(WAITS, "\n".join(self.status()))
+
+    def test_the_status_names_each_of_those_that_wait(self):
+        """Whatever has one track of a period open often has the other one too."""
+        held = self.names[:2]
+        with self.held(*held):
+            self.uploader.run_once()
+            out = self.status()
+        at = out.index(f"{self.refusal(held[0])}. {WAITS}")
+        self.assertIn(", 2 still to be delivered.", out[at - 1])
+        self.assertEqual(out[at + 1], f"{self.refusal(held[1])}. {WAITS}")
+        self.assertEqual("\n".join(out).count(WAITS), 2)
+
+    def test_of_many_the_status_names_the_oldest(self):
+        """A disk that fails can take long over each, and the person waits for the command."""
+        names = [*self.names, *(self.record("v", T0 + after) for after in (900, 1200))]
+        with self.held(*names):
+            out = self.status()
+        self.assertEqual([line for line in out if WAITS in line],
+                         [f"{self.refusal(name)}. {WAITS}" for name in names[:client_run.NAMED]])
+        self.assertLess(client_run.NAMED, len(names))
 
     def test_the_status_looks_at_the_oldest(self):
         """The others may wait for the server alone."""
