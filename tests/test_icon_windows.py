@@ -445,7 +445,7 @@ class TheWordOfTheSystem(WithDesktop):
         One that is, as what came of a click, waits."""
         self.face()
         self.lines(show())
-        for at, state in enumerate((1, 2, 3, 4, 6), 1):
+        for at, state in enumerate((1, 2, 3, 4, 6, 7), 1):
             self.desktop.said.clear()
             self.desktop.shows = state
             self.lines(say(*self.STOPPED), say(*self.DELETED, keep=True))

@@ -205,8 +205,9 @@ def shows_words() -> bool:
     state = c_int()
     refused = function("shell32", "SHQueryUserNotificationState", ctypes.c_long, c_void_p)(
         byref(state))
-    # QUNS_ACCEPTS_NOTIFICATIONS, and QUNS_APP, which is an application of the Store.
-    return bool(refused) or state.value in (5, 7)
+    # QUNS_ACCEPTS_NOTIFICATIONS. QUNS_APP is no yes: Windows 11 says it only while an application
+    # of the Store fills the screen, as its own player of films does, and shows none then.
+    return bool(refused) or state.value == 5
 
 
 def idle() -> float | None:
