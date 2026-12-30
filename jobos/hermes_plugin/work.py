@@ -491,17 +491,23 @@ def _note(found: dict, say: _Say) -> str | None:
 
 def _when(stretches: list[dict], say: _Say) -> str:
     """The times of these stretches, those as one that follow each other."""
-    spans: list[list[int]] = []
-    for one in stretches:
-        if spans and one["from"] <= spans[-1][1]:
-            spans[-1][1] = max(spans[-1][1], one["to"])
-        else:
-            spans.append([one["from"], one["to"]])
+    spans = _joined([one["from"], one["to"]] for one in stretches)
     told = [f"from {say.span(*span)}" for span in spans[:TIMES]]
     if len(spans) > TIMES:
         others = len(spans) - TIMES
         told.append(f"at {others} other time{'' if others == 1 else 's'}")
     return _and(told)
+
+
+def _joined(spans: Iterable[list[int]]) -> list[list[int]]:
+    """These times in their order, those as one that touch or overlap each other."""
+    joined: list[list[int]] = []
+    for begins, ends in sorted(spans):
+        if joined and begins <= joined[-1][1]:
+            joined[-1][1] = max(joined[-1][1], ends)
+        else:
+            joined.append([begins, ends])
+    return joined
 
 
 # Several days
@@ -656,10 +662,13 @@ def _name(settings: dict, server: Server, clock: Clock, args: dict) -> dict:
         try:
             return _written_down(settings, server, clock, listing, entries, corrections,
                                  _left(listing, entries) if leaves else [], done)
-        except Failed as failed:
-            if done or not isinstance(failed, No):
-                failed.more |= {"done": done, "note": MIDWAY}
-            raise
+        except Exception as error:      # also a connection that ended in the middle of the answer
+            if isinstance(error, No) and not done:
+                raise
+            failed = error if isinstance(error, Failed) else Failed(
+                f"{type(error).__name__}: {error}")
+            failed.more |= {"done": done, "note": MIDWAY}
+            raise failed from None
 
 
 def _written_down(settings: dict, server: Server, clock: Clock, listing: Listing,
@@ -877,7 +886,7 @@ def _taken_out(server: Server, writer: str, entry: dict) -> dict:
     if len(entry) > 1:
         raise No("Time that belongs to no piece has `out` alone beside its `stretches`.")
     _sent(server, "put", {"writer": writer, "out": True,
-                          "times": sorted([begins, ends] for _, begins, ends in entry["times"])})
+                          "times": _joined([begins, ends] for _, begins, ends in entry["times"])})
     return {"out": True}
 
 

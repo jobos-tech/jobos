@@ -3,6 +3,7 @@ who may do it, and what becomes of what is refused, beside the server that has t
 Tuesday."""
 
 import contextlib
+import http.client
 import json
 import unittest
 from unittest import mock
@@ -699,6 +700,16 @@ class InAChat(Case):
                          {"10:09": (None, "chat"), "16:12": (None, "chat")})
         self.assertIn("\nIn no piece: 34 min\n", answer["list"])
 
+    def test_a_stretch_that_is_called_by_two_of_its_times_goes_to_no_piece(self):
+        """10:09 was the beginning of a stretch of its own, and is within the one from 09:02 now."""
+        self.asked()
+        answer = self.name({"stretches": ["10:09", "09:02"], "out": True})
+        self.assertEqual(self.asked()[0][2]["times"], [
+            [at("09:02"), at("09:48")], [at("09:56"), at("10:25")]])
+        self.assertEqual((answer["named"], answer["refused"]), ([{"out": True}], []))
+        self.assertEqual(self.has("09:02", "10:09"),
+                         {"09:02": (None, "chat"), "10:09": (None, "chat")})
+
     def test_what_belongs_to_no_piece_has_nothing_beside_it(self):
         for more in ({"piece": 14}, {"title": "News and mail"}, {"sentence": "Read the news."}):
             with self.subTest(more=more):
@@ -880,6 +891,29 @@ class WhereSomethingFails(Case):
             "done": self.DONE[:1], "note": self.NOTE})
         self.assertEqual(self.broken("name", side_effect=refused), {
             "today": "2026-03-10", "clock": CLOCK, "code": "bad_work", "error": "Not now."})
+
+    def test_an_answer_that_breaks_off_is_such_a_failure_too(self):
+        """The server was ended while it sent the answer, and has written the names by then."""
+        self.work()
+        asked, out = tools.Server.to_job, {"stretches": ["10:09"], "out": True}
+
+        def ended(server, what: str, body: dict) -> bytes:
+            answer = asked(server, what, body)
+            if what == "work/names":
+                raise http.client.IncompleteRead(answer[:9])
+            return answer
+
+        def half(server, what: str, body: dict) -> bytes:
+            answer = asked(server, what, body)
+            return answer[:9] if what == "work/names" else answer
+
+        for breaks, error in ((ended, "IncompleteRead: "), (half, "JSONDecodeError: ")):
+            with self.subTest(error=error), mock.patch.object(tools.Server, "to_job", breaks):
+                answer = self.name({"stretches": ["09:02"], "piece": 14}, out)
+                self.assertTrue(answer["error"].startswith(error), answer["error"])
+                self.assertEqual((answer["failed"], answer["done"], answer["note"]),
+                                 (True, ["10:09 taken out of every piece"], self.NOTE))
+        self.assertEqual(self.has("09:02"), {"09:02": (14, "chat")})
 
     def test_names_that_went_through_are_said_where_the_answer_cannot_be_written(self):
         """It asks the server for the names of the computers, and the names are there by then."""
