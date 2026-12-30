@@ -121,9 +121,9 @@ agent reads it. A search for the words of a mark does not find it. The mark says
 
 | Mark | What stood there |
 |---|---|
-| `[key left out]` | a key of AWS, GitHub, GitLab, Slack, Stripe, OpenAI, Anthropic, Google, npm, PyPI or Hugging Face, which JobOS knows by its beginning; a line of a private key; or what stood behind a name such as `api_key` or `secret` |
+| `[key left out]` | a key of AWS, GitHub, GitLab, Slack, Stripe, OpenAI, Anthropic, Google, npm, PyPI or Hugging Face, which JobOS knows by its beginning; a line of a private key, where the first or the last line of that key is on the screen too, or three whole lines of it are; or what stood behind a name such as `api_key` or `secret` |
 | `[token left out]` | a signed token, as web services use it for a sign-in; or what stood behind `token` or `Authorization: Bearer` |
-| `[password left out]` | what stood behind `password`, or behind the word for it in German, French, Spanish, Portuguese, Italian, Dutch, Polish or Turkish; or the password within the address of a page or a database |
+| `[password left out]` | what stood behind `password`, `PW` or `Pass`, or behind the word for it in German, French, Spanish, Portuguese, Italian, Dutch, Polish or Turkish; what stood below such a name; the password in a command; or the one within the address of a page or a database |
 | `[card number left out]` | the number of a card, where its check digit is right |
 | `[account number left out]` | the number of a bank account (IBAN), where its check digits are right |
 | `[variable left out]` | the value of a variable that you keep for the job, where its name ends in `PASSWORD`, `TOKEN`, `SECRET` or `KEY` ([The variables of a job](job.md#the-variables-of-a-job)) |
@@ -133,21 +133,30 @@ value of a variable has to have eight as well. It goes wherever it was read exac
 password that is an ordinary word takes this word out of every screen of the job. There is no
 setting for any of this.
 
+People write a password in other ways than programs do. JobOS also finds one in a sentence, such as
+`the password for the shop is ...`, behind the name of its user, as in `login admin / ...`, below
+its name, with up to five other lines between the two, and in a command, such as `mysql -p...`,
+`sshpass -p ...` or `curl -u name:...`. What stands there has to look like a password: it has a
+digit or a sign in it, or a capital letter behind a small one, and is no address, no name of a file
+and no version. A password of ordinary words is found only behind the name and a colon, as in
+`password: sunshine`, where nothing else stands in that line, or in the line below.
+
 Do not rely on it. These stay among the words:
 
-- A password without its name, as in a chat or in a table, and one behind a name in another
-  language than these. JobOS takes it for a word like any other, unless you keep it for the job.
-- A password in a sentence, such as "the password is ...", and one behind a short name, such as
-  `PW:` or `Pass:`.
-- A password in the line below its name, as many pages show it, where no colon stands behind the
-  name or the password has a sign such as `!` in it.
-- A password in a command, such as `mysql -p...` or `curl -u name:...`.
-- A password that is an ordinary word or several, where the line does not make it clear that they
-  are the value: `password: sunshine` can be a sentence too.
+- A password without its name, as in a table, one that stands in front of its name, and one behind a
+  name in another language than these. JobOS takes it for a word like any other, unless you keep it
+  for the job.
+- A password of ordinary words in a sentence, in a command or behind the word for it in another
+  language than English, also with hyphens between them: `the password is sunshine` looks like
+  `the password is required`.
+- A password in a command of a program that JobOS does not know. To most programs `-p` is a port or
+  a directory.
 - A key of another maker without its name.
 - What the recognizer misread too badly. For a trial 36 pictures of an editor, a terminal and a web
   page were made, with about 1,900 keys, passwords and numbers that could be read. With `rapidocr` 7
-  of them stayed, in part or whole, and with Tesseract one in seven.
+  of them stayed, in part or whole, and with Tesseract one in seven. In 45 more, of forms, chats,
+  terminals and editors with about 750 passwords as people write them, 9 stayed with `rapidocr` and
+  one in eighteen with Tesseract.
 
 **The picture still shows it,** in the recording and to an agent that looks at that moment. The
 agent's tools tell it not to look for it there, which is a request and no lock. Pause the recording
@@ -157,7 +166,8 @@ stretch ([Deleting a stretch](privacy.md#deleting-a-stretch)). No agent is given
 [keep the pictures from your agents](agents.md#keeping-the-pictures-from-your-agents).
 
 Now and then JobOS takes something for a key or a password that is none. The mark shows where that
-was, and the picture shows what it was.
+was, and the picture shows what it was. A certificate and a picture that stand there as text lose
+their lines, because those of a private key look the same.
 
 The words that the server has already are gone over again when there is more to leave out: after an
 update that brings it, and each time that you add such a variable or change its value. The newest

@@ -1,6 +1,7 @@
 """What the documents say of the secrets that are left out of the words on the screens, held against
 the code: the marks, the makers of the keys, the names behind which a value counts, the examples,
-and how long it takes until the words that are there already are gone over again."""
+the ways in which people write a password, and how long it takes until the words that are there
+already are gone over again."""
 
 import random
 import re
@@ -11,7 +12,7 @@ from jobos.server import screen_text, scrub, text_pass, variables
 from tests import secret_examples as made
 from tests.documents import fenced, flat, read
 
-NUMBERS = {8: "eight"}
+NUMBERS = {3: "three", 5: "five", 8: "eight"}
 
 WORDS = {"German": "Passwort", "French": "Mot de passe", "Spanish": "Contrase\u00f1a",
          "Portuguese": "Senha", "Italian": "Parola d'ordine", "Dutch": "Wachtwoord",
@@ -44,7 +45,7 @@ class WhatTheGuideSays(unittest.TestCase):
                 with self.subTest(name=name):
                     self.assertEqual(scrub.cleaned([name + sign + value]), [name + sign + mark])
                     given += 1
-        self.assertEqual(given, 5)
+        self.assertEqual(given, 7)
         self.says(f"counts where it has {NUMBERS[scrub.SHORT]} characters or more")
 
     def test_the_word_for_password_counts_in_the_languages_that_are_named(self):
@@ -55,6 +56,47 @@ class WhatTheGuideSays(unittest.TestCase):
             with self.subTest(language=language):
                 self.assertEqual(scrub.cleaned([f"{word}: {value}"]),
                                  [f"{word}: [password left out]"])
+
+    def test_a_private_key_is_known_in_the_two_ways_that_are_named(self):
+        first, *lines, last = made.private_key(random.Random(self.id()))
+        self.assertIn("where the first or the last line of that key is on the screen too, or "
+                      f"{NUMBERS[scrub.BLOCK]} whole lines of it are", self.rows["[key left out]"])
+        for shown in ([first, lines[0]], [lines[0], last], lines[:scrub.BLOCK]):
+            with self.subTest(shown=len(shown)):
+                self.assertIn("[key left out]", scrub.cleaned(shown))
+        self.assertEqual(scrub.cleaned(lines[:2]), lines[:2])
+        self.says("lose their lines, because those of a private key look the same")
+
+    def test_a_password_goes_from_each_place_that_is_named(self):
+        mark = "[password left out]"
+        value = made.password(random.Random(self.id()))
+        [found] = re.findall("(?s)People write a password (.+?)\n\n", self.section)
+        ways = re.findall(r"`([^`]*\.\.\.)`", found)
+        self.assertEqual(len(ways), 5)
+        for way in ways:
+            with self.subTest(way=way):
+                self.assertEqual(scrub.cleaned([way.replace("...", value)]),
+                                 [way.replace("...", mark)])
+        self.says(f"with up to {NUMBERS[scrub.BELOW]} other lines between the two")
+        for between in range(scrub.BELOW + 2):
+            shown = ["Password", *["Notes"] * between, value]
+            with self.subTest(between=between):
+                self.assertEqual(scrub.cleaned(shown)[-1],
+                                 mark if between <= scrub.BELOW else value)
+        self.says("behind the name and a colon, as in `password: sunshine`")
+        self.assertEqual(scrub.cleaned(["password: sunshine"]), [f"password: {mark}"])
+        self.assertEqual(scrub.cleaned(["password:", "sunshine"]), ["password:", mark])
+
+    def test_what_is_said_to_stay_does(self):
+        self.says("`the password is sunshine` looks like `the password is required`")
+        value = made.password(random.Random(self.id()))
+        for line in ("password notes-2026.md", "password v2.14.0-rc.1", "password db01.example.com",
+                     "the password is sunshine", "the password is required", "mysql -psunshine",
+                     "Passwort: sonnenschein", "the password is blue-horse-lamp",
+                     f"admin  {value}", f"{value} is the password", f"parole: {value}",
+                     f"shoptool -p {value}"):
+            with self.subTest(line=line):
+                self.assertEqual(scrub.cleaned([line]), [line])
 
     def test_the_names_of_the_variables_end_in_what_is_given(self):
         ends = re.findall("[a-z]{3,}", variables._SECRET.pattern)
