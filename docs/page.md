@@ -229,6 +229,13 @@ asks for a name, and puts the task under You wait for until that person writes. 
 says which messages of that chat are for you, and a click on one of three buttons changes that for
 the messages that come from then on.
 
+Where your agent looks at the chats by itself, each message without a reply says why it has none,
+and above the list stands how many looks of the day are used, or since when no agent asks for work
+([Why there is no reply yet](tasks.md#why-there-is-no-reply-yet)). Draft a reply, at such a message,
+has the agent look at it next. Under a reply stands a field for what should be different: Send back
+gives your agent that word, and it writes another reply. The word does not go into the chat. As long
+as no agent has looked by itself, none of this is on the page.
+
 This was wrong, under a reply, asks like Done and notes that the reply says something wrong. Nothing
 else changes with it. Forget this stands under a task that is closed. It says first what goes, and
 Forget them then takes the words of its replies out of JobOS, with what they rested on. Nothing
@@ -270,11 +277,12 @@ text where you want it.
 Settings has a field for each thing that can be set for the job, and under them the newest 20
 changes of the job. The field of the time zone offers the names that your browser lists. While it is
 empty, a button writes the browser's own zone into it. What you put into How you write goes to your
-agent with each message that it drafts a reply to. Nothing is changed before you press Save.
-What you typed and did not save stays while you look at another view, and is gone when you choose
-another job or load the page again. Where the settings were changed since the page read them, by a
-command or in another tab, Save changes nothing at first: the page shows what is set now, keeps what
-you typed, and saves it when you press again.
+agent with each message that it drafts a reply to. Looks a day has its field there once an agent has
+looked by itself. Nothing is changed before you press Save. What you typed and did not save stays
+while you look at another view, and is gone when you choose another job or load the page again.
+Where the settings were changed since the page read them, by a command or in another tab, Save
+changes nothing at first: the page shows what is set now, keeps what you typed, and saves it when
+you press again.
 
 Computers has a block for each computer that is paired for the job. It says what the computer does
 now, such as `It records.`, `Recording is paused there.` or `Its screen is locked, so nothing is
@@ -300,10 +308,11 @@ accounts until the page has used it.
 Before you show your screen to others, sign the browser in with `jobos server page --read-only`.
 With that sign-in nothing can be changed and no value of a variable can be read. The page says
 "reads only" beside its name then. In the place of the buttons of a task it shows the command that
-dismisses it, or that opens it again. A reply can be copied all the same. A stretch has no button
-Download, the downloads are listed without buttons, Work has none that changes a name, no statement
-in Memory has a button that changes it, Settings shows what is set as text, Environment variables
-has the names and the descriptions alone, and Read by agents has no button that clears the list.
+dismisses it, or that opens it again. A reply can be copied all the same, and neither asked for nor
+sent back. A stretch has no button Download, the downloads are listed without buttons, Work has none
+that changes a name, no statement in Memory has a button that changes it, Settings shows what is set
+as text, Environment variables has the names and the descriptions alone, and Read by agents has no
+button that clears the list.
 
 ```
 jobos server changes acme
@@ -313,18 +322,18 @@ lists what was changed of the job, the newest first, with the time and the way: 
 `command` for a command in a terminal, `program` for a program that holds the owner token, and
 `server` for the server, when it has built a download. There is a line for each task that was
 dismissed, done, taken or put to wait for somebody, or that a program closed because it needs no
-reply, for each reply that was called wrong, for each chat of which you said what counts there, for
-each setting of the job that was set or cleared, for each of its variables that was added, changed
-or removed, for each statement that was accepted, corrected, withdrawn or brought back, and for each
-download that was asked for, built, canceled or deleted. Statements that were accepted together have
-one line with their number, and so have replies whose words were forgotten, and the list of what
-agents have read when it is cleared. Each change of a piece of work has a line too, and the names
-that an agent gives to the time of a day have one together. A line names a task, a download and a
-piece of work by their numbers, a statement by its identifier and the others by their names, and
-holds no word of a task or of a statement, no title and no value. Without a job the command lists
-the changes of every job. It gives the newest 50, or as many as `--limit` says, up to 1000. What was
-deleted is in a list of its own
-([Deleting a stretch](privacy.md#deleting-a-stretch)).
+reply, for each reply that was asked for or called wrong, for each chat of which you said what
+counts there, for each setting of the job that was set or cleared, for each of its variables that
+was added, changed or removed, for each statement that was accepted, corrected, withdrawn or brought
+back, and for each download that was asked for, built, canceled or deleted. Statements that were
+accepted together have one line with their number, and so have replies whose words were forgotten,
+tasks of which it was forgotten what an agent had said, and the list of what agents have read when
+it is cleared. Each change of a piece of work has a line too, and the names that an agent gives to
+the time of a day have one together. A line names a task, a download and a piece of work by their
+numbers, a statement by its identifier and the others by their names, and holds no word of a task or
+of a statement, no title and no value. Without a job the command lists the changes of every job. It
+gives the newest 50, or as many as `--limit` says, up to 1000. What was deleted is in a list of its
+own ([Deleting a stretch](privacy.md#deleting-a-stretch)).
 
 To see the page from another computer, forward the server's port to yours with the same number
 on both sides, run `jobos server page` on the server's computer and open the address it prints
@@ -349,14 +358,14 @@ with which they open, the high blocks, the keys `j` and `k`, a chosen stretch, w
 typed, trimmed and watched to its end over a break, a file of a stretch, which was asked for,
 followed in the list, saved, canceled and deleted, and the view Computers, beside which a real
 recorder of a test picture was paused, resumed and stopped. The headings of the view Tasks, its
-buttons, what it says of the tasks that were set aside and the replies have run in Chrome without a
-window alone, with messages and replies that were made for the test: no agent wrote one, and none
-was pasted into a real chat. In Safari on macOS 27.2 the page signed in, and a script dismissed a
-task there with a button that the page had before these. Nobody has clicked one of them in a window
-yet, and none of this was tried on Windows. The page has not been tried through a forwarded port.
-The view Search has run without a window as well, in the same two browsers on Debian 13 and with
-recordings of made pages, whose words Tesseract had read. Nobody has searched the words of a real
-desktop with it yet.
+buttons, what it says of the tasks that were set aside and of the looks of an agent, and the replies
+have run in Chrome without a window alone, with messages and replies that were made for the test: no
+agent wrote one, and none was pasted into a real chat. In Safari on macOS 27.2 the page signed in,
+and a script dismissed a task there with a button that the page had before these. Nobody has clicked
+one of them in a window yet, and none of this was tried on Windows. The page has not been tried
+through a forwarded port. The view Search has run without a window as well, in the same two browsers
+on Debian 13 and with recordings of made pages, whose words Tesseract had read. Nobody has searched
+the words of a real desktop with it yet.
 
 ## Saving a stretch with a command
 

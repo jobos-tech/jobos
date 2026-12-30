@@ -7,9 +7,10 @@ import json
 import unittest
 from unittest import mock
 
-from jobos.server.looks import Looks
+from jobos.server.looks import SENTENCES, Looks
+from tests import documents
 from tests.test_page_tasks_looks import MANY, TRIED, standings
-from tests.test_server_tasks import SINCE
+from tests.test_server_tasks import OTHER_CHAT, SINCE, read, said
 from tests.test_server_tasks_cli import QUOTED, SHOWS, when
 from tests.test_tasks_reply_cli import NOTHING, Replied
 from tests.test_tasks_shown_cli import MOVES
@@ -206,6 +207,26 @@ class Asks(Looked):
             with self.subTest(state=state):
                 self.assertNotIn("asks for a reply", self.printed("task", "acme", str(task)))
                 self.assertNotIn("--back", self.printed("task", "acme", str(task)))
+
+
+class Guide(Looked):
+    def test_the_example_of_the_guide_is_what_the_command_prints(self):
+        """And the guide has each sentence with which the list says why there is no reply."""
+        self.asks()
+        self.clock.now += 200
+        self.deliver(read(said(6, "User, who opens the hall tomorrow?"), chat=OTHER_CHAT,
+                          title="Budget round", kind="group"), names=("User Name", "User"))
+        self.asks()
+        today, guide = Looks.today, documents.read("docs/tasks.md")
+        with mock.patch.object(Looks, "today", lambda *asked: {**today(*asked), "used": 3}), \
+                mock.patch.object(Looks, "standings", lambda self, *_: {
+                    1: {"word": "writing", "sentence": SENTENCES["writing"], "asked": False}}):
+            printed = self.printed("tasks", "acme")
+        self.assertIn("\n```\n" + printed + "```\n", guide)
+        whole = " ".join(guide.split())
+        for word, sentence in SENTENCES.items():
+            with self.subTest(word=word):
+                self.assertIn(sentence.partition("{since}")[0].format(most=20), whole)
 
 
 if __name__ == "__main__":

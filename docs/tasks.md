@@ -9,6 +9,7 @@ party, and the second half of the page says what that puts on your computer.
 
 - [The list](#the-list)
   - [The reply](#the-reply)
+  - [Why there is no reply yet](#why-there-is-no-reply-yet)
   - [What is set aside, and the way back](#what-is-set-aside-and-the-way-back)
   - [What counts in one chat](#what-counts-in-one-chat)
   - [How the reading goes](#how-the-reading-goes)
@@ -18,8 +19,8 @@ JobOS can keep the list of what you owe an answer to. A reader on the recorded c
 work chats, and the server makes a task of each message that somebody sends there. What is not
 meant for you, what asks nothing and what you seem to have answered is set aside: it is counted
 beside the list with the reason, and you can bring it back. JobOS never types into a chat and never
-sends. Your agent drafts a reply when you ask it to, and you send it. JobOS reads your chats. The
-channels of a team are not read.
+sends. Your agent drafts a reply when you ask it to, and where you have switched that on also by
+itself. You send it. JobOS reads your chats. The channels of a team are not read.
 
 The reader works in your own Google Chrome, in one tab that stays behind yours, and reads Microsoft
 Teams on the web, at the hosts of its commercial service, `teams.cloud.microsoft` and
@@ -139,9 +140,10 @@ with it.
 
 ### The reply
 
-When you ask your agent for a reply to a message, what it writes waits under Yours. You read it,
-change it, copy it and send it in the chat yourself: JobOS does none of this for you. The server's
-page has the reply in the open task, in a field in which you can change it ([Looking at a
+When you ask your agent for a reply to a message ([A reply to a
+colleague](agents.md#a-reply-to-a-colleague)), what it writes waits under Yours. You read it, change
+it, copy it and send it in the chat yourself: JobOS does none of this for you. The server's page has
+the reply in the open task, in a field in which you can change it ([Looking at a
 day](page.md#looking-at-a-day)). In a terminal `jobos server task` ends with it:
 
 ```
@@ -191,6 +193,50 @@ One reply can answer several messages, and two people can ask the same. One of t
 then, and the others leave the list. The one that leads names them under `Also part of this task`,
 and each of them says which one leads. `jobos server task acme 13 --mine` makes such a part a task
 of its own again.
+
+### Why there is no reply yet
+
+This is for you once your agent looks at the chats by itself and drafts the replies. Before that,
+neither the page nor a command says anything of what follows. From then on the list says at each
+message why it has no reply yet, and under the list stands how many looks of the day are used:
+
+```
+New
+   1  new  Ben Sample  Budget round  User, who opens the hall tomorrow?  Somebody may still be writing.
+
+3 of the 20 looks of today are used.
+```
+
+Most of these sentences say that the agent comes by itself: `It is looked at next.`, `It waits for
+its turn.`, `You are in this chat yourself.` or `You are away. It is looked at when you are back.`
+With the others it does not:
+
+- `Older than three days, or from before your agent drafted replies.` The agent leaves such a
+  message alone until you ask for a reply.
+- `This chat has had six looks today.` and `The 20 looks of today are used.` It goes on tomorrow.
+  `jobos server job set acme --looks 30` sets another number for the day, up to 100. With 0 the
+  agent looks at nothing by itself.
+- `Your agent looked twice and stored nothing.` The message is yours then. You can ask once more.
+- `No agent asks for work since 2026-03-14 09:12. Replies are drafted while Hermes's gateway runs.`
+  This stands under the list, in the place of the number of looks. Start the gateway of Hermes
+  again.
+- `The message about task 12 could not be sent. The command hermes send --list shows the places.`
+  The reply to it is there, and the messenger to which JobOS wanted to send it did not take it.
+
+You can ask for a reply yourself, or send one back with a word on what should be different:
+
+```
+jobos server task acme 14 --draft
+jobos server task acme 12 --back "shorter, and we said Thursday"
+```
+
+With the first your agent looks at task 14 next, also where the looks of the day are used, and the
+task says `It is looked at next, as you asked.` With the second it reads your word with its reply
+and writes another one. The one from before stands among the drafts then, with what you said of it.
+Your word does not go into the chat. While no agent asks for work, both are kept until one does: the
+task says `You asked for a reply.`, and a reply that you sent back stays the one to send. `jobos
+server task` names the two options at each task where they can be used, and on the page they are a
+button and a field.
 
 ### What is set aside, and the way back
 
