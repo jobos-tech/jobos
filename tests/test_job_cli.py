@@ -10,8 +10,9 @@ import time
 import unittest
 from unittest import mock
 
-from jobos import cli
-from jobos.server import engines
+from jobos import cli, paths
+from jobos.server import engines, run
+from jobos.server.store import Store
 from tests.clock_case import CASES
 from tests.test_clock import database, own_clock, shown, zone_file, zones
 from tests.test_job_settings import NONE, PICTURES, READING, switches
@@ -83,7 +84,6 @@ class Show(CommandCase):
             "your name      not set: jobos server job set acme --person NAME\n"
             "other names    not set: jobos server job set acme --also NAME\n"
             "how you write  not set: jobos server job set acme --style TEXT\n"
-            "looks a day    20\n"
             "the reading of meetings for statements: off\n"
             "the naming of each day's work: off\n"
             "the picture tool for agents: on\n"))
@@ -98,20 +98,30 @@ class Show(CommandCase):
             "your name      Sam Example\n"
             "other names    Sam, S. Example\n"
             "how you write  short, no greeting\n"
-            "looks a day    20\n"
             "the reading of meetings for statements: off\n"
             "the naming of each day's work: off\n"
             "the picture tool for agents: on\n"))
         self.set("--description", "A made-up job")
         self.assertIn("\ndescription    A made-up job\n", self.printed("show", "acme"))
 
-    def test_a_number_of_looks_stands_there_also_where_it_is_none(self):
-        for given, said in (("0", "Set for acme: the looks a day.\n"),
-                            ("20", "Cleared for acme: the looks a day.\n"),
-                            ("7", "Set for acme: the looks a day.\n")):
+    def test_the_looks_stand_there_where_the_person_set_a_number_or_an_agent_looks_by_itself(self):
+        """To everybody else they say nothing. A number of 0 is one as well."""
+        def stands(number):
+            return f"\nlooks a day    {number}\n" in self.printed("show", "acme")
+
+        for given, said, there in (("0", "Set for acme: the looks a day.\n", True),
+                                   ("20", "Cleared for acme: the looks a day.\n", False),
+                                   ("7", "Set for acme: the looks a day.\n", True)):
             with self.subTest(given=given):
                 self.assertEqual(self.printed("set", "acme", "--looks", given), said)
-                self.assertIn(f"\nlooks a day    {given}\n", self.printed("show", "acme"))
+                self.assertEqual(stands(given), there)
+        self.printed("set", "acme", "--clear", "looks")
+        self.assertNotIn("looks", self.printed("show", "acme"))
+        self.assertEqual(self.held()["settings"]["looks"], 20)
+        store = Store(run.store_path(paths.dirs()))
+        self.addCleanup(store.close)
+        store.looks.next("acme", False, time.time())
+        self.assertTrue(stands(20))
 
     def test_the_time_there_is_the_one_that_the_clock_of_the_job_shows_now(self):
         for case, now in ((FORWARD, 1773483660), (FORWARD, FORWARD.change), (BACK, BACK.change)):
@@ -244,7 +254,7 @@ class WhereTheZoneIsNotKnown(CommandCase):
             lines = self.printed("show", "acme").splitlines(keepends=True)
             self.assertEqual(lines[1], "time zone      Nowhere/Else, whose rules this computer "
                                        "does not know\n")
-            self.assertEqual("".join(lines[10:]), lacks)
+            self.assertEqual("".join(lines[9:]), lacks)
             self.assertEqual(self.held()["lacking"], lacks.rstrip("\n"))
             self.assertEqual(self.set("--clear", "zone"), "Cleared for acme: the time zone.\n")
             self.assertEqual(self.set("--zone", "UTC"), "Set for acme: the time zone.\n")
@@ -255,7 +265,7 @@ class WhereTheZoneIsNotKnown(CommandCase):
             lines = self.printed("show", "acme").splitlines()
         self.assertEqual(lines[1], "time zone      Nowhere/Town, whose rules this computer does "
                                    "not know")
-        self.assertEqual(lines[10:], ["Times are this computer's clock: its database of time zones "
+        self.assertEqual(lines[9:], ["Times are this computer's clock: its database of time zones "
                                      "does not have Nowhere/Town."])
 
 

@@ -708,7 +708,12 @@ class InSettings(Settled):
 
     ZONE, LINE, NAME, OTHERS = ("Time zone", "Description", "Your name",
                                 "Other names that colleagues use")
-    STYLE = "How you write"
+    STYLE, LOOKS = "How you write", "Looks a day"
+
+    @classmethod
+    def asks(cls, job):
+        """An agent of the job asks for work for the first time."""
+        cls.store.looks.next(job, False, cls.store.clock())
 
 
 MARKUP = "<b>Stock</b> & <i>more</i>"
@@ -722,8 +727,9 @@ UNREACHABLE = ("The JobOS server does not answer. Start it with jobos server run
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class SettingsShown(InSettings):
     """The settings of a job that has all of them, one of them with markup in it, and those of a job
-    that has none. The record of the first has a line of each kind, more lines than are shown, and
-    one that a later JobOS wrote. The server lacks a database of time zones."""
+    that has none. An agent has asked for work of the first alone, so only that one says how many
+    looks it has a day. The record of the first has a line of each kind, more lines than are shown,
+    and one that a later JobOS wrote. The server lacks a database of time zones."""
 
     SET = {"zone": NOBODYS_ZONE, "description": MARKUP, "person": "Sam Example",
            "others": ["Sam", "S. Example"]}
@@ -774,6 +780,7 @@ class SettingsShown(InSettings):
     def records(cls):
         super().records()
         cls.instead(clock.Clock, "lacking", lambda self: LACKING if self.name else None)
+        cls.asks("acme")
         with cls.store.transaction() as db:
             for number in range(20):
                 changes.made(db, 1000 + number, "command", "setting_set", "acme", "the name")
@@ -789,13 +796,13 @@ class SettingsShown(InSettings):
                          ("Acme Ltd, Settings", "JobOS: Acme Ltd, Settings"))
         self.assertEqual(list(view["fields"].items()), [
             (self.ZONE, NOBODYS_ZONE), (self.LINE, MARKUP), (self.NAME, "Sam Example"),
-            (self.OTHERS, "Sam\nS. Example"), (self.STYLE, ""), (BOX, False), (NAMES, False),
-            (SHOWN, True)])
+            (self.OTHERS, "Sam\nS. Example"), (self.STYLE, ""), (self.LOOKS, "20"), (BOX, False),
+            (NAMES, False), (SHOWN, True)])
         for name, (label, about, *_) in zip(KINDS, self.seen["about"], strict=True):
             with self.subTest(setting=name):
                 self.assertTrue(about.startswith(KINDS[name].about), about)
         self.assertEqual([tuple(one[2:]) for one in self.seen["about"]],
-                         [("INPUT", None)] * 3 + [("TEXTAREA", 5)] + [("INPUT", None)] * 4)
+                         [("INPUT", None)] * 3 + [("TEXTAREA", 5)] + [("INPUT", None)] * 5)
 
     def test_a_value_with_markup_in_it_is_shown_as_text(self):
         self.assertEqual((self.seen["view"]["fields"][self.LINE], self.seen["markup"]),
@@ -841,6 +848,50 @@ class SettingsShown(InSettings):
         self.assertTrue(place, "the keyboard's place is in the field")
         self.assertEqual(self.seen["sent"], [[], [], None])
         self.assertEqual((self.seen["emptied"], self.seen["typed"]), ([offer, "Save"], ["Save"]))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class SettingsOfTheLooks(InSettings):
+    """The looks a day, which say something only to somebody whose agent looks at the chats by
+    itself. An agent asks for work while the page is open."""
+
+    STEPS = """
+    seen.before = [settings().fields, byId("view-settings").innerText.includes("look")];
+    types("Description", "Typed here");
+    await real.call(window, "/v1/owner/jobs/acme/looks/next", {
+      method: "POST", headers: { Authorization: "Bearer owner-token-for-tests" }, body: "{}" });
+    await chosen("Timeline");
+    await chosen("Settings");
+    await sleep(300);
+    seen.since = settings().fields;
+    seen.below = inner(".field label")[5].textContent;
+    await save();
+    seen.numbers = [];
+    for (const number of [" 7 ", "0", "", "101"]) {
+      types("Looks a day", number);
+      seen.numbers.push(await save());
+    }
+    seen.sent = sent.splice(0);
+    await job("globex");
+    seen.other = settings().fields;
+    """
+
+    def test_the_looks_have_a_field_from_the_first_question_of_an_agent_on(self):
+        """Before that the page has no word of them. What was typed meanwhile stays."""
+        fields, told = self.seen["before"]
+        self.assertEqual((self.LOOKS in fields, told), (False, False))
+        self.assertEqual(self.seen["since"], {**fields, self.LINE: "Typed here", self.LOOKS: "20"})
+        self.assertEqual(self.seen["below"], self.LOOKS, "under the other fields")
+        self.assertNotIn(self.LOOKS, self.seen["other"], "it is so for each job by itself")
+
+    def test_a_number_is_sent_as_it_was_typed_and_stands_there_as_the_server_has_it(self):
+        """Without one the job has the number that it began with. One that cannot be is refused, and
+        one that nobody has changed is not sent."""
+        self.assertEqual([one["settings"] for one in self.seen["sent"]], [
+            {"description": "Typed here"}, *({"looks": one} for one in (" 7 ", "0", "", "101"))])
+        self.assertEqual([view["fields"][self.LOOKS] for view in self.seen["numbers"]],
+                         ["7", "0", "20", "101"])
+        self.assertEqual([len(view["trouble"]) for view in self.seen["numbers"]], [0, 0, 0, 1])
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -897,7 +948,7 @@ class SettingsSaved(InSettings):
             "others": ["Sam", "  S. Example "]}})
         self.assertEqual(self.seen["there"]["settings"], {
             "zone": NOBODYS_ZONE, "description": "Stock of the shelves", "person": "",
-            "others": ["Sam", "S. Example"], "style": ""})
+            "others": ["Sam", "S. Example"], "style": "", "looks": 20})
 
     def test_the_fields_have_what_the_server_keeps(self):
         self.assertEqual(self.seen["more"]["fields"], {
@@ -1043,7 +1094,7 @@ class SettingsRefused(InSettings):
                          [{"others": list("ABCDEF")}, {"others": ["Sam"] * 2},
                           {"description": "x" * 240}])
         self.assertEqual(self.seen["unchanged"]["settings"],
-                         {"zone": None, "style": "", **self.SET})
+                         {"zone": None, "style": "", "looks": 20, **self.SET})
 
     def test_a_save_from_an_older_revision_changes_nothing_and_gives_what_is_there(self):
         """With two tabs. A field in which nothing was typed takes what the other tab saved, and the
@@ -1252,11 +1303,16 @@ class SettingsWithASwitch(InSettings):
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class SettingsOfAPageThatOnlyReads(InSettings):
     """The settings on a page whose sign-in changes nothing, of a job that has some of them and of
-    one that has none."""
+    one that has none. An agent has asked for work of the first."""
 
     READ_ONLY = True
     SET = {"zone": NOBODYS_ZONE, "description": MARKUP, "others": ["Sam", "S. Example"],
            "read_meetings": True}
+
+    @classmethod
+    def records(cls):
+        super().records()
+        cls.asks("acme")
 
     STEPS = """
     function shown() {
@@ -1281,18 +1337,20 @@ class SettingsOfAPageThatOnlyReads(InSettings):
     def test_the_settings_stand_there_as_text_and_there_is_no_control(self):
         """A setting that the job has not is said to be not set."""
         for slug, values in (
-                ("acme", [NOBODYS_ZONE, MARKUP, "not set", "Sam\nS. Example", "not set", "on",
-                          "off", "on"]),
-                ("anew", ["UTC", MARKUP, "not set", "not set", "not set", "on", "off", "on"]),
+                ("acme", [NOBODYS_ZONE, MARKUP, "not set", "Sam\nS. Example", "not set", "20",
+                          "on", "off", "on"]),
+                ("anew", ["UTC", MARKUP, "not set", "not set", "not set", "20", "on", "off",
+                          "on"]),
                 ("globex", ["not set"] * 5 + ["off", "off", "on"])):
-            seen = self.seen[slug]
-            names = (self.ZONE, self.LINE, self.NAME, self.OTHERS, self.STYLE, BOX, NAMES,
-                     SHOWN)
+            seen, looks = self.seen[slug], slug != "globex"
+            names = (self.ZONE, self.LINE, self.NAME, self.OTHERS, self.STYLE,
+                     *[self.LOOKS] * looks, BOX, NAMES, SHOWN)
             with self.subTest(job=slug):
                 self.assertEqual([one[:2] for one in seen["settings"]],
                                  [list(one) for one in zip(names, values, strict=True)])
                 self.assertEqual([one[2] for one in seen["settings"]],
-                                 [kind.about for kind in KINDS.values()])
+                                 [kind.about for name, kind in KINDS.items()
+                                  if looks or name != "looks"])
                 self.assertEqual((seen["controls"], seen["markup"]), (0, 0))
                 self.assertEqual(seen["heads"], ["What your agents may do", "What was changed"])
         self.assertEqual((self.seen["acme"]["changed"], self.seen["sent"]), (4, []))

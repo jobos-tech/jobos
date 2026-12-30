@@ -76,6 +76,7 @@ def _show(args: argparse.Namespace) -> int:
         job = store.job(args.job)
         found = job_settings.answer(store, args.job)
         by = clock.of(store, args.job)
+        looks = store.looks.today(args.job, time.time())["asked_at"] is not None
     finally:
         store.close()
     if args.json:
@@ -85,6 +86,9 @@ def _show(args: argparse.Namespace) -> int:
     labels = {name: KINDS[name].words.removeprefix("the ") for name in found["settings"]}
     wide = max(map(len, labels.values()))
     for name, value in found["settings"].items():
+        # It says nothing to somebody whose agent looks at no chat by itself, unless they set it.
+        if name == "looks" and value == KINDS[name].empty and not looks:
+            continue
         if value in (None, "", []):
             option = f"{KINDS[name].option} {_TAKES[name][0]}"
             value = f"not set: jobos server job set {args.job} {option}"

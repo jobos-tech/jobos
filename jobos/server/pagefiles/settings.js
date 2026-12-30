@@ -30,12 +30,19 @@ const TEXTS = [
       "also to Germans. Your agent goes by it before anything else." }
 ];
 
+/* One more, which is there once an agent has asked for work: to anybody else it says nothing. */
+const LOOKS = { name: "looks", label: "Looks a day",
+  about: "How often in a day your agent looks at a conversation of your work chats by itself, to " +
+    "draft a reply. Each look takes some of its model. With 0 it looks at none by itself. What " +
+    "you ask for is looked at all the same." };
+
 /* What was changed, in the words of `jobos server changes`, which has the name of the thing in the
    place of the braces. */
 const CHANGED = {
   task_closed: "closed the task {}",
   task_taken: "took the task {}",
   task_waiting: "put the task {} to wait for somebody",
+  task_asked: "asked for a reply to the task {}",
   task_chat: "set what counts in the chat of the task {}",
   draft_wrong: "called the reply to the task {} wrong",
   drafts_forgotten: "forgot the words of {} replies",
@@ -81,9 +88,12 @@ let had = null;
    has it say something else. */
 let fields = {};
 
-/* The elements that change after the view was made: the sentence about what the server lacks, what
-   went wrong with a save, and the list of what was changed. */
+/* The elements that change after the view was made: what holds the texts, the sentence about what
+   the server lacks, what went wrong with a save, and the list of what was changed. */
 let parts = null;
+
+/* Whether an agent of the job has ever asked for work. */
+let looks = false;
 
 /* Whether a save was sent that is not answered yet. */
 let saving = false;
@@ -95,6 +105,7 @@ let turn = 0;
 
 export function init(given) {
   page = given;
+  page.minute(heard);
 }
 
 /* No word of the address belongs to this view, so `words` has none. */
@@ -114,9 +125,26 @@ export function leave(over) {
   saving = false;
   if (over) {
     had = null;
+    looks = false;
     fields = {};
     parts = null;
     empty(byId("view-settings"));
+  }
+}
+
+/* The entry module has asked for the open tasks, and the server says with them whether an agent has
+   ever asked for work of the job. */
+function heard(found) {
+  looks = found.looks.asked_at !== null;
+  looked();
+}
+
+/* Give the looks a day their field, under those of the other texts. */
+function looked() {
+  if (looks && parts && !fields.looks) {
+    parts.texts.appendChild(page.changes() ? field(LOOKS)
+      : text(LOOKS.name, LOOKS.label, LOOKS.about));
+    fields.looks.write(had.values.looks);
   }
 }
 
@@ -149,6 +177,7 @@ async function look() {
   if (!had) {
     made(answers[0].switches);
     took(answers[0], {});
+    looked();
   } else if (!Object.keys(typed(had.values)).length) {
     took(answers[0], {});
   }
@@ -169,9 +198,12 @@ function typed(values) {
   return found;
 }
 
-/* The server has these settings now. The fields say so, but for those of `kept`, by their names. */
+/* The server has these settings now. The fields say so, but for those of `kept`, by their names.
+   The one that is a number is typed as a text, and the server takes it as one. */
 function took(found, kept) {
-  const values = Object.assign({}, found.settings, { zone: found.settings.zone || "" });
+  const values = Object.assign({}, found.settings, {
+    zone: found.settings.zone || "", looks: String(found.settings.looks)
+  });
   found.switches.forEach(function (one) {
     values[one.name] = one.on;
   });
@@ -247,7 +279,7 @@ function made(switches) {
   const section = byId("view-settings");
   const kind = changes ? "div" : "dl";
   parts = { lacks: make(changes ? "p" : "dd", "trouble"), changed: make("ul", "events") };
-  const texts = section.appendChild(make(kind));
+  const texts = parts.texts = section.appendChild(make(kind));
   TEXTS.forEach(function (one) {
     texts.appendChild(changes ? field(one) : text(one.name, one.label, one.about));
   });
