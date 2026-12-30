@@ -62,6 +62,50 @@ class AKeyWithoutAColon(test_scrub.Case):
                     self.assertEqual(cleaned([name, line]), [name, line])
                     self.stays(f"{name} {line}")
 
+    def test_one_that_is_not_shown_or_is_left_out_already_ends_the_search(self):
+        """The value of the name is there then, and what looks like one further on is none."""
+        dots = "\u2022" * 8
+        for name in ("API key", "API key:"):
+            for there in (dots, f"  {dots} Show", "* * * * * *", KEY, f"{KEY} Copy"):
+                with self.subTest(name=name, there=there):
+                    lines = [name, there, self.values[-1]]
+                    self.assertEqual(cleaned(lines), lines)
+        self.assertEqual(cleaned(["API key", "Show ...", self.values[0]]),
+                         ["API key", "Show ...", KEY])
+        # Between the two parts of one key it belongs to another window.
+        first, rest = f"ghp_{made.run(self.r, 18)}", made.run(self.r, 18)
+        self.assertEqual(cleaned([first, dots, rest]), [KEY, dots, KEY])
+        lines = [first, f"{TOKEN} {rest}"]
+        self.assertEqual(cleaned(lines), lines, "this is not how a line begins")
+
+    def test_behind_a_colon_a_shorter_one_is_enough_in_the_line_below_too(self):
+        short = made.run(self.r, scrub.LONG - 1)
+        self.assertEqual(cleaned(["API key:", short]), ["API key:", KEY])
+        self.assertEqual(cleaned(["API key", short]), ["API key", short])
+
+    def test_the_name_of_a_file_is_none(self):
+        file = "Q1SalesReport2026.xlsx"
+        self.assertTrue(scrub._mixed(file), "it is as mixed as a key")
+        for name in (file, "Trip2026CityWalkA1.mp4", "Img2026Harbor4Walk.MP4"):
+            for lines in (["API key", name], ["API key:", name], [f"API key {name}, 2 MB"],
+                          ["Client secret", f"  {name} 2 MB"]):
+                with self.subTest(lines=lines):
+                    self.assertEqual(cleaned(lines), lines)
+        # A period is a sign of some keys as well.
+        for key in (f"{self.values[-1]}.{made.run(self.r, 6)}", f"{self.values[-1]}.x",
+                    f"{self.values[-1]}.aB3x"):
+            self.assertEqual(cleaned(["API key", key]), ["API key", KEY])
+
+    def test_blanks_in_front_of_it_do_not_matter(self):
+        for blanks in ("  ", " " * 12, "\t", "\u00a0"):
+            for name in ("API key", "API key:"):
+                with self.subTest(name=name, blanks=blanks):
+                    self.assertEqual(cleaned([name, f"{blanks}{self.values[0]} Copy"]),
+                                     [name, f"{blanks}{KEY} Copy"])
+        # What stands behind a mark is no beginning of a line.
+        lines = ["API key", "Settings", f"{TOKEN} {self.values[-1]}"]
+        self.assertEqual(cleaned(lines), lines)
+
     def test_a_line_that_does_not_end_with_the_name_asks_for_none(self):
         for line in ("API keys and other things", "Primary key", "The token was sent", "Keyboard",
                      "The key", "Authorization",
@@ -85,8 +129,8 @@ SENTENCES = {
     "Spanish": ("La contrase\u00f1a del wifi es {}", "La contrase\u00f1a de la tienda es {}",
                 "La contrase\u00f1a en el servidor es {}", "La contrase\u00f1a al entrar es {}",
                 "La contrase\u00f1a es ahora {}", "La contrase\u00f1a ahora es {}",
-                "Clave: {}", "Clave de acceso: {}", "La clave del wifi es {}", "La clave es {}",
-                "Tu clave {}", "c1ave: {}", "cIave: {}"),
+                "Clave: {}", "- Clave : {}", "Usuario: ana Clave: {}", "Usuario: ana, clave: {}",
+                'usuario="ana" clave="{}"', "c1ave: {}", "cIave: {}"),
     "Portuguese": ("A senha do wifi \u00e9 {}", "A senha da loja \u00e9 {}",
                    "A senha dos arquivos \u00e9 {}", "A senha das lojas: {}",
                    "A senha no servidor \u00e9 {}", "A senha pra loja \u00e9 {}",
@@ -96,21 +140,69 @@ SENTENCES = {
                 "La password dell'ufficio \u00e8 {}", "La password dello shop: {}",
                 "La password dei clienti \u00e8 {}", "La password al banco \u00e8 {}",
                 "La password nel negozio \u00e8 {}", "La password \u00e8 ora {}",
-                "La password adesso \u00e8 {}", "La parola d'ordine del wifi \u00e8 {}"),
+                "La password adesso \u00e8 {}", "Parola d'ordine: {}"),
     "Dutch": ("Het wachtwoord van het wifi is {}", "Het wachtwoord op de server luidt {}",
               "Het wachtwoord is nu {}", "Het wachtwoord nu: {}"),
+    "Polish": ("Has\u0142o: {}", "has\u0142o = {}", "Login: ada Haslo: {}"),
+    "Turkish": ("\u015eifre: {}", "\u015eifren: {}", "Parola: {}"),
+}
+
+OF_EVERY_DAY = {
+    "Spanish": ("La clave es {}", "La clave: {}", "La clave del wifi es {}", "Tu clave {}",
+                "La clave de acceso es {}", "Clave de acceso: {}", "La clave ahora es {}"),
+    "Italian": ("La parola d'ordine \u00e8 {}", "La parola d'ordine del wifi \u00e8 {}"),
     "Polish": ("Has\u0142o do wifi to {}", "Nasze has\u0142o to {}", "Has\u0142o to teraz {}",
                "Has\u0142o teraz to {}", "Has\u0142o na serwerze brzmi {}",
                "Has\u0142o w sklepie jest teraz {}", "Haslo z wifi: {}"),
-    "Turkish": ("Wifi \u015fifresi {}", "Wifi \u015fifresi: {}", "\u015eifren: {}",
-                "\u015eifremiz art\u0131k {}", "Sunucunun \u015fifresi \u015fimdi {}",
-                "Ma\u011fazan\u0131n parolas\u0131: {}", "Yeni parolam\u0131z {}"),
+    "Turkish": ("Wifi \u015fifresi {}", "Wifi \u015fifresi: {}", "\u015eifremiz art\u0131k {}",
+                "Sunucunun \u015fifresi \u015fimdi {}", "Ma\u011fazan\u0131n parolas\u0131: {}",
+                "Yeni parolam\u0131z {}"),
 }
+"""The word for a password is one of every day in these: the key to something, a word, a motto, the
+code of something. A colon right behind it, and nothing in front, tells that a password follows."""
 
 
 class InEachLanguage(test_scrub_people.Case):
     def test_a_password_goes_from_its_sentence(self):
         self.goes(*(way for ways in SENTENCES.values() for way in ways))
+
+    def test_behind_a_noun_of_every_day_it_needs_a_digit_or_a_sign(self):
+        for way in (way for ways in OF_EVERY_DAY.values() for way in ways):
+            for kind, value in self.passwords.items():
+                with self.subTest(way=way, kind=kind):
+                    self.assertEqual(one(way.format(value)),
+                                     way.format(value if value.isalpha() else PASSWORD))
+
+    def test_since_the_name_of_a_product_has_two_capitals_as_well(self):
+        self.stays(
+            "La clave del \u00e9xito es LinkedIn.", "La clave: \u201cWordPress\u201d",
+            "El punto clave es PowerPoint!", "La clave - WordPress", "La clave es: LinkedIn",
+            "Una clave para vender m\u00e1s es WhatsApp",
+            "Habilidades clave: JavaScript, PowerPoint",
+            "La parola del giorno \u00e8 WordPress.", "La parola d'ordine \u00e8 LinkedIn",
+            "La parola WordPress viene da qui", "Una parola: WordPress",
+            "Nasze has\u0142o to OpenStreetMap", "Has\u0142o JavaScript w encyklopedii",
+            "Has\u0142o na dzi\u015b to LinkedIn!",
+            "Ba\u015far\u0131n\u0131n \u015fifresi LinkedIn",
+            "Ba\u015far\u0131n\u0131n \u015fifresi: LinkedIn", "Parolam\u0131z WordPress",
+            "The secret: LinkedIn", "Le secret : LinkedIn.")
+        for line in ("La clave del \u00e9xito es", "Habilidades clave", "Habilidades clave:",
+                     "Nasze has\u0142o", "Ba\u015far\u0131n\u0131n \u015fifresi:"):
+            with self.subTest(line=line):
+                self.assertEqual(cleaned([line, "JavaScript"]), [line, "JavaScript"])
+                self.assertEqual(cleaned([line, self.value]), [line, PASSWORD])
+        letters = self.passwords["a capital inside"]
+        for line in ("Clave", "\u2022 Clave:", "Has\u0142o", "\u015eifre:", "Parola"):
+            with self.subTest(line=line):
+                self.assertEqual(cleaned([line, letters]), [line, PASSWORD])
+
+    def test_a_secret_of_every_day_has_its_article(self):
+        letters = "".join(map("".join, zip("maple", "COPPER")))
+        self.stays(f"The secret: {letters}")
+        for name in ("Secret", "Client secret", "app_secret", "\u2022 The client secret"):
+            with self.subTest(name=name):
+                self.assertEqual(one(f"{name}: {letters}"), f"{name}: {KEY}")
+        self.assertEqual(one(f"The secret: {self.value}"), f"The secret: {KEY}")
 
     def test_and_from_the_line_below(self):
         for line in ("Das Kennwort vom WLAN ist jetzt", "La clave del wifi es", "Clave", "mdp",

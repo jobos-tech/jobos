@@ -134,11 +134,12 @@ value of a variable has to have eight as well. It goes wherever it was read exac
 password that is an ordinary word takes this word out of every screen of the job. There is no
 setting for any of this.
 
-A key and a token also go where no colon says that one follows: behind the name with a blank
-between the two, and below a line that ends with the name, such as `Client secret` or
+A key and a token also go where no colon says that one follows: behind the name with a blank between
+the two, and below a line that ends with the name, such as `Client secret` or
 `Personal access token`, with up to three other lines between the two. What stands there has to look
 as if a program had made it: 16 characters or more, with capitals, small letters and digits that
-take turns.
+take turns. The name of a file is none. Where the page shows dots or stars for the value, JobOS
+looks for no other one below them.
 
 People write a password in other ways than programs do. JobOS also finds one in a sentence, such as
 `the password for the shop is ...`, `das Kennwort vom WLAN ist jetzt ...` or
@@ -146,8 +147,11 @@ People write a password in other ways than programs do. JobOS also finds one in 
 with up to five other lines between the two, and in a command, such as `mysql -p...`,
 `sshpass -p ...` or `curl -u name:...`. What stands there has to look like a password: it has a
 digit or a sign in it, or a capital letter behind a small one, and is no address, no name of a file
-and no version. A password of ordinary words is found only behind the name and a colon, as in
-`password: sunshine`, where nothing else stands in that line, or in the line below.
+and no version. `clave`, `parola`, `hasło` and `şifre` mean other things as well, as in
+`la clave del éxito es LinkedIn`. Behind one of them in a sentence a password needs a digit or a
+sign. As the label of a field, as in `Clave: ...`, the word counts like the others. A password of
+ordinary words is found only behind the name and a colon, as in `password: sunshine`, where nothing
+else stands in that line, or in the line below.
 
 The title of a window is treated in the same way, where a computer keeps a log of its windows.
 

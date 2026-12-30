@@ -86,7 +86,7 @@ class WhatTheGuideSays(unittest.TestCase):
         value = made.password(random.Random(self.id()))
         [found] = re.findall("(?s)People write a password (.+?)\n\n", self.section)
         ways = re.findall(r"`([^`]*\.\.\.)`", found)
-        self.assertEqual(len(ways), 7)
+        self.assertEqual(len(ways), 8)
         for way in ways:
             with self.subTest(way=way):
                 self.assertEqual(scrub.cleaned([way.replace("...", value)]),
@@ -100,6 +100,22 @@ class WhatTheGuideSays(unittest.TestCase):
         self.says("behind the name and a colon, as in `password: sunshine`")
         self.assertEqual(scrub.cleaned(["password: sunshine"]), [f"password: {mark}"])
         self.assertEqual(scrub.cleaned(["password:", "sunshine"]), ["password:", mark])
+
+    def test_the_words_of_every_day_are_those_that_are_named(self):
+        self.says("Behind one of them in a sentence a password needs a digit or a sign.")
+        [(words, line)] = re.findall("(`clave`[^.]+?) mean other things as well, as in `([^`]+)`",
+                                     " ".join(self.section.split()))
+        self.assertEqual(scrub.cleaned([line]), [line])
+        named = re.findall("`([^`]+)`", words)
+        for word in named:
+            for value, left in (("LinkedIn", "LinkedIn"), ("LinkedIn2", "[password left out]")):
+                with self.subTest(word=word, value=value):
+                    self.assertEqual(scrub.cleaned([f"nuestra {word}: {value}"]),
+                                     [f"nuestra {word}: {left}"])
+        self.assertEqual(
+            [word for word in map(str.lower, (*WORDS.values(), "clave"))
+             if scrub._EVERY_DAY.match(word)],
+            ["parola d'ordine", "has\u0142o", "\u015fifre", "clave"])
 
     def test_what_is_said_to_stay_does(self):
         self.says("`the password is sunshine` looks like `the password is required`")

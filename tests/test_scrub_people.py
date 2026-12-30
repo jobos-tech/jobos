@@ -72,7 +72,7 @@ class BelowItsName(Case):
         self.assertEqual(cleaned(["Password", "Password:", first, second, third]),
                          ["Password", "Password:", PASSWORD, PASSWORD, third])
         for hidden in ("\u2022" * 8, "* * * * * *", "........", PASSWORD, f'"{PASSWORD}"',
-                       f"| {PASSWORD}", f"\u201c{PASSWORD}\u201d"):
+                       f"| {PASSWORD}", f"\u201c{PASSWORD}\u201d", "\u2022" * 8 + " Show"):
             with self.subTest(hidden=hidden):
                 self.stays_together("Password", hidden, first)
                 self.assertEqual(cleaned(["Password", "Password", hidden, first]),
@@ -244,7 +244,7 @@ class InASentence(Case):
     def test_in_the_other_languages(self):
         self.goes("Das Passwort ist {}", "Das Kennwort f\u00fcr den Shop lautet {}",
                   "Le mot de passe est {}", "La contrase\u00f1a es {}", "A senha \u00e9 {}",
-                  "La parola d'ordine \u00e8 {}", "Het wachtwoord is {}")
+                  "Het wachtwoord is {}")
 
     def test_a_word_of_a_program_can_be_within_a_word_of_a_password(self):
         for value in ("monkeyBanana", "strawberryHorse", "compassNorth", "SpringfieldLake"):

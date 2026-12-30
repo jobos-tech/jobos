@@ -35,6 +35,7 @@ and what the forms do about it:
 
 from __future__ import annotations
 
+import functools
 import itertools
 import re
 from typing import Callable, Collection, Iterable, Iterator, NamedTuple
@@ -149,11 +150,15 @@ def _mixed(text: str) -> bool:
             and 4 * len(_TURN.findall(text)) >= len(text))
 
 
-def _is_key(text: str) -> bool:
+# The name of a file. A key can have a period too, and capitals beside small letters behind it.
+_FILE = re.compile(r".*\.(?:[a-z0-9]{2,5}|[A-Z0-9]{2,5})\W*")
+
+
+def _is_key(text: str, least: int = LONG) -> bool:
     """Whether `text` is the key where no sign says so: below a name, or behind it with a blank in
     between. The name of a product can be mixed as well, and is shorter. One of small letters and
     digits alone stays, because it cannot be told from the identifier of a commit."""
-    return len(text) >= LONG and _mixed(text)
+    return len(text) >= least and _mixed(text) and _FILE.fullmatch(text) is None
 
 
 # Keys that begin as their makers say
@@ -207,6 +212,7 @@ _SIGNS = {key.signs: re.compile(f"[{key.signs}]*") for key in _KEYS}
 # is a blank, or closes or opens something. The name in a line such as `name: value` has another
 # sign there. The bound is more than a line of a screen holds. Without it a line of beginnings alone
 # would be read to its end for each of them.
+_BLANKS = re.compile(r"[^\S\x1f]*")
 _MORE = re.compile(r"[\w.+/~-]{1,500}+={0,2}+(?![^\s\"'`,;()<&\]}\\])")
 _WORD = re.compile(r"[a-z]{2,}")
 _ODD = re.compile(r"[^\w\"'`:=&,;()<>\[\]{}/\\\x1f]")
@@ -320,15 +326,18 @@ def _blocks(lines: list[str]) -> Iterator[tuple[int, Span]]:
 
 # The value behind a name
 
+# These names of a password are words of every day as well: the key to something, a word, a motto,
+# the code of something. `pass` is one too, and in a chat it is mostly a password.
+_OF_EVERY_DAY = (r"(?<!palabra )(?<!palabras )c[l1i]ave|par[o0]la(?: d['\u2019][o0]rdine)?"
+                 r"|has[l\u0142][o0]"
+                 # In Turkish the end of the word says whose password it is.
+                 r"|(?:par[o0]la|[s\u015f][il1]fre)(?:[mn]|s[i\u0131]|[mn][i\u0131]z)?")
 _NAMES = {
     PASSWORD: r"passw[o0]rd|passwd|passphrase|passc[o0]de|pwd|(?<=[_-])pass"
               # In German, French, Spanish, Dutch, Portuguese, Italian, Polish and Turkish. Some
               # of these stand at the end of other words, so no letter may be in front of them.
               r"|(?:passw|kennw)[o0]rt|m[o0]t de passe|c[o0]ntrase[n\u00f1]a|wachtw[o0]{2}rd"
-              r"|palavra[ -]passe|(?<![^\W_])(?:mdp|senha|(?<!palabra )(?<!palabras )c[l1i]ave"
-              r"|par[o0]la(?: d['\u2019][o0]rdine)?|has[l\u0142][o0]"
-              # In Turkish the end of the word says whose password it is.
-              r"|(?:par[o0]la|[s\u015f][il1]fre)(?:[mn]|s[i\u0131]|[mn][i\u0131]z)?)",
+              rf"|palavra[ -]passe|(?<![^\W_])(?:mdp|senha|{_OF_EVERY_DAY})",
     TOKEN: r"t[o0]ken|(?P<header>auth[o0]r[il1]zat[il1][o0]n)",
     KEY: r"(?:ap[il1]|access|secret|pr[il1]vate|auth|acc[o0]unt|master|s[il1]gn[il1]ng"
          r"|encrypt[il1][o0]n)[_ .-]?key|secret"}
@@ -401,6 +410,21 @@ def _is_value(value: str, kind: str, certain: bool) -> bool:
     return certain or not _CALL.match(value) and not _is_name(value, kind)
 
 
+_EVERY_DAY = re.compile(rf"(?i){_OF_EVERY_DAY}|(?:(?<=\bthe )|(?<=\ble ))secret")
+# Such a word names a password where it is the label of a field: it begins its line or its part of
+# it, or has a capital letter there as in a row of fields, and its sign or nothing stands behind it.
+_OF_A_FIELD = re.compile(rf"(?:(?<!\w )|(?=[A-Z\u015e][a-z\u015f\u0131]))(?i:{_OF_EVERY_DAY})"
+                         r"s? ?[\"'\u201d\u2019*`]{0,2} ?(?:[:=\uff1a]|$)")
+
+
+def _tells(line: str, at: int, value: str = "") -> bool:
+    """Whether the name that begins at `at` in its line is enough for `value` to be a password. In a
+    sentence with a word of every day it is not where the value has letters alone. The name of a
+    product can have a capital letter behind a small one as well."""
+    return (_EVERY_DAY.match(line, at) is None or _OF_A_FIELD.match(line, at) is not None
+            or not _ENDS.sub("", value).isalpha())
+
+
 # The name of a key alone in its line or at the end of it, as the label of a field, without a sign
 # behind it that would ask for the value.
 _LABEL = re.compile(rf"(?i)\W{{0,3}}(?:[\w'\u2019/-]{{1,40}} ){{0,9}}(?:(?P<{TOKEN}>t[o0]ken)"
@@ -439,7 +463,8 @@ def _named(line: str) -> Iterator[Span]:
                                          and _READS.match(line, begin) is None)
         if begin == len(line) and sign:
             yield begin, begin, Form(f"name of a {kind}", kind)
-        elif _GONE not in value and _is_value(value, kind, certain):
+        elif (_GONE not in value and _is_value(value, kind, certain)
+              and _tells(line, named.start(kind), value)):
             yield begin, begin + len(value), Form(f"name of a {kind}", kind)
 
 
@@ -564,6 +589,7 @@ def _said(line: str) -> Iterator[Span]:
         for said in _SAID.finditer(line):
             value, result = _password(line, said.end(), said["quote"]), said["result"]
             if (_is_password(value, alone=bool(said["blank"] or said["dash"]))
+                    and _tells(line, said.start(), value)
                     and not (said["dash"] and _OF_A_PAGE.match(line))
                     and not (result and (_OF_A_TEST.fullmatch(value)
                                          or result.isupper() and _is_common(value)))):
@@ -659,8 +685,10 @@ def _commands(line: str) -> Iterator[Span]:
 # A label or some words that end with the name, or a sentence with it that ends in a colon, a
 # question mark or `is`.
 _ASKED = re.compile(
-    rf"(?i)(?:^\W{{0,3}}(?:[\w'\u2019/-]{{1,40}} ){{0,9}}{_NOUN}(?: ?\([^()]{{1,40}}\))?"
-    rf"\W{{0,2}}|{_CALLED}{_WHOSE}{_NOW}(?: ?[:\uff1a?]| (?:{_IS}){_NOW})|{_POLISH})$")
+    rf"(?i)(?:^\W{{0,3}}(?:[\w'\u2019/-]{{1,40}} ){{0,9}}(?P<ends>{_NOUN})"
+    rf"(?: ?\([^()]{{1,40}}\))?\W{{0,2}}"
+    rf"|(?P<within>{_CALLED}){_WHOSE}{_NOW}(?: ?[:\uff1a?]| (?:{_IS}){_NOW})"
+    rf"|(?P<polish>{_POLISH}))$")
 _PLAINLY_ASKED = re.compile(rf"(?i){_PLAINLY}{_FOR} ?[:\uff1a]$")
 # A program that asks in a terminal does not show the answer, and the lines below are what it says
 # next.
@@ -668,34 +696,36 @@ _PROMPT = re.compile(r"(?i)\[sudo\]|['\u2019]s passw|(?:password|passphrase) for
 # The edge of the field in which it stands can have been read as a stroke.
 _ALONE = re.compile(r"[\s|\"'\u201c\u2018`]*(?P<value>[^\s|@][^\s\"'`]*?[^\s,;{\"'`])"
                     r"[\"'\u201d\u2019`]?\s*")
-_NOT_SHOWN = re.compile(r"[\s|\"'\u201c\u2018`]*(?:\x1f+|(?:[*\u00b7\u2022\u25cf\u2026.] ?){4,})"
-                        r"[\s\"'\u201d\u2019`]*")
+# A line that begins with a value which is hidden or left out already. A button can stand behind it.
+_NOT_SHOWN = re.compile(r"[\s|\"'\u201c\u2018`]*(?:\x1f|(?:[*\u00b7\u2022\u25cf\u2026.] ?){4})")
 
 
 def _below(lines: list[str]) -> Iterator[tuple[int, Span]]:
     """The passwords that stand alone in a line, each with its number, where a line before it ends
     with their name. In a page of several columns up to `BELOW` lines of the others stand between
     the two. A name has one value, and one that is hidden or left out already is one too."""
-    waiting: list[tuple[int, bool]] = []
+    waiting: list[tuple[int, bool, int]] = []
     for number, line in enumerate(lines):
         waiting = [asked for asked in waiting if number - asked[0] <= BELOW + 1]
         if waiting:
             alone, words, found = _ALONE.fullmatch(line), _SMALL.fullmatch(line), None
-            if alone and _is_password(alone["value"], alone=True):
+            if alone and _is_password(value := alone["value"], alone=True) and any(
+                    _tells(lines[asked].rstrip(), at, value) for asked, _, at in waiting):
                 found = alone.span("value")
             elif words and _is_phrase(words["words"]):
                 # Up to three words can be the label of a button or a title in the next column.
                 many = len(re.split("[ -]", words["words"])) > 3
-                if any(plainly and (many or asked == number - 1) for asked, plainly in waiting):
+                if any(plainly and (many or asked == number - 1) for asked, plainly, _ in waiting):
                     found = words.span("words")
             if found:
                 yield number, (*found, Form("below its name", PASSWORD))
-            if found or _NOT_SHOWN.fullmatch(line):
+            if found or _NOT_SHOWN.match(line):
                 waiting.pop(0)
         small, ends = line.lower(), line.rstrip()
-        if (any(call in small for call in _CALLS) and _ASKED.search(ends)
+        if (any(call in small for call in _CALLS) and (asked := _ASKED.search(ends))
                 and not _PROMPT.search(ends) and not _OF_A_PAGE.match(ends)):
-            waiting.append((number, _PLAINLY_ASKED.search(ends) is not None))
+            waiting.append((number, _PLAINLY_ASKED.search(ends) is not None,
+                            asked.start(asked.lastgroup)))
 
 
 # The password in an address
@@ -783,12 +813,14 @@ def _known(line: str, known: Iterable[str]) -> Iterator[Span]:
 class _Cut(NamedTuple):
     """Something that can go on in the next lines, with what tells `more` of it by itself. `start`
     is None where what stood in its line was enough to tell what it is. Otherwise it is what began
-    there like a key, and `line` the number of that line."""
+    there like a key, and `line` the number of that line. `below` says that its name alone was
+    there."""
 
     form: Form
     more: Callable[[str], object] = _mixed
     line: int = 0
     start: _Start | None = None
+    below: bool = False
 
     def goes_on(self, more: str) -> bool:
         """Whether a line that begins with `more` has more of it."""
@@ -811,9 +843,11 @@ def _found(lines: list[str], known: Collection[str] = ()) -> list[list[Span]]:
     for number, line in enumerate(lines):
         spans = found[number]
         if cut is not None:
-            more = _MORE.match(line)
-            if more and cut.goes_on(more[0]):
-                spans.append((0, more.end(), cut.form))
+            more = _MORE.match(line, _BLANKS.match(line).end())
+            if cut.below and _NOT_SHOWN.match(line):
+                cut = None
+            elif more and cut.goes_on(more[0]):
+                spans.append((*more.span(), cut.form))
                 if cut.start is not None:
                     found[cut.line].append((cut.start.begin, cut.start.end, cut.form))
                 cut, passed = _Cut(cut.form, cut.more), 0
@@ -836,9 +870,10 @@ def _found(lines: list[str], known: Collection[str] = ()) -> list[list[Span]]:
             if begin < end:
                 spans.append((begin, end, form))
             if end == len(line) and cut is before and (begin == end or _mixed(line[begin:end])):
-                cut, passed = _Cut(form), 0
+                cut, passed = (_Cut(form, functools.partial(_is_key, least=SHORT), below=True)
+                               if begin == end else _Cut(form)), 0
         if cut is before and (label := _LABEL.fullmatch(line)):
             kind = label.lastgroup
-            cut, passed = _Cut(Form(f"below the name of a {kind}", kind), _is_key), 0
+            cut, passed = _Cut(Form(f"below the name of a {kind}", kind), _is_key, below=True), 0
         spans += _known(line, known)
     return found
