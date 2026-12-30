@@ -140,10 +140,12 @@ class Dock(wayland.World):
         self.chooses = None     # the screens that a person chooses in the dialog, None for Cancel
         self.given = []         # the token of each request, "" for one that shows the dialog
         self.shared = ()
+        self.slow = 0           # how many seconds it takes to tell its screens
 
     def call_blocking(self, service, path, interface, method, signature, arguments, timeout):
         assert (service, path, interface, method) == (
             *wayland.DISPLAY_CONFIG, wayland.DISPLAY_CONFIG[0], "GetCurrentState")
+        self.now += self.slow
         if self.here is None:
             raise self.DBusException("The name was not provided by any service.")
         return 7, [], [(1000 * at, 0, 1.0, 0, not at, [("DP-1", *screen)], {})
@@ -253,6 +255,61 @@ class AtADock(wayland.Holding):
         self.assertEqual(self.hold(), [(0.03, self.granted(1, 1)),
                                        (12, {"closed": True, "why": "displays"})])
         self.assertEqual(self.hold(), [(0.03, self.granted(2, 2))])
+
+    def test_a_desktop_that_takes_long_to_tell_its_screens_was_not_stopped_by_the_person(self):
+        """As on a busy computer. An end without a reason counts as the person's stop."""
+        self.allow(LAPTOP)
+        self.allow(LAPTOP, DESK)
+        self.world.here = [LAPTOP]
+        self.world.at(9, setattr, self.world, "slow", 1.9)
+        self.world.at(10, self.world.change, LAPTOP, DESK)
+        self.assertEqual(self.hold()[1], (13.9, {"closed": True, "why": "displays"}))
+
+    def rearranged(self, here, ends):
+        """GNOME has these screens from the second 10 on, and its word that the share has ended
+        comes at the second `ends`. Returns why it ended."""
+        self.world.at(10, setattr, self.world, "here", here)
+        self.world.at(10, self.world.change_displays)
+        self.world.at(ends, self.world.close_share)
+        [_, (seconds, said)] = self.hold(until=100)
+        self.assertEqual((seconds, said["closed"]), (ends + 1, True))
+        return said["why"]
+
+    def test_the_word_of_an_end_can_come_late_where_a_recorded_screen_has_gone_or_moved(self):
+        for here, shared in ([LAPTOP], (LAPTOP, DESK)), ([DESK, LAPTOP], (LAPTOP,)):
+            for ends, why in (10.5, "displays"), (25, "displays"), (69.9, "displays"), (70.1, ""):
+                with self.subTest(here=here, ends=ends):
+                    self.setUp()
+                    self.allow(*shared)
+                    self.assertEqual(self.rearranged(here, ends), why)
+
+    def test_a_change_that_leaves_the_recorded_screen_in_its_place_explains_two_seconds(self):
+        for ends, why in (10.5, "displays"), (12, "displays"), (12.1, ""), (25, ""):
+            with self.subTest(ends):
+                self.setUp()
+                self.allow(LAPTOP)
+                self.assertEqual(self.rearranged([LAPTOP, DESK], ends), why)
+
+    def test_a_desktop_with_another_answer_opens_its_share_all_the_same(self):
+        self.allow(LAPTOP)
+        for answer in (7,), (7, [], [("left", "top")], {}), (7, [], [(0, 0, 1.0, 0, True, [])], {}):
+            with self.subTest(answer), mock.patch.object(
+                    self.world, "call_blocking", lambda *_, timeout, answer=answer: answer):
+                linux.Portal(self.world, self.world, several=True)
+                self.assertEqual(linux.Portal(self.world, self.world, several=True).screens(), [])
+
+    def test_a_desktop_that_does_not_tell_its_screens_after_a_change_is_asked_again(self):
+        for tells, why in (12.5, ""), (24, "displays"):
+            with self.subTest(tells):
+                self.setUp()
+                self.allow(LAPTOP)
+                self.world.at(tells, setattr, self.world, "here", [LAPTOP, DESK])
+                self.assertEqual(self.rearranged(None, 25), why)
+        # What it said after an earlier change does not count for this one.
+        self.setUp()
+        self.allow(LAPTOP)
+        self.world.at(5, self.world.change, LAPTOP, DESK)
+        self.assertEqual(self.rearranged(None, 25), "displays")
 
     def test_one_that_was_never_allowed_changes_nothing(self):
         self.allow(LAPTOP)

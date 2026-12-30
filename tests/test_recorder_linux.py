@@ -1639,6 +1639,9 @@ class SessionBus:
         self.receivers.append(receiver)
         return self
 
+    def call_blocking(self, *question, timeout):
+        raise DBusException("the desktop does not tell its screens")
+
     def send_message_with_reply(self, message, answered, timeout_s=-1, require_main_loop=False):
         GLib.idle_add(lambda: answered(message))
 

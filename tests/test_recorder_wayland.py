@@ -209,6 +209,10 @@ class World:
             if what == (service, path, interface, name):
                 whom(*arguments)
 
+    def call_blocking(self, *_question, timeout):
+        """GNOME's display configuration: one screen, which stays in its place."""
+        return 1, [], [(0, 0, 1.0, 0, True, [("eDP-1", "maker", "laptop", "0x01")], {})], {}
+
     def send_message_with_reply(self, message, whom, timeout_s=-1, require_main_loop=False):
         self.asked.append((self.seconds, message, timeout_s))
         said = self.says.get(message.to)

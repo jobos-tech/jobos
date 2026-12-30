@@ -1242,6 +1242,12 @@ the two within hundredths of a second, in either order. The time is short on pur
 end no share, as when a second monitor is plugged in, and none of those may excuse a stop that
 the person makes soon after."""
 
+MOVED_SECONDS, ASKED_AGAIN = 60, 5
+"""The same where a recorded screen has gone or has another place after the change. GNOME always
+ends its share then, but the word of it comes through two more programs, which takes its time on a
+busy computer. The longer time also counts until the desktop has told where its screens are now.
+Where it gives no answer, it is asked again so many times, a second apart."""
+
 LAST_LOOK_SECONDS = 2
 """How long a holder that is told to stop may still look for what explains the end of its session,
 or wait for a desktop that has been given the saved token. A look takes a second, and another one
@@ -1496,18 +1502,19 @@ class Portal:
         try:
             found = self.bus.call_blocking(DISPLAY_CONFIG, DISPLAY_CONFIG_PATH, DISPLAY_CONFIG,
                                            "GetCurrentState", "", (), timeout=2)[2]
-        except self.dbus.DBusException:
+            return [((int(left), int(top)), "\n".join(str(word) for word in monitors[0][1:]))
+                    for left, top, _scale, _turned, _primary, monitors, *_ in found]
+        except (self.dbus.DBusException, LookupError, TypeError, ValueError):
             return []
-        return [((int(left), int(top)), "\n".join(str(word) for word in monitors[0][1:]))
-                for left, top, _scale, _turned, _primary, monitors, *_ in found]
 
-    def serve(self, server, streams, more=lambda: False) -> str:
+    def serve(self, server, streams, more=lambda _names: False) -> str:
         """Give every feeder that connects to `server` a connection of its own to the `streams`,
         until something ends the session.
 
-        GNOME ends a session when one of its screens goes, and not when one comes. `more` says
-        whether a saved permission has more screens by now. The session is ended after such a
-        change then, as if the desktop had done it.
+        GNOME ends a session when one of its screens goes or moves, and not when another one comes.
+        `more(names)` says whether a saved permission has more screens, now that those with these
+        names are there. The session is ended after such a change then, as if the desktop had done
+        it.
 
         Returns "reopen" after SIGHUP, "closed" when the desktop ended the session and "stop"
         after SIGTERM. The loop runs also while no feeder connects, so that the desktop's close
@@ -1526,17 +1533,29 @@ class Portal:
         loop = self.glib.MainLoop()
         outcome = None
         ended = changed = None  # when the session ended, and when the screens last changed
+        opened = dict(self.screens())   # which screen is where, by the place
+        in_place = False        # whether each recorded one is known to be in its place since then
         rearranged = False
         dark = []
 
         def displays(*_):
-            nonlocal changed
-            changed = time.monotonic()
-            glib.timeout_add(1000, compare)     # a change comes in several steps
+            nonlocal changed, in_place
+            changed, in_place = time.monotonic(), False
+            glib.timeout_add(1000, compare, ASKED_AGAIN)    # a change comes in several steps
 
-        def compare():
-            if outcome is None and more():
+        def compare(tries):
+            nonlocal in_place
+            if outcome is not None:
+                return
+            there = self.screens()
+            if not there:
+                if tries:
+                    glib.timeout_add(1000, compare, tries - 1)
+            elif more([name for _, name in there]):
                 closed()
+            else:
+                in_place = all(one.box is None or dict(there).get(one.box[:2], "")
+                               == opened.get(one.box[:2]) for one in streams)
 
         def closed(*_):
             nonlocal outcome, ended
@@ -1551,7 +1570,8 @@ class Portal:
 
         def look_again():
             nonlocal rearranged
-            rearranged = changed is not None and changed >= ended - DISPLAYS_SECONDS
+            rearranged = changed is not None and changed >= ended - (
+                DISPLAYS_SECONDS if in_place else MOVED_SECONDS)
             self._ask_whether_dark(told)
 
         def told(answer):
@@ -1700,7 +1720,8 @@ def hold(portal, server, token_path: Path, interactive: bool) -> None:
                 return
             print(json.dumps(answer), flush=True)
             outcome = portal.serve(
-                server, streams, lambda: kept.several and saved() not in ("", token))
+                server, streams,
+                lambda names: kept.several and kept.token(names) not in ("", token))
             if outcome == "closed":
                 print(json.dumps({"closed": True, "why": portal.why}), flush=True)
             if outcome != "reopen":

@@ -937,12 +937,14 @@ when its resolution or its scale changes, and after that the recording is to go 
 ends, and again a second later, the holder asks the desktop whether the screens are switched off
 (the `PowerSaveMode` of GNOME's display configuration) or a screen saver is up (`GetActive`, of
 GNOME's or the common one). It also notes when GNOME last changed the arrangement of the screens,
-which explains an end up to two seconds after the change. Where one of these explains the end, or
-logind has the session locked, idle or over, the recorder opens the share again from the permission
-that the portal saved, without the dialog. Where none does, the end counts as `jobos client pause`.
-The same becomes of a share on another desktop that ends it by itself and answers none of these
-questions. While the screen is dark the holder asks for no share: GNOME casts nothing then, and the
-saved permission is lost with the request.
+which explains an end up to two seconds after the change. GNOME always ends a share of which a
+screen has gone or has another place, and on a busy computer the word of it can take longer. So such
+a change explains an end for a minute. Where one of these explains the end, or logind has the
+session locked, idle or over, the recorder opens the share again from the permission that the portal
+saved, without the dialog. Where none does, the end counts as `jobos client pause`. The same becomes
+of a share on another desktop that ends it by itself and answers none of these questions. While the
+screen is dark the holder asks for no share: GNOME casts nothing then, and the saved permission is
+lost with the request.
 
 In each pass the recorder asks logind which login is at the screen and whether it is locked. On a
 busy computer the answer can take longer than the two seconds that it waits. That says nothing of the
