@@ -134,6 +134,22 @@ class Asks(AskedCase):
         self.given(look)
         self.assertEqual(self.stores(look, first)["left"], [], "the reply is for both")
 
+    def test_a_part_from_another_chat_does_not_take_the_look_there(self):
+        """Its message is the older one, and the reply that is sent back is one to both."""
+        older = self.one(ago=HOUR, chat=OTHER_CHAT)
+        look, task = self.at_work("The count again: are the returns in it?")
+        self.stores(look, task, same_as=older)
+        self.assertEqual(self.states(older, task), ["ready"] * 2)
+        self.ask_for(task, "shorter")
+        look = self.next()
+        given = self.given(look)
+        self.assertEqual(self.about(look), [older, task])
+        self.assertEqual([(one["number"], one["text"]) for one in given["tasks"]],
+                         [(task, "The count again: are the returns in it?")])
+        self.assertEqual((given["word"]["word"], given["open"]), ("shorter", []))
+        self.assertEqual(self.stores(look, task)["left"], [])
+        self.assertEqual(self.states(older, task), ["ready"] * 2)
+
     def test_what_is_off_the_list_is_opened_first(self):
         for state in ("aside", "closed"):
             task = self.one(state)

@@ -815,11 +815,15 @@ def for_look(store, root: Path, job: str, look: int, by: Clock) -> dict:
     records keep with the look what it was given, so the answer has no `seen`. Refused are 404
     `no_look`, and 409 `closed` where the look is over."""
     with store.transaction() as db:
-        was = seen(db, store.looks.of(job, look))
-        tasks = store.looks.goes_on(db, job, look, was)
-        words = [_back(store.tasks.task(job, task)["drafts"]) for task in tasks]
-    own = {"word": next(filter(None, words), None)}
-    given = rests.given(store, root, job, tasks, by, rests.MOST - rests._size(own))
+        row = store.looks.of(job, look)
+        was = seen(db, row)
+        tasks = [store.tasks.task(job, task) for task in store.looks.goes_on(db, job, look, was)]
+    own = {"word": next(filter(None, (_back(task["drafts"]) for task in tasks)), None)}
+    # What is part of one of them can be from another chat, with the older message. The first task
+    # says which chat is given.
+    tasks.sort(key=lambda task: task["conversation"] != row["conversation"])
+    given = rests.given(store, root, job, [task["id"] for task in tasks], by,
+                        rests.MOST - rests._size(own))
     del given["seen"]
     return {**given, **own}
 
