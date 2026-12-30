@@ -292,10 +292,14 @@ class WhereItGoesWrong(Mac):
         self.assertIn("because its installer broke off", self.step(None, None))
 
     def test_where_homebrew_came_and_ffmpeg_did_not_its_own_line_is_offered(self):
+        def once_the_network_is_back():
+            self.brings, self.ends = {"ffmpeg"}, 0      # and Enter, which runs a new line
+
         self.brings, self.ends = {"brew"}, 1
-        said = self.step(None, None, None)
+        said = self.step(None, None, once_the_network_is_back)
         self.assertEqual(self.person.questions, [NOW, BUILD, NOW])
-        self.assertEqual((self.ran, self.built), ([LINE], 1))
+        self.assertEqual((self.ran, self.built),
+                         ([LINE, "/opt/homebrew/bin/brew install ffmpeg"], 1))
         rest = self.after(said, "The line did not end well, and what it said last stands above.")
         self.assertIn("\nThis line installs what is missing:\n\n"
                       "    /opt/homebrew/bin/brew install ffmpeg\n", rest)
@@ -365,22 +369,23 @@ class InAShell(unittest.TestCase):
 
     def test_an_installer_that_cannot_be_fetched_is_told_of_in_the_words_of_curl(self):
         self.curl("")
-        self.assertEqual(needs.unfetched(), "")
+        self.assertEqual(needs.unfetched(self.ADDRESS), "")
         (self.root / "curl").write_text('#!/bin/sh\necho "curl: (6) Could not resolve host: '
                                         'example.com" >&2\nexit 6\n', encoding="utf-8")
-        self.assertEqual(needs.unfetched(), "Could not resolve host: example.com")
+        self.assertEqual(needs.unfetched(self.ADDRESS), "Could not resolve host: example.com")
         (self.root / "curl").write_text("#!/bin/sh\nexit 5\n", encoding="utf-8")
-        self.assertEqual(needs.unfetched(), "`curl` ended with status 5")
+        self.assertEqual(needs.unfetched(self.ADDRESS), "`curl` ended with status 5")
 
     def test_the_look_whether_it_can_be_fetched_ends_after_half_a_minute_and_keeps_nothing(self):
         """A network can take every word and give no answer, as one behind a proxy does."""
         self.curl("")
-        self.assertEqual(needs.unfetched(), "")
+        self.assertEqual(needs.unfetched(self.ADDRESS), "")
         self.assertEqual((self.root / "called").read_text(encoding="utf-8"),
                          f"curl -fsSL --max-time 30 -o {os.devnull} {self.ADDRESS}\n")
         (self.root / "curl").unlink()
         with mock.patch.dict(os.environ, {"PATH": str(self.root)}):
-            self.assertEqual(needs.unfetched(), "curl cannot be used: No such file or directory")
+            self.assertEqual(needs.unfetched(self.ADDRESS),
+                             "curl cannot be used: No such file or directory")
 
 
 if __name__ == "__main__":

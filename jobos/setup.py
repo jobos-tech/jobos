@@ -670,6 +670,7 @@ class Setup:
         built = False       # whether the helper application was built in this step
         ran = False         # whether the line that installs what is missing was run in it
         failed = None       # what was missing when it last did not end well, and that line
+        lacked = None       # the package manager that had to come first at the look before
         while True:
             try:
                 cfg = supervisor.load_config(settings)
@@ -677,6 +678,10 @@ class Setup:
                 print(f"jobos: cannot read {settings}: {error}", file=sys.stderr)
                 return False
             found = needs.check(cfg, self.system)
+            manager = needs.first(self.system)
+            if lacked and not manager:
+                ran = False     # It has come since, and no line of its own was run yet.
+            lacked = manager
             line = needs.one_line(found, self.system, again=ran)
             again = failed == (found, line)
             said, missing = needs.verdict(cfg, found)
@@ -724,13 +729,14 @@ class Setup:
 
     def installs(self, line: str) -> bool:
         """Run the line that installs what is missing in this terminal, and say in one sentence
-        where it did not end well. Whether it did. The line that brings a package manager first is
-        not run where that one's installer cannot be fetched (`needs.unfetched`)."""
+        where it did not end well. Whether it did. A line that begins with an installer is not run
+        where that cannot be fetched (`needs.unfetched`)."""
         from jobos.client.recorder import needs
 
-        if manager := needs.first(self.system):
+        manager = needs.first(self.system)
+        if manager and manager.installer:
             self.terminal.progress(f"Asking for the installer of {manager.name}.")
-            why = needs.unfetched()
+            why = needs.unfetched(manager.installer)
             self.terminal.progress("")
             if why:
                 self.terminal.say(f"{manager.name} was not installed, because its installer could "

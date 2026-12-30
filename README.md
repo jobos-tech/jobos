@@ -41,7 +41,7 @@ with Debian alone.
 
 JobOS records through `ffmpeg` and, on some systems, a few programs more. The setup says which of
 them your computer lacks, and [Installing JobOS](docs/install.md) has the lines for Debian, Ubuntu,
-Windows and macOS. On a Mac without Homebrew the setup offers that first.
+Windows and macOS. Without Homebrew or `winget`, the setup offers that first.
 
 ## The first hour
 

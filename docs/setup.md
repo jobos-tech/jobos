@@ -55,13 +55,19 @@ kept:
   server and offers to start the recorder.
 
 In both cases the setup lists what the recorder needs and this computer lacks, and what JobOS cannot
-check, in the words of `jobos client check`. On Debian and Ubuntu, on a Windows with `winget` and on
-a Mac it shows one line that installs what is missing, such as `sudo apt install ffmpeg`, and offers
-to run it in the same terminal. Enter runs it, `sudo` asks for your password, and then everything is
-looked at again. A line that did not end well, or did not bring everything, is offered once more,
-with `sudo apt update` in front of an `apt`, and Enter then goes on without it. With `--yes`, and
-where nobody can answer, the line is named and not run. On another system you install what is named
-and have it checked again. On a Mac without the helper application the setup offers to build that.
+check, in the words of `jobos client check`. On Debian and Ubuntu, on Windows and on a Mac it shows
+one line that installs what is missing, such as `sudo apt install ffmpeg`, and offers to run it in
+the same terminal. Enter runs it, `sudo` asks for your password, and then everything is looked at
+again. A line that did not end well, or did not bring everything, is offered once more, with `sudo
+apt update` in front of an `apt`, and Enter then goes on without it. With `--yes`, and where nobody
+can answer, the line is named and not run. On another system you install what is named and have it
+checked again. On a Mac without the helper application the setup offers to build that.
+
+A Windows without `winget`, as a new Windows 10 is, gets that first by the same line. Microsoft's
+own module for PowerShell fetches App Installer, which `winget` is a part of, for your account
+alone: that needs no administrator and no account at Microsoft. Where the line does not get that
+far, as without a way to the PowerShell Gallery, the setup names App Installer in the Microsoft
+Store.
 
 On a Mac without [Homebrew](https://brew.sh) the line begins with Homebrew's own, which brings
 Apple's command line tools as well where the Mac lacks them. The helper application is built with

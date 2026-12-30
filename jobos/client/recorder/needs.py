@@ -15,7 +15,8 @@ same programs under their own names. Where the computer has the package manager 
 knows the names, `apt`, `winget` or Homebrew, one line installs all that is missing (`one_line`),
 and what is said of each need is what it is for. Elsewhere each need names its package.
 
-A Mac comes without Homebrew and without Apple's command line tools, with which the helper
+A new Windows 10 comes without `winget`, and there the line has Microsoft's own module bring it
+first. A Mac comes without Homebrew and without Apple's command line tools, with which the helper
 application is built. Homebrew's own installer brings both, so there the line runs that one first.
 The installer refuses an account that does not administer the Mac, and root, and every Mac with an
 Intel processor. Whoever runs this there is told so and is given no line.
@@ -26,6 +27,7 @@ from __future__ import annotations
 import os
 import platform
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -70,15 +72,28 @@ _HOMEBREW = f'/bin/bash -c "$(curl -fsSL {_INSTALLER})"'
 """The line with which its makers have Homebrew installed, as https://brew.sh shows it."""
 
 
+_WINGET = ("Install-PackageProvider -Name NuGet -Force -Scope CurrentUser -ErrorAction Stop; "
+           "Install-Module -Name Microsoft.WinGet.Client -Force -Repository PSGallery "
+           "-Scope CurrentUser -ErrorAction Stop; Repair-WinGetPackageManager -ErrorAction Stop")
+"""Microsoft's own way to `winget` in PowerShell, for this account alone, which needs no
+administrator. One command that fails ends the whole: the others would fail for that reason alone,
+each in several rows of its own."""
+
+
 class First(NamedTuple):
     """A package manager that this computer lacks. It has to come first, before it can bring what
     the recorder needs."""
 
     name: str
     line: str
-    """What brings it, word for word as its makers give it."""
+    """What brings it, as its makers give it."""
     says: str
     """What stands above the line: what it brings, what it asks for and how long it takes."""
+    failed: str
+    """The sentence for a run of the line after which it is still not there."""
+    installer: str = ""
+    """The address of its installer, where the line would hide that this cannot be fetched
+    (`unfetched`)."""
     refuses: str = ""
     """Why it cannot be brought here or in this account, and what to do then: its name and what
     follows, for the end of the sentence about the need that it would bring. No line is named
@@ -171,7 +186,12 @@ def one_line(found: list[Need], system: str, again: bool = False) -> str:
     if system == "win32":
         # winget is told its own source. One that knows a second source stops where that one does
         # not answer, installs nothing, and asks for this option.
-        return f"winget install {names[0]} --source winget"
+        line = f"winget install {names[0]} --source winget"
+        # A PowerShell of its own, because the one of the person can be set to run no module. It
+        # finds the winget that it has just brought. No `$` stands in the line: typed in a
+        # PowerShell, that one would replace it.
+        return line if not (manager := first(system)) else (
+            f'powershell -NoProfile -ExecutionPolicy Bypass -Command "{manager.line}; {line}"')
     if system == "darwin":
         if manager := first(system):
             # By its path, because this terminal does not find it by its name. Homebrew would ask
@@ -197,24 +217,30 @@ def above(found: list[Need], line: str, system: str) -> str:
 
 
 def command(line: str, system: str) -> list[str]:
-    """How a program starts that line, so that it does what it does in a terminal."""
-    return line.split() if system == "win32" else ["sh", "-c", line]
+    """How a program starts that line, so that it does what it does in a terminal. On Windows the
+    program is named by its path, because Windows looks for a name in the current directory
+    first."""
+    if system != "win32":
+        return ["sh", "-c", line]
+    name, *words = shlex.split(line)
+    return [programs.find(name) or name, *words]
 
 
 FETCH_SECONDS = 30
-"""How long the look may take whether Homebrew's installer can be fetched, which is a small file. A
-network that lets programs out through a proxy alone can leave a request without any answer."""
+"""How long the look may take whether an installer can be fetched, which is a small file. A network
+that lets programs out through a proxy alone can leave a request without any answer."""
 
 
-def unfetched() -> str:
-    """Why the installer of Homebrew cannot be fetched, in the words of `curl`. Empty where it can.
+def unfetched(installer: str) -> str:
+    """Why the installer at this address cannot be fetched, in the words of `curl`. Empty where it
+    can.
 
-    It is asked before the line with it is run. Without a network the shell would start `bash` with
-    nothing, which ends well, and then a Homebrew that is not there. The last words that the person
-    read would be about that one, and not about the network."""
+    It is asked before a line is run in which a shell runs what `curl` brings. Without a network
+    that is nothing, which ends well, and the line goes on with a program that is not there. The
+    last words that the person read would be about that one, and not about the network."""
     try:
         done = subprocess.run(["curl", "-fsSL", "--max-time", str(FETCH_SECONDS), "-o", os.devnull,
-                               _INSTALLER], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               installer], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                               stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
     except OSError as error:
         return paths.refused(error) or str(error)
@@ -226,10 +252,9 @@ def unfetched() -> str:
 
 def broke_off(system: str) -> str:
     """What is said once that line has not ended well, in one sentence."""
-    if manager := first(system):
-        return (f"{manager.name} was not installed, because its installer broke off, as it does "
-                "where the network goes away: what it said last stands above.")
-    return "The line did not end well, and what it said last stands above."
+    manager = first(system)
+    return manager.failed if manager else (
+        "The line did not end well, and what it said last stands above.")
 
 
 def _planned(names: list[str]) -> bool:
@@ -272,8 +297,16 @@ def _brew() -> str | None:
 def first(system: str) -> First | None:
     """The package manager that has to come first. None where this computer has the one for which
     JobOS knows names, and where JobOS knows no way to it."""
-    if system != "darwin" or _has_manager(system):
+    if system not in ("darwin", "win32") or _has_manager(system):
         return None
+    if system == "win32":
+        return First("winget", _WINGET, (
+            "This Windows has no `winget` yet, which comes with App Installer from Microsoft. This "
+            "line brings it and then ffmpeg. It needs no administrator and asks nothing. It takes "
+            "a few minutes, and for about one of them nothing moves in the window:"), (
+            "`winget` was not installed, as happens where the PowerShell Gallery cannot be "
+            "reached: App Installer in the Microsoft Store brings it too, or install ffmpeg from "
+            "elsewhere and name its place as \"ffmpeg\" in the recorder's settings."))
     from jobos.client.recorder import macos_build
 
     tools, takes = (("", "a few") if macos_build._has_tools() else
@@ -281,8 +314,9 @@ def first(system: str) -> First | None:
     return First("Homebrew", _HOMEBREW, (
         f"This line installs Homebrew (https://brew.sh){tools} and then ffmpeg. It asks for your "
         "password, which does not show while you type it, and then for Return. It needs an account "
-        f"that administers this Mac, as yours does. It takes {takes} minutes:"),
-        _refused_by_homebrew())
+        f"that administers this Mac, as yours does. It takes {takes} minutes:"), (
+        "Homebrew was not installed, because its installer broke off, as it does where the network "
+        "goes away: what it said last stands above."), _INSTALLER, _refused_by_homebrew())
 
 
 def _refused_by_homebrew() -> str:
@@ -329,6 +363,10 @@ def no_ffmpeg(name: str, system: str, in_line: bool = False) -> str:
            "darwin": "with Homebrew: brew install ffmpeg",
            "win32": "winget install Gyan.FFmpeg --source winget, then open a new terminal"}.get(
                system)
+    if first(system):
+        # No command of a package manager that is not there. The check has the line that brings it,
+        # for the ffmpeg that is looked up by its own name.
+        how = "`jobos client check` says how" if name == "ffmpeg" else ""
     # Only what was tried is named. For another system the sentence names no package.
     named = f" ({how})" if how and not in_line else ""
     found = programs.find(name, system)

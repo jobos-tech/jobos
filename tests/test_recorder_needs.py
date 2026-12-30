@@ -352,7 +352,11 @@ class OnAMac(Computer):
             self.assertIn("ffmpeg", self.missing(system), "no other system looks there")
 
     def test_an_ffmpeg_that_the_settings_name_and_that_is_not_there_names_homebrew(self):
+        """Where the Mac has that."""
         self.cfg["ffmpeg"] = "/opt/ffmpeg/bin/ffmpeg-7"
+        self.assertEqual(self.check("darwin")["ffmpeg"].detail,
+                         "install it or name its place as \"ffmpeg\" in the recorder's settings")
+        self.brewed.add("brew")
         self.assertEqual(self.check("darwin")["ffmpeg"].detail,
                          "install it (with Homebrew: brew install ffmpeg) or name its place as "
                          "\"ffmpeg\" in the recorder's settings")
@@ -369,8 +373,12 @@ class OnWindows(Computer):
         self.assertTrue({"ffmpeg's ddagrab", "ffmpeg's gdigrab", "ffmpeg's libx264",
                          "ffmpeg's libopus"} <= set(found))
 
-    def test_a_missing_ffmpeg_names_winget_and_the_new_terminal(self):
-        self.programs.discard("ffmpeg")
+    def test_one_that_the_settings_name_and_that_is_not_there_names_winget_and_the_new_terminal(
+            self):
+        """Where this Windows has that. An ffmpeg without a name of its own is installed by the
+        line below."""
+        self.programs.add("winget")
+        self.cfg["ffmpeg"] = "ffmpeg-7"
         found = self.check("win32")
         self.assertEqual(self.missing("win32"), ["ffmpeg"])
         self.assertIn("winget install Gyan.FFmpeg", found["ffmpeg"].detail)

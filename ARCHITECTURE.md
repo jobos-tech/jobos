@@ -1287,8 +1287,11 @@ that is gone ends `apt update` with an error, and the others go on giving packag
 `gst-inspect-1.0` nothing is known of the parts of GStreamer, so the line has those of their
 packages that are not installed, and no second line is needed.
 
-A Mac comes without Homebrew. What has to come first there is a value of its own (`needs.first`),
-with the line of its makers, what is said above it, and why it cannot be had here. The line is
+A Mac comes without Homebrew, and a new Windows 10 without `winget`. What has to come first there is
+a value of its own (`needs.first`), with the line of its makers, what is said above it and after a
+run that did not bring it, and why it cannot be had here. On Windows Microsoft's module for
+PowerShell brings `winget`, for this account alone and so without an administrator, and `winget`
+installs ffmpeg in the same PowerShell. A command that fails ends that line. On a Mac the line is
 Homebrew's own, word for word, and after an `&&` the install of ffmpeg by the path at which that
 puts `brew`, with the variable that keeps Homebrew from asking once more after minutes of silence.
 Homebrew's installer also brings Apple's command line tools, with which the helper application is

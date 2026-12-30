@@ -7,6 +7,7 @@ the account is that of `tests/test_repairs8_setup_ffmpeg.py`. What is called ffm
 file that may be run, and nothing runs it.
 """
 
+import itertools
 import os
 import plistlib
 import re
@@ -24,6 +25,9 @@ from tests.documents import flat
 APT = "Debian and Ubuntu: sudo apt install ffmpeg"
 BREW = "with Homebrew: brew install ffmpeg"
 WINGET = "winget install Gyan.FFmpeg --source winget, then open a new terminal"
+CHECK = "`jobos client check` says how"
+"""Where the package manager has to come first: no command of it helps there."""
+
 LATER = ("The recorder starts once that is corrected, at the next login or with `jobos client "
          "autostart on` again.")
 INSTALLED = (f"The systemd user unit {stand_ins.CLIENT} is installed: the recorder starts when you "
@@ -167,9 +171,11 @@ class WithSystemd(OfHermes, accounts.Account):
 
 class OfHermesOnAMac(OfHermes, accounts.WithLaunchd):
     def test_no_agent_is_installed_with_the_directory_of_hermes_in_its_path(self):
-        for role in autostart.ROLES:
-            with self.subTest(role=role):
-                self.is_refused(role, BREW)
+        for role, (homebrew, how) in itertools.product(autostart.ROLES,
+                                                       ((True, BREW), (False, CHECK))):
+            with self.subTest(role=role, homebrew=homebrew), \
+                    mock.patch.object(needs, "_has_manager", return_value=homebrew):
+                self.is_refused(role, how)
                 self.assertFalse(self.file(role).exists())
         self.assertEqual(self.changes(), [])
 
@@ -195,24 +201,27 @@ class OfHermesOnAMac(OfHermes, accounts.WithLaunchd):
 
 class OfHermesOnWindows(OfHermes, accounts.WithTheRunKey):
     def test_no_value_is_written_and_nothing_is_started(self):
-        for role in autostart.ROLES:
-            with self.subTest(role=role):
-                self.is_refused(role, WINGET)
+        for role, (winget, how) in itertools.product(autostart.ROLES,
+                                                     ((True, WINGET), (False, CHECK))):
+            with self.subTest(role=role, winget=winget), \
+                    mock.patch.object(needs, "_has_manager", return_value=winget):
+                self.is_refused(role, how)
         self.assertEqual((self.registry.keys, self.started), ({}, []))
 
 
 class ByTheCheck(OfHermes, accounts.Account):
     def test_an_ffmpeg_of_hermes_is_missing_on_the_two_other_systems_too(self):
-        """On a Mac the line that is named last installs the computer's own."""
+        """The line that is named last installs the computer's own."""
         self.enterContext(mock.patch.object(needs, "_refused_by_homebrew", lambda: ""))
         hers = self.brought()
-        for system, how in (("darwin", ""), ("win32", f" ({WINGET})")):
+        for system, line in (("darwin", "brew install ffmpeg"),
+                             ("win32", "winget install Gyan.FFmpeg --source winget")):
             with self.subTest(system):
                 found = needs.check({"ffmpeg": "ffmpeg"}, system)
                 self.assertEqual(found[0].line(), (
                     f"missing  ffmpeg: this terminal finds {hers}, which belongs to a Hermes agent "
-                    f"and not to this computer. Install the computer's own{how}"))
-                self.assertEqual("brew install ffmpeg" in needs.one_line(found, system), not how)
+                    "and not to this computer. Install the computer's own"))
+                self.assertIn(line, needs.one_line(found, system))
 
 
 class TheDocuments(unittest.TestCase):

@@ -85,13 +85,13 @@ by its full path, your shell does not find the name. Use that path in the comman
 ## 4. Install what the recorder needs
 
 `jobos client check` lists what the recorder needs as found or missing, and changes nothing. With
-`apt` or `winget`, and on a Mac, its last line installs what is missing. These install all of it:
+`apt`, on Windows and on a Mac its last line installs what is missing. These lines install it all:
 
 - Debian and Ubuntu, X11: `sudo apt install ffmpeg pulseaudio-utils x11-utils python3-gi`
 - Debian and Ubuntu, Wayland: `sudo apt install ffmpeg pulseaudio-utils gstreamer1.0-tools
   gstreamer1.0-pipewire gstreamer1.0-plugins-base gstreamer1.0-plugins-bad
   gstreamer1.0-plugins-ugly python3-gi python3-dbus`
-- Windows: `winget install Gyan.FFmpeg --source winget`
+- Windows: `winget install Gyan.FFmpeg --source winget`, and without `winget` that last line
 - macOS: `brew install ffmpeg` with Homebrew, and `xcode-select --install`, which opens a dialog.
   Without Homebrew the last line of the check brings all three
 

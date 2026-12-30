@@ -143,7 +143,8 @@ class OnDebian(Computer):
 
 
 class OnTheOthers(Computer):
-    """A Mac with Homebrew and a Windows with winget. Each lacks ffmpeg."""
+    """A Mac with Homebrew and a Windows with winget. Each lacks ffmpeg. Those without them are in
+    `tests/test_setup_bare_mac.py` and `tests/test_setup_bare_windows.py`."""
 
     def test_the_line_is_that_of_the_systems_package_manager(self):
         self.programs = {"brew", "winget"}
@@ -153,12 +154,6 @@ class OnTheOthers(Computer):
                 self.assertEqual(self.line(system), line)
                 self.assertEqual(self.line(system, again=True), line)
                 self.assertNotIn("install", self.check(system)["ffmpeg"].detail)
-
-    def test_without_winget_the_need_names_it(self):
-        """A Mac without Homebrew is given it: `tests/test_setup_bare_mac.py`."""
-        self.programs = {"apt"}
-        self.assertEqual(self.line("win32"), "")
-        self.assertIn("winget", self.check("win32")["ffmpeg"].detail)
 
 
 class Said(Computer):
@@ -206,6 +201,7 @@ class Said(Computer):
         self.assertRegex(self.by_the_command()[-1], "^1 of 7 missing[.]")
 
     def test_no_password_is_announced_where_none_is_asked_for(self):
+        self.programs = {"winget"}
         found = [needs.Need("ffmpeg", False, packages=("ffmpeg",))]
         self.assertEqual(needs.above(found, "winget install ffmpeg", "win32"),
                          "This line installs what is missing:")
@@ -284,9 +280,12 @@ class Offered(unittest.TestCase):
     def test_on_windows_the_line_is_started_as_a_program(self):
         with mock.patch.object(self, "FFMPEG", needs.Need("ffmpeg", False,
                                                          packages=("Gyan.FFmpeg",))), \
-                mock.patch.object(self, "PACTL", needs.Need("macOS", True)):
+                mock.patch.object(self, "PACTL", needs.Need("macOS", True)), \
+                mock.patch.object(needs, "_has_manager", return_value=True), \
+                mock.patch.object(needs.programs, "find", lambda name, *more: f"/there/{name}"):
             self.step([None], self.THERE, system="win32")
-        self.assertEqual(self.ran, [["winget", "install", "Gyan.FFmpeg", "--source", "winget"]])
+        self.assertEqual(self.ran, [["/there/winget", "install", "Gyan.FFmpeg", "--source",
+                                     "winget"]])
 
 
 @unittest.skipIf(os.name == "nt", "the line is a shell's")
