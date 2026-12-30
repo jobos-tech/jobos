@@ -282,6 +282,53 @@ left the settings and the sign-ins of every agent as they were, and one that nob
 after its fifteen minutes. Not tried: an approved sign-in in a person's own terminal, an approval on
 a phone, a gateway that runs while its agent is signed in, a sign-in over SSH, macOS and Windows.
 
+### Asking on the server's page
+
+You can ask your agent on the server's page as well as in a terminal: open the page with `jobos
+server page` and choose Ask ([Looking at a day](page.md)). For each question JobOS starts the
+command `hermes` on the server's computer and shows what that answers. Where you gave the job to
+several Hermes agents, the one that got it last is asked. Where only an agent of another kind has
+the job, the view names it, and you ask in its own chat.
+
+In such a chat the agent has JobOS's tools and no others, as in the daily pass. What stood on a
+screen or in a message can hold a sentence that somebody wrote for an agent, and with these tools it
+leads to no terminal, no file and no address. With them the agent can still write to the job, as in
+every chat: a note, a statement, a reply. It knows the words that stood on a screen and cannot look
+at the picture, because the tool for that is one of Hermes's own. For whatever needs other tools,
+ask in a chat of Hermes.
+
+JobOS calls no model itself. An answer takes from the plan or the credit of your agent as one in a
+terminal does, and counts under Your chats in the view AI usage ([What the agent's models
+took](#what-the-agents-models-took)). So a sign-in that only reads cannot ask. Stop ends a question,
+and so do the five minutes that one can take. On Linux and macOS Hermes is interrupted then, as by
+Ctrl-C, and works no further. On Windows, and wherever Hermes does not react to that, its command is
+closed instead. Hermes may then go on with the question for a while, which takes from your plan, and
+the view says so.
+
+JobOS keeps the questions and the answers in the server's memory alone, for a day at the longest and
+until the server ends. Hermes keeps the chat, as it keeps every other one. The command that deletes
+it there stands at the foot of the view, `hermes -p default sessions delete` with the identifier of
+the chat.
+
+Where no answer comes, the view says what to do about it, with the command where there is one: no
+agent has the job, the agent has lost JobOS's tools or works for another job, its model needs a
+sign-in, its plan or its credit is used up, its service takes no more requests for the moment, or
+the computer may be offline. JobOS tells these apart by the words of Hermes Agent 1.1.2. For
+anything else it says that the agent ended without an answer, and names the command with which
+Hermes says more in a terminal.
+
+Tried on Debian 13 with Xfce, with Hermes Agent 1.1.2 and OpenAI's `gpt-6.2-sol`, beside a server
+that ran as a service and had recorded an hour of a made desktop with its words. Of seven questions
+the first took 15 seconds, because Hermes's gateway was not running yet, and the others 3 to 8. The
+agent knew the question before, gave its times in the form that becomes a link, and said so where it
+found no call and where a color was asked for, which no word tells. A restart of the server in the
+middle of a question ended the agent's work and left the gateway running. The chat was deleted with
+the command of the view, and the next question began another one. The sentences for a missing
+sign-in, a missing network, an agent without the tools and one of another job were seen there too,
+and those for a refused key, for a plan and a credit that are used up and for too many requests with
+a program in the place of the provider. Not tried: macOS and Windows, a sign-in to a plan, another
+model, and a question about a meeting, a message or a reply, of which there was none.
+
 ### What the agent knows and remembers
 
 The server keeps notes for a job, texts of five kinds

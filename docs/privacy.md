@@ -159,7 +159,8 @@ Windows did not let it remove because a program still had it open.
 What an agent looks at does leave the server's computer, as everything does that an agent reads: a
 picture of the screen, the words that stood on the screens, a transcript, a note, a statement, what
 a day went to or a list of computers that a tool returns goes to the AI provider that you set up in
-Hermes, or in the other agent that you gave the tools. Where JobOS knows a key, the number of a card
+Hermes, or in the other agent that you gave the tools. So does a question that you ask your agent on
+the server's page. Where JobOS knows a key, the number of a card
 or a password for what it is, it leaves it out of the words, and a picture shows it all the same
 ([What is left out of the words](screen-words.md#what-is-left-out-of-the-words)). Where the job has
 a time zone, an answer that holds a time names it. With every chat of the job's agent goes what the
@@ -701,6 +702,11 @@ A deletion does not reach everything. These can stay:
   delete it. The tools ask the server what was deleted, once a minute at most, and remove those
   pictures before they do anything else. The same holds for an agent of another kind that runs under
   another account or has another temporary directory than the server.
+- **A question to your agent on the server's page, and its answer.** JobOS has both in the server's
+  memory alone, until the server ends and for a day at the longest, and a deletion does not look
+  there. They are in no file of JobOS and in no log. Hermes keeps the chat until you delete it
+  there, with the command that the view Ask names ([Asking on the server's
+  page](agents.md#asking-on-the-servers-page)).
 - **A reply that you sent.** It is a message of the chat, which your colleagues can read there, and
   it stays in what was read of the chat.
 - **A reply that names nothing it rests on,** and what an agent said of a task that has no reply,

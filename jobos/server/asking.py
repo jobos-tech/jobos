@@ -26,11 +26,12 @@ thread that starts Hermes and waits for it, so no request waits for an agent.
 
 The command is a client of Hermes's gateway, which works on after a client was killed, and what it
 does then goes on taking from the person's plan. So Hermes is interrupted first, as Ctrl-C does it
-in a terminal, and it ends the turn in the gateway then. It does so only while it prints the answer
-as text (`-Q`), and not where it is asked for events. What has not ended `SETTLES` seconds later is
-killed with all that it started, and so is every one on Windows, which has no interrupt for a
-program without a window. The turn can be at work in the gateway then. So the page says that it may
-go on taking from the plan (`GOES_ON`), and the next question begins a new chat.
+in a terminal, and it ends the turn in the gateway then. That was seen where it prints the answer as
+text (`-Q`); where it is asked for events it goes on, by its issue 142841. What has not ended
+`SETTLES` seconds later is killed with all that it started, and so is every one on Windows, which
+has no interrupt for a program without a window. The turn can be at work in the gateway then. So the
+page says that it may go on taking from the plan (`GOES_ON`), and the next question begins a new
+chat.
 
 The gateway itself is not JobOS's to end. The command starts it where none runs, and the person's
 own chats use it from then on (`_apart`).
@@ -83,7 +84,7 @@ LOOK = 0.1
 
 SILENT = 45.0
 """After how many seconds in which the agent has read nothing the page says what that can mean. With
-a model that answers, the whole answer took 3 to 15 of them where this was tried."""
+a model that answers, the whole answer took 3 to 18 of them where this was tried."""
 
 REST = 0.5
 """For how many seconds the output of a program that has ended is read on, where something that it

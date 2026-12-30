@@ -17,7 +17,9 @@ each computer, on which you see what was recorded, where the computer played sou
 meetings there were, the screen at any moment, the recording played from there with its sound, and
 the transcript of a meeting beside the player ([Meetings and
 transcripts](meetings.md#meetings-and-transcripts)). From there you can also save a part of a day as
-a video file. Search finds when words stood on a screen or were said in a meeting. Tasks shows what
+a video file. Search finds when words stood on a screen or were said in a meeting. Ask has a field
+for a question to your agent, and the answer stands under it ([Asking on the server's
+page](agents.md#asking-on-the-servers-page)). Tasks shows what
 awaits your answer, with the replies that your agent wrote. Memory lists what was decided, promised
 and left open in the job ([What was decided and
 promised](memory.md#what-was-decided-and-promised)). Environment variables lists the variables of
@@ -239,6 +241,19 @@ What you search for is not in the address, because a browser keeps the addresses
 stays while you look at another view, and is gone when you choose another job or load the page
 again.
 
+Ask has one field, for a question about the job such as `What was said about the pilot today?`.
+Press Enter, and your own agent answers from what was recorded, with JobOS's tools and no others
+([Asking on the server's page](agents.md#asking-on-the-servers-page)). The question stands under the
+field, the newest one first, with what the agent has read so far and the button Stop, and then the
+answer. One question is answered at a time, for five minutes at the most. The agent knows the
+questions before it, so you can ask on. Before the first one some stand there to press.
+
+Of an answer the page shows paragraphs, lists, bold words and code. Everything else stands there as
+text, also an address, which leads nowhere. One thing becomes a link: a time that the agent has
+given together with its day, by the clock of the job. It leads to that moment on the timeline, and
+the browser's Back button leads back to the answer. The questions and the answers are there again
+when you load the page anew, for a day at the longest and until the server ends.
+
 Tasks lists the messages of the job's chats under headings that say whose each of them is
 ([The list](tasks.md#the-list)), and its link says to how many a reply is ready. A click on a
 message opens it in place, with what was said before it and after it, and with the button Open the
@@ -346,7 +361,8 @@ Before you show your screen to others, sign the browser in with `jobos server pa
 With that sign-in nothing can be changed and no value of a variable can be read. The page says
 "reads only" beside its name then. In the place of the buttons of a task it shows the command that
 dismisses it, or that opens it again. A reply can be copied all the same, and neither asked for nor
-sent back. A stretch has no button Download, the downloads are listed without buttons, Work has none
+sent back. In Ask the field is off, and what was asked before can be read.
+A stretch has no button Download, the downloads are listed without buttons, Work has none
 that changes a name, no statement in Memory has a button that changes it, Settings shows what is set
 as text, Environment variables has the names and the descriptions alone, and Read by agents has no
 button that clears the list.
@@ -405,7 +421,10 @@ and a script dismissed a task there with a button that the page had before these
 one of them in a window yet, and none of this was tried on Windows. The page has not been tried
 through a forwarded port. The view Search has run without a window as well, in the same two browsers
 on Debian 13 and with recordings of made pages, whose words Tesseract had read. Nobody has searched
-the words of a real desktop with it yet.
+the words of a real desktop with it yet. The view Ask was used in a window of Firefox ESR on Debian
+13 with Xfce: a question was pressed with the mouse, another was typed and sent with Enter, and a
+time in an answer led to its picture on the timeline. Nobody has used it in Safari, in Edge or with
+a screen reader.
 
 ## Saving a stretch with a command
 

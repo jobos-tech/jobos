@@ -1304,6 +1304,10 @@ POST /v1/owner/jobs/<job>/work/put        put time into a piece or into a new on
 GET  /v1/owner/jobs/<job>/reads?edges=... what the job's agents have read between such moments,
                                           or with first and last what they read of that time
 POST /v1/owner/jobs/<job>/reads/clear     remove the lines of that list
+GET  /v1/owner/jobs/<job>/questions       what the job's agent was asked on the page, with its
+                                          answers, and why it cannot be asked now
+POST /v1/owner/jobs/<job>/questions       have the agent asked
+POST /v1/owner/jobs/<job>/questions/stop  end the question of a number
 GET  /v1/owner/jobs/<job>/search?words=...
                                           when words stood on the recorded screens
 GET  /v1/owner/jobs/<job>/said?words=...  when words were said in the job's meetings
@@ -3405,6 +3409,73 @@ the list nor in the server's log. While the switch was off, neither the tool nor
 owner token was given a picture. No model has read through the tools since they name their agent, no
 Hermes has run with the plugin that does, and nothing of it was tried on macOS or Windows.
 
+### Questions to the agent
+
+The person can ask their own agent about the job on the page (`jobos/server/asking.py`). JobOS calls
+no model for it. The server starts the command `hermes` for the agent that was given the job last
+(`jobos.hermes.known_agents`), writes the question to its standard input, because every account of a
+computer can read a command line, and shows the page what it prints:
+
+```
+hermes -p NAME chat -Q --query-file - --source tool --toolsets jobos,no_mcp [--resume CHAT]
+```
+
+The chat has the toolsets of a run that nobody watches ([Hermes](#hermes)) and no others. What stood
+on a screen can hold a sentence that somebody wrote for an agent, and a page that starts something
+is to be no way to a terminal or to a file. The chat works in the directory `ask` in the state
+directory, which is empty: no file of wherever the server was started is read into it, and Hermes
+refuses a file that a question names with `@file:`, because it takes files from the directory of the
+chat alone. The plugin knows such a chat by the same directory. It runs in Hermes's gateway, where
+no variable of the server reaches it. Its section of the system prompt says how the page shows an
+answer, and asks for a moment in the form `[10:17](jobos:2026-03-14T10:17)`, because nobody else can
+tell of which day a time is. It also tells the agent not to ask for the picture of a screen: the
+tool that looks at one is Hermes's own, and is not in this chat.
+
+Before its first question the server asks Hermes for the plugin's settings, and again after the
+agent's `config.yaml` was written. An agent can have been set to another job since it was put on
+JobOS's list, and its answer would be of that job on the page of this one.
+
+Hermes keeps a chat with the toolsets with which it began, and refuses them for one that it makes
+for a name. So the first question begins a chat without a name, Hermes says its identifier behind
+the answer, and the next questions go on in it. Another chat is begun where the person has deleted
+that one in Hermes, where another agent has the job, after a day without a question, and after a
+question that ended without a reason or had to be killed.
+
+The command is a client of Hermes's gateway, which works on after a client was killed, and takes
+from the person's plan as it does. So Stop, the limit of five minutes and the end of the server
+interrupt the command as Ctrl-C does, and Hermes ends the turn in the gateway then. That was seen
+with `-Q`, which prints an answer as text. Where Hermes is asked for events it goes on, by its issue
+142841. What has not ended 12 seconds after the interrupt is killed with all that it started.
+Windows has no interrupt for a program without a window, so there the command is killed at once. The
+page says after a kill that Hermes may go on with the question.
+
+Where no gateway runs the command starts one, and the person's own chats use it from then on. When a
+service of systemd ends, systemd ends all that it has started, so each restart of JobOS's server
+would end those chats. A server that is such a service therefore starts the command in a scope of
+its own, with `systemd-run --user --scope`. On macOS Hermes hands its gateway to launchd as a job of
+its own, and on Windows it starts it outside of any job object, both by its source. JobOS does
+nothing further there.
+
+One question of a job is answered at a time. Each has a thread of its own, so no request waits for
+an agent. The questions and the answers are in memory alone, up to 40 of a job, for a day at the
+longest and until the server ends. None of them is in the records, in a log, in an error or in the
+record of changes. The tools leave their lines in the record of what agents have read ([What agents
+have read](#what-agents-have-read)), and from these the page says what the agent has read so far.
+What another chat of the same agent reads meanwhile stands among it, because a line names the agent
+and no chat.
+
+Where no answer comes, the page has a sentence and the command that helps, and no word of Hermes,
+which writes for its own chat. The server tells the reasons apart by the words of Hermes Agent
+1.1.2, and what it does not know is an end without an answer. A missing network is no such reason:
+Hermes waits for hours for it and prints nothing. The server knows what the agent has read. Where
+that is nothing for 45 seconds, the page says that the agent may not reach its model.
+
+An answer is text that a model wrote out of what other people wrote. `answer.js` makes elements for
+paragraphs, lists, bold words and code, and puts everything into them as text. It makes a link of
+one form alone, that of a moment, where both times in it are the same and the day has that time. A
+page that only reads is refused the question and the stop, and has neither the buttons nor hidden
+ones.
+
 ### The page
 
 The server shows what it recorded on a page of its own, at `/`. The page shows one job in one of its
@@ -3422,7 +3493,9 @@ with their hours, gives the hours of a week or of a month as a table, shows one 
 days, and has the buttons by which the person gives time a name and changes what was named.
 The view of the search finds words that stood on the screens and
 words that were said in the meetings, and each place that it shows is a link to its moment on the
-timeline. The view of the tasks lists the job's tasks under headings that say whose each of them is,
+timeline. The view Ask has a field for a question to the job's agent, and under it the questions
+with their answers ([Questions to the agent](#questions-to-the-agent)).
+The view of the tasks lists the job's tasks under headings that say whose each of them is,
 each ready draft with a button that copies it, and what the job's readers reported last. Under the
 list it counts what was set aside for each reason, and shows it when asked, with what the person
 wrote after a message that they may have answered. One task at a time opens in place and is named in
@@ -3456,8 +3529,9 @@ installed ones under a server that runs, and a newer page expects answers that t
 not give.
 
 `page.js` is the entry module: it signs in, asks the server, writes the address and has the player.
-No other file has the key or sends a request. `timeline.js`, `work.js`, `search.js`, `tasks.js`,
-`memory.js`, `settings.js`, `computers.js`, `variables.js`, `usage.js` and `reads.js` are the views.
+No other file has the key or sends a request. `timeline.js`, `work.js`, `search.js`, `ask.js`,
+`tasks.js`, `memory.js`, `settings.js`, `computers.js`, `variables.js`, `usage.js` and `reads.js`
+are the views. `answer.js` makes the elements of an answer of the agent.
 Each exports `init`, `show` and `leave`, and gets
 from `page.js` one object with all that it may call. `common.js` has what several files use, and
 `clock.js` alone reads a clock and writes times. A further view is a file with those three
@@ -3740,7 +3814,9 @@ tables would work it out.
 
 What stands after the `#` of the address names the job, the view and the words of all views, such as
 the day, the moment and the open task. A moment without a day is shown in the last hours where it
-lies in them, and on its own day otherwise. A view writes its own words and leaves the others as
+lies in them, and on its own day otherwise. One without a computer, as a time in an answer of the
+agent is, is shown on the computer that recorded then, or else on the one that recorded nearest to
+it. A view writes its own words and leaves the others as
 they are, so each finds its words again. When another job is chosen, a day and a number of days
 stay, because they name nothing of a job, and the other words go. When a view is left, what it asked
 to read is given up, and no answer reaches it any more.
@@ -5218,5 +5294,6 @@ Speech recognition, which is heavy, then runs only on the stretches that were fo
 | AI usage on the page | built: a view of the server's page with a bar for each day or each hour, what each part of the agent took, the models that its requests went to, and why one got no answer; tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, with a real server and its commands and with 27,000 requests over 90 days that were made for the test: the sums of a week were those that `jobos server usage` printed, a day was opened by its hours with the keyboard, and one of 25 hours with the mouse, one part was left alone, and requests that the server had not taken in yet were said to wait and joined the sums as it took them in; it was shown in a window 500 pixels wide, in a dark color scheme, after the sign-in that only reads, and for a job of which nothing was counted; not yet tried: requests that a running agent left, the view in the hands of a person, a screen reader, Safari and Edge, and anything on macOS or Windows |
 | The work on the page | built: a view of the server's page that says what a day went to, gives the hours of a week or of a month as a table that can be copied, shows one piece of work over its days, and has the buttons with which a person gives time a name, corrects what was named and takes each change back; tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, with the made-up recordings of one day in the records of a server that a test starts: a title was changed, a stretch was named and a day was opened from the table with the keyboard alone, and nothing was wider than a window of 360 pixels in Chrome and of 500 in Firefox; tried there in that Firefox with a real server, which read an hour and a quarter of made film with Tesseract 5.5.0: the page and `jobos server work` gave the same stretches and lengths, two that were named on the page stood in the command's list, a title that the command changed stood on the page, and a deletion of ten minutes took them out of both; not yet tried: with the recordings of a real recorder, in the hands of a person, the copied table in a program for spreadsheets, a screen reader, Safari and Edge, and anything on macOS or Windows |
 | What agents have read | built: a line of the server for each answer that gave an agent something of a job, the command `jobos server reads`, the view Read by agents of the server's page, the agents that the plan of a deletion names, and the switch that keeps the pictures of the screens from agents; tried on Debian 13 with a real server, its commands and `jobos mcp`, which a script opened under the name of Claude Code, and with the view in Chrome 159 and Firefox ESR 153 without a window: what seven tools gave stood in the list with the time that it was of, and no word of the two searches did; a day showed what was read of it on three other days, and a line led to its stretch on the timeline; while the switch was off, neither the tool nor a script with the owner token was given a picture; the question of a deletion named three agents, and their lines were there after it; and the list was cleared on the page; the lines of the ten weeks before that day were made for the test; not yet tried: a model that reads through these tools, a Hermes with the plugin that names itself, an agent other than the script, the view in the hands of a person, a screen reader, Safari and Edge, and anything on macOS or Windows |
+| Questions to the agent | built: a view of the server's page with a field for a question to the job's Hermes agent, the answers under it, what the agent has read so far, a button that ends a question, and a sentence for each way in which no answer comes; tried on Debian 13 with Xfce with a stock Hermes Agent 1.1.2 and OpenAI's `gpt-6.2-sol`, beside a server that ran as a service: seven questions about an hour of a made desktop were answered in 3 to 15 seconds, the longest while Hermes's gateway was not running, and the second knew the first; asked for the color of a window, the agent said that it has the words of the screen alone; in Firefox ESR one was asked with the mouse and one with the keyboard, and a time in an answer led to its picture; a restart of the server in the middle of a question ended the turn in Hermes's gateway, which ran on; the chat was deleted with the command of the view, and the next question began another one; the sentences for a missing sign-in, a missing network, an agent without the plugin and one of another job were seen there, and those for a refused key, a plan and a credit that are used up and too many requests with a program in the place of the provider's API; the view was looked at in Chrome 159 without a window at 1,440 and at 360 pixels in both color schemes; not yet tried: macOS and Windows, a sign-in to a plan, another model, a question about a meeting or a message, a screen reader |
 | Memory on the page | built: a view of the server's page that lists a job's statements with the words that each rests on, finds words in them and in the facts among the notes, has the buttons by which the person accepts, corrects, withdraws and brings back a statement, and makes one text for a chat of up to forty of them; tried on Debian 13 in Chrome 159 and Firefox ESR 153 without a window, with a real server, with three meetings and a document that were made for the test, and with 97 statements, 45 of which `jobos server statement add` wrote and 52 a script over HTTP as an agent would: words were looked for and the quotes of a document and of a meeting opened with the keyboard, one statement and those of a meeting were accepted, one was withdrawn with a double click, brought back and corrected, and each of these had its line in `jobos server changes`; one that a command wrote meanwhile stood in the list at the next press of a button; two were put into a text for a chat, which was the one that `jobos server statement chat` printed, and what was pasted after Copy was that text; the time of a statement led to its moment on the timeline, and the way back to the statement; in Chrome a word that was composed as an input method does it was asked for once it was whole; the view was shown in a window 500 pixels wide, in a dark color scheme, after the sign-in that only reads, and for a job without a memory; not yet tried: statements that an agent wrote in a real job, the view in the hands of a person, a real input method, a screen reader, Safari and Edge, and anything on macOS or Windows |
 | Memory | built: the server keeps notes of five kinds for each job in its records and serves them at the owner's addresses, with `jobos server brief` and `jobos server note` as the person's commands for them; the list of a job's meetings says of each whether the notes hold a record of it and whether that record is of the words the meeting has now, or of its sound where the record names no words; the server says when the record of a meeting is due, also while the meeting may still go on, and hands the meeting to one agent alone; the plugin's tools find, read and write notes, and its daily pass writes the records of meetings and days; no note is forgotten by its age, no earlier text of a note is kept, and nothing limits how many a job has; the two commands were tried on Debian 13 with GNOME 48, on macOS 27.2 and on Windows 11, there with files that Windows PowerShell 5.1 wrote; a Hermes agent with a model used the plugin's tools for notes on Debian 13 with Xfce: it wrote a fact that it was asked to keep and answered from it in a later chat, and its daily pass wrote the records of three meetings and of the days; handing out a meeting whose record is due was tried on Debian 13 with the built-in recognizer, read speech that arrived in real time and two programs in the place of an agent: a call of 21 minutes was handed out four minutes after its last word, one that paused for six minutes was handed out in the pause and again when the server took it for over, and only one of the two programs got it each time; not yet tried with an agent on macOS or Windows |
