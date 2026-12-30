@@ -11,6 +11,8 @@ import json
 import logging
 import os
 import re
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -509,6 +511,27 @@ class Files(PageCase):
         self.assertEqual(self.ask("GET", "/?job=acme").body, self.ask("GET", "/").body)
 
 
+NOISY = """
+import subprocess, sys, webbrowser
+from jobos import cli
+
+SAYS = "import sys; print('a warning', sys.stdin.read()); print('another', file=sys.stderr)"
+
+
+def browser(address):
+    subprocess.run([sys.executable, "-c", SAYS], check=True)
+    return True
+
+
+webbrowser.open = browser
+status = cli.main(["server", "page", "--open"])
+print(sys.stdin.read())
+print("the errors of the command", file=sys.stderr)
+sys.exit(status)
+"""
+"""`jobos server page --open` with a browser that reads what is typed and writes warnings."""
+
+
 class Command(unittest.TestCase):
     """`jobos server page`, against a server that runs for a temporary home."""
 
@@ -566,6 +589,17 @@ class Command(unittest.TestCase):
         opened.assert_called_once_with(address)
         self.assertTrue(out.endswith(f"    {address}\n"), "the option is not named to its user")
         self.assertEqual(self.exchange(port, address.partition("#ticket=")[2])[0], 201)
+
+    def test_the_browser_has_no_terminal_and_the_command_keeps_its_own(self):
+        """What a browser writes would stand in the middle of the setup's next question."""
+        port = self.serve()
+        done = subprocess.run([sys.executable, "-c", NOISY], input="typed by the person",
+                              capture_output=True, text=True, timeout=60,
+                              cwd=Path(cli.__file__).parent.parent)
+        self.assertEqual((done.returncode, done.stderr), (0, "the errors of the command\n"))
+        self.assertRegex(done.stdout, (
+            r"\AThe page opens in this computer's browser\. .*\n\n"
+            rf"    http://127\.0\.0\.1:{port}/#ticket=\S+\ntyped by the person\n\Z"))
 
     ONCE = "within two minutes. It signs one browser in, once, and that browser can "
     LOOK = ONCE + "look for twelve hours and changes nothing:"

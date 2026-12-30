@@ -51,6 +51,7 @@ to the page carries `HEADERS`.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import http.client
@@ -618,7 +619,28 @@ def show(dirs: paths.Dirs, read_only: bool = False, browser: bool = True,
                     read_only)
     if words:
         there += f"&{urlencode(words)}"
-    return there, browser and webbrowser.open(there)
+    if not browser:
+        return there, False
+    with _no_terminal():
+        return there, webbrowser.open(there)
+
+
+@contextlib.contextmanager
+def _no_terminal():
+    """What is started in here can neither read nor write in the terminal of this command. On GNOME
+    a browser keeps that terminal for its output, and one of its warnings would stand in the middle
+    of what the setup asks next."""
+    nowhere = os.open(os.devnull, os.O_RDWR)
+    own = [os.dup(number) for number in range(3)]
+    try:
+        for number in range(3):
+            os.dup2(nowhere, number)
+        yield
+    finally:
+        for number, kept in enumerate(own):
+            os.dup2(kept, number)
+        for one in (nowhere, *own):
+            os.close(one)
 
 
 def address(host: str, port: int, owner_token: str, read_only: bool = False) -> str:
