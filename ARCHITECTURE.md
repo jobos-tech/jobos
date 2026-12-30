@@ -1070,6 +1070,21 @@ goes, and not when another one comes. So the holder looks for a larger set after
 ends the share itself where it finds one. Where nobody answers the dialog of one permission and
 another one fits the screens as well, that one is opened.
 
+KDE Plasma deals with a permission whose monitor is missing in the same way, and tells no program of
+its monitors. The kernel says in `/sys/class/drm` which of them are connected and on, and PipeWire
+names the one that a stream shows (`jobos/client/recorder/monitors.py`). So the holder looks at the
+kernel's files once a second, and a permission is kept for the monitors that were on when it was
+given, and for the chosen one without the others. Plasma ends a share when its monitor goes, and
+that of all monitors together when one of them does. It lets a share go on behind its lock screen
+and tells of the lock on the session bus, so there the holder ends the share itself. On every
+desktop the recorder begins its next pass as soon as the holder has said that the share is over, and
+the sound ends with the picture.
+
+While a program shares the screen, Plasma switches "Do Not Disturb" on. A program cannot say that
+nobody looks at its share, so the setup asks whether it may switch that rule off
+(`jobos/client/plasma.py`). A file in the state directory notes that it did, and `jobos uninstall`
+switches the rule on again.
+
 macOS gives the permission to record to the application that it holds responsible for a program. For
 all that is started in a terminal, that is the terminal. An application that macOS opens or that
 launchd starts is responsible for itself. So `jobos client allow`, and the setup with it, have macOS
