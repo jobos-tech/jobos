@@ -1,0 +1,819 @@
+"""`jobos words`: how the words on the screens and those said in calls stand, and the install of
+what reads them.
+
+The JobOS of these tests was installed by uv, as its receipt in a temporary directory says. uv, the
+two recognizers and the network are stand-ins: uv is a program that copies stand-ins for the
+packages out of a directory, and keeps the receipt as the real one does. It removes from beside
+JobOS what it is not told of, as the real one does too. The recognizers are tried in processes of
+their own, as on a person's computer.
+"""
+
+import contextlib
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from jobos import about, autostart, cli, files, paths, update, words
+from jobos.client import pairing
+from jobos.server import engines, run, text_engines
+from jobos.server.store import Store
+from tests.test_about import installed
+from tests.test_repairs8_server_install_line import JOBOS, SOURCE, receipt
+
+UV = r"""
+import json, os, re, shutil, sys, time
+from pathlib import Path
+
+here = Path(__file__).resolve().parent
+words = sys.argv[1:]
+with open(here / "asked", "a", encoding="utf-8") as asked:
+    asked.write(json.dumps(words) + "\n")
+mode = json.loads((here / "mode").read_text(encoding="utf-8"))
+if os.environ.get("UV_TOOL_DIR") != str(here / "uv tools"):
+    sys.exit("error: this is the JobOS of another directory")
+
+
+def says(row):
+    print(row, file=sys.stderr, flush=True)
+
+
+def lay(names, target):
+    for name in names:
+        source = here / "index" / re.split("[=<>]", name)[0].replace("-", "_")
+        if source.is_dir():
+            shutil.copytree(source, target, dirs_exist_ok=True)
+
+
+if words[:2] == ["pip", "install"]:
+    target = Path(words[words.index("--target") + 1])
+    names = words[words.index("--python") + 2:]
+    says("Resolved 35 packages in 771ms")
+    for name in names:
+        says(f"Downloading {name} (100.0MiB)")
+    time.sleep(mode.get("fetching", 0))
+    if mode.get("fetch"):
+        says("warning: something else")
+        says("error: Failed to fetch: `https://index.example/simple/`")
+        says("  cause: " + mode["fetch"])
+        sys.exit(2)
+    lay(names, target)
+    for name in names:
+        says(f" Downloaded {name}")
+    sys.exit(0)
+
+offline = "--offline" in words
+if offline and mode.get("cache") == "gone":
+    says("error: not in the cache")
+    sys.exit(1)
+if mode.get("beside"):
+    says("error: " + mode["beside"])
+    sys.exit(2)
+time.sleep(mode.get("placing", 0))
+site, tool = here / "site", here / "uv tools" / "jobos"
+named = ["jobos_pass_minutes" if before == "--with-editable" else word
+         for before, word in zip(words, words[1:]) if before in ("--with", "--with-editable")]
+shutil.rmtree(site)
+site.mkdir()
+lay(named, site)
+entries = ['{ name = "jobos", url = "%s" }' % words[-1]]
+for before, word in zip(words, words[1:]):
+    if before == "--with":
+        name = re.match("[a-z-]+", word)[0]
+        entries.append('{ name = "%s", specifier = "%s" }' % (name, word[len(name):]))
+    elif before == "--with-editable":
+        entries.append("{ name = 'jobos-pass-minutes', editable = '%s' }" % word)
+(tool / "uv-receipt.toml").write_text(
+    "[tool]\nrequirements = [" + ", ".join(entries) + "]\n", encoding="utf-8")
+says("Installed 1 executable: jobos")
+"""
+
+RAPIDOCR = """
+import os
+from types import SimpleNamespace
+
+if os.environ.get("STAND_IN_SCREENS") == "import":
+    raise ImportError("a library was not found")
+if os.environ["HTTPS_PROXY"] != "http://127.0.0.1:9" or os.environ["OMP_NUM_THREADS"] != "1":
+    raise ImportError("it could take the whole processor, and fetch something")
+threads = SimpleNamespace(intra_op_num_threads=1, inter_op_num_threads=1)
+part = SimpleNamespace(session=SimpleNamespace(session=SimpleNamespace(
+    get_session_options=lambda: threads)))
+
+
+class RapidOCR:
+    def __init__(self, params):
+        self.text_det = self.text_rec = part
+
+    def __call__(self, picture, use_cls):
+        said = "nothing" if os.environ.get("STAND_IN_SCREENS") == "blind" else "Market window"
+        return SimpleNamespace(boxes=[[[9, 9], [99, 9], [99, 30], [9, 30]]], txts=(said,))
+"""
+
+WHISPER = """
+import os, time
+from pathlib import Path
+
+mode = os.environ.get("STAND_IN_CALLS")
+if os.environ["ORT_DISABLE_TELEMETRY"] != "1" or "HTTPS_PROXY" in os.environ:
+    raise ImportError("it could report to somebody, or cannot fetch its model")
+
+
+class WhisperModel:
+    def __init__(self, name, device, compute_type, local_files_only=False):
+        folder = Path(os.environ["HF_HUB_CACHE"]) / "models--Systran--faster-whisper-small"
+        whole = folder / "snapshots" / "1" / "model.bin"
+        if whole.exists():
+            return
+        if local_files_only:
+            raise RuntimeError("the model is not here")
+        half = folder / "blobs" / "1234.incomplete"
+        half.parent.mkdir(parents=True, exist_ok=True)
+        half.write_bytes(bytes(20_000_000))
+        time.sleep(1.5 if mode == "slow" else 0)
+        if mode == "no network":
+            raise ConnectionError("the network is unreachable")
+        if mode == "killed":
+            os.kill(os.getpid(), 9)
+        whole.parent.mkdir(parents=True)
+        half.replace(whole)
+
+    def transcribe(self, samples, **options):
+        if mode == "deaf":
+            raise ValueError("no such option")
+        return [], None
+"""
+
+CV2 = """
+IMREAD_COLOR = 1
+
+
+class Picture:
+    def __getitem__(self, places):
+        return self
+
+
+def setNumThreads(count):
+    pass
+
+
+def imdecode(data, flags):
+    return Picture()
+"""
+
+NUMPY = """
+float32, uint8 = "f", "b"
+
+
+class Array:
+    def astype(self, form):
+        return self
+
+    def __truediv__(self, by):
+        return self
+
+
+def frombuffer(data, dtype):
+    return Array()
+"""
+
+SCREENS = "The words on the screen are read with rapidocr 3.10.1, at a quarter of one processor."
+CALLS = "What is said in calls is written down with faster-whisper and its model small."
+NO_SCREENS = "The words on the screen are not read: no text recognition is installed."
+NO_CALLS = "What is said in calls is not written down: no speech recognition is installed."
+MINUTES = "{ name = 'jobos-pass-minutes', editable = '/opt/minutes' }"
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name).resolve()
+        self.tool, self.site = self.tmp / "uv tools" / "jobos", self.tmp / "site"
+        for directory in (self.tool, self.site, self.tmp / "hub"):
+            directory.mkdir(parents=True)
+        self.hub = self.tmp / "hub"
+        self.make_index()
+        (self.tmp / "uv.py").write_text(UV, encoding="utf-8")
+        self.mode()
+        self.holds()
+        self.pip, self.platform, self.free = False, "linux", 10**12
+        self.runs = True
+        account = {"JOBOS_HOME": str(self.tmp / "home"), "HOME": str(self.tmp),
+                   "USERPROFILE": str(self.tmp), "HF_HUB_CACHE": str(self.hub),
+                   "UV_CACHE_DIR": str(self.tmp / "cache"), "PYTHONPATH": str(self.site)}
+        for patch in (
+                mock.patch.dict(os.environ, account),
+                mock.patch.object(sys, "prefix", str(self.tool)),
+                mock.patch.object(sys, "path", [str(self.site), *sys.path]),
+                mock.patch.object(sys, "platform", self.platform),
+                mock.patch.object(engines, "_python", lambda: engines.PYTHON),
+                mock.patch.object(engines, "_importable", lambda name: (
+                    self.pip if name == "pip" else (self.site / name).is_dir())),
+                mock.patch.object(text_engines, "_version", lambda package: "3.10.1"),
+                mock.patch.object(update, "_uv", lambda: [sys.executable, "-B",
+                                                          str(self.tmp / "uv.py")]),
+                mock.patch.object(autostart, "runs", lambda role: self.runs),
+                mock.patch.object(shutil, "disk_usage",
+                                  lambda place: SimpleNamespace(free=self.free))):
+            patch.start()
+            self.addCleanup(patch.stop)
+        for name in ("STAND_IN_SCREENS", "STAND_IN_CALLS", "UV_TOOL_DIR", "XDG_CACHE_HOME",
+                     "HF_HOME", "HTTPS_PROXY"):
+            os.environ.pop(name, None)
+        origin = installed({"url": SOURCE, "archive_info": {}})
+        origin.__enter__()
+        self.addCleanup(origin.__exit__, None, None, None)
+        self.dirs = paths.prepare(paths.dirs())
+
+    def make_index(self):
+        """What the stand-in for uv installs from: each package by its name, with everything that
+        it brings along."""
+        index = self.tmp / "index"
+        model = b"a model"
+        listed = "".join(f"  model_dir: https://index.example/{name}\n"
+                         f"  SHA256: {hashlib.sha256(model).hexdigest()}\n"
+                         for name in text_engines.Rapidocr.MODELS)
+        for package, held in {
+                "rapidocr": {"rapidocr/__init__.py": RAPIDOCR, "cv2/__init__.py": CV2,
+                             "numpy/__init__.py": NUMPY,
+                             "rapidocr/default_models.yaml": listed,
+                             **{f"rapidocr/models/{name}": model.decode()
+                                for name in text_engines.Rapidocr.MODELS}},
+                "onnxruntime": {"onnxruntime/__init__.py": ""},
+                "faster_whisper": {"faster_whisper/__init__.py": WHISPER,
+                                   "numpy/__init__.py": NUMPY},
+                "jobos_pass_minutes": {"jobos_pass_minutes/__init__.py": ""}}.items():
+            for name, text in held.items():
+                path = index / package / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding="utf-8")
+        self.index = index
+
+    def mode(self, **said):
+        (self.tmp / "mode").write_text(json.dumps(said), encoding="utf-8")
+
+    def holds(self, *beside):
+        """uv holds these beside JobOS, and what they bring lies there."""
+        (self.tool / "uv-receipt.toml").write_text(receipt(JOBOS, *beside), encoding="utf-8")
+
+    def puts(self, *packages):
+        """These packages lie beside JobOS."""
+        for package in packages:
+            shutil.copytree(self.index / package, self.site, dirs_exist_ok=True)
+
+    def asked(self):
+        """What uv was asked, each time without the program and with ASIDE for the directory."""
+        try:
+            rows = (self.tmp / "asked").read_text(encoding="utf-8").splitlines()
+        except FileNotFoundError:
+            return []
+        return [[re.sub(r".*words-\w+$", "ASIDE", word) for word in json.loads(row)]
+                for row in rows]
+
+    def run_command(self, *more):
+        """`jobos words` with these words. Returns its status, its output and its errors."""
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["words", *more])
+        return code, out.getvalue(), err.getvalue()
+
+    def settings(self, **settings):
+        files.write_json(self.dirs.config / "server.json", settings)
+
+    def assertUntouched(self):
+        """Nothing beside JobOS changed, and nothing of the install is left."""
+        self.assertEqual([words for words in self.asked() if words[0] == "tool"], [])
+        self.assertEqual(sorted(path.name for path in self.site.iterdir()), self.before)
+        self.assertEqual(list(self.dirs.state.glob("words-*")), [])
+
+
+class Stands(Case):
+    def test_it_says_how_both_stand_before_and_after(self):
+        code, out, err = self.run_command()
+        self.assertEqual((code, err), (1, ""))
+        self.assertEqual(out, f"{NO_SCREENS}\n{NO_CALLS}\n"
+                              "`jobos words install` brings both. About 730 MB are fetched for it, "
+                              "and 1.1 GB of the disk are taken. They are read on this computer "
+                              "alone, and nothing of your recordings leaves it.\n")
+        code, out, err = self.run_command("install")
+        self.assertEqual((code, err), (0, ""))
+        self.assertTrue(out.endswith(
+            f"\n{SCREENS}\n{CALLS}\nThe server finds them within half a minute, and begins with "
+            "the newest recordings.\n"), out)
+        self.assertEqual(self.run_command(), (0, f"{SCREENS}\n{CALLS}\n", ""))
+
+    def test_without_a_server_that_runs_it_says_so(self):
+        self.runs = False
+        self.assertTrue(self.run_command("install", "calls")[1].endswith(
+            f"\n{CALLS}\nNo server runs here now. Once one does, it begins with the newest "
+            "recordings.\n"))
+
+    def test_of_one_that_is_missing_the_command_for_it_is_named(self):
+        for there, brings in (("rapidocr onnxruntime", "calls"), ("faster_whisper", "screens")):
+            with self.subTest(brings):
+                shutil.rmtree(self.site)
+                self.site.mkdir()
+                self.puts(*there.split())
+                self.holds(*(f'{{ name = "{name.replace("_", "-")}" }}' for name in there.split()))
+                code, out, _ = self.run_command()
+                self.assertEqual(code, 1)
+                self.assertIn(f"\n`jobos words install {brings}` brings it. About ", out)
+
+    def test_one_that_is_turned_off_is_not_missing(self):
+        self.puts("faster_whisper")
+        self.holds('{ name = "faster-whisper" }')
+        self.settings(screen_text={"engine": "off"})
+        code, out, err = self.run_command()
+        self.assertEqual((code, err), (0, ""))
+        self.assertTrue(out.startswith("Reading the words on the screen is turned off: "), out)
+        self.settings(transcribe={"engine": "off"})
+        self.puts("rapidocr", "onnxruntime")
+        self.assertEqual(self.run_command()[0], 0)
+        shutil.rmtree(self.site / "rapidocr")
+        code, out, err = self.run_command()
+        self.assertEqual(code, 1)
+        self.assertIn("\nWriting down what is said in calls is turned off: `transcribe.engine` is "
+                      "`off` in the server's settings.\n`jobos words install screens` ", out)
+
+    def test_what_the_settings_read_with_something_else_is_not_brought(self):
+        self.settings(transcribe={"engine": "command", "command": ["no-such-recognizer"]})
+        code, out, err = self.run_command("install", "calls")
+        self.assertEqual((code, self.asked()), (1, []))
+        self.assertTrue(out.startswith("What is said in calls is not written down: "), out)
+        self.assertNotIn("no speech recognition is installed", out)
+
+    def test_what_the_server_noted_before_the_install_is_over(self):
+        """The server looks again within half a minute, and until then its records say of the
+        engine that nothing is installed."""
+        store = Store(run.store_path(self.dirs))
+        store.screen_text.note_state(None, "No text recognition is installed. Something of it.")
+        store.close()
+        self.puts("rapidocr", "onnxruntime")
+        self.assertEqual(self.run_command()[1].partition("\n")[0], SCREENS)
+        store = Store(run.store_path(self.dirs))
+        store.screen_text.note_state("rapidocr 3.10.1", "It failed.")
+        store.close()
+        self.assertIn(" are not read since ", self.run_command()[1].partition("\n")[0])
+
+    def test_a_computer_whose_server_is_another_one_is_sent_there(self):
+        known = SimpleNamespace(server="http://192.0.2.10:8760")
+        for more in ((), ("install",)):
+            with mock.patch.object(pairing, "load", lambda dirs: known):
+                self.assertEqual(self.run_command(*more), (1, "", (
+                    "jobos: this computer sends its recordings to the JobOS server at "
+                    "http://192.0.2.10:8760, and the words in them are read there: run `jobos "
+                    "words` on that computer.\n")))
+        for server, records in (("http://127.0.0.1:8760", False), (known.server, True)):
+            if records:
+                Store(run.store_path(self.dirs)).close()
+            with self.subTest(server), mock.patch.object(
+                    pairing, "load", lambda dirs: SimpleNamespace(server=server)):
+                self.assertEqual(self.run_command()[1].partition("\n")[0], NO_SCREENS)
+
+    def test_where_the_command_cannot_run_the_line_it_prints_it_and_says_why(self):
+        both = "--with rapidocr==3.10.1 --with onnxruntime --with faster-whisper"
+        line = f"uv tool install --python 3.13 {both} {SOURCE}"
+
+        def pip():
+            self.pip = True
+
+        def no_receipt():
+            (self.tool / "uv-receipt.toml").unlink()
+
+        def odd_receipt():
+            self.holds('{ name = "later", of-later = "/opt/one" }')
+
+        def other_python():
+            patch = mock.patch.object(engines, "_python", lambda: "3.14")
+            patch.start()
+            self.addCleanup(patch.stop)
+
+        for how, why, printed in (
+                (pip, "This JobOS was not installed with uv: the Python that runs it has pip",
+                 "-m pip install rapidocr==3.10.1 onnxruntime faster-whisper"),
+                (no_receipt, f"This JobOS was not installed with uv, whose receipt is not in "
+                             f"{self.tool}.", line),
+                (odd_receipt, f"JobOS cannot read uv's receipt in {self.tool}, so it cannot tell",
+                 line),
+                (other_python, "This JobOS runs on Python 3.14, and the packages are built for "
+                               "3.13: uv installs JobOS anew for them.", line)):
+            with self.subTest(how.__name__):
+                self.pip = False
+                self.holds()
+                how()
+                code, out, err = self.run_command()
+                self.assertEqual((code, err), (1, ""))
+                self.assertIn(f"\n{why}", out)
+                self.assertIn(printed, out)
+                self.assertNotIn("jobos words install", out)
+                code, out, err = self.run_command("install")
+                self.assertEqual((code, out), (1, ""))
+                self.assertTrue(err.startswith(f"jobos: {why}"), err)
+                self.assertIn(printed, err)
+                self.assertEqual(self.asked(), [])
+
+    def test_what_jobos_was_installed_from_has_to_be_known(self):
+        with installed({"url": "ftp://example.com/jobos.tar.gz", "archive_info": {}}):
+            code, out, err = self.run_command("install")
+        self.assertEqual((code, self.asked()), (1, []))
+        self.assertIn("JobOS cannot tell what it was installed from.", err)
+
+    def test_without_uv_the_line_is_printed(self):
+        with mock.patch.object(update, "_uv", lambda: None):
+            code, out, err = self.run_command("install")
+        self.assertEqual((code, out), (1, ""))
+        self.assertTrue(err.startswith("jobos: uv, which installed JobOS, was not found"), err)
+        self.assertIn(" --with faster-whisper ", err)
+
+
+class Beside(Case):
+    """A JobOS that has two packages beside it already."""
+
+    def setUp(self):
+        super().setUp()
+        self.puts("jobos_pass_minutes")
+        self.holds(MINUTES, '{ name = "jobos-pass-days", specifier = ">=2" }')
+        self.before = ["jobos_pass_minutes"]
+
+
+class Installs(Beside):
+    TOOL = ["--with-editable", "/opt/minutes", "--with", "jobos-pass-days>=2"]
+
+    def test_it_runs_the_line_with_what_uv_holds_already_and_loses_no_package(self):
+        line, places = (engines.line_for(*text_engines.PACKAGES, engines.PACKAGE),
+                        about.line_start())
+        code, out, err = self.run_command("install")
+        self.assertEqual((code, err), (0, ""), out)
+        three = ["--with", "rapidocr==3.10.1", "--with", "onnxruntime", "--with", "faster-whisper"]
+        placed = ["tool", "install", "--python", "3.13", *self.TOOL, *three, SOURCE]
+        self.assertEqual(self.asked(), [
+            ["pip", "install", "--target", "ASIDE", "--python", sys.executable,
+             "rapidocr==3.10.1", "onnxruntime", "faster-whisper"],
+            [*placed[:2], "--offline", *placed[2:]]])
+        self.assertEqual(line, f"{places}uv {' '.join(map(engines._quoted, placed))}")
+        self.assertTrue((self.site / "jobos_pass_minutes").is_dir())
+        held = (self.tool / "uv-receipt.toml").read_text(encoding="utf-8")
+        for entry in ("name = 'jobos-pass-minutes', editable = '/opt/minutes'",
+                      'name = "jobos-pass-days", specifier = ">=2"', 'name = "faster-whisper"',
+                      'name = "rapidocr", specifier = "==3.10.1"'):
+            self.assertIn(entry, held)
+        self.assertEqual(list(self.dirs.state.glob("words-*")), [])
+
+    def test_the_steps_are_said_as_they_begin(self):
+        code, out, _ = self.run_command("install")
+        steps = ["About 730 MB are fetched for it, and 1.1 GB of the disk are taken.",
+                 "Fetching the packages ...",
+                 "Trying the recognizer for the screens on a picture ...",
+                 "Fetching the model for calls and trying the recognizer for calls on a second of "
+                 "silence ...", "Putting beside JobOS what works ...",
+                 "Trying what was put beside JobOS ..."]
+        places = [out.find(step) for step in steps]
+        self.assertNotIn(-1, places, out)
+        self.assertEqual(places, sorted(places))
+
+    def test_one_kind_alone(self):
+        code, out, err = self.run_command("install", "screens")
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual([word for words in self.asked() for word in words
+                          if "whisper" in word], [])
+        self.assertIn("About 160 MB are fetched for it, and 400 MB of the disk are taken.", out)
+        self.assertIn(f"\n{SCREENS}\n", out)
+        self.assertNotIn("calls", out.partition(words.ALONE)[2])
+
+    def test_what_uv_has_no_more_in_its_cache_it_fetches(self):
+        self.mode(cache="gone")
+        code, out, err = self.run_command("install")
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual([words[:3] for words in self.asked()[1:]],
+                         [["tool", "install", "--offline"], ["tool", "install", "--python"]])
+
+    def test_without_a_network_jobos_is_as_it_was(self):
+        self.mode(fetch="the network is unreachable")
+        code, out, err = self.run_command("install")
+        self.assertEqual(code, 1)
+        self.assertUntouched()
+        self.assertEqual(err, (
+            "jobos: the recognizer for the screens and the recognizer for calls are not installed. "
+            "uv did not fetch the packages. uv said: error: Failed to fetch: "
+            "`https://index.example/simple/` cause: the network is unreachable\n"
+            "jobos: Nothing of JobOS was changed, and what runs goes on. `jobos words install` "
+            "tries it again.\n"))
+        self.assertIn("error: Failed", (self.dirs.state / "words.log").read_text("utf-8"))
+
+    def test_one_that_is_there_is_tried_where_the_other_does_not_come(self):
+        self.puts("rapidocr", "onnxruntime")
+        self.holds(MINUTES, '{ name = "rapidocr" }', '{ name = "onnxruntime" }')
+        self.mode(fetch="the network is unreachable")
+        code, out, err = self.run_command("install")
+        self.assertEqual(code, 1)
+        self.assertIn(f"\n{SCREENS}\n", out)
+        self.assertTrue(err.startswith("jobos: the recognizer for calls is not installed. uv did "
+                                       "not fetch the packages. "), err)
+
+    def leaves_out(self, mode, why):
+        with mock.patch.dict(os.environ, STAND_IN_SCREENS=mode):
+            code, out, err = self.run_command("install")
+        self.assertEqual(code, 1)
+        self.assertIn(f"\n{CALLS}\n", out)
+        self.assertNotIn(SCREENS, out)
+        self.assertEqual(err, f"jobos: the recognizer for the screens is not installed. {why}\n"
+                              "jobos: `jobos words install` tries it again.\n")
+        self.assertNotIn("rapidocr", json.dumps(self.asked()[-1]))
+        self.assertIn("faster-whisper", self.asked()[-1])
+        self.assertFalse((self.site / "rapidocr").exists())
+
+    def test_one_that_cannot_be_loaded_is_left_out_and_the_other_installed(self):
+        self.leaves_out("import", "rapidocr is installed and could not be loaded: ImportError: a "
+                                  "library was not found.")
+
+    def test_one_that_reads_nothing_is_left_out_and_the_other_installed(self):
+        self.leaves_out("blind", "rapidocr is installed, and reads none of the words in the "
+                                 "picture that JobOS tries it with.")
+
+    def test_a_model_that_does_not_come_costs_nothing_and_leaves_no_half_file(self):
+        other = self.hub / "models--Systran--faster-whisper-small" / "blobs" / "9.incomplete"
+        other.parent.mkdir(parents=True)
+        other.write_bytes(b"of another program")
+        with mock.patch.dict(os.environ, STAND_IN_CALLS="no network"):
+            code, out, err = self.run_command("install", "calls")
+        self.assertEqual(code, 1)
+        self.assertUntouched()
+        self.assertTrue(err.startswith(
+            "jobos: the recognizer for calls is not installed. The model small could not be "
+            "fetched: ConnectionError: the network is unreachable.\n"), err)
+        self.assertEqual([path.name for path in self.hub.rglob("*.incomplete")], ["9.incomplete"])
+
+    def test_an_error_on_the_silence_is_told(self):
+        with mock.patch.dict(os.environ, STAND_IN_CALLS="deaf"):
+            code, out, err = self.run_command("install", "calls")
+        self.assertEqual(code, 1)
+        self.assertIn("faster-whisper failed on a second of silence: ValueError: no such option.",
+                      err)
+
+    @unittest.skipIf(os.name == "nt", "Windows has no signals that end a process")
+    def test_a_recognizer_that_ends_its_process_is_told_of(self):
+        with mock.patch.dict(os.environ, STAND_IN_CALLS="killed"):
+            code, out, err = self.run_command("install", "calls")
+        self.assertEqual(code, 1)
+        self.assertIn("The process that tried the recognizer was ended by the signal SIGKILL. What "
+                      f"it said last is in {self.dirs.state / 'words.log'}.", err)
+
+    def test_where_uv_cannot_put_them_beside_jobos_it_says_so(self):
+        self.mode(beside="the disk is full")
+        code, out, err = self.run_command("install")
+        self.assertEqual(code, 1)
+        self.assertIn("uv did not put the packages beside JobOS. uv said: error: the disk is full\n"
+                      "jobos: Nothing of JobOS was changed", err)
+
+    def test_what_fails_beside_jobos_only_is_told_as_there(self):
+        """As where another package beside JobOS brings another library."""
+        real = words.Install._try
+
+        def tries(self, kind, aside):
+            return real(self, kind, aside) or (None if aside else "It fails here.")
+
+        with mock.patch.object(words.Install, "_try", tries):
+            code, out, err = self.run_command("install", "calls")
+        self.assertEqual((code, err), (1, (
+            "jobos: the recognizer for calls was put beside JobOS and does not work there. It "
+            "fails here.\njobos: `jobos words install` tries it again.\n")))
+        self.assertNotIn(CALLS, out)
+
+    def test_what_is_there_is_tried_and_nothing_is_fetched(self):
+        self.run_command("install")
+        (self.tmp / "asked").unlink()
+        code, out, err = self.run_command("install")
+        self.assertEqual((code, err, self.asked()), (0, "", []))
+        self.assertNotIn("fetched for it", out)
+        self.assertTrue(out.endswith(f"\n{SCREENS}\n{CALLS}\n"), out)
+        with mock.patch.dict(os.environ, STAND_IN_SCREENS="blind"):
+            code, out, err = self.run_command("install")
+        self.assertEqual((code, err), (1, (
+            "jobos: the recognizer for the screens is installed and does not work. rapidocr is "
+            "installed, and reads none of the words in the picture that JobOS tries it with.\n"
+            "jobos: `jobos words install` tries it again.\n")))
+
+    def test_only_the_model_is_fetched_where_it_alone_is_missing(self):
+        self.puts("faster_whisper")
+        self.holds('{ name = "faster-whisper" }')
+        code, out, err = self.run_command("install", "calls")
+        self.assertEqual((code, err, self.asked()), (0, "", []))
+        self.assertIn("About 490 MB are fetched for it, and 490 MB of the disk are taken.", out)
+
+    def test_what_an_install_that_broke_off_left_is_installed_again(self):
+        """uv was ended while it put the packages beside JobOS: they can be imported, and uv's
+        receipt does not know them."""
+        self.puts("rapidocr", "onnxruntime", "faster_whisper")
+        code, out, err = self.run_command("install")
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual([words[0] for words in self.asked()], ["pip", "tool"])
+
+    def test_a_damaged_model_of_the_screens_is_installed_anew(self):
+        self.run_command("install", "screens")
+        (self.site / "rapidocr" / "models" / text_engines.Rapidocr.MODELS[0]).write_bytes(b"")
+        (self.tmp / "asked").unlink()
+        code, out, err = self.run_command("install", "screens")
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertIn("--reinstall-package", self.asked()[-1])
+
+
+class BrokenOff(Beside):
+    """Ctrl-C, which reaches the command and not the programs that it has started."""
+
+    def interrupt(self, step, asked=0):
+        """The command, for which the person presses Ctrl-C in this step, once uv was asked so many
+        times. A program that is told to end has longer for it than the test has patience."""
+        def follow(work, terminal):
+            while work.step != step or len(self.asked()) < asked:
+                if work.done.wait(0.01):
+                    raise AssertionError(f"there was no step {step}")
+            self.work = work
+            raise KeyboardInterrupt
+
+        with mock.patch.object(words, "follow", follow), \
+                mock.patch.object(words, "END_SECONDS", 100):
+            begun = time.monotonic()
+            answer = self.run_command("install")
+            self.assertLess(time.monotonic() - begun, 40)
+        return answer
+
+    def test_while_uv_fetches_nothing_is_left(self):
+        self.mode(fetching=60)
+        code, out, err = self.interrupt("packages", asked=1)
+        self.assertEqual((code, err), (1, (
+            "\njobos: the install was broken off. Nothing of JobOS was changed, and what runs goes "
+            "on. `jobos words install` begins again, and does not fetch again what uv has "
+            "whole.\n")))
+        self.assertTrue(self.work.done.is_set())
+        self.assertUntouched()
+
+    def test_while_the_model_is_fetched_nothing_is_left(self):
+        with mock.patch.dict(os.environ, STAND_IN_CALLS="slow"):
+            code, out, err = self.interrupt("calls")
+        self.assertEqual(code, 1)
+        self.assertUntouched()
+        self.assertEqual(list(self.hub.rglob("*.incomplete")), [])
+
+    def test_the_second_step_comes_to_its_end(self):
+        self.mode(placing=1)
+        code, out, err = self.interrupt("beside", asked=2)
+        self.assertEqual((code, err), (1, (
+            "\njobos: the install was broken off. What reads the words is beside JobOS by now, and "
+            "`jobos words install` tries it.\n")))
+        self.assertEqual(len(self.asked()), 2, "uv was not cut off and asked once more")
+        self.assertTrue((self.site / "rapidocr").is_dir())
+        self.assertIn("rapidocr", (self.tool / "uv-receipt.toml").read_text("utf-8"))
+        self.assertEqual(self.run_command()[0], 0)
+
+    def test_nothing_is_started_after_the_end(self):
+        work = words.Install(self.dirs, {}, words.Plan((), (), None, None), [])
+        work.stop()
+        with self.assertRaises(words._Stopped):
+            work._run([sys.executable, str(self.tmp / "uv.py")], print)
+        self.assertEqual(self.asked(), [])
+
+    def test_the_command_ends_as_by_ctrl_c_where_it_is_told_to_end(self):
+        """As by a tool that ends what it has started, or a terminal that is closed."""
+        with mock.patch.object(words, "install", side_effect=AssertionError) as install, \
+                mock.patch.object(update, "_ends_as_by_ctrl_c") as ends, \
+                self.assertRaises(AssertionError):
+            self.run_command("install")
+        self.assertEqual((ends.call_count, install.call_count), (1, 1))
+
+
+class Room(Case):
+    def test_with_too_little_room_nothing_is_fetched(self):
+        for free, enough in ((5_729_000_000, False), (5_730_000_000, True)):
+            with self.subTest(free=free):
+                self.free = free
+                code, out, err = self.run_command("install")
+                self.assertEqual((code == 0, bool(self.asked())), (enough, enough), err)
+                if not enough:
+                    self.assertRegex(err, r"^jobos: There is too little room for it: 5\.7 GB are "
+                                     r"free on the disk of .+\. About 730 MB would be fetched, and "
+                                     r"5\.0 GB are to stay free for the recordings\. Nothing was "
+                                     r"fetched\.\n$")
+
+    def test_each_disk_that_is_written_to_counts(self):
+        """The nearest directory above one that is not there yet tells the disk."""
+        for place in (self.tmp / "cache", self.tool, self.hub, self.dirs.state):
+            place.mkdir(exist_ok=True)
+
+            def usage(one, place=place):
+                return SimpleNamespace(free=10 if Path(one) == place else 10**12)
+
+            with self.subTest(place), mock.patch.object(shutil, "disk_usage", usage):
+                self.assertIn(f"0 MB are free on the disk of {place}.",
+                              self.run_command("install")[2])
+        self.assertEqual(self.asked(), [])
+
+    def test_where_the_disk_cannot_be_asked_the_install_goes_on(self):
+        with mock.patch.object(shutil, "disk_usage", side_effect=OSError):
+            self.assertEqual(self.run_command("install")[0], 0)
+
+
+class Amounts(Case):
+    def test_they_are_those_of_the_system_and_of_what_is_missing(self):
+        settings = {}
+        for system, arm, kinds, said in (
+                ("linux", False, words.KINDS, (730, 1130)),
+                ("linux", True, ("calls",), (580, 730)),
+                ("darwin", True, words.KINDS, (660, 920)),
+                ("darwin", False, ("screens",), (150, 440)),
+                ("win32", False, words.KINDS, (690, 980)),
+                ("freebsd14", False, ("screens",), (160, 400))):
+            platform = "x-arm64" if arm else "x-x86_64"
+            with self.subTest(system=system, kinds=kinds), mock.patch.object(
+                    sys, "platform", system), mock.patch.object(
+                    words.sysconfig, "get_platform", lambda: platform):
+                found = words.stands(settings, self.dirs)
+                self.assertEqual(words.plan(settings, kinds, found).megabytes(), said)
+
+    def test_a_model_that_the_settings_name_is_said_without_its_size(self):
+        self.settings(transcribe={"model": "large-v3"})
+        self.assertIn("About 130 MB are fetched for it, and 390 MB of the disk are taken, and with "
+                      "it the model large-v3 that the settings name, whose size JobOS does not "
+                      "know.", self.run_command("install", "calls")[1])
+
+    def test_a_model_in_a_directory_is_not_fetched(self):
+        (self.tmp / "mine").mkdir()
+        self.settings(transcribe={"model": str(self.tmp / "mine")})
+        self.assertIn("About 130 MB are fetched for it, and 390 MB of the disk are taken.",
+                      self.run_command("install", "calls")[1])
+
+
+class Progress(Case):
+    def install(self, settings=None):
+        self.settings(**(settings or {}))
+        found = words.stands(settings or {}, self.dirs)
+        return words.Install(self.dirs, settings or {}, words.plan(settings or {}, words.KINDS,
+                                                                   found), [])
+
+    def test_it_counts_what_uv_says_has_arrived(self):
+        work = self.install()
+        work.step = "packages"
+        for row in ("Resolved 35 packages in 771ms", "Downloading numpy (15.6MiB)",
+                    "Downloading av (28.3MiB)", "Downloading small-one (512.0KiB)",
+                    "Downloading odd (some)", " Downloaded numpy", " Downloaded small-one",
+                    " Downloaded unknown"):
+            work._of_uv(row)
+        self.assertEqual(work.progress(), "Words: fetched 17 of 730 MB.")
+        work._arrived = 1000
+        self.assertEqual(work.progress(), "Words: fetched 240 of 730 MB.")
+
+    def test_the_model_counts_behind_the_packages(self):
+        work = self.install()
+        work.step, work._arrived, work._model = "calls", 240, 100.4
+        self.assertEqual(work.progress(), "Words: fetched 340 of 730 MB.")
+        work._model = 0
+        self.assertEqual(work.progress(), "Words: trying what was fetched.")
+        work._model, work.beside = 100.4, ["calls"]
+        self.assertEqual(work.progress(), "Words: trying what was fetched.")
+
+    def test_without_the_size_of_the_model_the_whole_is_not_said(self):
+        work = self.install({"transcribe": {"model": "large-v3"}})
+        work.step, work._arrived, work._model = "calls", 240, 1200
+        self.assertEqual(work.progress(), "Words: 1440 MB fetched.")
+
+    def test_no_row_is_too_long_for_the_wait_of_the_setup(self):
+        work = self.install()
+        work._arrived = work._model = 999_999
+        for step in ("packages", "screens", "calls", "beside", ""):
+            work.step = step
+            self.assertLessEqual(len(work.progress()), 34)
+
+    def test_what_has_arrived_of_the_model_is_told_once_a_second(self):
+        said = []
+        (self.hub / "of another model").write_bytes(bytes(1_000_000))
+        with words._watched("small", lambda **more: said.append(more["fetched"])):
+            half = self.hub / "models--Systran--faster-whisper-small" / "blobs" / "1.incomplete"
+            half.parent.mkdir(parents=True)
+            half.write_bytes(bytes(3_000_000))
+            deadline = time.monotonic() + 20
+            while not said and time.monotonic() < deadline:
+                time.sleep(0.05)
+        self.assertEqual(said[0], 3.0)
+        self.assertNotIn("model", [thread.name for thread in threading.enumerate()])
+
+    def test_a_model_that_is_here_is_not_watched(self):
+        whole = self.hub / "models--Systran--faster-whisper-small" / "snapshots" / "1"
+        whole.mkdir(parents=True)
+        (whole / "model.bin").write_bytes(b"")
+        with mock.patch.object(threading, "Thread", side_effect=AssertionError), \
+                words._watched("small", self.fail):
+            pass
+
+
+if __name__ == "__main__":
+    unittest.main()

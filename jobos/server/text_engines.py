@@ -275,11 +275,11 @@ def _remove(path: Path) -> None:
 
 # The built-in engines
 
-def _with_line(said: str, anew: str | None = None) -> str:
-    """`said`, then the line that installs `PACKAGES` (`engines.line_for`), then what a person
-    has to know before they run it, where there is something to know."""
-    line = engines.line_for(*PACKAGES, anew=anew)
-    return " ".join(filter(None, [said, line, engines._left_out(), engines.before_install()]))
+def _with_line(statement: str, by_hand: str = engines.BY_HAND, by_command: str = engines.BRINGS,
+               anew: str | None = None) -> str:
+    """`statement` and what installs `PACKAGES`: the command, or the line with what a person has to
+    know before they run it (`engines.told`)."""
+    return engines.told(statement, by_hand, by_command, *PACKAGES, anew=anew)
 
 
 WIDEST = 2000
@@ -353,7 +353,7 @@ class Rapidocr(Engine):
     def missing(self) -> str | None:
         if engines._importable("rapidocr") and engines._importable("onnxruntime"):
             return None
-        return _with_line("No text recognition is installed. Install it with:")
+        return _with_line("No text recognition is installed")
 
     def _whole(self) -> bool:
         """Whether each of the package's models is as the package's own list has it. Where the
@@ -375,8 +375,9 @@ class Rapidocr(Engine):
     def _load(self) -> Any:
         """The package's recognizer, which loads a model when it first needs it."""
         if not self._whole():
-            raise _Broken(_with_line(f"The models of {named(self)} are not whole: install it "
-                                     "again with:", anew="rapidocr"))
+            raise _Broken(_with_line(f"The models of {named(self)} are not whole",
+                                     ": install it again with:",
+                                     "`jobos words install` installs it again.", "rapidocr"))
         try:
             import cv2
             from rapidocr import RapidOCR
@@ -426,7 +427,8 @@ class Rapidocr(Engine):
         except AttributeError:
             pass
         return _with_line(f"{named(self)} does not keep to one thread, so JobOS does not use it. "
-                          f"JobOS is made for rapidocr {MEASURED}; install that with:")
+                          f"JobOS is made for rapidocr {MEASURED}", "; install that with:",
+                          "`jobos words install` installs that.")
 
 
 class Tesseract(Engine):
@@ -670,7 +672,15 @@ def named(engine: Engine) -> str:
     return " ".join(filter(None, [engine.name, engine.model]))
 
 
-def standing(settings: dict, state: dict | None, by: clock.Clock) -> str:
+def absent(settings: dict) -> bool:
+    """Whether the engine that the settings ask for is one of the two that are built in, and what
+    it needs is not installed. The files are looked for, and nothing of them is loaded: a server
+    asks this every few seconds, so that it begins soon after `jobos words install`."""
+    made = next((entry.make for entry in registered() if entry.name == _asked(settings)), None)
+    return made is not None and made(settings).missing() is not None
+
+
+def standing(settings: dict, state: dict | None, by: clock.Clock, way: bool = True) -> str:
     """How the reading of the words on the screen stands, as sentences for a person: that it is
     turned off, that the engine cannot be used and why, since when the reading has failed and why,
     or with what the words are read.
@@ -679,18 +689,21 @@ def standing(settings: dict, state: dict | None, by: clock.Clock) -> str:
     as `named` gives it, `sentence`, which is None where the reading works, and `since`, the
     moment in seconds since 1970, which is told by the clock `by`. What the settings ask for now
     goes before it. A sentence in it is told whatever engine it is about, because the server reads
-    its settings when it starts.
+    its settings when it starts. Only one from before the package was installed is left out. Where
+    nothing is installed that reads them, `way` says whether that is followed by what brings it.
     """
     if _asked(settings) == OFF:
         return ("Reading the words on the screen is turned off: `screen_text.engine` is `off` in "
                 "the server's settings.")
     engine, sentence = choose(settings)
     if engine is None and _asked(settings) == Rapidocr.name:
-        return _with_line("The words on the screen are not read: no text recognition is "
-                          "installed. Install it with:")
+        lacks = "The words on the screen are not read: no text recognition is installed"
+        return _with_line(lacks) if way else f"{lacks}."
     if engine is None:
         return f"The words on the screen are not read: {sentence}"
-    if state and state["sentence"]:
+    # What was noted while nothing was installed is over: the server looks for it every few seconds.
+    over = state and state["engine"] is None and _asked(settings) == Rapidocr.name
+    if state and state["sentence"] and not over:
         return ("The words on the screen are not read since "
                 f"{by.written(state['since'], '%Y-%m-%d %H:%M')}: {state['sentence']}")
     share = options(settings).get("share")

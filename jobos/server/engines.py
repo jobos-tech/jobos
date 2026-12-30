@@ -247,16 +247,15 @@ def _importable(name: str) -> bool:
         return False
 
 
-def _source() -> str:
+def _known_source() -> str | None:
     """What the JobOS that runs was installed from, as `uv tool install` is given it.
 
     The metadata of the installed package says so (`about.origin`): a Git repository by
     its address, with the revision where one was asked for at the install, and a directory
     of this computer by its `file:` address. A packed archive is named by its address as
     well: one that is a file of this computer is given back as its path, and one at an
-    `http:` or `https:` address as that address, from which uv fetches it again. Where the
-    metadata says nothing and where it names anything else, the answer is the public
-    repository.
+    `http:` or `https:` address as that address, from which uv fetches it again. None where
+    the metadata says nothing and where it names anything else.
     """
     try:
         said = about.origin()
@@ -276,7 +275,13 @@ def _source() -> str:
     except Exception:
         # A part that is missing, or one of another form than the specifications give it.
         pass
-    return REPOSITORY
+    return None
+
+
+def _source() -> str:
+    """What the line names for uv to install: what JobOS was installed from, and where that cannot
+    be told the public repository."""
+    return _known_source() or REPOSITORY
 
 
 def _quoted(word: str) -> str:
@@ -285,9 +290,9 @@ def _quoted(word: str) -> str:
     return word if re.fullmatch(r"[\w./:\\@+=~-]+", word) else f'"{word}"'
 
 
-def _named(entry: dict) -> str:
-    """How a line of `uv tool install` names the package that `entry` is about, one of the
-    requirements in uv's receipt of a tool. An entry of a form that is not known here raises
+def _named(entry: dict) -> list[str]:
+    """The words with which `uv tool install` is given the package that `entry` is about, one of
+    the requirements in uv's receipt of a tool. An entry of a form that is not known here raises
     an error.
 
     uv notes a package by the name that it has in an index, or with the place that it was
@@ -299,11 +304,11 @@ def _named(entry: dict) -> str:
     said = {key: value for key, value in entry.items() if key != "name"}
     if said.keys() <= {"specifier", "extras"}:
         extras = f"[{','.join(said['extras'])}]" if said.get("extras") else ""
-        return f"--with {_quoted(entry['name'] + extras + said.get('specifier', ''))}"
+        return ["--with", entry["name"] + extras + said.get("specifier", "")]
     if said.keys() == {"editable"}:
-        return f"--with-editable {_quoted(said['editable'])}"
+        return ["--with-editable", said["editable"]]
     if said.keys() in ({"directory"}, {"path"}):
-        return f"--with {_quoted(*said.values())}"
+        return ["--with", *said.values()]
     if said.keys() not in ({"git"}, {"url"}, {"url", "subdirectory"}):
         raise ValueError(f"a requirement of a form that is not known: {sorted(said)}")
 
@@ -322,12 +327,12 @@ def _named(entry: dict) -> str:
     else:
         place = urlunsplit(address)
     part = said.get("subdirectory")
-    return f"--with {_quoted(f'{place}#subdirectory={part}' if part else place)}"
+    return ["--with", f"{place}#subdirectory={part}" if part else place]
 
 
-def _beside() -> dict[str, str] | None:
-    """What uv holds as installed beside JobOS: for each package, by its name, how a line of
-    `uv tool install` names it. None where that cannot be told.
+def _beside() -> dict[str, list[str]] | None:
+    """What uv holds as installed beside JobOS: for each package, by its name, the words with
+    which `uv tool install` is given it. None where that cannot be told.
 
     uv keeps a receipt of a tool in the directory of the tool's environment, which is that of
     the Python that runs the tool. The receipt's requirements are what uv was last told to
@@ -340,8 +345,10 @@ def _beside() -> dict[str, str] | None:
         import tomllib      # which nothing else here needs
         with open(Path(sys.prefix) / "uv-receipt.toml", "rb") as file:
             requirements = tomllib.load(file)["tool"]["requirements"]
-        return {entry["name"]: _named(entry) for entry in requirements
+        held = {entry["name"]: _named(entry) for entry in requirements
                 if entry["name"] != "jobos"}
+        return held if all(isinstance(word, str) for words in held.values() for word in words) \
+            else None
     except Exception:
         # No receipt, one that is damaged, or one that another uv writes in another form.
         return None
@@ -368,14 +375,61 @@ def line_for(*packages: str, anew: str | None = None) -> str:
     if _importable("pip"):
         python = f'"{sys.executable}"' if " " in sys.executable else sys.executable
         return f"{python} -m pip install {'--force-reinstall ' if anew else ''}{words}"
+    asked = uv_words(*packages, anew=anew)
+    return f"{about.line_start()}uv {' '.join(map(_quoted, asked))}"
+
+
+def uv_words(*packages: str, anew: str | None = None) -> list[str]:
+    """What the line of `line_for` asks of uv, as the words of a command without the program:
+    `jobos words install` runs them itself."""
     named = _beside() or {}
     for package in packages:
         name, version, _ = package.partition("==")
         if version or name not in named:
-            named[name] = f"--with {_quoted(package)}"
-    again = [f"--reinstall-package {anew}"] if anew else []
-    return about.line_start() + " ".join([
-        f"uv tool install --python {PYTHON}", *again, *named.values(), _quoted(_source())])
+            named[name] = ["--with", package]
+    return ["tool", "install", "--python", PYTHON, *(["--reinstall-package", anew] if anew else []),
+            *(word for words in named.values() for word in words), _source()]
+
+
+def hindrance() -> str | None:
+    """Why `jobos words install` cannot run the line of `line_for` for the person, as a sentence.
+    None where it can.
+
+    It runs what is certain to leave JobOS as it is and to add to it: in the environment that uv
+    made for this JobOS on `PYTHON`, with every package that is beside it and from the source that
+    it came from. For any other JobOS the line is printed, and the person knows what they have.
+    """
+    if _importable("pip"):
+        return ("This JobOS was not installed with uv: the Python that runs it has pip, which adds "
+                "a package to what is there.")
+    if not (Path(sys.prefix) / "uv-receipt.toml").is_file():
+        return f"This JobOS was not installed with uv, whose receipt is not in {sys.prefix}."
+    if _beside() is None:
+        return (f"JobOS cannot read uv's receipt in {sys.prefix}, so it cannot tell which packages "
+                "are beside it.")
+    if _known_source() is None:
+        return "JobOS cannot tell what it was installed from."
+    if _python() != PYTHON:
+        return (f"This JobOS runs on Python {_python()}, and the packages are built for {PYTHON}: "
+                "uv installs JobOS anew for them.")
+    return None
+
+
+def told(statement: str, by_hand: str, by_command: str, *packages: str,
+         anew: str | None = None) -> str:
+    """`statement`, which has no full stop, and what brings `packages` beside JobOS: `by_command`,
+    a sentence that names `jobos words install`, where that command can do it, and otherwise
+    `by_hand` with the line of `line_for` behind it and what a person has to know before they run
+    that."""
+    if hindrance() is None:
+        return f"{statement}. {by_command}"
+    return " ".join(filter(None, [f"{statement}{by_hand} {line_for(*packages, anew=anew)}",
+                                  _left_out(), before_install()]))
+
+
+BY_HAND = ". Install it with:"
+BRINGS = "`jobos words install` brings it."
+"""What follows the sentence that no recognizer is installed (`told`)."""
 
 
 def install_line() -> str:
@@ -516,8 +570,7 @@ class FasterWhisper:
     def missing(self) -> str | None:
         if _importable("faster_whisper"):
             return None
-        lacks = f"No speech recognition is installed. Install it with: {install_line()}"
-        return " ".join(filter(None, [lacks, _left_out(), before_install()]))
+        return told("No speech recognition is installed", BY_HAND, BRINGS, PACKAGE)
 
     @classmethod
     def unloaded(cls, error: BaseException, platform: str | None = None) -> str:
@@ -870,6 +923,24 @@ def choose(settings: dict) -> tuple[object | None, str | None]:
         return None, broken
     missing = engine.missing()
     return (None, missing) if missing else (engine, None)
+
+
+def standing(settings: dict, way: bool = True) -> str:
+    """How the writing down of what is said in calls stands, as sentences for a person: that it is
+    turned off, that the engine cannot be used and why, or with what the words are written down.
+    Where nothing is installed for it, `way` says whether that is followed by what brings it."""
+    name = _chosen(settings)[0]
+    if name == OFF:
+        return ("Writing down what is said in calls is turned off: `transcribe.engine` is `off` in "
+                "the server's settings.")
+    engine, sentence = choose(settings)
+    if engine is not None:
+        model = f" and its model {engine.model}" if engine.model else ""
+        return f"What is said in calls is written down with {engine.name}{model}."
+    if name == PACKAGE and not _importable("faster_whisper"):
+        lacks = "What is said in calls is not written down: no speech recognition is installed"
+        return told(lacks, BY_HAND, BRINGS, PACKAGE) if way else f"{lacks}."
+    return f"What is said in calls is not written down: {sentence}"
 
 
 def listed(settings: dict) -> list[dict]:

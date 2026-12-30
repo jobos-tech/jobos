@@ -144,7 +144,9 @@ IDLE = 20.0
 second go is made, they are asked as often whether one waits for its first."""
 
 AGAIN = 600.0
-"""Seconds until the reading is tried again where nothing can be read."""
+"""Seconds until the reading is tried again where nothing can be read. Where nothing is installed
+that could, it is `IDLE`: to look for the files of a package costs next to nothing, and whoever has
+run `jobos words install` sees their first words that much sooner."""
 
 HOUR = 3600.0
 """Seconds from one removal of the words that are past their limit to the next."""
@@ -718,7 +720,8 @@ class Pass:
                 return
             engine, sentence = text_engines.choose(self.settings)
             if engine is None:
-                self._cannot(None, sentence)
+                self._cannot(None, sentence,
+                             IDLE if text_engines.absent(self.settings) else AGAIN)
                 return
             name, state = text_engines.named(engine), self.texts.state()
             if state is not None and state["engine"] != name:
@@ -865,12 +868,12 @@ class Pass:
             log.warning("the words on the screens: %s of %s is given up. %s", name, client,
                         sentence)
 
-    def _cannot(self, engine: str | None, sentence: str) -> None:
-        """Note that nothing can be read now, and why. The log has it once, also where the sentence
-        comes with other numbers, as those of the room on the disk, and not at all where the
-        settings turn the reading off."""
+    def _cannot(self, engine: str | None, sentence: str, after: float = AGAIN) -> None:
+        """Note that nothing can be read now, and why, and try again `after` that many seconds. The
+        log has it once, also where the sentence comes with other numbers, as those of the room on
+        the disk, and not at all where the settings turn the reading off."""
         self.texts.note_state(engine, sentence)
-        self._next = self.clock() + AGAIN
+        self._next = self.clock() + after
         said = re.sub(r"\d", "", sentence)
         if said != self._said and not self.off:
             log.warning("the words on the screens are not read: %s", sentence)

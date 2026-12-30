@@ -89,6 +89,13 @@ class Line(unittest.TestCase):
         self.assertEqual(engines.FasterWhisper({}).missing(), " ".join(
             [f"No speech recognition is installed. Install it with: {line}", *after]))
 
+    def assertBrings(self, line):
+        """The recognizer's line, which `jobos words install` can run here: so the engine names
+        that command in its place."""
+        self.assertEqual(engines.install_line(), line)
+        self.assertEqual(engines.FasterWhisper({}).missing(),
+                         "No speech recognition is installed. `jobos words install` brings it.")
+
 
 class WhatIsBesideJobOS(Line):
     def test_without_a_receipt_the_line_is_as_it_was_and_says_what_it_leaves_out(self):
@@ -101,7 +108,7 @@ class WhatIsBesideJobOS(Line):
         for held in ((JOBOS,), (JOBOS, RECOGNIZER), (RECOGNIZER, JOBOS)):
             with self.subTest(held=held):
                 self.keep(receipt(*held))
-                self.assertPrints(TODAY)
+                self.assertBrings(TODAY)
 
     def test_every_other_package_has_a_with_of_its_own(self):
         directory = os.path.join(os.sep, "opt", "jobos-engine-fixed")
@@ -112,7 +119,7 @@ class WhatIsBesideJobOS(Line):
         for held in ((JOBOS, *two), (JOBOS, *two, RECOGNIZER)):
             with self.subTest(held=held):
                 self.keep(receipt(*held))
-                self.assertPrints(line)
+                self.assertBrings(line)
 
     def test_a_receipt_that_cannot_be_read_is_as_none(self):
         """Also where one entry alone has a form that is not known here: a line that left
@@ -143,16 +150,20 @@ class WhatIsBesideJobOS(Line):
         with mock.patch.object(engines, "before_install", lambda: before):
             self.assertPrints(TODAY, LEFT_OUT, before)
             self.keep(receipt(JOBOS))
-            self.assertPrints(TODAY, before)
+            self.assertBrings(TODAY)
 
-    def test_the_command_that_lists_the_engines_prints_the_line(self):
-        self.keep(receipt(JOBOS, '{ name = "jobos-pass-minutes" }'))
-        out = io.StringIO()
-        with mock.patch.dict(os.environ, {"JOBOS_HOME": str(self.tool / "home")}), \
-                contextlib.redirect_stdout(out):
-            self.assertEqual(cli.main(["server", "engines"]), 0)
-        self.assertIn(f"Install it with: {UV}--with jobos-pass-minutes --with faster-whisper "
-                      f"{SOURCE}\n", out.getvalue())
+    def test_the_command_that_lists_the_engines_names_the_one_that_installs_them(self):
+        """Where that cannot run the line, the line is printed."""
+        for held, said in ((receipt(JOBOS, '{ name = "jobos-pass-minutes" }'),
+                            "No speech recognition is installed. `jobos words install` brings "
+                            "it.\n"),
+                           (None, f"Install it with: {TODAY} {LEFT_OUT}\n")):
+            self.keep(held)
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, {"JOBOS_HOME": str(self.tool / "home")}), \
+                    contextlib.redirect_stdout(out):
+                self.assertEqual(cli.main(["server", "engines"]), 0)
+            self.assertIn(said, out.getvalue())
 
 
 class HowAPackageIsNamed(Line):
@@ -272,9 +283,7 @@ class WhereUvKeepsJobOS(Line):
                  "$env:UV_TOOL_BIN_DIR = 'C:\\my bin'; ")):
             with self.subTest(system=system), mock.patch.object(sys, "platform", system):
                 self.keep(receipt(JOBOS, '{ name = "one" }').replace("/opt/bin/jobos", command))
-                before = engines.before_install()
-                self.assertPrints(f"{start}{UV}--with one --with faster-whisper {SOURCE}",
-                                  *[before] if before else [])
+                self.assertBrings(f"{start}{UV}--with one --with faster-whisper {SOURCE}")
 
     def test_in_uvs_own_place_not_one_character_is_added(self):
         self.keep(receipt(JOBOS))

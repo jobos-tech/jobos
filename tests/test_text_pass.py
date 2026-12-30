@@ -9,6 +9,9 @@ import logging
 import os
 import shutil
 import sqlite3
+import subprocess
+import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -415,6 +418,43 @@ class WithoutAnEngine(Reading):
         self.reading = self.server("off")
         self.looks(AGAIN)
         self.assertEqual((self.started, said.lines), ([], []))
+
+    def test_a_recognizer_that_was_just_installed_is_found_within_half_a_minute(self):
+        """As after `jobos words install`. The question costs a look for the files: it starts no
+        process, and imports nothing of the packages that it finds."""
+        self.recorded()
+        self.reading = self.server("rapidocr")
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(sys, "path", [directory, *sys.path]), \
+                mock.patch.object(subprocess, "Popen", side_effect=AssertionError):
+            self.looks(int(text_pass.IDLE / text_pass.LOOK) * 5)
+            self.assertIn("No text recognition is installed", self.texts.state()["sentence"])
+            for name in ("rapidocr", "onnxruntime"):
+                Path(directory, name).mkdir()
+                Path(directory, name, "__init__.py").write_text("raise AssertionError\n")
+            self.looks(int(text_pass.IDLE / text_pass.LOOK))
+            self.assertEqual(len(self.started), 1)
+            self.assertEqual({"rapidocr", "onnxruntime"} & set(sys.modules), set())
+        self.assertEqual(text_pass.IDLE, 20)
+
+    def test_ten_minutes_stay_where_something_is_there_and_cannot_be_used(self):
+        """An engine of a package that lacks something, a name that nobody has registered, and a
+        reading that is turned off."""
+        self.recorded()
+        engine, _ = text_pass.text_engines.choose(settings())
+        real, asked = text_pass.text_engines.choose, []
+        for name in (None, "not_there", "off"):
+            self.reading = self.server(name) if name else self.server()
+            asked.clear()
+            with self.subTest(name), \
+                    mock.patch.object(engine, "missing", return_value="Its model is missing."), \
+                    mock.patch.object(text_pass.text_engines, "choose",
+                                      lambda given: asked.append(given) or real(given)):
+                self.looks(AGAIN)
+                self.assertEqual(len(asked), 1)
+                self.looks()
+                self.assertEqual(len(asked), 2)
+        self.assertEqual(self.started, [])
 
     def test_an_engine_that_is_there_again_is_found_within_ten_minutes(self):
         said = Said(self)
