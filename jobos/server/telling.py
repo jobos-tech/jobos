@@ -384,6 +384,21 @@ def _again(task: dict) -> str:
                  if draft["round"] == before[-1]["round"] and draft["back"]), "")
 
 
+def _clean(store, job: str, task: dict) -> dict:
+    """A task as its message can have it: without what is secret in the words of others, in the
+    replies and in what the person said of them, as an agent is given all of that. A messenger keeps
+    what goes through it, and the page has everything as it was written."""
+    [whole, *parts] = rests.listed(store, job, [task, *task["parts"]], 2 * ASKED)
+    words = {part["message"]: part["text"] for part in parts
+             if part["conversation"] == task["conversation"]}
+
+    def there(said: list[dict]) -> list[dict]:
+        return [{**one, "text": words.get(one["id"], one["text"])} for one in said]
+    return {**whole, "parts": parts, "asked": {**task["asked"], "text": whole["text"]},
+            "earlier": there(task["earlier"]), "later": there(task["later"]),
+            "drafts": rests.replies(store, job, task["drafts"])}
+
+
 def _with_meetings(store, job: str, task: dict) -> dict:
     """A task whose things from a meeting have the two keys more that `text` can use."""
     for one in (task, *task["drafts"]):
@@ -457,7 +472,7 @@ def _news(store, job: str, now: float) -> dict | None:
     looks, about = _ripe(store, job, now)
     if not about:
         return None
-    tasks = [store.tasks.task(job, number) for number in sorted(about)]
+    tasks = [_clean(store, job, store.tasks.task(job, number)) for number in sorted(about)]
     alone = _with_meetings(store, job, tasks[0]) if len(tasks) == 1 else None
     ended, last = _last(store, job, looks, now)
     message = text(store.job(job), tasks, clock.of(store, job), now,

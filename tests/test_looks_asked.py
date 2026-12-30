@@ -388,6 +388,26 @@ class SentBack(AskedCase):
         self.assertEqual(self.ask_for(never, " ")["state"], "working", "no word is none")
 
 
+    def test_what_is_secret_in_it_stays_with_them(self):
+        """A model is given what they say, and the page has it as they wrote it."""
+        value = "north-shelves-7"
+        self.store.variables.set("acme", "default", "SHOP_PASSWORD", "page", 0, value)
+        task = self.ready()
+        self.tasks.draft("acme", task, "It is in.  Best, User")
+        self.assertEqual(self.for_chat(task)["drafts"][0]["text"], "It is in.  Best, User")
+        self.tasks.draft("acme", task, f"It is {value}.")
+        self.assertNotIn(value, json.dumps(self.for_chat(task)))
+        self.later(MINUTE)
+        self.ask_for(task, f"say that it was {value}  until May")
+        for given in (self.for_chat(task), self.given(self.next())):
+            self.assertNotIn(value, json.dumps(given))
+            self.assertIn("until May", given["word"]["word"])
+            self.assertIn("It is ", given["word"]["text"])
+        kept = self.tasks.task("acme", task)["drafts"][-1]
+        self.assertEqual((kept["back"]["word"], kept["text"]),
+                         (f"say that it was {value}  until May", f"It is {value}."))
+
+
 class InAChat(AskedCase):
     """A reply that an agent wrote in a chat with the person."""
 

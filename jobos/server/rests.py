@@ -502,6 +502,20 @@ def listed(store: Store, job: str, tasks: list[dict], most: int) -> list[dict]:
     return [_listed(store, job, task, known, most) for task in tasks]
 
 
+def replies(store: Store, job: str, written: list[dict]) -> list[dict]:
+    """The replies to a task of a job, each as the task gives it, without what is secret in its
+    words and in what the person said of it. What an agent stores was held against that already.
+    What another program stored was not, and neither was the person's own word. A text that holds
+    nothing of that is given as it is, with its blanks."""
+    known = secrets(store, job)
+
+    def clean(text: str) -> str:
+        return _cleaned([text], known)[0] if holds_a_secret(text, known) else text
+    return [{**one, "text": clean(one["text"]),
+             "back": one["back"] and {**one["back"], "word": clean(one["back"]["word"])}}
+            for one in written]
+
+
 def _listed(store: Store, job: str, task: dict, known: Collection[str], most: int) -> dict:
     row = store._one("SELECT * FROM tasks WHERE id = ?", (task["id"],))
     told = {**task, **{key: _cleaned([task[key]], known)[0] for key in SAID_OF_IT if task[key]},

@@ -1,10 +1,12 @@
 """Which message about the replies goes out now (`telling.due`): one for what came together, none
 for what needs nothing of the person, and none twice."""
 
+import json
 import unittest
 
 from jobos.server import drafts
 from tests.telling_case import (COUNT, MEETING, OTHER_CHAT, REPLY, SCREEN, LooksCase, at, thing)
+from tests.test_rests_secrets import PASSWORD, VALUE
 from tests.test_telling_text import LAST, ONE, WORK
 
 BEN = {"text": "When are the shelves free?", "author": "Ben Sample", "chat": OTHER_CHAT}
@@ -313,6 +315,55 @@ class Exact(DueCase):
     def test_where_no_reply_is_ready_there_is_none(self):
         self.looked(12, "09:12", outcome="missing", text="the number")
         self.assertEqual(self.told()["exact"], [])
+
+
+class WithoutWhatIsSecret(DueCase):
+    """The agent was not given it, and a messenger is no better place for it."""
+
+    def setUp(self):
+        super().setUp()
+        self.store.variables.set("acme", "default", "SHOP_PASSWORD", "page", 0, VALUE)
+
+    def says(self, *words):
+        """The message has these words, and nothing that is secret."""
+        tell = self.told()
+        for word in words:
+            self.assertIn(word, tell["text"])
+        for secret in (VALUE, PASSWORD):
+            self.assertNotIn(secret, json.dumps(tell))
+
+    def test_in_what_a_colleague_asked(self):
+        for number, asked in enumerate((f"Is {VALUE} still right?",
+                                        f"The password: {PASSWORD}\nIs it still right?"), 1):
+            with self.subTest(asked=asked):
+                self.looked(number, "09:12", outcome="missing", text="whether it was changed",
+                            asked={"text": asked, "chat": f"19:{number}@x"})
+                self.says("still right?", "whether it was changed")
+
+    def test_in_a_part_of_the_task_and_in_a_list(self):
+        self.asked(11, "09:10", f"Is {VALUE} still right?")
+        self.asked(12, "09:12", f"And is {VALUE} the one of the shop?", chat=OTHER_CHAT)
+        self.asked(13, "09:12", f"Do you know it? I have {VALUE}.")
+        self.settled(13, 11, look=self.look(13, 11), same_as=12, text=REPLY)
+        self.says("still right?", "the one of the shop?", "Do you know it?", REPLY)
+        for number, chat in ((14, "19:a@x"), (15, "19:b@x")):
+            self.asked(number, "09:13", f"Is {VALUE} still right?", chat=chat)
+            self.settled(number, look=self.look(number))
+        self.says("2 tasks are yours", "still right?")
+
+    def test_in_what_the_person_said_of_the_reply_before(self):
+        self.looked(12, "09:12")
+        self.told()
+        self.now("09:30")
+        drafts.ask(self.store, "acme", 12, f"say that it is {VALUE}", self.clock.now, "page")
+        [again] = self.store._one("SELECT MAX(id) FROM looks")
+        self.settled(12, look=self.begun(again))
+        self.says("again, after your 'say that it is")
+
+    def test_in_a_reply_that_another_program_stored_meanwhile(self):
+        self.looked(12, "09:12")
+        self.tasks.draft("acme", 12, f"It is {VALUE}.\nBest,  User")
+        self.says("It is ", "Best, User")
 
 
 class FromTheRecords(DueCase):

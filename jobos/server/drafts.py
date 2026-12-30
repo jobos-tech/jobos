@@ -793,7 +793,7 @@ def for_chat(store, root: Path, job: str, task: int | str, by: Clock) -> dict:
         # Before the words are read: what is written meanwhile then counts as not seen.
         was = seen(db, row)
         whole = kept.task(job, row["id"])
-    replies = whole["drafts"]
+    replies = rests.replies(store, job, whole["drafts"])
     numbers = [whole["id"], *(part["id"] for part in whole["parts"])]
     ready = [one for one in replies if one["state"] == "ready"]
     stands = {key: whole[key] for key in ("state", "why", "who", "whom", "what", "missing", "to_do",
@@ -818,7 +818,8 @@ def for_look(store, root: Path, job: str, look: int, by: Clock) -> dict:
         row = store.looks.of(job, look)
         was = seen(db, row)
         tasks = [store.tasks.task(job, task) for task in store.looks.goes_on(db, job, look, was)]
-    own = {"word": next(filter(None, (_back(task["drafts"]) for task in tasks)), None)}
+    own = {"word": next(filter(None, (_back(rests.replies(store, job, task["drafts"]))
+                                      for task in tasks)), None)}
     # What is part of one of them can be from another chat, with the older message. The first task
     # says which chat is given.
     tasks.sort(key=lambda task: task["conversation"] != row["conversation"])
