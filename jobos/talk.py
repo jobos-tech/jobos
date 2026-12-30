@@ -73,7 +73,10 @@ class Program:
         self._typed = ""
         self._read_out = False                  # whether every line has been given
         self._ended: float | None = None        # when the program was first seen to have ended
+        # The program's end of the terminal. It stays open here until the program has ended and was
+        # read: a Mac throws away what nobody has read yet once nothing has that end open any more.
         ours, its = _pseudo_terminal() if terminal else (None, None)
+        self._its = its
         if terminal:        # a program goes by these two before it asks its terminal
             env = {name: env[name] for name in env if name not in ("COLUMNS", "LINES")}
         try:
@@ -81,12 +84,9 @@ class Program:
                 command, env=env, stdin=typed, stdout=subprocess.PIPE if its is None else its,
                 stderr=subprocess.STDOUT, **own_group())
         except BaseException:
-            if ours is not None:
-                os.close(ours)
+            for end in (ours, its) if terminal else ():
+                os.close(end)
             raise
-        finally:
-            if its is not None:
-                os.close(its)
         self._output = self._child.stdout or os.fdopen(ours, "rb", buffering=0)
         self._reader = threading.Thread(target=self._read, name="jobos-talk", daemon=True)
         self._reader.start()
@@ -166,6 +166,8 @@ class Program:
                 if not WINDOWS and not select.select([self._output], [], [], LOOK)[0]:
                     if self._is_over():
                         break
+                    if self._child.poll() is not None:
+                        self._let_go()
                     continue
                 try:
                     came = os.read(self._output.fileno(), 65536)
@@ -178,7 +180,14 @@ class Program:
                     self._lines.put(raw)
                 if self._is_over():
                     break
+            self._let_go()
         self._lines.put(None)
+
+    def _let_go(self) -> None:
+        """Close the program's end of the terminal here."""
+        if self._its is not None:
+            os.close(self._its)
+            self._its = None
 
     def _text(self, raw: bytes) -> str:
         shown = raw.decode("utf-8", "replace").rstrip("\r").rpartition("\r")[2]

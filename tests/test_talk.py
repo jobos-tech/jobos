@@ -5,6 +5,7 @@ that would have it write each line at once, as it does for a program that a pers
 """
 
 import os
+import select
 import signal
 import subprocess
 import sys
@@ -193,6 +194,25 @@ class Lines(Talk):
         self.assertEqual(program.line(0), "the last")
         self.assertIsNone(program.line(0))
 
+    @ON_A_TERMINAL
+    def test_what_was_printed_right_before_the_end_is_read_after_it(self):
+        """The thread that reads can come late on a busy computer. A Mac has thrown the text away by
+        then where nothing has the program's end of the terminal open."""
+        ended, look = threading.Event(), select.select
+
+        def late(*asked):
+            self.assertTrue(ended.wait(WAIT))
+            return look(*asked)
+
+        with mock.patch.object(select, "select", late):
+            program = self.program("print('one'); print('two')", terminal=True)
+            self.ended(program)
+            # On a system that keeps the text the rest would hold without this.
+            self.assertTrue(os.isatty(program._its))
+            ended.set()
+            self.assertEqual(self.lines(program), ["one", "two"])
+            self.assertIsNone(program._its)
+
     def test_after_the_last_line_there_is_none_at_once(self):
         program = self.program("print('all')")
         self.assertEqual(self.lines(program), ["all"])
@@ -293,10 +313,14 @@ class Ends(Talk):
     def test_lines_of_what_was_left_do_not_go_on_for_ever(self):
         code = ("subprocess.Popen([sys.executable, '-I', '-c', 'import time\\n"
                 "for n in range(3000): print(n, flush=True); time.sleep(0.02)'])")
-        program = self.program(code)
-        began = time.monotonic()
-        self.lines(program)
-        self.assertLess(time.monotonic() - began, WAIT / 2)
+        for terminal in (False,) if files.WINDOWS else (False, True):
+            with self.subTest(terminal=terminal):
+                program = self.program(code, terminal=terminal)
+                began = time.monotonic()
+                self.lines(program)
+                self.assertLess(time.monotonic() - began, WAIT / 2)
+                program.end()       # which waits for the thread
+                self.assertIsNone(program._its)
 
     def test_the_end_can_be_asked_for_twice(self):
         program = self.program("time.sleep(120)")
