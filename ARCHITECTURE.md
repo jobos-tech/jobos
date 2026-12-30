@@ -4837,6 +4837,13 @@ directory that is closed. The three directories themselves stay as they are, and
 settings that a person writes, what the passes keep and what the table does not know. An access list
 beside the mode of a file is not looked at.
 
+The ring can be in another place: the recorder's settings name one, or `ring` in the data directory
+is a link to it. A person has made that directory and can have other things in it. The recorder
+closes its own recordings and files there (`own_files.close_ring`) once it has claimed the ring, at
+its start and when the disk is there again, which is often some time after the login. The directory
+stays as it is. On a disk that has the format FAT or exFAT, Linux says yes to a change of the rights
+and makes none, so the log counts only what is closed after that.
+
 On Windows a mode says nothing, and a file has its rights from the directory in which it is made.
 Python makes a directory with the mode 0o700 there so that it takes none from the one above it: the
 system, the administrators and the account have all of them, and so it is below. It does so since
@@ -4848,6 +4855,11 @@ rights to those three, by the numbers of the accounts, because their names are i
 the Windows. The files below have them from the directory. The log says so, and `jobos client
 status` does once, from the note `closed.json`. Where a disk keeps no rights, the log has a warning
 at each start. The directory above the three is never touched.
+
+A ring in another place has the rights of that place on Windows, whoever has made its directory. It
+is closed in the same way where nothing but JobOS's files is in it. With other things in it the
+directory keeps its rights, because those things are the person's, and the log has a warning at each
+start.
 
 ### Where programs are looked for
 

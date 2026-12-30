@@ -304,6 +304,13 @@ change what is there. Where one of the three directories is open to others, the 
 recorder close it when they start, with all that is in it, and `jobos client status` says so once.
 The directory around the three stays as it is.
 
+The recordings that wait for the server can be in a directory of yours: `root` in `recorder.json`
+names it, or `ring` in the `data` directory is a link to it. The recorder closes its recordings and
+files there as well, when it starts and when the disk is there again, and the directory keeps its
+rights. On Windows only the directory itself can be closed. The recorder does so where nothing but
+its own files is in it. Beside other files of yours the recordings stay open to whoever can read
+those, and the recorder's log says so. Give the recordings a directory of their own then.
+
 The owner token is the key to everything the server keeps: whoever holds it can ask the server for
 the recordings, the pictures of the screen and the words on them, the transcripts, the notes, the
 statements, the chats and the variables of every job, with their values. JobOS makes it the first

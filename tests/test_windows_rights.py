@@ -18,6 +18,9 @@ SIGNED_IN, USERS = "S-1-5-11", "S-1-5-32-545"
 """Whom Windows lets change and read what is made at the top of a disk."""
 
 
+RING = ("a-20260314T101500.mkv", "recorder.lock", "status.json", "v-20260314T101500.mkv")
+
+
 class Case(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -102,6 +105,29 @@ class OnWindows(Case):
         self.assertTrue(self.allowed(elsewhere).isdisjoint({"AU", "BU"}))
 
 
+    def test_the_directory_of_a_ring_in_another_place(self):
+        """It has the rights of the place in which it is made."""
+        ring = self.home / "disk"
+        ring.mkdir()
+        for name in RING:
+            (ring / name).write_text("x", encoding="utf-8")
+            self.assertLessEqual({"AU", "BU"}, self.allowed(ring / name))
+        theirs = ring / "letter.pdf"
+        theirs.write_text("x", encoding="utf-8")
+        before = self.allowed(ring)
+        with self.assertLogs("jobos.own_files", "WARNING") as said:
+            self.assertEqual(own_files.close_ring(ring, self.dirs.state), 0)
+        self.assertIn(str(ring), said.output[0])
+        self.assertEqual(self.allowed(ring), before, "with other things in it, it is the person's")
+        theirs.unlink()
+        with self.assertLogs("jobos.own_files"):
+            self.assertEqual(own_files.close_ring(ring, self.dirs.state), 1)
+        for path in (ring, *(ring / name for name in RING)):
+            self.assertTrue(self.allowed(path).isdisjoint({"AU", "BU"}), path)
+        self.assertIn(str(ring), own_files.told_of_closing(self.dirs))
+        self.assertEqual(own_files.close_ring(ring, self.dirs.state), 0)
+
+
 class WithStandIns(Case):
     """What JobOS does with the answers of Windows, on every system."""
 
@@ -139,7 +165,59 @@ class WithStandIns(Case):
 
     def closes(self) -> int:
         """What a start on Windows does, here."""
-        return own_files._close_on_windows(self.dirs)
+        return self.on_windows(own_files.close_to_others, self.dirs)
+
+    def closes_the_ring(self, *names: str) -> int:
+        """What the start of a recorder does there whose ring is in another place, with these files
+        in it."""
+        self.ring.mkdir(exist_ok=True)
+        for name in names:
+            (self.ring / name).write_text("x", encoding="utf-8")
+        return self.on_windows(own_files.close_ring, self.ring, self.dirs.state)
+
+    @staticmethod
+    def on_windows(does, *given) -> int:
+        with mock.patch.object(own_files, "os", mock.Mock(wraps=os, path=os.path)) as system:
+            system.name = "nt"
+            return does(*given)
+
+    @property
+    def ring(self) -> Path:
+        return self.home / "disk"
+
+    def test_a_ring_in_another_place_is_closed_where_nothing_else_is_in_it(self):
+        """The person has made the directory for it, or an earlier JobOS."""
+        for names in ((), RING, (*RING, "tracks.json", "recorder.log")):
+            with self.subTest(names=names), self.assertLogs("jobos.own_files", "INFO"):
+                self.rights["disk"] = {*self.CLOSED, USERS}
+                self.assertEqual(self.closes_the_ring(*names), 1)
+                self.assertEqual(self.ran.pop()[1], str(self.ring))
+        self.assertIn(str(self.ring), own_files.told_of_closing(self.dirs))
+
+    def test_one_with_other_things_in_it_keeps_its_rights_and_the_log_says_so(self):
+        self.rights["disk"] = {*self.CLOSED, USERS}
+        with self.assertLogs("jobos.own_files", "WARNING") as said:
+            self.assertEqual(self.closes_the_ring(*RING, "letter.pdf"), 0)
+        self.assertIn(f"the recordings in {self.ring}", said.output[0])
+        self.assertEqual((self.ran, own_files.told_of_closing(self.dirs)), ([], ""))
+        self.rights["disk"] = self.CLOSED
+        with self.assertNoLogs("jobos.own_files"):
+            self.assertEqual(self.closes_the_ring(), 0)
+
+    def test_a_ring_that_is_not_there_or_whose_rights_windows_does_not_say(self):
+        with self.assertNoLogs("jobos.own_files"):
+            self.assertEqual(self.on_windows(own_files.close_ring, self.home / "nowhere",
+                                             self.dirs.state), 0)
+        for names in (RING, ["letter.pdf"]):
+            with mock.patch.object(windows_rights, "_granted", side_effect=PermissionError), \
+                    self.assertLogs("jobos.own_files", "WARNING"):
+                self.assertEqual(self.closes_the_ring(*names), 0)
+
+    def test_the_status_names_all_that_was_closed_since_it_was_last_asked(self):
+        self.rights["data"] = self.rights["disk"] = {*self.CLOSED, USERS}
+        with self.assertLogs("jobos.own_files"):
+            self.assertEqual((self.closes(), self.closes_the_ring(*RING)), (1, 1))
+        self.assertIn(f"in {self.dirs.data}, {self.ring}. ", own_files.told_of_closing(self.dirs))
 
     def test_the_status_of_the_client_says_it_once(self):
         self.rights["data"] = {*self.CLOSED, USERS}

@@ -52,7 +52,7 @@ import traceback
 from pathlib import Path
 from typing import Callable
 
-from jobos import about, files, paths, programs, ring
+from jobos import about, files, own_files, paths, programs, ring
 from jobos.client import leave_out, pairing
 from jobos.client.recorder import (AlreadyRunning, front, helper_environment, modules, needs,
                                    screens, shared)
@@ -1651,6 +1651,7 @@ class Ring:
         self.lock = claim(self.at)
         remove_leftovers(cfg)
         remove_left_status(cfg)
+        own_files.close_ring(cfg["root"], cfg["state_dir"])
         self.logfh = open(cfg["log_path"], "a", encoding="utf-8")
         # Every command line starts the ffmpeg that was found, which the system need not
         # find by the name in the settings (see `jobos.programs`). The capture module and
@@ -1731,6 +1732,7 @@ class Ring:
         if not waits:
             files.remove(os.path.join(self.at, "status.json"))      # nothing waits any more
             remove_leftovers(self.cfg)
+            own_files.close_ring(place, self.cfg["state_dir"])
         self.at, self.lock = place, lock
         log(self.logfh, f"the ring is {'gone' if waits else 'there'}: {self.cfg['root']}")
 

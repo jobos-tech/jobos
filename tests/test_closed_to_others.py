@@ -16,8 +16,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import accounts, connect, hermes, own_files, paths, programs, talk, uninstall, update
-from jobos import words
+from jobos import accounts, connect, files, hermes, own_files, paths, programs, talk, uninstall
+from jobos import update, words
 from jobos.server import asking, page
 
 TREE = Path(__file__).resolve().parent.parent
@@ -203,6 +203,86 @@ class WhatAnEarlierOneLeft(Case):
                               stdin=subprocess.DEVNULL, capture_output=True)
         self.assertNotEqual(done.returncode, 0, "there is no such capture module")
         self.assertEqual(self.open_ones(), ["config/recorder.json", "config/server.json"])
+
+
+    def test_a_disk_that_says_yes_and_keeps_no_rights_counts_as_open(self):
+        """So Linux answers for a disk with FAT or exFAT."""
+        self.left()
+        with mock.patch.object(os, "chmod"), self.assertNoLogs("jobos.own_files"):
+            self.assertEqual(own_files.close_to_others(self.dirs), 0)
+
+
+class ARingInAnotherPlace(Case):
+    """The recordings that wait for the server can be in a directory that a person has made, as on
+    another disk. The recorder's settings name it, or a link leads there."""
+
+    LEFT = ("a-20260314T101500.mkv", "recorder.lock", "recorder.log", "status.json",
+            "status.json.ab3d_f7h.tmp", "tracks.json", "v-20260314T101500.mkv")
+    THEIRS = ("holiday.mkv", "letter.pdf", "status.json.mine", "v-20260314T102000.mkv")
+
+    def setUp(self):
+        super().setUp()
+        self.ring = self.home / "disk"
+        self.ring.mkdir()
+        for name in (*self.LEFT, *self.THEIRS[:-1]):
+            (self.ring / name).write_text("x", encoding="utf-8")
+        (self.ring / self.THEIRS[-1]).mkdir()       # a name of JobOS's, and no file
+        (self.ring / "v-20260314T102500.mkv").symlink_to(self.ring / "letter.pdf")
+        self.opened()
+
+    def opened(self) -> None:
+        self.ring.chmod(0o755)
+        for path in self.ring.iterdir():
+            if not path.is_symlink():
+                path.chmod(0o755 if path.is_dir() else 0o644)
+
+    def still_open(self) -> list[str]:
+        return sorted(path.name for path in self.ring.iterdir()
+                      if not path.is_symlink() and mode(path) & OTHERS)
+
+    def test_what_jobos_has_in_it_is_closed_and_nothing_else(self):
+        with self.assertLogs("jobos.own_files") as said:
+            self.assertEqual(own_files.close_ring(self.ring, self.dirs.state), len(self.LEFT))
+        self.assertIn("that are closed now: 7", said.output[0])
+        self.assertEqual(self.still_open(), sorted(self.THEIRS))
+        self.assertEqual(mode(self.ring), 0o755, "the directory is the person's")
+        self.assertEqual(own_files.close_ring(self.ring, self.dirs.state), 0, "once is enough")
+
+    def a_recorder_starts(self, **settings) -> None:
+        """One that takes its ring and ends again. It records nothing: this computer is not paired,
+        and there are no such devices."""
+        (self.dirs.config / "recorder.json").write_text(json.dumps({
+            "capture": "none", "display": ":7", "far_source": "far", "near_source": "near",
+            "ffmpeg": sys.executable, **settings}), encoding="utf-8")
+        with open(self.home / "said", "w", encoding="utf-8") as said:
+            recorder = subprocess.Popen([sys.executable, "-P", "-m", "jobos", "client", "run"],
+                                        env=self.environment(), cwd=self.home, umask=0o022,
+                                        stdin=subprocess.DEVNULL, stdout=said, stderr=said)
+        try:
+            until = time.monotonic() + 60
+            while (files.read_json(self.ring / "status.json", {}).get("pid") != recorder.pid):
+                self.assertIsNone(recorder.poll(), (self.home / "said").read_text("utf-8"))
+                self.assertLess(time.monotonic(), until, "the recorder does not take its ring")
+                time.sleep(0.05)
+        finally:
+            recorder.send_signal(signal.SIGTERM)
+            recorder.wait(30)
+
+    def test_the_start_of_a_recorder_does_it(self):
+        for what, settings in (("the settings name it", {"root": str(self.ring)}), ("a link", {})):
+            with self.subTest(what):
+                self.opened()
+                if not settings:
+                    (self.dirs.data / "ring").symlink_to(self.ring)
+                self.a_recorder_starts(**settings)
+                self.assertEqual(self.still_open(), sorted(self.THEIRS))
+                self.assertEqual(mode(self.ring), 0o755)
+
+    def test_one_that_is_closed_or_not_there_is_not_looked_through(self):
+        self.ring.chmod(0o700)
+        with mock.patch.object(os, "chmod", side_effect=AssertionError):
+            self.assertEqual(own_files.close_ring(self.ring, self.dirs.state), 0)
+            self.assertEqual(own_files.close_ring(self.home / "nowhere", self.dirs.state), 0)
 
 
 class TheProgramsOfOthers(Case):

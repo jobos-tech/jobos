@@ -12,7 +12,8 @@ them.
 class. What the table does not know is somebody else's (`Class.UNKNOWN`), and `jobos uninstall`
 leaves it where it is. So whatever JobOS writes there has to be in the table.
 
-Nothing here changes a file, but for `close_to_others`, which changes the rights of some.
+Nothing here changes a file, but for `close_to_others` and `close_ring`, which change the rights of
+some.
 """
 
 from __future__ import annotations
@@ -114,6 +115,9 @@ _SECOND = "[0-9]{8}T[0-9]{6}"
 _MEETING = "[0-9]{8}T[0-9]{4}-[0-9a-f]{4,32}"
 _SEGMENT = rf"[a-z]-{_SECOND}\.mkv"
 
+_IN_A_RING = (_replaced(r"(?:status|tracks)\.json", Class.WORKING),
+              Row(r"recorder\.lock", Class.WORKING))
+
 TABLE: dict[str, tuple[Row, ...]] = {
     "config": (
         # The certificate of a Mac, with which JobOS signs the helper application that it builds
@@ -134,9 +138,7 @@ TABLE: dict[str, tuple[Row, ...]] = {
     "data": (
         # The recordings themselves are known by their names wherever they are (`_Walk`), so they
         # have no row here.
-        _directory("ring", Class.RECORDINGS,
-                   _replaced(r"(?:status|tracks)\.json", Class.WORKING),
-                   Row(r"recorder\.lock", Class.WORKING)),
+        _directory("ring", Class.RECORDINGS, *_IN_A_RING),
         _directory("jobs", Class.RECORDINGS, _directory(
             _JOB, Class.RECORDINGS,
             _directory("recordings", Class.RECORDINGS, _directory(
@@ -281,10 +283,48 @@ def close_to_others(dirs: paths.Dirs) -> int:
 
     What cannot be closed stays as it is. There are disks that keep no rights of files."""
     if os.name != "posix":
-        return _close_on_windows(dirs)
+        return _close_on_windows((dirs.config, dirs.data, dirs.state), dirs.state)
+    return _close({getattr(dirs, name): rows for name, rows in TABLE.items()})
+
+
+def close_ring(at: Path | str, state: Path | str) -> int:
+    """The same for the directory `at` of a ring, once a recorder has claimed it. The recorder's
+    settings can name one that a person has made, and `ring` in the data directory can be a link to
+    such a one. JobOS's recordings and files in it are closed. The directory stays as it is, with
+    whatever else it holds.
+
+    On Windows the directory itself is what can be closed, and it is where nothing but these files
+    is in it. Beside other things the recordings stay open, and the log has a warning. `state` is
+    the directory for the note of `told_of_closing`."""
+    if os.name == "posix":
+        return _close({at: _RING})
+    try:
+        if all(_row(_RING, name) for name in os.listdir(at)):
+            return _close_on_windows([Path(at)], Path(state))
+        if windows_rights.others(Path(at)):
+            log.warning("other accounts of this computer can read the recordings in %s. Other "
+                        "things are in that directory as well, so its rights stay as they are. "
+                        "Name a directory for the recordings alone as `root` in recorder.json, and "
+                        "the next start closes it", at)
+    except FileNotFoundError:
+        pass        # its disk is away
+    except OSError as error:
+        log.warning("Windows does not say who can read the recordings in %s: %s", at,
+                    _words(error))
+    return 0
+
+
+_RING = (*_IN_A_RING, Row(_SEGMENT, Class.RECORDINGS), Row(r"recorder\.log", Class.WORKING))
+"""What JobOS makes in a ring at another place, where the settings can have the log as well."""
+
+_OTHERS = stat.S_IRWXG | stat.S_IRWXO
+
+
+def _close(tops: dict[Path | str, tuple[Row, ...]]) -> int:
+    """Close what JobOS has made under the names of its rows at the top of each of these
+    directories, where that is open to others."""
     closed = 0
-    for name, rows in TABLE.items():
-        top = getattr(dirs, name)
+    for top, rows in tops.items():
         with contextlib.suppress(OSError):
             for entry in os.scandir(top) if os.stat(top).st_mode & _OTHERS else ():
                 directory = entry.is_dir(follow_symlinks=False)
@@ -296,22 +336,20 @@ def close_to_others(dirs: paths.Dirs) -> int:
                 if mode & _OTHERS:
                     with contextlib.suppress(OSError):
                         os.chmod(entry.path, mode & ~_OTHERS)
-                        closed += 1
+                        # Linux says yes for a disk with FAT or exFAT, and changes nothing there.
+                        closed += not os.lstat(entry.path).st_mode & _OTHERS
     if closed:
         log.info("files and directories that an earlier JobOS left open to other accounts of this "
                  "computer, and that are closed now: %d", closed)
     return closed
 
 
-_OTHERS = stat.S_IRWXG | stat.S_IRWXO
-
-
-def _close_on_windows(dirs: paths.Dirs) -> int:
-    """Close each of the three directories that is open to other accounts. JobOS makes them closed,
-    and so one was copied to where it is, or made by the person. A note of it waits for the next
-    `jobos client status` (`told_of_closing`)."""
+def _close_on_windows(tops: Iterable[Path], state: Path) -> int:
+    """Close each of these directories of JobOS that is open to other accounts. JobOS makes the
+    three closed, and so one was copied to where it is, or made by the person. A note of it waits
+    for the next `jobos client status` (`told_of_closing`)."""
     closed = []
-    for top in (dirs.config, dirs.data, dirs.state):
+    for top in tops:
         try:
             if top.is_dir() and windows_rights.close(top):
                 closed.append(str(top))
@@ -320,8 +358,10 @@ def _close_on_windows(dirs: paths.Dirs) -> int:
                         "changed: %s", top, _words(error))
     if closed:
         log.info("closed to the other accounts of this computer: %s", ", ".join(closed))
+        note = state / _CLOSED
         with contextlib.suppress(OSError):
-            files.write_json(files.private_dir(dirs.state) / _CLOSED, closed)
+            files.private_dir(state)
+            files.write_json(note, [*files.read_json(note, default=()), *closed])
     return len(closed)
 
 
@@ -338,8 +378,8 @@ def told_of_closing(dirs: paths.Dirs) -> str:
     except (OSError, ValueError):
         return ""
     return (f"Other accounts of this computer could read what JobOS keeps in {', '.join(closed)}. "
-            "A folder that is copied to another place has the rights of that place. JobOS has "
-            "closed it to them now.")
+            "A folder that is made in another place or copied there has the rights of that place. "
+            "JobOS has closed it to them now.")
 
 
 class _Walk:

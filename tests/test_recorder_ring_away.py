@@ -124,6 +124,21 @@ class ARecorderThatWaits(OnAVolume):
                               (self.default / "recorder.log").read_text(encoding="utf-8"))
                 made.lock.close()
 
+    @unittest.skipIf(os.name == "nt", "mode bits are a POSIX matter")
+    def test_what_an_earlier_jobos_left_open_there_is_closed_once_the_volume_is_back(self):
+        """A disk is often there only some time after the login that has started the recorder."""
+        left = self.named / "v-20260314T101500.mkv"
+
+        def attached():
+            self.named.mkdir()
+            left.write_bytes(b"x")
+            self.named.chmod(0o755)
+            left.chmod(0o644)
+
+        self.passes(self.recorder(), attached, lambda: None)
+        self.assertEqual([stat.S_IMODE(path.stat().st_mode) for path in (left, self.named)],
+                         [0o600, 0o755])
+
     def test_it_says_why_and_does_not_ask_the_capture_module(self):
         """A module that is asked can open a share of the screen, and nothing would be recorded."""
         made = self.recorder()
