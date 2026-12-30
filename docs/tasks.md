@@ -3,9 +3,16 @@
 [All pages of the guide](README.md)
 
 This page is for whoever owes answers in the chats of Microsoft Teams on the web. After it you can
-have JobOS keep the list of the messages that await one, look at that list, and switch the reading
-off again. The reader works through a program of a third party, and the second half of the page says
-what that puts on your computer.
+have JobOS keep the list of the messages that await one, look at that list and at the replies that
+your agent wrote, and switch the reading off again. The reader works through a program of a third
+party, and the second half of the page says what that puts on your computer.
+
+- [The list](#the-list)
+  - [The reply](#the-reply)
+  - [What is set aside, and the way back](#what-is-set-aside-and-the-way-back)
+  - [What counts in one chat](#what-counts-in-one-chat)
+  - [How the reading goes](#how-the-reading-goes)
+- [What the reader needs](#what-the-reader-needs)
 
 JobOS can keep the list of what you owe an answer to. A reader on the recorded computer reads your
 work chats, and the server makes a task of each message that somebody sends there. What is not
@@ -98,8 +105,12 @@ Yours
 Set aside in the last two days: 1 you answered in your own words, 1 is only a word or two, 8 do not name you. `jobos server tasks acme --state aside` lists them.
 ```
 
-Under New stands what came in, the newest first. Under Yours stands what you took, and there the one
-that has waited longest is the first. `--state closed` lists the tasks that are done with.
+Under New stands what came in, the newest first. Under Yours stands what waits for you: a message
+that you took, one to which a reply is ready, and one of which your agent says what is missing for a
+reply or what you have to do. What is overdue comes first there, and what has time until a later day
+comes last. Of the others the one that has waited longest is the first. Under You wait for stand the
+tasks in which you wait for somebody. Once your agent has said what a message asks, that stands in
+the place of its first words. `--state closed` lists the tasks that are done with.
 
 `jobos server task` shows one task, its message whole and what was said before it and after it:
 
@@ -121,10 +132,65 @@ It has no draft yet.
 
 Of a task that is off the list it says why, and names the command that opens it again. A message
 before it or after it that its author has deleted has the words `deleted by its author` in the place
-of its own.
+of its own, and so has one on which a reply rests.
 
 `jobos server dismiss` closes a task that needs no reply or that is done. `--note` keeps a sentence
 with it.
+
+### The reply
+
+When you ask your agent for a reply to a message, what it writes waits under Yours. You read it,
+change it, copy it and send it in the chat yourself: JobOS does none of this for you. The server's
+page has the reply in the open task, in a field in which you can change it ([Looking at a
+day](page.md#looking-at-a-day)). In a terminal `jobos server task` ends with it:
+
+```
+Your reply, written 2026-03-14 10:31 by your agent, is yours to send:
+        You have it on Thursday. The returns are counted apart in it.
+    in none of its sources: "Thursday"
+It rests on:
+  1  in a meeting, 2026-03-13 14:02:31, the others:
+        the returns are counted apart from Monday on
+  2  on your screen, 2026-03-13 16:05:12, report.md:
+        Returns, counted apart: 86
+```
+
+Under `It rests on` stands each place that your agent named, with the words from there. The server
+has looked up that they stand there. Whether the reply says what they say, no program can tell, so
+read both before you send it.
+
+`in none of its sources` names numbers, days and names in the reply that stand neither in these
+places nor in the chat, nor in what you told JobOS of yourself and of the job. It does not say that
+they are wrong, and a reply without this line can be wrong all the same: a day that begins a
+sentence is not looked at, for example. `[...]` in a reply is a gap that your agent left for
+something that only you know.
+
+Above the reply stands how many messages came after it was written, because they can make it old.
+Where the answer is yours to choose, there are two or three replies, each with a label such as
+`yes`, and you send one of them. Where your agent does not find what it needs, it writes no reply.
+The task then says what is missing, or what you have to do and by which day, and on what that rests.
+
+When the reader finds in the chat what you sent, the task leaves the list, and `jobos server task`
+says whether you sent the reply as it was written or with changes. The words of a reply go by
+themselves 90 days after the task was closed ([Deleting a stretch](privacy.md#deleting-a-stretch)).
+
+With three options of the same command you say what became of a task, or of its reply:
+
+```
+jobos server task acme 12 --wait "Ben Sample"
+jobos server task acme 12 --wrong
+jobos server task acme 12 --done
+```
+
+The first puts the task under You wait for. It is yours again as soon as Ben Sample writes in any
+chat that is read. Give the name as the chats show it: a first name alone fits everybody who has it.
+The second notes that the reply says something wrong, and changes nothing else. The third closes the
+task.
+
+One reply can answer several messages, and two people can ask the same. One of these tasks leads
+then, and the others leave the list. The one that leads names them under `Also part of this task`,
+and each of them says which one leads. `jobos server task acme 13 --mine` makes such a part a task
+of its own again.
 
 ### What is set aside, and the way back
 

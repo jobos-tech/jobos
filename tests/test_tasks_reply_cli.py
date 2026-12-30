@@ -4,9 +4,11 @@ reply here is made up."""
 
 import json
 import unittest
+from datetime import datetime, timezone
 from unittest import mock
 
 from jobos.server import clock, drafts, forgetting, rests
+from tests import documents
 from tests.test_server_tasks import OTHER_CHAT, SINCE, own, read, said
 from tests.test_server_tasks_cli import QUOTED, SHOWS, sent, when
 from tests.test_tasks_shown_cli import ADA, MOVES, Shown
@@ -286,6 +288,28 @@ class Says(Replied):
         for words in (("--wait",), ("--wait", "Ben", "--done"), ("--wrong", "--mine")):
             self.assertEqual(self.run_command("task", "acme", str(task), *words)[:2], (2, ""))
         self.assertEqual((self.state(task)[0], self.store.changes.listed("acme")), ("new", []))
+
+
+class Guide(Replied):
+    def test_the_example_of_the_guide_is_what_the_command_prints(self):
+        """But for the last line, which is there for a job with a time zone of its own."""
+        def moment(day, *time):
+            return datetime(2026, 3, day, *time, tzinfo=timezone.utc).timestamp()
+
+        self.store.job_settings.change("acme", {"zone": "UTC"}, "command")
+        task = self.filed(5, "User, please send the report by Friday.", OTHER_CHAT,
+                          "Budget round", "group")
+        self.clock.now = moment(14, 10, 30)
+        self.settle(task, text="You have it on Thursday. The returns are counted apart in it.",
+                    things=[
+                        {"kind": "meeting", "client": self.laptop.id, "at": moment(13, 14, 2, 31),
+                         "until": moment(13, 14, 2, 35), "side": "them",
+                         "quote": "the returns are counted apart from Monday on"},
+                        {"kind": "screen", "client": self.laptop.id, "title": "report.md",
+                         "at": moment(13, 16, 5, 12), "quote": "Returns, counted apart: 86"}])
+        *printed, last = self.shown(task)
+        self.assertEqual(last, "Times are acme's clock, UTC.")
+        self.assertIn("\n```\n" + "\n".join(printed) + "\n```\n", documents.read("docs/tasks.md"))
 
 
 class Parts(Replied):
