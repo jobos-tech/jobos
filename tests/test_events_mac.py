@@ -219,6 +219,9 @@ SECRET = tells(GNU, "Mail", 2, PRIVATE, THERE, front=True)
 SHEET = tells(GNU, "Open", 3, None, THERE)
 ELSEWHERE = {"told_box": [140, 150, 900, 600], "told_title": "Loading"}
 WITHOUT_SECRET = {"cut": [GNU], "keeps": {GNU: [1]}}
+SECOND = "com.example.gnu.second"       # stands for another process of the same browser
+AGAIN = {**tells(GNU, "Maps", 9, NORMAL, [1000, 100, 900, 600]), "process_of": SECOND}
+BOTH_WITHOUT_SECRET = {"cut": [GNU, SECOND], "keeps": {GNU: [1], SECOND: [9]}}
 FILLS = mac.window(EDITOR, WHOLE, title="Letter")
 
 
@@ -358,6 +361,16 @@ STORIES = [
     story("a change of the list that asks no other browser has nobody wait",
           [browses(SHEET, PAGE), *stream(1.05, 2.95), (2.0, {"list": {**TELLS, "apps": [EDITOR]}}),
            (2.0, {"windows": [SHEET, PAGE]})], written(1.05, 2.95), 2.99, wants=True),
+    story("while one process of a browser has a private window the others are told apart as well",
+          [browses(PAGE, AGAIN, running=(GNU, SECOND, EMU, EDITOR)), *stream(0.05, 1.95),
+           shows(1.0, SECRET, PAGE, AGAIN), (1.32, BOTH_WITHOUT_SECRET)],
+          written(0.05, 0.95) + written(1.45, 1.95), 1.99, wants=False, cut=2),
+    story("so they are for half a second after it, also where that process has no window left",
+          [browses(SECRET, AGAIN, running=(GNU, SECOND, EMU, EDITOR)), (0.32, BOTH_WITHOUT_SECRET),
+           shows(2.0, AGAIN)], None, 2.35, wants=False),
+    story("and not for longer",
+          [browses(SECRET, AGAIN, running=(GNU, SECOND, EMU, EDITOR)), (0.32, BOTH_WITHOUT_SECRET),
+           shows(2.0, AGAIN)], None, 2.55, wants=True),
     story("a private window that comes to the place of an ordinary one while both are new is not "
           "taken for that one",
           [browses(tells(GNU, "Mail", 2, PRIVATE, front=True, **ELSEWHERE),

@@ -454,7 +454,7 @@ final class Judge {
     // those that it is to let through by the last look.
     private var kept: [pid_t: Set<CGWindowID>] = [:], wanted: [pid_t: Set<CGWindowID>] = [:]
     private var privates: Set<CGWindowID> = []      // the private windows that the last look saw
-    private var last: [pid_t: Double] = [:] // when a look saw one of a browser last
+    private var last: [pid_t: Double] = [:] // when a look saw one of its browser last
     private var born: [CGWindowID: Double] = [:]    // when a look saw each window first
     private var waited: [Seen: Double] = [:]        // when the film did last for one of a browser
     private var seen: [Seen: Double] = [:]  // when a look saw a window last that a picture can show
@@ -596,10 +596,13 @@ final class Judge {
         leavesOut == processes && lock.withLock { kept == keeping }
     }
 
-    /// The browsers that have a private window among `windows`, each with the numbers of those that
-    /// are known for ordinary ones. So it is for half a second after a private one has gone, whose
-    /// last picture can be on its way. An application of the list is no such browser: all of it is
-    /// left out.
+    /// The processes of the browsers that have a private window among `windows`, each with the
+    /// numbers of those that are known for ordinary ones. So it is for half a second after a
+    /// private one has gone, whose last picture can be on its way. An application of the list is no
+    /// such browser: all of it is left out.
+    ///
+    /// It counts for every process of such a browser. macOS 27.2 leaves out an application and not
+    /// a process, and the ordinary windows of another one would be missing.
     func apart(_ windows: [Window]) -> [pid_t: Set<CGWindowID>] {
         lock.withLock { apart(windows, clock()) }
     }
@@ -609,8 +612,8 @@ final class Judge {
         let known = windows.filter { list.knows($0.app) && !list.has($0.app) }
         let browsers = Set(known.filter {
             list.isPrivate($0) || now - (last[$0.process] ?? -.infinity) < Judge.goneSeconds
-        }.map(\.process))
-        return Dictionary(grouping: known.filter { browsers.contains($0.process) }, by: \.process)
+        }.map(\.app))
+        return Dictionary(grouping: known.filter { browsers.contains($0.app) }, by: \.process)
             .mapValues { all in
                 Set(all.filter { list.isOrdinary($0) && !waits($0, now) }.map(\.number))
             }
@@ -649,9 +652,9 @@ final class Judge {
     /// the windows that it is to let through or not to.
     ///
     /// A browser is to be let through again once its last private window has been gone for half a
-    /// second, as in `apart`, and that also where it has ended. macOS 27.2 leaves out an application
-    /// and not a process: with the old filter every window of the browser would be missing once it
-    /// is started again.
+    /// second, as in `apart`, and that also where it has ended. macOS 27.2 leaves out an
+    /// application and not a process: with the old filter every window of the browser would be
+    /// missing once it is started again.
     private var misses: [pid_t: Set<CGWindowID>] {
         if !pictures { return [:] }
         var found: [pid_t: Set<CGWindowID>] = [:]
@@ -720,7 +723,8 @@ final class Judge {
             born = Dictionary(windows.map { ($0.number, born[$0.number] ?? now) }) { one, _ in one }
             let hidden = windows.filter { !list.has($0.app) && list.isPrivate($0) }
             privates = Set(hidden.map(\.number))
-            for one in hidden { last[one.process] = now }
+            let browsers = Set(hidden.map(\.app))
+            for one in windows where browsers.contains(one.app) { last[one.process] = now }
             wanted = apart(windows, now)
             for one in leftOut(windows, list, screen).map({ windows[$0] }) {
                 let isPrivate = !list.has(one.app) && list.isPrivate(one)
