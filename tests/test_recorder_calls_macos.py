@@ -55,6 +55,15 @@ class WhatStandsForAProgram(unittest.TestCase):
             path = f"{home}{macos.BUNDLE}/{macos.PROGRAM}"
             self.assertEqual((set(), set()), calls_macos.users(said((path, True, True))))
 
+    def test_a_program_of_macos_that_records_a_sound_is_in_no_call(self):
+        """macOS 27.2 says that both play while they record."""
+        apps = "/System/Applications"
+        listening, playing = calls_macos.users(said(
+            (f"{apps}/QuickTime Player.app/Contents/MacOS/QuickTime Player", True, True),
+            (f"{apps}/VoiceMemos.app/Contents/MacOS/VoiceMemos", True, True),
+            (f"{CHROME}/Contents/MacOS/Google Chrome", True, True)))
+        self.assertEqual(({CHROME}, {CHROME}), (listening, playing))
+
     def test_anything_else_is_no_answer(self):
         for text in (b"", b"{", b"5", b'{"path": 5}', b"[5]", b'[{"path": 5}]', b"[{}]",
                      b'[{"path": "/usr/bin/afplay", "plays": true}]', b"\xff\xfe"):

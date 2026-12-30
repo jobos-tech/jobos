@@ -10,15 +10,21 @@ from __future__ import annotations
 import json
 
 
+RECORDERS = ("/System/Applications/QuickTime Player.app", "/System/Applications/VoiceMemos.app")
+"""Programs of macOS that record a sound and are in no call. macOS says of each that it plays as well,
+QuickTime Player from the moment its window for a recording is open."""
+
+
 def users(said: bytes) -> tuple[set[str], set[str]]:
     """The programs that listen to a microphone and those that play, by the application's list of
     processes. Each has its `path`, and whether it `listens` and `plays`. JobOS is not among the
-    programs. Raises ValueError where this is no such list."""
+    programs, and neither are those that only record (`RECORDERS`). Raises ValueError where this
+    is no such list."""
     try:
         rows = [(program(row["path"]), row["listens"], row["plays"]) for row in json.loads(said)]
     except (LookupError, TypeError, AttributeError) as error:
         raise ValueError("the application gave no list of processes") from error
-    others = [row for row in rows if not row[0].endswith("/JobOS.app")]
+    others = [row for row in rows if not row[0].endswith("/JobOS.app") and row[0] not in RECORDERS]
     return ({name for name, listens, _plays in others if listens},
             {name for name, _listens, plays in others if plays})
 
