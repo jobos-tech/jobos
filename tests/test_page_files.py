@@ -22,7 +22,7 @@ import zipfile
 from html.parser import HTMLParser
 from pathlib import Path
 
-from jobos.server import page, tasks, tasks_cli
+from jobos.server import page, tasks, tasks_cli, usage
 
 ROOT = Path(__file__).resolve().parent.parent
 FILES = ROOT / "jobos" / "server" / "pagefiles"
@@ -449,6 +449,15 @@ class Files(unittest.TestCase):
                          list(tasks_cli.REASONS.items()), "in the same order too")
         (why,) = re.findall(r"const WHY = \{(.*?)\};", script, re.DOTALL)
         self.assertEqual(dict(re.findall(r'(\w+): "([^"]+)"', why)), tasks_cli.WHY)
+
+    def test_what_a_request_was_for_has_a_fill_of_its_own_in_the_chart(self):
+        """A word without one has the outline of those that a later plugin writes."""
+        (listed,) = re.findall(r"const FILLED = \[(.*?)\];", read("usage.js"))
+        self.assertEqual(re.findall(r'"(\w+)"', listed), [*usage.WHAT])
+        fills = dict(re.findall(r"^\.fill\.(\w+) \{\n(.*?)\n\}", read("usage.css"),
+                                re.MULTILINE | re.DOTALL))
+        self.assertEqual([*fills], [*usage.WHAT])
+        self.assertEqual(len(set(fills.values())), len(fills), "no two of them look the same")
 
     def test_a_day_is_found_by_its_date_and_never_by_adding_24_hours(self):
         self.assertIn("date.getUTCDate() + by", read("clock.js"))

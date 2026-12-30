@@ -93,6 +93,12 @@
   stroke: none;
 }
 
+.fill.replies {
+  fill: var(--muted);
+  fill-opacity: 0.45;
+  stroke: none;
+}
+
 .fill.scheduled {
   fill: var(--line);
 }

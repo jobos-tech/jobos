@@ -31,7 +31,7 @@ const USUAL = 7;
 
 /* The words for what a request was for that have a fill of their own in the chart (`usage.css`).
    Every other word, which a later plugin can write, has an outline alone. */
-const FILLED = ["chats", "daily_pass", "scheduled"];
+const FILLED = ["chats", "daily_pass", "replies", "scheduled"];
 
 /* How many of its parts a bar says, the largest ones. */
 const SAID = 4;
