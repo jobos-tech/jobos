@@ -24,6 +24,7 @@ from typing import Callable, Iterator, Mapping
 
 from jobos import files, programs, ring
 from jobos.client.api import Api, Refused
+from jobos.client.recorder import listening
 
 PIECE = 4 * 1024 * 1024
 """Bytes sent per request. A broken connection costs at most one piece."""
@@ -468,7 +469,13 @@ def recording_end(path: Path | str, start: int, written: float,
     is.
 
     A writer closes a file when it ends or when the next file begins, so the last write
-    is where the recording in the file ends. A file that was never closed need not have
+    is where the recording in the file ends. Only where the computer slept with the file open
+    is it not: the writer closes the file after the wake, and nothing was recorded in between.
+    So the length that a closed file says of itself (`listening.length`) counts where it ends
+    more than `ring.LATE_SECONDS` before the last write. By less than that the end of any file
+    can be off, and a pause that is no longer is none in the server's timeline either.
+
+    A file that was never closed need not have
     been given that time. Windows writes it when the file is closed, so after a loss of
     power the file has the time at which it was made. A last write that is no later than
     a second after the second in the file's name is therefore not taken for the end: the
@@ -480,6 +487,9 @@ def recording_end(path: Path | str, start: int, written: float,
     would leave it out.
     """
     if written > start + UNCLOSED_SECONDS:
+        length = listening.length(path)
+        if length is not None and 0 <= length < written - start - ring.LATE_SECONDS:
+            return start + math.ceil(length)
         return int(written)
     seconds = None if ffprobe is None else recorded_seconds(path, ffprobe())
     return None if seconds is None else start + math.ceil(seconds)

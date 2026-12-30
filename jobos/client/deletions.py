@@ -502,6 +502,9 @@ def _of(directory: Path, segments: list[ring.Segment], maybe_open: set[str], fir
     for segment in segments:
         if last is not None and segment.start >= last:
             break       # they come oldest first, and most stretches are older than the whole ring
+        if (segment.name not in maybe_open
+                and segment.start + UNCLOSED_SECONDS < segment.mtime < first):
+            continue    # it ended by then, and no file has to be opened to say so
         path = directory / segment.name
         ended = None if segment.name in maybe_open else recording_end(
             path, segment.start, segment.mtime, run._ffprobe)

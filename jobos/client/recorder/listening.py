@@ -29,6 +29,7 @@ no end costs one or two files more, and nobody sees them.
 from __future__ import annotations
 
 import os
+import struct
 from typing import Iterable
 
 from jobos import ring
@@ -82,7 +83,7 @@ NEW_ENCODER = "new encoder"
 CALL_OVER = "call over"
 """The close of a file that has the end of a call in it."""
 
-SEGMENT, INFO, TIMESTAMP_SCALE = 0x18538067, 0x1549A966, 0x2AD7B1
+SEGMENT, INFO, TIMESTAMP_SCALE, DURATION = 0x18538067, 0x1549A966, 0x2AD7B1, 0x4489
 TRACKS, TRACK_ENTRY, TRACK_NUMBER, NAME = 0x1654AE6B, 0xAE, 0xD7, 0x536E
 CLUSTER, TIMESTAMP = 0x1F43B675, 0xE7
 SIMPLE_BLOCK, BLOCK_GROUP, BLOCK = 0xA3, 0xA0, 0xA1
@@ -109,6 +110,30 @@ def _number(data: bytes, at: int, longest: int = 8) -> tuple[int, int, int] | No
         return None
     written = int.from_bytes(data[at:after], "big")
     return written, written & ((1 << 7 * length) - 1), after
+
+
+def length(path: str | os.PathLike) -> float | None:
+    """How many seconds of recording the file at `path` says that it holds, of the picture or of the
+    sound. None where it says nothing: a writer puts that into the head of the file as it closes it,
+    so one that was killed has not."""
+    at, unit = 0, 1_000_000
+    try:
+        with open(path, "rb") as file:
+            data = file.read(ring.HEADER_BYTES)
+        while ((identifier := _number(data, at, longest=4))
+               and (size := _number(data, identifier[2]))):
+            _written, size, at = size
+            content = data[at:at + size]
+            if identifier[0] == TIMESTAMP_SCALE:
+                unit = int.from_bytes(content, "big")
+            elif identifier[0] == DURATION:
+                [units] = struct.unpack(">f" if size == 4 else ">d", content)
+                return units * unit / 1_000_000_000
+            if identifier[0] not in (SEGMENT, INFO):
+                at += size
+    except (OSError, ValueError, struct.error):
+        pass
+    return None
 
 
 class SoundFile:
