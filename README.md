@@ -40,8 +40,8 @@ to ask you before anything is recorded. So far a Hermes agent has followed it, o
 with Debian alone.
 
 JobOS records through `ffmpeg` and, on some systems, a few programs more. The setup says which of
-them your computer lacks, and [Installing JobOS](docs/install.md) has the lines that bring them on
-Debian, Ubuntu, Windows and macOS.
+them your computer lacks, and [Installing JobOS](docs/install.md) has the lines for Debian, Ubuntu,
+Windows and macOS. On a Mac without Homebrew the setup offers that first.
 
 ## The first hour
 

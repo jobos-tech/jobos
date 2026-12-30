@@ -203,12 +203,16 @@ class OfHermesOnWindows(OfHermes, accounts.WithTheRunKey):
 
 class ByTheCheck(OfHermes, accounts.Account):
     def test_an_ffmpeg_of_hermes_is_missing_on_the_two_other_systems_too(self):
+        """On a Mac the line that is named last installs the computer's own."""
+        self.enterContext(mock.patch.object(needs, "_refused_by_homebrew", lambda: ""))
         hers = self.brought()
-        for system, how in (("darwin", BREW), ("win32", WINGET)):
+        for system, how in (("darwin", ""), ("win32", f" ({WINGET})")):
             with self.subTest(system):
-                self.assertEqual(needs.check({"ffmpeg": "ffmpeg"}, system)[0].line(), (
+                found = needs.check({"ffmpeg": "ffmpeg"}, system)
+                self.assertEqual(found[0].line(), (
                     f"missing  ffmpeg: this terminal finds {hers}, which belongs to a Hermes agent "
-                    f"and not to this computer. Install the computer's own ({how})"))
+                    f"and not to this computer. Install the computer's own{how}"))
+                self.assertEqual("brew install ffmpeg" in needs.one_line(found, system), not how)
 
 
 class TheDocuments(unittest.TestCase):

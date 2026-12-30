@@ -35,11 +35,11 @@ side it took x264, because the chip encodes no picture that is wider than 4,096.
 Intel and AMD none has been tried.
 
 `jobos client check` lists each of these as found or missing on the computer it runs on. For a
-missing one it says what it is for. Where packages bring what is missing and the computer has `apt`,
-`winget` or Homebrew, its last line installs all of them, and [`jobos setup`](setup.md) offers to
-run that line. Elsewhere it names the Debian and Ubuntu package that brings each, and for ffmpeg the
-command that installs it on Windows and on macOS. On macOS it names the command that builds the
-helper application. On Linux it looks for programs where a recorder finds them that starts at login,
+missing one it says what it is for. Where packages bring what is missing and the computer has `apt`
+or `winget`, or is a Mac, its last line installs all of them, and [`jobos setup`](setup.md) offers
+to run that line. Elsewhere it names the Debian and Ubuntu package that brings each, and for ffmpeg
+the command that installs it on Windows. On macOS it names the command that builds the helper
+application. On Linux it looks for programs where a recorder finds them that starts at login,
 and your terminal can find more. An ffmpeg that a Hermes agent has brought for itself counts on no
 system: it is on the `PATH` of the agent's shell alone, and its path changes with its version. Where
 your terminal finds an ffmpeg that does not count, the line names it and says why. A sentence below
@@ -144,9 +144,15 @@ setup` offers to run the line that installs what is missing of them:
 - **macOS:** an ffmpeg with VideoToolbox and Opus, which `brew install ffmpeg` brings where
   [Homebrew](https://brew.sh) is installed, and the helper application. `jobos client helper
   build` compiles it with Xcode's command line tools and puts it into the Applications directory
-  of your account; `jobos setup` offers the same build. `xcode-select --install` brings the tools,
-  and the dialog that it opens can lie behind the terminal's window. The application's
+  of your account; `jobos setup` offers the same build. The application's
   [README](../helpers/macos/README.md) says what macOS asks for.
+
+  On a Mac without Homebrew the line of `jobos setup` and `jobos client check` installs Homebrew
+  first, by its own installer, which brings the tools too. It needs an account that administers the
+  Mac, and Apple silicon ([Setting a computer up](setup.md)). JobOS finds an ffmpeg of Homebrew's
+  also where your terminal does not, so it can do without the commands that Homebrew's installer
+  names at its end. Where Homebrew is there and the tools are not, `xcode-select --install` brings
+  them, and the dialog that it opens can lie behind the terminal's window.
 
 ## Removing JobOS
 

@@ -14,19 +14,25 @@ The packages are those of Debian and Ubuntu, where they were tried. Other distri
 same programs under their own names. Where the computer has the package manager for which JobOS
 knows the names, `apt`, `winget` or Homebrew, one line installs all that is missing (`one_line`),
 and what is said of each need is what it is for. Elsewhere each need names its package.
+
+A Mac comes without Homebrew and without Apple's command line tools, with which the helper
+application is built. Homebrew's own installer brings both, so there the line runs that one first.
+The installer refuses an account that does not administer the Mac, and root, and every Mac with an
+Intel processor. Whoever runs this there is told so and is given no line.
 """
 
 from __future__ import annotations
 
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
-from typing import Iterable
+from typing import Iterable, NamedTuple
 
-from jobos import autostart, programs
+from jobos import autostart, paths, programs
 from jobos.client.recorder import modules
 
 
@@ -40,7 +46,9 @@ class Need:
     """False for what JobOS cannot look into. It counts as found, and `detail` says so."""
     packages: tuple[str, ...] = ()
     """The packages that bring it, where it is missing or cannot be looked into and this computer
-    has the package manager that knows them."""
+    has the package manager that knows them, or is given it by the same line."""
+    waits: bool = False
+    """Whether it can be brought only once Homebrew is there."""
 
     def line(self) -> str:
         """The line about it, as `jobos client check` and `jobos setup` show it."""
@@ -56,6 +64,25 @@ JobOS can bring itself, with `jobos client helper build`."""
 _MANAGERS = {"linux": ("apt", "ffmpeg"), "darwin": ("brew", "ffmpeg"),
              "win32": ("winget", "Gyan.FFmpeg")}
 """The package manager of each system for which JobOS knows names, with its name for ffmpeg."""
+
+_INSTALLER = "https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh"
+_HOMEBREW = f'/bin/bash -c "$(curl -fsSL {_INSTALLER})"'
+"""The line with which its makers have Homebrew installed, as https://brew.sh shows it."""
+
+
+class First(NamedTuple):
+    """A package manager that this computer lacks. It has to come first, before it can bring what
+    the recorder needs."""
+
+    name: str
+    line: str
+    """What brings it, word for word as its makers give it."""
+    says: str
+    """What stands above the line: what it brings, what it asks for and how long it takes."""
+    refuses: str = ""
+    """Why it cannot be brought here or in this account, and what to do then: its name and what
+    follows, for the end of the sentence about the need that it would bring. No line is named
+    then."""
 
 
 def of_a_package(cfg: dict) -> bool:
@@ -146,14 +173,22 @@ def one_line(found: list[Need], system: str, again: bool = False) -> str:
         # not answer, installs nothing, and asks for this option.
         return f"winget install {names[0]} --source winget"
     if system == "darwin":
-        return f"brew install {names[0]}"
+        if manager := first(system):
+            # By its path, because this terminal does not find it by its name. Homebrew would ask
+            # once more before it installs ffmpeg, after minutes in which nobody was asked anything.
+            # An older one ignores the variable, and would refuse the option `--no-ask`.
+            return (f"{manager.line} && HOMEBREW_NO_ASK=1 {programs.HOMEBREW[0]}/brew install "
+                    f"{names[0]}")
+        return f"{_brew()} install {names[0]}"
     line = f"sudo apt install {' '.join(names)}"
     return line if not again and _planned(names) else f"sudo apt update; {line}"
 
 
-def above(found: list[Need], line: str) -> str:
+def above(found: list[Need], line: str, system: str) -> str:
     """What is said above that line: what of all that is missing it installs, and that it asks for a
-    password."""
+    password. Of one that brings a package manager first it is what `first` says."""
+    if manager := first(system):
+        return manager.says
     missing = [need for need in found if not need.found]
     brought = [need.what for need in missing if need.packages]
     what = "what is missing" if len(brought) == len(missing) else modules._and(brought)
@@ -164,6 +199,37 @@ def above(found: list[Need], line: str) -> str:
 def command(line: str, system: str) -> list[str]:
     """How a program starts that line, so that it does what it does in a terminal."""
     return line.split() if system == "win32" else ["sh", "-c", line]
+
+
+FETCH_SECONDS = 30
+"""How long the look may take whether Homebrew's installer can be fetched, which is a small file. A
+network that lets programs out through a proxy alone can leave a request without any answer."""
+
+
+def unfetched() -> str:
+    """Why the installer of Homebrew cannot be fetched, in the words of `curl`. Empty where it can.
+
+    It is asked before the line with it is run. Without a network the shell would start `bash` with
+    nothing, which ends well, and then a Homebrew that is not there. The last words that the person
+    read would be about that one, and not about the network."""
+    try:
+        done = subprocess.run(["curl", "-fsSL", "--max-time", str(FETCH_SECONDS), "-o", os.devnull,
+                               _INSTALLER], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
+    except OSError as error:
+        return paths.refused(error) or str(error)
+    if done.returncode == 0:
+        return ""
+    said = re.sub(r"^curl: \(\d+\) ", "", done.stderr.strip().rpartition("\n")[2])
+    return said or f"`curl` ended with status {done.returncode}"
+
+
+def broke_off(system: str) -> str:
+    """What is said once that line has not ended well, in one sentence."""
+    if manager := first(system):
+        return (f"{manager.name} was not installed, because its installer broke off, as it does "
+                "where the network goes away: what it said last stands above.")
+    return "The line did not end well, and what it said last stands above."
 
 
 def _planned(names: list[str]) -> bool:
@@ -192,7 +258,47 @@ def _not_installed(names: Iterable[str]) -> tuple[str, ...]:
 
 def _has_manager(system: str) -> bool:
     """Whether this computer has the package manager for which JobOS knows names."""
+    if system == "darwin":
+        return _brew() is not None
     return system in _MANAGERS and bool(shutil.which(_MANAGERS[system][0]))
+
+
+def _brew() -> str | None:
+    """How this terminal starts Homebrew: by its name, or by its path where the person has not put
+    its directory on the `PATH`. None where this Mac has none."""
+    return "brew" if shutil.which("brew") else programs.find("brew", "darwin")
+
+
+def first(system: str) -> First | None:
+    """The package manager that has to come first. None where this computer has the one for which
+    JobOS knows names, and where JobOS knows no way to it."""
+    if system != "darwin" or _has_manager(system):
+        return None
+    from jobos.client.recorder import macos_build
+
+    tools, takes = (("", "a few") if macos_build._has_tools() else
+                    (" with Apple's command line tools,", "about ten"))
+    return First("Homebrew", _HOMEBREW, (
+        f"This line installs Homebrew (https://brew.sh){tools} and then ffmpeg. It asks for your "
+        "password, which does not show while you type it, and then for Return. It needs an account "
+        f"that administers this Mac, as yours does. It takes {takes} minutes:"),
+        _refused_by_homebrew())
+
+
+def _refused_by_homebrew() -> str:
+    """Why Homebrew's installer would end at once on this Mac or in this account, and what to do
+    then (`refuses` of `First`). Empty where it would go on. It wants `sudo`, which a Mac gives to
+    the accounts that administer it: those of the group with the number 80."""
+    if platform.machine() != "arm64":
+        return ("Homebrew (https://brew.sh), whose installer takes no Mac with an Intel processor: "
+                "install one from elsewhere")
+    if os.geteuid() == 0:
+        return ("Homebrew (https://brew.sh), whose installer does not run as root: run this again "
+                "in your own account, without `sudo`")
+    if 80 not in os.getgroups():
+        return ("Homebrew (https://brew.sh), and somebody who administers this Mac has to install "
+                "the two, because this account may not")
+    return ""
 
 
 def _brought(what: str, use: str, *packages: str) -> Need:
@@ -206,9 +312,12 @@ def _brought(what: str, use: str, *packages: str) -> Need:
 def _no_ffmpeg(name: str, system: str) -> Need:
     """The need for an ffmpeg that is not found by `name`. A package brings the one that is looked
     up by its own name, and none at a place that the settings name."""
-    if name == "ffmpeg" and _has_manager(system):
-        return Need("ffmpeg", False, no_ffmpeg(name, system, in_line=True),
-                    packages=_MANAGERS[system][1:])
+    manager = first(system)
+    if name == "ffmpeg" and (manager or _has_manager(system)):
+        use = no_ffmpeg(name, system, in_line=True)
+        if manager and manager.refuses:
+            return Need("ffmpeg", False, f"{use}. It comes with {manager.refuses}")
+        return Need("ffmpeg", False, use, packages=_MANAGERS[system][1:])
     return Need("ffmpeg", False, no_ffmpeg(name, system))
 
 
@@ -373,16 +482,22 @@ def _linux(cfg: dict, ffmpeg: str | None) -> list[Need]:
 
 
 def _macos(cfg: dict, ffmpeg: str | None) -> list[Need]:
-    from jobos.client.recorder import macos
+    from jobos.client.recorder import macos, macos_build
 
     release = platform.mac_ver()[0]
     recent = int(release.split(".")[0] or 0) >= 15 if release else False
     needs = [Need("macOS 15 or later", recent,
                   release if recent else f"this is macOS {release or 'of an unknown version'}")]
     app = macos.app_program(cfg)
-    needs.append(Need(HELPER, os.path.exists(app),
-                      app if os.path.exists(app) else
-                      f"it is not at {app}; build it with `jobos client helper build`"))
+    if os.path.exists(app):
+        needs.append(Need(HELPER, True, app))
+    else:
+        # A Mac with an Intel processor is given no Homebrew, and so none of the tools with it.
+        waits = (not ffmpeg and cfg["ffmpeg"] == "ffmpeg" and first("darwin") is not None
+                 and platform.machine() == "arm64" and not macos_build._has_tools())
+        needs.append(Need(HELPER, False, f"it is not at {app}; " + (
+            "it is built with Apple's command line tools, which come with Homebrew" if waits else
+            "build it with `jobos client helper build`"), waits=waits))
     return needs + _can(ffmpeg, "encoders", {"h264_videotoolbox": "to encode the pictures",
                                             "libopus": "to encode the sound"})
 

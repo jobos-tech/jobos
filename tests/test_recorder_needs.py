@@ -5,7 +5,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos.client.recorder import front_x11, linux, macos, needs
+import tests
+from jobos import programs
+from jobos.client.recorder import front_x11, linux, macos, macos_build, needs
 
 ENCODERS = """Encoders:
  V..... = Video
@@ -37,6 +39,11 @@ class Computer(unittest.TestCase):
                          "gst-inspect-1.0"}
         self.login = None       # the `PATH` of a login where the system tells it, else None
         self.at_login = set()   # the programs on that one
+        self.brewed = set()     # the programs that a Mac has where Homebrew links them alone
+        self.tools = True       # whether it has Apple's command line tools
+        self.processor = "arm64"
+        # The account: the first one of a Mac administers it, by the group with the number 80.
+        self.user, self.groups = 501, [20, 12, 61, 80, 98]
         self.lists = {"encoders": ENCODERS, "devices": DEVICES, "filters": FILTERS}
         self.elements = {"pipewiresrc", "videorate", "videoconvert", "x264enc", "h264parse"}
         self.session = ("2", "x11", False)
@@ -55,11 +62,19 @@ class Computer(unittest.TestCase):
                 mock.patch.object(needs.subprocess, "run", self.answer),
                 mock.patch.object(linux, "local_session", lambda: self.session),
                 mock.patch.object(front_x11, "there", lambda: self.libxcb),
-                mock.patch.object(linux, "has_bindings", lambda python: python in self.bindings)):
+                mock.patch.object(linux, "has_bindings", lambda python: python in self.bindings),
+                mock.patch.object(programs, "HOMEBREW", tests.HOMEBREW),
+                mock.patch.object(needs.platform, "machine", lambda: self.processor),
+                mock.patch.object(macos_build, "_has_tools", lambda: self.tools),
+                mock.patch.object(os, "geteuid", lambda: self.user, create=True),
+                mock.patch.object(os, "getgroups", lambda: self.groups, create=True)):
             stand_in.start()
             self.addCleanup(stand_in.stop)
 
     def which(self, name, path=None):
+        if path == os.pathsep.join(tests.HOMEBREW):
+            [place] = {"arm64": tests.HOMEBREW[:1], "x86_64": tests.HOMEBREW[1:]}[self.processor]
+            return f"{place}/{name}" if name in self.brewed else None
         if path is not None:
             return f"{path}/{name}" if (path, name in self.at_login) == (self.login, True) else None
         return f"/usr/bin/{name}" if name in self.programs else None
@@ -323,11 +338,22 @@ class OnAMac(Computer):
                          f"it is not at {self.program}; build it with `jobos client helper "
                          "build`")
 
-    def test_a_missing_ffmpeg_names_homebrew(self):
+    def test_an_ffmpeg_that_homebrew_has_just_installed_is_found_where_it_is_linked(self):
+        """This terminal does not have that directory on its `PATH`."""
         self.programs.discard("ffmpeg")
-        found = self.check("darwin")
         self.assertEqual(self.missing("darwin"), ["ffmpeg"])
-        self.assertEqual(found["ffmpeg"].detail,
+        self.brewed.add("ffmpeg")
+        for self.processor, place in (("arm64", "/opt/homebrew/bin"), ("x86_64", "/usr/local/bin")):
+            found = self.check("darwin")
+            self.assertEqual(self.missing("darwin"), [])
+            self.assertEqual(found["ffmpeg"].detail, f"{place}/ffmpeg")
+            self.assertIn("ffmpeg's h264_videotoolbox", found, "that one is asked what it can do")
+        for system in ("linux", "win32"):
+            self.assertIn("ffmpeg", self.missing(system), "no other system looks there")
+
+    def test_an_ffmpeg_that_the_settings_name_and_that_is_not_there_names_homebrew(self):
+        self.cfg["ffmpeg"] = "/opt/ffmpeg/bin/ffmpeg-7"
+        self.assertEqual(self.check("darwin")["ffmpeg"].detail,
                          "install it (with Homebrew: brew install ffmpeg) or name its place as "
                          "\"ffmpeg\" in the recorder's settings")
 

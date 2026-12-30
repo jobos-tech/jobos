@@ -848,4 +848,6 @@ JobOS](update.md#being-told-of-a-newer-jobos)).
 
 `jobos update --look off` ends this, and `jobos update --look` says whether JobOS looks and when it
 last did ([Being told of a newer JobOS](update.md#being-told-of-a-newer-jobos)). The install line
-and `jobos update` fetch JobOS from GitHub as well, each time that you run one of them.
+and `jobos update` fetch JobOS from GitHub as well, each time that you run one of them. On a Mac
+without Homebrew, `jobos setup` fetches Homebrew's installer from GitHub with `curl`, once you have
+told it to run the line that installs Homebrew.

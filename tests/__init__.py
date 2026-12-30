@@ -2,6 +2,7 @@
 
 import functools
 
+from jobos import programs
 from jobos.client.recorder import supervisor
 from jobos.server import archive
 
@@ -23,3 +24,9 @@ def _with_more_room_than_any_reserve(look):
 # `"min_free_gb": 0` or `"min_free_bytes": 0`.
 archive.free_room = _with_more_room_than_any_reserve(archive.free_room)
 supervisor.disk_free = _with_more_room_than_any_reserve(supervisor.disk_free)
+
+# Nor must it depend on what Homebrew has installed on the Mac that runs the tests: many tests are
+# about a computer that lacks ffmpeg, and take it off the `PATH` for that. A test of a Mac with
+# Homebrew puts directories of its own there. `HOMEBREW` has the real ones.
+HOMEBREW = programs.HOMEBREW
+programs.HOMEBREW = ("/nowhere/homebrew/bin", "/nowhere/local/bin")

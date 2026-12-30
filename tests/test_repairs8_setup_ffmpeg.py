@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from jobos import autostart, files, paths
+from jobos import autostart, files, paths, programs
 from jobos.client.recorder import macos, windows
 from tests import test_autostart as stand_ins
 
@@ -109,6 +109,44 @@ class WithLaunchd(Account):
         self.program_in(self.bin)
         autostart.on("server")
         self.assertEqual(self.path_of("server"), f"{self.bin}:{SYSTEMS_OWN}")
+
+    def test_where_neither_has_one_that_of_homebrew_is_taken_and_its_directory_is_named(self):
+        """As in the terminal in which Homebrew was installed, which does not have that directory on
+        its `PATH`."""
+        self.enterContext(mock.patch.object(programs, "HOMEBREW", (str(self.brew),)))
+        self.refused("client")
+        self.program_in(self.brew)
+        for role in autostart.ROLES:
+            with self.subTest(role=role):
+                self.assertIn(f"The {NOUN[role]} was started now.", autostart.on(role))
+                self.assertEqual(self.path_of(role), f"{self.brew}:{SYSTEMS_OWN}")
+
+    @unittest.skipIf(os.name == "nt", "Python looks there first on Windows, for every program")
+    def test_one_in_the_directory_in_which_the_command_is_run_hides_none(self):
+        """Somebody has downloaded one and is where it lies. An empty place on a `PATH` is that
+        directory, and without an entry there is no second place to look in."""
+        self.program_in(self.brew)
+        self.program_in(self.tmp / "downloads")
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.tmp / "downloads")
+        with mock.patch.object(programs, "HOMEBREW", (str(self.brew),)):
+            for path in (str(self.tmp / "nothing"), ""):
+                with self.subTest(path=path), mock.patch.dict(os.environ, {"PATH": path}):
+                    self.assertEqual(autostart._way("client").ffmpeg(), str(self.brew))
+
+    def test_that_of_homebrew_comes_after_the_one_that_the_agent_names(self):
+        """Whoever has ffmpeg from elsewhere keeps it, also where `on` is run over SSH."""
+        ports = self.tmp / "ports" / "bin"
+        self.program_in(ports)
+        with mock.patch.dict(os.environ, {"PATH": str(ports)}):
+            autostart.on("client")
+        self.program_in(self.brew)
+        with mock.patch.object(programs, "HOMEBREW", (str(self.brew),)):
+            autostart.on("client")
+            self.assertEqual(self.path_of("client"), f"{ports}:{SYSTEMS_OWN}")
+            (ports / f"ffmpeg{'.exe' if os.name == 'nt' else ''}").unlink()
+            autostart.on("client")
+        self.assertEqual(self.path_of("client"), f"{self.brew}:{SYSTEMS_OWN}")
 
     def test_an_agent_whose_ffmpeg_is_gone_is_left_as_it_is(self):
         ffmpeg = self.program_in(self.brew)

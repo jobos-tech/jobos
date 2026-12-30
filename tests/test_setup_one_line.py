@@ -154,12 +154,11 @@ class OnTheOthers(Computer):
                 self.assertEqual(self.line(system, again=True), line)
                 self.assertNotIn("install", self.check(system)["ffmpeg"].detail)
 
-    def test_without_that_manager_the_need_names_it(self):
+    def test_without_winget_the_need_names_it(self):
+        """A Mac without Homebrew is given it: `tests/test_setup_bare_mac.py`."""
         self.programs = {"apt"}
-        for system, name in (("darwin", "Homebrew"), ("win32", "winget")):
-            with self.subTest(system):
-                self.assertEqual(self.line(system), "")
-                self.assertIn(name, self.check(system)["ffmpeg"].detail)
+        self.assertEqual(self.line("win32"), "")
+        self.assertIn("winget", self.check("win32")["ffmpeg"].detail)
 
 
 class Said(Computer):
@@ -208,7 +207,7 @@ class Said(Computer):
 
     def test_no_password_is_announced_where_none_is_asked_for(self):
         found = [needs.Need("ffmpeg", False, packages=("ffmpeg",))]
-        self.assertEqual(needs.above(found, "brew install ffmpeg"),
+        self.assertEqual(needs.above(found, "winget install ffmpeg", "win32"),
                          "This line installs what is missing:")
 
 

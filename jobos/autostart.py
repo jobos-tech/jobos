@@ -79,10 +79,10 @@ one: it looks for ffmpeg whenever it needs it.
 
 A launchd agent has a short `PATH` of its own, so its file names the directory in which the shell
 of `on` finds ffmpeg or, where that shell finds none, the directory that the installed agent
-names, as long as an ffmpeg is in it. On Windows a role has the account's `PATH` after a login,
-and the shell's where `on` starts it. Where the role would lack ffmpeg because the shell does,
-`on` changes nothing and says so. An ffmpeg that a Hermes agent has brought for itself counts on
-no system (`programs.find`).
+names, as long as an ffmpeg is in it, or else that of Homebrew. On Windows a role has the account's
+`PATH` after a login, and the shell's where `on` starts it. Where the role would lack ffmpeg because
+the shell does, `on` changes nothing and says so. An ffmpeg that a Hermes agent has brought for
+itself counts on no system (`programs.find`).
 
 On a Mac a person can switch off under Login Items in System Settings what launchd starts. macOS
 then ends the program and does not start it at the next login, and leaves the agent's file as it
@@ -972,7 +972,8 @@ class _Launchd:
     def ffmpeg(self) -> str:
         """The directory of ffmpeg for the agent's `PATH`, because launchd's own lacks the
         directories of package managers: the one in which this shell finds it, else the one
-        that the installed agent names, as long as an ffmpeg is in it. Empty without either.
+        that the installed agent names, as long as an ffmpeg is in it, else that of Homebrew
+        (`programs.find`). Empty without any.
 
         The program is the one that the settings name. Where they name it by a path, which
         needs no directory, or name one that is not found, it is `ffmpeg`, as for a role
@@ -983,10 +984,10 @@ class _Launchd:
         except Exception:
             # No file, one that is no agent's, or an agent without a `PATH`.
             kept = ""
+        # An empty place would be the directory in which this command is run.
+        places = os.pathsep.join(filter(None, (os.environ.get("PATH"), kept.removesuffix(":"))))
         for name in (_ffmpeg(self.role), "ffmpeg"):
-            found = None if os.path.dirname(name) else (
-                programs.find(name, "darwin")
-                or programs.find(name, "darwin", kept.removesuffix(":")))
+            found = None if os.path.dirname(name) else programs.find(name, "darwin", places)
             if found:
                 return os.path.dirname(found)
         return ""

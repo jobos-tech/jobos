@@ -11,6 +11,10 @@ outside ASCII: no terminal finds the program then, however new it is. So `ffmpeg
 are looked for in their package as well. Whoever starts a program starts the path that `find`
 returns.
 
+On a Mac a name that is not on the `PATH` is also looked for where Homebrew links its programs. The
+terminal in which Homebrew was installed does not have that directory on its `PATH`, launchd gives
+it to nothing that it starts, and a command that is given over SSH can lack it.
+
 A Hermes agent brings programs of its own, an ffmpeg among them, and puts them on the `PATH` of its
 shell and of no other. Their paths have the version in them. JobOS is often installed from that
 shell, and works long after it: what it took there would be missing at the next login, or on the day
@@ -38,6 +42,10 @@ FFMPEG = "Gyan.FFmpeg_*/*/bin"
 that of the package which JobOS names to a person, in a folder with the version in its name, such
 as `ffmpeg-9.1-full_build`."""
 
+HOMEBREW = ("/opt/homebrew/bin", "/usr/local/bin")
+"""Where Homebrew links the programs that it installs, and itself: on a Mac with Apple silicon, and
+on one with an Intel processor, for which its installer is no longer made."""
+
 
 def find(name: str, platform: str | None = None, path: str | None = None) -> str | None:
     """The path by which to start the program that `name` names; None when it is not here.
@@ -45,11 +53,16 @@ def find(name: str, platform: str | None = None, path: str | None = None) -> str
     `name` is a path, or a name to look up on the `PATH`: that of this process, unless the caller
     gives another one as `path`. What belongs to a Hermes agent is passed over there. On Windows a
     name that is not found is looked for among the links of winget, and then in its package of
-    ffmpeg. `platform` is this system, unless the caller answers for another one.
+    ffmpeg, and on a Mac where Homebrew links its programs. `platform` is this system, unless the
+    caller answers for another one.
     """
-    found = _which(name, path)
-    if found or (platform or sys.platform) != "win32" or os.path.dirname(name):
+    found, system = _which(name, path), platform or sys.platform
+    if found or os.path.dirname(name):
         return found
+    if system == "darwin":
+        return _which(name, os.pathsep.join(HOMEBREW))
+    if system != "win32":
+        return None
     local = os.environ.get("LOCALAPPDATA")
     if not local:
         return None

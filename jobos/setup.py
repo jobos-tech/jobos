@@ -677,13 +677,19 @@ class Setup:
         it and has it checked again, or goes on without. Where only a value in the recorder's
         settings is missing, they are told where the settings are. What could not be looked into is
         shown too, and nothing is offered for it. The one thing that is built here, if the person
-        wants it, is the helper application for macOS, as `jobos client helper build` builds it.
+        wants it, is the helper application for macOS, as `jobos client helper build` builds it. On
+        a Mac that has neither Homebrew nor the tools for that, it is asked about once the line has
+        brought both.
+
+        A line that did not end well leaves its last words in the terminal. Where all is as before,
+        one sentence follows, and the question comes again without what stands above it.
         False when the recorder's settings cannot be read."""
         from jobos.client.recorder import macos_build, needs, supervisor
 
         settings = supervisor.settings_path()
         built = False       # whether the helper application was built in this step
         ran = False         # whether the line that installs what is missing was run in it
+        failed = None       # what was missing when it last did not end well, and that line
         while True:
             try:
                 cfg = supervisor.load_config(settings)
@@ -691,37 +697,40 @@ class Setup:
                 print(f"jobos: cannot read {settings}: {error}", file=sys.stderr)
                 return False
             found = needs.check(cfg, self.system)
-            for need in found:
-                if not (need.found and need.checked):
-                    self.terminal.say(need.line())
+            line = needs.one_line(found, self.system, again=ran)
+            again = failed == (found, line)
             said, missing = needs.verdict(cfg, found)
-            self.terminal.say(said)
+            if not again:
+                for need in found:
+                    if not (need.found and need.checked):
+                        self.terminal.say(need.line())
+                self.terminal.say(said)
             if not missing:
                 return True
             # A build that ended well is not tried a second time: what it did not bring
             # then, it would not bring now. One that failed can be, once the person has
             # removed what kept it.
-            if not built and any(need.what == needs.HELPER and not need.found for need in found):
+            if not (built or again) and any(need.what == needs.HELPER and not need.found
+                                            and not need.waits for need in found):
                 if self.offer("Build the helper application now?", ["Yes.", "No."]) == 0:
                     built = macos_build.build(None, self.system) == 0
                     if built:
                         continue
-            if line := needs.one_line(found, self.system, again=ran):
-                for row in (needs.above(found, line), "", f"    {line}"):
-                    self.terminal.say(row)
+            if line:
+                if not again:
+                    for row in (needs.above(found, line, self.system), "", f"    {line}"):
+                        self.terminal.say(row)
                 if not self.asks:
                     return True
                 # A line that was run and did not bring everything is not what Enter runs again.
-                answer = self.terminal.choose("Run it now, in this terminal?", [
-                    "Yes.", "I have installed it: check again.", "Go on without it."],
+                answer = self.terminal.choose(
+                    f"Run it {'again' if again else 'now'}, in this terminal?",
+                    ["Yes.", "I have installed it: check again.", "Go on without it."],
                     2 if ran else 0)
                 if answer == 2:
                     return True
-                if answer == 0:
-                    ran = True
-                    if hermes.in_terminal(needs.command(line, self.system)) != 0:
-                        self.terminal.say("The line did not end well, and what it said last stands "
-                                          "above.")
+                ran = ran or answer == 0
+                failed = (found, line) if answer == 0 and not self.installs(line) else None
                 continue
             if all(need.found for need in found):
                 # What the recorder lacks is a value in its settings, which nobody installs.
@@ -732,6 +741,25 @@ class Setup:
             again = self.offer(f"{question} What now?", [choice, "Go on without it."], 1) == 0
             if not again:
                 return True
+
+    def installs(self, line: str) -> bool:
+        """Run the line that installs what is missing in this terminal, and say in one sentence
+        where it did not end well. Whether it did. The line that brings a package manager first is
+        not run where that one's installer cannot be fetched (`needs.unfetched`)."""
+        from jobos.client.recorder import needs
+
+        if manager := needs.first(self.system):
+            self.terminal.progress(f"Asking for the installer of {manager.name}.")
+            why = needs.unfetched()
+            self.terminal.progress("")
+            if why:
+                self.terminal.say(f"{manager.name} was not installed, because its installer could "
+                                  f"not be fetched: {why}.")
+                return False
+        if hermes.in_terminal(needs.command(line, self.system)) == 0:
+            return True
+        self.terminal.say(needs.broke_off(self.system))
+        return False
 
     def which_job(self) -> None:
         """Step 5, the job: one that the server's records hold already, or a new one whose

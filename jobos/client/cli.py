@@ -1092,7 +1092,7 @@ def _check(args: argparse.Namespace) -> int:
     said, missing = needs.verdict(cfg, found)
     print(said)
     if line := needs.one_line(found, _system()):
-        print(f"{needs.above(found, line)}\n\n    {line}")
+        print(f"{needs.above(found, line, _system())}\n\n    {line}")
     return 1 if missing else 0
 
 

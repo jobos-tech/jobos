@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import tests
 from jobos import programs
 
 EXE = ".exe" if os.name == "nt" else ""
@@ -79,6 +80,34 @@ class Find(Computer):
             del os.environ["LOCALAPPDATA"]
             self.assertIsNone(programs.find("ffmpeg", "win32"))
 
+    def test_on_a_mac_a_name_is_also_looked_for_where_homebrew_links_it(self):
+        """A terminal that was open when Homebrew was installed lacks the directory on its `PATH`,
+        and so can a command that is given over SSH."""
+        silicon, intel = self.root / "opt" / "bin", self.root / "local" / "bin"
+        for made in (silicon, intel):
+            made.mkdir(parents=True)
+        self.enterContext(mock.patch.object(programs, "HOMEBREW", (str(silicon), str(intel))))
+        self.assertIsNone(programs.find("ffmpeg", "darwin"))
+        of_intel = self.program(intel, "ffmpeg" + EXE)
+        self.assertFound(programs.find("ffmpeg", "darwin"), of_intel)
+        self.assertFound(programs.find("ffmpeg", "darwin", str(self.root)), of_intel)
+        of_silicon = self.program(silicon, "ffmpeg" + EXE)
+        self.assertFound(programs.find("ffmpeg", "darwin"), of_silicon)
+        with mock.patch.object(programs, "sys", mock.Mock(platform="darwin")):
+            self.assertFound(programs.find("ffmpeg"), of_silicon)
+        for system in ("linux", "win32"):
+            self.assertIsNone(programs.find("ffmpeg", system), "no other system looks there")
+        # The settings named one file, so a path is not looked for there by its last part.
+        self.assertIsNone(programs.find(str(self.root / "missing" / "ffmpeg"), "darwin"))
+        self.assertFound(programs.find("ffmpeg", "darwin", str(intel)), of_intel)
+        here = self.program(self.bin, "ffmpeg" + EXE)
+        self.assertFound(programs.find("ffmpeg", "darwin"), here)
+
+    def test_the_two_places_are_those_of_homebrew(self):
+        self.assertEqual(tests.HOMEBREW, ("/opt/homebrew/bin", "/usr/local/bin"))
+        self.assertFalse([place for place in programs.HOMEBREW if os.path.exists(place)],
+                         "the tests look into none that is there")
+
     def test_no_other_system_looks_among_the_links(self):
         for name in ("ffmpeg", "ffmpeg.exe"):
             self.program(self.links, name)
@@ -149,6 +178,9 @@ class OfHermes(Computer):
         os.environ["PATH"] = str(self.bin)
         self.assertIsNone(programs.find("ffmpeg"))
         self.assertEqual(programs.of_hermes("ffmpeg"), str(self.bin / "ffmpeg"))
+        os.environ["PATH"] = ""
+        with mock.patch.object(programs, "HOMEBREW", (str(self.bin),)):
+            self.assertIsNone(programs.find("ffmpeg", "darwin"))
 
     def test_a_directory_of_a_like_name_is_no_home_of_an_agent(self):
         for name in (".hermes-tools", "hermes", ".hermes.old"):

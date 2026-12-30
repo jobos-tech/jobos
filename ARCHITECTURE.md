@@ -329,10 +329,10 @@ without, because it looks for ffmpeg whenever it needs it.
 
 A launchd agent has a short `PATH` of its own, so its file names the directory in which the shell of
 `on` finds ffmpeg or, where that shell finds none, the directory that the installed agent names, as
-long as an ffmpeg is in it. On Windows a role has the account's `PATH` after a login, and the
-shell's where `on` starts it. Where a role would lack ffmpeg because the shell does, `on` changes
-nothing, says so and ends with status 1. That holds for the server too, which cuts its pictures with
-ffmpeg.
+long as an ffmpeg is in it, or else the one where Homebrew links its programs. On Windows a role has
+the account's `PATH` after a login, and the shell's where `on` starts it. Where a role would lack
+ffmpeg because the shell does, `on` changes nothing, says so and ends with status 1. That holds for
+the server too, which cuts its pictures with ffmpeg.
 
 A Hermes agent brings an ffmpeg of its own and puts it on the `PATH` of its shell alone, under a
 path that has the version in it. JobOS is often installed from that shell. What it took from there
@@ -1259,7 +1259,9 @@ looked for in the directory in which winget links what it installs, because a pr
 started before the installation may lack that directory on its `PATH`. Where winget makes no link,
 it puts the package's own directory on the `PATH`, and writes that path wrongly where the name of
 the account has a letter outside ASCII. So `ffmpeg` and `ffprobe` are looked for in winget's package
-of ffmpeg as well, and the newest version there is taken.
+of ffmpeg as well, and the newest version there is taken. On a Mac such a name is looked for where
+Homebrew links its programs, because the terminal in which Homebrew was installed does not have that
+directory on its `PATH`, and a command that is given over SSH can lack it.
 
 Where the computer has the package manager for which JobOS knows the names, `apt`, `winget` or
 Homebrew, both then name one line that installs all that is missing (`needs.one_line`), and what is
@@ -1272,6 +1274,18 @@ what old lists name can be gone from the server. The two commands have a `;` bet
 that is gone ends `apt update` with an error, and the others go on giving packages. Without
 `gst-inspect-1.0` nothing is known of the parts of GStreamer, so the line has those of their
 packages that are not installed, and no second line is needed.
+
+A Mac comes without Homebrew. What has to come first there is a value of its own (`needs.first`),
+with the line of its makers, what is said above it, and why it cannot be had here. The line is
+Homebrew's own, word for word, and after an `&&` the install of ffmpeg by the path at which that
+puts `brew`, with the variable that keeps Homebrew from asking once more after minutes of silence.
+Homebrew's installer also brings Apple's command line tools, with which the helper application is
+built, so on a Mac without both the setup asks about the application after the line. The installer
+ends at once for root, in an account that does not administer the Mac, and on every Mac with an
+Intel processor: these get a sentence and no line. Before the line is run, `curl` asks for the
+installer alone. Without a network the shell would hand `bash` an empty script, which ends well, and
+then report that `brew` is not there. A line that failed and changed nothing is followed by one
+sentence and by the question, and not by the list of what is missing.
 
 ### The reader
 
