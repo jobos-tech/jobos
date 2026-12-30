@@ -1231,11 +1231,13 @@ one of the same account that passes itself off as JobOS. Where the extension giv
 desktop is recorded as every other one on Wayland, through the feeder that encodes in GStreamer, and
 the recorder asks again every ten seconds. An extension that has answered in a login is relied on
 there. Where it then gives no answer, also in the first seconds after an unlock, the pictures are
-plain for half a minute, and then that feeder takes over until the next answer. While a film is
-recorded, `capture.json` says which of the two it is (`leaves_out`), and `jobos client leave-out`,
-the status and the icon go by that and not by a look of their own. GNOME runs only an extension that
-names the version of its shell, so the recorder brings an installed one up to the one in its package
-before it starts a feeder.
+plain for half a minute, and then that feeder takes over until the next answer. It is the same, once
+in a login, where the extension is installed and the shell is late with its first answer, as right
+after the login or after a restart of the recorder. While a film is recorded, `capture.json` says
+which of the two it is (`leaves_out`), and `jobos client leave-out`, the status and the icon go by
+that and not by a look of their own. GNOME runs only an extension that names the version of its
+shell, so the recorder brings an installed one up to the one in its package before it starts a
+feeder.
 
 The feeder of such a desktop (`gnome.py`) reads the raw pictures of each screen that the person has
 shared from a GStreamer of its own, puts them into one as [several screens](#capture-per-system) of

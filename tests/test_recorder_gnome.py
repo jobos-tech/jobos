@@ -985,16 +985,64 @@ class Passes(passes.Passes):
         self.unlocks()
         self.assertEqual(self.feeder(), self.GOES_BY_IT)
 
-    def test_what_it_has_answered_in_an_earlier_login_does_not_count(self):
-        self.there = True
+    def comes_with(self, answer, installed=True):
+        """The first film of a login whose desktop gives this answer about the extension. Returns
+        what the report says of it."""
+        self.there = answer
+        place = self.root / "extension"
+        self.enterContext(mock.patch.object(gnome_extension, "place", lambda: place))
+        if installed:
+            place.mkdir()
         self.recording()
-        self.there = False
+        return self.tick()["leaves_out"]
+
+    def test_an_installed_one_is_waited_for_where_the_desktop_is_late_with_its_first_answer(self):
+        """As right after a login, when a password manager can come up with the desktop."""
+        self.assertEqual(self.comes_with(None), "plain")
+        self.assertEqual(self.feeder(), self.GOES_BY_IT)
+        for report in (self.ends(linux.NEW_FILE), self.unlocks()):
+            self.assertEqual((self.feeder(), report["leaves_out"]), (self.GOES_BY_IT, "plain"))
+
+    def test_it_is_waited_for_once_in_a_login(self):
+        self.comes_with(None)
+        for report in (self.ends(linux.NOT_TOLD), self.unlocks()):
+            self.assertEqual((self.feeder(), report["leaves_out"]), (self.GOES_WITHOUT, ""))
+        holder, before, self.capture.ask_at = self.capture.holder, self.asked, 0
+        self.tick()
+        self.assertEqual((self.asked, holder.signals), (before + 1, []))    # no answer is no yes
+        self.there, self.capture.ask_at = True, 0
+        self.tick()
+        self.video.next_start_at = 0
+        holder.say(consent="granted")
+        self.assertEqual((self.tick()["leaves_out"], self.feeder()), ("plain", self.GOES_BY_IT))
+
+    def test_the_next_login_waits_for_it_anew(self):
+        self.comes_with(None)
+        self.ends(linux.NOT_TOLD)
+        self.another_login()
+        self.assertEqual((self.tick()["leaves_out"], self.feeder()), ("plain", self.GOES_BY_IT))
+
+    def test_a_desktop_that_says_that_it_has_none_is_not_waited_for(self):
+        self.assertEqual(self.comes_with(False), "")
+        self.assertEqual(self.feeder(), self.GOES_WITHOUT)
+
+    def test_one_that_is_not_installed_is_not_waited_for(self):
+        self.assertEqual(self.comes_with(None, installed=False), "")
+        self.assertEqual(self.feeder(), self.GOES_WITHOUT)
+
+    def another_login(self):
         self.fact("sessions", f"8 {linux.os.getuid()} user seat0\n")
         self.fact("session-8", (self.facts / "session-5").read_text())
         for _ in range(2):
             self.tick()
             self.video.next_start_at = 0
             self.capture.holder.say(consent="granted")
+
+    def test_what_it_has_answered_in_an_earlier_login_does_not_count(self):
+        self.there = True
+        self.recording()
+        self.there = False
+        self.another_login()
         self.assertEqual(self.tick()["leaves_out"], "")
         self.assertEqual(self.feeder(), self.GOES_WITHOUT)
 

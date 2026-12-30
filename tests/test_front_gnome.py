@@ -203,7 +203,7 @@ class NoAnswer(Case):
     def fails(self):
         with self.assertRaises(OSError) as caught:
             self.desktop.look()
-        self.assertFalse(front_gnome.there())
+        self.assertIs(front_gnome.there(), False)
         return str(caught.exception)
 
     def test_an_extension_that_answers_is_there(self):
@@ -233,9 +233,10 @@ class NoAnswer(Case):
         began = time.monotonic()
         self.assertRaises(OSError, self.desktop.look)
         self.assertTrue(0.9 < time.monotonic() - began < 5)
+        self.assertIsNone(front_gnome.there())      # which says nothing of the extension
         self.bus.silent = False
         self.assertEqual(self.look(window("late"))[0].app, "late")
-        self.assertEqual(len(self.bus.clients), 2)
+        self.assertEqual(len(self.bus.clients), 3)
 
     def test_two_threads_look_at_once(self):
         self.bus.windows = told(window("editor"))

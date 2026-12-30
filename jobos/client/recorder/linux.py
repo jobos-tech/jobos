@@ -573,6 +573,7 @@ class Capture:
         self.tells = False              # whether the feeder goes by the windows of the desktop
         self.told_in = ""               # the login in which the desktop has told them, until a
                                         # feeder has waited for them in vain
+        self.waited_in = ""             # the login in which one has
         self.ask_at = 0.0               # monotonic time at which it is asked again
         self._remove_unfinished()
         self.pause = Path(cfg["pause_path"])
@@ -824,7 +825,7 @@ class Capture:
         if code == NO_PICTURE:
             self.error = "no picture from the Wayland stream"
         elif code == NOT_TOLD:
-            self.told_in = ""
+            self.told_in, self.waited_in = "", self.session[0]
         elif code != NEW_FILE:
             return
         self._renew_share()
@@ -1144,7 +1145,9 @@ class Capture:
         A desktop that has told them in this login is relied on. A busy one can be too slow for the
         question, as in the first seconds after an unlock, and a feeder that does without the
         windows would record a password manager then. The one that goes by them makes its pictures
-        plain while there is no answer, and ends by itself where none comes (`gnome.desktop`)."""
+        plain while there is no answer, and ends by itself where none comes (`gnome.desktop`). Such
+        a feeder also starts, once in a login, where the extension is installed and the desktop is
+        late with its first answer, as right after the login."""
         from jobos.client.recorder import gnome_extension
 
         login, runs = self.session[0], self.video.feeder is not None
@@ -1155,6 +1158,8 @@ class Capture:
         if tells:
             self.told_in = login
         if not runs:
+            if tells is None:
+                tells = self.waited_in != login and gnome_extension.place().is_dir()
             self.tells = tells
             gnome_extension.refresh()
             if not tells:

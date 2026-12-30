@@ -11,7 +11,7 @@ screen, as in the overview, with Alt+Tab or while one workspace slides away for 
 window hides another in this look, and one of which nothing can be seen has no place.
 
 Without the extension, with one that GNOME has switched off or that has failed, and on every other
-desktop, the look raises `OSError`.
+desktop, the look raises `OSError`. It is a `TimeoutError` where no answer came in time.
 """
 
 from __future__ import annotations
@@ -114,7 +114,8 @@ class Desktop:
         except (OSError, ValueError, struct.error) as error:
             # The next look opens a new connection, so an answer that comes late is lost.
             self.bus.close()
-            raise OSError(f"{ABSENT}: {error}") from error
+            kind = TimeoutError if isinstance(error, TimeoutError) else OSError
+            raise kind(f"{ABSENT}: {error}") from error
 
 
 def shown(one: dict, new: bool) -> Shown:
@@ -132,12 +133,15 @@ def shown(one: dict, new: bool) -> Shown:
                               one["front"], new=new), tuple(others))
 
 
-def there() -> bool:
-    """Whether the extension answers on this desktop at this moment."""
+def there() -> bool | None:
+    """Whether the extension answers on this desktop at this moment. None where the desktop gave no
+    answer in time, as on a busy computer, which says nothing of the extension."""
     desktop = Desktop()
     try:
         desktop.windows()
         return True
+    except TimeoutError:
+        return None
     except OSError:
         return False
     finally:
