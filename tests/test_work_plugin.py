@@ -1,7 +1,6 @@
 """`jobos_work` (`jobos.hermes_plugin.work`): what an agent is told of a day, of several days and of
 one piece of work, beside the server that has the invented Tuesday."""
 
-import functools
 import json
 import re
 import types
@@ -542,18 +541,20 @@ class HowLong(Case):
                 self.assertGreater(len(said), 14_500, "the room is used")
 
     def test_the_bound_is_that_of_the_text_as_it_is_given_out(self):
-        """`answering` writes a letter outside ASCII as six characters. With one that writes it as
-        it is a day on such screens has more rows, and no more characters."""
+        """It holds whether an answer writes a letter outside ASCII as six characters or as it is.
+        In the second way a day on such screens has more rows, and no more characters."""
         rows = {}
-        as_it_is = types.SimpleNamespace(
-            loads=json.loads, dumps=functools.partial(json.dumps, ensure_ascii=False))
-        for how, module in (("escaped", json), ("as it is", as_it_is)):
-            with mock.patch.object(tools, "json", module):
+        for escaped in (True, False):
+            def dumps(given, ensure_ascii=None, escaped=escaped):
+                return json.dumps(given, ensure_ascii=escaped)
+
+            with mock.patch.object(tools, "json", types.SimpleNamespace(loads=json.loads,
+                                                                        dumps=dumps)):
                 said = self.full(24, 9, "\u0436")
             self.assertLessEqual(len(said), 17_000)
             self.assertGreater(len(said), 14_500)
-            rows[how] = len(json.loads(said)["without_a_name"].splitlines())
-        self.assertGreater(rows["as it is"], 2 * rows["escaped"])
+            rows[escaped] = len(json.loads(said)["without_a_name"].splitlines())
+        self.assertGreater(rows[False], 2 * rows[True])
 
     def test_rows_go_before_a_stretch_does_and_each_keeps_its_title(self):
         told = json.loads(self.full(24, 9))["without_a_name"]
