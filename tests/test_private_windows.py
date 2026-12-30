@@ -33,6 +33,9 @@ SEEN = (
     ("linux", "firefox", "Mozilla Firefox Private Browsing", True),
     ("linux", "firefox-esr", "Private Browsing explained \u2014 Mozilla Firefox Private Browsing",
      True),
+    # The Firefox that a new Ubuntu has, which is a snap.
+    ("linux", "firefox_firefox", "Example Domain \u2014 Mozilla Firefox Private Browsing", True),
+    ("linux", "firefox_firefox", "Example Domain \u2014 Mozilla Firefox", False),
     ("linux", "Microsoft-edge", f"Shelves and brackets - Profile 1 - {EDGE}", False),
     ("linux", "Microsoft-edge", f"Private Browsing explained - [InPrivate] - {EDGE}", True),
     ("linux", "Microsoft-edge", f"Private Browsing explained - [InPrivate] \u2013 {EDGE}", True),
@@ -335,7 +338,7 @@ class TheProgram(unittest.TestCase):
             ("Opera", [" - Opera (Private)"])])
         self.assertEqual([(one.get("windows"), one.get("linux"), one.get("mac"))
                           for one in browsers],
-                         [(["firefox.exe"], ["firefox", "firefox-esr"], None),
+                         [(["firefox.exe"], ["firefox", "firefox-esr", "firefox_firefox"], None),
                           (None, None, ["org.mozilla.firefox"]),
                           (["msedge.exe"], ["microsoft-edge"], None),
                           *(([f"{name}.exe"], None, None) for name in ("chrome", "brave",

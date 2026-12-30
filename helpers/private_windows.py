@@ -193,20 +193,24 @@ def written(entries: list[dict]) -> str:
     def quoted(value):
         return "".join(one if one == " " or unicodedata.category(one) not in UNSEEN
                        else f"\\u{ord(one):04x}" for one in json.dumps(value, ensure_ascii=False))
+    def filled(words, first, others):
+        """These words in rows, the first row behind `first` and each other one behind `others`."""
+        row = first
+        for word in words:
+            if len(row) + 1 + len(word) > 98 and row.strip():
+                yield row
+                row = others
+            row += " " + word
+        yield row
     rows = ["{", f' "from": {quoted(FROM[0])},', f' "anew": {quoted(FROM[1])},', ' "browsers": [']
     for place, entry in enumerate(entries):
-        head, first = (", ".join(f"{quoted(key)}: {quoted(value)}" for key, value in entry.items()
-                                 if key != "ends" and (key == "first") is later)
-                       for later in (False, True))
-        rows += [f"  {{{head},", *([f"   {first},"] if first else []), '   "ends": [']
-        row = "   "
-        for number, one in enumerate(entry["ends"]):
-            word = quoted(one) + ("," if number + 1 < len(entry["ends"]) else "")
-            if len(row) + 1 + len(word) > 98 and row.strip():
-                rows.append(row)
-                row = "   "
-            row += " " + word
-        rows += [row, "   ]}" + ("," if place + 1 < len(entries) else "")]
+        head, first = ([f"{quoted(key)}: {quoted(value)}," for key, value in entry.items()
+                        if key != "ends" and (key == "first") is later] for later in (False, True))
+        rows += [*filled(["{" + head[0], *head[1:]], " ", "  "), *(f"   {one}" for one in first)]
+        ends = [quoted(one) + "," for one in entry["ends"]]
+        ends[-1:] = [one[:-1] for one in ends[-1:]]
+        rows += ['   "ends": [', *filled(ends, "   ", "   "),
+                 "   ]}" + ("," if place + 1 < len(entries) else "")]
     return "\n".join([*rows, " ]", "}", ""])
 
 
@@ -224,7 +228,9 @@ def main() -> int:
     first = ["", NAME]
     entries = [
         # Windows groups its private windows by an identifier of their own, in every language.
-        {"name": "Firefox", "windows": ["firefox.exe"], "linux": ["firefox", "firefox-esr"],
+        # The snap that Ubuntu installs calls its windows `firefox_firefox`.
+        {"name": "Firefox", "windows": ["firefox.exe"],
+         "linux": ["firefox", "firefox-esr", "firefox_firefox"],
          "first": first, "ends": [";PrivateBrowsingAUMID", *sorted(other)]},
         {"name": "Firefox", "mac": ["org.mozilla.firefox"], "first": first, "ends": sorted(mac)}]
     for name, systems, private, names, name_last in CHROMIUM:

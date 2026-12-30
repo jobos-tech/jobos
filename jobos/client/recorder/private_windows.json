@@ -2,7 +2,8 @@
  "from": "The texts of the browsers themselves, in every language that they have.",
  "anew": "helpers/private_windows.py",
  "browsers": [
-  {"name": "Firefox", "windows": ["firefox.exe"], "linux": ["firefox", "firefox-esr"],
+  {"name": "Firefox", "windows": ["firefox.exe"],
+   "linux": ["firefox", "firefox-esr", "firefox_firefox"],
    "first": ["", "Mozilla Firefox"],
    "ends": [
     ";PrivateBrowsingAUMID", "Anonymní prohlížení Mozilla Firefoxu",
