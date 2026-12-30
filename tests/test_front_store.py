@@ -45,6 +45,15 @@ class Taking(front_case.Case):
         self.take(second)
         self.assertEqual(self.kept(), once)
 
+    def test_a_file_that_was_sent_while_it_was_written_has_what_it_says_at_last(self):
+        """A computer sends those as well that somebody can still be writing, where it is asked for
+        the last minutes (`jobos.client.run.send_windows`)."""
+        self.take(self.log((0, SHEET), end=100), self.log((98, MAIL), start=98, end=101))
+        self.assertEqual(self.kept(), [(0, 98, S), (98, 101, M)])
+        self.take(self.log((0, SHEET), end=99.6))
+        self.take(self.log((98, MAIL), (150, NOTES), start=98))
+        self.assertEqual(self.kept(), [(0, 98, S), (98, 150, M), (150, 300, N)])
+
     def test_a_stretch_takes_the_place_of_all_that_was_kept_of_its_time(self):
         """Also of the time before its first window, of which nobody knows what was in front."""
         self.take(self.log((0, SHEET), (100, MAIL), (200, NOTES)))

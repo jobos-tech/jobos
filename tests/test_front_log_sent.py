@@ -8,11 +8,12 @@ What is sent is held against the server's own rule for a stretch.
 import json
 import logging
 import os
+import threading
 import unittest
 from unittest import mock
 
 from jobos import files, own_files, ring
-from jobos.client import front_log, pairing, uploader
+from jobos.client import deletions, front_log, pairing, uploader
 from jobos.client import run as client_run
 from jobos.client.api import Refused, Unreachable, encoded
 from jobos.server import text_search
@@ -176,6 +177,64 @@ class TheWay(Case):
         self.log(T0 + 950, MAIL, ended=NOW + 3600)      # the clock was set back since
         self.loop().step()
         self.assertEqual(self.there(), [front_log.file_name(T0 + 900)])
+
+    def asked_for(self, loop):
+        """Make the pass that somebody asks for, as the recorder does once it has closed its film
+        for a question about the last minutes."""
+        client_run.ask_for_a_pass(self.dirs)
+        loop.wait(threading.Event(), 0)
+        loop.step()
+
+    def test_a_pass_that_was_asked_for_brings_what_is_in_it_up_to_now(self):
+        """After what nobody writes any more. The files that somebody can still be writing stay."""
+        loop = self.loop()
+        loop.step()
+        self.log(T0, MAIL)
+        names = [self.log(T0 + 900, MAIL, ended=NOW - 9.9), self.log(T0 + 930, COUNT, ended=NOW)]
+        self.asked_for(loop)
+        self.assertEqual([[(one["from"], one["to"]) for one in json.loads(body)["stretches"]]
+                          for body in self.server.bodies],
+                         [[(T0, T0 + 300.4)], [(T0 + 900, NOW - 9.9), (T0 + 930, NOW)]])
+        self.assertEqual(self.there(), names)
+
+    def test_they_go_again_once_nobody_writes_them(self):
+        """With what was written meanwhile, which takes the place of what came first."""
+        loop = self.loop(report_every=60.0)
+        self.log(T0 + 900, MAIL, ended=NOW - 1)
+        self.asked_for(loop)
+        self.clock.now += 60
+        self.log(T0 + 900, MAIL, COUNT, ended=self.clock.now)
+        self.server.requests.clear()
+        loop.step()
+        self.assertEqual((self.asked("/v1/status"), self.asked()), (1, 0), "nobody asked for it")
+        self.clock.now += 60
+        loop.step()
+        self.assertEqual([len(one["rows"]) for one in self.server.stretches_kept], [1, 2])
+        self.assertEqual(self.there(), [])
+
+    def test_of_those_none_is_deleted_that_says_nothing_yet_or_cannot_be_read(self):
+        """Somebody can be about to write the first line."""
+        loop = self.loop()
+        for start, words in ((900, ""), (910, "no line of the log\n")):
+            path = self.front / front_log.file_name(T0 + start)
+            path.write_text(words, "utf-8")
+            os.utime(path, (NOW, NOW))
+        with self.assertNoLogs("jobos.client", "WARNING"):
+            self.asked_for(loop)
+        self.assertEqual((self.asked(), len(self.there())), (0, 2))
+
+    def test_nor_does_one_go_of_which_a_deletion_is_about_to_take_the_time(self):
+        self.log(T0 + 900, MAIL, ended=NOW)
+        with mock.patch.object(deletions, "stretches", return_value=[(T0 + 900, NOW)]):
+            self.asked_for(self.loop())
+        self.assertEqual(self.asked(), 0)
+
+    def test_a_server_that_does_not_take_the_log_is_asked_once(self):
+        self.server.takes = False
+        self.log(T0 + 900, MAIL, ended=NOW)
+        self.asked_for(self.loop())
+        self.assertEqual((self.asked(), len(self.there())), (1, 1))
+        self.assertEqual(files.read_json(client_run.untaken_file(self.dirs))["older"], True)
 
     def test_once_a_pause_has_closed_the_files_the_log_goes_at_once(self):
         """`jobos client leave` pauses the recording and waits only for the recordings."""

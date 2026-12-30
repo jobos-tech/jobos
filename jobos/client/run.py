@@ -675,11 +675,15 @@ def deliver_the_rest(dirs: paths.Dirs, budget_seconds: float = LAST_PASS_BUDGET,
 
 
 def send_windows(dirs: paths.Dirs, current: pairing.Pairing, api: Api,
-                 quiet: float = front_log.QUIET_SECONDS) -> bool:
+                 quiet: float = front_log.QUIET_SECONDS, *, up_to_now: bool = False) -> bool:
     """Deliver the log of the windows (`front_log`) to the server behind `api`, which is that of
     `current`: every file that was last written at least `quiet` seconds ago, the oldest first.
     What the server has taken is deleted here, and so is what it cannot read. The same file could
     not be read another time either, and it must not hold up the later ones.
+
+    With `up_to_now` the later files go after them, as they are at this moment. Those stay, because
+    somebody can still be writing them, and go once more when nobody does. The server puts a file
+    that comes a second time in the place of the first (`jobos.server.front.Front.take`).
 
     Returns False where the server does not take the log. One that is older than the log does not
     know the address, and a proxy in front of a newer one can keep the request from it. The files
@@ -689,6 +693,9 @@ def send_windows(dirs: paths.Dirs, current: pairing.Pairing, api: Api,
     """
     while True:
         going, stretches = _next_windows(dirs, api, quiet)
+        stay = up_to_now and not going
+        if stay:
+            going, stretches = _next_windows(dirs, api, 0.0, stay=True)
         if not going:
             return True
         try:
@@ -703,6 +710,8 @@ def send_windows(dirs: paths.Dirs, current: pairing.Pairing, api: Api,
             return False
         with contextlib.suppress(OSError):
             files.remove(untaken_file(dirs))
+        if stay:
+            return True
         for place, path in enumerate(going):
             if place in damaged:
                 log.warning("deleted %s of the log of the windows: the server cannot read it",
@@ -710,10 +719,11 @@ def send_windows(dirs: paths.Dirs, current: pairing.Pairing, api: Api,
             files.remove(path)
 
 
-def _next_windows(dirs: paths.Dirs, api: Api, quiet: float) -> tuple[list[Path], list[dict]]:
+def _next_windows(dirs: paths.Dirs, api: Api, quiet: float, *,
+                  stay: bool = False) -> tuple[list[Path], list[dict]]:
     """The files of the log that go with the next request, and what it says of each. One that says
     neither a window nor a time in which nobody touched the computer is deleted, and so is one that
-    cannot be read. One that a deletion is about to remove stays where it is."""
+    cannot be read, except with `stay`. One that a deletion is about to remove stays where it is."""
     from jobos.client import deletions      # which uses this module itself
 
     # The files are found before it is asked since when this pairing records. So none of them is of
@@ -730,10 +740,12 @@ def _next_windows(dirs: paths.Dirs, api: Api, quiet: float) -> tuple[list[Path],
         except FileNotFoundError:
             continue        # a deletion has just taken it
         except ValueError as error:
-            log.warning("deleted %s of the log of the windows: %s", one.path.name, error)
+            if not stay:
+                log.warning("deleted %s of the log of the windows: %s", one.path.name, error)
             stretch = {"rows": []}
         if not stretch["rows"] and not stretch.get("untouched"):
-            files.remove(one.path)
+            if not stay:
+                files.remove(one.path)
             continue
         size += len(encoded(stretch)) + len(", ")
         if len(going) == FRONT_STRETCHES or size > FRONT_BYTES:
@@ -833,6 +845,7 @@ class _Loop:
         self.windows_at = float("-inf")     # from when on the log of the windows may be offered
         self.last: Pass | None = None
         self.taken: str | None = None       # the word of the request that was taken last
+        self.asked = False                  # whether the next pass is the one that it asks for
         self.unmoved: str | None = None     # why the last pass could not set something aside
 
     def step(self) -> float:
@@ -844,6 +857,7 @@ class _Loop:
         pairing that is in force, and comes at once.
         """
         dirs, self.refused = self.dirs, False
+        asked, self.asked = self.asked, False
         if ring_is_kept(dirs):
             return self.interval
         current = pairing.load(dirs)
@@ -885,9 +899,12 @@ class _Loop:
             if due or heard:
                 answered(dirs)
             # The recordings go first, because nobody can make them again. Once a pause has closed
-            # the files the log goes at once, as they do.
+            # the files the log goes at once, as they do. A pass that was asked for brings what is
+            # in the log up to now: the recorder can have closed its film for a question about the
+            # last minutes.
             if (due or closed) and time.monotonic() >= self.windows_at and not send_windows(
-                    dirs, current, self.api, 0.0 if closed else front_log.QUIET_SECONDS):
+                    dirs, current, self.api, 0.0 if closed else front_log.QUIET_SECONDS,
+                    up_to_now=asked):
                 self.windows_at = time.monotonic() + WINDOWS_AGAIN
         except Unreachable:
             unanswered(dirs, current)
@@ -968,7 +985,7 @@ class _Loop:
         word = request.get("id") if isinstance(request, dict) else None
         if not isinstance(word, str) or word == self.taken:
             return False
-        self.taken = word
+        self.taken, self.asked = word, True
         self.reported = float("-inf")       # what has changed is for the server to know as well
         try:
             files.remove(path)
