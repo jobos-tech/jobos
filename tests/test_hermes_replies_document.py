@@ -51,6 +51,8 @@ class TheGuide(Case):
         self.assertEqual((telling.TOGETHER, telling.AGAIN, telling.IN_A_ROW, telling.SILENT),
                          (180, (60, 300), 3, 1800))
         self.assertEqual(replies.SEND_SECONDS, 60)
+        self.assertEqual((telling.FEW, telling.SHORT), (3, 3000))
+        self.says(self.told, "Up to three short ones stand whole in one message.")
         self.says(self.told, "waits up to three minutes",
                   "Where Hermes does not say within a minute that a message was sent, JobOS sends "
                   "it again, after one and after five minutes, so one can come twice.",

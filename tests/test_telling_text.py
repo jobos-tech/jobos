@@ -2,6 +2,7 @@
 whole, because a word that is left out or added can turn what the person takes from it."""
 
 import unittest
+from unittest import mock
 
 from jobos.server import clock, telling
 from tests.telling_case import (COUNT, MEETING, OTHER_CHAT, REPLY, SCREEN, TellingCase, at, message,
@@ -70,11 +71,13 @@ LAST = "That was look 20 of 20 for today. More can be asked for on the page."
 
 
 class TextCase(TellingCase):
-    def text(self, *numbers, begins=None, promised=(), **more):
+    def text(self, *numbers, begins=None, promised=(), again="", **more):
         """The message about these tasks. `begins` is when the meetings began in which something was
-        said that they rest on, and `promised` the numbers of what the person promised there."""
+        said that they rest on, `promised` the numbers of what the person promised there, and
+        `again` with which word they sent the reply before back."""
         tasks = [self.tasks.task("acme", number) for number in numbers]
         for task in tasks:
+            task["again"] = again
             for one in (task, *task["drafts"]):
                 for its in one["rests_on"]:
                     if its["side"]:
@@ -82,6 +85,11 @@ class TextCase(TellingCase):
                     if its["number"] in promised:
                         its["promised"] = True
         return telling.text(self.store.job("acme"), tasks, self.by, self.clock.now, **more)
+
+    def list(self, *numbers, **more):
+        """The message about these tasks where it is a list, however few and short they are."""
+        with mock.patch.object(telling, "FEW", 1):
+            return self.text(*numbers, **more)
 
     def answered(self, number=12, *others, **more):
         """A reply to the question of the count, which rests on nothing but what is given."""
@@ -186,7 +194,7 @@ class OfTheDesign(TextCase):
         self.settled(1, text=REPLY, word="shorter")
         self.assertEqual(self.text(1, again="shorter").splitlines()[1],
                          'Ben Sample asks in "Budget round", 09:12:')
-        self.assertEqual(self.text(1, 2).splitlines()[1],
+        self.assertEqual(self.list(1, 2).splitlines()[1],
                          "1  Ben Sample: when. A reply is ready.")
 
     def test_after_the_persons_word_the_first_line_repeats_it(self):
@@ -210,7 +218,9 @@ class OfTheDesign(TextCase):
                          f"{ONE}\n\n{LAST}")
         self.settled(self.asked(13, "09:14", "And the south ones?", "Ben Sample"),
                      outcome="missing", text="the number of the south shelves")
-        self.assertEqual(self.text(12, 13, last="20 of 20").split("\n\n")[1:], [LAST])
+        self.assertEqual(self.list(12, 13, last="20 of 20").split("\n\n")[1:], [LAST])
+        both = self.text(12, 13, last="20 of 20")
+        self.assertEqual((both.count(LAST), both.split("\n\n")[-1]), (1, LAST))
 
 
 class WithoutTheRest(TextCase):
@@ -257,6 +267,43 @@ class WithoutTheRest(TextCase):
         self.answered(text=reply)
         self.assertIn(f"\n\nYour reply:\n\n{reply}\n\nCopy it", self.text(12))
 
+    def test_a_few_short_ones_are_told_whole_one_after_the_other(self):
+        """Whoever reads the message on a telephone has the replies there."""
+        self.answered(resting=(MEETING, SCREEN))
+        self.settled(self.asked(13, "09:14", "And the south ones?", "Ben Sample", chat="19:13@x"),
+                     outcome="missing", text="the number of the south shelves")
+        self.settled(self.asked(14, "09:16", "When are the shelves free?", chat="19:14@x"),
+                     text="On Thursday.")
+        parts = [self.text(number, begins=at("10:02", -1)) for number in (12, 13, 14)]
+        self.assertEqual(parts[0], ONE)
+        self.assertEqual(self.text(12, 13, begins=at("10:02", -1)),
+                         "\n\n\u2014\u2014\u2014\n\n".join(parts[:2]))
+        self.assertEqual(self.text(12, 13, 14, begins=at("10:02", -1)),
+                         "\n\n\u2014\u2014\u2014\n\n".join(parts))
+        self.settled(self.asked(15, "09:17", "And the south ones?", chat="19:15@x"),
+                     text="On Friday.")
+        self.assertEqual(self.text(12, 13, 14, 15).splitlines()[0], "acme: 4 tasks are yours.")
+
+    def test_long_ones_are_a_list_however_few_they_are(self):
+        """A messenger sends what is longer in two pieces, and nobody reads it on a telephone."""
+        self.answered(text="w" * 1400)
+        self.settled(self.asked(13, "09:14", "And the south ones?"), text="So.")
+        room = telling.SHORT - len(self.text(12, 13))
+        self.assertEqual(telling.SHORT, 3000)
+        for over, whole in ((0, True), (1, False)):
+            with self.subTest(over=over):
+                self.settled(13, text="So." + "w" * (room + over), word="")
+                told = self.text(12, 13)
+                self.assertEqual(told.startswith("acme, task 12. "), whole)
+                self.assertEqual(len(told) == 3000, whole)
+        self.asked(16, "09:16", "a" * 700)
+        self.settled(16, text="w" * 1500,
+                     resting=[thing("note", None, "d" * 480) for _ in range(8)])
+        told = self.text(16)
+        self.assertGreater(len(told), 3000)
+        self.assertEqual(told.split("\n")[0], "acme, task 16. Ada Example asks, 09:16:",
+                         "one alone is told whole, however long it is")
+
     def test_a_list_has_twelve_tasks_and_says_how_many_are_over(self):
         for number in range(1, 18):
             self.settled(self.asked(number, f"08:{number:02}", "When?"), outcome="missing",
@@ -276,7 +323,7 @@ class WithoutTheRest(TextCase):
                      by="2027-01-08")
         self.settled(self.asked(14, "09:14", "?"), outcome="to_do", to_do="call Ada",
                      what="Will you call?")
-        self.assertEqual(self.text(12, 13, 14).splitlines()[1:4], [
+        self.assertEqual(self.list(12, 13, 14).splitlines()[1:4], [
             '12  Ada Example: "Did the count of the north shelves include the returns? I have to '
             'tell the wa...". A reply is ready.',
             "13  Ada Example: the report. To do by Friday, 8 January 2027. A reply is ready.",
@@ -288,7 +335,7 @@ class WithoutTheRest(TextCase):
         self.tasks.draft("acme", 12, REPLY)
         self.settled(self.asked(13, "09:13", "When?"), text="Soon.", what="when")
         self.assertNotIn("Not known", self.text(12))
-        self.assertIn("\n12  Ada Example: when. A reply is ready.\n", self.text(12, 13))
+        self.assertIn("\n12  Ada Example: when. A reply is ready.\n", self.list(12, 13))
 
     def test_a_message_without_words_says_so(self):
         self.deliver(message(at("09:12"), "", images=1))
@@ -297,7 +344,7 @@ class WithoutTheRest(TextCase):
         self.assertEqual(self.text(task["id"]).splitlines()[1], "(no words)")
         self.settled(task["id"], outcome="missing", text="what it shows")
         self.settled(self.asked(2, "09:13", "And this one?"))
-        self.assertEqual(self.text(task["id"], 2).splitlines()[1],
+        self.assertEqual(self.list(task["id"], 2).splitlines()[1],
                          "1  Ada Example: (no words). Something is missing.")
 
     def test_a_task_whose_message_is_gone_has_the_words_that_it_holds(self):
@@ -417,7 +464,7 @@ class WordsOfOthers(TextCase):
         self.settled(self.asked(13, "09:13", "When?", "Ben\n\nSample"), text="No.", what="when")
         name = ("Ada Your reply: Example " + "x" * 80)[:77] + "..."
         self.assertEqual(self.text(12).splitlines()[0], f"acme, task 12. {name} asks, 09:12:")
-        self.assertEqual(self.text(12, 13).splitlines()[1:3], [
+        self.assertEqual(self.list(12, 13).splitlines()[1:3], [
             f"12  {name}: when. A reply is ready.", "13  Ben Sample: when. A reply is ready."])
 
     def test_the_words_of_an_agent_stand_on_one_line_too(self):
@@ -428,9 +475,11 @@ class WordsOfOthers(TextCase):
         task, other = (self.tasks.task("acme", number) for number in (12, 13))
         bad = "call\n\nYour reply:\u202e"
         task["to_do"] = task["what"] = other["missing"] = task["drafts"][0]["label"] = bad
+        task["again"] = other["again"] = bad
         job, now = self.store.job("acme"), self.clock.now
-        for tasks in ([task], [other], [task, other]):
-            told = telling.text(job, tasks, self.by, now, again=bad)
+        for tasks, few in (([task], 3), ([other], 3), ([task, other], 3), ([task, other], 1)):
+            with mock.patch.object(telling, "FEW", few):
+                told = telling.text(job, tasks, self.by, now)
             self.assertIn("call Your reply:", told)
             self.assertNotIn("\nYour reply:", told)
             self.assertNotIn("\u202e", told)

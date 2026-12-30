@@ -3,8 +3,9 @@ for what needs nothing of the person, and none twice."""
 
 import json
 import unittest
+from unittest import mock
 
-from jobos.server import drafts
+from jobos.server import drafts, telling
 from tests.telling_case import (COUNT, MEETING, OTHER_CHAT, REPLY, SCREEN, LooksCase, at, thing)
 from tests.test_rests_secrets import PASSWORD, VALUE
 from tests.test_telling_text import LAST, ONE, WORK
@@ -31,12 +32,32 @@ class OneMessage(DueCase):
         self.assertIsNone(self.told())
         self.now("09:17")
         self.settled(14, text="On Thursday.", look=second)
-        self.assertEqual(self.told(), {"looks": [first, second], "exact": [], "text": "\n".join((
-            "acme: 2 tasks are yours.",
-            "12  Ada Example: whether the count includes the returns. A reply is ready.",
-            '14  Ben Sample: "When are the shelves free?". A reply is ready.',
-            "Read them on the page of JobOS under Tasks, or answer here with a number."))})
+        tell = self.told()
+        self.assertEqual((tell["looks"], tell["exact"]), ([first, second], [REPLY, "On Thursday."]))
+        self.assertEqual([line for line in tell["text"].splitlines() if "asks" in line],
+                         ["acme, task 12. Ada Example asks, 09:12:",
+                          "acme, task 14. Ben Sample asks, 09:14:"])
         self.assertIsNone(self.told())
+
+    def test_more_than_three_go_as_a_list(self):
+        """It has no reply in it that a messenger could set off."""
+        looks = [self.looked(number, "09:12", asked={"chat": f"19:{number}@x"}, what="when")
+                 for number in (12, 13, 14, 15)]
+        self.assertEqual(self.told(), {"looks": looks, "exact": [], "text": "\n".join((
+            "acme: 4 tasks are yours.",
+            *(f"{number}  Ada Example: when. A reply is ready." for number in (12, 13, 14, 15)),
+            "Read them on the page of JobOS under Tasks, or answer here with a number."))})
+
+    def test_one_of_a_few_can_be_a_reply_again(self):
+        self.looked(12, "09:12")
+        self.told()
+        drafts.ask(self.store, "acme", 12, "shorter", self.clock.now, "page")
+        [again] = self.store._one("SELECT MAX(id) FROM looks")
+        self.settled(12, look=self.begun(again), text="No.")
+        self.looked(14, "09:14", asked=BEN)
+        self.assertEqual([line for line in self.told()["text"].splitlines() if "task" in line],
+                         ["acme, task 12 again, after your 'shorter'.",
+                          "acme, task 14. Ben Sample asks, 09:14:"])
 
     def test_a_message_waits_three_minutes_at_the_most(self):
         """They count from the end of the first look that it tells of."""
@@ -97,8 +118,8 @@ class OneMessage(DueCase):
             self.asked(number, "09:12", chat=f"19:{number}@x")
         for number in (14, 12):
             self.settled(number, text=REPLY, look=self.look(number))
-        self.assertEqual([line[:2] for line in self.told()["text"].splitlines()[1:3]],
-                         ["12", "14"])
+        self.assertEqual([line[:13] for line in self.told()["text"].splitlines()
+                          if "task" in line], ["acme, task 12", "acme, task 14"])
 
 
 class NotTwice(DueCase):
@@ -358,7 +379,8 @@ class WithoutWhatIsSecret(DueCase):
         for number, chat in ((14, "19:a@x"), (15, "19:b@x")):
             self.asked(number, "09:13", f"Is {VALUE} still right?", chat=chat)
             self.settled(number, look=self.look(number))
-        self.says("2 tasks are yours", "still right?")
+        with mock.patch.object(telling, "FEW", 1):
+            self.says("2 tasks are yours", "still right?")
 
     def test_in_what_the_person_said_of_the_reply_before(self):
         self.looked(12, "09:12")

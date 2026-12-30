@@ -58,8 +58,9 @@ class Joined(TellingCase):
         told = self.next()
         self.assertIsNone(told["look"])
         self.assertEqual((told["tell"]["looks"], told["tell"]["exact"]),
-                         ([first["look"], second["look"]], []))
-        self.assertEqual(told["tell"]["text"].splitlines()[0], "acme: 2 tasks are yours.")
+                         ([first["look"], second["look"]], [REPLY, "On Thursday."]))
+        self.assertEqual(told["tell"]["text"].splitlines()[0],
+                         "acme, task 12. Ada Example asks, 09:12:")
         self.assertEqual(self.rows(), [("stored", "given", 1)] * 2)
         self.assertIsNone(self.next()["tell"])
 
