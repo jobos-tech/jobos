@@ -35,8 +35,9 @@ no transcript. Of what JobOS keeps, read only what the commands below print.
    hours of a Linux desktop can come to three gigabytes of video, and JobOS takes no recording that
    would leave less than 5 gigabytes free.
 4. Find out whether there is a `jobos` command already. If `jobos --version` answers, run `jobos
-   client status` and tell the person first whether this computer is being recorded now. Then stop
-   and ask what they want: the guide says how to [bring JobOS up to date](update.md).
+   client status` and tell the person first whether this computer is being recorded now, and for
+   which job. Then stop and ask what they want: the guide says how to [bring JobOS up to
+   date](update.md). For another job, `jobos client leave` has to end this pairing before the setup.
 
 ## 2. Say what is recorded, and ask
 
@@ -56,8 +57,7 @@ Then ask, and wait for the answers:
 
 1. Do they want this computer to be recorded? Without a plain yes, stop here.
 2. What is the job called? A job is a customer, an employer or a project, kept apart from others.
-3. Are the recordings to stay on this computer? If they are to go to a JobOS server that the person
-   has on another one, steps 5 and 6 differ.
+3. Are the recordings to stay on this computer? For a JobOS server on another, steps 5 and 6 differ.
 4. Shall JobOS read the words on their screens and those said in their calls, so that they can be
    searched? This computer does it alone, with about 700 MB to fetch and 1 GB on the disk.
 

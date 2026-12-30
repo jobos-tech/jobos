@@ -224,8 +224,8 @@ class AComputerThatIsPairedAlready(stand_ins.Computer):
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(out.splitlines()[-1], self.LEAVE)
 
-    def test_a_setup_that_names_no_other_server_says_what_it_said(self):
-        for options in ({}, {"job": "Globex", "yes": True}):
+    def test_a_setup_that_names_no_other_server_and_no_other_job_says_what_it_said(self):
+        for options in ({}, {"job": "Acme Ltd", "yes": True}):
             with self.subTest(options):
                 code, out, err = self.first_run(**options)
                 self.assertEqual((code, err), (0, ""))

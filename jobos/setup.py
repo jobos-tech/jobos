@@ -324,6 +324,13 @@ def short_name(name: str) -> str:
     return re.sub("[^a-z0-9]+", "-", plain).strip("-")[:63].strip("-")
 
 
+def _means(name: str, job: dict) -> bool:
+    """Whether whoever types `name` means the job of a pairing: by its short name, by a name that
+    gives it, or by the name that the job has on the server. That one need not give the short name,
+    because `jobos server job add` is told both."""
+    return short_name(name) == job.get("slug") or " ".join(name.split()) == job.get("name")
+
+
 def pairing_line(text: str) -> tuple[str, str] | None:
     """The server's address and the pairing code in `text`: the line that `jobos server
     invite` prints, with the command in front or without it. None for anything else."""
@@ -538,12 +545,15 @@ class Setup:
         nobody is asked about it. Returns the command's status, which is 1 where the recorder
         does not run after that.
 
-        Whoever named a server with --join wants this computer paired with it. They are told
-        how to end this pairing first, and no recorder is started for a pairing that they want
-        to leave."""
+        Whoever named a server with --join, or another job with --job, wants this computer to
+        record for that one. They are told how to end this pairing first, and no recorder is
+        started for a pairing that they want to leave: it would record the screen of the one job
+        for the other."""
         self.terminal.say("This computer is already paired: what it records is for "
                           f"{client_cli._job(known)} and goes to {known.server}.")
-        if self.join is None and not self.recorder_runs():
+        another = ("server" if self.join is not None else
+                   "job" if self.job is not None and not _means(self.job, known.job) else "")
+        if not another and not self.recorder_runs():
             self.terminal.say("The recorder does not run, and nothing is recorded until it does.")
             if not self.check():
                 return 1
@@ -552,7 +562,7 @@ class Setup:
             self.icon()
             return 0 if self.recorder_runs() else 1
         more = ""
-        if self.join is None and self.autostart and self.starter.installed("client") \
+        if not another and self.autostart and self.starter.installed("client") \
                 and not self.starter.starts_at_login("client"):
             more = " else"
             off = ("The recorder runs, but the next login does not start it: its entry is "
@@ -566,9 +576,8 @@ class Setup:
                 # The person has switched it off, and a setup that asks nobody leaves it so.
                 self.terminal.say(f"{off} `jobos client autostart on` switches it on, or says "
                                   "where you do that.")
-        other = ("" if self.join is None else
-                 ", and `jobos client leave` ends this pairing first where this computer is "
-                 "to record for another server")
+        other = another and (", and `jobos client leave` ends this pairing first where this "
+                             f"computer is to record for another {another}")
         self.terminal.say(f"There is nothing{more} to set up. `jobos client status` says what "
                           f"the recorder is doing{other}.")
         return 0

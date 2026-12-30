@@ -343,8 +343,9 @@ starting the recorder, the setup goes on and does not wait for it. A person who 
 another terminal instead reads the refusal there, and the setup waits for the server until its five
 minutes are over. On a computer that is paired already the setup looks whether the recorder runs.
 Where it does not, the setup looks at what the recorder needs, starts it and waits until it records,
-and does nothing else of a first run. With `--join` it starts nothing, and says that `jobos client
-leave` ends the pairing first.
+and does nothing else of a first run. With `--join`, and with `--job` and another job than that of
+the pairing, it starts nothing, because the screen would be recorded for the wrong one, and says
+that `jobos client leave` ends the pairing first.
 
 A second copy of JobOS on the account, set apart by `JOBOS_HOME` or by `jobos --home DIR`, has
 entries of its own. Their names carry the first eight hexadecimal digits of the SHA-256 of that

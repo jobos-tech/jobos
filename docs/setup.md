@@ -109,8 +109,8 @@ it now and at every login, and the wait until it records. It then ends with stat
 recorder runs, and with 1 where it does not. Where the recorder runs and you have switched its start
 at login off in the system's settings, the setup says that the next login does not start it, and
 asks. With `--yes`, or where nobody can answer, it stays off, and the setup names the command that
-switches it on. With `--join` nothing is started, and the setup says that `jobos client leave` ends
-that pairing first.
+switches it on. With `--join`, and with `--job` and the name of another job, nothing is started, and
+the setup says that `jobos client leave` ends that pairing first.
 
 A settings file that is refused ([What is recorded, and where it
 goes](privacy.md#what-is-recorded-and-where-it-goes)) ends the setup with status 1 and a sentence that says

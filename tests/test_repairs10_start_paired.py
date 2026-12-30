@@ -19,6 +19,7 @@ NOTHING = "There is nothing to set up. `jobos client status` says what the recor
 LEAVE = ("There is nothing to set up. `jobos client status` says what the recorder is doing, and "
          "`jobos client leave` ends this pairing first where this computer is to record for "
          "another server.")
+LEAVE_JOB = LEAVE.replace("another server", "another job")
 ASKS = "Start the recorder now and at every login?"
 RECORDS = "The recorder is recording the screen and the sound."
 LATER = ("`jobos client status` says later how it stands, and `jobos client check` whether "
@@ -135,7 +136,7 @@ class WhoseRecorderDoesNotRun(Paired):
 class WhoseRecorderRuns(Paired):
     def test_nothing_is_started_and_the_computer_is_told_so(self):
         self.recorder()
-        for options in ({}, {"yes": True}, {"terminal": False}, {"job": "Globex", "yes": True}):
+        for options in ({}, {"yes": True}, {"terminal": False}, {"job": "Acme", "yes": True}):
             with self.subTest(options):
                 self.assertEqual(self.again(**options), (0, [PAIRED, NOTHING], ""))
         # The system is asked for an entry that the person has switched off. None is there.
@@ -151,6 +152,39 @@ class ThatIsToRecordForAnotherServer(Paired):
                 self.assertEqual(self.again(join="http://192.0.2.20:8760 AAAA-AAAA-AAAA"),
                                  (0, [PAIRED, LEAVE], ""))
         self.assertEqual((self.starts.roles, self.checked), ([], []))
+
+
+class ThatIsToRecordForAnotherJob(Paired):
+    """Whoever types the name of a job wants this computer to record for that one."""
+
+    def test_nothing_is_started_for_the_pairing_that_is_to_end(self):
+        """The screen of the new job would be recorded for the earlier one, and with `--yes` nobody
+        is asked before."""
+        self.starts.entries.add("client")
+        self.starts.switched_off.add("client")
+        for state in ("running", "stopped"):
+            for options in ({}, {"yes": True}, {"terminal": False}):
+                with self.subTest(recorder=state, options=options):
+                    self.recorder(state=state)
+                    self.assertEqual(self.again(job="Globex", **options),
+                                     (0, [PAIRED, LEAVE_JOB], ""))
+        self.assertEqual((self.starts.roles, self.starts.asked, self.checked), ([], [], []))
+
+    def test_a_name_that_gives_another_short_name_is_that_of_another_job(self):
+        for name in ("acme-ltd", "Acme Ltd 2", "Acm"):
+            with self.subTest(name):
+                self.assertEqual(self.again(job=name)[1], [PAIRED, LEAVE_JOB])
+        self.assertEqual(self.starts.roles, [])
+
+    def test_the_job_of_the_pairing_is_known_by_its_short_name_and_by_its_name(self):
+        """The short name need not come from the name: `jobos server job add` is given both."""
+        for name in ("acme", "Acme", " ACME ", "Acme Ltd", " Acme  Ltd "):
+            with self.subTest(name):
+                self.recorder(state="stopped")
+                self.starts.roles.clear()
+                code, said, err = self.again(job=name, yes=True)
+                self.assertEqual((code, err, self.starts.roles), (0, "", ["client"]))
+                self.assertEqual(said[:2], [PAIRED, AWAY])
 
 
 if __name__ == "__main__":
