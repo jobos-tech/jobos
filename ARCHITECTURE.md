@@ -1237,25 +1237,28 @@ beside its title. Firefox gives a private window an identifier for the task bar 
 same in every language. Chrome, Brave and Opera say only in the name of the window for screen
 readers that it is private, and Vivaldi does not say it there either. A thread for each window asks
 and waits, so a browser that hangs holds up no look, and the answer counts for as long as the window
-is there. In Chrome 159 the question switched nothing on for the pages: `chrome://accessibility` had
-the native interface on and nothing else after a minute of the recorder's looks. A program that
-Windows has as a package gets its name from the Start menu, because its file has none or another
-one. The first answer in a process takes about half a second on a slow computer. So a thread asks
-for it as well, once for each process, and until then the look has the name that the file gives.
-What is left out goes by the file alone. A window covers what is behind it only where that is known.
-While a desktop shows the windows in small, as with Alt+Tab, all of them count as seen, on Windows
-and where an X desktop has a window of its own for it, as Xfce, KDE and MATE do. That window has to
-lie on the display, because MATE keeps another of its class beside it all the time. On Windows 10
-the task view (Win+Tab) has the class of the start menu and others, and it is the one of them that
-belongs to the process of the desktop. It also has cards of what was open earlier, of which no look
-can tell. So a look then has one window more (`front_windows.MORE`), which counts as left out as
-soon as the list leaves anything out. GNOME and Cinnamon draw such views without a window. Of the
-view of all windows, and on Cinnamon also of that of the desktops, their shell tells on the session
-bus, so the look asks it with each picture, and no answer within a quarter of a second counts as a
-yes. Nothing tells of the small pictures that the two draw for Alt+Tab, so these are recorded. A
-window that its program keeps out of every picture on Windows has no place in the look, and nothing
-is held back for it but among the windows in small, where its title stands. On X11 the look goes
-through `libxcb`, because `libX11` ends the whole program when the X server goes away.
+is there. A window that has not answered within the second for which the film waits counts as a
+private one until it does, for ten seconds after its first question at the most. The dialogs of
+Windows itself (class `#32770`), which a browser opens too, never answer and are not asked. In
+Chrome 159 the question switched nothing on for the pages: `chrome://accessibility` had the native
+interface on and nothing else after a minute of the recorder's looks. A program that Windows has as
+a package gets its name from the Start menu, because its file has none or another one. The first
+answer in a process takes about half a second on a slow computer. So a thread asks for it as well,
+once for each process, and until then the look has the name that the file gives. What is left out
+goes by the file alone. A window covers what is behind it only where that is known. While a desktop
+shows the windows in small, as with Alt+Tab, all of them count as seen, on Windows and where an X
+desktop has a window of its own for it, as Xfce, KDE and MATE do. That window has to lie on the
+display, because MATE keeps another of its class beside it all the time. On Windows 10 the task view
+(Win+Tab) has the class of the start menu and others, and it is the one of them that belongs to the
+process of the desktop. It also has cards of what was open earlier, of which no look can tell. So a
+look then has one window more (`front_windows.MORE`), which counts as left out as soon as the list
+leaves anything out. GNOME and Cinnamon draw such views without a window. Of the view of all
+windows, and on Cinnamon also of that of the desktops, their shell tells on the session bus, so the
+look asks it with each picture, and no answer within a quarter of a second counts as a yes. Nothing
+tells of the small pictures that the two draw for Alt+Tab, so these are recorded. A window that its
+program keeps out of every picture on Windows has no place in the look, and nothing is held back for
+it but among the windows in small, where its title stands. On X11 the look goes through `libxcb`,
+because `libX11` ends the whole program when the X server goes away.
 
 Such a view can come and go between two looks, as with a short Alt+Tab, and a picture can have been
 taken meanwhile. So the system says which windows come up, and a view that came up since the last

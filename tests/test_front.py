@@ -129,6 +129,20 @@ class MoreThanTheWindows(unittest.TestCase):
                                  [more] if out else [], one)
 
 
+class YetToSay(unittest.TestCase):
+    def test_one_that_has_not_said_in_time_what_it_is_is_left_out_where_private_ones_are(self):
+        late = dataclasses.replace(window("msedge.exe"), late=True)
+        edge = {"msedge.exe": {"ends": [" - Edge"], "first": []}}
+        for one, private, out in ((late, edge, True), (late, {}, False),
+                                  (window("msedge.exe"), edge, False),
+                                  (dataclasses.replace(window("other"), late=True), edge, False)):
+            listed = {"apps": [], "titles": [], "private": private}
+            self.assertEqual(front.left_out([one], [(0, 0, 10, 10)], listed), [one] if out else [],
+                             (one, private))
+        self.assertEqual(front.called(late, {"apps": [], "titles": [], "private": edge}),
+                         "msedge.exe", "nobody knows yet that it is a private one")
+
+
 class Plain(unittest.TestCase):
     def test_it_is_one_picture_of_one_gray(self):
         for wide, high in ((1920, 1080), (1366, 768), (2, 2)):

@@ -169,7 +169,7 @@ def look() -> list[front.Window]:
         found.append(front.Window(
             app, name, title, (left, top, right - left, bottom - top),
             placed and shown == 0 and covers(handle), handle == ahead and kind not in SURFACES,
-            *says(handle, process, app, title)))
+            *says(handle, process, kind, app, title)))
     for process in PROGRAMS.keys() - processes:
         function("kernel32", "CloseHandle", c_int, c_void_p)(PROGRAMS.pop(process).handle)
     return [MORE, *found] if task_view else found
@@ -294,12 +294,10 @@ class Views:
         `thing` or `part` for something inside of one."""
         if not handle or thing or part:
             return
-        room = ctypes.create_unicode_buffer(257)        # No class has a longer name.
-        if not function("user32", "GetClassNameW", c_int, c_void_p, c_wchar_p, c_int)(
-                handle, room, len(room)) or room.value in PREVIEWS:
-            self.count = self.count[0] + 1, self.count[1]
-        elif room.value == TASK_VIEW and windows_10() and is_task_view(handle):
-            self.count = self.count[0], self.count[1] + 1
+        kind = class_of(handle)     # "" for one that has gone, which can have been any of them
+        self.count = (self.count[0] + (not kind or kind in PREVIEWS),
+                      self.count[1] + (windows_10() and (
+                          not kind or kind == TASK_VIEW and is_task_view(handle))))
 
 
 VIEWS = Views()
@@ -334,21 +332,24 @@ class Asked:
             function("ole32", "CoUninitialize", None)()
 
 
-def says(handle: int, process: int, app: str, title: str) -> tuple[str | None, bool]:
-    """What the window says of itself beside its title, None while the answer is out, and whether
-    the pictures are to wait for it (`front.Window`). A window without a title is not asked, because
-    the menus and the tips of a browser have none. An answer counts for as long as the window is
-    there, also while it has no title. A handle that another process has by now is that of another
-    window."""
+def says(handle: int, process: int, kind: str, app: str,
+         title: str) -> tuple[str | None, bool, bool]:
+    """What the window says of itself beside its title, None while the answer is out, whether the
+    pictures are to wait for it, and whether it is late (`front.Window`). A window without a title
+    is not asked, because the menus and the tips of a browser have none, and neither is a `DIALOG`.
+    An answer counts for as long as the window is there, also while it has no title. A handle that
+    another process has by now is that of another window."""
     question, asked = QUESTIONS.get(app.lower()), ASKED.get(handle)
     known = asked is not None and asked.process == process
-    if question is None or not (known or title):
-        return "", False
+    if question is None or not (known or title and kind != DIALOG):
+        return "", False, False
     if not known:
         asked = ASKED[handle] = Asked(handle, process, question)
         threading.Thread(target=asked.ask, daemon=True).start()
-    waits = asked.said is None and time.monotonic() - asked.since < front.HOLD_SECONDS
-    return asked.said, waits
+    said = asked.said       # read once, because the thread can have the answer at any moment
+    waited = time.monotonic() - asked.since if said is None else float("inf")
+    return (said, waited < front.HOLD_SECONDS,
+            front.HOLD_SECONDS <= waited < front.DOUBT_SECONDS)
 
 
 def identifier(handle: int) -> str | None:
@@ -399,6 +400,10 @@ def name_for_readers(handle: int) -> str | None:
         function("oleaut32", "SysFreeString", None, c_void_p)(name)
         release(there)
 
+
+DIALOG = "#32770"
+"""The class of the dialogs that Windows itself has. A browser opens one to choose a file, to save a
+page or to print, and it has a title and answers no question."""
 
 QUESTIONS = {"firefox.exe": identifier, "chrome.exe": name_for_readers,
              "brave.exe": name_for_readers, "opera.exe": name_for_readers}

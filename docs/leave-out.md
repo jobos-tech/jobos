@@ -138,11 +138,14 @@ what you need. Ordinary windows of the same browser are recorded as ever.
 
 - **The sound goes on,** on a Mac as well. What a private window plays is recorded.
 - **When a browser opens a window, the picture can stand still for up to a second.** JobOS waits
-  until the window has said what it is, so that nothing of a private one gets into a picture. Where
-  a browser needs longer than that, because it hangs or the computer is very busy, the window is
-  recorded until it has said that it is private.
-- **What leaves the private window is recorded,** such as a file that you save from it and open, or
-  a text that you copy into another window.
+  until the window has said what it is, so that nothing of a private one gets into a picture. A
+  browser needs longer than that where it hangs or the computer is very busy. On Windows the picture
+  is gray then until Chrome, Brave, Opera or Firefox has said it, for ten seconds at the most. After
+  that, and on other systems after the first second, the window is recorded until it has said that it
+  is private.
+- **What leaves the private window is recorded,** such as a file that you save from it and open, a
+  text that you copy into another window, or a video that it shows in a small window of its own.
+  Chrome on Windows does not say of that small window that it belongs to a private one.
 
 If you want private windows recorded like all others, say so. It counts from then on, and `on`
 undoes it:

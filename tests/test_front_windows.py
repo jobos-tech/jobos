@@ -669,10 +669,14 @@ class ForAMoment(Case):
         self.assertEqual(self.found(), ["over it"])
 
     def test_a_window_that_has_gone_before_it_could_be_asked_counts(self):
-        """Nobody can tell any more what it was."""
+        """Nobody can tell any more what it was. On Windows 10 it can have been the task view."""
         self.desktop.comes(Made(10))
         self.assertEqual(self.found(), ["vault", "over it"])
         self.assertEqual(self.found(), ["over it"])
+        self.enterContext(mock.patch.object(W, "windows_10", lambda: True))
+        self.desktop.comes(Made(10))
+        self.assertEqual(self.more(), [True, False, False])
+        self.assertEqual(self.more(), [False])
 
     def test_another_window_that_comes_up_is_none(self):
         """A tip, or a window that somebody opens; and what comes up inside of a window, which
@@ -1066,6 +1070,60 @@ class Browsers(Case):
         self.answers = {one.handle: "PRIVATE"}
         self.started[0]()
         self.assertEqual(self.said(one), [("PRIVATE", False)], "it counts whenever it comes")
+
+    def test_behind_that_second_the_window_is_left_out_for_ten_seconds_at_the_most(self):
+        """The browser hangs, or the computer is busy. A window that never answers would leave out
+        every picture for good otherwise."""
+        self.waits = True
+        one = Made(30, "Shelves - Fox")
+        for later, late in ((0, False), (0.875, False), (1, True), (9.875, True), (10, False),
+                            (600, False)):
+            self.now = 100.0 + later
+            self.assertEqual([each.late for each in self.look(one)], [late], later)
+
+    def test_it_is_left_out_until_it_has_said_what_it_is(self):
+        self.waits = True
+        for said in ("PRIVATE", ""):
+            self.now, one = 100.0, Made(30, "Shelves - Fox")
+            self.look(one)
+            self.now += 5
+            self.assertTrue(self.look(one)[0].late)
+            self.answers = {one.handle: said}
+            self.started.pop()()
+            self.assertEqual([(each.mark, each.late) for each in self.look(one)], [(said, False)])
+
+    def test_the_picture_is_plain_meanwhile_and_the_log_has_no_title(self):
+        """Where private windows are recorded, nobody has to know what the window is."""
+        self.waits = True
+        fox = {"fox.exe": {"ends": ["PRIVATE"], "first": []}}
+        for private, plain in ((fox, True), ({}, False)):
+            with self.subTest(private), tempfile.TemporaryDirectory() as directory:
+                Path(directory, "list.json").write_text(json.dumps(
+                    {"apps": ["vault.exe"], "titles": [], "private": private,
+                     "keep_titles": True}), "utf-8")
+                self.now, one = 100.0, Made(30, "Shelves - Fox", (0, 0, *SCREEN))
+                self.desktop.windows, self.desktop.ahead = [one], one
+                judge = front.Judge(W.look, [(0, 0, *SCREEN)], directory, gone_seconds=1.2)
+                try:
+                    judge.see()
+                    self.now += 5
+                    self.assertIs(judge.allows(time.monotonic()), not plain)
+                    self.assertEqual(judge.told()["left_out"], ["Fox"] if plain else [])
+                finally:
+                    judge.close()
+                noted = "".join(each.read_text("utf-8") for each in Path(directory).glob("w-*"))
+                self.assertNotIn("Shelves" if plain else "left_out", noted)
+
+    def test_a_dialog_of_windows_is_not_asked(self):
+        """A browser opens one to choose a file, to save a page or to print. It has a title and
+        never answers."""
+        self.waits = True
+        for later in (0, 5):
+            self.now = 100.0 + later
+            self.assertEqual([(one.mark, one.new, one.late)
+                              for one in self.look(Made(30, "Open", kind="#32770"))],
+                             [("", False, False)], later)
+        self.assertEqual(self.started, [])
 
     def test_a_question_without_an_answer_is_asked_again_until_the_window_has_gone(self):
         one = Made(30, "Shelves - Fox")

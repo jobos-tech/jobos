@@ -72,6 +72,9 @@ class Window:
     new: bool = field(default=False, compare=False)
     """Whether it came up less than `HOLD_SECONDS` ago, so that its browser may still have to say
     whether it is a private one."""
+    late: bool = field(default=False, compare=False)
+    """Whether the browser has not said it in that time. The window counts as a private one then
+    until it does, for `DOUBT_SECONDS` at the most."""
     shows_more: bool = False
     """Whether it shows more than the windows of a look, such as cards of what was open earlier.
     Nobody can say what that is, so it is left out as soon as anything is."""
@@ -100,6 +103,7 @@ def _is_listed(window: Window, listed: dict) -> bool:
         return any(listed.get(key) for key in NOTHING)
     title = window.title.lower()
     return window.app.lower() in listed["apps"] or is_private(window, listed) \
+        or window.late and _browser(window, listed) is not None \
         or any(word in title for word in listed["titles"])
 
 
@@ -213,6 +217,11 @@ HOLD_SECONDS = 1.0
 """For how long the pictures wait at the most for a browser to say what its new window is. Firefox
 on X11 took a tenth of a second to write it into the title, and Chrome on a slow computer with
 Windows 0.4 seconds for its first answer."""
+
+DOUBT_SECONDS = 10.0
+"""For how long after its first question a window is left out at the most while its browser does not
+say what it is, because it hangs or the computer is busy. One that never answers would leave out
+every picture for good otherwise."""
 
 
 NOTHING = {"apps": frozenset(), "titles": (), "private": {}}
