@@ -320,7 +320,8 @@ class Sentences(ast.NodeVisitor):
 
 def in_answers():
     """The sentences that the tools can say in an answer which is no error."""
-    all_of_them, others = Sentences(), ("evening", "following", "schemas", "section", "usage")
+    all_of_them, others = Sentences(), ("evening", "following", "replies", "schemas", "section",
+                                        "usage")
     for file in sorted(Path(hermes_plugin.__file__).parent.glob("*.py")):
         if file.stem not in others:     # of which none has a sentence for an answer
             all_of_them.visit(ast.parse(file.read_text(encoding="utf-8")))
