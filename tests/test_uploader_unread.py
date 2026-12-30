@@ -89,6 +89,23 @@ class ThePass(Case):
         self.assertEqual((two.sent, two.waiting, set(two.unread)),
                          ([last], 3, {first, second, third}))
 
+    def test_one_that_can_be_read_again_waits_behind_no_other_one_for_long(self):
+        """Each pass has time for one of these. The one that was tried last comes last."""
+        clock, unread = mock.Mock(monotonic=mock.Mock(return_value=0.0)), {}
+        first, second, third, last = self.names
+
+        def late():
+            clock.monotonic.return_value += 70
+        with mock.patch.object(uploader, "time", clock):
+            with self.held(first, second, third, after=late):
+                for _ in range(4):
+                    done = self.uploader.run_once(budget_seconds=60, unread=unread)
+                    unread = done.unread
+            self.assertEqual((done.sent, list(unread)), ([last], [second, third, first]))
+            with self.held(first, third, after=late):
+                done = self.uploader.run_once(budget_seconds=60, unread=unread)
+        self.assertEqual((done.sent, list(done.unread)), ([second], [first, third]))
+
     def test_whatever_fails_at_a_file_it_waits_and_is_named(self):
         """The system names a file that it does not open, and none that it stops giving."""
         name = self.names[0]

@@ -81,8 +81,8 @@ class Pass:
     """Why it could not be noted what the server has by now, None where it is noted."""
     unread: dict[str, OSError] = field(default_factory=dict)
     """Those of the waiting segments whose file could not be read when it was last tried, with the
-    system's error. On Windows another program can have one open for itself, and on any system a
-    disk can fail at one."""
+    system's error, the one that was tried last at the end. On Windows another program can have one
+    open for itself, and on any system a disk can fail at one."""
 
 
 class Uploader:
@@ -149,8 +149,9 @@ class Uploader:
         answer is that it has it.
 
         A segment that cannot be read waits, and the others are sent without it. `unread` is
-        `Pass.unread` of the pass before. Those are tried after the others, because a disk that
-        fails can take as long as the budget to say so.
+        `Pass.unread` of the pass before. Those are tried after the others and in that order, the
+        one that was tried last at the end, because a disk that fails can take as long as the
+        budget to say so.
 
         What the pass does it writes into `done`. A caller that has to know that also where the
         pass raises something hands one in.
@@ -184,7 +185,8 @@ class Uploader:
         finished = ring.closed(segments, self.clock(), quiet, writing)
         # Sound first: it is small, and the server can work on it before the pictures arrive.
         before = unread or {}
-        finished.sort(key=lambda s: (s.name in before, s.track != ring.AUDIO, s.start, s.track))
+        turn = {name: place for place, name in enumerate(before, 1)}
+        finished.sort(key=lambda s: (turn.get(s.name, 0), s.track != ring.AUDIO, s.start, s.track))
         covered = self.covered()
         pending = [s for s in finished
                    if s.start >= since and delivered.get(s.name) != _mark(s)
