@@ -9,6 +9,10 @@ needs no reply and bring back what was set aside. `jobos.server.tasks` and
 `jobos.server.drafts` have the rules. The list says that a reply is ready and no more, as the
 page does: whoever takes one has it before them with what it rests on.
 
+Where an agent looks at the chats by itself (`jobos.server.looks`), they also say why a task has no
+reply yet, and take a request for one. As long as no agent of the job has asked for such work they
+say nothing of it.
+
 The words of a message and of a draft come from other people and from a model, and so do
 the name of a conversation, of a file and of a computer. They are printed as text and
 nothing else. Every control character is written out as an escape, so that nothing in them
@@ -29,6 +33,7 @@ from collections.abc import Iterable
 
 from jobos import paths
 from jobos.server import clock, drafts, run, tasks
+from jobos.server.looks import NEVER, sentence
 from jobos.server.store import Store
 
 QUOTED = " " * 8
@@ -68,6 +73,10 @@ WHY = {"sent": "its draft was sent", "answered": "you answered it in your own wo
        "own_words": "you answered in your own words", "not_named": "it does not name you",
        "short": "it is only a word or two"}
 """Why a task is set aside or closed, said of that task."""
+
+WANTED = "You asked for a reply."
+"""What stands at such a task before the reason why it has none, and alone in its line of the list
+where that reason stands under the list."""
 
 _CHAT = {"all": "every message is yours.", "named": "only messages that name you are yours.",
          "none": "no message becomes a task."}
@@ -114,6 +123,10 @@ def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     change.add_argument("--chat", choices=tasks.FOLLOWS,
                         help="which messages of its chat are for you from then on: all of them, "
                              "only those that name you, or none")
+    # They say something only to somebody whose agent looks at the chats by itself, and the help
+    # does not know of which job it is read. So the print of a task names them where they hold.
+    change.add_argument("--draft", action="store_true", help=argparse.SUPPRESS)
+    change.add_argument("--back", metavar="WORD", help=argparse.SUPPRESS)
     one.add_argument("--json", action="store_true")
     one.set_defaults(run=guarded(_refused(_task)))
 
@@ -165,6 +178,10 @@ def _tasks(args: argparse.Namespace) -> int:
         now = time.time()
         looks = store.looks.today(args.job, now)
         asks = None if looks["asked_at"] is None else store.looks.asks(args.job, now)
+        unsent = store.looks.not_sent(args.job)
+        if asks is not None:
+            stands = store.looks.standings(args.job, now)
+            found = [{**task, "standing": stands.get(task["id"])} for task in found]
     groups = _grouped(found, state, str(by.date(now)), asks)
     if args.json:
         print(json.dumps([task for _, tasks in groups for task in tasks], indent=2))
@@ -187,6 +204,14 @@ def _tasks(args: argparse.Namespace) -> int:
         _say()
         _say(f"Set aside in the last two days: {_reasons_of(aside)}. "
              f"`jobos server tasks {args.job} --state aside` lists them.")
+    if state == "open" and asks is not None:
+        _say()
+        _say(_used(looks) if asks else _stopped(looks, by))
+        if unsent:
+            *others, last = map(str, unsent)
+            _say(f"The message{'s about the tasks' if others else ' about task'} "
+                 f"{', '.join(others) + ' and ' if others else ''}{last} could not be sent. "
+                 "The command hermes send --list shows the places.")
     if state == "aside" and found:
         _say()
         _say(f"`jobos server task {args.job} ID --mine` opens one of them again.")
@@ -223,6 +248,25 @@ def _grouped(found: list[dict], state: str, today: str,
     return [group for group in groups if group[1]]
 
 
+def _used(looks: dict) -> str:
+    """How many looks of the day an agent has used, in the words of the page."""
+    used, most = looks["used"], looks["most"]
+    if not most:
+        return NEVER
+    if used > most:
+        return f"{used} looks of today are used, more than the {most} that are set for a day."
+    if most == 1:
+        return f"The one look of today is {'used' if used else 'not used yet'}."
+    return f"{used} of the {most} looks of today {'is' if used == 1 else 'are'} used."
+
+
+def _stopped(looks: dict, by: clock.Clock) -> str:
+    """That no agent asks for work any more, and since when. A person can ask for a reply before one
+    ever did."""
+    at = looks["asked_at"]
+    return sentence("nobody", since="" if at is None else _when(at, by))
+
+
 def _reasons(words: Iterable[str]) -> dict[str, tuple[str, str, str]]:
     """`REASONS`, and behind them those of `words` that this command does not know. Of such a
     one it says the word."""
@@ -236,11 +280,15 @@ def _reasons_of(aside: dict[str, int]) -> str:
 
 
 def _task(args: argparse.Namespace) -> int:
-    if args.mine or args.chat or args.wait is not None or args.done or args.wrong:
+    if (args.mine or args.chat or args.wait is not None or args.done or args.wrong or args.draft
+            or args.back is not None):
         return _change(args)
     with _records(args.job) as store:
-        by = clock.of(store, args.job)
+        by, now = clock.of(store, args.job), time.time()
         task = store.tasks.task(args.job, args.task)
+        looks = store.looks.today(args.job, now)
+        if looks["asked_at"] is not None:
+            task["standing"] = store.looks.standing(args.job, task["id"], now)
     if args.json:
         print(json.dumps(task, indent=2))
         return 0
@@ -273,8 +321,36 @@ def _task(args: argparse.Namespace) -> int:
         _say(f"This is part of task {task['part_of']} and goes where that one goes. "
              f"`jobos server task {args.job} {task['id']} --mine` makes it a task of its own.")
     _say_drafts(task, by)
+    if looks["asked_at"] is not None and task["part_of"] is None:
+        _say_looks(task, _stopped(looks, by), f"`jobos server task {args.job} {task['id']}")
     _say_whose(by)
     return 0
+
+
+def _say_looks(task: dict, stopped: str, command: str) -> None:
+    """Print why a task has no reply yet and how to ask for one, or what the person said of the
+    reply that awaits them and how to send it back. Only somebody whose agent looks at the chats by
+    itself reads that. `stopped` says since when no agent asks for work."""
+    ready = [draft for draft in task["drafts"]
+             if draft["state"] == "ready" and draft["gone"] is None]
+    stands, back = task["standing"] or {}, ready[0]["back"] if ready else None
+    why = stopped if stands.get("word") == "nobody" else stands.get("sentence", "")
+    if ready:
+        if back or why:
+            said = (f"You sent it back: \"{_line(back['word'])}\"." if back else
+                    "You asked for another reply.")
+            _say(f"{said} {why}".rstrip())
+        _say(f"{command} --back \"shorter\"` sends it back, with a word on what should be "
+             "different.")
+        return
+    if task["drafts"]:
+        _say()
+    if why:
+        _say(f"{WANTED} {why}" if stands.get("asked") and stands["word"] != "asked" else why)
+    elif task["state"] == "working":
+        _say("It is with your agent.")
+    if task["state"] in ("new", "yours", "ready") and not stands.get("asked"):
+        _say(f"{command} --draft` asks for a reply.")
 
 
 def _say_drafts(task: dict, by: clock.Clock) -> None:
@@ -401,6 +477,8 @@ def _change(args: argparse.Namespace) -> int:
         elif args.wrong:
             task = drafts.wrong(store, args.job, args.task, time.time(), "command")
             said = f"Noted: the reply to task {task['id']} was wrong."
+        elif args.draft or args.back is not None:
+            task, said = _asked_for(store, args)
         elif args.done:
             task, before = _closed(store, args, "done")
             said = before or f"Task {task['id']} is done."
@@ -410,6 +488,19 @@ def _change(args: argparse.Namespace) -> int:
             said = f"In the chat {title} {_CHAT[args.chat]}"
     _say(json.dumps(task, indent=2) if args.json else said)
     return 0
+
+
+def _asked_for(store: Store, args: argparse.Namespace) -> tuple[dict, str]:
+    """Ask for a reply to a task, or send its last one back with a word. -> the task, and what is
+    said of it: where no agent asks for work the records keep that until one does."""
+    if args.back is not None and not _line(args.back):
+        raise ValueError("--back takes a word on what should be different")
+    now, by = time.time(), clock.of(store, args.job)
+    task = drafts.ask(store, args.job, args.task, args.back, now, "command")
+    if task["state"] == "working":
+        return task, f"Task {task['id']} is with your agent{' again' if args.back else ''}."
+    stopped = _stopped(store.looks.today(args.job, now), by)
+    return task, f"{stopped} Task {task['id']} is looked at first once one does."
 
 
 def _closed(store: Store, args: argparse.Namespace, why: str, note: str = "") -> tuple[dict, str]:
@@ -530,6 +621,11 @@ def _stands(task: dict) -> str:
         return "a reply is ready"
     if task["state"] == "aside":
         return ""
+    stands = task.get("standing")
+    if stands and stands["word"] != "nobody":
+        return stands["sentence"]
+    if stands and stands.get("asked"):      # that no agent asks for work stands under the list
+        return WANTED
     if task["missing"]:
         return "something is missing"
     return f"to do{_due(task)}" if task["to_do"] else ""
@@ -580,6 +676,9 @@ def _became(draft: dict, task: dict, by: clock.Clock) -> str:
         return _SENT.get(how, f"sent ({how})")
     if any(one["sent"] for one in task["drafts"] if one["round"] == draft["round"]):
         return "not taken"
+    if draft["back"]:
+        return (f"you sent it back {_when(draft['back']['at'], by)}: "
+                f"\"{_line(draft['back']['word'])}\"")
     # A draft stops waiting when a newer one takes its place, when its task is closed, or when
     # that goes elsewhere, as it does when the person takes it.
     newest = draft["round"] == task["drafts"][-1]["round"]
