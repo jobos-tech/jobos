@@ -66,7 +66,7 @@ final class Browsers {
     private var asking: Set<pid_t> = []
     private var silent: [pid_t: Silent] = [:]
     private var refused: [String: Double] = [:]     // by the application, until when
-    private var allowed: Set<String> = []           // those that answered, and refused not since
+    private var allowed: Set<String> = []           // those that have answered once
 
     /// `last` is what `states` was when this program ran before.
     init(_ clock: @escaping () -> Double, last: [String: String] = [:], _ ask: @escaping Ask) {
@@ -176,7 +176,6 @@ final class Browsers {
             switch answer {
             case .refused:
                 refused[app] = clock() + Browsers.refusedFor
-                allowed.remove(app)
                 return
             case .titles(let titles):
                 for (number, title) in titles where !title.isEmpty {

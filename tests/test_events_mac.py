@@ -23,17 +23,19 @@ NORMAL, PRIVATE = "normal", "incognito"
 # -- which window it is ----------------------------------------------------------------------------
 
 HERE, THERE = [100, 100, 900, 600], [150, 150, 900, 600]
+STRIP = [15, 489, 120, 132]     # where macOS lists a window that Stage Manager has at the side
 
 
-def kinds(says, told, there, found, known=()):
+def kinds(says, told, there, found, known=(), later=()):
     """One answer of a browser. `told` has its windows as it tells them, and `there` those of its
     process in macOS's list, each with its number. `known` has the kinds of those that were known
     before, and `found` the ones that are known now of all the others. A `sheet` is none of the
-    browser's windows, and one that is not in `found` is not known yet."""
+    browser's windows, and one that is not in `found` is not known yet. Those of `later` have come
+    after the browser was asked."""
     known = dict(known)
     return {"case": says, "told": told, "there": there,
             "known": {str(number): kind for number, kind in known.items()},
-            "open": [number for number, _, _ in there if number not in known],
+            "open": [number for number, _, _ in there if number not in (*known, *later)],
             "kinds": {str(number): kind for number, kind in found.items()}}
 
 
@@ -47,11 +49,13 @@ KINDS = [
           [["guest", HERE, "Mail"], ["", THERE, "News"]],
           [[2, HERE, "Mail"], [1, THERE, "News"]], {2: "private", 1: "private"}),
     kinds("a place can be a point off, as macOS rounds it",
-          [[PRIVATE, [101, 99, 900, 600], "Mail"]], [[2, HERE, "Mail"]], {2: "private"}),
-    kinds("and no more than that", [[PRIVATE, [102, 100, 900, 600], "Mail"]],
-          [[2, HERE, "Mail"]], {}),
-    kinds("another size at the same corner is another place",
-          [[PRIVATE, [100, 100, 900, 602], "Mail"]], [[2, HERE, "Mail"]], {}),
+          [[PRIVATE, [101, 99, 900, 600], "Mail (3)"]], [[2, HERE, "Mail (2)"]], {2: "private"}),
+    kinds("and no more than that", [[PRIVATE, [102, 100, 898, 600], "Mail (3)"]],
+          [[2, HERE, "Mail (2)"]], {}),
+    kinds("another height at the same corner is another place",
+          [[PRIVATE, [100, 100, 900, 602], "Mail (3)"]], [[2, HERE, "Mail (2)"]], {}),
+    kinds("and so is another width",
+          [[PRIVATE, [100, 100, 902, 600], "Mail (3)"]], [[2, HERE, "Mail (2)"]], {}),
     kinds("two at one place are told apart by their titles",
           [[PRIVATE, HERE, "Mail"], [NORMAL, HERE, "News"]],
           [[2, HERE, "Mail"], [1, HERE, "News"]], {2: "private", 1: "ordinary"}),
@@ -74,6 +78,13 @@ KINDS = [
           [[PRIVATE, HERE, "Mail"], [NORMAL, HERE, "News"], [NORMAL, HERE, "Mail"]],
           [[3, HERE, "Mail"], [1, HERE, "News"], [2, HERE, "Mail"]], {3: "private"},
           {1: "ordinary", 2: "ordinary"}),
+    kinds("a known one stands for the one of its kind that has its title",
+          [[NORMAL, HERE, "News"], [NORMAL, HERE, "Mail"], [PRIVATE, HERE, "Mail"]],
+          [[1, HERE, "Mail"], [2, HERE, "Mail"], [4, HERE, "News"]],
+          {2: "private", 4: "ordinary"}, {1: "ordinary"}),
+    kinds("and for the one of its kind where its title has changed meanwhile",
+          [[PRIVATE, HERE, "Mail"], [NORMAL, HERE, "Maps"]],
+          [[2, HERE, "Maps"], [1, HERE, "News"]], {2: "private"}, {1: "ordinary"}),
     kinds("one that the browser does not have is a sheet or the like",
           [[NORMAL, HERE, "News"]], [[3, THERE, "Open"], [1, HERE, "News"]], {3: "sheet"},
           {1: "ordinary"}),
@@ -81,10 +92,56 @@ KINDS = [
           [[NORMAL, HERE, "News"]], [[3, HERE, "Open"], [1, HERE, "News"]], {3: "sheet"},
           {1: "ordinary"}),
     kinds("it is not known for one while a window of the browser is nowhere: that one can be on "
-          "its way", [[NORMAL, HERE, "News"], [PRIVATE, [400, 400, 900, 600], "Mail"]],
-          [[2, THERE, "Mail"], [1, HERE, "News"]], {}, {1: "ordinary"}),
-    kinds("nor while a known one is on its way", [[NORMAL, [90, 90, 900, 600], "News"]],
-          [[3, THERE, "Open"], [1, HERE, "News"]], {}, {1: "ordinary"}),
+          "its way", [[NORMAL, HERE, "News"], [PRIVATE, [400, 400, 900, 600], "Mail (3)"]],
+          [[2, THERE, "Mail (2)"], [1, HERE, "News"]], {}, {1: "ordinary"}),
+    kinds("nor while the browser has that one where a known one is",
+          [[NORMAL, HERE, "News"], [PRIVATE, HERE, "Mail (3)"]],
+          [[1, HERE, "News"], [2, THERE, "Mail (2)"]], {}, {1: "ordinary"}),
+    kinds("nor while a known one is on its way with another title",
+          [[NORMAL, [90, 90, 900, 600], "News"]],
+          [[3, THERE, "Open"], [1, HERE, "Maps"]], {}, {1: "ordinary"}),
+    kinds("nor is one known for an ordinary one while a private one is nowhere: that one can have "
+          "come to the place of the other",
+          [[PRIVATE, THERE, "Mail"], [NORMAL, HERE, "News"]],
+          [[2, HERE, "Mail (2)"], [1, HERE, "News"]], {}),
+    kinds("one that is known stands for itself by its title where it is on its way",
+          [[PRIVATE, [140, 150, 900, 600], "Mail"], [NORMAL, HERE, "News"]],
+          [[2, THERE, "Mail"], [1, HERE, "News"]], {1: "ordinary"}, {2: "private"}),
+    kinds("with another title it can be another one that is",
+          [[PRIVATE, [140, 150, 900, 600], "Mail"], [NORMAL, HERE, "News"]],
+          [[2, THERE, "Maps"], [1, HERE, "News"]], {}, {2: "private"}),
+    kinds("and with the title of a window of the other kind too",
+          [[PRIVATE, [140, 150, 900, 600], "Mail"], [NORMAL, HERE, "News"]],
+          [[4, THERE, "Mail"], [1, HERE, "News"]], {}, {4: "ordinary"}),
+    kinds("an ordinary one that is nowhere hinders neither",
+          [[NORMAL, [400, 400, 900, 600], "Maps"], [NORMAL, HERE, "News"],
+           [PRIVATE, THERE, "Mail"]],
+          [[4, [500, 400, 900, 600], "Chat"], [1, HERE, "News"], [2, THERE, "Mail"]],
+          {1: "ordinary", 2: "private"}),
+    kinds("a window that is on its way is known by its title",
+          [[NORMAL, [400, 400, 900, 600], "Maps"], [PRIVATE, [90, 90, 900, 600], "Mail"]],
+          [[4, HERE, "Maps"], [2, THERE, "Mail"]], {2: "private"}),
+    kinds("two that change places are not known while their titles say another thing than that",
+          [[PRIVATE, HERE, "Mail"], [NORMAL, THERE, "News"]],
+          [[2, THERE, "Mail"], [1, HERE, "News"]], {}),
+    kinds("the same title at both places says nothing",
+          [[PRIVATE, HERE, "Mail"], [NORMAL, THERE, "Mail"]],
+          [[2, HERE, "Mail"], [1, THERE, "Mail"]], {2: "private", 1: "ordinary"}),
+    kinds("Stage Manager has windows at the side, which are at no place of the answer: a private "
+          "one is known by its title", [[PRIVATE, HERE, "Mail"], [NORMAL, THERE, "News"]],
+          [[2, STRIP, "Mail"], [1, STRIP, "News"]], {2: "private"}),
+    kinds("then an ordinary one is too", [[PRIVATE, HERE, "Mail"], [NORMAL, THERE, "News"]],
+          [[2, STRIP, "Mail"], [1, STRIP, "News"]], {1: "ordinary"}, {2: "private"}),
+    kinds("not while a private one has the same title",
+          [[NORMAL, HERE, "Mail"], [PRIVATE, THERE, "Mail"]],
+          [[1, STRIP, "Mail"], [2, THERE, "Mail"]], {2: "private"}),
+    kinds("a private one at the side does not stand for a new one with its title",
+          [[PRIVATE, THERE, "Mail"], [PRIVATE, HERE, "Mail"], [NORMAL, HERE, "News"]],
+          [[2, STRIP, "Mail"], [5, THERE, "Mail"], [1, HERE, "News"]],
+          {5: "private", 1: "ordinary"}, {2: "private"}),
+    kinds("one that came after the question is not known by the answer",
+          [[NORMAL, HERE, "News"]], [[2, HERE, "Mail"], [1, HERE, "News"]], {1: "ordinary"},
+          later=[2]),
     kinds("a window in the Dock is in both lists, and hinders nobody",
           [[NORMAL, HERE, "News"], [PRIVATE, [400, 400, 900, 600], "Mail"]],
           [[3, THERE, "Open"], [1, HERE, "News"], [2, [400, 400, 900, 600], "Mail"]],
@@ -97,16 +154,16 @@ KINDS = [
 
 def tells(app, title, number, mode=None, box=HERE, **more):
     """A window of such a browser. The browser calls its kind `mode`, and without that it is none
-    that the browser counts among its windows. With `told_box` among the rest the browser tells
-    another place of it than macOS's list has."""
-    told_box = more.pop("told_box", box)
-    return {**mac.window(app, box, title=title, **more), "number": number, "mode": mode,
-            "told_box": told_box}
+    that the browser counts among its windows. With `told_box` or `told_title` among the rest the
+    browser tells another place or title of it than macOS's list has."""
+    told = {"told_box": more.pop("told_box", box), "told_title": more.pop("told_title", title)}
+    return {**mac.window(app, box, title=title, **more), "number": number, "mode": mode, **told}
 
 
 PAGE = tells(GNU, "News", 1, NORMAL, front=True)
 SECRET = tells(GNU, "Mail", 2, PRIVATE, THERE, front=True)
 SHEET = tells(GNU, "Open", 3, None, THERE)
+ELSEWHERE = {"told_box": [140, 150, 900, 600], "told_title": "Loading"}
 WITHOUT_SECRET = {"cut": [GNU], "keeps": {GNU: [1]}}
 FILLS = mac.window(EDITOR, WHOLE, title="Letter")
 
@@ -173,6 +230,16 @@ STORIES = [
           [browses(SECRET, PAGE, answers={GNU: "refused"}), (20.0, {"answers": {GNU: 0.02}})],
           None, 31.0, wants=True, asked=[[0.0, GNU, [1, 2]], [30.1, GNU, [1, 2]]],
           browsers={EMU: "open", GNU: "allowed"}),
+    story("it is asked at once where others are to be asked than before",
+          [browses(SECRET, PAGE, answers={GNU: "refused"}),
+           (5.0, {"list": {**TELLS, "events": [GNU]}})],
+          None, 9.0, asked=[[0.0, GNU, [1, 2]], [5.0, GNU, [1, 2]]], browsers={GNU: "refused"}),
+    story("and not where the list is the same in that",
+          [browses(SECRET, PAGE, answers={GNU: "refused"}),
+           (5.0, {"list": {**TELLS, "apps": [EDITOR]}})], None, 9.0, asked=[[0.0, GNU, [1, 2]]]),
+    story("one that has ended before it answered is refused as it was",
+          [browses(PAGE, answers={GNU: "gone"})], None, 0.09, last={GNU: "refused"},
+          browsers={EMU: "open", GNU: "refused"}),
     story("what macOS answered last holds for a browser that does not run",
           [browses(listed=TELLS, running=[EDITOR])], None, 2.0, asked=[],
           last={GNU: "refused", EMU: "allowed"}, browsers={EMU: "allowed", GNU: "refused"}),
@@ -184,20 +251,32 @@ STORIES = [
     story("before the person has said yes nobody is asked, and the windows are like all others",
           [browses(PAGE, listed=LISTED), *stream(0.05, 1.95), shows(1.0, SECRET, PAGE)],
           written(0.05, 1.95), 1.99, wants=False, looks=2, asked=[], browsers={}),
-    story("a window that is moved is asked about until both have one place for it",
+    story("a window that is moved is known at once by its title",
           [browses(PAGE), *stream(0.05, 1.95),
-           shows(1.0, tells(GNU, "Maps", 4, NORMAL, THERE, told_box=[140, 150, 900, 600]), PAGE),
+           shows(1.0, tells(GNU, "Maps", 4, NORMAL, THERE, told_box=HERE), PAGE)],
+          written(0.05, 0.95) + written(1.05, 1.95), 1.99, wants=False,
+          asked=[[0.0, GNU, [1]], [1.0, GNU, [4]]]),
+    story("where that changes as well it is asked about until both have one place for it",
+          [browses(PAGE), *stream(0.05, 1.95),
+           shows(1.0, tells(GNU, "Maps", 4, NORMAL, THERE, **ELSEWHERE), PAGE),
            shows(1.25, tells(GNU, "Maps", 4, NORMAL, THERE), PAGE)],
           written(0.05, 0.95) + written(1.35, 1.95), 1.99, wants=False,
           asked=[[0.0, GNU, [1]], [1.0, GNU, [4]], [1.15, GNU, [4]], [1.3, GNU, [4]]]),
     story("one that is moved for longer is left out until then, and asked about once a second in "
           "the end",
           [browses(PAGE), *stream(0.05, 3.95), (1.72, WITHOUT_SECRET),
-           shows(1.0, tells(GNU, "Maps", 4, NORMAL, THERE, told_box=[140, 150, 900, 600]), PAGE),
+           shows(1.0, tells(GNU, "Maps", 4, NORMAL, THERE, **ELSEWHERE), PAGE),
            shows(2.5, tells(GNU, "Maps", 4, NORMAL, THERE), PAGE)],
           written(0.05, 0.95) + written(1.85, 3.95), 3.99, wants=True, asked=[
               [0.0, GNU, [1]], *([round(1 + 0.15 * times, 2), GNU, [4]] for times in range(10)),
               [3.4, GNU, [4]]]),
+    story("a private window that comes to the place of an ordinary one while both are new is not "
+          "taken for that one",
+          [browses(tells(GNU, "Mail", 2, PRIVATE, front=True, **ELSEWHERE),
+                   tells(GNU, "News", 1, NORMAL)),
+           shows(0.1, tells(GNU, "Mail", 2, PRIVATE, front=True), tells(GNU, "News", 1, NORMAL)),
+           *stream(0.05, 1.95), (0.42, WITHOUT_SECRET)],
+          written(0.55, 1.95), 1.99, wants=False, now=now(1.99, ["Gnu (private)"], 0.2)),
     story("a private and an ordinary one that nobody can tell apart are both left out",
           [browses(tells(GNU, "Mail", 2, PRIVATE, front=True), tells(GNU, "Mail", 4, NORMAL)),
            (0.72, {"cut": [GNU], "keeps": {GNU: []}}), *stream(0.05, 1.95)],
@@ -205,6 +284,12 @@ STORIES = [
     story("a sheet is none of its windows and holds the film for a second",
           [browses(PAGE), *stream(0.05, 4.55), shows(1.0, SHEET, PAGE)],
           written(0.05, 0.95) + written(2.05, 4.55), 4.59, wants=False, now=now(4.59)),
+    story("one that was taken for a sheet is left out where the browser has it after all and "
+          "nobody can say yet which it is",
+          [browses(PAGE), *stream(0.05, 2.95), shows(1.0, tells(GNU, "Mail", 2, box=THERE), PAGE),
+           shows(1.15, tells(GNU, "Mail", 2, PRIVATE, THERE, **ELSEWHERE), PAGE),
+           (1.72, WITHOUT_SECRET)], written(0.05, 0.95) + written(1.85, 2.95), 2.99, wants=False,
+          now=now(2.99, ["Gnu (perhaps private)"], 1.5)),
     story("beside a private window it is not let through, because it can be that one's",
           [browses(SECRET, PAGE), (0.0, WITHOUT_SECRET), shows(1.0, SHEET, SECRET, PAGE)],
           [[0.25, "single"]], 4.0, wants=False),

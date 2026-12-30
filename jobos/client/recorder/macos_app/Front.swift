@@ -1061,13 +1061,14 @@ func screens(_ one: [String: Any]) -> [Box]? {
 /// `hears` is whether macOS lets the program hear what windows say to a screen reader. Without that
 /// word it does not. A window can have what it `says` there, and an answer has what was so when the
 /// question came. A browser that is asked by an Apple Event has `mode` for each of its windows and,
-/// where it is not the one in the list, the place `told_box`. That answer has what is so when it
-/// comes. `answers` has for an application how many seconds it takes for one from then on, a
-/// fiftieth without that word. With null it gives none, which is known after `answerSeconds` or
-/// `eventSeconds`, and with "refused" it answers that macOS does not let the program ask it. `last`
-/// has what macOS had said of the browsers before. The story's answer has each question as
-/// `asked`: its moment, the application and the windows. `browsers` in it is what holds for them in
-/// the end, and `looked` how often it was looked up whether macOS lets the program hear the titles.
+/// where they are not those in the list, the place `told_box` and the title `told_title`. That
+/// answer has what is so when it comes. `answers` has for an application how many seconds it takes
+/// for one from then on, a fiftieth without that word. With null it gives none, which is known
+/// after `answerSeconds` or `eventSeconds`. With "refused" it answers that macOS does not let the
+/// program ask it, and with "gone" that its process has ended. `last` has what macOS had said of
+/// the browsers before. The story's answer has each question as `asked`: its moment, the
+/// application and the windows. `browsers` in it is what holds for them in the end, and `looked`
+/// how often it was looked up whether macOS lets the program hear the titles.
 ///
 /// Where the case has several `screens`, a step with `of` is for the screen with that number alone:
 /// its picture, or the filter of its stream. In the film the number then stands behind the moment,
@@ -1097,7 +1098,8 @@ func filmed(_ one: [String: Any]) -> [String: Any] {
         let says = says.filter { windows.contains($0.key) }
         answers.append((now + (seconds ?? (byEvent ? eventSeconds : Double(answerSeconds))), {
             let all = tells[process] ?? ([], [])
-            then(way is String ? .refused : seconds == nil ? .nothing
+            then(way as? String == "gone" ? .gone : way is String ? .refused
+                 : seconds == nil ? .nothing
                  : byEvent ? .windows(all.told, there: all.there) : .titles(says))
         }))
     }
@@ -1148,7 +1150,8 @@ func filmed(_ one: [String: Any]) -> [String: Any] {
                         There(number: one.number, box: one.box, title: one.title))
                     if let mode = $0["mode"] as? String {
                         let place = Window(["box": $0["told_box"] as Any]).box
-                        tells[one.process]!.told.append(Told(mode, place, one.title))
+                        let title = $0["told_title"] as? String ?? one.title
+                        tells[one.process]!.told.append(Told(mode, place, title))
                     }
                     return one
                 }

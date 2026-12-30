@@ -13,7 +13,7 @@
 // for that). An event goes to a process and never to the name of an application, so it starts none.
 //
 // The browser does not know the number that a window has in macOS's list. So its place says which
-// one it is, and its title where two windows have the same place (`kinds`).
+// one it is, and its title where the place does not (`kinds`).
 
 import AppKit
 
@@ -36,9 +36,15 @@ struct There {
 /// `there` those of its process that macOS had in its list after that. `known` says what a window
 /// was known for before.
 ///
+/// A window is found in the list by its place. By its title it is where two have one place, and
+/// where it is at none that the browser tells: Stage Manager lists those at the side of the screen
+/// with the place of their small picture. A window can also be moved between the answer and the
+/// list. So none is taken for an ordinary one while a private one of the answer is `lost`, and for
+/// nothing while its title is that of a window of the other kind elsewhere.
+///
 /// `nothingYet` stands for one that the browser does not count among its windows, as a sheet or a
-/// message. That is known only where each window of the answer is found in the list: one that is
-/// being moved is at another place there. A window that is not known is not in the answer.
+/// message, which is known only where none is lost. A window that is not known is not in what this
+/// returns.
 func kinds(_ open: Set<CGWindowID>, _ told: [Told], _ there: [There],
            _ known: (CGWindowID) -> Said?) -> [CGWindowID: Said] {
     /// Both round to whole points, and not always to the same one.
@@ -47,28 +53,39 @@ func kinds(_ open: Set<CGWindowID>, _ told: [Told], _ there: [There],
             && abs(one.left + one.width - other.left - other.width) < 2
             && abs(one.top + one.height - other.top - other.height) < 2
     }
-    var rest = told
+    let new = there.filter { known($0.number) == nil }
+    func isLost(_ told: Told) -> Bool { !new.contains { same($0.box, told.box) } }
     // Those that are known stand for themselves, and what is left is of the others.
-    for one in there {
-        guard let what = known(one.number) else { continue }
+    var rest = told, away: [There] = []
+    for one in there where known(one.number) != nil {
+        let isPrivate = known(one.number) == .itIsPrivate
         let places = rest.indices.filter {
-            rest[$0].isPrivate == (what == .itIsPrivate) && same(rest[$0].box, one.box)
+            rest[$0].isPrivate == isPrivate && same(rest[$0].box, one.box)
         }
         if let place = places.first(where: { rest[$0].title == one.title }) ?? places.first {
             rest.remove(at: place)
-        }
+        } else { away.append(one) }
     }
-    let new = there.filter { known($0.number) == nil }
-    let isEachFound = rest.allSatisfy { one in new.contains { same($0.box, one.box) } }
+    for one in away {
+        let isPrivate = known(one.number) == .itIsPrivate
+        if let place = rest.firstIndex(where: {
+            $0.isPrivate == isPrivate && $0.title == one.title && isLost($0)
+        }) { rest.remove(at: place) }
+    }
+    let lost = rest.filter(isLost)
     var found: [CGWindowID: Said] = [:]
     for one in new where open.contains(one.number) {
         let here = rest.filter { same($0.box, one.box) }
-        if here.isEmpty && isEachFound { found[one.number] = .nothingYet }
+        if here.isEmpty && lost.isEmpty { found[one.number] = .nothingYet }
         let isOneKind = Set(here.map(\.isPrivate)).count == 1
-        let fits = isOneKind ? here : here.filter { $0.title == one.title }
-        if Set(fits.map(\.isPrivate)).count == 1 {
-            found[one.number] = fits[0].isPrivate ? .itIsPrivate : .ordinary
-        }
+        let fits = isOneKind ? here
+            : (here.isEmpty ? lost : here).filter { $0.title == one.title }
+        guard Set(fits.map(\.isPrivate)).count == 1, let isPrivate = fits.first?.isPrivate,
+              here.contains(where: { $0.title == one.title }) || !rest.contains(where: {
+                  $0.title == one.title && $0.isPrivate != isPrivate
+              }) else { continue }
+        if isPrivate { found[one.number] = .itIsPrivate }
+        else if !lost.contains(where: \.isPrivate) { found[one.number] = .ordinary }
     }
     return found
 }
