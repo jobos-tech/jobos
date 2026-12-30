@@ -402,7 +402,22 @@ class AtTheComputer(beforehand.Case, Told):
         self.noted((13 * P, NOTES), end=14 * P)
         self.assertEqual(self.after()[1],
                          "Deleted on the server: the log of the windows of that time.")
-        self.assertEqual(self.after()[1], "The server had nothing of that time.")
+        self.assertEqual(self.after()[1], "The server has nothing of that time.")
+
+    def test_a_server_that_was_asked_before_is_not_said_to_have_had_nothing(self):
+        """The recorder can have asked for the same deletion while the command was at work. Only its
+        answer counted the log, so this one says what holds whoever has asked first."""
+        self.first, self.last = T0 + 13 * P, T0 + 14 * P
+        self.noted((13 * P, NOTES), end=14 * P)
+        clears = deletions.delete
+
+        def beside(dirs, entry):
+            done = clears(dirs, entry)
+            self.assertEqual(self.api().delete(entry.id, entry.first, entry.last)["windows"], 1)
+            return done
+        with mock.patch.object(deletions, "delete", beside):
+            self.assertEqual(self.after()[1], "The server has nothing of that time.")
+        self.assertEqual(len(self.store.deletions("acme")), 1, "both have asked for the same one")
 
     def test_the_server_counts_what_there_was_for_the_first_answer_alone(self):
         """Once they are gone nobody can count them any more."""
@@ -495,7 +510,7 @@ class TheWords(unittest.TestCase):
                                                      f"words read from it, {when}."),
                 ({"removed": None, "recordings": 0, "windows": 2},
                  f"Deleted on the server: {log} of that time."),
-                ({"removed": None, "recordings": 0}, "The server had nothing of that time.")):
+                ({"removed": None, "recordings": 0}, "The server has nothing of that time.")):
             with self.subTest(counts):
                 answer = {"recordings": 2, "bytes": 2000, "unfinished": 0,
                           "removed": {"from": T0, "to": T0 + P - 1}, **dict.fromkeys(COUNTS, 0)}

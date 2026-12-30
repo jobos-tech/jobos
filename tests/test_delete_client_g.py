@@ -251,7 +251,7 @@ class TheAnswer(support.Computer):
         self.assertEqual((status, err), (1, (
             "jobos: the server has not removed everything of it yet: 2 things are left, and it "
             "goes on with them by itself.\n")))
-        self.assertNotIn("The server had nothing of that time", out, "it had no recording of it")
+        self.assertNotIn("The server has nothing of that time", out, "it had no recording of it")
         self.assertEqual((self.entry().here, self.entry().request, self.entry().answer["number"]),
                          (False, deletions.WAITING, 1))
         stretch = self.at(FIRST), self.at(LAST)

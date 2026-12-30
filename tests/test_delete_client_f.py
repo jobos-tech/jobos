@@ -211,7 +211,7 @@ class ADeletionWithoutTheRing(Settings):
                 self.assertIn("What is deleted here and on the server can reach from "
                               f"{self.at(T0)} to {self.at(LAST + 10)}. ", self.question)
                 self.assertNotIn("Nothing of that time was on this computer", out)
-                self.assertIn("The server had nothing of that time.\n", out, "which was asked")
+                self.assertIn("The server has nothing of that time.\n", out, "which was asked")
                 self.assertEqual((status, err), (1, (
                     "jobos: what this computer recorded of that time can still be on it, because "
                     f"its ring is not found now. {why} The deletion is written down: nothing of "

@@ -340,9 +340,9 @@ class ADeletion(support.Computer):
                          "Deleted: what was recorded from 14:05 to 14:21, here and on the server; "
                          "1 promise leaves the list of tasks.")
         out = ("Deleted here: the log of the windows of that time.\n"
-               "The server had nothing of that time.\nRecording goes on.\n")
+               "The server has nothing of that time.\nRecording goes on.\n")
         self.assertEqual(icon_menu._word("delete 15m", 0, out, "")[1],
-                         "Deleted here: the log of the windows of that time. The server had "
+                         "Deleted here: the log of the windows of that time. The server has "
                          "nothing of that time.")
 
     def test_a_computer_without_a_server_has_deleted_it_here(self):
@@ -356,7 +356,7 @@ class ADeletion(support.Computer):
             (self.root / one).unlink()
         self.server.kept.clear()
         self.assertEqual(self.word(), ("JobOS", "Nothing of that time was on this computer. The "
-                                                "server had nothing of that time."))
+                                                "server has nothing of that time."))
         pairing.clear(self.dirs)
         title, text = self.word(status=1)
         self.assertEqual(title, "JobOS has not deleted everything")

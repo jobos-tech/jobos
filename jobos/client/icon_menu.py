@@ -487,7 +487,7 @@ def _answers(err: str) -> str:
         if question in err)
 
 
-_CAME_OF_IT = "Deleted ", "Nothing of that time ", "The server had nothing "
+_CAME_OF_IT = "Deleted ", "Nothing of that time ", "The server has nothing "
 """How the lines of `jobos client delete` begin that say what it has deleted, here and on the
 server."""
 

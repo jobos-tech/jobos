@@ -721,11 +721,13 @@ def _with_them(recordings: int, log: object, words: object = None) -> str:
 def _what_went_there(answer: dict, now: float, job: str = "JOB") -> str:
     """What a server has deleted, as its answer to the request counts it. `job` is what the job is
     called in the commands that show more of it. The server of an older JobOS counts neither the
-    `windows` nor the `promises`, the `tasks` or the recordings `with_words`."""
+    `windows` nor the `promises`, the `tasks` or the recordings `with_words`, and no server counts
+    them for a request that it is given once more. So the log of the windows can have gone without
+    a word in the answer, and where that names nothing, only what is there now is told."""
     span = answer.get("removed")
     if not isinstance(span, dict):
         return ("Deleted on the server: the log of the windows of that time."
-                if answer.get("windows") else "The server had nothing of that time.")
+                if answer.get("windows") else "The server has nothing of that time.")
     beside = _with_them(answer["recordings"], answer.get("windows"), answer.get("with_words"))
     said = [f"Deleted on the server: {beside} "
             f"{describe.moment(span['from'], now)} to {describe.moment(span['to'], now)}"]

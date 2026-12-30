@@ -127,7 +127,7 @@ class BesideARecorder(Deletes):
             status, out, err = self.delete("--last", "10m")
         self.assertEqual((status, err), (0, ""))
         self.assertEqual(out, "\n" + self.here(2, T0 + 900, NOW - 1)
-                         + "The server had nothing of that time.\n" + FOR_A_DELETION + LOGS,
+                         + "The server has nothing of that time.\n" + FOR_A_DELETION + LOGS,
                          "the first one's pause, which the recorder ends when it runs again")
         self.assertEqual(self.in_the_ring(), self.before)
 
@@ -143,7 +143,7 @@ class BesideARecorder(Deletes):
                       self.question)
         self.assertEqual((status, err), (0, ""))
         self.assertEqual(out, "\n" + self.here(2, T0 + 900, NOW + 4)
-                         + "The server had nothing of that time.\n" + GOES_ON + LOGS)
+                         + "The server has nothing of that time.\n" + GOES_ON + LOGS)
         self.assertEqual(self.in_the_ring(), [*self.before, *self.within])
         self.assertEqual((self.server.asked[0]["from"], self.server.asked[0]["to"]), (first, last))
 
@@ -660,7 +660,7 @@ class TheQuestion(Deletes):
                       f"what is deleted on the server can reach from {self.at(T0 + 600)} to now. ",
                       self.question)
         self.assertEqual((status, self.in_the_ring()), (0, []))
-        self.assertIn("The server had nothing of that time.\n", out)
+        self.assertIn("The server has nothing of that time.\n", out)
         self.assertEqual(list(self.server.kept), [ring.segment_name("v", T0 + 620)])
 
     def test_nor_is_one_at_a_computer_that_is_not_paired(self):
