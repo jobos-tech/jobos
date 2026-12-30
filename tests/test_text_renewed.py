@@ -100,6 +100,13 @@ class OneRow(Case):
         self.assertEqual(self.lines(begun), [[line(KEY), line(KEY, top=220)],
                                              [line(key[60:], top=220)]])
 
+    def test_a_password_is_known_by_the_line_above_it_in_its_own_picture(self):
+        password = made.password(self.r)
+        begun = self.old(0, [line("Password"), line(password, top=240)], [line(password, top=240)])
+        self.texts.renew()
+        self.assertEqual(self.lines(begun), [[line("Password"), line(PASSWORD, top=240)],
+                                             [line(password, top=240)]])
+
     def test_one_without_anything_secret_is_not_written(self):
         begun = self.old(0, [line("Notes"), line("password: required", top=300)], [line("Other")])
         was = self.row(begun)

@@ -103,6 +103,27 @@ def private_key(r: random.Random, lines: int = 8, kind: str = "") -> list[str]:
             run(r, 42) + "==", f"{frame}END {kind}PRIVATE KEY{frame}"]
 
 
+def passwords(r: random.Random) -> dict[str, str]:
+    """One of each kind that people and programs make, by what there is in it beside small letters:
+    a digit, a sign, or a capital inside."""
+    year, number = r.randrange(2019, 2027), r.randrange(100, 9999)
+    one, two, three = r.sample(["maple", "harbor", "copper", "winter", "lantern", "orchid"], 3)
+    return {
+        "a word, a year and a sign": f"{one.title()}{year}!",
+        "two words, a number and a sign": f"{one.title()}{number}!{two}",
+        "a number between two words": f"{one}{number}{two}",
+        "a name and a year": f"{one}{year}",
+        "words and a number with hyphens": f"{one}-{two}-{number}",
+        "an underscore": f"{one}_{number}#{two}",
+        "digits for letters": f"{one[0]}4{one[1:]}3&{three}",
+        "an at sign": f"{one.title()}@{number}?{two.title()}",
+        "a capital inside": f"{one}{two.title()}",
+        "made by a program": run(r, 14),
+        "made by a program with signs": f"{run(r, 6)}%{run(r, 3)}={run(r, 4)}",
+        "made by a program with a sign first": f"%{run(r, 11)}",
+    }
+
+
 def password(r: random.Random) -> str:
     """One as a person makes it."""
     return f"{r.choice(['Maple', 'Harbor', 'Copper'])}{r.randrange(10, 99)}!lantern"

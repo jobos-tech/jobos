@@ -67,8 +67,6 @@ class WhatTheGuideSays(unittest.TestCase):
         lines, _ = fenced(self.section)
         self.assertEqual(scrub.cleaned(lines), lines)
         self.assertEqual([line for line in lines if scrub.unmarked(line) == line], [])
-        self.says("`password: sunshine` can be a sentence too")
-        self.assertEqual(scrub.cleaned(["password: sunshine"]), ["password: sunshine"])
 
     def test_how_long_it_takes_to_go_over_the_words_of_a_year(self):
         self.says("in a year of working days take a little more than half an hour")

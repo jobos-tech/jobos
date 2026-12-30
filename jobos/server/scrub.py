@@ -10,6 +10,11 @@ Nothing is left out because it looks like chance. The identifier of a commit, th
 the number of an order look like that too, and they are what a person searches for. So a password
 that stands somewhere without its name is not found.
 
+People seldom write `password=...`. They say it in a sentence, or put it below its name or into a
+command. Such lines speak of passwords as often without giving one: `password reset`, `Pass: 14`. So
+what follows has to look like one there (`_is_password`). A word of small letters does not, and it
+counts only where a line of a form has nothing else behind the name and its colon (`_is_phrase`).
+
 A recognizer misreads such text, because there is no word in it that would help. This is what the
 two built-in ones (`text_engines`) did with pictures of an editor, a terminal and a page of the web,
 and what the forms do about it:
@@ -33,7 +38,7 @@ import itertools
 import re
 from typing import Callable, Collection, Iterable, Iterator, NamedTuple
 
-FORMS = 3
+FORMS = 4
 """The number of the forms. Whoever has more left out raises it by one, and the server then goes
 over the lines that it keeps already (`screen_text.Texts.renew`)."""
 
@@ -46,11 +51,20 @@ SHORT = 8
 APART = 3
 """How many lines in a row can come between two parts of one key."""
 
+BELOW = 5
+"""How many lines can come between the name of a password and the password that stands below it."""
+
 PIECES = 3
 """How many pieces of a key are looked at in its line for one that tells that it goes on."""
 
 LONGEST = 1000
 """How many signs behind a quotation mark are looked at for the one that closes it."""
+
+MOST = 128
+"""How many signs a password has at the most where its looks have to tell that it is one."""
+
+BLOCK = 3
+"""How many lines of a private key tell what they are where neither of its two frames is there."""
 
 _MARK = re.compile(rf"\[(?:{'|'.join(KINDS)}) left out\]")
 
@@ -275,6 +289,24 @@ def _private_keys(lines: list[str]) -> Iterator[tuple[int, Span]]:
                 break
 
 
+_WHOLE_LINE = re.compile(r"\s*(?P<part>[A-Za-z0-9+/]{60,76}={0,2})\s*")
+
+
+def _blocks(lines: list[str]) -> Iterator[tuple[int, Span]]:
+    """The lines of a private key of which a pager shows the middle alone: `BLOCK` whole ones or
+    more, with up to `APART` other lines between two of them. A certificate and a picture have such
+    lines too, and nobody searches for these."""
+    block: list[tuple[int, Span]] = []
+    for number, line in enumerate(lines):
+        whole = _WHOLE_LINE.fullmatch(line)
+        if block and (number - block[-1][0] > APART + 1 or _FRAME.search(line)):
+            yield from block if len(block) >= BLOCK else ()
+            block = []
+        if whole and _mixed(whole["part"]):
+            block.append((number, (*whole.span("part"), Form("block of a key", KEY))))
+    yield from block if len(block) >= BLOCK else ()
+
+
 # The value behind a name
 
 _NAMES = {
@@ -287,8 +319,9 @@ _NAMES = {
     TOKEN: r"t[o0]ken|(?P<header>auth[o0]r[il1]zat[il1][o0]n)",
     KEY: r"(?:ap[il1]|access|secret|pr[il1]vate|auth|acc[o0]unt|master|s[il1]gn[il1]ng"
          r"|encrypt[il1][o0]n)[_ .-]?key|secret"}
-_HINTS = ("pass", "pwd", "kennw", "ntrase", "wachtw", "senha", "parol", "par0l", "hasl",
-          "has\u0142", "fre", "token", "t0ken", "secret", "key", "auth")
+_CALLS = ("pass", "pw", "kennw", "ntrase", "wachtw", "senha", "parol", "par0l", "hasl",
+          "has\u0142", "fre")
+_HINTS = (*_CALLS, "token", "t0ken", "secret", "key", "auth")
 
 # Between the two stand `=`, `:` or `>`, the signs that close the name, and those that open the
 # value. A recognizer can give a wide `:`. Behind an option of a command stands a blank alone.
@@ -387,6 +420,234 @@ def _named(line: str) -> Iterator[Span]:
             yield begin, begin, Form(f"name of a {kind}", kind)
         elif _GONE not in value and _is_value(value, kind, certain):
             yield begin, begin + len(value), Form(f"name of a {kind}", kind)
+
+
+# The password behind its name as a person writes it, in a chat, in notes and in a form
+
+# `pw` and `pass` are words of their own. `pass` is a verb and the result of a test as well.
+_NOUN = rf"(?:{_NAMES[PASSWORD]}|(?<![^\W_])pw)s?"
+_CALLED = rf"(?:{_NOUN}|(?<![^\W_])pass)"
+_FOR = (r"(?: ?\([^()]{1,40}\))?(?: (?:for|of|to|on|at|in|from|f\u00fcr|von|zu[mr]?|pour|d[eu]|para"
+        r"|per|di|voor|van|do|dla) (?:[^.:=!?]|\.(?=\w)){1,60}?)?")
+_IS = r"is|ist|lautet|est|es|\u00e9|\u00e8"       # in the languages of the names
+
+# What stands between the name and the password: a sign, `is`, a dash or a blank. In front of the
+# first two can stand what the password is for.
+_SAID = re.compile(
+    rf"(?i)(?:(?:{_NOUN}|(?<![^\W_])(?P<result>pass))[\"'\u201d\u2019*`]{{0,2}}{_FOR}"
+    r"(?:(?<!pass) ?[:=\uff1a]{1,2}\*{0,2} ?|(?<=pass)(?:[:=\uff1a]\*{0,2} ?| = )"
+    rf"| (?:{_IS}|(?:was |has been )?(?:set|changed|reset) to)"
+    r"(?: now| still)?(?: ?[:=\uff1a] ?| )|(?P<dash> (?:->?|[\u2013\u2014\u2192]) ))"
+    rf"|(?:set|change) (?:\w{{1,20}} ){{0,2}}{_NOUN} to "
+    rf"|{_NOUN}(?P<blank> )(?=[\"'`\u201c\u2018]?(?:[^\W_]|[!#$%&*+?@~])))"
+    r"(?P<quote>[\"'`\u201c\u2018])?")
+# `Change password - ...` is the title of a page.
+_OF_A_PAGE = re.compile(r"(?i)\W*(?:forgot|lost|reset|change|set)\b")
+# `login admin / ...`: the name of the user stands between. The other words also begin the path of a
+# page, as in `user stories / ...`.
+_LOGIN = re.compile(
+    r"(?i)(?:log[ -]?in|credentials?|creds?|(?P<path>user(?:[ -]?name)?|account|access"
+    rf"|{_CALLED}))(?:[:=]|(?: [\w-]{{1,40}}){{0,3}}:?) [\w.@+\\-]{{1,60}} / ")
+
+_ENDS = re.compile(r"^\W+|\W+$")
+_CAPITAL_INSIDE = re.compile(r"[a-z][A-Z]")
+_PARTS = re.compile("[A-Z]?[a-z]+|[A-Z]+")
+# One of these is a part of most names that variables and classes have for a password.
+_OF_A_PROGRAM = frozenset("""
+auth buffer dialog entry error field file get hash hashed input key label manager name pass passwd
+password prompt pwd string str text token type user username value
+""".split())
+_OF_A_TEST = re.compile(r"(?i:(?:.*[_./:-])?tests?[_./:-].*|.*[_./-]tests?)|[Tt]est[A-Z]\w*")
+_JOINED = re.compile(r"[\w./:-]*[_./:-][\w./:-]*")
+_MARKUP = re.compile(r"[\u00ab\u00bb\u201c-\u201f\u2018-\u201b\u2013\u2014<>\\]|=[\"']|&\w+;"
+                     r"|\{[\w.]+\}")
+# What has a digit or a sign too: an address of mail, the prompt of a terminal, a computer, a page
+# or a file by its name, a version, the number of a thing, the name of a person with a time behind
+# it, a measure, an option, and a program that keeps passwords.
+_ORDINARY = re.compile(
+    r"[\w.+-]+@[\w.-]+(?::.*)?|(?:[\w~()+-]+\.)+[A-Za-z]\w{0,4}(?::\d+)?(?:/.*)?"
+    r"|(?:[\w-]+\.){2,}[A-Za-z]\w*(?::\d+)?(?:/.*)?|[A-Za-z]{0,10}[ /-]?v?\d+(?:\.\d+)+[\w.+-]*"
+    r"|[A-Z]{1,6}-?\d+(?:-\d+)*|[A-Za-z]+\d{1,2}[:.]\d\d(?:[AaPp][Mm])?"
+    r"|\W?\d[\d.,:/x\u00d7-]*\W?[A-Za-z]{0,3}|-.*|1Password\d?")
+
+# The hash of a file, and an identifier.
+_HASH = re.compile(r"(?i)(?:\w{1,8}:)?(?:[0-9a-f]{32}(?:[0-9a-f]{8}|[0-9a-f]{32}|[0-9a-f]{96})?"
+                   r"|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})")
+
+
+def _is_password(text: str, alone: bool = False) -> bool:
+    """Whether `text` looks like a password by itself: it has a digit or a sign inside, or a capital
+    behind a small letter. A sign at one of its ends can be that of a sentence. `alone` says that
+    nothing around it tells that a password stands there, and then nothing else that has a digit or
+    a sign counts."""
+    if (not SHORT <= len(text) <= MOST or not any(map(str.isalnum, text))
+            or _MARKUP.search(text)):
+        return False
+    inside = _ENDS.sub("", text)
+    if _JOINS_WORDS.sub("", inside.replace("=", "-")).isalpha():
+        return (inside.isalpha() and _CAPITAL_INSIDE.search(inside) is not None
+                and _REFERENCE.match(text) is None
+                and _OF_A_PROGRAM.isdisjoint(map(str.lower, _PARTS.findall(inside))))
+    return _is_value(text, PASSWORD, False) and (not alone or _HASH.fullmatch(text) is None and (
+        _mixed(text) or _ORDINARY.fullmatch(text) is None))
+
+
+def _is_common(text: str) -> bool:
+    """Whether the names of products, tests, branches and pages look like this password too: letters
+    alone, or words and numbers that are joined."""
+    return text.isalpha() or _JOINED.fullmatch(text) is not None and not _mixed(text)
+
+
+def _password(line: str, begin: int, quote: str | None = None) -> str:
+    """What can be a password in a line from `begin` on: all up to the sign that closes `quote`, or
+    up to the next blank without what closes it, where that is not longer than `MOST`."""
+    end = line.find(_CLOSING.get(quote, quote), begin, begin + MOST + 1) if quote else -1
+    if end >= 0:
+        value = line[begin:end].rstrip(" ")
+        return value if _GONE not in value else ""
+    value = _VALUE.match(line, begin, begin + MOST + 1)[0]
+    return value.rstrip("\"'`,;:.?)]}>\\\u201d\u2019") if len(value) <= MOST else ""
+
+
+def _said(line: str) -> Iterator[Span]:
+    """The passwords behind their names in the ways that `_named` does not know."""
+    small = line.lower()
+    if any(call in small for call in _CALLS):
+        for said in _SAID.finditer(line):
+            value, result = _password(line, said.end(), said["quote"]), said["result"]
+            if (_is_password(value, alone=bool(said["blank"] or said["dash"]))
+                    and not (said["dash"] and _OF_A_PAGE.match(line))
+                    and not (result and (_OF_A_TEST.fullmatch(value)
+                                         or result.isupper() and _is_common(value)))):
+                yield said.end(), said.end() + len(value), Form("said of a password", PASSWORD)
+        if (words := _WORDS.match(line)) and _is_phrase(words["words"]):
+            yield *words.span("words"), Form("words as a password", PASSWORD)
+    if " / " in line:
+        for login in _LOGIN.finditer(line):
+            if (_is_password(value := _password(line, login.end()), alone=True)
+                    and not (login["path"] and _is_common(value))):
+                yield login.end(), login.end() + len(value), Form("said of a login", PASSWORD)
+
+
+# A line of a form or of settings that has nothing but words behind the name.
+_PLAINLY = r"(?:passw[o0]rd|passphrase|passc[o0]de|pwd|pw)"
+_WORDS = re.compile(
+    rf"(?:\W{{0,3}}|[^:=]{{0,40}}[^\w.:=])(?i:{_PLAINLY}{_FOR})"
+    r": (?P<words>[A-Z]{2,}|[A-Za-z][a-z]+(?:[ -][A-Za-z][a-z]+){0,7})$")
+_SMALL = re.compile(r"[\s|]*(?P<words>[a-z]+(?:[ -][a-z]+){0,7})\s*")
+# Where one of these is among the words, something is said of a password, or a button has them.
+_PLAIN = frozenset("""
+a about access account active after again all already an and any are as ask at authentication be
+been before blank by can cancel cannot change changed characters check choose click confirm
+confirmed contact continue copied copy create created current default denied disabled do does done
+eight empty enabled encrypted enter entered error expired expires failed failure field for forgot
+forgotten from generated given had has have help here hidden hide if in incomplete incorrect input
+invalid is it its keep last least leave letters log login match may message minimum missing must my
+need needed never new no none not nothing null of off ok on one only optional or our password please
+protected provided read recovery register remember removed repeat required reset same saved secret
+sent set should show sign since so string successful successfully text than that the their them then
+there they this to too two undefined unchanged unknown until updated use used user username using
+valid value verified visible was weak what when where which who will with without wrong you your
+""".split())
+
+
+def _is_phrase(text: str) -> bool:
+    """Whether words alone can be a password: `SHORT` signs or more, no word of one or two letters
+    and none by which people say something of a password."""
+    words = re.split("[ -]", text.lower())
+    return len(text) >= SHORT and min(map(len, words)) > 2 and _PLAIN.isdisjoint(words)
+
+
+# The password in a command
+
+class _Command(NamedTuple):
+    """`option` is a pattern for what stands in front of the password where one of `programs` is
+    given it. To most other programs the same option means something else."""
+
+    programs: str
+    option: str
+
+
+_COMMANDS = (
+    _Command(r"mysq[l1Ii](?:dump|admin|import|show|check)?|mariadb(?:-dump|-admin|-import)?"
+             r"|7z[arz]?", r"-p"),
+    _Command(r"(?:un)?rar", r"-h?p"),
+    _Command(r"sshpass|mongo(?:sh|dump|restore|import|export)?|cqlsh"
+             r"|(?:docker|podman|oc|az|helm registry) login", r"-p ?"),
+    _Command(r"curl", r"(?:-[a-zA-Z]{0,8}[uU] ?|--(?:proxy-)?user[ =])[\"'\u2018\u201c]?"
+                      r"[^\s:\"']{0,60}: ?"),
+    _Command(r"https?", r"(?:-a |--auth[ =])[\"']?[^\s:\"']{0,60}:"),
+    _Command(r"(?:redis|valkey)-cli", r"-a "),
+    _Command(r"smbclient|smbget|rpcclient|net", r"(?:-U ?|--user[ =])[\"']?[^\s%\"']{0,60}%"),
+    _Command(r"[l1I]dap(?:search|add|modify|delete|whoami|passwd)", r"-w ?"),
+    _Command(r"sqlcmd|bcp|zip|unzip|ipmitool|mosquitto_(?:pub|sub)", r"-P ?"),
+    _Command(r"lftp", r"-u ?[\"']?[^\s,\"']{0,60},"),
+    _Command(r"[xw]freerdp3?", r"/p:"),
+)
+_PROGRAM = re.compile(r"(?<![\w.-])(?:" + "|".join(
+    f"(?P<c{number}>{command.programs})" for number, command in enumerate(_COMMANDS))
+    + r")(?:\.exe)?(?= )")
+_OPTIONS = [re.compile(rf"(?<= )(?:{command.option})[\"'\u2018\u201c]?") for command in _COMMANDS]
+_NEXT_COMMAND = re.compile(r" (?:\|\|?|&&) |; ")
+
+
+def _commands(line: str) -> Iterator[Span]:
+    """The passwords that a line gives to a program that it starts. A prompt can stand in front of
+    the program, and so can one that starts it in its turn."""
+    programs = [*_PROGRAM.finditer(line)] if " -" in line or " /p:" in line else []
+    for program, behind in itertools.zip_longest(programs, programs[1:]):
+        end = behind.start() if behind else len(line)
+        if ends := _NEXT_COMMAND.search(line, program.end(), end):
+            end = ends.start()
+        for option in _OPTIONS[int(program.lastgroup[1:])].finditer(line, program.end(), end):
+            quote = re.search("[\"'\u2018\u201c]|$", option[0])[0]
+            if _is_password(value := _password(line, option.end(), quote)):
+                yield (option.end(), option.end() + len(value),
+                       Form("password of a command", PASSWORD))
+
+
+# The password in a line below its name
+
+# A label or some words that end with the name, or a sentence with it that ends in a colon, a
+# question mark or `is`.
+_ASKED = re.compile(
+    rf"(?i)(?:^\W{{0,3}}(?:[\w'\u2019/-]{{1,40}} ){{0,9}}{_NOUN}(?: ?\([^()]{{1,40}}\))?"
+    rf"\W{{0,2}}|{_CALLED}{_FOR}(?: ?[:\uff1a?]| (?:{_IS})))$")
+_PLAINLY_ASKED = re.compile(rf"(?i){_PLAINLY}{_FOR} ?[:\uff1a]$")
+# A program that asks in a terminal does not show the answer, and the lines below are what it says
+# next.
+_PROMPT = re.compile(r"(?i)\[sudo\]|['\u2019]s passw|(?:password|passphrase) for (?:key )?['\"/]")
+# The edge of the field in which it stands can have been read as a stroke.
+_ALONE = re.compile(r"[\s|\"'\u201c\u2018`]*(?P<value>[^\s|@][^\s\"'`]*?[^\s,;{\"'`])"
+                    r"[\"'\u201d\u2019`]?\s*")
+_NOT_SHOWN = re.compile(r"[\s|\"'\u201c\u2018`]*(?:\x1f+|(?:[*\u00b7\u2022\u25cf\u2026.] ?){4,})"
+                        r"[\s\"'\u201d\u2019`]*")
+
+
+def _below(lines: list[str]) -> Iterator[tuple[int, Span]]:
+    """The passwords that stand alone in a line, each with its number, where a line before it ends
+    with their name. In a page of several columns up to `BELOW` lines of the others stand between
+    the two. A name has one value, and one that is hidden or left out already is one too."""
+    waiting: list[tuple[int, bool]] = []
+    for number, line in enumerate(lines):
+        waiting = [asked for asked in waiting if number - asked[0] <= BELOW + 1]
+        if waiting:
+            alone, words, found = _ALONE.fullmatch(line), _SMALL.fullmatch(line), None
+            if alone and _is_password(alone["value"], alone=True):
+                found = alone.span("value")
+            elif words and _is_phrase(words["words"]):
+                # Up to three words can be the label of a button or a title in the next column.
+                many = len(re.split("[ -]", words["words"])) > 3
+                if any(plainly and (many or asked == number - 1) for asked, plainly in waiting):
+                    found = words.span("words")
+            if found:
+                yield number, (*found, Form("below its name", PASSWORD))
+            if found or _NOT_SHOWN.fullmatch(line):
+                waiting.pop(0)
+        small, ends = line.lower(), line.rstrip()
+        if (any(call in small for call in _CALLS) and _ASKED.search(ends)
+                and not _PROMPT.search(ends) and not _OF_A_PAGE.match(ends)):
+            waiting.append((number, _PLAINLY_ASKED.search(ends) is not None))
 
 
 # The password in an address
@@ -496,7 +757,7 @@ def _found(lines: list[str], known: Collection[str] = ()) -> list[list[Span]]:
     behind it that begin with more of it, until more than `APART` lines in a row do not."""
     lines = [_MARK.sub(lambda mark: _GONE * len(mark[0]), line) for line in lines]
     found: list[list[Span]] = [[] for _ in lines]
-    for number, span in _private_keys(lines):
+    for number, span in [*_private_keys(lines), *_blocks(lines), *_below(lines)]:
         found[number].append(span)
     cut, passed = None, 0       # what can go on, and how many lines in a row had nothing of it
     for number, line in enumerate(lines):
@@ -521,6 +782,8 @@ def _found(lines: list[str], known: Collection[str] = ()) -> list[list[Span]]:
         spans += _addresses(line)
         spans += _accounts(line)
         spans += _cards(line)
+        spans += _said(line)
+        spans += _commands(line)
         for begin, end, form in _named(line):
             if begin < end:
                 spans.append((begin, end, form))

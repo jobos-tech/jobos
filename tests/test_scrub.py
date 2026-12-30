@@ -302,7 +302,7 @@ class BehindTheirNames(Case):
         self.assertEqual(one(f"login --user user --password {value} --now"),
                          f"login --user user --password {PASSWORD} --now")
         self.assertEqual(one(f"tool -token {value}"), f"tool -token {TOKEN}")
-        self.stays(f"the password {value}", "--password PASSWORD", "--token string   The token")
+        self.stays("--password PASSWORD", "--token string   The token")
 
     def test_the_names_as_a_recognizer_gives_them(self):
         value = made.password(self.r)
@@ -324,7 +324,7 @@ class BehindTheirNames(Case):
         self.assertEqual(one(f"DB_PASSWORD={word}"), f"DB_PASSWORD={PASSWORD}")
         self.assertEqual(one(f'password = "{word}"'), f'password = "{PASSWORD}"')
         self.assertEqual(one(f"JWT_SECRET={word}"), f"JWT_SECRET={KEY}")
-        self.stays(f"password: {word}", "Password: required", "password=password_from_file",
+        self.stays(f"password = {word}", "Password: required", "password=password_from_file",
                    "Token: CancellationToken", "Authorization: Bearer authentication",
                    'if token == "nocompress":', "TOKEN=the-owner-of-it", "PASSWORD = from_a_file",
                    "secret: my-tls-secret-2", "token: front-records-2", "password: dbPassword")
@@ -525,7 +525,7 @@ class AsTesseractReadsThem(Case):
                 self.assertEqual(cleaned([begins, *lines, ends]),
                                  [begins, *[KEY] * len(lines), ends])
         # Such words count at the beginning of their line alone.
-        self.stays(f"the line {first.strip('-')}", *lines)
+        self.stays(f"the line {first.strip('-')}", *lines[:2])
 
     def test_a_line_of_a_private_key_comes_in_pieces(self):
         first, line, *_, last = made.private_key(self.r)
