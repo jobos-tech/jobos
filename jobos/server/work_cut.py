@@ -9,11 +9,13 @@ It goes by whole minutes, so that lengths add up. These are its rules:
 
 1. A minute *was recorded* on a computer where the recordings of its screen hold half of it or more,
    and where a meeting goes on whose sound was recorded.
-2. *Something happened* in a minute in which a line came onto a screen that was not there before
-   (`_happened`), and in every minute of a meeting. Digits do not count, so a clock is nothing that
-   happens. Nor does a line change when something secret is left out of it (`_same`). By the log of
-   the windows (`jobos.server.front`) something happened where another window or another title came
-   to the front, and in every minute in which something was left out (`_Computer.used`).
+2. *Something happened* in a minute in which much of a screen became another, or in which a line
+   came onto it that had not stood there for an hour, at a place that does not change by itself
+   (`_happened`), and in every minute of a meeting. So a line that is read now in one way and now in
+   the other is nothing that happens, nor is an advertisement. Digits do not count, so a clock is
+   none either. Nor does a line change when something secret is left out of it (`_same`). By the log
+   of the windows (`jobos.server.front`) something happened where another window or another title
+   came to the front, and in every minute in which something was left out (`_Computer.used`).
 3. Minutes in which nothing happened do not count where `Numbers.still` or more of them follow each
    other. Where the words of the screen are not all read, nobody can say whether something did, and
    the minutes count. The log alone does not make them such a time either: whoever reads a long page
@@ -45,15 +47,18 @@ from __future__ import annotations
 
 import math
 import re
-from collections import Counter
+from bisect import bisect_left, bisect_right
+from collections import Counter, deque
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from functools import cached_property
-from itertools import groupby, pairwise
+from itertools import groupby, pairwise, product
+from operator import itemgetter
 from typing import Callable, Collection, Iterable, Iterator, NamedTuple
 
 from jobos import ring
 from jobos.server import digest, meetings, notes, scrub
+from jobos.server.screen_text import MOVED
 
 MINUTE = 60
 
@@ -73,10 +78,19 @@ _NO_LETTER = re.compile(r"[\W\d_]+")
 @dataclass(frozen=True)
 class Numbers:
     """The numbers of the rules. They were chosen on invented days and stand here together, so that
-    a measurement on real ones can change them."""
+    a measurement on real ones can change them.
+
+    The three about new lines come from four days of a desktop at which hardly anybody sat. Another
+    window changes more than a fifth of the lines, and an advertisement or a line that is read
+    otherwise does not. An hour is long enough for a line to have been read in each of its ways, and
+    short enough for what comes back after a long break to be new. What somebody writes goes on in
+    the next row, so it is seldom new at one place in a quarter of the pictures of two hours."""
 
     still: int = 10         # minutes in which nothing happened, from which on they do not count
     alike: float = 0.9      # the share of the letters of a line in which it is the same one
+    many: float = 1 / 5     # new lines among those of a picture, of which more tell by themselves
+    around: int = 60        # minutes before a line in which it is looked for, and around its place
+    moving: float = 1 / 4   # pictures with a new line at a place, from which on it moves by itself
     hole: int = 15          # minutes that do not count and end a stretch
     side: int = 10          # counted minutes on both sides of a place that are held to each other
     low: float = 1 / 3      # the share of common words below which the two sides are two things
@@ -378,57 +392,176 @@ class _Letters(NamedTuple):
     lacks: bool
 
 
+_NO_LETTERS = _Letters("", False)
+
+
 def _letters(text: str) -> _Letters:
     rest = scrub.unmarked(text)
     return _Letters(_NO_LETTER.sub("", notes.compared(rest)), rest != text)
 
 
-def _happened(pictures: list[dict], alike: float, asked: Collection[int]) -> set[int]:
-    """Those of the minutes that are asked for in which a line came onto a screen that was not there
-    in the picture before. After a time without a picture everything on the screen is new."""
+def _happened(pictures: list[dict], alike: float, asked: Collection[int],
+              numbers: Numbers = NUMBERS) -> set[int]:
+    """Those of the minutes that are asked for in which a picture tells that something happened
+    (`_Screen.tells`). `pictures` are those of one computer in the order of time."""
+    screen = _Screen(pictures, alike, numbers)
     found: set[int] = set()
-    letters: dict[str, _Letters] = {}
-
-    def lines(picture: dict) -> dict[_Letters, list[tuple[int, ...]]]:
-        """The places of the lines of a picture by their letters."""
-        places: dict[_Letters, list[tuple[int, ...]]] = {}
-        for line in picture["lines"]:
-            text, left, top = line["text"], line["left"], line["top"]
-            if text not in letters:
-                letters[text] = _letters(text)
-            if any(letters[text]):
-                places.setdefault(letters[text], []).append(
-                    (left, top, left + line["width"], top + line["height"]))
-        return places
-
-    for before, picture in pairwise([None, *pictures]):
+    for number, picture in enumerate(pictures):
         minute = int(picture["from"] // MINUTE)
-        if minute in asked and minute not in found and (
-                before is None or picture["from"] - before["to"] > ring.LATE_SECONDS
-                or _differ(lines(picture), lines(before), alike)):
+        if minute in asked and minute not in found and screen.tells(number):
             found.add(minute)
     return found
 
 
-def _differ(lines: dict[_Letters, list[tuple[int, ...]]],
-            before: dict[_Letters, list[tuple[int, ...]]], alike: float) -> bool:
-    """Whether one of the lines of a picture is new beside those of the picture before."""
-    return any(_is_new(text, place, before, alike)
-               for text, places in lines.items() for place in places)
+_Place = tuple[int, ...]
+"""Where a line stands: the left, the top, the right and the bottom of its box."""
+
+_Line = tuple[_Letters, _Place]
+
+_Lines = dict[_Letters, list[_Place]]
+"""The lines of a picture: by their letters the places at which they stand."""
+
+_BOX = itemgetter("text", "left", "top", "width", "height")
+
+_SQUARE = MOVED + 1
+"""The side of the squares by which places are kept. What is near to a place lies in its square or
+in one of the eight around it."""
 
 
-def _is_new(text: _Letters, place: tuple[int, ...],
-            before: dict[_Letters, list[tuple[int, ...]]], alike: float) -> bool:
+class _Screen:
+    """What each picture of a screen tells, beside the pictures of the hour around it. They are
+    known by their numbers, and asked for in the order of time.
+
+    To hold every new line to an hour of pictures would take minutes for a day. So it is noted once
+    for each picture which lines came with it and which went, and at what place. A set of pictures
+    is a number here, with the bit of each picture that is in it."""
+
+    def __init__(self, pictures: list[dict], alike: float, numbers: Numbers):
+        self.pictures = pictures
+        self.alike = alike
+        self.numbers = numbers
+        self.begins = [picture["from"] for picture in pictures]
+        self.follow = 0         # the pictures that have one before them without a time between
+        for number, (before, picture) in enumerate(pairwise(pictures), 1):
+            if picture["from"] - before["to"] <= ring.LATE_SECONDS:
+                self.follow |= 1 << number
+        self.letters: dict[str, _Letters] = {}
+        self.kept: dict[int, _Lines] = {}
+        self.new: dict[int, tuple[list[_Line], float]] = {}
+        self.noted = 1          # the first picture of which it is not noted what came and went
+        self.came: dict[tuple[int, int], dict[tuple[int, int], int]] = {}
+        self.going: deque[tuple[int, float, list[_Line]]] = deque()
+        self.went: dict[int, dict[_Line, float]] = {}
+
+    def tells(self, number: int) -> bool:
+        """Whether a picture tells that something happened: it is the first one after a time without
+        any, or more than `many` of its lines are new beside the picture before, or one of them is
+        that did not stand at its place in the `around` minutes before, and that place is none
+        that moves by itself."""
+        if not self.follow >> number & 1:
+            return True
+        new, share = self.beside(number)
+        if not new or share > self.numbers.many:
+            return bool(new)
+        self.note(number)
+        return any(not self.moves(place, number) and not self.stood(text, place, number)
+                   for text, place in new)
+
+    def lines(self, number: int) -> _Lines:
+        """The lines of a picture that have a letter. Those of two pictures are kept."""
+        if number not in self.kept:
+            found: _Lines = {}
+            for text, left, top, width, height in map(_BOX, self.pictures[number]["lines"]):
+                letters = self.letters.get(text)
+                if letters is None:
+                    letters = self.letters[text] = _letters(text)
+                if letters != _NO_LETTERS:
+                    found.setdefault(letters, []).append((left, top, left + width, top + height))
+            if len(self.kept) > 1:
+                del self.kept[min(self.kept)]
+            self.kept[number] = found
+        return self.kept[number]
+
+    def beside(self, number: int) -> tuple[list[_Line], float]:
+        """The lines of a picture that are new beside the picture before, and their share of all."""
+        if number not in self.new:
+            before, here = self.lines(number - 1), self.lines(number)
+            new = _differ(here, before, self.alike)
+            self.new[number] = new, len(new) / max(1, sum(map(len, here.values())))
+        return self.new[number]
+
+    def around(self, number: int) -> tuple[int, int]:
+        """The first picture that came in the time before this one, and the first one after the time
+        that follows it."""
+        at, time = self.begins[number], self.numbers.around * MINUTE
+        return bisect_right(self.begins, at - time), bisect_left(self.begins, at + time)
+
+    def note(self, number: int) -> None:
+        """Note what came around a picture, and what went before it."""
+        first, last = self.around(number)
+        for other in range(max(first, self.noted), last):
+            before, here = self.lines(other - 1), self.lines(other)
+            self.going.append((other, self.pictures[other - 1]["to"], [
+                (text, place) for text, places in before.items() if here.get(text) != places
+                for place in places if place not in here.get(text, ())]))
+            for _, (left, top, *_) in self.beside(other)[0]:
+                there = self.came.setdefault((left // _SQUARE, top // _SQUARE), {})
+                there[left, top] = there.get((left, top), 0) | 1 << other
+        self.noted = max(self.noted, last)
+        while self.going and self.going[0][0] <= number:
+            _, until, lines = self.going.popleft()
+            for line in lines:
+                self.went.setdefault(line[1][1] // _SQUARE, {})[line] = until
+
+    def moves(self, place: _Place, number: int) -> bool:
+        """Whether a place moves by itself: in the time around a picture a line was new there in
+        `moving` of the others or more. A place is known by where its line begins."""
+        first, last = self.around(number)
+        others = self.follow & (1 << last) - (1 << first) & ~(1 << number)
+        came, column, row = 0, place[0] // _SQUARE, place[1] // _SQUARE
+        for square in product((column - 1, column, column + 1), (row - 1, row, row + 1)):
+            for there, pictures in self.came.get(square, {}).items():
+                if digest.near(there, place[:2]):
+                    came |= pictures
+        came = (came & others).bit_count()
+        return came > 0 and came / others.bit_count() >= self.numbers.moving
+
+    def stood(self, text: _Letters, place: _Place, number: int) -> bool:
+        """Whether a line that is new in a picture stood at its place in the time before it."""
+        since = self.begins[number] - self.numbers.around * MINUTE
+        there: _Lines = {}
+        row = place[1] // _SQUARE
+        for near in (row - 1, row, row + 1):
+            its = self.went[near] = {line: until for line, until in self.went.get(near, {}).items()
+                                     if until > since}
+            for other, stood in its:
+                there.setdefault(other, []).append(stood)
+        return not _is_new(text, place, there, self.alike)
+
+
+def _differ(lines: _Lines, before: _Lines, alike: float) -> list[_Line]:
+    """The lines of a picture that are new beside those of the picture before."""
+    return [(text, place) for text, places in lines.items() if before.get(text) != places
+            for place in places if _is_new(text, place, before, alike)]
+
+
+def _is_new(text: _Letters, place: _Place, before: _Lines, alike: float) -> bool:
     """Whether none of the lines of `before`, which are known by their letters, is this one: at the
     same place, with nearly the same letters. A recognizer reads a line that stands still in two
     ways now and then. Where all the letters are the same, one end of the line is enough, because a
     clock gets longer at ten."""
-    if any(digest.near(there[1::2], place[1::2])
-           and any(digest.near((one,), (other,)) for one, other in zip(there[::2], place[::2]))
-           for there in before.get(text, ())):
-        return False
-    return not any(digest.near(there, place) and _same(other, text, alike)
-                   for other, places in before.items() for there in places)
+    left, top, right, bottom = place
+    for there in before.get(text, ()):
+        if abs(there[1] - top) <= MOVED and abs(there[3] - bottom) <= MOVED and (
+                abs(there[0] - left) <= MOVED or abs(there[2] - right) <= MOVED):
+            return False
+    for other, places in before.items():
+        for there in places:
+            # Most lines stand in another row, and that is told soonest.
+            if abs(there[1] - top) <= MOVED and digest.near(there, place) and _same(
+                    other, text, alike):
+                return False
+    return True
 
 
 def _same(one: _Letters, other: _Letters, alike: float) -> bool:
@@ -479,7 +612,7 @@ def _still(computers: list[_Computer], speakers: dict[int, _Computer], taken: se
     is long enough, whatever was before."""
     near = {other for minute in speakers if minute not in taken
             for other in range(minute - numbers.still, minute + numbers.still + 1)}
-    happened = set().union(*(_happened(one.pictures, numbers.alike, near) | one.used
+    happened = set().union(*(_happened(one.pictures, numbers.alike, near, numbers) | one.used
                              for one in computers))
     quiet = (minute for minute, one in speakers.items()
              if minute in near and minute not in happened and minute not in one.reading)

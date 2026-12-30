@@ -235,12 +235,15 @@ command lists them with their numbers.
 
 - **What was recorded, in whole minutes.** A minute counts where half of it or more was recorded,
   and it counts once, however many computers recorded it. Hours without a recording cannot be added.
-- **Not what stood still.** Where for ten minutes or more no line on the screen became another one
-  and no other window came to the front, outside of a meeting, the time is not counted. JobOS cannot
-  tell whether you read or were away. It does not see digits that change, because a clock would
-  never stand still, and nothing of a drawing without text. So time in which you filled numbers into
-  a table can stand among what is not counted. If you worked then, put that time into its piece of
-  work. It counts from then on, because you say so.
+- **Not what stood still.** Where for ten minutes or more nothing happened on the screen and no
+  other window came to the front, outside of a meeting, the time is not counted. JobOS cannot tell
+  whether you read or were away. Something happened where more than a fifth of the lines on the
+  screen became others, or where a line came that had not stood at its place for an hour. A place at
+  which another line comes all the time, such as an advertisement, is left aside, because it changes
+  without you. JobOS does not see digits that change, because a clock would never stand still, and
+  nothing of a drawing without text. So time in which you filled numbers into a table, or wrote for
+  long in one and the same field, can stand among what is not counted. If you worked then, put that
+  time into its piece of work. It counts from then on, because you say so.
 - **What you leave out of the recording, as time.** While the recording leaves something out, such
   as your password manager ([What is left out of the recording](leave-out.md)), the time counts.
   Where that was so for half of a stretch or more, the list says of it that `something that is not

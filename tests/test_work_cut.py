@@ -114,6 +114,40 @@ def by_chance(rng: random.Random, computers: int = 2) -> dict:
     return asked(*made)
 
 
+def rows(*others: dict, first: int = 0) -> list[dict]:
+    """A desktop on which these lines stand beside twenty that never change, or beside those of
+    them from the number `first` on."""
+    return [*(line(f"{word} of the desktop", top=200 + 40 * number)
+              for number, word in enumerate(words("still")[:20]) if number >= first), *others]
+
+
+def desk_by_chance(rng: random.Random) -> dict:
+    """A desktop that nobody has chosen, for two and a half hours: beside the lines that never
+    change, some places at which another line comes now and then or all the time, lines that are
+    read in two ways, and moments at which much or everything is another."""
+    places = [(rng.choice([100, 112, 113, 600]), 1100 + 30 * number + rng.choice([0, 12, 13]))
+              for number in range(4)]
+    often = [rng.choice([0.05, 0.2, 0.3, 0.9]) for _ in places]
+    known = [[f"{word} {name}" for name in words(f"by{chr(97 + number)}")]
+             for number, word in enumerate(("north", "south", "east", "west"))]
+    said = [rng.choice(its) for its in known]
+    pictures, at, turn = [], 0.0, 0
+    while at < 150:
+        ends = at + rng.choice([0.25, 0.5, 1, 2, 5])
+        for number, share in enumerate(often):
+            if rng.random() < share:
+                said[number] = rng.choice(known[number][:rng.choice([2, 5, 40])])
+        turn += rng.random() < 0.05
+        lines = [line(text, top + rng.choice([0, 0, 3]), left + rng.choice([0, 0, 5]))
+                 for text, (left, top) in zip(said, places)]
+        lines += [line(f"{word[:-1]}{'xyz'[turn % 3]} of the window", top=200 + 40 * number)
+                  for number, word in enumerate(words("much")[:rng.choice([12, 12, 12, 13])])]
+        lines += [line(f"{number}:{turn}", top=900 + 20 * number) for number in range(8)]
+        pictures.append(shot(at, ends - (0.2 if rng.random() < 0.03 else 0), lines))
+        at = ends
+    return asked({**computer((STANDS, 150)), "pictures": pictures}, end=150)
+
+
 class Case(unittest.TestCase):
     maxDiff = None
 
@@ -390,6 +424,200 @@ class NothingHappened(Case):
             with self.subTest(minute=minute):
                 self.assertEqual(self.cut(computer(("a", 20), (STANDS, 40), ("a", 20)), other)[
                     "aside"], still)
+
+
+class NewLines(Case):
+    """Which new lines tell that something happened, on a desktop that has twenty others."""
+
+    def happened(self, *pictures: dict, numbers: Numbers = NUMBERS) -> list[int]:
+        """The minutes in which one of these pictures tells so, without that of the first."""
+        found = work_cut._happened(list(pictures), numbers.alike, range(T0 // 60, T0 // 60 + 1440),
+                                   numbers)
+        first = int(pictures[0]["from"] // 60)
+        self.assertIn(first, found, "nobody knows what stood there before the first picture")
+        return sorted(minute - T0 // 60 for minute in found - {first})
+
+    def by_minutes(self, *lines: list[dict], minutes: float = 1) -> list[dict]:
+        """A picture for each of these, one after the other, each for so many minutes."""
+        return [shot(minutes * number, minutes * (number + 1), its)
+                for number, its in enumerate(lines)]
+
+    def test_one_line_that_was_never_there_tells(self):
+        self.assertEqual(self.happened(*self.by_minutes(
+            rows(), rows(), rows(line("a letter to the harbor")), rows())), [2])
+
+    def test_more_than_a_fifth_of_the_lines_tell_also_where_all_of_them_stood_there_before(self):
+        """Somebody goes to and fro between two windows that have most of the screen in common."""
+        numbers = [line(f"{number}", top=1100 + 20 * number, left=900) for number in range(9)]
+        for others, tells in ((4, []), (5, [1, 2, 3, 4, 5, 6, 7])):
+            windows = [rows(*(line(f"{word} in window {name}", top=200 + 40 * number)
+                              for number, word in enumerate(words(name)[:others])),
+                            *numbers, first=others) for name in ("north", "south")]
+            with self.subTest(others=others):
+                self.assertEqual(self.happened(*self.by_minutes(*windows * 4)), tells,
+                                 "a line without a letter is none of those that are counted")
+
+    def test_what_stood_at_its_place_within_the_hour_before_does_not_tell_when_it_comes_back(self):
+        one, other = line("three parcels wait"), line("nobody is waiting", width=162)
+        for name, back, minute, tells in (
+                ("in the hour", one, 60.9, False), ("after an hour", one, 61, True),
+                ("read otherwise", line("three parcels walt"), 30, False),
+                ("other letters", line("three persons walk"), 30, True),
+                ("in another row", {**one, "top": 113}, 30, True),
+                ("moved by a dot", {**one, "top": 112}, 30, False),
+                ("at its left end", {**one, "width": 400}, 30, False),
+                ("at its right end", {**one, "left": 60, "width": one["width"] + 40}, 30, False),
+                ("at neither end", {**one, "left": 60, "width": one["width"] + 80}, 30, True)):
+            pictures = [shot(0, 1, rows(one)),
+                        *(shot(begins, min(begins + 5, minute), rows(other))
+                          for begins in range(1, 100, 5) if begins < minute),
+                        shot(minute, minute + 1, rows(back))]
+            with self.subTest(name=name):
+                self.assertEqual(self.happened(*pictures), [1, int(minute)] if tells else [1])
+
+    def test_a_line_of_an_hour_before_a_time_without_a_picture_is_known_too(self):
+        one, other = line("three parcels wait"), line("nobody is waiting", width=162)
+        pictures = [shot(0, 1, rows(one)), shot(4, 5, rows(other)), shot(5, 6, rows(one))]
+        self.assertEqual(self.happened(*pictures), [4])
+
+    def moves(self, *others: int, pictures: int = 10, at: int = 5, shift: tuple = (0, 0),
+              minutes: float = 5) -> bool:
+        """Whether a line that nobody has seen does not tell in the picture `at`, where others that
+        nobody has seen came to its place, moved by `shift`, in these pictures too."""
+        said, its = iter(words("ticker")), []
+        for number in range(pictures):
+            if number in (0, at, *others):
+                text, (left, top) = next(said), (0, 0) if number == at else shift
+            its.append(rows(line(f"{text} {text}", left=100 + left, top=100 + top)))
+        return int(minutes * at) not in self.happened(*self.by_minutes(*its, minutes=minutes))
+
+    def test_a_place_at_which_a_line_is_new_in_a_quarter_of_the_pictures_moves_by_itself(self):
+        """Of ten pictures nine have one before them, and eight of these are others."""
+        self.assertFalse(self.moves())
+        self.assertFalse(self.moves(2))
+        for others in ((2, 3), (7, 9), (4, 6), (1, 2, 3, 4, 6, 7, 8, 9)):
+            with self.subTest(others=others):
+                self.assertTrue(self.moves(*others))
+        self.assertFalse(self.moves(2, 7, pictures=11), "two of nine are less than a quarter")
+        self.assertTrue(self.moves(1, at=2, pictures=3), "one of one")
+        self.assertFalse(self.moves(at=1, pictures=2), "there is no other picture")
+
+    def test_the_pictures_of_an_hour_on_both_sides_count(self):
+        """One comes every ten minutes. Five of the hour before and five of the hour after are
+        around one, and those that came exactly an hour from it are not."""
+        for others, moves in (((2, 3), False), ((5, 6), False), ((5, 6, 7), True),
+                              ((3, 6, 7), True), ((2, 6, 7), False), ((7, 9, 13), True),
+                              ((7, 9, 14), False)):
+            with self.subTest(others=others):
+                self.assertEqual(self.moves(*others, pictures=17, at=8, minutes=10), moves)
+
+    def test_its_place_is_where_it_begins_and_may_differ_by_some_dots(self):
+        for shift, same in (((12, 12), True), ((-12, -12), True), ((13, 0), False),
+                            ((0, 13), False), ((-13, 0), False), ((0, -13), False)):
+            with self.subTest(shift=shift):
+                self.assertEqual(self.moves(2, 3, shift=shift), same)
+
+    def test_a_line_at_another_place_tells_beside_one_that_moves_by_itself(self):
+        said = words("ticker")
+        its = [rows(line(f"{said[number]} {said[number]}")) for number in range(20)]
+        self.assertEqual(self.happened(*self.by_minutes(*its)), [])
+        its[12].append(line("a letter to the harbor", top=1200))
+        self.assertEqual(self.happened(*self.by_minutes(*its)), [12])
+
+    def test_a_picture_after_a_time_without_one_says_nothing_of_a_place(self):
+        """Everything is new in it. It counts neither for the place nor among the pictures. Here
+        the third, the fourth and the fifth of nine come after such a time."""
+        for news, tells in (((6,), [15]), ((5, 6), [])):
+            said, pictures = iter(words("ticker")), []
+            text = next(said)
+            for number, at in enumerate((0, 1, 5, 9, 13, 14, 15, 16, 17)):
+                text = next(said) if number in news else text
+                pictures.append(shot(at, at + 1, rows(line(f"{text} {text}"))))
+            with self.subTest(news=news):
+                self.assertEqual(self.happened(*pictures), [5, 9, 13, *tells])
+
+    def test_a_desktop_at_which_nobody_sits_has_no_minute_of_work(self):
+        """One line on it changes all the time, and three are read now in one way, now in the
+        other. Then somebody writes ten lines."""
+        rng = random.Random(5)
+        misread = [(f"seven parcels of the {part}", f"sevcn parccIs of the {part}")
+                   for part in ("harbor", "north", "shelves")]
+        for written, counted in ((0, 0), (10, 10)):
+            pictures = []
+            for number in range(4 * 240):
+                its = [line(" ".join(rng.choice(words("news")) for _ in range(3)), top=1500)]
+                its += [line(rng.choice(ways), top=1300 + 40 * row)
+                        for row, ways in enumerate(misread)]
+                its += [line(f"{word} is what somebody wrote", top=1100 + 13 * row, left=700)
+                        for row, word in enumerate(words("letter")[:written])
+                        if number >= 4 * (120 + row)]
+                pictures.append(shot(number / 4, number / 4 + 0.25, rows(*its)))
+            found = self.cut(computer((STANDS, 240), pictures=pictures))
+            with self.subTest(written=written):
+                self.assertEqual(sum(one["minutes"] for one in found["stretches"]), counted)
+
+    def test_each_picture_is_held_to_the_one_before_once(self):
+        rng = random.Random(11)
+        for number in range(5):
+            what = desk_by_chance(rng)
+            with self.subTest(number=number), mock.patch.object(
+                    work_cut, "_differ", wraps=work_cut._differ) as differ:
+                work_cut.cut(what)
+                self.assertLess(differ.call_count, len(what["computers"][0]["pictures"]))
+
+    def plainly(self, pictures: list[dict], numbers: Numbers) -> set[int]:
+        """The rule as it is written, which takes long."""
+        def lines(picture):
+            found: dict = {}
+            for one in picture["lines"]:
+                letters = work_cut._letters(one["text"])
+                if any(letters):
+                    left, top = one["left"], one["top"]
+                    found.setdefault(letters, []).append(
+                        (left, top, left + one["width"], top + one["height"]))
+            return found
+
+        hour, held = 60 * numbers.around, [lines(picture) for picture in pictures]
+        late = work_cut.ring.LATE_SECONDS
+        new = [None if not number or picture["from"] - pictures[number - 1]["to"] > late else
+               [(text, place) for text, places in held[number].items() for place in places
+                if work_cut._is_new(text, place, held[number - 1], numbers.alike)]
+               for number, picture in enumerate(pictures)]
+        found = set()
+        for number, picture in enumerate(pictures):
+            at, lines_ = picture["from"], sum(map(len, held[number].values()))
+            others = [new[other] for other, there in enumerate(pictures) if other != number
+                      and new[other] is not None and abs(there["from"] - at) < hour]
+
+            def is_moving(place):
+                came = sum(any(abs(one[0] - place[0]) <= 12 and abs(one[1] - place[1]) <= 12
+                               for _, one in its) for its in others)
+                return came and came / len(others) >= numbers.moving
+
+            if new[number] is None or new[number] and (
+                    len(new[number]) / lines_ > numbers.many or any(
+                        not is_moving(place) and all(
+                            work_cut._is_new(text, place, held[other], numbers.alike)
+                            for other in range(number) if pictures[other]["to"] > at - hour)
+                        for text, place in new[number])):
+                found.add(int(at // 60))
+        return found
+
+    def test_it_is_the_rule_as_it_is_written(self):
+        rng = random.Random(3)
+        told = came = 0
+        for number in range(40):
+            [one] = desk_by_chance(rng)["computers"]
+            numbers = dataclasses.replace(NUMBERS, around=rng.choice([10, 30, 60]),
+                                          moving=rng.choice([1 / 4, 1 / 8]))
+            with self.subTest(number=number):
+                expected = self.plainly(one["pictures"], numbers)
+                self.assertEqual(work_cut._happened(one["pictures"], numbers.alike,
+                                                    range(T0 // 60, T0 // 60 + 1440), numbers),
+                                 expected)
+            told += len(expected)
+            came += len({one["from"] // 60 for one in one["pictures"]})
+        self.assertTrue(0.2 < told / came < 0.8, "these days have too little to tell apart")
 
 
 class OneComputerSpeaks(Case):
@@ -937,7 +1165,7 @@ class APartOfADay(Case):
         rng = random.Random(17)
         seen = 0
         for number in range(60):
-            what = by_chance(rng, computers=1)
+            what = by_chance(rng, computers=1) if number % 3 else desk_by_chance(rng)
             gaps: list[list[tuple[int, int, str]]] = []
             for begins, ends, why, _ in work_cut.cut(what)["aside"]:
                 if not (gaps and gaps[-1][-1][1] == begins):
@@ -997,7 +1225,7 @@ class NamedDays(Case):
         rng = random.Random(21)
         seen = 0
         for number in range(80):
-            what = by_chance(rng)
+            what = by_chance(rng) if number % 3 else desk_by_chance(rng)
             everything, named, at = still(work_cut.cut(what)), [], T0
             while at < T0 + 60 * 600:
                 at += 60 * rng.randint(0, 30)
@@ -1035,8 +1263,8 @@ class TheNumbers(Case):
 
     def test_they_are_those_of_the_rules(self):
         self.assertEqual(dataclasses.asdict(NUMBERS), {
-            "still": 10, "alike": 0.9, "hole": 15, "side": 10, "low": 1 / 3, "short": 5,
-            "long": 60, "most": 40})
+            "still": 10, "alike": 0.9, "many": 1 / 5, "around": 60, "moving": 1 / 4,
+            "hole": 15, "side": 10, "low": 1 / 3, "short": 5, "long": 60, "most": 40})
 
     def test_another_number_gives_another_cut(self):
         def lengths(one, **changed):
@@ -1055,6 +1283,18 @@ class TheNumbers(Case):
             shot(5 * number, 5 * number + 5, [line("neighborly" if number % 2 else "neighhorIy")])
             for number in range(6)])
         self.assertEqual((lengths(shaky), lengths(shaky, alike=0.8)), ([30], []))
+        said = words("news")
+
+        def desktop(news):
+            """A picture in each minute of a desktop, with one line that `news` gives."""
+            return computer((STANDS, 40), pictures=[shot(
+                minute, minute + 1, rows(line(news(minute), top=1500))) for minute in range(40)])
+
+        turns = desktop(lambda minute: f"{said[minute % 2]} {said[minute % 2]}")
+        self.assertEqual((lengths(turns), lengths(turns, many=1 / 22)), ([], [40]))
+        self.assertEqual((lengths(turns, moving=1), lengths(turns, moving=1, around=1)), ([], [40]))
+        news = desktop(lambda minute: f"{said[minute]} {said[minute]}")
+        self.assertEqual((lengths(news), lengths(news, moving=1.1)), ([], [40]))
 
     def test_how_many_minutes_are_held_to_each_other(self):
         """For twelve minutes each window comes to the front for three. With three minutes on each
