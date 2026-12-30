@@ -7,6 +7,7 @@ the share, and `x_stand_in.Bus` for the session bus with the extension.
 
 import contextlib
 import io
+import json
 import os
 import signal
 import socket
@@ -622,6 +623,27 @@ class Noted(Program):
         self.list(titles=False)
         self.feed()
         self.assertTrue(self.comes(lambda: self.rows() == [(*self.EDITOR[:2], None)]))
+
+    def test_it_says_since_when_nobody_has_touched_the_computer(self):
+        """The judge calls what it is given for that, and takes an error for a desktop that does not
+        tell it. So a wrong one would fail nowhere but here."""
+        def touched():
+            """What each line says: None while somebody uses the computer, or since when not."""
+            return [json.loads(line).get("untouched", "nothing")
+                    for file in front_log.written(self.front)
+                    for line in Path(file.path).read_text().splitlines()]
+
+        def idle(seconds):
+            self.bus.windows = told(window("org.example.Editor", name="Editor", title="a letter",
+                                           front=True), idle=seconds)
+        idle(0.5)
+        self.feed()
+        self.assertTrue(self.comes(lambda: touched() == [None]))
+        idle(400)
+        self.assertTrue(self.comes(lambda: len(touched()) == 2))
+        self.assertLess(abs(touched()[1] - time.time() + 60), 30)     # no longer than the file is
+        idle(0.5)
+        self.assertTrue(self.comes(lambda: touched()[2:] == [None]))
 
     def test_while_the_extension_does_not_answer_nothing_is_noted(self):
         self.feed()

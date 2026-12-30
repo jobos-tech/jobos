@@ -49,9 +49,10 @@ length in parentheses is what counts of a stretch, where that is less than lies 
 times. Two things that you do in one program can have nearly the same words, and JobOS takes them
 for one stretch then. The cut is only a proposal: you can name any time of the day.
 
-JobOS notes which window is in front on a Mac, on Windows and on Linux with X11 ([What is noted of
-the windows](leave-out.md#what-is-noted-of-the-windows)). Where it has not noted that, a stretch has
-the title that stood on the screen for the longest time. Where the words on the screens are not read
+JobOS notes which window is in front on a Mac, on Windows, on Linux with X11 and, with its
+extension, on GNOME with Wayland ([What is noted of the
+windows](leave-out.md#what-is-noted-of-the-windows)). Where it has not noted that, a stretch has the
+title that stood on the screen for the longest time. Where the words on the screens are not read
 either, it has none.
 
 The view Work of the server's page shows the same list and changes the same names, and each time in
@@ -241,8 +242,9 @@ command lists them with their numbers.
   another computer then that is recorded, the time counts by that one. A film or a talk that you
   only watch for so long is left out as well, from its beginning. If that was work, put the time
   into its piece of work. It counts from then on, because you say so. The recorder notes such times
-  on a Mac, on Windows and on Linux with X11. Where it does not, and for what was recorded before it
-  did, the next rule stands alone.
+  on a Mac, on Windows, on Linux with X11 and, with the
+  [extension](leave-out.md#gnome-with-wayland), on GNOME with Wayland. Where it does not, and for
+  what was recorded before it did, the next rule stands alone.
 - **Not what stood still.** Where for ten minutes or more nothing happened on the screen and no
   other window came to the front, outside of a meeting, the time is not counted. JobOS cannot tell
   whether you were reading. Something happened where more than a fifth of the lines on the screen
@@ -257,9 +259,9 @@ command lists them with their numbers.
   as your password manager ([What is left out of the recording](leave-out.md)), the time counts.
   Where that was so for half of a stretch or more, the list says of it that `something that is not
   recorded could be seen`. Of a stretch with less of it, the list names the window as ever. Nobody
-  can say whether you sat there. On Windows and on Linux with X11 it is so for as long as the
-  picture is gray, whatever you do beside that window. A password manager that stays open while you
-  are away counts as time as well, unless the recorder noted that nobody touched the computer.
+  can say whether you sat there. On Windows and on Linux it is so for as long as the picture is
+  gray, whatever you do beside that window. A password manager that stays open while you are away
+  counts as time as well, unless the recorder noted that nobody touched the computer.
 - **A meeting from its first word to its last.** Without a transcript JobOS does not know these
   moments exactly, and the list says `about`.
 - **Time that is not read, as a whole.** Whoever reads a long page changes no window, and only the

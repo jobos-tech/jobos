@@ -307,7 +307,7 @@ def desktop(address, directory, fps) -> int:
         session = Session(address, fps)
         look = front_gnome.Desktop()
         judge = front.Judge(look.look, session.boxes, Path(directory), linux.awake,
-                            gone_seconds=front_gnome.GONE_SECONDS)
+                            gone_seconds=front_gnome.GONE_SECONDS, idle=lambda: look.idle)
         judge.see()     # a window that closes from now on is not missed in the first picture
         if missing := session.measure():
             print(f"GNOME feeder: no picture came ({missing})", file=sys.stderr)

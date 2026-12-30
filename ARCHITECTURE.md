@@ -161,9 +161,10 @@ title, and so has another title in the same window that stood for three. Of an a
 list or a private window a line says that something was left out and nothing else. While nobody can
 tell the windows there is no line, nor while a new window of a browser in front has not said what it
 is. With each look comes for how many seconds nobody has touched a key or the mouse in the session
-that is recorded: from the counter IDLETIME of the X server, from `GetLastInputInfo` on Windows and
-from `CGEventSource` on a Mac. Once that is a minute, a line says with `untouched` since when it is
-so, and the next event ends that time with another line. Nothing else is asked about the keys and
+that is recorded: from the counter IDLETIME of the X server, from `GetLastInputInfo` on Windows,
+from `CGEventSource` on a Mac and from JobOS's extension on GNOME with Wayland, which asks the
+desktop's own monitor of idleness. Once that is a minute, a line says with `untouched` since when it
+is so, and the next event ends that time with another line. Nothing else is asked about the keys and
 the mouse, and nothing else is written. While somebody uses the computer, `untouched` is null, and
 where the system does not say it the lines do not have it. While no window is in front, as on a bare
 desktop, a time without a touch has a file of its own, whose lines name none, and is sent as a
