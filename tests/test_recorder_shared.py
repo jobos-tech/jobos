@@ -551,6 +551,66 @@ LOSES_THE_SCREEN_LATER = """
 """
 
 
+class Handed(shared.Steady):
+    """Reads `pictures` in the place of what a program writes, at most so many bytes at a time, and
+    keeps every one that it hands over."""
+
+    def __init__(self, data, size, most):
+        self.handed, self.data, self.most = [], io.BytesIO(data), most
+        super().__init__((), size)
+
+    def begin(self, command, **options):
+        return mock.Mock(stderr=io.BytesIO())
+
+    def pictures(self):
+        return mock.Mock(readinto=lambda room: self.data.readinto(room[:self.most]))
+
+    @property
+    def picture(self):
+        return self.handed[-1] if self.handed else None
+
+    @picture.setter
+    def picture(self, one):
+        if one is not None:
+            self.handed.append(one)
+
+
+class WhatHasChanged(unittest.TestCase):
+    """A program that hands over a picture at every tick, and what is taken of that."""
+
+    def handed(self, *pictures, size=1000, most=1000):
+        grabber = Handed(b"".join(pictures), size, most)
+        self.enterContext(contextlib.closing(grabber))
+        grabber.reader.join(20)
+        self.assertEqual((grabber.ended, grabber.count), (True, len(grabber.handed)))
+        return grabber.handed
+
+    def test_a_change_is_found_wherever_it_is(self):
+        before = bytes(number % 251 for number in range(1000))
+        with mock.patch.object(shared, "PIECE_BYTES", 64):
+            for at, most in itertools.product((0, 1, 63, 64, 500, 959, 960, 999), (1000, 64, 7)):
+                with self.subTest(at=at, most=most):
+                    after = before[:at] + b"\xff" + before[at + 1:]
+                    self.assertEqual(
+                        self.handed(before, before, after, after, after, before, most=most),
+                        [before, after, before])
+
+    def test_a_picture_that_is_broken_off_is_none(self):
+        before, after = bytes([3]) * 1000, bytes([4]) * 1000
+        for part in (b"", before[:1], before[:999], after[:1], after[:999]):
+            with self.subTest(part=part[:1], bytes=len(part)):
+                self.assertEqual(self.handed(before, part), [before])
+                self.assertEqual(self.handed(part), [])
+
+    def test_a_screen_at_rest_takes_no_room_for_its_pictures(self):
+        """Its pictures are read into the room of one piece, over and over."""
+        still = bytes([3]) * 1000
+        with mock.patch.object(shared, "PIECE_BYTES", 64), \
+                mock.patch.object(shared, "bytearray", create=True, side_effect=bytearray) as made:
+            self.assertEqual(self.handed(*[still] * 50), [still])
+        self.assertEqual(sorted(call.args[0] for call in made.call_args_list), [64, 1000])
+
+
 class Screen(unittest.TestCase):
     def feed(self, *arguments, **options):
         """`feed_screen`, with what it says kept in `self.said`."""
@@ -610,12 +670,14 @@ class Screen(unittest.TestCase):
 
     def test_a_picture_in_hand_is_not_written_over_by_the_next(self):
         """The feeder can still be writing it to an encoder that is slow to take it."""
-        grabber = shared.Grabber(GRAYS, SIZE)
-        self.addCleanup(grabber.close)
-        picture, count = grabber.newest(0, 20)
-        value = picture[0]
-        self.wait_until(lambda: grabber.count > count + 2)
-        self.assertEqual(set(picture), {value})
+        for kind in (shared.Grabber, shared.Steady):
+            with self.subTest(kind=kind):
+                grabber = kind(GRAYS, SIZE)
+                self.addCleanup(grabber.close)
+                picture, count = grabber.newest(0, 20)
+                value = picture[0]
+                self.wait_until(lambda: grabber.count > count + 2)
+                self.assertEqual(set(picture), {value})
 
     def test_a_steady_grabber_without_a_picture_is_found_out_like_any_other(self):
         looks = iter(range(20))         # the screen is another one in the end, for a loop that errs

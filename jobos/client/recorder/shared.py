@@ -560,6 +560,10 @@ def differs(before, after) -> bool:
 SAID_BYTES = 4096
 """How much is kept of what a grabbing program says."""
 
+PIECE_BYTES = 65536
+"""How much of a picture `Steady` reads at a time, which is what a pipe holds on Linux. That much
+stays in the cache of a processor from one read to the next."""
+
 
 class Grabber:
     """A program that writes pictures of `size` bytes to its standard output, a thread that keeps
@@ -569,9 +573,6 @@ class Grabber:
     its next word until somebody reads. No picture comes from it then. ffmpeg says a line whenever
     two pictures fall into one tenth of a second, which on a busy computer happens every few
     seconds."""
-
-    steady = False
-    """Whether the program hands over a picture at every tick of its rate (`Steady`)."""
 
     def __init__(self, command, size, changed=None, **options):
         """`changed` is the condition that is notified of each picture and of the end, for whoever
@@ -597,24 +598,29 @@ class Grabber:
 
     def read(self):
         """The reader thread: one whole picture after the other, until the pipe ends."""
-        source = self.out = self.pictures()
-        picture = bytearray(self.size)
-        while True:
-            window, filled = memoryview(picture), 0
-            while filled < self.size:
-                got = source.readinto(window[filled:])
-                if not got:
-                    with self.changed:
-                        self.ended = True
-                        self.changed.notify()
-                    return
-                filled += got
-            if self.steady and picture == self.picture:
-                continue        # and its room is free for the next one
+        self.out = self.pictures()
+        while (picture := self.next_picture()) is not None:
             with self.changed:
                 self.picture, self.count = picture, self.count + 1
                 self.changed.notify()
-            picture = bytearray(self.size)
+        with self.changed:
+            self.ended = True
+            self.changed.notify()
+
+    def next_picture(self) -> bytearray | None:
+        """The next one that is to be handed over, in a room of its own. None once the pipe has
+        ended."""
+        picture = bytearray(self.size)
+        return picture if self.fill(memoryview(picture)) else None
+
+    def fill(self, window: memoryview) -> bool:
+        """Read until `window` is full. Returns whether the pipe had that much."""
+        while len(window):
+            got = self.out.readinto(window)
+            if not got:
+                return False
+            window = window[got:]
+        return True
 
     def listen(self):
         """The other thread: what the program says, until it ends. Of what it has said since its
@@ -999,9 +1005,31 @@ class Dated:
 class Steady(Grabber):
     """A program that hands over a picture at every tick of its rate, whether or not the screen has
     changed, as ffmpeg does on X11. One that equals the picture before it is passed over, so what
-    comes from here are the changes, as from the programs of the other systems."""
+    comes from here are the changes, as from the programs of the other systems.
 
-    steady = True
+    Most of the time nothing changes, and this reader is then most of the work of the feeder. So
+    each piece of a picture is held against its place in the one before as soon as it is read, and
+    all of them are read into one small room. A picture gets a room of its own at the first piece
+    that differs."""
+
+    def read(self):
+        self.room = memoryview(bytearray(PIECE_BYTES))
+        super().read()
+
+    def next_picture(self):
+        before, same = self.picture or b"", 0
+        while True:
+            got = self.out.readinto(self.room[:self.size - same])
+            if not got:
+                return None
+            if not before.startswith(self.room[:got], same):
+                break
+            # At the end of a picture in which nothing differed the next one begins.
+            same = (same + got) % self.size
+        picture = bytearray(self.size)
+        window = memoryview(picture)
+        window[:same], window[same:same + got] = memoryview(before)[:same], self.room[:got]
+        return picture if self.fill(window[same + got:]) else None
 
 
 FILM_ENDS = "JOBOS_FILM_ENDS"
