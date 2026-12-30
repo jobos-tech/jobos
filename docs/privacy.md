@@ -25,6 +25,32 @@ On a Mac, on Windows and on Linux with X11 the password managers that JobOS know
 the start, and so is every application that you name. [What is left out of the
 recording](leave-out.md) says what that covers, and what is recorded all the same.
 
+On these systems JobOS also notes which window is in front while the screen is recorded: since when,
+the application, and what stands in the title of its window, such as "Letter to the landlord.odt".
+That is how it can tell you what you did in the spreadsheet on Tuesday. A title can say more than
+you expect: the subject of a message, the name of the person that you write to, the address of a
+page, or in a terminal the command that runs, with a password that you typed as a part of it. All of
+that stands in the title bar in the picture too, but in this log it is easier to find. So you can
+have the log keep the applications alone:
+
+```
+jobos client leave-out titles off
+```
+
+That holds from the next window on, and `titles on` undoes it. With the titles on, the log has them
+as they are, up to 4,000 characters of each. Your server takes keys, passwords and the numbers of
+cards out of them and shortens them to 300 characters after that.
+
+A window that is in front for less than a second is not noted. Of an application that is left out,
+the log says that something was left out at that time, and neither its name nor its title.
+
+The log goes to your server with the report that the recorder makes each minute, after the
+recordings, and is deleted on this computer then. Until the server has taken it, it lies in files
+with names like `w-20260314T101500.jsonl` in the directory `front` of JobOS's state directory, which
+is closed to the other accounts of the computer. A server that is older than the log does not take
+it, and `jobos client status` says so. What no server has taken within 30 days is deleted, and so is
+what is left when the computer leaves the job or is paired for another one.
+
 The reader of your chats is off until you switch it on ([Tasks](tasks.md#tasks)). JobOS sends what it reads
 to your server and to no other place, as it sends the recordings. On the recorded computer it keeps
 two files: `reader.json` with the switch and the names that you gave, and `reader-status.json` with
@@ -515,12 +541,14 @@ jobos client delete --day 2026-03-14
 
 This deletes what the computer recorded, on the computer and on its server, with the words of the
 screens and the transcripts, the records and the statements of the meetings, and the hours of that
-time in the pieces of work. It shows and asks in the same way. The replies that rest on something of
-it lose their words on the server, and the answer has their number. A video file that the server had
-built of one of these recordings goes too, and the answer has the number of those as well. The file
-that is being written goes as well: recording pauses for some seconds until the recorder has closed
-it, and then goes on. A pause of your own stays. Recordings that were set aside because the computer
-was paired anew go too, and the question names their job where it is known.
+time in the pieces of work. It shows and asks in the same way. The log of the windows of that time
+is deleted with them, for some minutes more on each side, as the recordings are. The replies that
+rest on something of it lose their words on the server, and the answer has their number. A video
+file that the server had built of one of these recordings goes too, and the answer has the number of
+those as well. The file that is being written goes as well: recording pauses for some seconds until
+the recorder has closed it, and then goes on. A pause of your own stays. Recordings that were set
+aside because the computer was paired anew go too, and the question names their job where it is
+known.
 
 The question names the time that you asked for, and then how far the recordings reach that hold
 some of it, because each of those is deleted as a whole. A computer does not know which recordings

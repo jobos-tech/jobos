@@ -482,6 +482,9 @@ on the desktop of this moment. Of the built-in modules, the one for macOS answer
 the one for Windows `"plain"`, and the one for Linux `"plain"` on X11 and `""` on Wayland. The one
 for macOS has an answer of its own, `"older"`, for a helper application that does not know the list.
 
+The programs of the built-in modules that leave something out also note which window is in front, by
+the same looks ([What is recorded](privacy.md)). With a module of a package nothing is noted.
+
 ## Programs of the module's own
 
 A module can start programs itself and name what they write as an input: a side of the sound, or

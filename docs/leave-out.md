@@ -26,6 +26,7 @@ jobos client pause --for 5m
 - [What the recording of a Windows computer shows](#what-the-recording-of-a-windows-computer-shows)
 - [What the recording of Linux with X11 shows](#what-the-recording-of-linux-with-x11-shows)
 - [Changing it](#changing-it)
+- [What is noted of the windows](#what-is-noted-of-the-windows)
 - [Where the list is kept](#where-the-list-is-kept)
 - [Where the helper application is older](#where-the-helper-application-is-older)
 
@@ -178,6 +179,28 @@ puts it back.
 by you and by the system, whether some of the window can be seen, and whether it is left out. It
 shows no titles.
 
+## What is noted of the windows
+
+Where JobOS leaves something out, it also notes which window is in front while the screen is
+recorded: the application, and what stands in the title of its window ([What is
+recorded](privacy.md)). Of an application on the list it notes that something was left out, and
+neither its name nor its title. On Windows and on Linux that is so for as long as the picture is
+gray, whichever window is in front. On a Mac, where the rest of the screen is recorded, it is so
+while a window of the application is in front.
+
+While JobOS cannot tell which windows are open, nothing is noted.
+
+The titles of all other windows are noted as they are. If you do not want that, have JobOS note the
+applications alone:
+
+```
+jobos client leave-out titles off
+jobos client leave-out titles on
+```
+
+Either holds from the next window on. What was noted before stays, until you [delete that
+stretch](privacy.md#deleting-a-stretch).
+
 ## Where the list is kept
 
 Your changes are in the file `leave-out.json` in the configuration directory. JobOS's own list comes
@@ -188,7 +211,7 @@ the file is damaged, the list that was in force goes on, and `jobos client leave
 and says what is wrong with it.
 
 The list stays on this computer. The server is told that something is left out at a moment, and not
-what.
+what. The file also says whether the titles of the other windows are noted.
 
 ## Where the helper application is older
 
