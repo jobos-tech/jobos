@@ -997,6 +997,7 @@ h3 {
 }
 
 .failing .trouble,
+.was,
 .events li {
   overflow-wrap: anywhere;
 }
@@ -1156,6 +1157,17 @@ h3 {
   flex-wrap: wrap;
   gap: 0.5rem;
   padding-bottom: 0;
+}
+
+.was {
+  max-width: 46rem;
+  margin-top: 0.75rem;
+}
+
+/* The word on a reply that goes back stands in one row with its button, where there is room. */
+.back input {
+  flex: 1 1 14rem;
+  min-width: 0;
 }
 
 /* It can name a word that is as long as the window is wide. */

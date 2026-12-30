@@ -108,6 +108,12 @@ const OVER = "This reply awaits you no longer." + STAYS;
 const NEWER = "Your agent has written a newer reply." + STAYS;
 const AGAIN = "You changed what your agent wrote." + STAYS;
 
+/* What is said of a task for which a reply was asked while no agent asks for work. */
+const LATER = " is looked at first once an agent asks for work again.";
+
+/* What stands under the field for a word on a reply. */
+const BACK = "Your agent reads this and writes another reply. Nobody else reads it.";
+
 /* A gap that an agent left in a reply, for something that the person knows alone: `[...]`, or one
    sign for the three dots. */
 const GAP = "\\[\\s*[.\\u2026]+\\s*\\]";
@@ -406,9 +412,7 @@ function used() {
     return "";
   }
   if (!asks) {
-    const day = dayOf(looks.asked_at);
-    return "No agent asks for work since " + (day === dayOf() ? "" : nearDay(day) + " at ") +
-      minute(looks.asked_at) + ". Replies are drafted while Hermes's gateway runs.";
+    return stopped();
   }
   if (!looks.most) {
     return "Your agent looks at nothing by itself, as you have set it.";
@@ -420,6 +424,18 @@ function used() {
   return looks.most === 1 ? "The one look of today is " + (looks.used ? "used." : "not used yet.")
     : looks.used + " of the " + looks.most + " looks of today " +
       (looks.used === 1 ? "is" : "are") + " used.";
+}
+
+function stopped() {
+  const day = dayOf(looks.asked_at);
+  return "No agent asks for work since " + (day === dayOf() ? "" : nearDay(day) + " at ") +
+    minute(looks.asked_at) + ". Replies are drafted while Hermes's gateway runs.";
+}
+
+/* Why nobody has looked at a task yet, in the words of the server. Only since when no agent asks is
+   said as the page writes a time. */
+function reason(task) {
+  return !task.standing ? "" : task.standing.word === "nobody" ? stopped() : task.standing.sentence;
 }
 
 /* Whether an agent asks for work, or null where none ever has. */
@@ -602,6 +618,10 @@ function became(draft, task) {
   }
   if (round.some(function (one) { return one.sent !== null; })) {
     return "not taken";
+  }
+  if (draft.back) {
+    return ["you sent it back " + when(draft.back.at) + ": \"", { quoted: line(draft.back.word) },
+      "\""];
   }
   /* A draft stops waiting when a newer one takes its place, when its task is closed, or when that
      goes elsewhere, as it does when the person takes it. */
@@ -852,13 +872,14 @@ function changed(task, draft) {
 function replyOf(number) {
   const part = { block: make("div", "reply"), which: "", rests: make("div"),
                  since: make("div", "since"), list: make("div"), fields: [],
-                 over: make("div", "over") };
+                 over: make("div", "over"), was: make("div", "was"),
+                 form: page.changes() ? backOf(number) : null };
   part.over.append(make("p"), pressed("Put it away", function () {
     part.fields.forEach(function (one) { one.back(); });
     told(listed[number], whole);
     page.focus(part.fields.length ? part.fields[0].field : listed[number].line);
   }));
-  part.block.append(part.rests, part.since, part.list, part.over, noted(KEPT));
+  part.block.append(part.rests, part.since, part.list, part.over, noted(KEPT), part.was);
   part.block.hidden = true;
   return part;
 }
@@ -902,7 +923,45 @@ function replied(row, task) {
     return one.again && typed.has(one.draft.id);
   });
   put(part.over.firstChild, !over.length ? AGAIN : ready.length ? NEWER : OVER);
+  backed(row, task, over.length ? null : ready[0]);
   part.block.hidden = !part.fields.length;
+}
+
+/* Show what the person said of the reply that awaits them, if they sent it back and no agent has
+   taken it since, or none wrote another one. Under it stands the field for another word, where an
+   agent looks at the chats by itself. */
+function backed(row, task, draft) {
+  const part = row.whole.reply;
+  const back = draft ? draft.back : null;
+  anew(row, part.was, [back, back && task.standing], function () {
+    return !back ? [] : [worded("p", "", ["You sent it back: \"", { quoted: line(back.word) },
+      "\". " + (reason(task) || "Your agent wrote no other one.")])];
+  });
+  if (part.form && !part.form.parentNode && asking() !== null) {
+    part.block.appendChild(part.form);
+  }
+  offers(row, part.form, Boolean(draft));
+}
+
+/* The form with which the person sends a reply back, with a word on what should be different. */
+function backOf(number) {
+  const form = make("form", "field back");
+  const [label, word] = typedIn("back-" + number, "What should be different?", 1500);
+  const part = { denied: troubled(), sent: null };
+  form.append(label, joined(make("p", "controls"), [word, make("button", "quiet", "Send back")]),
+    noted(BACK), part.denied);
+  form.addEventListener("submit", async function (event) {
+    const said = line(word.value);
+    event.preventDefault();
+    if (!said) {
+      part.denied.textContent = "There is nothing in the field.";
+      page.focus(word);
+    } else if (await asked(part, number, { word: said })) {
+      word.value = "";
+      page.focus(listed[number].line);
+    }
+  });
+  return form;
 }
 
 /* Say when a reply was written, and which of its words stand in nothing that its writer had. What
@@ -1144,8 +1203,7 @@ function judged(row, task) {
    which they say for whom. The one for whom they wait already is proposed, or who asked them. */
 function waiterOf(view, number) {
   const form = make("form", "field waits");
-  const name = make("input");
-  const label = make("label", "", "Whom do you wait for?");
+  const [label, name] = typedIn("waits-" + number, "Whom do you wait for?", 80);
   const button = pressed("I wait for somebody", function () { shows(form.hidden); });
 
   function shows(whether) {
@@ -1161,12 +1219,6 @@ function waiterOf(view, number) {
 
   form.hidden = true;
   button.setAttribute("aria-expanded", "false");
-  name.type = "text";
-  name.maxLength = 80;
-  name.autocomplete = "off";
-  name.dir = "auto";
-  name.setAttribute("spellcheck", "false");
-  label.htmlFor = name.id = "waits-" + number;
   form.append(label, name, noted(WAITS), joined(make("p", "controls"), [
     make("button", "quiet", "Wait for them"),
     pressed("Cancel", function () { shows(false); })]));
@@ -1183,6 +1235,20 @@ function waiterOf(view, number) {
     }
   });
   return { button: button, form: form };
+}
+
+/* A field for one line with its label. What is typed there is neither kept nor checked by the
+   browser, because some have that done elsewhere. */
+function typedIn(id, says, most) {
+  const label = make("label", "", says);
+  const field = make("input");
+  field.type = "text";
+  field.maxLength = most;
+  field.autocomplete = "off";
+  field.dir = "auto";
+  field.setAttribute("spellcheck", "false");
+  label.htmlFor = field.id = id;
+  return [label, field];
 }
 
 /* What counts in the chat of a task, which holds for every task of that chat: a button for each of
@@ -1261,6 +1327,21 @@ async function mine(part, number) {
     page.change("mine", { job: page.job().slug, task: number }, {}))) {
     page.aloud("Task " + number + " is yours.");
   }
+}
+
+/* Ask for a reply to the task of that number, or with a `word` in `body` for another one than the
+   last. -> what is said of it once the server has kept that, or null. Where no agent asks for work
+   the task stays where it is until one does. */
+async function asked(part, number, body) {
+  const found = part.sent === left ? null : await answered(part,
+    page.change("ask", { job: page.job().slug, task: number }, body));
+  if (!found) {
+    return null;
+  }
+  const says = found.task.state !== "working" ? LATER
+    : " is with your agent" + (body.word ? " again." : ".");
+  page.aloud("Task " + number + says);
+  return says;
 }
 
 /* A button for something that nobody is to do by mistake (`act`). A click makes it ask, and a
@@ -1397,16 +1478,42 @@ function told(row, task) {
   }
 }
 
-/* Say why the open task has no reply yet. Only somebody whose agent looks at the chats by itself
-   has this place in a task. */
+/* Say why the open task has no reply yet, and let the person ask for one. Only somebody whose agent
+   looks at the chats by itself has this place in a task. A task that goes with another one has its
+   reply there. */
 function unlooked(row, task) {
   const view = row.whole;
-  const why = task.standing ? task.standing.sentence : "";
-  if (!view.asks) {
-    view.asks = make("div", "asks");
-    view.drafts.after(view.asks);
+  const part = view.asks = view.asks || asksOf(String(task.id));
+  const none = !awaiting(task).length;
+  const why = task.state === "working" ? "It is with your agent."
+    : none ? reason(task) : "";
+  if (!part.block.parentNode) {
+    view.drafts.after(part.block);
   }
-  anew(row, view.asks, why, function () { return why ? [make("p", "none", why)] : []; });
+  anew(row, part.why, why, function () { return why ? [make("p", "none", why)] : []; });
+  if (!none || !task.standing || task.standing.word !== "nobody") {
+    part.went.textContent = "";
+  }
+  offers(row, part.button, none && !part.went.textContent && task.part_of === null &&
+    ["new", "yours", "ready"].indexOf(task.state) >= 0);
+}
+
+/* That place: the reason, and where this sign-in may change something the button that asks for a
+   reply. `went` says that nobody takes it now. */
+function asksOf(number) {
+  const part = { block: make("div", "asks"), why: make("div"), button: null,
+                 went: make("p", "hint"), denied: troubled(), sent: null };
+  part.block.append(part.why, part.went);
+  if (page.changes()) {
+    part.button = pressed("Draft a reply", async function () {
+      if (await asked(part, number, {}) === LATER) {
+        part.went.textContent = "It" + LATER;
+        offers(listed[number], part.button, false);
+      }
+    });
+    part.block.append(joined(make("p", "controls"), [part.button]), part.denied);
+  }
+  return part;
 }
 
 /* The message of a task, and what was said before it and after it. */

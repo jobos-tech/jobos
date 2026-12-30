@@ -90,6 +90,7 @@ const ADDRESSES = {
   mine: "/v1/owner/jobs/{job}/tasks/{task}/mine",
   wait: "/v1/owner/jobs/{job}/tasks/{task}/wait",
   wrong: "/v1/owner/jobs/{job}/tasks/{task}/wrong",
+  ask: "/v1/owner/jobs/{job}/tasks/{task}/ask",
   forget: "/v1/owner/jobs/{job}/drafts/forget",
   chat: "/v1/owner/jobs/{job}/tasks/{task}/chat",
   settings: "/v1/owner/jobs/{job}/settings",
@@ -802,11 +803,11 @@ function lacking(room) {
     "by itself when there is more room." : "";
 }
 
-/* Whether the keyboard's place is in a field of several lines, or in the one for a name in the form
-   of a task, in a window that the person has in front. Another field of one line can keep the place
-   for hours, as the one for the words of a search does. */
+/* Whether the keyboard's place is in a field of several lines, or in the one of a form of a task,
+   in a window that the person has in front. Another field of one line can keep the place for hours,
+   as the one for the words of a search does. */
 function typing() {
-  return document.hasFocus() && document.activeElement.matches("textarea, .waits input");
+  return document.hasFocus() && document.activeElement.matches("textarea, .whole input");
 }
 
 /* Ask for the open tasks of the job and for the paired computers: when a job or a view is chosen,

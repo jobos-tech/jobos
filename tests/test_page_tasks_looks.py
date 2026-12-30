@@ -11,8 +11,11 @@ Where no Chrome is found, or the one found does not start, the tests are skipped
 
 import unittest
 
-from tests.page_replies_case import NORTH, Replied
+from jobos.server import drafts
+from tests.page_replies_case import ASKED, NORTH, Replied
 from tests.test_page_browser import chrome
+from tests.test_page_tasks_browser import UNBROKEN
+from tests.test_page_tasks_reply import Placed
 from tests.test_page_tasks_shown import HEADS
 from tests.test_page_tasks_word import SAYING
 from tests.test_server_tasks import SINCE
@@ -115,7 +118,7 @@ class WhyThereIsNoReply(Looked):
       const found = { above: one("#looks").textContent, lines: told("stands"),
                       failing: texts(all("#failing p")) };
       await open(number);
-      found.open = says(number, ".asks p");
+      found.open = says(number, ".asks .none");
       return found;
     }
     seen.never = await why(<old>);
@@ -192,8 +195,7 @@ class WhyThereIsNoReply(Looked):
         stopped = self.seen["stopped"]
         self.assertRegex(stopped["above"], f"^{STOPPED}$")
         self.assertEqual(self.line("stopped", self.new), "")
-        [sentence] = stopped["open"]
-        self.assertTrue(sentence.startswith("No agent asks for work since "), sentence)
+        self.assertEqual(stopped["open"], [stopped["above"]], "the time in the same form as well")
 
     def test_a_task_that_was_looked_at_says_what_came_of_it(self):
         self.assertEqual((self.line("later", self.ready), self.seen["ready"]["open"]),
@@ -257,6 +259,279 @@ class HowManyLooks(Looked):
         self.assertEqual((said[0], said[1], said[3]), (
             [], ["The message about task 12" + end],
             ["The messages about the tasks 12 and 13" + end]))
+
+
+ASKS = SAYING + HEADS + PASSING + """
+    function form(number) {
+      return item(number).querySelector(".back");
+    }
+    /* What the view of a task has for asking: why there is no reply, the button for one, what the
+       person said of the reply that is there, and whether there is a field for another word. */
+    async function asking(number) {
+      await openClosed(number);
+      return { why: says(number, ".asks .none"), button: says(number, ".asks button"),
+               went: says(number, ".asks .hint").filter(Boolean), was: says(number, ".was p"),
+               form: form(number) !== null && visible(form(number)) };
+    }
+    function word(number) {
+      return form(number).querySelector("input");
+    }
+"""
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class AskedFor(Looked):
+    """The person asks for a reply and sends one back, while an agent asks for work and after that.
+    What they say of a reply has markup in it."""
+
+    STEPS = ASKS + """
+    async function each() {
+      const found = {};
+      for (const number of [<new>, <missing>, <held>, <part>, <leads>, <ready>]) {
+        found[number] = await asking(number);
+      }
+      return found;
+    }
+    seen.never = await each();
+    await change();
+    await again();
+    seen.asks = await each();
+
+    await open(<new>);
+    await press(button(<new>, "Draft a reply"));
+    seen.drafted = [await asking(<new>), heads("#open")[1], one("#copied").textContent,
+                    document.activeElement === item(<new>).querySelector(".line")];
+
+    await open(<ready>);
+    seen.rules = [word(<ready>).labels[0].textContent, word(<ready>).maxLength,
+                  word(<ready>).getAttribute("spellcheck"), word(<ready>).autocomplete];
+    type(word(<ready>), "  ");
+    await press(button(<ready>, "Send back"));
+    seen.empty = [says(<ready>, ".back .trouble").filter(Boolean), sent.length,
+                  document.activeElement === word(<ready>)];
+    type(word(<ready>), " shorter, and <b>we</b>  said Thursday ");
+    const top = word(<ready>).getBoundingClientRect().top;
+    await change();
+    await again();
+    seen.typing = [item(<ready>).querySelector(".news") !== null, word(<ready>).value,
+                   word(<ready>).getBoundingClientRect().top - top,
+                   document.activeElement === word(<ready>)];
+    answers = { error: "closed", message: "Task 3 is off the list" };
+    await press(button(<ready>, "Send back"));
+    seen.refused = [says(<ready>, ".back .trouble"), word(<ready>).value];
+    answers = null;
+    word(<ready>).focus();
+    form(<ready>).requestSubmit();
+    await sleep(900);
+    seen.back = [await asking(<ready>), one("#copied").textContent, word(<ready>).value,
+                 document.activeElement === item(<ready>).querySelector(".line"),
+                 says(<ready>, ".drafts .by"), says(<ready>, ".drafts b").length];
+    seen.sent = sent.splice(0);
+
+    await change();
+    pass(130);
+    await again();
+    await open(<missing>);
+    await press(button(<missing>, "Draft a reply"));
+    seen.later = [await asking(<missing>), one("#copied").textContent];
+    await open(<leads>);
+    type(word(<leads>), "in one sentence");
+    await press(button(<leads>, "Send back"));
+    seen.kept = [await asking(<leads>), one("#copied").textContent, field(<leads>).value];
+    seen.quoted = item(<leads>).querySelector(".was bdi").textContent;
+    """
+
+    @classmethod
+    def filed(cls):
+        def ask(number, name):
+            return cls.ask(number, "Can you count them?", name, f"19:{name[:3]}@thread.v2", name)
+
+        cls.new, cls.missing, cls.held, cls.leads, cls.part, cls.ready = (
+            ask(number, name) for number, name in enumerate((
+                "Ben Sample", "Dee Sample", "Eli Example", "Ada Example", "Ada Example",
+                "Fay Sample"), 5))
+        cls.settle(cls.missing, outcome="missing", text="Who has the key.")
+        cls.settle(cls.leads, cls.part, text="Yes, both.")
+        cls.settle(cls.ready, text="No, the returns are counted apart.")
+        drafts.wait(cls.store, "acme", cls.held, "Ben Sample", cls.clock.now, "command")
+        cls.changes = iter((
+            cls.asks,
+            lambda: drafts.wrong(cls.store, "acme", cls.ready, cls.clock.now, "command"),
+            lambda: cls.waits(130)))
+
+    def test_somebody_whose_agent_never_asked_is_offered_none_of_it(self):
+        nothing = {"why": [], "button": [], "went": [], "was": [], "form": False}
+        self.assertEqual(self.seen["never"], {
+            str(task): nothing for task in (self.new, self.missing, self.held, self.part,
+                                            self.leads, self.ready)})
+
+    def test_a_reply_can_be_asked_for_where_there_is_none_and_sent_back_where_there_is(self):
+        """Neither where the person waits for somebody, nor at a message that goes with another
+        one: that one has the reply."""
+        asks = self.seen["asks"]
+        self.assertEqual({task: (found["button"], found["form"]) for task, found in asks.items()}, {
+            str(self.new): (["Draft a reply"], False),
+            str(self.missing): (["Draft a reply"], False),
+            str(self.held): ([], False), str(self.part): ([], False),
+            str(self.leads): ([], True), str(self.ready): ([], True)})
+
+    def test_what_was_asked_for_is_with_the_agent_at_once(self):
+        view, heading, aloud, on_the_line = self.seen["drafted"]
+        self.assertEqual(view, {"why": ["It is with your agent."], "button": [], "went": [],
+                                "was": [], "form": False})
+        self.assertEqual((heading, aloud, on_the_line), (
+            ["With your agent · 1", str(self.new)], f"Task {self.new} is with your agent.", True))
+
+    def test_the_field_says_what_it_is_for_and_wants_a_word(self):
+        self.assertEqual(self.seen["rules"], ["What should be different?", 1500, "false", "off"])
+        self.assertEqual(self.seen["empty"], [
+            ["There is nothing in the field."], 1, True])
+
+    def test_nothing_moves_while_the_person_types_a_word(self):
+        self.assertEqual(self.seen["typing"],
+                         [True, " shorter, and <b>we</b>  said Thursday ", 0, True])
+
+    def test_what_the_server_refuses_leaves_the_word_in_the_field(self):
+        self.assertEqual(self.seen["refused"], [
+            ["The server answered: Task 3 is off the list."],
+            " shorter, and <b>we</b>  said Thursday "])
+
+    def test_a_reply_goes_back_with_the_word_which_is_no_markup(self):
+        """The field is empty then, and the keyboard's place is at the task."""
+        view, aloud, typed, on_the_line, [line], bold = self.seen["back"]
+        self.assertEqual((view["why"], view["button"], view["form"]),
+                         (["It is with your agent."], [], False))
+        self.assertEqual((aloud, typed, on_the_line, bold),
+                         (f"Task {self.ready} is with your agent again.", "", True, 0))
+        self.assertRegex(line, r'M, you sent it back .*M: "shorter, and <b>we</b> said Thursday"$')
+        word = {"word": "shorter, and <b>we</b> said Thursday"}
+        self.assertEqual(self.seen["sent"], [
+            [f"tasks/{self.new}/ask", {}], *[[f"tasks/{self.ready}/ask", word]] * 2])
+
+    def test_where_no_agent_asks_the_page_says_that_it_is_kept(self):
+        """The reply stays where it is, with what the person said of it."""
+        view, aloud = self.seen["later"]
+        self.assertEqual((view["button"], view["went"], aloud), (
+            [], ["It is looked at first once an agent asks for work again."],
+            f"Task {self.missing} is looked at first once an agent asks for work again."))
+        view, aloud, reply = self.seen["kept"]
+        [was] = view["was"]
+        self.assertRegex(was, r'^You sent it back: "in one sentence"\. ' + STOPPED + "$")
+        self.assertEqual((view["why"], view["form"], reply, aloud), (
+            [], True, "Yes, both.",
+            f"Task {self.leads} is looked at first once an agent asks for work again."))
+        self.assertEqual(self.seen["quoted"], "in one sentence")
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class SentBackAfterAChange(Looked):
+    """A reply that the person changed and then sent back, and the newer one of the agent."""
+
+    STEPS = ASKS + """
+    function now() {
+      return [field(<ready>).value, says(<ready>, ".over p"), visible(form(<ready>))];
+    }
+    await open(<ready>);
+    type(field(<ready>), "No, they are counted apart.");
+    type(word(<ready>), "shorter");
+    await press(button(<ready>, "Send back"));
+    seen.back = now();
+    await change();
+    await again();
+    seen.newer = now();
+    await press(button(<ready>, "Put it away"));
+    seen.away = now();
+    """
+
+    @classmethod
+    def filed(cls):
+        cls.ready = cls.ask(5, "Can you count them?")
+        cls.settle(cls.ready, text="No, the returns are counted apart since Monday.")
+        cls.asks()
+        cls.changes = iter([lambda: cls.settle(cls.ready, text="No. They are counted apart.")])
+
+    def test_a_word_is_for_the_reply_that_awaits_the_person_while_that_one_is_shown(self):
+        """What the person typed stays until they put it away, and is none of the agent's."""
+        typed = "No, they are counted apart."
+        stays = " What you typed stays here until you put it away."
+        self.assertEqual(self.seen["back"],
+                         [typed, ["This reply awaits you no longer." + stays], False])
+        self.assertEqual(self.seen["newer"],
+                         [typed, ["Your agent has written a newer reply." + stays], False])
+        self.assertEqual(self.seen["away"], ["No. They are counted apart.", [], True])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class AskedOnAPageThatOnlyReads(Looked):
+    """A page whose sign-in changes nothing says why there is no reply, and offers nothing."""
+
+    READ_ONLY = True
+    STEPS = ASKS + """
+    await open(<new>);
+    seen.why = says(<new>, ".asks .none");
+    await open(<ready>);
+    seen.there = [form(<ready>) !== null, document.body.textContent.includes("Send back"),
+                  document.body.textContent.includes("Draft a reply"), field(<ready>).value];
+    """
+
+    @classmethod
+    def filed(cls):
+        cls.new, cls.ready = (cls.ask(number, "Can you count them?", chat=f"19:{number}@thread.v2")
+                              for number in (5, 6))
+        cls.settle(cls.ready, text="Yes.")
+        cls.asks()
+
+    def test_it_says_why_and_has_neither_the_button_nor_the_field(self):
+        self.assertEqual(self.seen["why"], [OLD])
+        self.assertEqual(self.seen["there"], [False, False, False, "Yes."])
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class LooksPlaced(Looked, Placed):
+    """The longest that the view says of the looks: a message that could not be sent, a reply that
+    was sent back while no agent asked for work, and a task that waits for one."""
+
+    STEPS = SAYING + Placed.STEPS.replace("    await open(<count>);\n", """
+    await open(<new>);
+    button(<new>, "Draft a reply").click();
+    await sleep(600);
+    seen.new = [says(<new>, ".asks .hint").length, one("#looks").textContent !== "",
+                texts(all("#failing p")).length, outside(), low()];
+    await open(<count>);
+    function low() {
+      return all(".asks button, .back button, .back input").filter(visible).filter(
+        function (one) { return one.getBoundingClientRect().height < 43.5; }).length;
+    }
+    seen.back = [says(<count>, ".was p").length, says(<count>, ".back button"), low()];
+""")
+
+    @classmethod
+    def filed(cls):
+        super().filed()
+        cls.new = cls.ask(6, ASKED, UNBROKEN, "19:6@thread.v2", UNBROKEN)
+        cls.asks()
+        cls.waits(130)
+        drafts.ask(cls.store, "acme", cls.count, "W" * 1500, cls.clock.now, "command")
+        cls.store.looks.not_sent = lambda job: list(range(1000, 1040))
+
+    def test_all_of_it_is_there_and_can_be_met_with_a_finger(self):
+        self.assertEqual(self.seen["new"], [1, True, 1, [], 0])
+        self.assertEqual(self.seen["back"], [1, ["Send back"], 0])
+
+
+class LooksInAVeryNarrowWindow(LooksPlaced):
+    WINDOW, PAGE = (500, 900), 360
+
+
+class LooksAt175Percent(LooksPlaced):
+    WINDOW, PAGE, SCALE = (823, 514), 823, 1.75
+
+
+class LooksAt200Percent(LooksPlaced):
+    WINDOW, PAGE, SCALE = (720, 450), 720, 2
+
+
+del Placed
 
 
 if __name__ == "__main__":
