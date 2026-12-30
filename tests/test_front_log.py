@@ -49,9 +49,11 @@ def lines(path):
 
 
 def line(seconds, shown, *since):
-    """What a file has for a window. `since` is since when nobody has touched the computer, None
-    while somebody does, and is missing where the system does not say it."""
+    """What a file has for a window, or for none. `since` is since when nobody has touched the
+    computer, None while somebody does, and is missing where the system does not say it."""
     since = {"untouched": None if one is None else moment(one) for one in since}
+    if shown is None:
+        return {"at": moment(seconds), **since}
     if shown == front_log.LEFT_OUT:
         return {"at": moment(seconds), "left_out": True, **since}
     app, name, title = shown
@@ -61,9 +63,11 @@ def line(seconds, shown, *since):
 
 def wanted(case):
     """The files that come of a case: the name of each, when it was last written, and its lines."""
-    shown, tells = {**TABLE["shown"], "left out": front_log.LEFT_OUT}, [None] * ("touched" in case)
+    shown = {**TABLE["shown"], "left out": front_log.LEFT_OUT, "nothing": None}
+    tells = [None] * ("touched" in case)
     return [(f"w-20260314T{name}.jsonl", moment(last),
-             [line(at, tuple(shown[what]), *since or tells) for at, what, *since in there])
+             [line(at, shown[what] and tuple(shown[what]), *since or tells)
+              for at, what, *since in there])
             for name, last, there in case["files"]]
 
 

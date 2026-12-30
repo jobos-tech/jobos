@@ -107,6 +107,13 @@ class Untouched(Requests):
                          (200, {"taken": 2}))
         self.assertEqual(self.untouched(), [(20.5, 130), (150, 300)])
 
+    def test_one_without_a_window_is_kept_and_none_goes_on_into_it(self):
+        """Nobody was at a bare desktop. What was in front before ended with its own stretch."""
+        bare = {**sent(start=200), "untouched": [[T0 + 140, T0 + 290]]}
+        self.assertEqual(self.post({**sent((0, MAIL), end=200), "untouched": []}, bare),
+                         (200, {"taken": 2}))
+        self.assertEqual((self.kept(), self.untouched()), ([(0, 200, M)], [(140, 290)]))
+
     def test_one_that_cannot_be_read_is_passed_over_and_costs_no_window(self):
         """So a later JobOS can say more of such a time, and this one still takes its windows."""
         right = [T0 + 20, T0 + 130]

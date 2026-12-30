@@ -171,10 +171,32 @@
    "looks": [[-30, 60, "mail"]],
    "files": [["101430", 9.9, [[-30, "mail"]]], ["101510", 59.9, [[10, "mail"], [55, "mail", -5]]]]},
 
-  {"says": "before the first window it is not noted either",
+  {"says": "before the first window it has a file of its own",
    "touched": [0],
    "looks": [[0, 70, "nothing"], [70, 75, "mail"]],
-   "files": [["101610", 74.9, [[70, "mail", 10]]]]},
+   "files": [["101600", 70.9, [[60, "nothing", 0]]], ["101610", 74.9, [[70, "mail", 10]]]]},
+
+  {"says": "on a bare desktop too, and the next key ends it there",
+   "touched": [0, 90],
+   "looks": [[0, 5, "mail"], [5, 100, "nothing"]],
+   "files": [["101500", 64.9, [[0, "mail"], [60, "mail", 0]]],
+             ["101605", 90, [[65, "nothing", 5], [90, "nothing"]]]]},
+
+  {"says": "a window that comes and goes by itself meanwhile is in a file between two of those",
+   "touched": [0],
+   "looks": [[0, 70, "nothing"], [70, 80, "count"], [80, 150, "nothing"]],
+   "files": [["101600", 70.9, [[60, "nothing", 0]]], ["101610", 139.9, [[70, "count", 10]]],
+             ["101720", 149.9, [[140, "nothing", 80]]]]},
+
+  {"says": "without a window it goes on in the next file as with one",
+   "touched": [-100],
+   "looks": [[-100, 15, "nothing"]],
+   "files": [["101420", 9.9, [[-40, "nothing", -100]]], ["101510", 14.9, [[10, "nothing", -50]]]]},
+
+  {"says": "while nobody can tell what is in front it is not noted",
+   "touched": [0],
+   "looks": [[0, 70, "nothing"], [70, 90, "unknown"], [90, 95, "nothing"]],
+   "files": [["101600", 69.9, [[60, "nothing", 0]]], ["101630", 94.9, [[90, "nothing", 30]]]]},
 
   {"says": "nor is it of a time in which nobody looked",
    "touched": [0],

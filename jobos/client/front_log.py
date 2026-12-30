@@ -32,7 +32,9 @@ system that does not say it. It is a time and nothing else. Which key it was, wh
 and how often anybody did something is asked nowhere and written nowhere.
 
 These lines name a window as every other one does, so that a JobOS from before, whose uploader can
-still be running after an update, takes them for what they are to it.
+still be running after an update, takes them for what they are to it. While no window is in front,
+as on a bare desktop, such a time has a file of its own, whose lines have `at` and `untouched`
+alone. Of other times without a window there is no line.
 
 The files wait here until the server has them (`jobos.client.run.send_windows`). `written` finds
 them, and `entry` is what a request says of one.
@@ -109,12 +111,12 @@ LEFT_OUT = None, None, None
 
 
 class Line(NamedTuple):
-    """What a line says, before it is written: its moment, what is in front, whether the system says
-    for how long nobody has touched the computer, and since when that is, None while somebody does.
-    """
+    """What a line says, before it is written: its moment, what is in front, None where no window
+    is, whether the system says for how long nobody has touched the computer, and since when that
+    is, None while somebody does."""
 
     at: float
-    said: tuple[str | None, str | None, str | None]
+    said: tuple[str | None, str | None, str | None] | None
     tells: bool
     untouched: float | None
 
@@ -164,11 +166,11 @@ def entry(file: Written) -> dict:
     """What a request says of a file: from when to when it was written, and a row for each line,
     with the moment, the application, its name and the title. The last three are None where
     something was left out, whatever else the line has. A line that names what the one before it
-    names is no row, and neither is a last line without its line feed, at which the program was
-    ended. `untouched` has the times in which nobody touched the computer, also where there are
-    none, and is missing where no line says anything of it. It stands beside the rows, because a
-    server from before takes no row with more in it than those four, and passes over what it does
-    not know beside them.
+    names is no row, nor is one of a time without a window, and neither is a last line without its
+    line feed, at which the program was ended. `untouched` has the times in which nobody touched the
+    computer, also where there are none, and is missing where no line says anything of it. It stands
+    beside the rows, because a server from before takes no row with more in it than those four, and
+    passes over what it does not know beside them.
 
     Raises `ValueError` where the file holds anything else than such lines, or more than a file of
     the log ever does, and `OSError` where it cannot be read."""
@@ -177,7 +179,8 @@ def entry(file: Written) -> dict:
     try:
         said = [json.loads(line) for line in file.path.read_bytes().split(b"\n")[:-1]]
         rows = [[one["at"], *(LEFT_OUT if one.get("left_out") else
-                              (one["app"], one["name"], one.get("title")))] for one in said]
+                              (one["app"], one["name"], one.get("title")))]
+                for one in said if set(one) != {"at", "untouched"}]
         last = max(file.first, round(file.last, 1))
         untouched = _untouched([(one["at"], one.get("untouched")) for one in said], last)
     except (LookupError, TypeError, ValueError):
@@ -234,22 +237,29 @@ class Log:
             self.last = at
             if shown is not None:
                 self.shown, self.shown_at = _kept(shown), at
-            elif at - self.shown_at > FRONT_SECONDS:
+            elif self.shown is not None and at - self.shown_at > FRONT_SECONDS:
                 self._end()
-            turns = self._turns(at, idle) and self.said is not None
-            goes_on = self.said is not None and (self.file is None or at >= self.file.until)
+            turns = self._turns(at, idle)
+            # Without a window there is nothing to say but that nobody touches the computer.
+            goes_on = (self.said is not None or self.shown is None and self.untouched is not None
+                       ) and (self.file is None or at >= self.file.until)
             if goes_on:
                 self.file = None
-            if goes_on or turns:
-                touched = turns and self.untouched is None and not goes_on
+            says = goes_on or turns and self.file is not None
+            if says:
+                touched = not goes_on and self.untouched is None
                 self._line(at - (idle or 0) if touched else at, self.said)
             comes = self._counts(at)
             if comes:
+                if self.said is None:
+                    self.file = None        # it is of the time without a window
                 self.said, self.coming = self.shown, None
                 self._line(self.since, self.said)
             if self.file is not None:
                 self.file.last = at
-            return goes_on or turns or comes
+            if self.said is None and self.untouched is None:
+                self.file = None
+            return says or comes
 
     def lost(self) -> None:
         """Nobody can tell what is in front. The log says nothing of this time."""
@@ -281,7 +291,7 @@ class Log:
         self.untouched = at - idle if lasts else None
         return True
 
-    def _line(self, at: float, said: tuple) -> None:
+    def _line(self, at: float, said: tuple | None) -> None:
         if self.file is None:
             self.file = _File(at)
             self.unfinished.append(self.file)
@@ -359,6 +369,8 @@ def _told(first: float, line: Line) -> dict:
     at = round(max(line.at, first), 1)
     since = {"untouched": None if line.untouched is None
              else round(max(line.untouched, first - UNTOUCHED_SECONDS), 1)} if line.tells else {}
+    if line.said is None:
+        return {"at": at, **since}
     if line.said == LEFT_OUT:
         return {"at": at, "left_out": True, **since}
     app, name, title = line.said

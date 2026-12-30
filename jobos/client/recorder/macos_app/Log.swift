@@ -75,9 +75,10 @@ final class WindowLog {
     /// Two looks that are a second apart are so only to some milliseconds.
     static let inexact = 0.05
 
-    /// What a line says before it is written: its moment, what is in front, whether it is known for
-    /// how long nobody has touched the Mac, and since when that is, nil while somebody does.
-    private typealias Line = (at: Double, said: Shown, tells: Bool, untouched: Double?)
+    /// What a line says before it is written: its moment, what is in front, nil where no window is,
+    /// whether it is known for how long nobody has touched the Mac, and since when that is, nil
+    /// while somebody does.
+    private typealias Line = (at: Double, said: Shown?, tells: Bool, untouched: Double?)
 
     private final class File {
         var first: Double, last: Double         // the first line's moment and the last look's
@@ -127,24 +128,29 @@ final class WindowLog {
             last = at
             if let found {
                 (shown, shownAt) = (found.kept, at)
-            } else if at - shownAt > WindowLog.frontSeconds {
+            } else if shown != nil, at - shownAt > WindowLog.frontSeconds {
                 end()
             }
             var isNew = false
-            let turns = turns(at, idle), goesOn = file.map { at >= $0.until } ?? true
-            if let said, turns || goesOn {
+            let turns = turns(at, idle)
+            // Without a window there is nothing to say but that nobody touches the Mac.
+            let goesOn = (said != nil || shown == nil && untouched != nil)
+                && (file.map { at >= $0.until } ?? true)
+            if goesOn { file = nil }
+            if goesOn || turns && file != nil {
                 // The next touch ends such a time at its own moment, which has passed already.
-                let touched = turns && untouched == nil && !goesOn
-                if goesOn { file = nil }
+                let touched = !goesOn && untouched == nil
                 line(touched ? at - (idle ?? 0) : at, said)
                 isNew = true
             }
             if let shown, counts(shown, at) {
+                if said == nil { file = nil }       // it is of the time without a window
                 (said, coming) = (shown, nil)
                 line(since, shown)
                 isNew = true
             }
             file?.last = at
+            if said == nil, untouched == nil { file = nil }
             return isNew
         }
     }
@@ -178,7 +184,7 @@ final class WindowLog {
         return true
     }
 
-    private func line(_ at: Double, _ said: Shown) {
+    private func line(_ at: Double, _ said: Shown?) {
         let open = file ?? File(at)
         if file == nil {
             file = open
@@ -259,10 +265,10 @@ final class WindowLog {
         var fields: [String: Any] = ["at": tenths(max(line.at, first))]
         if line.said == .leftOut {
             fields["left_out"] = true
-        } else {
-            fields["app"] = line.said.app
-            fields["name"] = line.said.name
-            fields["title"] = line.said.title       // no key where it is nil
+        } else if let said = line.said {
+            fields["app"] = said.app
+            fields["name"] = said.name
+            fields["title"] = said.title        // no key where it is nil
         }
         if line.tells {
             // What was longer ago, the file before this one has said. It is null while somebody

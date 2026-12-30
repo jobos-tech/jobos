@@ -362,7 +362,7 @@ stretches, the oldest first:
 |---|---|
 | `from` | when the stretch begins, in seconds since 1970, with a fraction or without one as every moment here |
 | `to` | when it ends: the moment at which the client last wrote in the file |
-| `rows` | the windows in the order in which they came to the front |
+| `rows` | the windows in the order in which they came to the front, and none where no window was in front |
 | `untouched` | the times in which nobody touched a key or the mouse of the computer, each as a list of two moments, `[<from>, <to>]`; missing where the computer does not say it |
 
 A row is a list of four: the moment at which the window came, the application as the computer's
@@ -372,11 +372,12 @@ was open which is not recorded, and a client sends nothing of what that was. A w
 until the moment of the next row, and the last one until `to`.
 
 A time in `untouched` goes from the last key or mouse event to the next one, or to `to`. The client
-that JobOS ships gives those of a minute or more. One can have begun up to a minute before `from`,
-because a client knows of it only once it lasts for that long. The server takes no more than that
-minute of what lies before the stretch. An empty list says that the computer was used all the time,
-which is not the same as no list. A time that the server cannot read is passed over, and the rest of
-the stretch is taken. A server from before this field passes over the whole of it.
+that JobOS ships gives those of a minute or more. While no window is in front, as on a bare desktop,
+it sends such a time in a stretch of its own, without a row. One can have begun up to a minute
+before `from`, because a client knows of it only once it lasts for that long. The server takes no
+more than that minute of what lies before the stretch. An empty list says that the computer was used
+all the time, which is not the same as no list. A time that the server cannot read is passed over,
+and the rest of the stretch is taken. A server from before this field passes over the whole of it.
 
 The server puts what a stretch says in the place of all that it had of this client and that time, so
 a request that is sent twice changes nothing. Of the seconds that two stretches share, the one that

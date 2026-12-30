@@ -710,9 +710,9 @@ def send_windows(dirs: paths.Dirs, current: pairing.Pairing, api: Api,
 
 
 def _next_windows(dirs: paths.Dirs, api: Api, quiet: float) -> tuple[list[Path], list[dict]]:
-    """The files of the log that go with the next request, and what it says of each. One that holds
-    no line is deleted, and so is one that cannot be read. One that a deletion is about to remove
-    stays where it is."""
+    """The files of the log that go with the next request, and what it says of each. One that says
+    neither a window nor a time in which nobody touched the computer is deleted, and so is one that
+    cannot be read. One that a deletion is about to remove stays where it is."""
     from jobos.client import deletions      # which uses this module itself
 
     # The files are found before it is asked since when this pairing records. So none of them is of
@@ -731,7 +731,7 @@ def _next_windows(dirs: paths.Dirs, api: Api, quiet: float) -> tuple[list[Path],
         except ValueError as error:
             log.warning("deleted %s of the log of the windows: %s", one.path.name, error)
             stretch = {"rows": []}
-        if not stretch["rows"]:
+        if not stretch["rows"] and not stretch.get("untouched"):
             files.remove(one.path)
             continue
         size += len(encoded(stretch)) + len(", ")
