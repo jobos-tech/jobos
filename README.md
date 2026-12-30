@@ -139,10 +139,10 @@ to a second question ([Removing JobOS](docs/install.md#removing-jobos)).
 
 JobOS is in early development and has no release yet: the lines above install the newest state of
 this repository, and `jobos update` brings a newer one. It was tried on Debian 13 with Xfce, on
-Debian 13 with GNOME 48, on Windows 11 and on macOS 27.2 on Apple silicon, each time in a virtual
-machine with one screen and without a real microphone. Not everything that is built has been tried
-on a real computer: [the table](ARCHITECTURE.md#status) says of each part what was tried. If
-something fails on yours, [CONTRIBUTING.md](CONTRIBUTING.md) says how to report it.
+Debian 13 with GNOME 48, on Ubuntu 26.04, on Windows 11 and 10, and on macOS 27.2 and 27.3 on Apple
+silicon, always in a virtual machine without a real monitor or microphone. Not everything that is
+built has been tried: [the table](ARCHITECTURE.md#status) says of each part what was. If something
+fails on yours, [CONTRIBUTING.md](CONTRIBUTING.md) says how to report it.
 
 ## The guide
 

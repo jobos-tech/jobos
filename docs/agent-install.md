@@ -23,13 +23,13 @@ no transcript. Of what JobOS keeps, read only what the commands below print.
 ## 1. Look at the computer
 
 1. Find out the system and its version, and on Linux the desktop and whether it is X11 or Wayland.
-2. JobOS was tried on these, each time in a virtual machine with one screen and without a real
+2. JobOS was tried on these, each time in a virtual machine without a real monitor or a real
    microphone. Tell the person so. If this computer is not among them, say that JobOS has not been
    tried on such a one and may not record there, and ask whether to go on.
    - Linux with X11: Debian 13 with Xfce
-   - Linux with Wayland: Debian 13 with GNOME 48, and no other Wayland desktop
-   - Windows: Windows 11, without a graphics chip and with one of NVIDIA
-   - macOS 15 or later: macOS 27.2 on Apple silicon
+   - Linux with Wayland: Debian 13 with GNOME 48, Ubuntu 26.04 and 24.04, and no other desktop
+   - Windows: Windows 11, without a graphics chip and with one of NVIDIA, and Windows 10 22H2
+   - macOS 15 or later: macOS 27.2 and 27.3 on Apple silicon
 3. Find out how much room is free on the disk of the person's home directory, and tell them. Eight
    hours of a Linux desktop can come to three gigabytes of video, and JobOS takes no recording that
    would leave less than 5 gigabytes free.

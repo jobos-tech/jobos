@@ -19,13 +19,15 @@ installed there, with the programs of the system that the recorder works through
 | System | Besides ffmpeg | Tried on |
 |---|---|---|
 | Linux with X11 | `pactl`, `xdpyinfo`, the library `libxcb` | Debian 13 with Xfce |
-| Linux with Wayland | `pactl`, GStreamer with its PipeWire source and its x264 encoder, and the system's Python with the D-Bus and GLib bindings | Debian 13 with GNOME 48, and no other Wayland desktop |
-| Windows | nothing | Windows 11, without a graphics chip and with one of NVIDIA |
-| macOS 15 or later | Xcode's command line tools, with which `jobos client helper build` builds a helper application on the Mac ([`helpers/macos`](../helpers/macos/README.md)) | macOS 27.2 on Apple silicon |
+| Linux with Wayland | `pactl`, GStreamer with its PipeWire source and its x264 encoder, and the system's Python with the D-Bus and GLib bindings | Debian 13 with GNOME 48, Ubuntu 26.04 and 24.04, and no other desktop |
+| Windows | nothing | Windows 11, without a graphics chip and with one of NVIDIA, and Windows 10 22H2 |
+| macOS 15 or later | Xcode's command line tools, with which `jobos client helper build` builds a helper application on the Mac ([`helpers/macos`](../helpers/macos/README.md)) | macOS 27.2 and 27.3 on Apple silicon |
 
-Each was tried in a virtual machine with one screen and without a real microphone. On Windows that
-was before the recorder itself held every capture module to the pairing and the pause. On macOS the
-pause has been tried since, and the end of a pairing has not.
+Each was tried in a virtual machine without a real monitor or a real microphone. A second screen was
+always one that a program had drawn. Of Ubuntu 24.04 the setup, the extension for GNOME and the
+removal were tried, and of macOS 27.3 the setup on a Mac that had nothing yet, up to the first
+recording and the next one after a restart. On each of the others JobOS was used for longer: a call,
+a pause, a locked screen, and a new start of the computer.
 
 The graphics chip was a GeForce RTX 3050 of a laptop with NVIDIA's driver 621.47, given to such a
 virtual machine. It drew up to three screens there, which a virtual display driver made and none of
