@@ -34,6 +34,16 @@ IDENTIFIERS = {"mac": "its bundle identifier, such as org.mozilla.firefox",
                "linux": "the class of its window, such as firefox"}
 """What each system calls an application."""
 
+NOTED = {
+    True: "JobOS also notes which window is in front, with its title. Of an application on this "
+          "list it notes only that something was left out. `jobos client leave-out titles off` has "
+          "it note the application without the title.",
+    False: "JobOS also notes which application is in front, and not the title of its window, "
+           "because you switched the titles off. Of one on this list it notes only that something "
+           "was left out. `jobos client leave-out titles on` has it note the titles again.",
+}
+"""What is said of the log of the windows, by whether it keeps their titles."""
+
 ALWAYS_THERE = {"com.apple.dock", "com.apple.windowmanager", "window server"}
 """Parts of macOS that have a window at every moment, in small letters: the Dock, the picture of the
 desktop and the menu bar. Nobody means them with a name that JobOS does not find."""
@@ -58,6 +68,11 @@ def add_parser(actions: argparse._SubParsersAction) -> None:
     remove = verbs.add_parser("remove", help="take an application off the list")
     remove.add_argument("name", nargs="+", metavar="NAME")
     remove.set_defaults(run=_answers(_remove))
+
+    titles = verbs.add_parser("titles", help="note the titles of the windows that are in front, or "
+                                             "only the applications")
+    titles.add_argument("keep", choices=("on", "off"))
+    titles.set_defaults(run=_answers(_titles))
 
     windows = verbs.add_parser("windows", help="show the windows that are open now, without their "
                                                "titles, and which of them are left out")
@@ -93,7 +108,7 @@ def _list(args: argparse.Namespace, dirs: paths.Dirs) -> int:
     if args.json:
         print(json.dumps({
             "how": how, "sentences": said, "seen_now": now.get("left_out") or [],
-            "error": now.get("error") or "",
+            "error": now.get("error") or "", "titles": found.titles,
             **{part: [asdict(one) for one in getattr(found, part)]
                for part in ("added", "brought", "taken_off")}}, indent=2))
         return 0
@@ -102,7 +117,7 @@ def _list(args: argparse.Namespace, dirs: paths.Dirs) -> int:
         _print_the_list(found)
         _print(*_at_this_moment(now))
         print()
-        _print(*said)
+        _print(*said, NOTED[found.titles])
     else:
         _print(*said)
         print("\nOn the list for when it does:")
@@ -226,6 +241,21 @@ def _remove(args: argparse.Namespace, dirs: paths.Dirs) -> int:
                f"{name}` undoes this.")
     else:
         _print(f"{name} is recorded again from now on.")
+    return 0
+
+
+def _titles(args: argparse.Namespace, dirs: paths.Dirs) -> int:
+    how = leave_out.how(dirs)
+    leave_out.keep_titles(dirs, args.keep == "on")
+    if args.keep == "on":
+        said = ("From the next window on JobOS notes the titles of the windows that are in front "
+                "again. `jobos client leave-out titles off` undoes this.")
+    else:
+        said = ("From the next window on JobOS notes only which application is in front, and not "
+                "the title of its window. What it has noted so far stays. `jobos client leave-out "
+                "titles on` undoes this.")
+    _print(said, *([] if how else ["So far JobOS notes no windows on this system. It goes by this "
+                                   "when it does."]))
     return 0
 
 

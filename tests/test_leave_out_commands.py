@@ -40,6 +40,11 @@ JobOS goes by the application's own window: what another program shows of it, su
 in the Dock or the task bar, a notification, a page in the browser or a text that you copied,
 is recorded, and what was recorded before stays.
 """
+NOTED = """\
+JobOS also notes which window is in front, with its title. Of an application on this list it
+notes only that something was left out. `jobos client leave-out titles off` has it note the
+application without the title.
+"""
 NOT_YET = """\
 This JobOS leaves nothing out on this system yet: your password manager is recorded like
 everything else. Pause the recording before you open it: `jobos client pause --for 5m`.
@@ -134,7 +139,7 @@ class TheList(Computer):
                           password managers, which JobOS brings
 KeePassXC can be seen now, so no picture is recorded until its window has gone.
 
-""" + PLAIN + COMMANDS)
+""" + PLAIN + NOTED + COMMANDS)
 
     def test_where_the_picture_is_cut_the_rest_is_recorded(self):
         self.how = "cut"
@@ -209,7 +214,7 @@ On the list for when it does:
         found = json.loads(self.says("--json"))
         self.assertEqual(found, {
             "how": "plain", "sentences": front.sentences("plain", True), "seen_now": ["Signal"],
-            "error": "access denied",
+            "error": "access denied", "titles": True,
             "added": [{"app": "signal.exe", "name": "Signal", "since": "2026-12-29"}],
             "brought": [{"app": app, "name": name, "since": ""} for app, name in (
                 ("keepassxc.exe", "KeePassXC"), ("protonpass.exe", "Proton Pass"))],
@@ -359,6 +364,43 @@ class Removing(Computer):
     def test_what_is_not_on_the_list(self):
         self.assertEqual(self.refuses("remove", "Signl"),
                          "jobos: Signl is not on the list of what is left out.\n")
+
+
+class TheTitles(Computer):
+    def in_force(self):
+        return files.read_json(leave_out.list_file(self.dirs.state))["keep_titles"]
+
+    def test_they_are_switched_off_and_on_and_the_list_says_which_it_is(self):
+        leave_out.add(self.dirs, "signal.exe", "Signal")
+        self.assertIn(leave_out_cli.NOTED[True], " ".join(self.says().split()))
+        self.assertEqual(self.says("titles", "off"), """\
+From the next window on JobOS notes only which application is in front, and not the title of
+its window. What it has noted so far stays. `jobos client leave-out titles on` undoes this.
+""")
+        self.assertIs(self.in_force(), False)
+        said = " ".join(self.says().split())
+        self.assertIn(leave_out_cli.NOTED[False], said)
+        self.assertNotIn(leave_out_cli.NOTED[True], said)
+        self.assertIs(json.loads(self.says("--json"))["titles"], False)
+        self.assertEqual(self.listed()["added"], ["Signal"])
+        self.assertEqual(self.says("titles", "on"), """\
+From the next window on JobOS notes the titles of the windows that are in front again.
+`jobos client leave-out titles off` undoes this.
+""")
+        self.assertIs(self.in_force(), True)
+
+    def test_where_no_window_is_noted_yet_it_says_so(self):
+        self.how = ""
+        self.assertTrue(self.says("titles", "off").endswith(
+            "So far JobOS notes no windows on this system. It goes by this when it does.\n"))
+        self.assertIs(self.in_force(), False)
+        self.assertNotIn("notes which", self.says())
+
+    def test_a_list_that_cannot_be_read_is_not_written_over(self):
+        path = leave_out.settings_file(self.dirs)
+        path.write_text('{"add": [', "utf-8")
+        self.assertIn(str(path), self.refuses("titles", "off"))
+        self.assertEqual(path.read_text("utf-8"), '{"add": [')
 
 
 class TheWindows(Computer):

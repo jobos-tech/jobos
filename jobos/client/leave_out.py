@@ -60,6 +60,8 @@ class List:
     """What JobOS leaves out by itself."""
     taken_off: tuple[Listed, ...]
     """What JobOS would leave out by itself if the person had not taken it off."""
+    titles: bool = True
+    """Whether the log of the windows (`front_log`) keeps their titles."""
 
 
 class Unreadable(ValueError):
@@ -105,7 +107,7 @@ def _merged(person: dict) -> List:
                      one["since"] if isinstance(one.get("since"), str) else "")
               for one in person["add"]),
         tuple(one for one in own if one.name.lower() not in taken_off),
-        tuple(one for one in own if one.name.lower() in taken_off))
+        tuple(one for one in own if one.name.lower() in taken_off), person.get("titles", True))
 
 
 def current(dirs: paths.Dirs) -> List:
@@ -143,6 +145,14 @@ def remove(dirs: paths.Dirs, name: str) -> None:
     _write(dirs, {**person, "add": kept, "remove": person["remove"] + own[:1]})
 
 
+def keep_titles(dirs: paths.Dirs, keep: bool) -> None:
+    """Have the log of the windows keep their titles, or the applications alone, from the next line
+    on.
+
+    Raises `Unreadable`, and `OSError` where the list cannot be written."""
+    _write(dirs, {**_read(settings_file(dirs)), "titles": keep})
+
+
 def _write(dirs: paths.Dirs, person: dict) -> None:
     files.write_json(settings_file(dirs), person, private=True)
     put_in_force(settings_file(dirs), kept_in(dirs))
@@ -152,7 +162,7 @@ def put_in_force(person: Path, state: Path) -> None:
     """Have `front/list.json` in the directory `state` say what the person's list `person` and
     JobOS's own do, for whoever judges the pictures. `apps` is what this system calls the
     applications, in small letters. `titles`, for words of titles by which a window is left out, is
-    empty, and `keep_titles` says that a log of the windows may keep their titles.
+    empty, and `keep_titles` says whether the log of the windows keeps their titles.
 
     A file that says so already is left alone, because whoever goes by it reads another one anew.
     Raises `Unreadable`, and the file stays as it is then, and `OSError` where it cannot be
@@ -180,7 +190,7 @@ def list_file(state: Path) -> Path:
 def in_force(found: List) -> dict:
     """What `put_in_force` writes for these lists, by which `front.left_out` goes."""
     return {"apps": sorted({one.app.lower() for one in (*found.added, *found.brought)}),
-            "titles": [], "keep_titles": True}
+            "titles": [], "keep_titles": found.titles}
 
 
 def seen_now(state: Path, now: float) -> dict:
@@ -216,6 +226,8 @@ def _read(path: Path) -> dict:
             raise Unreadable(path, "an entry of `add` has no `app` or no `name`")
     if not (isinstance(person["remove"], list) and all(map(_said, person["remove"]))):
         raise Unreadable(path, "`remove` is no list of names")
+    if not isinstance(person.get("titles", True), bool):
+        raise Unreadable(path, "`titles` is neither true nor false")
     return person
 
 

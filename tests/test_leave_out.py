@@ -227,6 +227,8 @@ class ADamagedList(Case):
         '{"add": [{"app": 7, "name": "Signal"}]}': "an entry of `add` has no `app` or no `name`",
         '{"remove": "KeePassXC"}': "`remove` is no list of names",
         '{"remove": [7]}': "`remove` is no list of names",
+        '{"titles": "off"}': "`titles` is neither true nor false",
+        '{"titles": 0}': "`titles` is neither true nor false",
     }
 
     def test_it_is_not_taken_for_an_empty_one(self):
@@ -275,6 +277,20 @@ class InForce(Case):
             self.put()
         self.assertEqual(self.in_force(), {
             "apps": ["keepassxc.exe", "signal.exe"], "titles": [], "keep_titles": True})
+
+    def test_it_says_whether_the_titles_of_the_windows_are_kept(self):
+        """They are until the person says otherwise, and what else is on the list stays."""
+        self.put()
+        self.assertIs(self.in_force()["keep_titles"], True)
+        leave_out.add(self.dirs, SIGNAL, "Signal")
+        for keep in (False, True):
+            leave_out.keep_titles(self.dirs, keep)
+            self.assertIs(self.in_force()["keep_titles"], keep)
+            self.assertIs(leave_out.current(self.dirs).titles, keep)
+            self.assertEqual(self.names("added"), ["Signal"])
+            leave_out.add(self.dirs, "org.example.notes", "Notes")
+            leave_out.remove(self.dirs, "Notes")
+            self.assertIs(self.in_force()["keep_titles"], keep)
 
     def test_a_list_that_says_the_same_is_left_alone(self):
         """Whoever goes by it reads another file anew."""
