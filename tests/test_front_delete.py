@@ -1,13 +1,17 @@
 """`jobos server delete --app`: what was recorded while one application was in front goes, by the
 log of the windows, with one plan and one question."""
 
+import math
+import random
 import unittest
 from datetime import datetime
+from types import SimpleNamespace
 from unittest import mock
 
 from jobos import ring
-from jobos.server import building
+from jobos.server import building, front_delete
 from jobos.server.downloads import Downloads
+from jobos.server.store import Store
 from tests.care_records_case import P, T0, content
 from tests.front_case import MAIL, NOTES, OUT, SHEET, Log
 from tests.test_care_records_commands import (LATER, STAYS, CommandCase, Keyboard, at, span,
@@ -379,6 +383,69 @@ class Together(Case):
         self.deletes("--app", "signal", "--yes")
         self.assertEqual(self.stretches(), [(12 * P, 12 * P + 50), (13 * P + 20, 14 * P)])
         self.assertEqual(self.names(self.client)[-1], between)
+
+    def test_a_long_time_is_read_as_often_however_often_the_application_was_in_front(self):
+        """Once to find the stretches, once for the server's plan and once for the question."""
+        self.noted(*((number * P + at, window) for number in range(12)
+                     for at, window in ((0, SIGNAL), (10, SHEET), (20, SIGNAL), (30, SHEET))),
+                   end=12 * P)
+        real, read = Store.segments, []
+
+        def segments(store, *words):
+            rows = real(store, *words)
+            read.extend(rows)
+            return rows
+
+        with mock.patch.object(Store, "segments", segments):
+            _, out, _ = self.deletes("--app", "signal", keyboard=Keyboard("n"))
+        self.assertIn("for 4 min, 24 times, from ", out)
+        self.assertEqual(len(read), 3 * 12)
+
+    def test_the_stretches_are_those_of_the_rule(self):
+        """Which is written here as it reads, and goes through all recordings each time."""
+        rng = random.Random(19)
+        for _ in range(400):
+            rows, start = [], 0
+            while start < 6 * P:
+                end = min(start + rng.choice((3, 80, P)), (start // P + 1) * P - 1)
+                rows += [{"client": rng.choice("ab"), "name": f"{start} {track}", "start": start,
+                          "ended": rng.choice((end, end, end, None))}
+                         for track in range(rng.choice((0, 1, 1, 2)))]
+                start = end + rng.choice((1, 1, 15, 200))
+            edges = sorted(rng.sample(range(6 * P), 2 * rng.randint(1, 8)))
+            visits = [{"start": first + rng.random(), "until": until + rng.random()}
+                      for first, until in zip(edges[::2], edges[1::2])]
+            store = SimpleNamespace(segments=lambda job, first, last: [
+                {**row} for row in rows if first <= row["start"] < last])
+            with self.subTest(rows=rows, visits=visits):
+                self.assertEqual(front_delete._stretches(store, "acme", ["a"], visits),
+                                 self.by_the_rule([row for row in rows if row["client"] == "a"],
+                                                  visits))
+
+    def test_a_recording_without_a_known_end_can_hold_the_first_seconds_of_the_next_period(self):
+        """So the second of these visits takes it, and it does not keep the two apart."""
+        self.deliver(self.client, T0 + 12 * P + 5)
+        self.noted((12 * P + 1, SIGNAL), (12 * P + 3, SHEET), (13 * P + 8, SIGNAL),
+                   (13 * P + 9, SHEET), end=14 * P)
+        self.deletes("--app", "signal", "--yes")
+        self.assertEqual(self.stretches(), [(12 * P + 1, 13 * P + 9)])
+
+    def by_the_rule(self, rows: list[dict], visits: list[dict]) -> list[tuple[int, int]]:
+        def held(first: int, last: int) -> set[str]:
+            return {row["name"] for row in rows
+                    if ring.may_hold(row["start"], row["ended"], first, last)}
+
+        found, goes = [], set()
+        for visit in visits:
+            first, last = math.floor(visit["start"]), math.ceil(visit["until"])
+            begins = found[-1][0] if found else first
+            near = bool(found) and first // P - (found[-1][1] - 1) // P <= 1
+            if near and held(begins, last) == goes | held(first, last):
+                found[-1], goes = (begins, max(found[-1][1], last)), goes | held(first, last)
+            else:
+                found.append((first, last))
+                goes = held(first, last)
+        return found
 
 
 class InBetween(Case):

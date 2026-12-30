@@ -2,8 +2,10 @@
 request, `--app` of `jobos server search`, and what each says of a time without a log of the
 windows."""
 
+import random
 import unittest
 
+from jobos.server import text_search
 from jobos.server.refused import Refused
 from tests import test_text_api, test_text_cli, text_search_case
 from tests.front_case import MAIL, NOTES, OUT, SHEET, Log
@@ -193,6 +195,42 @@ class InAnApplication(Case):
             found += [place["from"] - T0 for place in answer["places"]]
             after = answer["next"] and {"after": answer["next"]}
         self.assertEqual(found, [200, 160, 120, 80, 40, 0])
+
+
+class WhatIsLeftOfAStretch(unittest.TestCase):
+    """What was recorded, without that of which the log has something."""
+
+    def between(self, rng: random.Random, most: int) -> list[list[int]]:
+        """Up to so many stretches in the order of time, of which no two overlap."""
+        ends = sorted(rng.sample(range(40), 2 * rng.randint(0, most)))
+        return [list(one) for one in zip(ends[::2], ends[1::2])]
+
+    def test_it_is_what_counting_each_second_leaves(self):
+        rng = random.Random(7)
+        for _ in range(2000):
+            stretches, others = self.between(rng, 6), self.between(rng, 6)
+            left = text_search._without(stretches, others)
+            with self.subTest(stretches=stretches, others=others):
+                self.assertEqual([second for one in left for second in range(*one)], sorted(
+                    {second for one in stretches for second in range(*one)}
+                    - {second for one in others for second in range(*one)}))
+                self.assertTrue(all(begins < ends for begins, ends in left))
+
+    def test_a_long_list_is_gone_through_once(self):
+        looks = []
+
+        class Others(list):
+            def __getitem__(self, at):
+                looks.append(at)
+                return super().__getitem__(at)
+
+            def __iter__(self):
+                return (self[at] for at in range(len(self)))
+
+        stretches = [[10 * number, 10 * number + 8] for number in range(500)]
+        others = Others([10 * number + 2, 10 * number + 5] for number in range(500))
+        self.assertEqual(len(text_search._without(stretches, others)), 1000)
+        self.assertLess(len(looks), 6 * 500)
 
 
 class Requests(Log, test_text_api.Asked):

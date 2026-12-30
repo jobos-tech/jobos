@@ -13,6 +13,7 @@ person gives the whole name of one.
 from __future__ import annotations
 
 import argparse
+import bisect
 import math
 import re
 import sys
@@ -176,8 +177,7 @@ def _found(store: Store, args: argparse.Namespace, app: str | None, left: list[_
                       for window in windows) if turn["name"] == app]
         shown = [visit for one in left if one.pairings == pairings for visit in one.visits
                  if _held(store, args.job, pairings, *_seconds(visit))]
-        if shown:
-            visits = _as_visits([*visits, *shown])
+        visits = _as_visits([*visits, *shown])
         if visits:
             there.append(_There(name, pairings, visits,
                                 _stretches(store, args.job, pairings, visits), []))
@@ -223,24 +223,34 @@ def _meant(windows: list[dict], asked: str, job: str, unnoted: list[str]) -> str
 
 def _stretches(store: Store, job: str, pairings: list[str],
                visits: list[dict]) -> list[tuple[int, int]]:
-    """The stretches to delete for these visits on one computer. Those in one recording or in
-    neighboring ones are one stretch, so that a day is not as many deletions as somebody went back
-    to an application. That is so only where the one stretch takes no recording that neither
-    takes."""
-    def held(first: int, last: int) -> set[tuple[str, str]]:
-        return {*_held(store, job, pairings, first, last)}
+    """The stretches to delete for these visits on one computer, of which no two overlap. Those in
+    one recording or in neighboring ones are one stretch, so that a day is not as many deletions as
+    somebody went back to an application. That is so only where the one stretch takes no recording
+    that neither visit takes.
+
+    The recordings of the whole time are read once: a year has more than a hundred thousand, and
+    the application can have been in front in each of them."""
+    ends = [_seconds(visit) for visit in visits]
+    rows = [*_held(store, job, pairings, ends[0][0], ends[-1][1]).values()]
+    starts = [row["start"] for row in rows]
+
+    def held(first: int, last: int) -> set[int]:
+        """The places in `rows` of the recordings that go with a stretch."""
+        earliest = bisect.bisect_left(starts, first - ring.PERIOD - ring.LATE_SECONDS)
+        return {at for at in range(earliest, bisect.bisect_left(starts, last))
+                if ring.may_hold(starts[at], rows[at]["ended"], first, last)}
 
     found: list[tuple[int, int]] = []
-    goes: set[tuple[str, str]] = set()
-    for visit in visits:
-        first, last = _seconds(visit)
-        rows = held(first, last)
+    before: set[int] = set()
+    for first, last in ends:
+        its = held(first, last)
+        # One that neither takes lies between the two.
         if found and (first // ring.PERIOD - (found[-1][1] - 1) // ring.PERIOD <= 1
-                      and held(found[-1][0], last) <= goes | rows):
-            found[-1], goes = (found[-1][0], max(found[-1][1], last)), goes | rows
+                      and held(found[-1][1], first) <= before | its):
+            found[-1] = found[-1][0], last
         else:
             found.append((first, last))
-            goes = rows
+        before = its
     return found
 
 

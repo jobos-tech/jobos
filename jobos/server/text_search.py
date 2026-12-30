@@ -423,13 +423,18 @@ def _joined(stretches: Iterable[tuple[int, int]]) -> list[list[int]]:
 
 def _without(stretches: list[list[int]], others: list[list[int]]) -> list[list[int]]:
     """What is left of `stretches` where `others` are taken out. No two of a list overlap, and both
-    are in the order of time."""
-    left = []
+    are in the order of time, so each is gone through once."""
+    left, at = [], 0
     for begins, ends in stretches:
-        for first, last in others:
-            if begins < last and first < ends:
-                left.append([begins, first])
-                begins = last
+        while at < len(others):
+            first, last = others[at]
+            if ends <= first:
+                break
+            left.append([begins, first])
+            begins = max(begins, last)
+            if ends < last:
+                break               # the next stretch can lie in it as well
+            at += 1
         left.append([begins, ends])
     return [[begins, ends] for begins, ends in left if begins < ends]
 
