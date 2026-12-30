@@ -120,7 +120,7 @@ agent reads it. A search for the words of a mark does not find it. The mark says
 
 | Mark | What stood there |
 |---|---|
-| `[key left out]` | a key of AWS, GitHub, GitLab, Slack, Stripe, OpenAI, Anthropic, Google, npm, PyPI or Hugging Face, which JobOS knows by its beginning; a line of a private key, where the first or the last line of that key is on the screen too, or three whole lines of it are; or what stood behind a name such as `api_key` or `secret` |
+| `[key left out]` | a key of AWS, GitHub, GitLab, Slack, Stripe, OpenAI, Anthropic, Google, npm, PyPI or Hugging Face, which JobOS knows by its beginning; a line of a private key, where the first or the last line of that key is on the screen too, or three whole lines of it are; or what stood behind or below a name such as `api_key` or `secret` |
 | `[token left out]` | a signed token, as web services use it for a sign-in; or what stood behind `token` or `Authorization: Bearer` |
 | `[password left out]` | what stood behind `password`, `PW` or `Pass`, or behind the word for it in German, French, Spanish, Portuguese, Italian, Dutch, Polish or Turkish; what stood below such a name; the password in a command; or the one within the address of a page or a database |
 | `[card number left out]` | the number of a card, where its check digit is right |
@@ -132,9 +132,16 @@ value of a variable has to have eight as well. It goes wherever it was read exac
 password that is an ordinary word takes this word out of every screen of the job. There is no
 setting for any of this.
 
+A key and a token also go where no colon says that one follows: behind the name with a blank
+between the two, and below a line that ends with the name, such as `Client secret` or
+`Personal access token`, with up to three other lines between the two. What stands there has to look
+as if a program had made it: 16 characters or more, with capitals, small letters and digits that
+take turns.
+
 People write a password in other ways than programs do. JobOS also finds one in a sentence, such as
-`the password for the shop is ...`, behind the name of its user, as in `login admin / ...`, below
-its name, with up to five other lines between the two, and in a command, such as `mysql -p...`,
+`the password for the shop is ...`, `das Kennwort vom WLAN ist jetzt ...` or
+`la clave del wifi es ...`, behind the name of its user, as in `login admin / ...`, below its name,
+with up to five other lines between the two, and in a command, such as `mysql -p...`,
 `sshpass -p ...` or `curl -u name:...`. What stands there has to look like a password: it has a
 digit or a sign in it, or a capital letter behind a small one, and is no address, no name of a file
 and no version. A password of ordinary words is found only behind the name and a colon, as in
@@ -152,7 +159,8 @@ Do not rely on it. These stay among the words:
   `the password is required`.
 - A password in a command of a program that JobOS does not know. To most programs `-p` is a port or
   a directory.
-- A key of another maker without its name.
+- A key of another maker without its name, and one of small letters and digits alone where no colon
+  or `=` stands between the two. That one looks like the identifier of a commit.
 - What the recognizer misread too badly. For a trial 36 pictures of an editor, a terminal and a web
   page were made, with about 1,900 keys, passwords and numbers that could be read. With `rapidocr` 7
   of them stayed, in part or whole, and with Tesseract one in seven. In 45 more, of forms, chats,

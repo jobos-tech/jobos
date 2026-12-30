@@ -2572,25 +2572,28 @@ that do not have what it looks for.
 What is secret in a line is not kept. A mark such as `[key left out]` stands in its place, and the
 words around it stay. `jobos/server/scrub.py` is the one place that knows the forms: keys by the
 beginning that their makers have published, signed tokens, private keys, the value behind a name
-such as `password`, a password as people write it, in a sentence, below its name or in a command,
-the password in an address, and the numbers of cards and accounts by their check digits. It also
-takes the values of the job's own variables whose names end in `PASSWORD`, `TOKEN`, `SECRET` or
-`KEY` ([Environment variables](#environment-variables)). `Texts.write`, the only thing that writes a
-row, gives it all lines of a picture together, because a long key goes on in the next line. It does
-so before it takes the lock of the records, for which every delivery waits. A mark is no word of the
-screen, so it is not among the words of the row, and no search finds it. The picture is not changed.
-The file in which the reading process hands over its lines has them as they were read, lies beside
-the pictures of that recording and goes with them.
+such as `password` and below a line that ends with the name of a key, a password as people write it,
+in a sentence of nine languages, below its name or in a command, the password in an address, and the
+numbers of cards and accounts by their check digits. It also takes the values of the job's own
+variables whose names end in `PASSWORD`, `TOKEN`, `SECRET` or `KEY` ([Environment
+variables](#environment-variables)). `Texts.write`, the only thing that writes a row, gives it all
+lines of a picture together, because a long key goes on in the next line. It does so before it takes
+the lock of the records, for which every delivery waits. A mark is no word of the screen, so it is
+not among the words of the row, and no search finds it. The picture is not changed. The file in
+which the reading process hands over its lines has them as they were read, lies beside the pictures
+of that recording and goes with them.
 
-No form asks whether something looks like chance. The identifier of a commit, the hash of a file and
-the number of an order do, and they are what a person searches for. So a password without its name
-stays, unless it is the value of such a variable. Where people write a password, the line often
-speaks of one without giving it. So what follows has to look like one there: with a digit or a sign
-in it, or a capital letter behind a small one, and no address, file or version. A private key of
-which neither the first nor the last line is on the screen is known by three whole lines, and a
-certificate and a picture in Base64 have such lines too. Each form allows for the misreadings that
-the two built-in engines made in pictures that were made for it, such as `O` for `0`, or a key that
-goes on in another line.
+Nothing is left out for looking like chance alone. The identifier of a commit, the hash of a file
+and the number of an order do, and they are what a person searches for. So a password without its
+name stays, unless it is the value of such a variable. The name of a key without a colon, as the
+label of a field has it, is no sure sign either. Behind or below one, something counts that is as
+mixed as a key of capitals, small letters and digits, which an identifier of small letters and
+digits is not. Where people write a password, the line often speaks of one without giving it. So
+what follows has to look like one there: with a digit or a sign in it, or a capital letter behind a
+small one, and no address, file or version. A private key of which neither the first nor the last
+line is on the screen is known by three whole lines, and a certificate and a picture in Base64 have
+such lines too. Each form allows for the misreadings that the two built-in engines made in pictures
+that were made for it, such as `O` for `0`, or a key that goes on in another line.
 
 The forms have a number (`scrub.FORMS`), and a variable has a revision. Where words were kept by an
 earlier number, or before the last change to such a variable, the server goes over them again

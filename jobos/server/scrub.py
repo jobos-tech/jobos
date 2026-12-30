@@ -6,9 +6,10 @@ card or of an account, and a password behind its name or in an address.
 before the records keep it (`screen_text.Texts.write`), and no other module knows a form.
 
 The form of a key is what its maker says of it: how it begins, which signs follow and how many.
-Nothing is left out because it looks like chance. The identifier of a commit, the hash of a file and
-the number of an order look like that too, and they are what a person searches for. So a password
-that stands somewhere without its name is not found.
+Nothing is left out for looking like chance alone. The identifier of a commit, the hash of a file
+and the number of an order do so too, and they are what a person searches for. So a password that
+stands somewhere without its name is not found. Beside or below the name of a key, where no sign
+says that a value follows, its looks count as well (`_is_key`).
 
 People seldom write `password=...`. They say it in a sentence, or put it below its name or into a
 command. Such lines speak of passwords as often without giving one: `password reset`, `Pass: 14`. So
@@ -38,7 +39,7 @@ import itertools
 import re
 from typing import Callable, Collection, Iterable, Iterator, NamedTuple
 
-FORMS = 4
+FORMS = 5
 """The number of the forms. Whoever has more left out raises it by one, and the server then goes
 over the lines that it keeps already (`screen_text.Texts.renew`)."""
 
@@ -48,8 +49,11 @@ KEY, TOKEN, PASSWORD, CARD, ACCOUNT, VARIABLE = KINDS = (
 SHORT = 8
 """How many signs the value behind a name has at the least, and more of a key in another line."""
 
+LONG = 16
+"""How many signs a key has at the least where nothing but its name stands beside or above it."""
+
 APART = 3
-"""How many lines in a row can come between two parts of one key."""
+"""How many lines in a row can come between two parts of one key, or between it and its name."""
 
 BELOW = 5
 """How many lines can come between the name of a password and the password that stands below it."""
@@ -145,6 +149,13 @@ def _mixed(text: str) -> bool:
             and 4 * len(_TURN.findall(text)) >= len(text))
 
 
+def _is_key(text: str) -> bool:
+    """Whether `text` is the key where no sign says so: below a name, or behind it with a blank in
+    between. The name of a product can be mixed as well, and is shorter. One of small letters and
+    digits alone stays, because it cannot be told from the identifier of a commit."""
+    return len(text) >= LONG and _mixed(text)
+
+
 # Keys that begin as their makers say
 
 class _Key(NamedTuple):
@@ -196,7 +207,7 @@ _SIGNS = {key.signs: re.compile(f"[{key.signs}]*") for key in _KEYS}
 # is a blank, or closes or opens something. The name in a line such as `name: value` has another
 # sign there. The bound is more than a line of a screen holds. Without it a line of beginnings alone
 # would be read to its end for each of them.
-_MORE = re.compile(r"[\w.+/-]{1,500}+={0,2}+(?![^\s\"'`,;()<&\]}\\])")
+_MORE = re.compile(r"[\w.+/~-]{1,500}+={0,2}+(?![^\s\"'`,;()<&\]}\\])")
 _WORD = re.compile(r"[a-z]{2,}")
 _ODD = re.compile(r"[^\w\"'`:=&,;()<>\[\]{}/\\\x1f]")
 
@@ -314,20 +325,23 @@ _NAMES = {
               # In German, French, Spanish, Dutch, Portuguese, Italian, Polish and Turkish. Some
               # of these stand at the end of other words, so no letter may be in front of them.
               r"|(?:passw|kennw)[o0]rt|m[o0]t de passe|c[o0]ntrase[n\u00f1]a|wachtw[o0]{2}rd"
-              r"|palavra[ -]passe|(?<![^\W_])(?:senha|par[o0]la(?: d['\u2019][o0]rdine)?"
-              r"|has[l\u0142][o0]|[s\u015f][il1]fre)",
+              r"|palavra[ -]passe|(?<![^\W_])(?:mdp|senha|(?<!palabra )(?<!palabras )c[l1i]ave"
+              r"|par[o0]la(?: d['\u2019][o0]rdine)?|has[l\u0142][o0]"
+              # In Turkish the end of the word says whose password it is.
+              r"|(?:par[o0]la|[s\u015f][il1]fre)(?:[mn]|s[i\u0131]|[mn][i\u0131]z)?)",
     TOKEN: r"t[o0]ken|(?P<header>auth[o0]r[il1]zat[il1][o0]n)",
     KEY: r"(?:ap[il1]|access|secret|pr[il1]vate|auth|acc[o0]unt|master|s[il1]gn[il1]ng"
          r"|encrypt[il1][o0]n)[_ .-]?key|secret"}
-_CALLS = ("pass", "pw", "kennw", "ntrase", "wachtw", "senha", "parol", "par0l", "hasl",
-          "has\u0142", "fre")
+_CALLS = ("pass", "pw", "kennw", "mdp", "ntrase", "clave", "c1ave", "ciave", "wachtw", "senha",
+          "parol", "par0l", "hasl", "has\u0142", "fre")
 _HINTS = (*_CALLS, "token", "t0ken", "secret", "key", "auth")
 
 # Between the two stand `=`, `:` or `>`, the signs that close the name, and those that open the
-# value. A recognizer can give a wide `:`. Behind an option of a command stands a blank alone.
+# value. A recognizer can give a wide `:`. Behind an option of a command stands a blank alone, and
+# so it can in a row of a page.
 _NAMED = re.compile(
     "(?i)(?:" + "|".join(f"(?P<{kind}>{names})" for kind, names in _NAMES.items()) + ")"
-    r"""(?:(?P<sign>\\?["'`\u201d\u2019\]]{0,2} ?[=:\uff1a>]{1,3} ?)| )"""
+    r"""(?:(?P<sign>\\?["'`\u201d\u2019\]]{0,2} ?[=:\uff1a>]{1,3} ?)| ++)"""
     r"""(?:[bfru]{0,2}\\?(?P<quote>["'`\u201c\u2018]))?"""
     r"""(?P<scheme>(?:bearer|bas[il1]c|t[o0]ken|d[il1]gest|ap[il1]key) )?""")
 _CLOSING = {"\u201c": "\u201d", "\u2018": "\u2019"}
@@ -387,6 +401,12 @@ def _is_value(value: str, kind: str, certain: bool) -> bool:
     return certain or not _CALL.match(value) and not _is_name(value, kind)
 
 
+# The name of a key alone in its line or at the end of it, as the label of a field, without a sign
+# behind it that would ask for the value.
+_LABEL = re.compile(rf"(?i)\W{{0,3}}(?:[\w'\u2019/-]{{1,40}} ){{0,9}}(?:(?P<{TOKEN}>t[o0]ken)"
+                    rf"|(?P<{KEY}>{_NAMES[KEY]}))s?(?: ?\([^()]{{1,40}}\))?\W{{0,2}}")
+
+
 def _named(line: str) -> Iterator[Span]:
     """The values behind names that say what they are. Where a name ends the line, the value can
     stand in the next one, and an empty span at the end says so."""
@@ -397,7 +417,8 @@ def _named(line: str) -> Iterator[Span]:
     while named := _NAMED.search(line, at):
         begin, sign = named.end(), named["sign"]
         kind = next(kind for kind in _NAMES if named[kind])
-        if sign is None and line[line.rfind(" ", 0, named.start()) + 1] != "-":
+        beside = sign is None and line[line.rfind(" ", 0, named.start()) + 1] != "-"
+        if beside and not _is_key(_VALUE.match(line, begin)[0]):
             at = named.end(kind)
             continue
         quote, end = named["quote"], -1
@@ -427,17 +448,44 @@ def _named(line: str) -> Iterator[Span]:
 # `pw` and `pass` are words of their own. `pass` is a verb and the result of a test as well.
 _NOUN = rf"(?:{_NAMES[PASSWORD]}|(?<![^\W_])pw)s?"
 _CALLED = rf"(?:{_NOUN}|(?<![^\W_])pass)"
-_FOR = (r"(?: ?\([^()]{1,40}\))?(?: (?:for|of|to|on|at|in|from|f\u00fcr|von|zu[mr]?|pour|d[eu]|para"
-        r"|per|di|voor|van|do|dla) (?:[^.:=!?]|\.(?=\w)){1,60}?)?")
-_IS = r"is|ist|lautet|est|es|\u00e9|\u00e8"       # in the languages of the names
+
+
+def _for(words: str) -> str:
+    return (rf"(?: ?\([^()]{{1,40}}\))?(?: (?:{words})(?:(?<=['\u2019])| )"
+            r"(?:[^.:=!?]|\.(?=\w)){1,60}?)?")
+
+
+# What the password is for stands behind one of these.
+_PREPOSITIONS = (r"for|of|to|on|at|in|from|f\u00fcr|von|zu[mr]?|pour|d[eu]|para|per|di|voor|van|do"
+                 r"|dla")
+_FOR = _for(_PREPOSITIONS)
+# So it does behind these in a sentence of another language than English. One that can also follow
+# such a name in English, and a single letter, count only right behind a name of their own language.
+_WHOSE = _for("|".join((
+    _PREPOSITIONS,
+    r"f\u00fcrs|vom|im|am|beim|auf",                                            # German
+    r"des|aux?|sur|[dl]['\u2019]",                                              # French
+    r"del|en|al",                                                               # Spanish
+    r"d[ao]s?|em|pr[ao]|(?:(?<=senha )|(?<=passe ))n[ao]s?",                    # Portuguese
+    r"dei|degli|dell[aeo]|nel(?:l[ao])?|all[ao]|(?:dell|nell|all)['\u2019]",    # Italian
+    r"op",                                                                      # Dutch
+    r"na|(?<=[l\u0142][o0] )[wz]")))                                            # Polish
+# In Turkish there is no word for `is`, and `now` stands in its place.
+_IS = (r"is|ist|lautet|hei(?:\u00df|ss)t|est|es|\u00e9|\u00e8|luidt|jest|brzmi"
+       r"|[s\u015f]imdi|art[i\u0131]k")
+_NOW = (r"(?: (?:now|still|jetzt|nun|ab sofort|maintenant|d[e\u00e9]sormais|ahora|agora|[o0]ra"
+        r"|adesso|nu|teraz))?")
+# In Polish `to` is the word for `is`.
+_POLISH = rf"(?<![^\W_])has[l\u0142][o0]{_WHOSE}{_NOW} to{_NOW}"
 
 # What stands between the name and the password: a sign, `is`, a dash or a blank. In front of the
 # first two can stand what the password is for.
 _SAID = re.compile(
-    rf"(?i)(?:(?:{_NOUN}|(?<![^\W_])(?P<result>pass))[\"'\u201d\u2019*`]{{0,2}}{_FOR}"
+    rf"(?i)(?:{_POLISH}(?: ?[:=\uff1a] ?| )"
+    rf"|(?:{_NOUN}|(?<![^\W_])(?P<result>pass))[\"'\u201d\u2019*`]{{0,2}}{_WHOSE}{_NOW}"
     r"(?:(?<!pass) ?[:=\uff1a]{1,2}\*{0,2} ?|(?<=pass)(?:[:=\uff1a]\*{0,2} ?| = )"
-    rf"| (?:{_IS}|(?:was |has been )?(?:set|changed|reset) to)"
-    r"(?: now| still)?(?: ?[:=\uff1a] ?| )|(?P<dash> (?:->?|[\u2013\u2014\u2192]) ))"
+    rf"| (?:{_IS}|(?:was |has been )?(?:set|changed|reset) to){_NOW}"
+    r"(?: ?[:=\uff1a] ?| )|(?P<dash> (?:->?|[\u2013\u2014\u2192]) ))"
     rf"|(?:set|change) (?:\w{{1,20}} ){{0,2}}{_NOUN} to "
     rf"|{_NOUN}(?P<blank> )(?=[\"'`\u201c\u2018]?(?:[^\W_]|[!#$%&*+?@~])))"
     r"(?P<quote>[\"'`\u201c\u2018])?")
@@ -612,7 +660,7 @@ def _commands(line: str) -> Iterator[Span]:
 # question mark or `is`.
 _ASKED = re.compile(
     rf"(?i)(?:^\W{{0,3}}(?:[\w'\u2019/-]{{1,40}} ){{0,9}}{_NOUN}(?: ?\([^()]{{1,40}}\))?"
-    rf"\W{{0,2}}|{_CALLED}{_FOR}(?: ?[:\uff1a?]| (?:{_IS})))$")
+    rf"\W{{0,2}}|{_CALLED}{_WHOSE}{_NOW}(?: ?[:\uff1a?]| (?:{_IS}){_NOW})|{_POLISH})$")
 _PLAINLY_ASKED = re.compile(rf"(?i){_PLAINLY}{_FOR} ?[:\uff1a]$")
 # A program that asks in a terminal does not show the answer, and the lines below are what it says
 # next.
@@ -789,5 +837,8 @@ def _found(lines: list[str], known: Collection[str] = ()) -> list[list[Span]]:
                 spans.append((begin, end, form))
             if end == len(line) and cut is before and (begin == end or _mixed(line[begin:end])):
                 cut, passed = _Cut(form), 0
+        if cut is before and (label := _LABEL.fullmatch(line)):
+            kind = label.lastgroup
+            cut, passed = _Cut(Form(f"below the name of a {kind}", kind), _is_key), 0
         spans += _known(line, known)
     return found

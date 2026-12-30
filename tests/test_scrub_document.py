@@ -67,12 +67,26 @@ class WhatTheGuideSays(unittest.TestCase):
         self.assertEqual(scrub.cleaned(lines[:2]), lines[:2])
         self.says("lose their lines, because those of a private key look the same")
 
+    def test_a_key_goes_from_each_place_that_is_named(self):
+        value = made.run(random.Random(self.id()), scrub.LONG)
+        [found] = re.findall("(?s)A key and a token also go (.+?)\n\n", self.section)
+        names = dict(zip(re.findall("`([^`]+)`", found), ("[key left out]", "[token left out]")))
+        self.assertEqual(len(names), 2)
+        self.says(f"{NUMBERS[scrub.APART]} other lines between the two. What stands there has to "
+                  f"look as if a program had made it: {scrub.LONG} characters or more")
+        for name, mark in names.items():
+            with self.subTest(name=name):
+                self.assertEqual(scrub.cleaned([f"{name} {value}"]), [f"{name} {mark}"])
+                for between in range(scrub.APART + 2):
+                    self.assertEqual(scrub.cleaned([name, *["Notes"] * between, value])[-1],
+                                     mark if between <= scrub.APART else value)
+
     def test_a_password_goes_from_each_place_that_is_named(self):
         mark = "[password left out]"
         value = made.password(random.Random(self.id()))
         [found] = re.findall("(?s)People write a password (.+?)\n\n", self.section)
         ways = re.findall(r"`([^`]*\.\.\.)`", found)
-        self.assertEqual(len(ways), 5)
+        self.assertEqual(len(ways), 7)
         for way in ways:
             with self.subTest(way=way):
                 self.assertEqual(scrub.cleaned([way.replace("...", value)]),
@@ -94,7 +108,7 @@ class WhatTheGuideSays(unittest.TestCase):
                      "the password is sunshine", "the password is required", "mysql -psunshine",
                      "Passwort: sonnenschein", "the password is blue-horse-lamp",
                      f"admin  {value}", f"{value} is the password", f"parole: {value}",
-                     f"shoptool -p {value}"):
+                     f"shoptool -p {value}", "API key " + "0123456789abcdef" * 2):
             with self.subTest(line=line):
                 self.assertEqual(scrub.cleaned([line]), [line])
 

@@ -245,8 +245,8 @@ class PrivateKeys(Case):
         self.assertEqual(found[1:-1], [KEY] * (len(rows) - 2))
 
     def test_words_about_a_private_key_stay(self):
-        self.stays("# BEGIN PRIVATE KEY", "How to make a private key", "Begin a private key",
-                   made.run(self.r, 64))
+        self.stays("# BEGIN PRIVATE KEY here", "How to make a private key for it",
+                   "Begin a private key here", made.run(self.r, 64))
 
 
 class Addresses(Case):
@@ -525,7 +525,7 @@ class AsTesseractReadsThem(Case):
                 self.assertEqual(cleaned([begins, *lines, ends]),
                                  [begins, *[KEY] * len(lines), ends])
         # Such words count at the beginning of their line alone.
-        self.stays(f"the line {first.strip('-')}", *lines[:2])
+        self.stays(f"the line {first.strip('-')} begins", *lines[:2])
 
     def test_a_line_of_a_private_key_comes_in_pieces(self):
         first, line, *_, last = made.private_key(self.r)
