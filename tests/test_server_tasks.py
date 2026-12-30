@@ -9,6 +9,7 @@ from jobos.client.reader import plan as reader_plan
 from jobos.server import changes as changes_module
 from jobos.server import forgetting
 from jobos.server import notes as notes_module
+from jobos.server import statements as statements_module
 from jobos.server import tasks as tasks_module
 from jobos.server.tasks import Tasks, TasksError
 
@@ -17,7 +18,7 @@ CHAT = "19:abc@thread.v2"
 OTHER_CHAT = "19:def@thread.v2"
 LISTED = {"id": CHAT, "title": "Ben Sample", "section": "chats", "index": 0, "unread": False}
 UNSOURCED = {"round": 1, "label": "", "writer": "", "loose": [], "back": None, "wrong": False,
-             "gone": None, "rests_on": []}
+             "gone": None, "read": "", "rests_on": []}
 """What one task says of its first draft beside what `Tasks.draft` answers of it."""
 
 
@@ -125,8 +126,10 @@ class TasksCase(unittest.TestCase):
         self.connection.execute("CREATE TABLE jobs (slug TEXT PRIMARY KEY)")
         self.connection.execute("INSERT INTO jobs VALUES ('acme'), ('globex')")
         changes_module.install(self.connection)
-        # What is told of one task has what its drafts rest on, and of a note its title.
+        # What is told of one task has what its drafts rest on, of a note its title, and of a
+        # statement the computer of its meeting.
         self.connection.execute(forgetting.TABLES)
+        self.connection.executescript(statements_module.TABLES)
         notes_module.install(self.connection)
         self.tasks = Tasks(self.connection, threading.RLock(), clock=self.clock)
 
@@ -155,6 +158,7 @@ class TasksCase(unittest.TestCase):
         """The tables of the tasks, without those that stand beside them here."""
         rows = self.connection.execute("SELECT name FROM sqlite_master WHERE type = 'table' "
                                        "AND name NOT LIKE 'sqlite_%' "
+                                       "AND name NOT LIKE 'statement%' "
                                        "AND name NOT IN ('jobs', 'changes', 'notes', "
                                        "'draft_sources') ORDER BY name")
         return [row["name"] for row in rows]

@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 from jobos.server import clock, drafts, forgetting, rests, statements, tasks
+from tests import rests_case
 from tests.replies_case import ASKED, REPLY, RepliesCase
 from tests.test_server_tasks import OTHER_CHAT, own, said
 
@@ -55,7 +56,7 @@ class AReply(RepliesCase):
             "id": draft["id"], "task": task, "conversation": whole["conversation"],
             "state": "ready", "text": REPLY, "created": self.clock.now, "replaced": None,
             "sent": None, "round": 1, "label": "", "writer": "chat", "loose": ["Monday"],
-            "back": None, "wrong": False, "gone": None, "rests_on": [{
+            "back": None, "wrong": False, "gone": None, "read": whole["message"], "rests_on": [{
                 "number": 1, "kind": "chat", "quote": "the count of the north shelves",
                 "at": 1798000000.005, "client": None, "side": None, "title": None, "note": None,
                 "statement": None, "message": whole["message"]}]})
@@ -83,7 +84,7 @@ class AReply(RepliesCase):
               row["title"] if row["kind"] == "screen" else None) for row in found])
 
     def test_the_title_of_a_note_is_the_one_that_it_has_now(self):
-        """No copy of it is kept that would outlast the note, and the reply does not either."""
+        """No copy of it is kept that would outlast the note."""
         def written(title, **more):
             return self.store.notes.write("acme", {"kind": "fact", "title": title, **more,
                                                    "text": "The returns are counted apart."})[0]
@@ -98,9 +99,23 @@ class AReply(RepliesCase):
         self.assertEqual(title(), "Counting")
         written("How we count", id=note)
         self.assertEqual(title(), "How we count")
-        self.store.notes.remove("acme", note)
-        [draft] = self.tasks.task("acme", task)["drafts"]
-        self.assertEqual((draft["text"], draft["rests_on"]), ("", []))
+        with self.store.transaction() as db:        # the note alone, whatever else goes with one
+            db.execute("DELETE FROM notes WHERE id = ?", (note,))
+        self.assertIsNone(title())
+
+    def test_each_reply_says_up_to_which_message_its_writer_had_read(self):
+        """Also one that was sent before the reply and read after it counts as written since: the
+        clock would not tell."""
+        task = self.filed()
+        self.deliver(said(6, "And the south ones?"), own(7, "One moment."))
+        self.settle(task, choices=[{"label": "Yes", "text": "Yes."},
+                                   {"label": "No", "text": "No."}])
+        self.settle(task, seen="1798000000007", writer="package")
+        self.tasks.draft("acme", task, REPLY)
+        self.deliver(said(8, "Never mind."))
+        self.assertEqual([one["read"] for one in self.tasks.task("acme", task)["drafts"]],
+                         ["1798000000007"] * 3 + [""])
+        self.assertEqual(self.for_chat(task)["drafts"][0]["read"], "")
 
     def test_a_reply_that_promises_is_stored_with_the_thing_to_do(self):
         task = self.filed()
@@ -213,6 +228,30 @@ class AReply(RepliesCase):
         self.assertEqual(self.tasks.task("acme", task)["state"], "aside")
         self.settle(task, text="You are welcome.")
         self.assertEqual(self.tasks.task("acme", task)["state"], "ready")
+
+
+class FromAMeeting(rests_case.Case):
+    def test_a_statement_has_the_computer_of_its_meeting_for_as_long_as_it_is_there(self):
+        """By it the minute can be opened in which the words were said. It is not kept with the
+        reply, as the title of a note is not."""
+        task, meeting = self.asked(), self.held()
+        statement = self.statement(meeting)
+        drafts.settle(self.store, self.data, "acme", {
+            "tasks": [task["id"]], "outcome": "reply", "writer": "package", "text": REPLY,
+            "seen": task["message"], "rests_on": [
+                {"from": "statement", "id": statement},
+                {"from": "meeting", "id": meeting["id"], "quote": "returns are counted apart"}]},
+            self.by, self.store.clock())
+
+        def clients():
+            [draft] = self.store.tasks.task("acme", task["id"])["drafts"]
+            return [(one["kind"], one["client"]) for one in draft["rests_on"]]
+
+        self.assertEqual(clients(), [("statement", self.client.id), ("meeting", self.client.id)])
+        with self.store.transaction() as db:
+            self.assertIsNone(db.execute("SELECT client FROM draft_sources").fetchone()[0])
+            db.execute("DELETE FROM statements WHERE id = ?", (statement,))
+        self.assertEqual(clients(), [("statement", None), ("meeting", self.client.id)])
 
 
 class ForSeveral(RepliesCase):

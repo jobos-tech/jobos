@@ -515,9 +515,11 @@ def _drafted(db, task, asked: dict, loose: list[list[str]], now: float) -> int:
                           (task["id"],)).fetchone()
     for (label, text), words in zip(asked["replies"], loose):
         db.execute("INSERT INTO drafts (job, source, task, conversation, text, state, created_at, "
-                   "round, label, writer, loose) VALUES (?, ?, ?, ?, ?, 'ready', ?, ?, ?, ?, ?)",
+                   "round, label, writer, loose, read) "
+                   "VALUES (?, ?, ?, ?, ?, 'ready', ?, ?, ?, ?, ?, ?)",
                    (task["job"], task["source"], task["id"], task["conversation"], text, now,
-                    number, label, asked["writer"], json.dumps(words, ensure_ascii=False)))
+                    number, label, asked["writer"], json.dumps(words, ensure_ascii=False),
+                    asked["seen"].partition(".")[0]))
     return number
 
 
@@ -588,12 +590,15 @@ def rests_on(db, task: int, round: int) -> list[dict]:
     `number` and the `kind` of each, the `quote` in the words of the place itself, `at` which moment
     and on which `client` it was said or stood, on which `side` of a meeting, the `title` of the
     note or of the window, and the `note`, the `statement` or the `message`. What a kind has not is
-    None, and so is the title of a note that was removed since. Round 0 is what rests on something
+    None. The title of a note and the client of a statement, which is that of its meeting, are read
+    now, and are None once the note or the statement is gone. Round 0 is what rests on something
     without being a reply: what is missing for one, what is to be done, and why none is needed."""
     return [dict(row) for row in db.execute(
-        "SELECT s.number, s.kind, s.quote, s.at, s.client, s.side, "
+        "SELECT s.number, s.kind, s.quote, s.at, "
+        "CASE s.kind WHEN 'statement' THEN t.client ELSE s.client END AS client, s.side, "
         "CASE s.kind WHEN 'note' THEN n.title ELSE s.title END AS title, s.note, s.statement, "
         "s.message FROM draft_sources s LEFT JOIN notes n ON n.job = s.job AND n.id = s.note "
+        "LEFT JOIN statements t ON t.job = s.job AND t.id = s.statement "
         "WHERE s.task = ? AND s.round = ? ORDER BY s.number", (task, round))]
 
 
@@ -606,6 +611,8 @@ def of(db, task: int) -> list[dict]:
     - `back`, what the person said of it when they sent it back, `{"word", "at"}`, or None, and
       `wrong`, whether they called it wrong;
     - `gone`, when its words were taken out, or None. Its `text` is empty from then on;
+    - `read`, the id of the newest message that its writer was given, or "" where nobody said so.
+      What has a later id was written since, whenever it was read;
     - `rests_on`, as the function of that name gives it. `Tasks.draft` takes no sources.
     """
     rows = db.execute("SELECT * FROM drafts WHERE task = ? ORDER BY id", (task,)).fetchall()
@@ -614,7 +621,7 @@ def of(db, task: int) -> list[dict]:
     return [{**tasks._draft(row), "round": row["round"], "label": row["label"],
              "writer": row["writer"], "loose": json.loads(row["loose"]),
              "back": {"word": row["back"], "at": row["back_at"]} if row["back"] else None,
-             "wrong": row["wrong_at"] is not None, "gone": row["gone_at"],
+             "wrong": row["wrong_at"] is not None, "gone": row["gone_at"], "read": row["read"],
              "rests_on": resting.get(row["round"], [])}
             for row in rows]
 

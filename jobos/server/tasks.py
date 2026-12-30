@@ -188,7 +188,8 @@ _COUNT = 2 ** 31          # a count below this fits every column and every reade
 # nobody. `tasks.own_message` is the message of the person's own that set the task aside, `was`
 # where the task stood before something that was read took it off the list, and `kept` whether
 # the person brought it back. `working_at` is since when an agent has it, and NULL while none has.
-# The drafts that one call wrote are one round.
+# The drafts that one call wrote are one round. `drafts.read` is the newest message that the writer
+# was given, and empty where nobody said so.
 TABLES = """
 CREATE TABLE IF NOT EXISTS conversations (
     job      TEXT NOT NULL,
@@ -282,7 +283,8 @@ CREATE TABLE IF NOT EXISTS drafts (
     back         TEXT NOT NULL DEFAULT '',
     back_at      REAL,
     wrong_at     REAL,
-    gone_at      REAL
+    gone_at      REAL,
+    read         TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS drafts_by_task ON drafts (task);
 CREATE TABLE IF NOT EXISTS readers (

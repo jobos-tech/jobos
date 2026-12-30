@@ -350,6 +350,8 @@ _STEPS = {
     14: [
         # Since when an agent has a task. One that has it already is not known to have forgotten it.
         "ALTER TABLE tasks ADD COLUMN working_at REAL",
+        # The newest message that the writer of a draft was given. Of the earlier ones nobody knows.
+        "ALTER TABLE drafts ADD COLUMN read TEXT NOT NULL DEFAULT ''",
     ],
 }
 """What brings a file from the schema before to each later one, in the order it is applied.
