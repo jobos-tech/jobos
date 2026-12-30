@@ -11,6 +11,7 @@ something has a key, by which the face says that it was chosen, and `Menu.choose
     leave-out APP     leave an application out of what is recorded
     record APP        record it again
     delete DURATION   delete what was recorded in the last minutes: 5m, 15m or 1h
+    tasks             open the server's page at the tasks of the job
     page              open the server's page of today
     start             start the recorder, now and at every login
     allow             have the system ask whether JobOS may record the screen
@@ -22,8 +23,10 @@ Deleting, starting, allowing and opening the page take longer than a moment. Eac
 its own, a command of JobOS but for the page, for which this module is the program
 (`open_the_page`).
 
-Of how things stand nothing is kept from one look to the next but what the running recorder can
-leave out, which its capture module says and which takes longer to ask for than a file to read.
+Of how things stand two things alone are kept from one look to the next. One is what the running
+recorder can leave out, which its capture module says and which takes longer to ask for than a file
+to read. The other is how many tasks are the person's: it stays as it was when the menu was opened,
+because some panels draw an open menu anew where one of its items has changed.
 """
 
 from __future__ import annotations
@@ -56,7 +59,8 @@ NOT_PAIRED = "Not paired. Pair this computer with: jobos client join SERVER CODE
 """The sentence of `jobos client status`."""
 
 FAILED = {"delete": "JobOS has not deleted everything", "start": "JobOS is not recording",
-          "allow": "JobOS is not recording", "page": "JobOS could not open the page"}
+          "allow": "JobOS is not recording", "page": "JobOS could not open the page",
+          "tasks": "JobOS could not open the page"}
 """The title over what the program of a click has said where it did not do its work. Every title has
 the name in it, because Windows signs a notification with the program that gives it, and that is
 Python."""
@@ -77,14 +81,15 @@ class Menu:
                  clock: Callable[[], float] = time.time, system: str = sys.platform):
         self.dirs, self.say, self.clock, self.system = dirs, say, clock, system
         self._can: tuple[object, str, list[str]] | None = None
+        self._count: int | None = None      # of the tasks, when the menu was opened last
         self._names: dict[str, str] = {}
         self._at_work: dict[str, _Program] = {}
 
     def choose(self, key: str) -> None:
         """Do what the item with this key says, without waiting for it: `shown` says what came of
-        a program once that has ended. What cannot be done at once is said here. A key that no
-        item has does nothing, as `open` does, which a face sends when its menu is about to be
-        seen."""
+        a program once that has ended. What cannot be done at once is said here. With `open`, which
+        a face sends when its menu is about to be seen, the number of the tasks is read. A key that
+        no item has does nothing."""
         from jobos.client import leave_out
 
         what, _, of = key.partition(" ")
@@ -98,6 +103,8 @@ class Menu:
             self._do(f"JobOS still records {name}", leave_out.add, self.dirs, of, name)
         elif what == "record":
             self._do(f"JobOS still leaves out {name}", self._record, of)
+        elif what == "open":
+            self._count = self._yours(self.clock())
         elif what in FAILED:
             self._do(FAILED[what], self._begin, key)
 
@@ -131,6 +138,7 @@ class Menu:
             "delete": ["jobos", "client", "delete", "--last", last, "--yes"],
             "start": ["jobos", "client", "autostart", "on"],
             "allow": ["jobos", "client", "allow"],
+            "tasks": ["jobos.client.icon_menu", "tasks"],
             "page": ["jobos.client.icon_menu"]}[what])
 
     def _say_what_has_ended(self) -> None:
@@ -164,7 +172,7 @@ class Menu:
         does = [self._way_on(state, status, known, paused), _pause(),
                 *self._what_is_left_out(state, status, front), _delete()]
         menu: list = []
-        for group in (first, does, [self._page(known)]):
+        for group in (first, does, self._pages(known, now)):
             there = [item for item in group if item is not None]
             menu += [_item("")] * bool(menu and there) + there
         return Shown(state, tuple(menu))
@@ -261,23 +269,38 @@ class Menu:
             self._can = recorder, *found
         return self._can[1:]
 
-    def _page(self, known: pairing.Pairing | None):
-        """The last item: the page of today where the server runs on this computer, because it is
-        shown to a browser there alone, and else where it opens.
+    def _pages(self, known: pairing.Pairing | None, now: float) -> list:
+        """The last items: how many tasks are the person's, where there are any, and the page of
+        today. Each opens the page where the server runs on this computer, because it is shown to a
+        browser there alone, and else says where it opens.
 
         A server on this computer that does not run has no page, and then there is no item. What is
         the case says the line about a server that does not answer.
         """
         if known is None:
-            return None
+            return []
+        count = self._yours(now) if self._count is None else self._count
+        yours = (f"1 task of {known.job.get('slug')} is yours" if count == 1 else
+                 f"{count} tasks of {known.job.get('slug')} are yours")
         if self.server(known) is not None:
-            return _item("Open the page of today", "page")
-        from jobos.server.run import reaches_only_this_computer
+            items = [_item(yours, "tasks"), _item("Open the page of today", "page")]
+        else:
+            from jobos.server.run import reaches_only_this_computer
 
-        if reaches_only_this_computer(known.server):
-            return None
-        return _item(f"The recordings go to {_host(known.server)}. Its page opens there with "
-                     "`jobos server page`.")
+            if reaches_only_this_computer(known.server):
+                return []
+            host = _host(known.server)
+            items = [_item(f"{yours}. The page opens on {host} with `jobos server page`."),
+                     _item(f"The recordings go to {host}. Its page opens there with "
+                           "`jobos server page`.")]
+        return items if count else items[1:]
+
+    def _yours(self, now: float) -> int:
+        """How many tasks are the person's, as the reader of the chats has kept it. No server is
+        asked."""
+        from jobos.client.reader import run as reader
+
+        return reader.yours(self.dirs, now).count
 
     def server(self, known: pairing.Pairing) -> dict | None:
         """What the server that runs on this computer wrote about itself, where it is the one of
@@ -483,10 +506,11 @@ def _refusal(error: Exception) -> str:
     return isinstance(error, OSError) and paths.refused(error) or str(error)
 
 
-def open_the_page(dirs: paths.Dirs, system: str = sys.platform) -> int:
+def open_the_page(dirs: paths.Dirs, system: str = sys.platform, view: str = "timeline") -> int:
     """The program of "Open the page of today": have this computer's browser open the server's page
     as `jobos server page --open` does, at the timeline of this computer's job. The day is today by
-    the clock of the job, because the page reads it by that one. Returns the status."""
+    the clock of the job, because the page reads it by that one. With "tasks" as the `view` it is
+    that of the item about the tasks. Returns the status."""
     import sqlite3
     import webbrowser
 
@@ -503,15 +527,16 @@ def open_the_page(dirs: paths.Dirs, system: str = sys.platform) -> int:
         known, found = pairing.load(dirs), running.find(dirs)
         if known is None or found is None:
             raise ValueError("the server does not run on this computer, or does not answer")
-        store = Store(server_run.store_path(dirs))
-        try:
-            today = clock.of(store, known.job["slug"]).date(time.time())
-        finally:
-            store.close()
+        words = {"job": known.job["slug"], "view": view}
+        if view == "timeline":
+            store = Store(server_run.store_path(dirs))
+            try:
+                words["day"] = clock.of(store, known.job["slug"]).date(time.time())
+            finally:
+                store.close()
         address = page.address(running.reach(found.get("host")), found["port"],
                                server_run.owner_token(dirs))
-        words = urlencode({"job": known.job["slug"], "view": "timeline", "day": today})
-        if not webbrowser.open(f"{address}&{words}"):
+        if not webbrowser.open(f"{address}&{urlencode(words)}"):
             raise ValueError("no browser could be started. `jobos server page` prints an address "
                              "to open in one")
     except (OSError, ValueError, StoreError, sqlite3.Error) as error:
@@ -521,4 +546,4 @@ def open_the_page(dirs: paths.Dirs, system: str = sys.platform) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(open_the_page(paths.dirs()))
+    sys.exit(open_the_page(paths.dirs(), view="tasks" if "tasks" in sys.argv[1:] else "timeline"))

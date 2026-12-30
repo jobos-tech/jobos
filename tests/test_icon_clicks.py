@@ -3,6 +3,7 @@
 import contextlib
 import io
 import os
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -10,6 +11,7 @@ import textwrap
 import time
 import unittest
 import urllib.parse
+import warnings
 import zoneinfo
 from pathlib import Path
 from unittest import mock
@@ -450,6 +452,19 @@ class ThePage(case.Computer):
         self.assertEqual(self.opens(), "")
         self.assertEqual(self.words(), {"ticket": "a-ticket", "job": "acme", "view": "timeline",
                                         "day": time.strftime("%Y-%m-%d", time.localtime(NOW))})
+
+    def test_it_opens_the_tasks_as_well(self):
+        self.assertEqual(icon_menu.open_the_page(self.dirs, view="tasks"), 0)
+        self.assertEqual(self.opened,
+                         ["http://127.0.0.1:8760/#ticket=a-ticket&job=acme&view=tasks"])
+
+    def test_the_words_of_the_program_say_which_of_the_two(self):
+        for words, view in (([], "timeline"), (["tasks"], "tasks")):
+            with self.subTest(view), mock.patch.object(sys, "argv", ["icon_menu.py", *words]), \
+                    warnings.catch_warnings(), self.assertRaises(SystemExit) as ended:
+                warnings.simplefilter("ignore", RuntimeWarning)     # the module is loaded already
+                runpy.run_module("jobos.client.icon_menu", run_name="__main__")
+            self.assertEqual((ended.exception.code, self.words()["view"]), (0, view))
 
     @unittest.skipUnless({"Etc/GMT+12", "Etc/GMT-14"} <= zoneinfo.available_timezones(),
                          "this system has no database of time zones")
