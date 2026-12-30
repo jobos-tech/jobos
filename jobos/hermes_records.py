@@ -182,8 +182,8 @@ class Meetings:
     """What `jobos hermes install` does about the records of meetings of one agent. `again` is the
     command as a person types it for this agent, `profile` the agent's name in Hermes, and
     `records` and `deliver` are what the two options were given, None where one was not. A place
-    turns the records on where nobody has said anything about them, but not one that was named for
-    the replies of the agent: then `is_for_them` is false.
+    turns the records on where nobody has said anything about them, but not one that was named
+    beside the option for the replies of the agent: then `is_for_them` is false.
 
     Raises `HermesFailed` where Hermes does not say what is set."""
 
@@ -211,7 +211,13 @@ class Meetings:
             # The place from before, for which nobody may have looked.
             to = following.place(self.had.get("deliver"))
         if to and to != hermes.SENDS_NONE:
-            if why := self.refusal(to):
+            before = "" if self.deliver is not None else (
+                "The setting `deliver` names that place from before, and "
+                f"`{self.again} --records on --deliver TARGET` names another.")
+            lost = ("nobody would be told of a record that did not arrive there"
+                    if self.is_for_them or self.records == "on" else
+                    "a message would not arrive there")
+            if why := self.refusal(to, lost, before, "`inbox` and `off`"):
                 return why
             if self.records is None and self._never() and self.is_for_them:
                 self.records = "on"
@@ -219,21 +225,25 @@ class Meetings:
             self._ask(terminal)
         return ""
 
-    def refusal(self, to: str, option: str = "--records on") -> str:
+    def known(self) -> dict[str, list[dict]] | None:
+        """The chats that Hermes lists, for which it is asked once. None where it does not say."""
+        if self.listed is None:
+            self.listed = chats(self.asked)
+        return self.listed
+
+    def refusal(self, to: str, lost: str, before: str, words: str) -> str:
         """Why a delivery is refused, of which Hermes does not list every place, and the empty text
-        where it does or does not say. `option` is what the command was given that needs it."""
-        self.listed = chats(self.asked)
-        missing, _ = held_against(to, self.listed)
+        where it does or does not say. `lost` is what would come of it, `before` a sentence on the
+        setting that has the place, where the command was given none, and `words` are those that
+        its option takes beside a place."""
+        missing, _ = held_against(to, self.known())
         if not missing:
             return ""
-        lost = ("nobody would be told of a record that did not arrive there"
-                if self.is_for_them or self.records == "on" else "a reply would not arrive there")
         said = f"Hermes lists no `{missing[0]}` for this agent, and {lost}. So nothing was changed."
-        if self.deliver is None:
-            said += (" The setting `deliver` names that place from before, and "
-                     f"`{self.again} {option} --deliver TARGET` names another.")
+        if before:
+            said += f" {before}"
         places = _places(self.listed or {})
-        others = "`inbox` and `off` are taken as well."
+        others = f"{words} are taken as well."
         if not places:
             return (f"{said}\nIt lists none: `{by_hand(self.profile, 'gateway setup')}` sets one "
                     f"up. {others}")
@@ -373,8 +383,9 @@ def refused(target: str) -> str:
     return ""
 
 
-ORIGIN = ("A job of JobOS is made in no chat, and for `origin` Hermes then chooses a place by "
-          "itself. Name the place, such as telegram, telegram:123456 or inbox.")
+NO_ORIGIN = ("A job of JobOS is made in no chat, and for `origin` Hermes then chooses a place by "
+             "itself. Name the place, such as")
+ORIGIN = f"{NO_ORIGIN} telegram, telegram:123456 or inbox."
 """Why `origin` is refused, also within a list."""
 
 

@@ -9,13 +9,12 @@ import unittest
 from jobos import hermes
 from jobos.server import looks
 from tests import test_hermes_status as their
-from tests.test_hermes_install_replies import AGAIN, ANA, HERE, NO_MESSENGER, NOT_READ, SENT
+from tests.test_hermes_install_replies import AGAIN, ANA, HERE, NOT_READ, no_messenger, sent
 from tests.test_server_tasks import CHAT, delivery, read, said
 
 ON = ("The replies are on. Your agent drafts a reply a few minutes after somebody asks you "
       "something in a work chat. ")
-OFF = (f"No reply to a colleague is drafted. `{AGAIN} --replies on --deliver TARGET` has each sent "
-       "to you.")
+OFF = f"No reply to a colleague is drafted. `{AGAIN} --replies TARGET` has each sent to you."
 RESTART = (", although a gateway runs. One that was started before the replies were there asks "
            "after `hermes -p default gateway restart`.")
 LOOK = {**their.MEETING, "id": "5b0c4d2e9f17", "name": "jobos-reply-57", "skills": ["jobos:reply"],
@@ -59,20 +58,25 @@ class WhereTheyGo(Replies):
 
     def test_where_the_person_reads_them_and_when_an_agent_asked_last(self):
         last = f"An agent last asked for a chat to look at on {self.asks(30)}."
-        for words, where in ((("on", "--deliver", ANA), SENT.format(f"`{ANA}`")), (("here",), HERE),
-                             (("on", "--deliver", "inbox"),
-                              NO_MESSENGER.format("`inbox`, which is no messenger"))):
+        for words, where in ((("on", "--deliver", "inbox"),
+                              no_messenger("`inbox`, which is no messenger")),
+                             (("on", "--deliver", "telegram"), sent("`telegram`", "deliver")),
+                             ((ANA,), sent(f"`{ANA}`")), (("here",), HERE)):
             with self.subTest(words=words):
                 self.assertEqual(self.drafts("--replies", *words), [ON + where, last])
 
     def test_a_place_that_hermes_does_not_list(self):
         self.asks()
-        self.install("--replies", "on", "--deliver", "telegram")
-        their.records.Records.lists(self, {"discord": []})
-        self.assertEqual(self.drafts(code=1)[0], (
-            "The message about a reply is to go to `telegram`, and Hermes lists no such place for "
-            f"this agent. `{AGAIN} --deliver TARGET` names another, and `hermes send --list` shows "
-            "them."))
+        for words, setting in ((("on", "--deliver", "telegram"), "deliver"),
+                               (("telegram",), "replies_to")):
+            with self.subTest(setting=setting):
+                their.records.Records.lists(self, {"telegram": []})
+                self.install("--replies", *words)
+                their.records.Records.lists(self, {"discord": []})
+                self.assertEqual(self.drafts(code=1)[0], (
+                    f"By the setting `{setting}` the message about a reply is to go to `telegram`, "
+                    f"and Hermes lists no such place for this agent. `{AGAIN} --replies TARGET` "
+                    "names another, and `hermes send --list` shows them."))
 
 
 class WhatKeepsThemAway(Replies):

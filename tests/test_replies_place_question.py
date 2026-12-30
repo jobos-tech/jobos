@@ -138,14 +138,15 @@ class TheWords(unittest.TestCase):
 
 
 class WhoIsAsked(unittest.TestCase):
-    def asked(self, *answers, offered=True, had=None, chats=CHATS, terminal=True, **settings):
+    def asked(self, *answers, offered=True, had=None, chats=CHATS, terminal=True, deliver=None,
+              **settings):
         """What comes of it for an agent with these settings. `self.lines` has what was printed."""
         person, typed, self.lines = setup.Terminal(), Keyboard(*answers), []
         person.say = lambda text="": self.lines.append(text)
         self.agent = Asked(chats, had, **{"model": OWN, **settings})
         with mock.patch.object(replies_place, "OFFERED", offered), \
                 mock.patch("sys.stdin", typed):
-            found = replies_place.answer(self.agent, "acme", person if terminal else None)
+            found = replies_place.answer(self.agent, "acme", person if terminal else None, deliver)
         self.assertEqual(typed.answers, [], "it did not wait for the answer")
         return found
 
@@ -190,6 +191,16 @@ class WhoIsAsked(unittest.TestCase):
                 self.assertEqual(self.asked("2", had={"deliver": deliver}),
                                  ("on", "telegram:123456"))
                 self.assertEqual(self.lines[-2].partition(".")[0], "  3  nowhere")
+
+    def test_the_place_of_the_records_is_the_one_that_the_command_is_about_to_write(self):
+        for had in ({}, {"deliver": "telegram:123456"}):
+            with self.subTest(had=had):
+                self.assertEqual(self.asked("2", had=had, deliver="telegram:-100777"),
+                                 ("on", "telegram:-100777"))
+                self.assertIn("  2  telegram:-100777, where the records of meetings go.",
+                              "\n".join(self.lines))
+        self.assertEqual(self.asked("2", had={"deliver": "telegram:-100777"}, deliver="local"),
+                         ("on", "telegram:123456"), "the command ends the sending")
 
     def test_a_hermes_that_does_not_answer(self):
         """One that lists no chats leaves the two other lines. One that does not say what is set
@@ -251,13 +262,12 @@ class AtTheReader(commands.Case):
         self.assertEqual((self.installed, self.profiles), ([], []))
 
     def test_the_answer_is_kept_as_jobos_hermes_install_keeps_it(self):
-        for typed, replies, deliver in (("1", "here", None), ("2", "on", "telegram:123456"),
-                                        ("3", "off", None), ("", "off", None)):
+        for typed, replies in (("1", "here"), ("2", "telegram:123456"), ("3", "off"), ("", "off")):
             with self.subTest(typed):
                 self.installed.clear()
                 self.assertIn("Where do you want to read it?", self.on(typed))
                 self.assertEqual(self.installed, [argparse.Namespace(
-                    job="acme", profile="two", replies=replies, deliver=deliver)])
+                    job="acme", profile="two", replies=replies)])
                 self.assertEqual(self.profiles[-1], "two", "the agent that was installed last")
 
     def test_a_server_of_this_computer_can_have_another_address(self):

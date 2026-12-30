@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from jobos import hermes_plugin
 from jobos.hermes_plugin import following, replies, tools
 from tests.test_hermes_plugin_following import Hermes
 from tests.test_replies_plugin_thread import DUE, NEXT, NOTHING, Asking
@@ -90,6 +91,7 @@ class WhereItGoes(Sending):
                 ("on", "telegram:123456:17", ["telegram:123456:17"]),
                 ("on", "telegram, slack:C0B0,inbox", ["telegram", "slack:C0B0"]),
                 ("here", "telegram", []), ("on", "", []), ("on", "inbox", []), ("on", "Local", []),
+                ("on", "all", []), ("on", "bot-chat:7,room:12@acme,ntfy", ["ntfy"]),
                 ("on", "origin", []), ("on", "telegram,origin", []), ("on", None, []),
                 ("on", True, []), ("on", ",", [])):
             with self.subTest(replies=replies_, deliver=deliver):
@@ -99,6 +101,26 @@ class WhereItGoes(Sending):
                 self.once()
                 self.assertEqual(self.server.asked, [(NEXT, {"tells": True} if to else {})])
         self.assertEqual(self.calls(), [])
+
+    def test_the_replies_have_a_place_of_their_own(self):
+        """The records of meetings can go to a chat that others read too. `deliver` has the place of
+        both only where `replies_to` is empty."""
+        for own, deliver, held, to in (
+                ("telegram:7", "telegram:-100", "replies_to", ["telegram:7"]),
+                ("telegram:7", "", "replies_to", ["telegram:7"]),
+                ("", "telegram:-100", "deliver", ["telegram:-100"]),
+                (None, "telegram:-100", "deliver", ["telegram:-100"]),
+                ("inbox", "telegram:-100", "replies_to", []),
+                ("origin", "telegram:-100", "replies_to", []),
+                (True, "telegram:-100", "replies_to", []), ("", "", "deliver", [])):
+            with self.subTest(own=own, deliver=deliver):
+                read = {"replies": "on", "replies_to": own, "deliver": deliver}
+                self.assertEqual((replies.held(read), replies.places(read)), (held, to))
+                self.assertEqual(replies.places(read | {"replies": "here"}), [])
+        self.assertEqual(hermes_plugin.SETTINGS["replies_to"], "")
+        self.hermes.settings |= {"replies_to": "ntfy", "deliver": "telegram:-100"}
+        self.once()
+        self.assertEqual([call["argv"][-1] for call in self.calls()], ["ntfy"])
 
     def test_a_message_is_never_told_of_that_had_no_place(self):
         self.hermes.settings["replies"] = "here"

@@ -24,7 +24,8 @@ from . import (evening, following, memory, replies, schemas, section, statements
 log = logging.getLogger(__name__)
 
 SETTINGS = {"job": "", "server": "http://127.0.0.1:8760", "token_file": "", "state_file": "",
-            "evening": "", "evening_screens": "", "records": False, "replies": "", "deliver": ""}
+            "evening": "", "evening_screens": "", "records": False, "replies": "",
+            "replies_to": "", "deliver": ""}
 """The settings and their defaults, as `plugin.yaml` declares them."""
 
 TOOLS = ((schemas.COMPUTERS, tools.computers), (schemas.TIMELINE, tools.timeline),

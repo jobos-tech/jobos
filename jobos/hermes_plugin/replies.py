@@ -9,9 +9,9 @@ what comes of it, as the skill `jobos:reply` says. It sends nothing to anybody: 
 the reply, changes it, and sends it.
 
 The message is the server's, written from what is stored and never by a model. `hermes send` takes
-it to the place that the setting `deliver` names, as a program of its own that is given the text on
-its standard input: the system shows the arguments of a program to every user. What that program
-prints can hold the text, so nobody reads it.
+it to the place that the setting `replies_to` names, or `deliver` where that is empty. It runs as a
+program of its own that is given the text on its standard input: the system shows the arguments of a
+program to every user. What that program prints can hold the text, so nobody reads it.
 
 The thread is one as `following` has it, beside the one for the records of meetings, so that neither
 waits for the other. It asks for nothing until the setting `replies` holds a value that means on
@@ -55,9 +55,10 @@ KEPT = 5
 """How many of its finished jobs the plugin leaves in the list of the person's jobs. Hermes keeps
 one for seven days, and there can be twenty in a day."""
 
-NO_PLACES = ("inbox", "local")
-"""Deliveries of a job, which `hermes send` does not know. Who has named one of them finds the
-replies on the page of JobOS."""
+NO_PLACES = ("inbox", "local", "all", "bot-chat", "room")
+"""What Hermes delivers the answer of a job to and what is no messenger, by the word before the
+colon: `hermes send` sends to one messenger. Who has named one of them finds the replies on the page
+of JobOS."""
 
 SEND_SECONDS = 60
 """How long the sending of a message may take."""
@@ -101,13 +102,19 @@ def finished(home) -> list[str]:
     return [job["id"] for job in sorted(over, key=lambda job: str(job.get("created_at")))]
 
 
+def held(read: dict) -> str:
+    """The setting that has the place of the messages about replies: `replies_to`, and where that is
+    empty `deliver`, by which the records of meetings go."""
+    return "deliver" if read.get("replies_to") in (None, "") else "replies_to"
+
+
 def places(read: dict) -> list[str]:
     """Where a message about a reply goes by these settings, each place as `hermes send --to` takes
-    it. There is none where `replies` is `here` and where `deliver` names nothing that this program
-    knows."""
+    it. There is none where `replies` is `here` and where the setting that has the place (`held`)
+    names nothing that this program knows."""
     if not following.is_on(read["replies"]):
         return []
-    named = [one.strip() for one in following.place(read["deliver"]).split(",")]
+    named = [one.strip() for one in following.place(read[held(read)]).split(",")]
     return [one for one in named if one and _messenger(one) not in NO_PLACES]
 
 

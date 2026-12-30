@@ -222,19 +222,21 @@ class Agent:
     def _chats(self) -> dict[str, list[dict]] | None:
         return hermes_records.chats(self.asked)
 
-    def _lacks(self, what: str, to: str) -> bool:
-        """Whether Hermes does not list a place to which something is to go, which is said."""
+    def _lacks(self, what: str, to: str, option: str = "--deliver") -> bool:
+        """Whether Hermes does not list a place to which something is to go, which is said with the
+        option that names another."""
         missing, _ = hermes_records.held_against(to, self._chats)
         if missing:
             self.fails(f"{what} is to go to `{missing[0]}`, and Hermes lists no such place for "
-                       f"this agent. `{self.again} --deliver TARGET` names another, and "
+                       f"this agent. `{self.again} {option} TARGET` names another, and "
                        f"`{by_hand(self.profile, 'send --list')}` shows them.")
         return bool(missing)
 
     def _replies(self, settings: dict) -> None:
         """What there is to say of the replies, which are on."""
         places = ",".join(replies.places(settings))
-        if not (places and self._lacks("The message about a reply", places)):
+        if not (places and self._lacks(f"By the setting `{replies.held(settings)}` the message "
+                                       "about a reply", places, "--replies")):
             self.holds(f"The replies are on. {hermes_replies.DRAFTS}. "
                        + hermes_replies.where(settings, None, self.again))
         if self.looks is not None:

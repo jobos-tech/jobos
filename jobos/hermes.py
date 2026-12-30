@@ -104,19 +104,21 @@ def add_parser(commands: argparse._SubParsersAction) -> None:
                               "its end, a run of its model each time, and send it to the target of "
                               "`--deliver` (default: as it was set before; at first a target turns "
                               "it on, and a terminal is asked where none is named)")
-    install.add_argument("--replies", metavar="on|here|off",
+    install.add_argument("--replies", metavar="TARGET|on|here|off",
                          help="have the agent draft a reply a few minutes after somebody asks the "
                               "person something in a chat that JobOS reads, a run of its model for "
-                              "each look at a chat: with `on` it is sent to the target of "
-                              "`--deliver`, with `here` the computer that reads the chats says "
-                              "that it is ready, and `off` ends it (default: as it was set before, "
-                              "and off at first)")
+                              "each look at a chat: it is sent to the target, a chat of a "
+                              "messenger such as telegram or telegram:123456, with `on` to the one "
+                              "from before or else to that of `--deliver`, with `here` the "
+                              "computer that reads the chats says that it is ready, and `off` ends "
+                              "it (default: as it was set before, and off at first)")
     install.add_argument("--deliver", metavar="TARGET|off",
                          help="have the records sent as messages, that of a meeting after its end "
                               "and the day's when a daily pass is done, and the replies where they "
-                              "are on, to a target as `hermes cron create --deliver` takes it, "
-                              "such as telegram, telegram:123456 or inbox, or `off` to send none "
-                              "(default: as it was set before, and none at first)")
+                              "are on without a target of their own, to a target as `hermes cron "
+                              "create --deliver` takes it, such as telegram, telegram:123456 or "
+                              "inbox, or `off` to send none (default: as it was set before, and "
+                              "none at first)")
     install.set_defaults(run=_install)
 
     status = actions.add_parser(
@@ -793,7 +795,7 @@ def _install(args: argparse.Namespace) -> int:
     # job and an agent alone, and so does a person who leaves the pass as it is.
     evening, deliver = _option(args, "evening"), _option(args, "deliver")
     screens, records = _option(args, "evening_screens"), _option(args, "records")
-    replies = _option(args, "replies")
+    replies, replies_to = _option(args, "replies"), None
     if evening not in (None, "off") and hermes_plugin.evening.schedule(evening) is None:
         print("jobos: --evening takes a time of day written HH:MM, such as 18:30, or the "
               f"word off. It was given {evening!r}.", file=sys.stderr)
@@ -805,10 +807,11 @@ def _install(args: argparse.Namespace) -> int:
     if records is not None and records.lower() not in ("on", "off"):
         print(f"jobos: --records takes the word on or off, and not {records!r}.", file=sys.stderr)
         return 2
-    if replies is not None and replies.lower() not in hermes_replies.WORDS:
-        print(f"jobos: --replies takes the word on, here or off, and not {replies!r}.",
-              file=sys.stderr)
-        return 2
+    if replies is not None:
+        replies, replies_to, why = hermes_replies.given(replies)
+        if why:
+            print(f"jobos: {why}", file=sys.stderr)
+            return 2
     if deliver is not None and deliver.split() != [deliver]:
         print("jobos: --deliver takes one word without spaces, as `hermes cron create "
               "--deliver` takes it, such as telegram, telegram:123456 or telegram,discord, or "
@@ -876,8 +879,7 @@ def _install(args: argparse.Namespace) -> int:
                     + (f" --profile {args.profile}" if args.profile else ""),
             args.profile, records and records.lower(), deliver,
             is_for_them=replies is None)
-        drafts = hermes_replies.Replies(meetings, job["slug"], replies and replies.lower(), looks,
-                                        is_read)
+        drafts = hermes_replies.Replies(meetings, job["slug"], replies, replies_to, looks, is_read)
         terminal = hermes_records.somebody_there()
         if why := meetings.settle(terminal) or drafts.settle(terminal):
             print(f"jobos: {why}", file=sys.stderr)
@@ -888,7 +890,7 @@ def _install(args: argparse.Namespace) -> int:
         for key, value in values.items():
             # Only the job can be a text that Hermes would store as something else: the
             # other values are paths, an address, a time of day, the plugin's word for a pass
-            # without the screens and a delivery, and none of the deliveries that Hermes knows
+            # without the screens and two deliveries, and none of the deliveries that Hermes knows
             # is such a text. Of `on` and `off` for the records and for the replies Hermes makes
             # the two values of a switch, and the plugin takes them so.
             hermes.ask("config", "set", f"{ENTRY}.settings.{key}",
@@ -964,7 +966,9 @@ def _install(args: argparse.Namespace) -> int:
         # here. So it is said what becomes of one.
         print(f"{kept} `--deliver TARGET` has the day's record sent to you as a message, to "
               "`telegram` for example. A delivery that was set before is kept.")
-    for line in meetings.said(since, home, drafts.are_on()) + drafts.said(since, home):
+    # Of a place that both go to, that nobody could check it is said once.
+    for line in dict.fromkeys(meetings.said(since, home, drafts.are_on())
+                              + drafts.said(since, home)):
         print(line)
     accounts.hint(hermes, args.profile)
     return 0

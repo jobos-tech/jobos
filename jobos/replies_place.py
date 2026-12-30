@@ -85,10 +85,13 @@ def ask(job: str, model: str, places: list[str], first: str,
         say(f"Type a number from 1 to {len(lines)}, or press Enter for {len(lines)}.")
 
 
-def answer(agent: hermes.Hermes, job: str, terminal: Terminal | None) -> tuple[str, str] | None:
+def answer(agent: hermes.Hermes, job: str, terminal: Terminal | None,
+           deliver: object = None) -> tuple[str, str] | None:
     """What the person at `terminal` answers for this agent, as `ask` gives it. None where nobody is
     asked, which is no answer: the question is not offered (`OFFERED`), nobody is at a terminal, the
-    person has answered before, or Hermes does not say whether they have."""
+    person has answered before, or Hermes does not say whether they have. `deliver` is the place to
+    which the records of meetings go once the command that asks is done, and where it is None the
+    one that is set holds."""
     from jobos import hermes, hermes_records
 
     if not OFFERED or terminal is None:
@@ -105,7 +108,7 @@ def answer(agent: hermes.Hermes, job: str, terminal: Terminal | None) -> tuple[s
     # are no chat of this list.
     places = [f"{platform}:{one['id']}" for platform, found in listed.items() for one in found
               if one["type"] in hermes_records.DIRECT][:hermes_records.LINES - 3]
-    first = hermes_records.following.place(had.get("deliver"))
+    first = hermes_records.following.place(had.get("deliver") if deliver is None else deliver)
     # A message goes to one chat of a messenger. The other deliveries of Hermes are none.
     if ("," in first or first.partition(":")[0].lower() not in listed
             or hermes_records.held_against(first, listed)[0]):
@@ -137,5 +140,5 @@ def offer(dirs: paths.Dirs, known: Pairing) -> None:
         return
     if found is not None:
         replies, place = found
-        hermes._install(argparse.Namespace(job=job, profile=profiles[-1], replies=replies,
-                                           deliver=place or None))
+        hermes._install(argparse.Namespace(job=job, profile=profiles[-1],
+                                           replies=place or replies))

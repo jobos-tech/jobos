@@ -64,6 +64,11 @@ config_schema:
     default: ""
     label: Replies by themselves
     description: Whether the agent writes the replies that the person owes in his work chats, a few minutes after somebody asked. JobOS sends none of them to anybody. Each is a run of the agent's model. Only `on`, true and `here` turn it on.
+  replies_to:
+    type: str
+    default: ""
+    label: Place of the replies
+    description: Where JobOS sends the message that a reply is ready, in one word as `hermes send --to` takes it, such as telegram or telegram:123456. Where it is empty, the message goes to the place in `deliver`. With `here` in `replies` none is sent. `jobos hermes install JOB --replies TARGET` sets it and turns the replies on.
   deliver:
     type: str
     default: ""
