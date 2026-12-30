@@ -2835,6 +2835,8 @@ messenger keeps what goes through it. The page has all of it as it was written.
 |---|---|
 | A look is told of once it has ended, with those of its tasks that are the person's by then | of what they have settled they need no message |
 | A message waits for another look that is at work, for three minutes at the most | the replies of a busy hour come together |
+| A reply that is ready while its look goes on with another task is told at once, in a message of its own | the other task can keep the agent for twenty minutes |
+| A message of more than 3,800 characters goes in several, cut between two replies, each with the task and a count such as "2 of 3" in its first line | Telegram takes 4,096 characters, and a reply is of use whole |
 | Up to three tasks are told whole in one message, of 3,000 characters at the most, and otherwise it is a list with a line for each | whoever reads it on a telephone has the replies there, and a messenger sends it in one piece |
 | What an agent wrote in a chat with the person does not wait, and goes by itself | they are there and wait for it, and in a list with others it would stand without its words |
 | A message that was handed out is not handed out again, also where nobody reported what became of it | the same message twice would have the person doubt each number |
