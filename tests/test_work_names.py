@@ -625,6 +625,16 @@ class WhatThePassLeavesOut(NameCase):
                 self.assertEqual(len(self.rows()), rows)
                 self.put("13:45 13:54", again=True)
 
+    def test_what_its_windows_tell_is_noted_where_nothing_reads_the_words(self):
+        with self.store.transaction() as db:
+            db.execute("DELETE FROM screen_text")
+        self.log_windows()
+        for there, rows in ((True, 0), (False, 1)):
+            self.there = there
+            with self.subTest(there=there):
+                self.name(left=("16:12 16:30",))
+                self.assertEqual(len(self.rows()), rows)
+
     def test_the_day_says_whether_the_pass_may_give_names(self):
         self.assertIs(self.day()["naming"], True)
         self.switch(False)

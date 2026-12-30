@@ -118,7 +118,9 @@ def cut(asked: dict, named: Collection[tuple[int, int]] = (), numbers: Numbers =
       times are not exact;
     - `checked`, which is True where not all of its words are read and the log of the windows shows
       all the same that something happened in it at least once in `numbers.still` minutes. Without
-      that key nobody can say so of a stretch whose words are missing.
+      that key nobody can say so of a stretch whose words are missing;
+    - `titled`, which is True where no word is known, the log says which window was in front, and no
+      words are still to come. Whoever names the day can go by the windows then.
 
     `small` has what is too short to be listed, each as `[from, to, client]`, and `aside` what does
     not count between the first and the last minute that was recorded, each as `[from, to, why,
@@ -155,9 +157,9 @@ def cut(asked: dict, named: Collection[tuple[int, int]] = (), numbers: Numbers =
 
 
 def about(asked: dict, times: Iterable[list]) -> dict:
-    """What `cut` says of a stretch, for time that has a name and so is in none: `meeting`, `words`
-    and `checked`. `times` are the parts of it that count, in the form of `spoken`, and `asked`
-    holds them.
+    """What `cut` says of a stretch, for time that has a name and so is in none: `meeting`,
+    `words`, `checked` and `titled`. `times` are the parts of it that count, in the form of
+    `spoken`, and `asked` holds them.
 
     Each minute is judged by the pairing that `times` has for it. Time of which one part is a
     meeting and another is not goes by the larger part. Where no recording is left, `words` is
@@ -177,13 +179,16 @@ def about(asked: dict, times: Iterable[list]) -> dict:
 class _Minute:
     """What one computer knows of a minute: the pairing on whose recording it rests, the meeting
     that goes on, how the reading of its words stands, and whether any word stood on the screen.
-    `doubt` says that nobody can tell whether something happened in it (`_in_doubt`)."""
+    `doubt` says that nobody can tell whether something happened in it (`_in_doubt`), `titled` that
+    the log has a window for it and no picture has a word, and `waits` that words are to come."""
 
     client: str
     meeting: str | None
     reading: str
     written: bool = False
     doubt: bool = False
+    titled: bool = False
+    waits: bool = False
 
 
 class _Computer:
@@ -194,12 +199,13 @@ class _Computer:
     all read. `pictures` are also those from the time around what was asked, because they tell what
     stood on the screen before. `changes` counts them for each period of a recording: a picture is
     taken where something changed. `windows` are those of the log, also from the time around, and
-    none where the computer has no log.
+    none where the computer has no log. `waits` says that words of its screen are still to be read.
     """
 
     def __init__(self, asked: dict, given: dict):
         self.given = given
         self.windows = given.get("windows") or []
+        self.waits = given.get("waits", False)
         self.pictures = sorted([*given.get("around", ()), *given["pictures"]],
                                key=lambda picture: picture["from"])
         self.changes = Counter(int(picture["from"] // ring.PERIOD) for picture in self.pictures)
@@ -225,8 +231,11 @@ class _Computer:
         if meeting is not None:
             return _Minute(self.client[number], meeting["id"], _heard(meeting))
         lines = self.shown[number]["lines"] if number in self.shown else ()
-        return _Minute(self.client[number], None, self.reading.get(number, "read"),
-                       any(_WORD.search(notes.compared(line["text"])) for line in lines), doubt)
+        written = any(_WORD.search(notes.compared(line["text"])) for line in lines)
+        reading = self.reading.get(number, "read")
+        return _Minute(self.client[number], None, reading, written, doubt,
+                       not written and bool(self.titles.get(number)),
+                       self.waits and reading in ("unread", "in_part"))
 
     @cached_property
     def came(self) -> list[float]:
@@ -665,10 +674,14 @@ def _stretch(part: list[int], counted: dict[int, _Minute],
 
 def _words(minutes: list[_Minute]) -> dict:
     """What is said of the words of some minutes, which are all of one meeting or of none: `words`,
-    and `checked` where that is so."""
+    and `checked` and `titled` where that is so."""
+    words = _reading(minutes)
     missing = [one for one in minutes if one.reading != "read" and one.meeting is None]
-    return {"words": _reading(minutes),
-            **({"checked": True} if missing and not any(one.doubt for one in missing) else {})}
+    titled = (words not in ("read", "in_part") and any(one.titled for one in minutes)
+              and not any(one.waits for one in minutes))
+    return {"words": words,
+            **({"checked": True} if missing and not any(one.doubt for one in missing) else {}),
+            **({"titled": True} if titled else {})}
 
 
 def _reading(minutes: list[_Minute]) -> str:

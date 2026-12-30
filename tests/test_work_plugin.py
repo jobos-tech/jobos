@@ -449,6 +449,14 @@ class Notes(Case):
             "here, but a meeting that has a record can."))
         self.assertEqual([what for _, what, _ in self.asked()], ["work"], "what waits is not asked")
 
+    def test_nothing_reads_the_words_and_the_windows_are_known(self):
+        self.forget("16:10", "16:30")
+        self.there = False
+        self.assertIn(". What has no words cannot be named from here, ", self.work()["note"])
+        self.log_windows()
+        self.assertIn(". What has neither words nor the title of a window cannot be named from "
+                      "here, but a meeting that has a record can.", self.work()["note"])
+
     def test_that_nothing_reads_is_said_only_where_something_is_not_read(self):
         self.there = False
         self.assertIsNone(self.work()["note"])

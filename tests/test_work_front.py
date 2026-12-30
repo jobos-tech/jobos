@@ -6,6 +6,7 @@ import copy
 import dataclasses
 import random
 import unittest
+from collections import Counter
 
 from jobos.server import work_cut
 from jobos.server.work_cut import NUMBERS
@@ -477,15 +478,61 @@ class BesideTheWordsOfTheScreen(Case):
                 self.assertEqual(self.times({**one, "windows": []}), [(0, 30, 30), (30, 60, 30)])
 
 
+class WhatCanBeNamed(Case):
+    """Whether somebody can say what a stretch was of which no word is known: by its windows."""
+
+    def titled(self, *computers) -> list[bool]:
+        found = self.cut(*computers)["stretches"]
+        for part, one in zip(found, work_cut.cut(asked(*computers))["stretches"]):
+            self.assertEqual(work_cut.about(asked(*computers), one["times"]).get("titled"),
+                             part.get("titled"), "what has a row is judged in the same way")
+        return [part.get("titled", False) for part in found]
+
+    def test_the_log_has_a_window_for_it(self):
+        self.assertEqual(self.titled(titled((*RULES, 20), (*SHEET, 20))), [True, True])
+        self.assertEqual(self.titled(unread(40)), [False])
+        self.assertEqual(self.titled(unread(40, windows=[window(0, 40, None, "Writer")])), [True])
+        self.assertEqual(self.titled(titled((None, "", 40))), [False], "it was left out")
+        self.assertEqual(self.titled(titled((None, "", 30), (NOTHING, "", 10), (*RULES, 20))),
+                         [False, True])
+        self.assertEqual(self.titled(titled(("", "", 40))), [False], "it has no name")
+        self.assertEqual(self.titled(titled((*RULES, 20), (NOTHING, "", 3))), [True])
+
+    def test_not_while_its_words_are_still_to_come(self):
+        one = titled((*RULES, 40), waits=True)
+        self.assertEqual(self.titled(one), [False])
+        failed = {**one, "unread": [], "failed": spans((0, 40))}
+        self.assertEqual(self.titled(failed), [True], "what could not be read is not read again")
+        for name in ("unread", "in_part"):
+            with self.subTest(name=name):
+                part = {**failed, "failed": spans((0, 30)), name: spans((30, 40))}
+                self.assertEqual(self.titled(part), [False])
+
+    def test_the_words_of_the_computer_that_speaks_are_meant(self):
+        idle, used = WhoSpeaks.IDLE, WhoSpeaks.USED
+        self.assertEqual(self.titled({**idle, "waits": True}, used), [True])
+        self.assertEqual(self.titled(idle, {**used, "waits": True}), [False])
+
+    def test_of_what_has_words_and_of_a_meeting_nothing_is_said(self):
+        read = computer(("a", 40), windows=[window(0, 40, *RULES)])
+        self.assertEqual(self.titled(read), [False])
+        self.assertEqual(self.titled({**read, "pictures": read["pictures"][:5],
+                                      "unread": spans((5, 40))}), [False])
+        call = titled((*RULES, 40), meetings=[meeting(-5, 45, said=None)])
+        self.assertEqual(self.titled(call), [False])
+
+
 def noted(rng: random.Random, day: dict) -> dict:
     """This day with a log of the windows for each of its computers, which has gaps and times that
-    were left out."""
+    were left out. Of some computers words are still to come."""
     day = copy.deepcopy(day)
     for one in day["computers"]:
         parts = [(rng.choice(["rules", "ledger 7", "ledger 8", "Inbox", None, NOTHING]),
                   rng.choice(["Writer", "Calc"]), rng.choice([0.2, 1, 3, 8, 25]))
                  for _ in range(rng.randint(0, 80))]
         one["windows"] = fronts(*parts, begins=rng.randrange(-20, 90), client=one["client"])
+        if rng.random() < 0.3:
+            one["waits"] = True
     return day
 
 
@@ -510,15 +557,17 @@ class ByChance(Case):
         self.assertGreater(less, 20, "the log hardly ever shows that something happened")
 
     def test_it_is_said_of_time_with_a_name_as_the_cut_says_it(self):
-        rng, seen = random.Random(1231), 0
+        rng, seen = random.Random(1231), Counter()
         for number in range(80):
             what = noted(rng, by_chance(rng))
             for one in work_cut.cut(what)["stretches"]:
-                about = {key: one[key] for key in ("meeting", "words", "checked") if key in one}
+                about = {key: one[key] for key in ("meeting", "words", "checked", "titled")
+                         if key in one}
                 with self.subTest(number=number, begins=one["from"]):
                     self.assertEqual(work_cut.about(what, one["times"]), about)
-                seen += "checked" in one
-        self.assertGreater(seen, 5, "hardly any stretch is known by the log alone")
+                seen.update(about.keys())
+        self.assertGreater(min(seen["checked"], seen["titled"]), 5,
+                           "hardly any stretch is known by the log alone")
 
 
 if __name__ == "__main__":

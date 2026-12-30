@@ -177,8 +177,13 @@ def reading(store: Store, job: str, settings: dict, start: float | None = None,
                           "read_from": min((begins for begins, _ in read), default=None),
                           "read_to": max((ends for _, ends in read), default=None)})
     return {"engine": state["engine"] if state else None,
-            "sentence": text_engines.choose(settings)[1] or (state["sentence"] if state else None),
-            "computers": computers}
+            "sentence": _kept_from_reading(state, settings), "computers": computers}
+
+
+def _kept_from_reading(state: dict | None, settings: dict) -> str | None:
+    """What keeps the words from being read, by the settings and what the server noted (`reading`),
+    and None where nothing does."""
+    return text_engines.choose(settings)[1] or (state["sentence"] if state else None)
 
 
 def progress(store: Store, job: str, settings: dict, now: float, start: float | None = None,
@@ -216,6 +221,15 @@ def progress(store: Store, job: str, settings: dict, now: float, start: float | 
             "computers": computers}
 
 
+def _waits(store: Store, job: str, settings: dict, now: float, start: float, end: float,
+           pairings: list[str]) -> bool:
+    """Whether recordings of a computer's screen in a stretch are still to be read."""
+    if _kept_from_reading(store.screen_text.state(), settings) is not None:
+        return False
+    [numbers] = progress(store, job, settings, now, start, end, pairings)["computers"]
+    return numbers["waiting"] > 0
+
+
 def asked(store: Store, job: str, settings: dict, start: float, end: float, now: float,
           offset: int = 0, clients: Collection[str] | None = None, app: str | None = None) -> dict:
     """What `digest.tell` makes its text of, for the stretch from `start` to `end`: it says what is
@@ -225,7 +239,8 @@ def asked(store: Store, job: str, settings: dict, start: float, end: float, now:
     without one that may still be going on.
     `around` has the pictures of the `AROUND` seconds before the stretch and after it. `windows` are
     those that were in front in the stretch and in the same time around it, and are missing where
-    the computer has no log of all that.
+    the computer has no log of all that. Beside them `waits` is there and True where recordings of
+    the stretch are still to be read.
 
     With `app` nothing is told but the pictures that were taken while an application with that in
     its name was in front. Each computer then has `unnoted` as well, what was recorded and has no
@@ -262,6 +277,8 @@ def asked(store: Store, job: str, settings: dict, start: float, end: float, now:
             **{name: held[name] for name in ("recorded", "deleted", "unread", "in_part", "failed")},
             "pairings": _by_pairing(store, job, pairings, held["recorded"], start, end),
             "pictures": pictures, "around": around, **({"windows": windows} if windows else {}),
+            **({"waits": True} if windows and held["unread"]
+               and _waits(store, job, settings, now, start, end, pairings) else {}),
             "meetings": [meeting for meeting in there if meeting["client"] in pairings],
             **({} if app is None else {"unnoted": unnoted(store, job, pairings, start, end)})})
     return {"start": start, "end": end, "now": now, "offset": offset, "computers": computers,

@@ -64,8 +64,8 @@ CORRECTED = 3
 """Of how many stretches that were taken out of a piece the head is given, the newest."""
 
 OPEN_DAYS, OPEN_LEAST = 7, 15
-"""So many days before a day are looked through for time that has words and no name, and one is
-given where that is so many minutes."""
+"""So many days before a day are looked through for time without a name of which somebody can say
+what it was, and one is given where that is so many minutes."""
 
 OTHERS = 10
 """How many pieces are given where the words of a question fit several."""
@@ -715,17 +715,17 @@ class Work:
 
     def _open(self, job: str, days: list[date], by: Clock, rows: list[dict], settings: dict,
               now: float) -> list[dict]:
-        """Those of these days that have `OPEN_LEAST` minutes or more in stretches with words and
-        without a row, each with its `day` and these `minutes`. `rows` has the rows of all of them.
-        A computer that was offline in the evening delivers later, and an evening goes on after the
-        daily pass."""
+        """Those of these days that have `OPEN_LEAST` minutes or more in stretches without a row
+        that have words, or windows by which they can be named (`titled` in `work_cut.cut`), each
+        with its `day` and these `minutes`. `rows` has the rows of all of them. A computer that was
+        offline in the evening delivers later, and an evening goes on after the daily pass."""
         found = []
         for day in days:
             first, last = by.day(day)
             cut = self._bare(job, first, last, _within(rows, first, last), settings, now,
                              OPEN_LEAST)
             minutes = sum(one["minutes"] for one in cut["stretches"]
-                          if one["words"] in ("read", "in_part"))
+                          if one["words"] in ("read", "in_part") or one.get("titled"))
             if minutes >= OPEN_LEAST:
                 found.append({"day": str(day), "minutes": minutes})
         return found

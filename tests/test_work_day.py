@@ -391,6 +391,26 @@ class OpenDays(Tuesday):
             with self.subTest(words=words), mock.patch.object(work_cut, "cut", told):
                 self.assertEqual([one["minutes"] for one in self.open()], [minutes] * bool(minutes))
 
+    def test_where_nothing_reads_the_words_time_is_named_by_its_windows(self):
+        """The daily pass has named the day until a quarter past four, and work went on. The break
+        from 13:54 to 14:10 has no name either."""
+        self.piece(RULES, "09:02 16:12")
+        with self.store.transaction() as db:
+            db.execute("DELETE FROM screen_text")
+        self.assertNotIn("waits", self.asked()["computers"][0], "it is said beside the windows")
+        self.there = False
+        self.assertEqual(self.open(), [], "nobody knows anything of that time")
+        self.log_windows()
+        offered = [{"day": str(DAY), "minutes": 16 + 18}]
+        self.assertEqual(self.open(), offered)
+
+        self.there = True
+        self.assertEqual(self.open(), [], "its words are still to come")
+        self.settings["screen_text"] = {"back_days": 1}
+        self.assertEqual(self.open(), offered, "a recording that old is not read any more")
+        self.settings["screen_text"] = {"skip_computers": ["desk"]}
+        self.assertEqual(self.open(), offered, "that computer is not read")
+
     def test_seven_days_are_looked_through(self):
         self.assertEqual(len(self.open(DAY + timedelta(days=7))), 1)
         self.assertEqual(self.open(DAY + timedelta(days=8)), [])

@@ -75,7 +75,8 @@ def name(store: Store, job: str, writer: str, day: date, names: list[dict], left
 
     `left` has the parts that the daily pass was shown and gave no name, in the same form. They are
     noted, so that they are not given to it again. What has a name by now, is not recorded any more
-    or was not read yet is passed over.
+    or was not read is passed over, but for time that is named by its windows (`titled` in
+    `work_cut.cut`).
 
     The answer has for each entry, at its place, `{"named": number}`, with `"new": True` for a piece
     that was begun, or `{"refused": code, "message": sentence}`. An entry that is refused leaves
@@ -566,7 +567,8 @@ class _Change:
     def leave(self, left: list[list], day: _Day) -> None:
         """Note time that the daily pass left without a name, each part by itself."""
         for one in left:
-            if work_cut.about(day.asked, [one])["words"] == "unread":
+            about = work_cut.about(day.asked, [one])
+            if about["words"] == "unread" and not about.get("titled"):
                 continue
             held = self.held(day)
             self.give({minute: day.spoken[minute] for minute in range(*one[1:], MINUTE)

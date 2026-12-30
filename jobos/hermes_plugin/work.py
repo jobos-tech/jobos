@@ -226,8 +226,10 @@ def _of_a_day(settings: dict, server: Server, clock: Clock, day: date) -> dict:
         told["without_a_name"], fit = _without_a_name(
             to_name, found["small"], say, MOST - AROUND - _size(told | {"open": found["open"],
                                                                       "note": note}))
-        # Of a stretch without words nobody could say what it was. It can still get some.
-        shown = [one for one in to_name[:fit] if one["words"] in ("read", "in_part")]
+        # Of a stretch without words nobody could say what it was, unless the server says that it
+        # can be told by the titles of its windows. Without that it can still get some words.
+        shown = [one for one in to_name[:fit]
+                 if one["words"] in ("read", "in_part") or one.get("titled")]
     _keep(settings, server.job, _listing(found, clock, to_name, shown))
     if to_name or found["open"]:
         told["open"] = found["open"]
@@ -488,7 +490,9 @@ def _note(found: dict, say: _Say) -> str | None:
     elif unread or any(one["meeting"] is None and one["words"] == "in_part"
                        for one in found["unnamed"]):
         why = words._cut(" ".join(sentence.split()), words.SENTENCE).removesuffix(".")
-        said.append(f"The words of the screens are not read: {why}. What has no words cannot be "
+        bare = ("neither words nor the title of a window"
+                if any(one.get("titled") for one in unread) else "no words")
+        said.append(f"The words of the screens are not read: {why}. What has {bare} cannot be "
                     "named from here, but a meeting that has a record can.")
     if unchecked := _unchecked(found):
         when = _when(unchecked, say)

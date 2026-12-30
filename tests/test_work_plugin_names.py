@@ -581,6 +581,28 @@ class ThePass(Case):
         self.assertEqual(self.left()[-1], "15:05 15:50")
         self.assertIsNone(self.has("15:50")["15:50"])
 
+    def test_where_nothing_reads_the_words_it_goes_by_the_windows(self):
+        """What it was shown and does not name is not shown to it again, as with words."""
+        self.forget("09:00", "16:30")
+        self.there = False
+        self.log_windows()
+        told = self.work(PASS)["without_a_name"]
+        self.assertIn("\n15:05 to 15:48  43 min\n  22 min  user@testserver: ~, Terminal\n", told)
+        self.name({"stretches": ["09:02"], "piece": 14}, run=PASS)
+        self.assertEqual(self.left()[0], "10:09 10:25")
+        self.assertEqual(self.has("09:02", "15:05"), {"09:02": (14, "pass"),
+                                                      "15:05": (None, "pass")})
+        self.assertNotIn("without_a_name", self.work(PASS))
+
+    def test_what_still_gets_words_is_not_left_out_for_its_windows(self):
+        self.forget("15:50", "16:30")
+        self.log_windows()
+        self.assertIn("  6 min  Re: Delivery note of Tuesday, Mail\n",
+                      self.work(PASS)["without_a_name"] + "\n")
+        self.name(run=PASS)
+        self.assertEqual(self.left()[-1], "15:48 16:12", "of which two minutes are read")
+        self.assertIsNone(self.has("16:12")["16:12"])
+
     def test_what_had_no_room_in_the_answer_is_not_left_out(self):
         with mock.patch.object(work, "MOST", 2_400):
             told = self.work(PASS)["without_a_name"]
