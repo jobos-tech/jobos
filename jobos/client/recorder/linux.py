@@ -2093,13 +2093,19 @@ def grab_command(ffmpeg, encoder, width, height, fps, corner=(0, 0)) -> list[str
     picture twice, or leaves one out, where two are not exactly a tick apart. So each gets the time
     of its number, and is written once. `-r` is part of that: ffmpeg no longer knows the rate of
     pictures that were given a time, and takes 25 a second.
+
+    One thread writes them. With one for each processor, which is what ffmpeg takes by itself, it
+    gives a picture out only when it gets the next one. The feeder dates a picture by the moment at
+    which it comes, so every one in the film would be late by a tick. Each of the threads would keep
+    the room of a picture as well.
     """
     filters = ENCODERS[encoder][0]
     return [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
             "-f", "x11grab", "-framerate", str(fps), "-draw_mouse", "1",
             *(("-grab_x", str(corner[0]), "-grab_y", str(corner[1])) if any(corner) else ()),
             "-video_size", f"{width}x{height}", "-i", os.environ.get("DISPLAY", ""),
-            "-vf", f"{filters},setpts=N/({fps}*TB)", "-r", str(fps), "-f", "rawvideo", "-"]
+            "-vf", f"{filters},setpts=N/({fps}*TB)", "-r", str(fps), "-threads", "1",
+            "-f", "rawvideo", "-"]
 
 
 def awake() -> float:

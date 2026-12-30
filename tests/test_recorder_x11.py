@@ -158,6 +158,18 @@ class Words(Case):
         for told in (words, self.writers()[0].capture.video_arguments()[1]):
             self.assertNotIn("-fps_mode", told)
 
+    def test_one_thread_writes_the_pictures_of_the_display(self):
+        """By itself ffmpeg takes a thread for each processor. On a computer with a single one it
+        keeps nothing back, so the words are held here as well."""
+        for encoder in linux.ENCODERS:
+            with self.subTest(encoder):
+                words = linux.grab_command("ffmpeg", encoder, 1367, 769, "10")
+                self.assertEqual(words.count("-threads"), 1)
+                at = words.index("-threads")
+                self.assertEqual(words[at + 1], "1")
+                # Behind the input: in front of it the words are for what reads the display.
+                self.assertGreater(at, words.index("-i"))
+
     def test_an_encoder_that_fails_gives_way_in_both_programs(self):
         self.cfg["video_encoder"] = "auto"
         video, _audio = self.writers()
@@ -290,6 +302,18 @@ class TheFilm(Films):
         off, was_off = (sum(abs(a - b) for a, b in zip(self.pictures(film, self.SIZE)[-1], picture))
                         for film in (after, before))
         self.assertLess(off, 1.25 * was_off)
+
+    def test_a_picture_is_handed_over_before_there_is_another_one(self):
+        """The film gives a picture the time at which it comes. This display has one, and the next
+        after a thousand seconds."""
+        self.screen(f"testsrc2=size={self.WIDE}x{self.HIGH}:rate=1/1000,realtime=limit=2000")
+        for encoder in linux.ENCODERS:
+            with self.subTest(encoder), mock.patch.dict(os.environ, {"DISPLAY": ":7"}):
+                grabber = shared.Steady(linux.grab_command(
+                    self.cfg["ffmpeg"], encoder, self.WIDE, self.HIGH, "10"), self.SIZE)
+                self.addCleanup(grabber.close)
+                self.assertTrue(until(lambda: grabber.count == 1, 30),
+                                "a picture is kept back until there is another one")
 
     def test_a_display_whose_pictures_come_unevenly_hands_each_over_once(self):
         """As one does on a busy computer. ffmpeg would keep to the rate and write some twice."""
