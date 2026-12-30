@@ -420,6 +420,69 @@ class AtAChangeOfFiles(World):
         self.assertEqual(len(self.recorded()), 2)
 
 
+class AnEndOfBoth(World):
+    """A stop and a loss of the signal while the next film waits for its first picture."""
+
+    def setUp(self):
+        super().setUp()
+        self.t, self.waits, self.told = T0 + 150.0, 0, []
+        self.film.tick(True, self.made.listing())
+        self.t += 10
+        self.films[0].goes_on()
+        self.film.cut, self.takes = True, lambda began: NEVER
+        with self.sleeping():
+            self.film.tick(True, self.made.listing())
+        self.assertIsNotNone(self.film.ahead)
+        self.programs = [self.films[0], self.films[0].feeder, *self.film.ahead]
+        self.assertEqual([one.code for one in self.programs], [None] * 4)
+
+    def sleeping(self):
+        def sleep(waited):
+            self.t += waited
+            self.waits += waited
+            if self.told and self.waits:
+                self.before_a_wait = self.before_a_wait or list(self.told)
+
+        self.before_a_wait = []
+        return mock.patch.object(S, "time", SimpleNamespace(**{**vars(time), "sleep": sleep}))
+
+    def hang(self):
+        """None of them ends when it is told to. A kill ends each."""
+        for one in self.programs:
+            one.send_signal = lambda _number, one=one: self.told.append(one)
+            one.kill = lambda one=one: setattr(one, "code", -9)
+            one.wait = lambda timeout=None: None
+
+    def test_a_stop_tells_all_of_them_before_it_waits_for_one(self):
+        self.hang()
+        self.waits = 0
+        with self.sleeping():
+            self.film.stop()
+        self.assertCountEqual(self.before_a_wait, self.programs)
+        self.assertAlmostEqual(self.waits, S.STOP_SECONDS, delta=2 * S.STOP_LOOK)
+        self.assertTrue(all(one.code is not None for one in self.programs), "killed")
+        self.assertIsNone(self.film.ahead)
+
+    def test_without_a_signal_what_is_left_of_both_ends(self):
+        """Also where one of the programs has ended by itself. The module hears of that once there
+        is a signal again."""
+        for ended in range(4):
+            with self.subTest(ended=ended):
+                self.programs[ended].code = 1
+                with self.sleeping():
+                    state = self.film.tick(False, self.made.listing())
+                self.assertEqual(state["state"], "no_signal")
+                self.assertTrue(all(one.code is not None for one in self.programs))
+                self.assertIsNone(self.film.ahead)
+                self.assertEqual(self.capture.exits, [])
+                self.takes = lambda began: 0.3
+                self.film.tick(True, self.made.listing())
+                self.assertEqual(len(self.capture.exits), 1 if ended < 2 else 0)
+                self.assertTrue(self.film.alive())
+                self.doCleanups()
+                self.setUp()
+
+
 class BeforeItsFirstPicture(World):
     def test_programs_that_are_to_give_way_to_others_end_first(self):
         """They have no film that could go on meanwhile."""

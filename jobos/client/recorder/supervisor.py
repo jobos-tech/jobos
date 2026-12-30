@@ -1147,15 +1147,19 @@ class Writer:
     def stop(self, why: str = "") -> None:
         """End this writer's processes so that its file is closed properly. `why` is the reason
         that the log names at the next start, unless there is an earlier one (`ended`)."""
-        self._give_up_the_next()
-        proc, feeder = self.proc, self.feeder
+        self._end_what_runs()
         self.proc = self.feeder = None
         self.ended = self.ended or why
-        self._stop_pair(proc, feeder)
+
+    def _end_what_runs(self) -> None:
+        """End what still runs of the programs of this writer and of those of its next file."""
+        ahead, self.ahead = self.ahead, None
+        self._stop_pair(self.proc, self.feeder, *(ahead or ()))
 
     @staticmethod
-    def _stop_pair(proc, feeder) -> None:
-        """End an encoder and its feeder so that the file is closed properly.
+    def _stop_pair(proc, feeder, *ahead) -> None:
+        """End an encoder and its feeder so that the file is closed properly, and in the same time
+        those of the next file where they are given as well.
 
         The encoder is interrupted, which makes ffmpeg write the file's trailer, and the
         feeder is terminated; what still runs after five seconds is killed. A killed process
@@ -1171,15 +1175,16 @@ class Writer:
         Whether another clock goes on as well differs from system to system. A wait in which
         the computer slept counts as one wait on each.
         """
-        for process in ((feeder,) if WINDOWS else (proc, feeder)):
+        encoders, feeders = (proc, *ahead[:1]), (feeder, *ahead[1:])
+        for process in feeders if WINDOWS else (*encoders, *feeders):
             if process is None or process.poll() is not None:
                 continue
             try:
-                process.send_signal(signal.SIGINT if process is proc else signal.SIGTERM)
+                process.send_signal(signal.SIGINT if process in encoders else signal.SIGTERM)
             except OSError:
                 pass
         waits = round(STOP_SECONDS / STOP_LOOK)
-        for process in (proc, feeder):
+        for process in (*encoders, *feeders):
             if process is None:
                 continue
             while process.poll() is None and waits > 0:
@@ -1502,6 +1507,9 @@ class Writer:
             if self.alive():
                 log(self.logfh, f"{self.name}: no signal; stopping the writer")
                 self.stop()
+            else:
+                # Where one has ended by itself, `over` tells of it once there is a signal again.
+                self._end_what_runs()
             if self.idle_since is None:
                 self.idle_since = t
             self.silent_since = None
