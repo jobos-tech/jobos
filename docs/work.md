@@ -239,10 +239,10 @@ command lists them with their numbers.
   pressed and the mouse was not used, outside of a meeting, the time is not counted, whatever went
   on on the screen. So a lunch break is left out, also where a chat went on meanwhile. If you used
   another computer then that is recorded, the time counts by that one. A film or a talk that you
-  only watch is left out after ten minutes as well. If that was work, put the time into its piece of
-  work. It counts from then on, because you say so. The recorder notes such times on a Mac, on
-  Windows and on Linux with X11. Where it does not, and for what was recorded before it did, the
-  next rule stands alone.
+  only watch for so long is left out as well, from its beginning. If that was work, put the time
+  into its piece of work. It counts from then on, because you say so. The recorder notes such times
+  on a Mac, on Windows and on Linux with X11. Where it does not, and for what was recorded before it
+  did, the next rule stands alone.
 - **Not what stood still.** Where for ten minutes or more nothing happened on the screen and no
   other window came to the front, outside of a meeting, the time is not counted. JobOS cannot tell
   whether you were reading. Something happened where more than a fifth of the lines on the screen
