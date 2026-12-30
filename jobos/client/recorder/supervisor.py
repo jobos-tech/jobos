@@ -2221,18 +2221,20 @@ class Ring:
         request, whose end comes in time as well (`close_on_request`). And the next pass comes as
         soon as the person has paused what is recorded or has written the settings anew: the menu
         and the commands tell them at once what is recorded. It also does where the share of the
-        screen is over, as behind a lock (`share_is_over`).
+        screen is over, as behind a lock (`share_is_over`), and where the capture module asks for it
+        (`changed`).
 
         What is recorded is written to the disk here, every `WRITE_OUT_SECONDS`, however often a
         pass comes."""
         film, sound = self.writers
+        changed = getattr(self.capture, "changed", lambda: False)
         known = (film, self.closed_early), (sound, self.sound or "")
         awaited = [writer for writer, named in known if named is not None
                    and named < max((name for _encoder, name in writer.encoders), default="")]
         for waited in range(int(seconds * 4)):
             if (self.stop_flag or waited and (film.goes_over()
                                               or any(writer.begun() for writer in awaited))
-                    or self.look()):
+                    or changed() or self.look()):
                 return
             time.sleep(0.25)
             if not 0 <= now() - self.written_out_at < WRITE_OUT_SECONDS:    # or the clock was set

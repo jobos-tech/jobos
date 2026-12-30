@@ -116,6 +116,19 @@ SLEPT_SECONDS = 5
 When none arrive for this long, the stream has stopped, as it can when the screen changes its size.
 How long the computer may sleep in between is said by `shared.SLEPT_SECONDS`."""
 
+AFTER_A_SLEEP = ("aselect='if(gt(t-prev_t,{slept}),st(0,t)+st(1,1));"
+                 "not(ld(1)*between(t-ld(0),0,{seconds}))'")
+"""The filter through which ffmpeg takes each side of the sound. After a sleep it lets nothing pass
+for some seconds.
+
+The samples have the time of the computer's clock, which leaps over the sleep. ffmpeg knows nothing
+of one and would go on in the file that was open, whose name then says a time that is not the one
+of what follows. The recorder ends it in that time and begins a new file (`Capture._after_a_sleep`).
+Where nobody does, as after a leap that was none of a sleep, the sound goes on after it."""
+
+NOTHING_SECONDS = 3
+"""For how long it does. The recorder looks at the clocks four times a second."""
+
 DESCRIPTION = re.compile(rb"\x00\x00\x01\x67(.+?)(?=\x00\x00\x01)", re.S)
 """The unit of an H.264 byte stream that describes its pictures, their size among the rest. One
 precedes every key frame, and the unit after it shows where it ends."""
@@ -559,8 +572,8 @@ class Capture:
     still cut and watch their own files.
     """
 
-    audio_maps = ("0:a", "1:a")
-    """Where ffmpeg finds the far and the near side among the inputs of `audio_inputs`."""
+    audio_maps = shared.Capture.audio_maps
+    """The far and the near side, as the filters of `audio_inputs` name them."""
 
     @classmethod
     def leaves_out(cls, cfg: dict) -> str:
@@ -607,6 +620,10 @@ class Capture:
         self.die_with_parent = die_with_parent
         state = Path(cfg.get("state_dir") or paths.dirs().state)
         state.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # The two clocks of `shared.Rounds` at the last look, and when the computer fell asleep since
+        # then, until a pass has seen to that (`_after_a_sleep`).
+        self.clocks = awake(), time.monotonic()
+        self.slept_from = 0.0
         self.status = state / "capture.json"
         self.token = state / "portal-token"
         self.request = state / "allow-screen.request"
@@ -766,6 +783,10 @@ class Capture:
                 # Generated silence comes as fast as it is taken. `-re` holds it to the clock,
                 # which is what paces the file when neither side has a device.
                 inputs += ["-re", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono"]
+        for number, side in enumerate(self.audio_maps):
+            # Each side has a graph of its own, so that one goes on where the other has ended.
+            leaves_out = AFTER_A_SLEEP.format(slept=shared.SLEPT_SECONDS, seconds=NOTHING_SECONDS)
+            inputs += ["-filter_complex", f"[{number}:a]{leaves_out}{side}"]
         return inputs
 
     def sound_users(self) -> tuple[set[str], set[str]] | None:
@@ -1127,6 +1148,47 @@ class Capture:
             elif time.monotonic() >= self.again_at:
                 self._start("")
 
+    def changed(self) -> bool:
+        """Whether the next pass is to come at once, which the supervisor asks four times a second
+        between two passes: the computer has slept, or the desktop has said how the opening of the
+        share went. Nothing here takes time."""
+        self._look_at_the_clocks()
+        return bool(self.slept_from) or (
+            self.holder is not None and self.portal == "closed"
+            and bool(select.select([self.holder.stdout], [], [], 0)[0]))
+
+    def _look_at_the_clocks(self) -> None:
+        """Note when the computer fell asleep, where it has slept since the last look. That moment is
+        later than the true one by as long as this look comes after the wake, and never earlier."""
+        before, self.clocks = self.clocks, (awake(), time.monotonic())
+        slept = self.clocks[0] - before[0] - (self.clocks[1] - before[1])
+        if slept > shared.SLEPT_SECONDS:
+            self.slept_from = time.time() - slept
+
+    def _after_a_sleep(self) -> None:
+        """End both writers, whose files were open when the computer fell asleep. They begin new
+        ones, whose names say when the recording went on.
+
+        ffmpeg cuts the files of a writer that lasts by the clock. Where the end of a period passed
+        asleep, it begins a file at the wake and puts into it what it had left from before the
+        sleep. All that would follow stands behind that by the time asleep. Such a file holds less
+        than a tenth of a second of sound, or one picture, and is removed. It is the newest one of
+        its track. Others can have a later name than the sleep where the clock was set back before
+        it, and they stay.
+
+        A new reader of the old share would wait for the screen to change, so it is opened anew."""
+        for writer in (self.video, self.audio):
+            writer.stop("the computer slept")
+        newest = {segment.track: segment.name for segment in ring.list_segments(self.cfg["root"])
+                  if self.slept_from < segment.start <= time.time()}
+        for name in newest.values():
+            with contextlib.suppress(OSError):
+                os.unlink(os.path.join(self.cfg["root"], name))
+        self.slept_from = 0.0
+        if self.portal == "open":
+            self._renew_share()
+            self.video.next_start_at = 0.0      # the share is waited for
+
     def signal(self, desktop_signal) -> str:
         """One pass: the name of the display to record, or "" while recording is not allowed.
 
@@ -1135,6 +1197,9 @@ class Capture:
         is served in every state, so that the permission can be given before this computer is
         paired.
         """
+        self._look_at_the_clocks()
+        if self.slept_from:
+            self._after_a_sleep()
         self._session()
         self._closed_by_whom()
         request = _read(self.request).get("id", "")
@@ -2354,8 +2419,10 @@ def grab_command(ffmpeg, form, width, height, fps, corner=(0, 0), copies=False) 
 def awake() -> float:
     """Seconds that no change of the clock moves, and that go on while the computer sleeps. Those of
     `time.monotonic` stand still then on Linux, and a sleep would pass unnoticed: what comes after
-    it has to go into a file of its own, whose name says when it began."""
-    return time.clock_gettime(time.CLOCK_BOOTTIME)
+    it has to go into a file of its own, whose name says when it began. No other system has that
+    clock, and the tests run this module on each."""
+    clock = getattr(time, "CLOCK_BOOTTIME", None)
+    return time.monotonic() if clock is None else time.clock_gettime(clock)
 
 
 def tell_size(wanted) -> int:

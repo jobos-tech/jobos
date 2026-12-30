@@ -1,12 +1,16 @@
 """What is recorded, and what is said of it, where the computer slept while a file was open."""
 
+import json
 import math
 import os
 import shutil
+import signal
 import struct
 import subprocess
 import tempfile
 import threading
+import time
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -14,15 +18,17 @@ from unittest import mock
 from jobos import paths, ring
 from jobos.client import deletions, uploader
 from jobos.client.api import Api
-from jobos.client.recorder import listening
+from jobos.client.recorder import linux, listening
 from jobos.client.uploader import Uploader
 from jobos.server import timeline
 from jobos.server.app import Service, make_server
 from jobos.server.archive import Archive
 from jobos.server.store import Store
+from tests import test_recorder_first_film as films
+from tests import test_recorder_linux as recorders
 
 T0 = 1773483300  # 2026-03-14 10:15:00 UTC
-FFMPEG = shutil.which("ffmpeg")
+FFMPEG, FFPROBE = shutil.which("ffmpeg"), shutil.which("ffprobe")
 
 
 def element(identifier, content, size=None):
@@ -184,6 +190,186 @@ class WhatTheTimelineShows(Ring):
             self.file(track, T0, 250.0, 1450.3)
             self.file(track, T0 + 1451, 48.9, 49.2)
         self.assertEqual(self.stretches(), [(0, 250), (1451, 1500)])
+
+
+class Asleep(recorders.Recording):
+    """The capture module of Linux on a computer whose two clocks the test moves."""
+
+    def setUp(self):
+        super().setUp()
+        self.ran, self.slept, self.root = 1000.0, 0.0, Path(self.cfg["root"])
+        self.enterContext(mock.patch.object(linux, "awake", lambda: self.ran + self.slept))
+        self.enterContext(mock.patch.object(linux, "time", types.SimpleNamespace(**{
+            **vars(time), "monotonic": lambda: self.ran, "time": self.now})))
+        self.start_recorder()
+
+    def now(self):
+        return T0 + self.ran + self.slept
+
+    def sleeps(self, seconds, ran=0.2):
+        """The computer sleeps, and the recorder had its last look so long before the present one."""
+        self.slept += seconds
+        self.ran += ran
+
+    def programs(self):
+        return [writer.proc for writer in self.writers]
+
+    def put(self, track, start):
+        path = self.root / ring.segment_name(track, start)
+        path.write_bytes(ring.CLUSTER)
+        return path
+
+
+for _name in dir(recorders.Recording):      # which are run in their own class
+    if _name.startswith("test_"):
+        setattr(Asleep, _name, None)
+
+
+class AfterTheWake(Asleep):
+    def test_both_writers_begin_new_files_in_the_first_pass(self):
+        self.tick()
+        before = self.programs()
+        self.sleeps(120)
+        self.tick()
+        self.assertTrue(self.recording())
+        for old, new, writer in zip(before, self.programs(), self.writers):
+            self.assertIsNot(new, old)
+            self.assertEqual((old.signals, writer.reasons[-1]),
+                             ([signal.SIGINT], "the computer slept"))
+        self.tick()
+        self.assertEqual([writer.restarts for writer in self.writers], [2, 2], "once for a sleep")
+
+    def test_a_computer_that_was_only_busy_or_nodded_goes_on(self):
+        self.tick()
+        before = self.programs()
+        self.sleeps(0, ran=100)
+        self.tick()
+        self.sleeps(5)
+        self.tick()
+        self.assertEqual(self.programs(), before)
+        self.sleeps(5.1)
+        self.tick()
+        self.assertNotEqual(self.programs(), before)
+
+    def test_the_next_pass_comes_at_once(self):
+        self.tick()
+        self.assertFalse(self.capture.changed())
+        self.sleeps(120)
+        self.assertTrue(self.capture.changed())
+        self.assertTrue(self.capture.changed(), "until a pass has seen to it")
+        self.tick()
+        self.assertFalse(self.capture.changed())
+
+    def test_what_was_cut_at_the_wake_from_the_rest_of_before_is_removed(self):
+        """ffmpeg cuts the sound by the clock. Where the end of a period passed asleep, it puts the
+        last packets of before the sleep into a file that has the second of the wake in its name."""
+        self.tick()
+        asleep_at = int(self.now())
+        old, late = self.put("a", asleep_at - 100), self.put("a", asleep_at)
+        self.sleeps(120, ran=0.5)
+        rest, picture = self.put("a", int(self.now())), self.put("v", int(self.now()))
+        self.tick()
+        self.assertEqual([path.exists() for path in (old, late, rest, picture)],
+                         [True, True, False, False])
+
+    def test_a_clock_that_was_set_back_before_the_sleep_costs_no_recordings(self):
+        """The ring has files then whose names are later than the sleep, and later than now."""
+        self.tick()
+        kept = [self.put(track, int(self.now()) + later) for track in "va"
+                for later in (10, 40, 900, 1200)]
+        self.sleeps(120)
+        cut = [self.put(track, int(self.now())) for track in "va"]
+        self.tick()
+        self.assertEqual([path.exists() for path in cut + kept], [False] * 2 + [True] * 8)
+
+    def test_no_file_from_before_a_short_sleep_goes_however_late_it_is_noticed(self):
+        self.tick()
+        late = self.put("a", int(self.now()) + 3)
+        self.sleeps(6, ran=8)
+        self.tick()
+        self.assertTrue(late.exists())
+
+    def test_nothing_is_begun_where_the_desktop_has_locked_for_the_sleep(self):
+        self.tick()
+        self.session("5", LockedHint="yes")
+        self.sleeps(120)
+        self.assertEqual(self.tick()["gate"], "locked")
+        self.assertTrue(self.stopped())
+
+
+class AfterTheWakeOnWayland(Asleep):
+    def test_the_share_is_opened_again_and_both_writers_begin_with_its_answer(self):
+        """A second reader of the old stream would wait for the screen to change."""
+        holder = self.share()
+        self.sleeps(120)
+        self.assertEqual(self.tick()["gate"], "opening")
+        self.assertEqual(holder.signals, [signal.SIGHUP])
+        self.assertTrue(self.stopped())
+        self.assertEqual(self.video.next_start_at, 0, "it waits for the answer alone")
+        self.assertFalse(self.capture.changed(), "the desktop has not answered")
+        self.ran += 0.3
+        holder.say(consent="granted")
+        self.assertTrue(self.capture.changed())
+        self.assertEqual(self.tick()["gate"], "recording")
+        self.assertTrue(self.recording())
+        self.assertFalse(self.capture.changed())
+        self.assertEqual(len(self.holders), 1, "the same holder, and no question")
+
+    def test_a_share_that_is_not_open_is_left_as_it_is(self):
+        self.wayland()
+        self.capture.token.write_text("saved")
+        self.tick()
+        self.sleeps(120)
+        self.assertEqual(self.tick()["gate"], "opening")
+        self.assertEqual(self.capture.holder.signals, [])
+
+
+class BetweenTwoPasses(films.Asked):
+    def test_the_wait_ends_as_soon_as_the_module_says_so(self):
+        self.one_pass()
+        self.assertEqual(self.one_wait(), 5.0, "a module that has no such word")
+        said = iter([False, False, True])
+        self.made.capture.changed = lambda: next(said)
+        self.assertEqual(self.one_wait(), 0.5)
+
+
+@unittest.skipUnless(FFMPEG and FFPROBE, "needs ffmpeg and ffprobe")
+class TheSoundAroundASleep(unittest.TestCase):
+    """What a real ffmpeg makes of samples whose clock leaps, with the module's own arguments."""
+
+    def heard(self, leap):
+        """The stretches of the file in which each side has sound, where the clock leaps by so many
+        seconds after three seconds of it, and nine seconds of it follow."""
+        with tempfile.TemporaryDirectory() as tmp:
+            capture, _ = recorders.recorder_of(recorders.settings(Path(tmp)))
+            with mock.patch.object(linux, "defaults", return_value=(("out", "1"), ("in", "2"))):
+                inputs = capture.audio_inputs()
+            for name in ("@DEFAULT_MONITOR@", "@DEFAULT_SOURCE@"):
+                at = inputs.index(name)
+                inputs[at - 5:at + 1] = [
+                    "-f", "lavfi", "-i", f"sine=r=48000:d=12,asetpts='PTS+gte(T,3)*{leap}/TB'"]
+            path = Path(tmp, "sound.mkv")
+            far, near = capture.audio_maps
+            subprocess.run([FFMPEG, "-v", "error", "-nostdin", *inputs, "-map", far, "-map", near,
+                            "-c:a", "libopus", str(path)], check=True, timeout=60)
+            packets = json.loads(subprocess.check_output([
+                FFPROBE, "-v", "error", "-show_entries", "packet=stream_index,pts_time", "-of",
+                "json", str(path)]))["packets"]
+        sides = [], []
+        for side, at in sorted((packet["stream_index"], float(packet["pts_time"]))
+                               for packet in packets):
+            if sides[side] and at - sides[side][-1][1] < 0.1:
+                sides[side][-1][1] = at
+            else:
+                sides[side].append([at, at])
+        return [[[round(at) for at in stretch] for stretch in side] for side in sides]
+
+    def test_what_comes_right_after_a_sleep_is_not_put_into_the_file_from_before_it(self):
+        self.assertEqual(self.heard(120), [[[0, 3], [126, 132]]] * 2)
+
+    def test_the_sound_goes_on_where_the_computer_did_not_sleep(self):
+        self.assertEqual(self.heard(4), [[[0, 3], [7, 16]]] * 2)
+        self.assertEqual(self.heard(0), [[[0, 12]]] * 2)
 
 
 if __name__ == "__main__":

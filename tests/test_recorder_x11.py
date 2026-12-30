@@ -19,6 +19,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -231,6 +232,10 @@ class Words(Case):
         with mock.patch.object(linux.time, "clock_gettime", return_value=5.0) as asked:
             self.assertEqual(linux.awake(), 5.0)
         asked.assert_called_once_with(time.CLOCK_BOOTTIME)
+
+    def test_a_system_without_that_clock_has_the_ordinary_one(self):
+        with mock.patch.object(linux, "time", types.SimpleNamespace(monotonic=lambda: 7.0)):
+            self.assertEqual(linux.awake(), 7.0)
 
 
 class Films(Case):

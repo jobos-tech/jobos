@@ -124,6 +124,7 @@ A class that lacks one of the methods without a default is refused before the re
 | `video_arguments()` | none | The name of the encoder, for the status, and the arguments of the ffmpeg that writes [the picture](#the-picture), as a list |
 | `audio_inputs()` | the samples of a feeder | The arguments of the ffmpeg that writes [the sound](#the-sound), as a list |
 | `sound_users()` | `None` | Which programs listen to a microphone at this moment and which play sound, as two sets without JobOS's own programs. By that the recorder knows when a call is over. `None` says that this is not known. It is asked every two seconds while the sound is recorded |
+| `changed()` | `False` | Whether something has happened for which the next pass is to come at once. The recorder asks four times a second between two passes, so the method only looks at what is at hand. Once `signal` has seen to it, the answer is `False` again |
 | `feeder_command(writer)` | none | The command of the program that feeds the ffmpeg of the writer `"video"` or `"audio"`, as a list, or `None` where ffmpeg reads the source itself |
 | `feeder_exit(code, writer)` | does nothing | Nothing. `code` is the exit status of the feeder, and `None` where the feeder still ran and only its ffmpeg had ended. The recorder starts both again at once, or not before the moment that the module gives the writer as `next_start_at` |
 | `set_environment(env)` | does nothing | Nothing. It may change `env`, the environment of the program that is started next. It holds `PYTHONSAFEPATH=1`, with which a Python looks for modules neither in the current directory nor beside a script that it is given. A module whose feeder needs that takes the variable out |
@@ -403,7 +404,10 @@ starts both programs again on a new file and asks for `video_arguments` anew.
 ### A computer that slept or was busy
 
 A feeder ends where the computer has slept for more than five seconds: its file would go on under
-the time at which it began. The recorder then begins new files.
+the time at which it began. The recorder then begins new files. Where ffmpeg reads a device itself,
+nothing ends it, and the module has to. The module for Linux looks at two clocks in `changed`, ends
+both writers in the next pass, and has a filter keep what comes right after the sleep out of the
+file from before it.
 
 A feeder that only had no turn goes on, as where all processors are at work for a while.
 `shared.interleave` and `shared.feed_screen` tell the two apart by two clocks. `clock` goes on while
