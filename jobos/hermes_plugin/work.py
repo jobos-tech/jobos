@@ -29,7 +29,7 @@ import threading
 import unicodedata
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, Iterable, Iterator
+from typing import Iterable, Iterator
 
 from . import tools, words
 from .clock import Clock
@@ -117,6 +117,12 @@ TIME = re.compile(r"\d\d:\d\d( [+-]\d\d:\d\d(:\d\d)?)?")
 """How a stretch is called: by the time at which it begins, with the offset behind one that comes
 twice. The reason of a refusal repeats nothing else of an entry, because a model can put there what
 stood on a screen, and that must not come back in a sentence of the tool."""
+
+NUMBER = re.compile(r"(\d{1,15})(\.0)?")
+"""The number of a piece of work as a model gives it, also as a text."""
+
+NOT_READ = ("Nothing was written, because something in this call has the wrong form. Put it right "
+            "and send the whole call again.")
 
 RULES = ("persons", "naming_off", "unattended")
 """The server's words for what it lets this agent not do. It answers these with the status that a
@@ -610,16 +616,14 @@ def _piece(piece: dict, stopped: dict, day: str, say: _Say) -> list[str]:
 
 @answering
 def name(settings: dict, args: dict) -> dict:
-    """`jobos_name_work`. What is wrong with one entry refuses that one and costs the others
-    nothing."""
+    """`jobos_name_work`. What cannot be done of one entry refuses that one and costs the others
+    nothing. A call in which something has the wrong form is refused as a whole."""
     return dated(functools.partial(_name, settings))(settings, args)
 
 
 def _name(settings: dict, server: Server, clock: Clock, args: dict) -> dict:
     writer, told = settings.get("writer", "unattended"), {"job": server.job}
-    entries, corrections = (args.get(key) or [] for key in ("work", "correct"))
-    if not isinstance(entries, list) or not isinstance(corrections, list):
-        raise No("`work` and `correct` are lists of objects, one for each piece of work.")
+    entries, corrections = _read(args)
     day = tools._days({"day": args.get("day")}, clock)[1].isoformat()
     with _older_told():
         if writer == "pass" and not _names_work(server):
@@ -641,10 +645,12 @@ def _name(settings: dict, server: Server, clock: Clock, args: dict) -> dict:
                     names[place] = entry
             except No as no:
                 answers[place] = {"refused": str(no)}
-        # Last and in every case: this answer has the day as it is after all of the changes.
+        # Last and in every case: this answer has the day as it is after all of the changes. Only a
+        # pass that gave a list, and be it an empty one, has said what it leaves without a name.
+        leaves = writer == "pass" and args.get("work") is not None
         answer = _sent(server, "names", {
             "writer": writer, "day": day, "names": list(names.values()),
-            "left": _left(listing, entries) if writer == "pass" else []})
+            "left": _left(listing, entries) if leaves else []})
     for place, one in zip(names, answer["names"]):
         answers[place] = {"refused": one["message"]} if "refused" in one else {
             "piece": one["named"], **({"new": True} if one.get("new") else {})}
@@ -656,7 +662,7 @@ def _name(settings: dict, server: Server, clock: Clock, args: dict) -> dict:
     told |= {"day": day, "named": [answers[place] for place in sorted(answers)
                                    if "refused" not in answers[place]],
              **({"corrected": corrected} if corrected else {}),
-             "refused": [{"stretches": _stretches_of(entries[place]),
+             "refused": [{"stretches": entries[place]["stretches"],
                           "why": answers[place]["refused"]}
                          for place in sorted(answers) if "refused" in answers[place]] + wrong}
     if not any(found["sums"].values()):
@@ -698,25 +704,77 @@ def _sent(server: Server, what: str, body: dict) -> dict:
         raise No(str(failed), **failed.more) from None
 
 
-def _stretches_of(entry: Any) -> list[str]:
-    """The stretches that an entry names, each by the time at which it begins."""
-    given = entry.get("stretches") if isinstance(entry, dict) else None
-    return [" ".join(str(one).split()) for one in given] if isinstance(given, list) else []
+def _read(args: dict) -> tuple[list[dict], list[dict]]:
+    """The entries of `work` and of `correct` in the form in which the tool goes on with them.
+
+    Where anything has another form the whole call is refused, before the server is asked for
+    something. Otherwise the daily pass would leave without a name for good what it has only
+    written down wrongly."""
+    read, wrong = {}, []
+    for name, form in (("work", _to_give), ("correct", _to_correct)):
+        given, read[name] = args.get(name), []
+        if given is not None and not isinstance(given, list):
+            wrong.append(f"`{name}` is a list with an object for each piece of work.")
+            continue
+        for place, one in enumerate(given or [], 1):
+            try:
+                read[name].append(form(one if isinstance(one, dict) else {}))
+            except No as no:
+                wrong.append(f"Entry {place} of `{name}`: {no}")
+    if wrong:
+        raise No(" ".join([NOT_READ, *wrong]))
+    return read["work"], read["correct"]
 
 
-def _entry(given: Any, listing: Listing, writer: str) -> dict:
-    """An entry as the server takes it. What was left empty is left out: a model can fill in every
-    key that the tool has."""
-    stretches = _stretches_of(given)
-    if not stretches or not all(map(TIME.fullmatch, stretches)):
-        raise No("Each entry of `work` has `stretches`, a list of the times at which they begin, "
-                 "such as 09:02.")
-    if unknown := [one for one in stretches if one not in listing.times]:
+def _to_give(one: dict) -> dict:
+    """An entry of `work`. What was left empty is left out: a model can fill in every key that the
+    tool has. It also gives a single time as a text and not in a list."""
+    given = one.get("stretches")
+    times = [" ".join(each.split()) if isinstance(each, str) else ""
+             for each in ([given] if isinstance(given, str) else given)
+             ] if isinstance(given, (str, list)) else []
+    if not times or not all(map(TIME.fullmatch, times)):
+        raise No("`stretches` is a list of the times at which they begin, such as 09:02.")
+    entry = {"piece": _piece_in(one, "piece"), "title": _text_in(one, "title"),
+             "sentence": _text_in(one, "sentence"), "out": bool(one.get("out"))}
+    return {"stretches": times, **{key: value for key, value in entry.items() if value}}
+
+
+def _to_correct(one: dict) -> dict:
+    """An entry of `correct`."""
+    entry = {"piece": _piece_in(one, "piece"), "title": _text_in(one, "title"),
+             "into": _piece_in(one, "into"), "no_work": one.get("no_work")}
+    if not entry["piece"] or not (entry["title"] or entry["into"]
+                                  or isinstance(entry["no_work"], bool)):
+        raise No("it has `piece`, the number of a piece of work, and what is to change: `title`, "
+                 "`into` or `no_work`.")
+    return entry
+
+
+def _piece_in(one: dict, key: str) -> int:
+    """The number of a piece of work that an entry has, and 0 where it has none."""
+    given = one.get(key)
+    text = "" if given is None else str(given).strip()
+    if isinstance(given, bool) or text and not NUMBER.fullmatch(text):
+        raise No(f"`{key}` is the number of a piece of work.")
+    return int(text.partition(".")[0] or 0)
+
+
+def _text_in(one: dict, key: str) -> str:
+    """A text that an entry has, empty where it has none."""
+    given = one.get(key)
+    if given is not None and not isinstance(given, str):
+        raise No(f"`{key}` is a text.")
+    return given or ""
+
+
+def _entry(one: dict, listing: Listing, writer: str) -> dict:
+    """An entry as the server takes it."""
+    if unknown := [begins for begins in one["stretches"] if begins not in listing.times]:
         raise No(_no_stretch(unknown, listing, writer))
-    entry = {"times": [part for one in dict.fromkeys(stretches) for part in listing.times[one]]}
-    if piece := tools._number(given.get("piece")):
-        entry["piece"] = piece
-    return entry | {key: given[key] for key in ("title", "sentence") if given.get(key)}
+    return {"times": [part for begins in dict.fromkeys(one["stretches"])
+                      for part in listing.times[begins]],
+            **{key: one[key] for key in ("piece", "title", "sentence") if key in one}}
 
 
 def _no_stretch(unknown: list[str], listing: Listing, writer: str) -> str:
@@ -742,7 +800,7 @@ def _taken_out(server: Server, writer: str, entry: dict) -> dict:
 def _left(listing: Listing, entries: list) -> list[list]:
     """The time that the daily pass was shown and does not name, so that it is not shown it again.
     An entry that is refused names its stretches too: they are put right, or left out then."""
-    named = {one for entry in entries for one in _stretches_of(entry)}
+    named = {begins for entry in entries for begins in entry["stretches"]}
     return [part for one, parts in listing.shown.items() if one not in named for part in parts]
 
 
@@ -756,21 +814,15 @@ def _corrected(server: Server, writer: str, corrections: list) -> tuple[list[int
                 _sent(server, what, {"writer": writer, **change})
                 done[change["piece"]] = True
         except No as no:
-            refused.append({"piece": one.get("piece") if isinstance(one, dict) else None,
-                            "why": str(no)})
+            refused.append({"piece": one["piece"], "why": str(no)})
     return list(done), refused
 
 
-def _changes(given: Any) -> Iterator[tuple[str, dict]]:
+def _changes(one: dict) -> Iterator[tuple[str, dict]]:
     """The changes for which an entry of `correct` asks, each as the server takes it. A `no_work`
     that is false says that a piece is work after all, but only where it stands alone: beside
     another change a model has filled in a key that it did not need."""
-    one = given if isinstance(given, dict) else {}
-    piece, into = (tools._number(one.get(key)) for key in ("piece", "into"))
-    title, no_work = one.get("title"), one.get("no_work")
-    if not piece or not (title or into or isinstance(no_work, bool)):
-        raise No("Each entry of `correct` has `piece`, a number, and what is to change: `title`, "
-                 "`into` or `no_work`.")
+    piece, title, into, no_work = (one[key] for key in ("piece", "title", "into", "no_work"))
     if title:
         yield "set", {"piece": piece, "title": title}
     if into:

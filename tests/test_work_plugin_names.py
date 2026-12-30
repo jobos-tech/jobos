@@ -111,15 +111,9 @@ class ADay(Case):
             "refused": [{"stretches": ["09:02"], "why": "No stretch of 2026-03-05 that has no name "
                                                         "begins at 09:02."}]})
 
-    def test_arguments_that_are_none(self):
-        for args, said in (
-                ({"day": "tuesday"}, "`day` is 'tuesday', which is not a day like 2026-03-14."),
-                ({"correct": {"piece": 14}},
-                 "`work` and `correct` are lists of objects, one for each piece of work.")):
-            self.assertEqual(self.name(**args), {"error": said, "today": "2026-03-10",
-                                                 "clock": CLOCK})
-        self.assertEqual(json.loads(self.said("jobos_name_work", day="2026-03-10", work="x")), {
-            "error": "`work` and `correct` are lists of objects, one for each piece of work.",
+    def test_a_day_that_is_none(self):
+        self.assertEqual(self.name(day="tuesday"), {
+            "error": "`day` is 'tuesday', which is not a day like 2026-03-14.",
             "today": "2026-03-10", "clock": CLOCK})
 
     def test_an_answer_with_very_many_refusals_has_a_bound(self):
@@ -241,11 +235,93 @@ class WhatWasListed(Case):
         listing = work.Listing("2026-10-25", {"02:30 +02:00": [["c", 0, 60]],
                                               "02:30 +01:00": [["c", 3600, 3660]]},
                                ["02:30 +02:00", "02:30 +01:00"], {})
-        entry = work._entry({"stretches": ["  02:30  +01:00"], "piece": 1}, listing, "chat")
+        one = work._to_give({"stretches": ["  02:30  +01:00"], "piece": 1})
+        entry = work._entry(one, listing, "chat")
         self.assertEqual(entry, {"times": [["c", 3600, 3660]], "piece": 1})
         with self.assertRaisesRegex(tools.No, r"begins at 02:30\. Those that do begin at 02:30 "
                                               r"\+02:00 and 02:30 \+01:00\.$"):
             work._entry({"stretches": ["02:30"], "piece": 1}, listing, "chat")
+
+
+class WrongForms(Case):
+    """A call in which something has the wrong form is refused as a whole, before the server is
+    asked for anything of the job's work. In the daily pass nothing is noted as left by it."""
+
+    LISTS = "`{}` is a list with an object for each piece of work."
+    STRETCHES = "`stretches` is a list of the times at which they begin, such as 09:02."
+    CORRECT = ("it has `piece`, the number of a piece of work, and what is to change: `title`, "
+               "`into` or `no_work`.")
+
+    def refused(self, *said: str, **args) -> None:
+        """Hold a call to be refused with these sentences, for a chat and for the pass."""
+        self.work(PASS)
+        before = self.records()
+        self.asked()
+        for run in (None, PASS):
+            with self.subTest(args=args, run=run):
+                answer = self.unchanged(json.loads(self.said("jobos_name_work", run, **{
+                    "day": "2026-03-10", **args})), before)
+                self.assertEqual(answer, {
+                    "today": "2026-03-10", "clock": CLOCK,
+                    "error": " ".join([work.NOT_READ, *said])})
+                self.assertEqual(self.asked(), [])
+
+    def test_what_is_no_list(self):
+        for name in ("work", "correct"):
+            for given in ({}, {"stretches": ["09:02"], "piece": 14}, "x", "", "[]", 0, False, 14):
+                self.refused(self.LISTS.format(name), **{name: given})
+
+    def test_an_entry_without_times(self):
+        for entry in (None, "09:02", [], {}, {"stretches": [], "piece": 14}, {"piece": 14},
+                      {"stretches": {"09:02": 14}}, {"stretches": 902}, {"stretches": ""},
+                      {"stretches": "09:02 and 10:09", "piece": 14}, {"stretches": [902]},
+                      {"stretches": ["09:02", "booking-rules.md - Editor"], "piece": 14},
+                      {"stretches": ["09:02", None], "piece": 14}, {"stretches": [["09:02"]]},
+                      {"stretches": ["09:02 to 10:09"], "piece": 14},
+                      {"stretches": ["2026-03-10T09:02:00"], "piece": 14}):
+            self.refused(f"Entry 1 of `work`: {self.STRETCHES}", work=[entry])
+
+    def test_a_key_of_an_entry_that_is_something_else(self):
+        number, text = "`{}` is the number of a piece of work.", "`{}` is a text."
+        for more, said in (
+                *(({"piece": given}, number.format("piece"))
+                  for given in ("the rules", [14], -14, 14.5, True, False, "9" * 16)),
+                *(({"title": given}, text.format("title")) for given in (14, ["Rules"], False)),
+                *(({"sentence": given}, text.format("sentence")) for given in (14, {}, True))):
+            self.refused(f"Entry 2 of `work`: {said}", work=[
+                {"stretches": ["10:09"], "piece": 14}, {"stretches": ["09:02"], **more}])
+        for more, said in (({"piece": "the rules"}, number.format("piece")),
+                           ({"into": [9]}, number.format("into")),
+                           ({"title": 9}, text.format("title"))):
+            self.refused(f"Entry 1 of `correct`: {said}", correct=[
+                {"piece": 14, "title": "Rules", **more}])
+
+    def test_a_correction_that_changes_nothing(self):
+        for one in (None, "14", [], {}, {"piece": 14}, {"piece": 14, "title": ""},
+                    {"title": "Rules"}, {"piece": 0, "title": "Rules"},
+                    {"piece": 14, "no_work": None}):
+            self.refused(f"Entry 1 of `correct`: {self.CORRECT}", correct=[one])
+
+    def test_each_wrong_entry_is_named_by_its_place(self):
+        self.refused(f"Entry 2 of `work`: {self.STRETCHES}", f"Entry 3 of `work`: {self.STRETCHES}",
+                     f"Entry 1 of `correct`: {self.CORRECT}",
+                     work=[*NAMED[:1], {}, {"stretches": []}], correct=[{"piece": 14}])
+
+    def test_a_time_as_a_text_is_a_list_of_one(self):
+        for run, chat in ((None, "s1"), (PASS, "s2")):
+            self.work(run, chat)
+            with self.subTest(run=run):
+                begins = "09:02" if run is None else " 10:09 "
+                answer = self.name({"stretches": begins, "piece": 14}, run=run, chat=chat)
+                self.assertEqual((answer["named"], answer["refused"]), ([{"piece": 14}], []))
+        self.assertEqual(self.has("09:02", "10:09"), {"09:02": (14, "chat"), "10:09": (14, "pass")})
+
+    def test_a_number_as_a_text_is_a_number(self):
+        answer = self.name({"stretches": ["09:02"], "piece": "14"},
+                           {"stretches": ["10:09"], "piece": 9.0},
+                           correct=[{"piece": " 14 ", "title": "Rules"}])
+        self.assertEqual((answer["named"], answer["corrected"], answer["refused"]),
+                         ([{"piece": 14}, {"piece": 9}], [14], []))
 
 
 class Refusals(Case):
@@ -276,25 +352,12 @@ class Refusals(Case):
         self.assertEqual(why, "No stretch of 2026-03-10 that has no name begins at 09:00. Those "
                               "that do begin at 13:45.")
 
-    def test_an_entry_that_is_none(self):
-        for entry in (None, "09:02", [], {}, {"stretches": "09:02", "piece": 14},
-                      {"stretches": [], "piece": 14}, {"piece": 14},
-                      {"stretches": ["09:02", "booking-rules.md - Editor"], "piece": 14},
-                      {"stretches": ["09:02 to 10:09"], "piece": 14},
-                      {"stretches": ["2026-03-10T09:02:00"], "piece": 14}):
-            with self.subTest(entry=entry):
-                self.assertEqual(self.why(entry), [
-                    "Each entry of `work` has `stretches`, a list of the times at which they "
-                    "begin, such as 09:02."])
-
     def test_the_server_refuses_in_its_own_words(self):
         self.work()
         one = {"stretches": ["09:02"]}
         for entry, said in (
                 (one, "Give either `piece` or `title` with the stretches that belong to it."),
                 (one | {"piece": 14, "title": "Another"},
-                 "Give either `piece` or `title` with the stretches that belong to it."),
-                (one | {"piece": "the rules"},
                  "Give either `piece` or `title` with the stretches that belong to it."),
                 (one | {"piece": 41},
                  "This job has no piece of work 41. Its pieces are listed under `pieces`."),
@@ -412,6 +475,16 @@ class ThePass(Case):
         del listing.shown["16:12"]
         self.name(run=PASS)
         self.assertEqual(self.left()[-1], "15:48 16:12")
+
+    def test_a_call_without_a_list_leaves_nothing_out_and_an_empty_one_does(self):
+        """The skill has the pass send an empty list where it can name nothing."""
+        self.work(PASS)
+        for args in ({}, {"work": None}):
+            self.said("jobos_name_work", PASS, day="2026-03-10", **args)
+            self.assertEqual(self.left(), [])
+        self.name(run=PASS)
+        # Eleven stretches, of which the first has a time in it that was not recorded.
+        self.assertEqual(len(self.left()), 12)
 
     def test_where_nothing_was_listed_nothing_is_left_out(self):
         self.name({"stretches": ["09:02"], "piece": 14}, run=PASS)
@@ -557,14 +630,6 @@ class InAChat(Case):
             self.name(correct=[{"piece": 17, "no_work": False, **more}])
             self.assertEqual([body for _, _, body in self.asked()][:-1],
                              [{"writer": "chat", "piece": 17, **more}])
-
-    def test_a_correction_that_is_none(self):
-        for one in (None, "14", {}, {"piece": 14}, {"piece": "the rules", "title": "Rules"},
-                    {"piece": 14, "title": ""}, {"title": "Rules"}, {"piece": 14, "no_work": None}):
-            with self.subTest(one=one):
-                self.assertEqual(self.why(correct=[one]), [
-                    "Each entry of `correct` has `piece`, a number, and what is to change: "
-                    "`title`, `into` or `no_work`."])
 
     def test_the_server_refuses_a_correction_in_its_own_words(self):
         for one, said in (
