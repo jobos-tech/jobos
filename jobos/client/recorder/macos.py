@@ -484,7 +484,8 @@ class Capture(shared.Capture):
             return "no_session"
         self.shape, self.parts = (screen, *recorded_size(wide, high, scale)), []
         try:
-            self.there = displays()
+            # While they sleep macOS names none, and those of the last look are there all the same.
+            self.there = displays() or self.there
         except OSError:
             self.there = []             # and the main one is recorded, as main_screen has it
         shown = screens.recorded(self.there, screens.chosen(self.cfg))

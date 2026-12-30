@@ -492,7 +492,10 @@ func screen(_ width: Int, _ height: Int, _ fps: Int, _ parts: [Part], front: Str
     // module starts this program again with the new size. Of several screens each counts, and
     // whether one has come or gone.
     let first = shape(parts.isEmpty)
-    everySecond { if shape(parts.isEmpty) != first { leave() } }
+    everySecond {
+        let now = shape(parts.isEmpty)
+        if now != first && !now.isEmpty { leave() }
+    }
 }
 
 /// How a stream of pictures is asked for.
@@ -512,7 +515,8 @@ func pictures(_ width: Int, _ height: Int, _ fps: Int) -> SCStreamConfiguration 
 }
 
 /// What the screens are like: which is the main one and how large it is, or `alone` false, the same
-/// and the place of every one.
+/// and the place of every one. Of these macOS names none while they sleep. The answer is empty
+/// then, which is no change.
 func shape(_ alone: Bool) -> [Int] {
     let main = CGMainDisplayID()
     func size(_ one: CGDirectDisplayID) -> [Int] {
@@ -522,6 +526,7 @@ func shape(_ alone: Bool) -> [Int] {
     if alone { return size(main) }
     var numbers = [CGDirectDisplayID](repeating: 0, count: 32), count: UInt32 = 0
     CGGetActiveDisplayList(UInt32(numbers.count), &numbers, &count)
+    if count == 0 { return [] }
     return [Int(main)] + numbers.prefix(Int(count)).flatMap { one in
         size(one) + [Int(CGDisplayBounds(one).minX), Int(CGDisplayBounds(one).minY)]
     }

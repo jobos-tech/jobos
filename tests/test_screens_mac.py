@@ -272,6 +272,26 @@ class TheRecorder(recorders.Supervised):
             self.assertEqual(self.feeders(), [], "and nothing begins without a change")
         self.assertIs(self.audio.feeder, sound)
 
+    def test_while_the_screens_sleep_they_are_the_ones_of_before(self):
+        """macOS names none then, and their streams end. The next feeder begins with both."""
+        self.screens = BOTH
+        self.tick()
+        self.feeders()
+        for self.screens in ([], [], BOTH):
+            report = self.tick()
+            self.assertEqual(self.feeders(), [])
+            self.assertEqual(self.capture.signal(None), "3840x1080")
+            self.assertEqual(report["screens"]["recorded"], 2)
+        self.screens = []
+        self.video.feeder.code = 1
+        self.tick()
+        self.now += 60
+        self.tick()
+        self.assertEqual(self.feeders(), [["screen", self.app, *self.TWO]])
+        self.screens = [FULL_HD]            # one was unplugged meanwhile
+        self.tick()
+        self.assertEqual(self.feeders(), [["screen", self.app, *self.ONE]])
+
     def test_an_application_that_is_built_anew_records_all_from_then_on(self):
         del self.allows["every_screen"]
         self.screens = BOTH
