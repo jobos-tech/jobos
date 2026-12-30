@@ -21,6 +21,7 @@ from unittest import mock
 from jobos import accounts, files, paths
 from jobos.server import asking
 from jobos.server.store import Store
+from tests.test_talk import alive
 
 FAKE = '''"""`hermes`, played for the tests of the questions on the page.
 
@@ -50,8 +51,8 @@ number = len(list((place / "calls").iterdir()))
 os.replace(place / "calls" / f"{number:03}.tmp", place / "calls" / f"{number:03}.json")
 
 
-def started(pid):
-    (place / "pids" / str(pid)).touch()
+def started(pid, by="jobos"):
+    (place / "pids" / str(pid)).write_text(by)
 
 
 def fail(line, status=1):
@@ -138,7 +139,7 @@ if does == "fails":
 if does == "leaves":
     # A program that goes on with the output of this one, as a gateway that it had started would.
     other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
-    started(other.pid)
+    started(other.pid, "itself")
     answer(rest)
 if does == "wait":
     signal.signal(signal.SIGINT, interrupted)
@@ -150,7 +151,7 @@ if does == "deaf":
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     other = subprocess.Popen([sys.executable, "-c", "import signal, time; "
                               "signal.signal(signal.SIGINT, signal.SIG_IGN); time.sleep(600)"])
-    started(other.pid)
+    started(other.pid, "itself")
     (place / "waits").touch()
     time.sleep(600)
 fail(f"no such question: {does}", 2)
@@ -160,15 +161,8 @@ ON = {"enabled": ["jobos", "other"], "disabled": []}
 
 
 def gone(pid):
-    """Whether no process has this number any more, or one that has ended and was not taken in."""
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return True
-    try:
-        return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] == "Z"
-    except (OSError, IndexError):
-        return False
+    """Whether no process of this number runs any more."""
+    return not alive(pid)
 
 
 class Clock:
@@ -245,8 +239,14 @@ class Case(unittest.TestCase):
         """The identifier under which the stand-in keeps the newest chat."""
         return max(path.stem for path in (self.place / "chats").iterdir())
 
-    def pids(self):
-        return [int(path.name) for path in (self.place / "pids").glob("*")]
+    def pids(self, by=""):
+        """The numbers of the programs of a test: of every one, or of those that `jobos` started, or
+        the stand-in `itself`."""
+        return [int(path.name) for path in (self.place / "pids").glob("*")
+                if by in path.read_text()]
+
+    def all_gone(self, pids):
+        self.until(lambda: all(map(gone, pids)), "the end of the programs")
 
     def end_all(self):
         """No program of a test outlives it, also where the test has failed."""

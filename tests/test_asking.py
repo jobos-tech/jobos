@@ -331,6 +331,11 @@ class Bounds(Case):
         self.until(lambda: not self.asking._asked, "the end of the day")
 
 
+STOPPED = asking.SAYS["stopped"][0] + ("" if POSIX else asking.GOES_ON)
+"""What is said of a question that was stopped while its agent would have taken an interrupt.
+Windows has none for a program without a window."""
+
+
 class Ends(Case):
     """Whatever ends a question ends the program with it, and what that has started."""
 
@@ -344,9 +349,6 @@ class Ends(Case):
         self.assertGreaterEqual(len(pids), 2)
         return pids
 
-    def all_gone(self, pids):
-        self.until(lambda: all(map(gone, pids)), "the end of the programs")
-
     def test_stop_interrupts_it(self):
         self.ask("wait a")
         self.waits()
@@ -354,8 +356,8 @@ class Ends(Case):
             self.asking.stop("acme", 1)
             self.assertIn(self.last()["state"], ("stopping", "stopped"))
             found = self.over()
-        self.assertEqual((found["state"], found["answer"]), ("stopped", ""))
-        self.assertTrue(found["says"])
+        self.assertEqual((found["state"], found["answer"], found["says"]),
+                         ("stopped", "", STOPPED))
         self.all_gone(self.pids())
 
     @unittest.skipUnless(POSIX, "Windows has no interrupt for a program without a window")
@@ -368,10 +370,26 @@ class Ends(Case):
         self.assertEqual(self.answered("recall it"), "tell a | wait b | recall it")
 
     def test_one_that_takes_no_interrupt_is_ended_with_all_that_it_started(self):
+        """The turn can go on in Hermes's gateway and take from the plan, which the page says."""
         pids = self.deaf()
         self.asking.stop("acme", 1)
-        self.assertEqual(self.over()["state"], "stopped")
+        found = self.over()
+        self.assertEqual((found["state"], found["says"]),
+                         ("stopped", asking.SAYS["stopped"][0] + asking.GOES_ON))
         self.all_gone(pids)
+
+    def test_an_answer_that_came_as_it_was_stopped_is_an_answer_and_no_more(self):
+        run = asking._run
+
+        def stopped_late(command, said, *more):
+            ended = run(command, said, *more)
+            return ended._replace(how=asking.STOPPED, killed=True) if said else ended
+
+        with mock.patch.object(asking, "_run", stopped_late):
+            self.ask("tell a")
+            found = self.over()
+        self.assertEqual((found["state"], bool(found["answer"]), found["says"]),
+                         ("answered", True, ""))
 
     def test_after_that_the_next_question_begins_a_new_chat(self):
         """The turn that was ended can be at work in Hermes's gateway still, and the chat waits for
@@ -410,14 +428,15 @@ class Ends(Case):
             pids = self.deaf()
             found = self.over()
             self.assertEqual((found["state"], found["says"]),
-                             ("failed", asking.SAYS["no_network"][0]), "nothing was read")
+                             ("failed", asking.SAYS["no_network"][0] + asking.GOES_ON),
+                             "nothing was read")
             self.all_gone(pids)
             (self.place / "waits").unlink()
             self.ask("deaf")
             self.waits()
             self.store.reads.leave("acme", "Hermes", "notes", None, None, None)
             self.store.reads.write()
-            self.assertEqual(self.over()["says"], asking.SAYS["late"][0])
+            self.assertEqual(self.over()["says"], asking.SAYS["late"][0] + asking.GOES_ON)
 
     def test_the_time_counts_what_is_asked_of_hermes_before_the_question(self):
         (self.place / "slow").touch()
@@ -425,6 +444,7 @@ class Ends(Case):
             self.ask("tell a")
             found = self.over()
         self.assertIn("five minutes", found["says"])
+        self.assertNotIn(asking.GOES_ON, found["says"], "no turn had begun")
         self.all_gone(self.pids())
         self.assertEqual(self.calls(), [])
 
@@ -436,7 +456,8 @@ class Ends(Case):
         stop.set()
         thread.join(30)
         self.assertFalse(thread.is_alive())
-        self.assertTrue(all(map(gone, pids)), "they are gone when the thread is")
+        self.assertTrue(all(map(gone, self.pids("jobos"))), "they are gone when the thread is")
+        self.all_gone(pids)
         with self.assertRaises(Refused) as raised:
             self.asking.ask("acme", "tell a")
         self.assertEqual((raised.exception.status, raised.exception.code), (503, "ending"))
@@ -522,7 +543,7 @@ class Failures(Case):
         self.store.reads.write()
         self.assertEqual(self.last()["says"], "")
         self.asking.stop("acme", 1)
-        self.assertEqual(self.over()["says"], asking.SAYS["stopped"][0])
+        self.assertEqual(self.over()["says"], STOPPED)
 
     def test_the_next_question_begins_a_new_chat(self):
         """What is wrong can be the chat itself, and then no question in it is ever answered."""

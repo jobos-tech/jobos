@@ -14,11 +14,12 @@ is read into it. By that directory the plugin also knows that an answer is for t
 
 Hermes keeps the chat, as it keeps every other one, and the next question goes on in it, by the
 identifier that Hermes says at the end of an answer. A chat with a name cannot be used: Hermes makes
-one for it with every tool of the agent, and refuses the toolsets then. The server
-has the questions and the answers in memory alone, until it ends and for a day at the longest. None
-of them is in the records, in a log or in an error. What the agent was given for a question is in
-the record of what agents have read (`jobos.server.reads`), as it is for every chat, and the page is
-told from there what the agent has read so far.
+one for it with every tool of the agent, and refuses the toolsets then.
+
+The server has the questions and the answers in memory alone, until it ends and for a day at the
+longest. None of them is in the records, in a log or in an error. What the agent was given for a
+question is in the record of what agents have read (`jobos.server.reads`), as it is for every chat,
+and the page is told from there what the agent has read so far.
 
 One question of a job is answered at a time, and for `LONGEST` seconds at the most. Each has a
 thread that starts Hermes and waits for it, so no request waits for an agent.
@@ -27,8 +28,9 @@ The command is a client of Hermes's gateway, which works on after a client was k
 does then goes on taking from the person's plan. So Hermes is interrupted first, as Ctrl-C does it
 in a terminal, and it ends the turn in the gateway then. It does so only while it prints the answer
 as text (`-Q`), and not where it is asked for events. What has not ended `SETTLES` seconds later is
-killed with all that it started, and the next question begins a new chat, because the turn before
-can be at work in this one.
+killed with all that it started, and so is every one on Windows, which has no interrupt for a
+program without a window. The turn can be at work in the gateway then. So the page says that it may
+go on taking from the plan (`GOES_ON`), and the next question begins a new chat.
 
 The gateway itself is not JobOS's to end. The command starts it where none runs, and the person's
 own chats use it from then on (`_apart`).
@@ -81,7 +83,7 @@ LOOK = 0.1
 
 SILENT = 45.0
 """After how many seconds in which the agent has read nothing the page says what that can mean. With
-a model that answers the first reading takes less than ten."""
+a model that answers, the whole answer took 3 to 15 of them where this was tried."""
 
 REST = 0.5
 """For how many seconds the output of a program that has ended is read on, where something that it
@@ -120,6 +122,10 @@ SAYS = {
 }
 """What a person is told where there is no answer, or none yet, each with the one thing to do: a
 sentence, and the command that stands behind it."""
+
+GOES_ON = (" Hermes could not be interrupted, so it may be at work on this for a while longer, "
+           "which takes from your plan.")
+"""What stands behind the sentence for a question that was ended by killing Hermes's command."""
 
 _REASONS = (
     ("no_sign_in", re.compile(r"not connected to any AI provider|has no model provider set|"
@@ -166,6 +172,8 @@ class _Question:
     state: str = LOOKING
     answer: str = ""
     why: str = ""
+    goes_on: bool = False
+    """Whether Hermes may be at work on it although it is over here."""
     ended: float | None = None
     stop: threading.Event = field(default_factory=threading.Event)
     thread: threading.Thread | None = None
@@ -220,7 +228,8 @@ class Asking:
         with self._guard:
             asked = self._fresh(job)
             told = [{"number": one.number, "question": one.text, "at": one.at, "state": one.state,
-                     "answer": one.answer, "read": [], **self._says(one.why, job)}
+                     "answer": one.answer, "read": [],
+                     **self._says(one.why, job, GOES_ON if one.goes_on else "")}
                     for one in asked]
             chat = self._chats.get(job)
         if asked and told[-1]["state"] in (LOOKING, STOPPING):
@@ -326,13 +335,14 @@ class Asking:
             return self._says("gone", job)
         return None
 
-    def _says(self, why: str, job: str) -> dict:
-        """The sentence for a word of `SAYS` and the command behind it, both empty without one."""
+    def _says(self, why: str, job: str, more: str = "") -> dict:
+        """The sentence for a word of `SAYS`, with what is to be said besides, and the command
+        behind it. Both are empty without a word."""
         from jobos import hermes
         says, command = SAYS.get(why, ("", None))
         agent = self._agent(job) if command else None
         profile = f" --profile {agent['profile']}" if agent and agent["profile"] else ""
-        return {"says": says, "does": {
+        return {"says": says + more, "does": {
             None: "",
             INSTALL: f"jobos hermes install {job}{profile}",
             SIGN_IN: f"jobos hermes sign-in{profile}",
@@ -364,6 +374,7 @@ class Asking:
         with self._guard:
             one.state, one.answer, one.why = state, answer, why
             one.ended = self._store.clock()
+            one.goes_on = chat.over and not answer
             chat.over = chat.over or why == "nothing"
 
     def _answered(self, job: str, chat: _Chat, one: _Question) -> tuple[str, str, str]:
