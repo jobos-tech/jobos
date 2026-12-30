@@ -694,8 +694,8 @@ SETTLE = {
             "what": {
                 "type": "string",
                 "description": (
-                    "What is asked, in your words, on one line of 120 characters at the most. The "
-                    "name of the one who asks stands in front of it already."),
+                    "What is asked, in your words, on one line of 120 characters at the most, "
+                    "without the name of the one who asks: it stands in front of it already."),
             },
             "text": {
                 "type": "string",

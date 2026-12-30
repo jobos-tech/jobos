@@ -115,7 +115,7 @@ class TheSkill(unittest.TestCase):
             tools = {name for name in named if name.startswith("jobos_")} - {"jobos_"}
             self.assertLessEqual(tools, {name for name, _ in EVERY_TOOL})
         given = {"tasks", "said", "open", "known", "word", "before", "style", "changed", "comes",
-                 "left", "alone"}
+                 "left", "alone", "reply"}
         takes = {"choices", "rests_on", "to_do", "by", "same_as"}
         outcomes = {"missing", "nothing"}
         self.assertLessEqual(takes, set(SETTLE))
@@ -129,7 +129,7 @@ class TheSkill(unittest.TestCase):
     def test_each_limit_is_told_before_it_is_met(self):
         """A refusal costs the person one more request to the model."""
         for key, says in (
-                ("what", "on one line of {what} characters at the most."),
+                ("what", "on one line of {what} characters at the most, "),
                 ("text", "a reply in {text:,} characters at the most, what is missing in "
                          "{missing}, and why no reply is needed in {why}."),
                 ("choices", "its `label` in {label} characters at the most"),
@@ -139,8 +139,13 @@ class TheSkill(unittest.TestCase):
 
     def test_what_the_person_put_right_holds_for_the_next_reply(self):
         self.assertIn("each `word` under `changed`: that is what the person said of an earlier "
-                      "reply, and a day or a name that they put right there holds here as well.",
+                      "reply, and a day or a name that they put right there holds here as well. "
+                      "The `reply` beside a `word` is an older draft: take no fact from it.",
                       step("reply", 4))
+
+    def test_the_word_of_the_person_is_no_source_that_the_server_can_look_up(self):
+        self.assertIn("What stands under `word` is no source that can be named: leave it out of "
+                      "`rests_on`.", step("reply", 7))
 
     def test_what_was_said_last_counts(self):
         """A search for two words that stand together in an older meeting does not show what a later
@@ -150,13 +155,28 @@ class TheSkill(unittest.TestCase):
                       "as \"pilot\", and read the newest place.", step("reply", 4))
 
     def test_a_promise_that_a_reply_only_tells_of_is_nothing_to_do(self):
-        self.assertIn("A promise that was made before, and of which the reply only tells, is no "
-                      "`to_do`.", step("reply", 7))
+        """What somebody asks for is on the list of the person, also where they had promised it in
+        a meeting. A trial had it on no list: the promise counted as an old one."""
+        self.assertIn("Where they ask for a thing, that holds also if it was promised before. "
+                      "Where they only ask what was said or decided, a promise of which the reply "
+                      "tells is no `to_do`.", step("reply", 7))
 
     def test_a_word_of_a_meeting_can_have_been_misheard(self):
         self.assertIn("Any word of a meeting can have been misheard, so read also what stands "
                       "under `alone`: \"the ten ants of unit 4\" are its tenants, and the reply "
                       "has the right word, or `[...]` where you cannot tell it.", step("reply", 4))
+        self.assertIn("The reply does not take such a word over: for each thing and place that "
+                      "only a meeting names, think of a word that sounds like it and fits this "
+                      "work better, and write that one, or `[...]` where you cannot tell.",
+                      step("reply", 7))
+
+    def test_the_you_of_a_meeting_is_not_the_one_who_asks(self):
+        self.assertIn("In the words of a meeting, \"you\" is somebody who was there, and not the "
+                      "one who asks now.", step("reply", 6))
+
+    def test_the_name_of_the_one_who_asks_stands_once(self):
+        self.assertIn("without the name of the one who asks: it stands in front of it already.",
+                      SETTLE["what"]["description"])
 
     def test_the_text_of_the_tool_names_it(self):
         self.assertIn("In Hermes, load the skill `jobos:reply` before you write a reply.",
