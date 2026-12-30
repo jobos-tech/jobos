@@ -1335,7 +1335,9 @@ GET  /v1/owner/jobs/<job>/activity?start=...&end=...
                                           what stood on them in a stretch of time, in one text
 GET  /v1/owner/jobs/<job>/text            how far the recorded screens are read
 GET  /v1/owner/jobs/<job>/front?start=...&end=...
-                                          which windows were in front in a stretch of time
+                                          which windows were in front in a stretch of time; with
+                                          `applications=1` which applications there are, of all
+                                          that was noted where no stretch is given
 GET  /v1/owner/jobs/<job>/play?at=...     the recording that holds a moment, with its sound
 GET  /v1/owner/jobs/<job>/pieces?start=...&end=...&client=...
                                           what a computer has to play of a stretch: its picture
@@ -2625,7 +2627,9 @@ been in front then. The owner's request `front` answers with the windows, of a m
 (`jobos/server/front_api.py`). `app` narrows the answer to the applications with that in their name,
 compared as in a search of the notes ([Notes](#notes)), and the answer repeats it as `application`.
 A server that does not know `app` would answer for all applications, and the key that is missing
-then tells that.
+then tells that. With `applications=1` the answer is the names of the applications, of a time of any
+length, and none at all where no computer of the job has a log. The page offers them for its search,
+whose `app` is the name that is chosen.
 
 The search for words and the text of a stretch go by the log as well ([Asking for the
 words](#asking-for-the-words)), and so do the agent's tools for the two ([Hermes](#hermes)) and the
