@@ -664,11 +664,22 @@ class Looks:
         """An agent wrote a reply to these tasks in a chat with the person, which is ready with the
         `first` one. It has the row of a look that ended as it began, so that the person is told of
         it in the way in which they are told of every other one."""
-        look = self._made(db, _place(first), "chat", at)
-        db.execute("UPDATE looks SET tasks = ?1, began = ?2, ended = ?2, how = 'stored' "
-                   "WHERE id = ?3", (json.dumps(tasks), at, look))
+        look = self._over(db, first, tasks, at, "stored")
         db.execute("UPDATE drafts SET look = ? WHERE task = ? AND state = 'ready'",
                    (look, first["id"]))
+
+    def given(self, db, task, at: float) -> None:
+        """An agent has given the person the reply that is ready for this task, in the chat in which
+        they began the work on it. No message brings them the same one: only the last look at a task
+        is told of, which this is, and none that was overtaken."""
+        self._over(db, task, [task["id"]], at, "overtaken")
+
+    def _over(self, db, first, tasks: list[int], at: float, how: str) -> int:
+        """Write the row of something that ended as it began. -> its number."""
+        look = self._made(db, _place(first), "chat", at)
+        db.execute("UPDATE looks SET tasks = ?1, began = ?2, ended = ?2, how = ?3 WHERE id = ?4",
+                   (json.dumps(tasks), at, how, look))
+        return look
 
     def goes_on(self, db, job: str, look: int, seen: str) -> list[int]:
         """Whoever is at work on a look is given its conversation as it is now, for which `seen`

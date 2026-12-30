@@ -91,7 +91,7 @@ class Stored(LooksCase):
         look, task = self.at_work()
         self.clock.now += 40
         self.assertEqual(self.stores(look, task, what="whether the count has the returns"),
-                         {"stored": [task], "left": [], "comes": None})
+                         {"stored": [task], "left": [], "comes": None, "to_send": None})
         self.assertEqual(self.states(task), ["ready"])
         [draft] = self.store._all("SELECT * FROM drafts")
         self.assertEqual((draft["text"], draft["writer"], draft["look"], draft["read"]),
@@ -113,7 +113,7 @@ class Stored(LooksCase):
     def test_one_reply_to_all_of_them_is_one_result(self):
         look, first, second = self.at_work(ASKED, "And the south ones?")
         self.assertEqual(self.stores(look, first, second),
-                         {"stored": [first, second], "left": [], "comes": None})
+                         {"stored": [first, second], "left": [], "comes": None, "to_send": None})
         self.assertEqual(self.rows("how"), [("stored",)])
 
     def test_what_needs_no_reply_is_set_aside_and_not_closed(self):
@@ -501,7 +501,7 @@ class Asked(Served):
         self.assertEqual((status, [one["number"] for one in given["tasks"]]), (200, [task]))
         body = {"tasks": [task], "outcome": "reply", "text": REPLY, "writer": "look", "look": look}
         self.assertEqual(self.ask("POST", SETTLE, body),
-                         (200, {"stored": [task], "left": [], "comes": None}))
+                         (200, {"stored": [task], "left": [], "comes": None, "to_send": None}))
         status, answer = self.ask("GET", f"{LOOKS}/{look}")
         self.assertEqual((status, answer["error"]), (409, "closed"))
 

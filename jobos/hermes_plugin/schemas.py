@@ -687,7 +687,9 @@ SETTLE = {
                     "again. Of `what`, `text`, `to_do`, `by` and `waits_for`, a `to_do` keeps all "
                     "but `text`, a `nothing` keeps `text` alone and a `waiting` `waits_for` "
                     "alone, and `taken`, `done` and `open` keep none: leave the others out, and "
-                    "tell the person that they are not kept with the task."),
+                    "tell the person that they are not kept with the task. After `taken`, "
+                    "`to_send` in the answer has the replies that they have still to send: give "
+                    "them those word for word."),
             },
             "what": {
                 "type": "string",

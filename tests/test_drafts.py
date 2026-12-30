@@ -48,7 +48,7 @@ class AReply(RepliesCase):
         self.clock.now += 60
         answer = self.settle(task, what="whether the count includes the returns",
                              rests_on=[IN_THE_CHAT])
-        self.assertEqual(answer, {"stored": [task], "left": [], "comes": "page"})
+        self.assertEqual(answer, {"stored": [task], "left": [], "comes": "page", "to_send": None})
         whole = self.tasks.task("acme", task)
         self.assertEqual((whole["state"], whole["who"], whole["draft"], whole["what"]),
                          ("ready", "you", REPLY, "whether the count includes the returns"))
@@ -549,6 +549,43 @@ class WithoutAReply(RepliesCase):
                 self.assertEqual((whole["draft"], [(one["state"], one["back"]["word"])
                                                    for one in whole["drafts"]]),
                                  (None, [("superseded", "not that")]))
+
+    def test_a_reply_that_is_still_to_be_sent_stays_when_the_work_begins(self):
+        """It says that the thing will be done, so sending it is the next step, also while an agent
+        works on that. The agent is told its words, because the person can be on a telephone."""
+        task = self.filed()
+        self.settle(task, text="It is not certain yet.")
+        self.settle(task, to_do="send the list")
+        answer = self.settle(task, outcome="taken")
+        self.assertEqual(answer, {"stored": [task], "left": [], "comes": None,
+                                  "to_send": [{"task": task, "label": "", "text": REPLY}]})
+        whole = self.tasks.task("acme", task)
+        self.assertEqual((whole["state"], whole["draft"], whole["to_do"]),
+                         ("ready", REPLY, "send the list"))
+
+    def test_of_a_choice_each_reply_is_still_to_be_sent(self):
+        task = self.filed()
+        self.settle(task, text=None, choices=[{"label": "Thursday", "text": "Thursday, please."},
+                                              {"label": "Friday", "text": "Friday, please."}])
+        self.assertEqual(self.settle(task, outcome="taken")["to_send"],
+                         [{"task": task, "label": "Thursday", "text": "Thursday, please."},
+                          {"task": task, "label": "Friday", "text": "Friday, please."}])
+
+    def test_the_reply_to_a_part_is_that_of_the_task_that_it_is_a_part_of(self):
+        """Whoever takes the part alone takes a task that has no reply of its own."""
+        first, second = self.filed(5), self.filed(6, "And the south ones?")
+        self.settle(first, second)
+        self.assertEqual(self.settle(second, outcome="taken")["to_send"], None)
+        self.assertEqual((self.stands(first), self.stands(second)),
+                         (("ready", None), ("working", None)))
+
+    def test_what_is_secret_is_left_out_of_a_reply_that_is_still_to_be_sent(self):
+        """What another program stored was held against nothing."""
+        task = self.filed()
+        self.tasks.draft("acme", task, "It is there. The password is Tulip-4711-west.")
+        [left] = self.settle(task, outcome="taken")["to_send"]
+        self.assertTrue(left["text"].startswith("It is there. "), left["text"])
+        self.assertNotIn("4711", left["text"])
 
     def test_none_is_needed_closes_the_task_and_its_reason_is_kept(self):
         task, other = self.filed(5), self.filed(6)

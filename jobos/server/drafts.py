@@ -515,9 +515,9 @@ def settle(store, root: Path, job: str, body: dict, by: Clock, now: float) -> di
       reply has to have it. With the id alone only what was written since is noticed.
 
     Returns `stored`, the numbers of the tasks, the one that leads first, `left`, the numbers of
-    those that a look still has to settle, and `comes`, how a reply that was written in a chat comes
-    to the person: `message`, from JobOS in their messenger, `page`, on the page of JobOS, and None
-    where there is none.
+    those that a look still has to settle, `comes`, how a reply that was written in a chat comes to
+    the person: `message`, from JobOS in their messenger, `page`, on the page of JobOS, and None
+    where there is none, and `to_send`, as `_to_send` gives it where an agent has `taken` a task.
 
     `root` is the server's data directory, `by` the clock of the job and `now` the moment. Refused
     are, with nothing stored: 400 `bad_request`; 403 `unattended`; 403 `not_here`, for an outcome
@@ -561,7 +561,17 @@ def settle(store, root: Path, job: str, body: dict, by: Clock, now: float) -> di
         store.looks.refused(job, asked["look"], refused.code)
         raise refused from None
     return {"stored": [task["id"] for task in found if task["id"] != asked["same_as"]],
-            "left": left, "comes": store.looks.way(job, now) if here else None}
+            "left": left, "comes": store.looks.way(job, now) if here else None,
+            "to_send": _to_send(store, job, found) if asked["outcome"] == "taken" else None}
+
+
+def _to_send(store, job: str, found: list) -> list[dict] | None:
+    """The replies that the person has still to send in tasks that an agent has just taken, each
+    with its `task`, its `label` and its `text`, without what is secret. None where there is
+    none."""
+    return [{"task": task["id"], "label": one["label"], "text": one["text"]} for task in found
+            for one in rests.replies(store, job, store.tasks.task(job, task["id"])["drafts"])
+            if one["state"] == "ready"] or None
 
 
 def _store(store, db, asked: dict, found: list, rows: list[dict], loose: list[list[str]],
@@ -573,7 +583,7 @@ def _store(store, db, asked: dict, found: list, rows: list[dict], loose: list[li
         _sent_back(db, first["id"], asked["word"], now)
     if outcome not in _JOINED:
         for task in found:
-            _end(kept, db, task, asked, rows, now)
+            _end(store, db, task, asked, rows, now)
         return
     kept.join(db, first["id"], [task["id"] for task in found[1:]], now)
     # Another result takes the place of a reply that was lost with what it rested on.
@@ -629,16 +639,21 @@ def _drafted(db, task, asked: dict, loose: list[list[str]], now: float) -> int:
     return number
 
 
-def _end(kept, db, task, asked: dict, rows: list[dict], now: float) -> None:
+def _end(store, db, task, asked: dict, rows: list[dict], now: float) -> None:
     """Bring one task where an outcome without a reply sends it. What the person could have done
     themselves leaves the line in the record of changes that it leaves then."""
-    outcome, program = asked["outcome"], "program"
+    kept, outcome, program = store.tasks, asked["outcome"], "program"
     if outcome == "open":
         kept.take(db, task, now, program, keep=asked["writer"] != "pass")
     elif outcome == "waiting":
         kept.wait(db, task, asked["whom"], now, program)
     elif outcome == "taken":
-        kept.put(db, task["id"], "working", now, **tasks.brought_back(task))
+        # The reply that awaits them says that it will be done. So it stays the next step, unless
+        # they have just said something against it.
+        if task["state"] == "ready" and task["part_of"] is None and not asked["word"]:
+            store.looks.given(db, task, now)
+        else:
+            kept.put(db, task["id"], "working", now, **tasks.brought_back(task))
     else:
         if asked["say"]:
             db.execute("UPDATE tasks SET note = ? WHERE id = ?", (asked["say"], task["id"]))

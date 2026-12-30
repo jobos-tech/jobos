@@ -43,7 +43,7 @@ class Storing(RequestsCase):
         self.assertEqual(self.ask("POST", SETTLE, self.reply(
             task, to_do="send the list", by="2026-12-25",
             rests_on=[{"from": "chat", "quote": "the count of the north shelves"}])),
-            (200, {"stored": [task], "left": [], "comes": "page"}))
+            (200, {"stored": [task], "left": [], "comes": "page", "to_send": None}))
         whole = self.one(task)
         self.assertEqual(whole, self.tasks.task("acme", task))
         [draft] = whole["drafts"]
@@ -98,7 +98,7 @@ class Storing(RequestsCase):
         found = {"context": types.SimpleNamespace(request=self.ask)}
         exec(example, found)
         self.assertEqual((found["status"], found["answer"]),
-                         (200, {"stored": [12], "left": [], "comes": None}))
+                         (200, {"stored": [12], "left": [], "comes": None, "to_send": None}))
         [draft] = self.one(12)["drafts"]
         self.assertEqual((draft["writer"], draft["text"], draft["rests_on"][0]["quote"]),
                          ("package", "No, the returns are counted apart.",

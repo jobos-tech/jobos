@@ -67,6 +67,15 @@ class Storing(replies_plugin_case.Case):
                                  {"job": "acme", "stored": [task], "left": []})
                 self.assertEqual(self.of(task)["state"], state)
 
+    def test_a_model_that_takes_a_task_is_given_the_reply_that_is_still_to_be_sent(self):
+        task = self.filed()
+        self.tasks(task=task)
+        self.settle(task, to_do="count them again")
+        self.assertEqual(self.settle(task, outcome="taken"),
+                         {"job": "acme", "stored": [task], "left": [],
+                          "to_send": [{"task": task, "label": "", "text": REPLY}]})
+        self.assertEqual(self.of(task)["state"], "ready")
+
     def test_what_a_result_leaves_out_stays_and_an_empty_text_takes_it_away(self):
         task = self.filed()
         self.settle(task, outcome="to_do", what="whether it has them", to_do="count them again")

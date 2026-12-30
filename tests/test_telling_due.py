@@ -220,6 +220,17 @@ class NothingToTell(DueCase):
         self.tasks.close("acme", 12, "dismissed")
         self.assertEqual(self.head(self.told()), "acme, task 13. Ada Example asks, 09:13:")
 
+    def test_a_reply_that_the_agent_gave_them_in_a_chat_is_not_told_again(self):
+        """They began the work on it before the message went. The other one is told, and so is what
+        is written for the same task later."""
+        look = self.look(self.asked(12, "09:12"), self.asked(13, "09:13", "And the south ones?"))
+        for number in (12, 13):
+            self.settled(number, text=REPLY, look=look, to_do="count")
+        self.assertEqual(self.settle(12, outcome="taken")["to_send"][0]["text"], REPLY)
+        self.assertEqual(self.head(self.told()), "acme, task 13. Ada Example asks, 09:13:")
+        self.settled(12, text="Monday, then.")
+        self.assertIn("Monday, then.", self.told()["text"])
+
     def test_one_reply_to_two_messages_is_one_message(self):
         look = self.look(self.asked(12, "09:12"), self.asked(13, "09:13", "And the south ones?"))
         self.settled(12, 13, text=REPLY, look=look)
