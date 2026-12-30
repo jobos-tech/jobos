@@ -188,6 +188,18 @@ class Pictures(Case):
             share.newest(1, 0)
             self.assertIsNone(share.over)       # it repeats its picture
 
+    def test_a_silence_counts_only_while_somebody_listened(self):
+        awake, passed = linux.awake, [0.0]
+        with mock.patch.object(linux, "awake", lambda: awake() + passed[0]):
+            share = self.share("form(64, 48); picture(7); time.sleep(600)")
+            self.assertTrue(until(lambda: share.count))
+            share.newest(1, 0)
+            for seconds, over in ((30, None), (1, None), (1, None), (1, None), (1.4, None),
+                                  (1, linux.NEW_FILE)):
+                passed[0] += seconds
+                share.newest(1, 0)
+                self.assertEqual(share.over, over)
+
     def test_the_size_is_waited_for_no_longer_than_is_said(self):
         share = self.share("time.sleep(600)")
         began = time.monotonic()

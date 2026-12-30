@@ -385,8 +385,20 @@ its files until the five minutes are over.
 The size of the picture does not change within a file. With raw pictures it is in the arguments,
 and pictures of another size would be cut apart in the wrong places. With encoded ones it is in
 the head of the file. So a feeder ends when its source gets another size. The recorder then
-starts both programs again on a new file and asks for `video_arguments` anew. A feeder that finds
-that the computer was asleep ends as well: its file would go on under the time at which it began.
+starts both programs again on a new file and asks for `video_arguments` anew.
+
+### A computer that slept or was busy
+
+A feeder ends where the computer has slept for more than five seconds: its file would go on under
+the time at which it began. The recorder then begins new files.
+
+A feeder that only had no turn goes on, as where all processors are at work for a while.
+`shared.interleave` and `shared.feed_screen` tell the two apart by two clocks. `clock` goes on while
+the computer sleeps, and `running` stands still then. For that time the film stands still, and the
+sound has silence. The next picture has the time at which it is written. Where the time for a new
+file came meanwhile, the feeder of the picture ends, because its film is over. That of the sound
+goes on and writes no silence: ffmpeg would put all of it at the beginning of the new file and move
+everything behind it. A feeder that stood still for more than a minute ends in any case.
 
 ## The sound
 

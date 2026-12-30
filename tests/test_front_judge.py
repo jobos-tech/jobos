@@ -166,6 +166,36 @@ class Rule(Case):
             self.assertIs(judge.allows(self.now), allowed, title)
 
 
+class Missed(Case):
+    def test_a_time_without_a_look_is_told_until_a_picture_is_taken_after_it(self):
+        judge, began = self.judge(), self.now
+        for passes, missed in ((5.0, False), (5.0, False), (5.1, True)):
+            self.now += passes
+            self.assertEqual(judge.missed(began), missed, "before the next look")
+            judge.see()
+            self.assertEqual(judge.missed(began), missed, "and after it")
+        self.assertTrue(judge.missed(self.now - 0.1))
+        self.assertFalse(judge.missed(self.now))
+        self.now += 1
+        judge.see()
+        self.assertTrue(judge.missed(began))
+
+    def test_a_look_that_comes_first_notes_it_as_well(self):
+        judge, began = self.judge(), self.now
+        self.now += 5.1
+        judge.see()
+        self.now += 1
+        self.assertTrue(judge.missed(began))
+
+    def test_with_nothing_to_leave_out_nothing_is_missed(self):
+        self.list(private={})
+        judge, began = self.judge(), self.now
+        self.now += 60
+        self.assertFalse(judge.missed(began))
+        judge.see()
+        self.assertFalse(judge.missed(began))
+
+
 class CannotTell(Case):
     def test_a_look_that_fails_counts_as_one_that_saw_something(self):
         judge = self.judge()

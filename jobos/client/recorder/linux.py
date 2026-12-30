@@ -78,7 +78,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import NamedTuple
 
-from jobos import files, paths
+from jobos import files, paths, ring
 from jobos.client import pairing
 from jobos.client.recorder import (calls_linux, front, front_gnome, front_x11, helper,
                                    helper_environment, screens, shared)
@@ -112,8 +112,8 @@ for so long that the next feeder is to do without them."""
 
 SLEPT_SECONDS = 5
 """The stream repeats its last picture while the screen is still, so bytes arrive all the time.
-When none arrive for this long, or the clock jumps by more, the computer slept or the stream
-stopped, as it can when the screen changes its size."""
+When none arrive for this long, the stream has stopped, as it can when the screen changes its size.
+How long the computer may sleep in between is said by `shared.SLEPT_SECONDS`."""
 
 DESCRIPTION = re.compile(rb"\x00\x00\x01\x67(.+?)(?=\x00\x00\x01)", re.S)
 """The unit of an H.264 byte stream that describes its pictures, their size among the rest. One
@@ -1935,6 +1935,11 @@ def encode(fd, node, fps, gop, crf, preset, deadline, out) -> int:
     and dates pictures by counting them, so neither a new size nor a gap may reach it. Several
     descriptions can come in one read, and one can be spread over two.
 
+    Where this process had no turn for a while, the pictures of that time come all at once, as many
+    as belong there (`videorate`), and nothing is moved. But ffmpeg cuts the files by the clock, at
+    the first key frame that comes after a boundary. Where one was passed meanwhile, that is one of
+    an earlier moment, and the whole new file would be late by as much. So the feeder ends then.
+
     The pipeline is killed in every case, because an interrupted `gst-launch-1.0` can wait
     for its source for ever. The kernel is asked to kill it with this process as well, which
     holds even when the feeder itself is killed. ffmpeg then sees the end of its input and
@@ -1952,13 +1957,13 @@ def encode(fd, node, fps, gop, crf, preset, deadline, out) -> int:
         data = os.read(proc.stdout.fileno(), 65536)
         if not data:
             return NO_PICTURE
-        # The wall clock, because it goes on while the computer sleeps.
-        size, last = None, time.time()
-        held, changed = b"", False
+        rounds, period = shared.Rounds(awake, time.monotonic), time.time() // ring.PERIOD
+        size, held, changed = None, b"", False
         while data:
-            if time.time() - last > SLEPT_SECONDS:
+            _now, passed, over = rounds.next()
+            before, period = period, time.time() // ring.PERIOD
+            if over or passed > shared.HELD_UP_SECONDS and period != before:
                 return NEW_FILE
-            last = time.time()
             data = held + data
             # What is passed on: all but the beginning of a description that the read broke off
             # in, and nothing from a description of another size on.

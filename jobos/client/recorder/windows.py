@@ -55,7 +55,8 @@ import sys
 import threading
 import time
 import uuid
-from ctypes import POINTER, byref, c_int, c_int64, c_uint32, c_ushort, c_void_p, c_wchar_p
+from ctypes import (POINTER, byref, c_int, c_int64, c_uint32, c_uint64, c_ushort, c_void_p,
+                    c_wchar_p)
 from pathlib import Path
 from typing import NamedTuple, Sequence
 
@@ -1045,9 +1046,17 @@ def feed_sound(out) -> int:
     # Windows plays a call on the default device and records it from the default device for
     # communications.
     shared.interleave([Side(enumerator, RENDER, CONSOLE),
-                       Side(enumerator, RECORD, COMMUNICATIONS)], out,
+                       Side(enumerator, RECORD, COMMUNICATIONS)], out, running=running,
                       **({"look": look} if users else {}))
     return 0
+
+
+def running() -> float:
+    """Seconds in which the computer has run. They stand still while it sleeps or hibernates, which
+    those of `time.perf_counter` and `time.monotonic` do not on Windows (`shared.Rounds`)."""
+    ticks = c_uint64()
+    function("kernel32", "QueryUnbiasedInterruptTime", c_int, POINTER(c_uint64))(byref(ticks))
+    return ticks.value / 1e7        # it counts in steps of 100 nanoseconds
 
 
 USAGE = """\
@@ -1160,7 +1169,8 @@ def main(argv=None) -> int:
                             gone_seconds=front_windows.GONE_SECONDS, idle=front_windows.idle)
         try:
             return feed_screen(command, width * height * 3 // 2, out, still, same_screen,
-                               strict=first, judge=judge, plain=front.plain(width, height))
+                               strict=first, judge=judge, plain=front.plain(width, height),
+                               running=running)
         finally:
             judge.close()
             pipe.close()

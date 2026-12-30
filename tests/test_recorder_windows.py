@@ -650,6 +650,7 @@ class Feeders(unittest.TestCase):
                          W.grab_command("ffmpeg.exe", 1081, 1921, 1, 15, "gdigrab", once=True))
         self.assertEqual((size, to.out.out), (1080 * 1920 * 3 // 2, out))
         self.assertIs(to.clock, time.perf_counter)
+        self.assertIs(screen.call_args.kwargs["running"], W.running)
         with mock.patch.object(W, "display_mode", return_value=(1081, 1921, 1)):
             self.assertTrue(same_screen())
         with mock.patch.object(W, "display_mode", return_value=(1921, 1081, 0)):
@@ -788,6 +789,7 @@ class ScreenFeeder(unittest.TestCase):
         self.enterContext(mock.patch.object(front_windows, "look", return_value=[]))
         # A test that this computer held up for a while is not a computer that slept.
         self.enterContext(mock.patch.object(shared, "SLEPT_SECONDS", 3600.0))
+        self.enterContext(mock.patch.object(W, "running", time.monotonic))
 
     def feed(self, grabbing, pipe, still=None, way="ddagrab", first=False):
         """Run the screen feeder for one way of reading the screen until it ends, with the
@@ -1093,6 +1095,7 @@ class Sound(unittest.TestCase):
         with mock.patch.object(W.shared, "interleave") as interleave:
             self.assertEqual(W.feed_sound(out), 0)
         (far, near), to = interleave.call_args.args
+        self.assertIs(interleave.call_args.kwargs["running"], W.running)
         self.assertIs(to, out)
         self.assertEqual([(side.flow, side.role) for side in (far, near)],
                          [(W.RENDER, W.CONSOLE), (W.RECORD, W.COMMUNICATIONS)])
@@ -1141,6 +1144,13 @@ class OnWindows(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.ring = self.root / "ring"
+
+    def test_the_seconds_in_which_the_computer_has_run_go_on_with_the_clock(self):
+        """How they stand still in a sleep no test can tell."""
+        ran, began = W.running(), time.perf_counter()
+        time.sleep(0.3)
+        self.assertAlmostEqual(W.running() - ran, time.perf_counter() - began, delta=0.05)
+        self.assertLess(ran, 86400 * 365)
 
     def start(self, *more, ready=True, ring=None):
         """A process that is the recorder of `ring` as far as Windows can tell. It records

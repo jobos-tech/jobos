@@ -69,6 +69,7 @@ class Case(unittest.TestCase):
             front_windows, "look", lambda: [VAULT] if self.shown.exists() else []))
         # A test that this computer held up for a while is not a computer that slept.
         self.enterContext(mock.patch.object(shared, "SLEPT_SECONDS", 3600.0))
+        self.enterContext(mock.patch.object(W, "running", time.monotonic))
 
     def list(self, *apps):
         files.write_json(self.front / "list.json", {"apps": apps, "titles": []})

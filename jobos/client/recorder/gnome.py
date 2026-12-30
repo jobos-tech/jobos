@@ -84,7 +84,7 @@ class Share(shared.Steady):
         and the height that the pictures have to have, where they are known, and with `scaled` they
         are brought to that. `changed` is as `shared.Grabber` has it."""
         self.shape, self.over, self.fault = shape, None, ""
-        self.started = self.heard = linux.awake()
+        self.started = self.heard = self.looked = linux.awake()
         try:
             super().__init__(pipeline(fd, node, fps, shape if scaled else None), 0, changed,
                              pass_fds=[fd], preexec_fn=linux.dies_with(os.getpid()))
@@ -168,6 +168,7 @@ class Share(shared.Steady):
         does not say them within `seconds`."""
         with self.changed:
             self.changed.wait_for(lambda: self.shape or self.ended, seconds)
+        self.looked = linux.awake()
         return self.shape and (self.shape[0] & ~1, self.shape[1] & ~1)
 
     def newest(self, seen, wait):
@@ -178,9 +179,14 @@ class Share(shared.Steady):
 
     def see_to_it(self) -> None:
         """Note in `over` where the stream does not go on. It repeats its picture while the screen
-        is still, so silence is a fault."""
-        silent = linux.awake() - self.heard > (linux.SLEPT_SECONDS if self.count else
-                                               linux.FIRST_PICTURE_SECONDS)
+        is still, so silence is a fault. The time from one look to the next does not count where
+        that is long: this process had no turn then, nor had the thread that reads the stream."""
+        now = linux.awake()
+        if now - self.looked > shared.HELD_UP_SECONDS:
+            self.heard += now - self.looked
+        self.looked = now
+        silent = now - self.heard > (linux.SLEPT_SECONDS if self.count else
+                                     linux.FIRST_PICTURE_SECONDS)
         if silent or self.ended:
             self.fault = self.fault or ("" if self.ended else "nothing comes any more")
             self.over = linux.NEW_FILE if self.count else linux.NO_PICTURE

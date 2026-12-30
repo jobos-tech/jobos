@@ -1504,23 +1504,46 @@ class Feeder(Desktop):
         self.assertEqual(self.waits[1:], [0.3])
         self.assertEqual(self.gstreamer.returncode, -signal.SIGKILL)
 
-    def test_a_sleep_of_the_computer_ends_the_feeder(self):
+    def passes(self, held_up=0.0, slept=0.0, said=1000.0, sets=0.0):
+        """The feeder's exit code and what it wrote where that passes between two pictures. The
+        wall clock says `said` at first, and is set forward by `sets` seconds with that."""
         # The second picture comes when the feeder has passed the first one on, however long
         # this computer lets the feeder wait for its turn.
         self.program("gst-launch-1.0", """
             echo before
             until [ -e passed-on ]; do sleep 0.05; done
-            echo after; exec sleep 30""")
+            echo after""")
         passed_on = self.facts / "passed-on"
+        passed_on.unlink(missing_ok=True)
 
         class Out(io.BytesIO):
             def flush(self):
                 passed_on.touch()
 
-        out = Out()
-        # The clock is a minute further once the first picture has gone out.
-        with mock.patch.object(linux.time, "time", lambda: 160.0 if out.getvalue() else 100.0):
-            self.assertEqual(self.encode(30, out), (linux.NEW_FILE, b"before\n"))
+        out, monotonic = Out(), time.monotonic
+
+        def after(seconds):
+            return seconds if out.getvalue() else 0.0
+        with mock.patch.object(linux, "awake", lambda: 50.0 + after(held_up + slept)), \
+                mock.patch.object(linux.time, "monotonic", lambda: monotonic() + after(held_up)), \
+                mock.patch.object(linux.time, "time",
+                                  lambda: said + after(held_up + slept + sets)):
+            return self.encode(30, out)
+
+    def test_a_sleep_of_the_computer_ends_the_feeder(self):
+        for held_up, slept in ((0, 8), (0, 3600), (8, 8), (61, 0)):
+            with self.subTest(held_up=held_up, slept=slept):
+                self.assertEqual(self.passes(held_up, slept), (linux.NEW_FILE, b"before\n"))
+
+    def test_a_feeder_that_had_no_turn_goes_on_unless_a_file_was_to_begin_meanwhile(self):
+        """And so it does where somebody set the clock, by however much."""
+        for passed, ends in (({"held_up": 8}, False), ({"held_up": 30}, False),
+                             ({"slept": 4}, False), ({"sets": 3600.0}, False),
+                             ({"sets": -900.0}, False), ({"held_up": 8, "said": 1195.0}, True),
+                             ({"held_up": 1, "said": 1199.5}, False)):
+            with self.subTest(**passed):
+                self.assertEqual(self.passes(**passed), (
+                    linux.NEW_FILE, b"before\n") if ends else (0, b"before\nafter\n"))
 
 
 class FeederProgram(Desktop):

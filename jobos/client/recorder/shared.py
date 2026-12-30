@@ -34,7 +34,7 @@ import time
 from pathlib import Path
 from typing import Callable, NamedTuple, Sequence
 
-from jobos import files
+from jobos import files, ring
 from jobos.client.recorder import screens
 
 RATE = 48000
@@ -49,9 +49,18 @@ before a picture had come from it. Another start would end the same way, so the 
 is told at once, where `NO_PICTURE` is said only after the time a still screen is given."""
 
 SLEPT_SECONDS = 5.0
-"""A feeder whose loop stood still for longer than this ends: the computer was asleep. The
-supervisor then starts a new segment, so that the name of a file still says when its content
-began."""
+"""A feeder ends where the computer has slept for longer than this from one round of its loop to the
+next. The supervisor then starts a new segment, so that the name of a file still says when its
+content began. A loop that was only held up goes on (`Rounds`)."""
+
+STOOD_STILL_SECONDS = 60.0
+"""But not one that had no turn for longer than this, whatever the clocks say of a sleep. A system
+can also stop a program for hours without a sleep, as Windows does in its modern standby, and the
+feeder would then write hours of silence at once."""
+
+HELD_UP_SECONDS = 1.5
+"""How long after the last one a round of `interleave` comes too late. The devices keep the sound of
+one second until it is read."""
 
 REPEAT_SECONDS = 1.0
 """How long the screen feeder waits for a new picture before it writes the last one again."""
@@ -405,10 +414,31 @@ class Capture:
         return None
 
 
+class Rounds:
+    """The rounds of a feeder's loop: how much time there was from one to the next, and how much of
+    it the computer slept.
+
+    Where all processors are at work, a loop can wait ten seconds and more for one of them. By a
+    single clock that looks like a sleep. So there are two: `clock` goes on while the computer
+    sleeps, and `running` stands still then. Nobody who sets the computer's clock moves either."""
+
+    def __init__(self, clock, running) -> None:
+        self.clock, self.running = clock, running
+        self.last = clock(), running()
+
+    def next(self) -> tuple[float, float, bool]:
+        """Begin another one: the present moment by `clock`, the seconds since the last one, and
+        whether the feeder has to end, because the computer slept or nobody ran it for long."""
+        (before, ran), self.last = self.last, (self.clock(), self.running())
+        passed = self.last[0] - before
+        slept = passed - (self.last[1] - ran)
+        return self.last[0], passed, slept > SLEPT_SECONDS or passed > STOOD_STILL_SECONDS
+
+
 # The sound feeder.
 
 def interleave(sides, out, clock=time.perf_counter, sleep=time.sleep, follow_every=2.0,
-               look=lambda: None):
+               look=lambda: None, running=time.monotonic, wall=time.time):
     """Write the two `sides` to `out` as one stereo stream of 16-bit samples that keeps to the
     clock, until the reader is gone or the computer has slept.
 
@@ -420,15 +450,30 @@ def interleave(sides, out, clock=time.perf_counter, sleep=time.sleep, follow_eve
 
     `look` is called every `follow_every` seconds too. It sees who else uses the sound (`calls`),
     and may take as long as the devices can wait to be read, which is a second.
+
+    **A loop that was held up for longer than that writes silence for the time.** The devices have
+    lost some of the sound then, and do not say which. ffmpeg counts the samples, so what follows is
+    where it belongs. But it cuts the files by the clock (`Capture.lasting`), at the first samples
+    that come after a boundary. Where one was passed meanwhile, the silence would all stand at the
+    beginning of the new file, and everything behind it would be late by as much. So none is written
+    then, and that time is in neither file. ffmpeg can have had no turn either, and take silence that
+    was written before the boundary only after it. So the silence goes out in short pieces, each once
+    ffmpeg has taken most of those before it, and ends where a boundary is passed. Nor is any written
+    for a time before the first block of the stream: ffmpeg names the first file when that comes.
+
+    `clock` and `running` are the two of `Rounds`, and `wall` is the clock by which ffmpeg cuts.
     """
-    start = last = clock()
-    follow_at, sent = start, 0
+    rounds, period = Rounds(clock, running), wall() // ring.PERIOD
+    start = follow_at = rounds.last[0]
+    sent, begun = 0, False
     while True:
         sleep(0.04)
-        now = clock()
-        if now - last > SLEPT_SECONDS:
+        now, passed, over = rounds.next()
+        # The time since the last round and whether a boundary was passed in it belong together.
+        before, period = period, wall() // ring.PERIOD
+        if over:
             return
-        last = now
+        late = passed > HELD_UP_SECONDS
         if now >= follow_at:
             follow_at = now + follow_every
             for side in sides:
@@ -436,21 +481,32 @@ def interleave(sides, out, clock=time.perf_counter, sleep=time.sleep, follow_eve
             look()
         for side in sides:
             side.read()
+            if late:
+                side.forget()
         # The stream runs 100 ms behind the clock, so that samples a device delivers late
         # still find their place.
         due = int((now - start - 0.1) * RATE) - sent
         if due <= 0:
             continue
+        if late and (period != before or not begun):
+            sent += due
+            continue
         block = array.array("h", bytes(4 * due))
-        for channel, side in enumerate(sides):
+        for channel, side in enumerate(() if late else sides):
             samples = side.take(due)
             block[channel:2 * len(samples):2] = samples
+        data, piece = block.tobytes(), 4 * (RATE // 10)
         try:
-            out.write(block.tobytes())
+            for at in range(0, len(data), piece):
+                if late and wall() // ring.PERIOD != period:
+                    break
+                out.write(data[at:at + piece])
             out.flush()
         except OSError:
             return
         sent += due
+        if not begun:
+            start, begun = start + clock() - now, True
 
 
 class Samples:
@@ -472,6 +528,11 @@ class Samples:
         if len(self.samples) > RATE // 2:
             del self.samples[:-(RATE // 10)]
         return samples
+
+    def forget(self):
+        """Have silence in the place of what was delivered: a tenth of a second, by which the stream
+        is behind the clock."""
+        self.samples = array.array("h", bytes(2 * (RATE // 10)))
 
 
 # The screen feeder.
@@ -945,7 +1006,7 @@ class Steady(Grabber):
 
 def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=(),
                 clock=time.monotonic, sleep=time.sleep, strict=False, judge=None, plain=None,
-                steady=False):
+                steady=False, running=time.monotonic, wall=time.time):
     """Write the pictures of the grabbing program `command` to `out`: each new one, and the
     last one again after `REPEAT_SECONDS` without a new one. Returns the feeder's exit code.
     `command` can also be a function that starts the program, or several, and returns what stands
@@ -979,6 +1040,13 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
     Without a judge every picture is written, and so it is with one that finds nothing to leave out.
 
     `steady` is for a program that goes on handing over pictures while nothing changes (`Steady`).
+
+    `clock` and `running` are the two of `Rounds`. A loop that was held up goes on with the newest
+    picture, which gets the time at which it is written. Where the judge has missed something
+    meanwhile (`front.Judge.missed`), the program is started anew: a picture that waits to be read
+    can show what nobody has seen. Where the time for a new file came meanwhile, by `wall`, the
+    feeder ends: its film is over, and nobody would find a picture that it gets long after its
+    period, nor delete it (`ring.LATE_SECONDS`).
     """
     def begin():
         # In this order: no picture of the program was taken before that moment.
@@ -987,16 +1055,25 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
         return getattr(one, "started", now), one
     several = callable(command)
     (started, grabber), seen, picture, taken = begin(), 0, None, None
-    began = good = last = checked = clock()
+    rounds, period = Rounds(clock, running), wall() // ring.PERIOD
+    began = good = checked = rounds.last[0]
     ask_at, given, restarts, grabbed = good + FIRST_SECONDS, False, 0, False
     plain_at = None     # when the next plain picture is due, None while the film is not plain
     try:
         while True:
             found, count = grabber.newest(seen, judge.wait() if judge else REPEAT_SECONDS)
-            now = clock()
-            if now - last > SLEPT_SECONDS:
+            now, passed, over = rounds.next()
+            before, period = period, wall() // ring.PERIOD
+            if over or passed > SLEPT_SECONDS and period != before:
                 return 0
-            last = now
+            if passed > SLEPT_SECONDS:
+                good += passed      # nobody could look for a picture meanwhile
+            if judge and judge.missed(started):
+                grabber.close()
+                (started, grabber), seen, picture, given = begin(), 0, None, False
+                good = clock()
+                ask_at = good + FIRST_SECONDS
+                continue
             if several and grabber.over is not None:
                 print("the screen is out of reach:", grabber.why(), file=sys.stderr, flush=True)
                 return grabber.over
@@ -1060,8 +1137,7 @@ def feed_screen(command, size, out, still=None, same_screen=lambda: True, final=
                         grabber.close()
                         (started, grabber), seen = begin(), 0
                     picture, given = None, False
-                    # Starting the program took time, which must not pass for sleep.
-                    good = last = clock()
+                    good = clock()
                     ask_at = good + FIRST_SECONDS
             if due is not None:
                 try:

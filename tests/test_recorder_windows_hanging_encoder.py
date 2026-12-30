@@ -14,6 +14,7 @@ from tests import test_recorder_windows as recorders
 
 FEEDER = """
 import sys
+import time
 from unittest import mock
 from jobos.client.recorder import front_windows, windows as W
 
@@ -27,6 +28,7 @@ while True:
 '''
 with mock.patch.object(W, "own_job"), \\
         mock.patch.object(W, "display_mode", return_value=(1920, 1080, 0)), \\
+        mock.patch.object(W, "running", time.monotonic), \\
         mock.patch.object(W, "grab_command", return_value=[sys.executable, "-c", PICTURES]), \\
         mock.patch.object(front_windows, "look", return_value=[]):
     sys.exit(W.main(["screen", sys.argv[1], "ffmpeg", "1920", "1080", "0", "15", "ddagrab"]))

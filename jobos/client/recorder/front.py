@@ -200,6 +200,11 @@ SAY_SECONDS = 10.0
 """How often `now.json` is written although nothing in it has changed, and how long the windows
 cannot be told before it says so."""
 
+MISSED_SECONDS = 5.0
+"""How long the windows may go without a look before a picture of that time counts as one that can
+show anything (`Judge.missed`). On a computer whose processors are all at work a look can be some
+seconds late."""
+
 OLD_SECONDS = 30.0
 """The age from which on `now.json` says nothing about the present."""
 
@@ -285,6 +290,8 @@ class Judge:
         self.error = ""                     # and why
         self.front: dict | None = None      # the application in front, and when it was last
         self.front_at = float("-inf")
+        self.looked_at = clock()            # when the last look was made
+        self.missed_at = float("-inf")      # when one came that was too late (`missed`)
         self.changed, self.ended = threading.Event(), threading.Event()
         self.read_list()
         self.take_over()
@@ -313,6 +320,21 @@ class Judge:
         """Whether no window of the list has been seen for `gone_seconds`. If a picture is still
         not allowed then, it is time to start the program that grabs the screen anew."""
         return self.clock() >= self.seen_at + self.gone_seconds
+
+    def missed(self, since: float) -> bool:
+        """Whether nobody looked for longer than `MISSED_SECONDS` at some time after the moment
+        `since`, where anything is to be left out. This process had no turn then. A window can have
+        come and gone meanwhile, and stand in a picture that the grabbing program took, which had
+        its turns. No look has seen that window, so nothing else holds the picture back."""
+        with self.lock:
+            self.see_to_the_time(self.clock())
+            return self.listed != NOTHING and self.missed_at > since
+
+    def see_to_the_time(self, now: float) -> None:
+        """Note where the last look was made too long ago. Whoever comes first notes it, the feeder
+        or the next look, and then the time without one is over."""
+        if now - self.looked_at > MISSED_SECONDS:
+            self.missed_at = self.looked_at = now
 
     def holds(self) -> bool:
         """Whether the picture of which `allows` was asked last has to wait, although it may be
@@ -360,6 +382,8 @@ class Judge:
             elif self.listed == NOTHING:
                 error = ""
             now, before = self.clock(), (self.names, self.front, self.error)
+            self.see_to_the_time(now)
+            self.looked_at = now
             if names or error:
                 self.seen_at, self.plain, self.unsure = now, True, not names
             self.since = None if not names else now if self.since is None else self.since

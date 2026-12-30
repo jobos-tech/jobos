@@ -933,13 +933,33 @@ finds no picture of a film later than ten seconds after the end of its period (`
 and a deletion by time would leave it. The new programs run on then, and what passes before their
 first picture is in no file. A film that is cut in the middle of its period goes on in the same way.
 After a change of what is left out it goes on for three seconds, and so does the sound. New programs
-that end before their first picture are started again, and the capture module hears of it, so that it
-can try its other way.
+that end before their first picture are started again, and the capture module hears of it, so that
+it can try its other way.
 
 ffmpeg does not cut the picture itself there. It names a file in the moment in which the encoder
 hands over its first picture, and x264 holds pictures back: of a still screen, which has one a
 second, the next file was named ten seconds after its first picture. The encoder on Wayland holds
 none back.
+
+A computer whose processors are all at work can leave a feeder without a turn for ten seconds and
+more. The feeder goes on after that. It ends only where the computer slept, and the next file then
+says when its content began. `shared.Rounds` tells the two apart by two clocks, of which one stands
+still during a sleep. The film stands still for the time without a turn, and the sound has silence
+for it. Going on needs care in three places where an end did not:
+
+- ffmpeg cuts the files of the sound at the first samples behind a boundary. Silence for a time in
+  which a boundary was passed would all stand at the beginning of the new file, and move everything
+  behind it. So none is written then, and that time is in neither file. Silence that is written
+  before the boundary ends at it, because ffmpeg can have had no turn either and would read the rest
+  behind it. For a time before the first sound of all none is written, because ffmpeg names the
+  first file when that comes.
+- A film of X11 or of Windows would go on long after its period, where the server finds no picture
+  and a deletion by time leaves it. So the feeder of the picture ends where a new file was due while
+  it had no turn. It does so on Wayland as well, because ffmpeg would put the encoded pictures of
+  that time at the beginning of the new file.
+- A picture can have been taken while no look was made at the windows, and show one that is to be
+  left out and that nobody saw. So after five seconds without a look the program that reads the
+  screen is started anew (`front.Judge.missed`).
 
 A writer that goes on for days reads the devices that were the default ones when it was started. So
 the module for Linux compares them with the present ones every thirty seconds and at the end of each

@@ -65,6 +65,7 @@ class Desk:
         self.gone, self.asked = gone, []
         self.failing = ()       # from when until when no look succeeds
         self.listed = {}        # what else the list has
+        self.held_up = 0.0, 0.0     # from when until when this process has no turn
 
     # The windows.
 
@@ -89,7 +90,8 @@ class Desk:
         """Let time pass until `moment`, with the looks of the judge's own thread."""
         while self.judge and self.next_look <= moment:
             self.now = max(self.now, self.next_look)
-            self.judge.see()
+            if not self.held_up[0] < self.now < self.held_up[1]:
+                self.judge.see()
             self.next_look += front.LOOK_SECONDS
         self.now = max(self.now, moment)
 
@@ -138,7 +140,7 @@ class Desk:
                                              self.clock, gone_seconds=self.gone)
                 options |= {"judge": self.judge, "plain": PLAIN}
             return shared.feed_screen(["grab"], 9, self, clock=self.clock, sleep=self.sleep,
-                                      **options)
+                                      running=lambda: self.now, wall=lambda: self.now, **options)
 
     def pictures(self):
         return [one for one in self.written if not one.plain]
@@ -403,6 +405,45 @@ class Film(unittest.TestCase):
         desk.feed()
         self.assertGreater(desk.now, 19)
         self.assertGreater(len([one for one in desk.pictures() if one.at > 13]), 20)
+
+    def held(self, *windows, until, held_up=(7.0, 15.0), **options):
+        """A desk whose feeder has no turn from when until when, and gets no picture that was taken
+        meanwhile before it has one again."""
+        desk = Desk(*windows, until=until, late=lambda taken: (
+            held_up[1] - taken if held_up[0] < taken < held_up[1] else 0.15), slow=lambda at: (
+                held_up[1] - at if held_up[0] <= at < held_up[1] else 0.0), **options)
+        desk.held_up = held_up
+        if not options.get("apps", True):
+            desk.listed = {"private": {}}       # nothing at all is left out
+        return desk
+
+    def test_what_was_on_the_screen_while_nobody_had_a_turn_is_never_written(self):
+        """A window came and went, no look saw it, and it stands in the pictures that waited. The
+        film goes on, from a program that was started after all that."""
+        desk = self.held((9.0, 14.98), until=24.0)
+        desk.feed()
+        self.shows_nothing(desk)
+        self.assertEqual(len(desk.starts), 2)
+        self.assertGreaterEqual(min(one.taken for one in desk.pictures() if one.at > 15), 15)
+        self.assertLess(min(one.at for one in desk.pictures() if one.at > 15), 16)
+        self.assertGreater(len([one for one in desk.pictures() if one.at > 15]), 60)
+        self.assertEqual(desk.grays(), [])
+
+    def test_the_program_goes_on_where_looks_were_made_or_nothing_is_left_out(self):
+        for held_up, apps in (((7.0, 11.9), ("vault.exe",)), ((7.0, 15.0), ())):
+            with self.subTest(held_up=held_up, apps=apps):
+                desk = self.held(until=24.0, held_up=held_up, apps=apps)
+                desk.feed()
+                self.assertEqual(len(desk.starts), 1)
+                self.assertLess(min(one.at for one in desk.pictures() if one.at > held_up[1]),
+                                held_up[1] + 0.2)
+
+    def test_a_program_that_ended_while_nobody_had_a_turn_is_started_again(self):
+        """Its screen was not out of reach for the time in which nobody could look for it."""
+        desk = self.held(until=60.0, held_up=(7.0, 37.0), ends=(7.12,), apps=())
+        self.assertEqual(desk.feed(), 0)
+        self.assertGreater(desk.now, 59)
+        self.assertEqual(len(desk.starts), 2)
 
     def test_a_program_that_is_started_anew_has_the_time_of_a_first_one(self):
         """Twenty seconds for its first picture, counted from its own start."""

@@ -395,6 +395,9 @@ class Judge:
     def gone(self):
         return not any(self.seen)
 
+    def missed(self, _since):
+        return False
+
     def holds(self):
         return False
 
