@@ -273,14 +273,16 @@ class OfAStillScreen(Asked):
         self.assertEqual(self.sent, [ring.segment_name("v", int(began))])
         self.assertEqual(self.film.restarts, 1, "a new file is not a restart")
 
-    def test_after_65_seconds_the_next_programs_go_on_alone(self):
-        """As at every other change of files after `BEGINS_SECONDS`."""
+    def test_after_65_seconds_the_next_programs_are_given_up(self):
+        """Without a picture they would leave a gap. The end of the period closes the film."""
         self.rests(64, self.goes_on)
-        self.assertEqual((self.film.proc, self.film.feeder), self.before)
+        self.assertEqual(self.film.ahead, self.next)
         self.rests(6, self.goes_on)
-        self.assertEqual((self.film.proc, self.film.feeder), self.next)
         self.assertEqual((self.film.ahead, self.runs(self.before), self.runs(self.next)),
-                         (None, [False] * 2, [True] * 2))
+                         (None, [True] * 2, [False] * 2))
+        self.assertEqual((self.film.proc, self.film.feeder), self.before)
+        self.assertEqual(self.rests(60, self.goes_on), [], "nor are they started once more")
+        self.assertIsNone(self.film.ahead)
 
     def test_close_to_the_end_of_its_period_the_next_programs_are_ended(self):
         """Both could begin a file in the second of that end, in which GNOME's clock changes."""
@@ -334,6 +336,13 @@ class OfAStillScreen(Asked):
             self.one_pass()
         self.assertIsNone(self.film.ahead)
         self.assertEqual(self.runs(self.before), [False] * 2)
+        # The pass had read the ring before that, so its status does not name the next film.
+        self.made.sound = ring.segment_name("a", int(self.t))
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.one_wait(), 0.25)
+        self.one_pass()
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(self.one_wait(), S.PASS_SECONDS)
 
     def test_nothing_else_waits_for_it(self):
         """The file of the sound does not, nor does a film where the capture has no such value."""

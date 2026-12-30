@@ -65,8 +65,8 @@ period."""
 ON_ITS_WAY_SECONDS = 30
 """For how long after its end the wait for the first recording says that one is on its way to
 the server: the short first film, and after that the recording of a period. Then it counts
-down to the next end of a period. The film needs three to eight seconds of it on a usual
-computer."""
+down to the next end of a period. The film needs three of these seconds as a rule. On Wayland
+it can need more, because it goes on there until the screen changes."""
 
 INTO_SECONDS = 5
 """How far into the first recording the person looks. Its sound begins a second or two after its
@@ -1154,14 +1154,14 @@ class Setup:
         (`_first_film`). Often they are over by now, and the film is there: then nothing is
         said of a wait. It has `ON_ITS_WAY_SECONDS` to arrive.
 
-        Where it does not, as from a recorder of an older JobOS or on a slow computer, the
-        end of a period is waited for. The recorder may have begun its first recording before
-        the next one or after it. So two ends are named before that wait, which lasts
-        until a recording that was closed at the second of them has had the time to arrive
-        (`DELIVERY_SECONDS`), and the sentence that ends a wait in which none arrived names
-        that moment. The wait itself says what `_waiting` gives for the moment. How the
-        waiting is ended is said once before it begins, in a line of its own: the line that
-        is replaced every second has to fit into a row of the terminal.
+        Where it does not, as from a recorder of an older JobOS, on a slow computer or on a
+        screen at rest in Wayland, the end of a period is waited for. The recorder may have
+        begun its first recording before the next one or after it. So two ends are named before
+        that wait, which lasts until a recording that was closed at the second of them has had
+        the time to arrive (`DELIVERY_SECONDS`), and the sentence that ends a wait in which none
+        arrived names that moment. The wait itself says what `_waiting` gives for the moment.
+        How the waiting is ended is said once before it begins, in a line of its own: the line
+        that is replaced every second has to fit into a row of the terminal.
 
         No recording arrives at a server that has ended. So the wait ends too once the server
         does not answer (`gone`)."""

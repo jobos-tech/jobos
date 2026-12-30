@@ -1272,9 +1272,9 @@ class Writer:
         at a time can read it. A module whose source is like that names its writers in `lasting`.
 
         A desktop can give a new reader of the screen its first picture only when something on it
-        changes. Its module says so by `first_picture_seconds`. The first film goes on in its
-        programs for so long, until the next ones have a picture (`_go_over`). Nothing else waits
-        for that: what the person has just asked to leave out is not recorded for another minute.
+        changes. Its module says so by `first_picture_seconds`. For so long the first film goes on
+        in its programs until the next ones have a picture (`_go_over`). Nothing else waits for
+        that: what the person has just asked to leave out is not recorded for another minute.
         """
         self._give_up_the_next()
         proc, feeder = self.proc, self.feeder
@@ -1325,22 +1325,19 @@ class Writer:
         """Whether the programs of the next file (`ahead`) run."""
         return bool(self.ahead) and all(one is None or one.poll() is None for one in self.ahead)
 
-    def ahead_begun(self) -> bool:
-        """Whether they have begun it."""
-        return self._runs_ahead() and self.begun()
-
     def _go_over(self) -> None:
-        """Go over to the programs of the next file (`ahead`) once they have begun it, or once the
-        present one has gone on for long enough, and end those of the present one. Close to the end
-        of the period they are given up: ffmpeg closes the file there, and both could begin one in
-        that second. Where one of them has ended, they are started again."""
+        """Go over to the programs of the next file (`ahead`) once they have begun it, and end those
+        of the present one. Where one of them has ended, they are started again: a feeder can give
+        itself less time for its first picture. They are given up once they have had long enough,
+        and close to the end of the period, where ffmpeg closes the file by itself and both could
+        begin one in that second."""
         t, period, runs = now(), self.cfg["segment_seconds"], self._runs_ahead()
-        if runs and (self.begun() or t >= self.goes_on_until):
+        if runs and self.begun():
             proc, feeder = self.proc, self.feeder
             (self.proc, self.feeder), self.ahead = self.ahead, None
             self._stop_pair(proc, feeder)
             self._heard_of_its_end(feeder)
-        elif period - t % period <= NEAR_A_CUT_SECONDS:
+        elif t >= self.goes_on_until or period - t % period <= NEAR_A_CUT_SECONDS:
             self._give_up_the_next()
         elif not runs:
             self.cut = True
@@ -1991,16 +1988,16 @@ class Ring:
         uses the sound (`look`). The next pass comes as soon as a call is over. While the status
         does not name the file that the sound's encoder was started for, it comes as soon as that
         is there, so that the file before it is sent soon (`ask`). It can be there already, begun
-        after the pass had read the ring. The same holds for the film after the first one
-        (`Writer.ahead`), and the end of that one comes in time as well (`first_film`). And the
+        after the pass had read the ring. The same holds for the film after the first one, whose
+        end comes in time as well (`first_film`). And the
         next pass comes as soon as the person has paused what is recorded or has written the
         settings anew: the menu and the commands tell them at once what is recorded."""
-        sound = self.writers[1]
-        begins = max((name for _encoder, name in sound.encoders), default="")
-        awaited = (self.sound or "") < begins
-        film = self.writers[0]
+        film, sound = self.writers
+        known = (film, self.first_closed), (sound, self.sound or "")
+        awaited = [writer for writer, named in known if named is not None
+                   and named < max((name for _encoder, name in writer.encoders), default="")]
         for waited in range(int(seconds * 4)):
-            if (self.stop_flag or waited and (awaited and sound.begun() or film.ahead_begun())
+            if (self.stop_flag or waited and any(writer.begun() for writer in awaited)
                     or self.look()):
                 return
             time.sleep(0.25)
