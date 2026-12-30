@@ -318,8 +318,9 @@ class Overtaken(LooksCase):
                 do, state = self.ways()[name]
                 do(task)
                 self.assertEqual(self.states(task), [state])
-                [*_, ended] = self.rows("tasks", "how", "ended")
-                self.assertEqual(ended, ("[]", "overtaken", self.clock.now))
+                [ended] = [row for row in self.rows() if row["id"] == look]
+                self.assertEqual((ended["tasks"], ended["how"], ended["ended"]),
+                                 ("[]", "overtaken", self.clock.now))
                 self.refused(409, "closed" if state in ("aside", "closed") else "not_yours",
                              self.stores, look, task, text="No.")
                 self.clock.now += HOUR
@@ -349,7 +350,7 @@ class Overtaken(LooksCase):
 
     def test_a_part_goes_with_the_task_that_leads_it(self):
         first, second = self.asks(ago=5 * MINUTE), self.asks("And the south ones?", 90)
-        self.settle(first, second)
+        self.settle(first, second, writer="package")
         with self.store.transaction() as db:
             self.tasks.put(db, first, "new", self.clock.now)
         look = self.next()

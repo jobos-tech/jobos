@@ -419,9 +419,13 @@ def _measured(asked: dict) -> None:
     texts += [("`what`", "what", asked["what"] or ""), ("`to_do`", "to_do", asked["to_do"] or ""),
               ("`word`", "text", asked["word"] or "")]
     for name, limit, text in texts:
-        if len(text) > MOST[limit]:
-            raise Refused(400, "too_long", f"{name} has {len(text):,} characters and may have "
-                                           f"{MOST[limit]:,}.")
+        _short_enough(name, limit, text)
+
+
+def _short_enough(name: str, limit: str, text: str) -> None:
+    if len(text) > MOST[limit]:
+        raise Refused(400, "too_long", f"{name} has {len(text):,} characters and may have "
+                                       f"{MOST[limit]:,}.")
 
 
 def _written(asked: dict) -> list[str]:
@@ -507,7 +511,8 @@ def settle(store, root: Path, job: str, body: dict, by: Clock, now: float) -> di
 
     Returns `stored`, the numbers of the tasks, the one that leads first, `left`, the numbers of
     those that a look still has to settle, and `comes`, how a reply that was written in a chat comes
-    to the person: `page`, on the page of JobOS, and None where there is none.
+    to the person: `message`, from JobOS in their messenger, `page`, on the page of JobOS, and None
+    where there is none.
 
     `root` is the server's data directory, `by` the clock of the job and `now` the moment. Refused
     are, with nothing stored: 400 `bad_request`; 403 `unattended`; 403 `not_here`, for an outcome
@@ -517,6 +522,7 @@ def settle(store, root: Path, job: str, body: dict, by: Clock, now: float) -> di
     `not_there`; 400 `too_long`; 400 `secret`; 400 `bad_day`.
     """
     asked = _request(body)
+    here = asked["outcome"] == "reply" and asked["writer"] in ("chat", "mcp")
     try:
         with store.transaction() as db:
             first = _hold(store, db, job, asked)[0]
@@ -539,13 +545,14 @@ def settle(store, root: Path, job: str, body: dict, by: Clock, now: float) -> di
                                                 "meanwhile.", number=gone)
             with store.looks.storing(db, job, asked["look"], now) as left:
                 _store(store, db, asked, found, rows, loose, day, now)
+            if here:
+                store.looks.in_a_chat(db, found[0], asked["tasks"], now)
     except (_WentOn, Refused) as no:
         refused = no if isinstance(no, Refused) else _went_on(store, root, job, asked, by, no)
         store.looks.refused(job, asked["look"], refused.code)
         raise refused from None
-    here = asked["outcome"] == "reply" and asked["writer"] in ("chat", "mcp")
     return {"stored": [task["id"] for task in found if task["id"] != asked["same_as"]],
-            "left": left, "comes": "page" if here else None}
+            "left": left, "comes": store.looks.way(job, now) if here else None}
 
 
 def _store(store, db, asked: dict, found: list, rows: list[dict], loose: list[list[str]],
@@ -554,11 +561,7 @@ def _store(store, db, asked: dict, found: list, rows: list[dict], loose: list[li
     again."""
     kept, outcome, first = store.tasks, asked["outcome"], found[0]
     if asked["word"]:
-        # A word on a reply whose words were taken out would say again what went with them.
-        db.execute("UPDATE drafts SET back = ?, back_at = ? WHERE task = ? AND state != 'sent' "
-                   "AND gone_at IS NULL "
-                   "AND round = (SELECT MAX(round) FROM drafts WHERE task = ?)",
-                   (asked["word"], now, first["id"], first["id"]))
+        _sent_back(db, first["id"], asked["word"], now)
     if outcome not in _JOINED:
         for task in found:
             _end(kept, db, task, asked, rows, now)
@@ -575,6 +578,16 @@ def _store(store, db, asked: dict, found: list, rows: list[dict], loose: list[li
     number = _drafted(db, first, asked, loose, now) if outcome == "reply" else 0
     _rest(db, first, number, rows, said)
     kept.put(db, first["id"], "ready" if number else "yours", now, **said)
+
+
+def _sent_back(db, task: int, word: str, now: float) -> bool:
+    """Keep what the person said of the reply to a task that was written last. -> whether there is
+    one that they have not sent. One whose words were taken out is none: what they said of it could
+    say again what went with them."""
+    return db.execute("UPDATE drafts SET back = ?, back_at = ? WHERE task = ? AND state != 'sent' "
+                      "AND gone_at IS NULL "
+                      "AND round = (SELECT MAX(round) FROM drafts WHERE task = ?)",
+                      (word, now, task, task)).rowcount > 0
 
 
 def _rest(db, task, round: int, rows: list[dict], said: Collection[str]) -> None:
@@ -635,6 +648,34 @@ def _end(kept, db, task, asked: dict, rows: list[dict], now: float) -> None:
 
 
 # What the person says of a task themselves.
+
+def ask(store, job: str, task: int | str, word: str | None, now: float, way: str) -> dict:
+    """Have an agent look at an open task because the person wants a reply to it, or with `word`
+    another one than the last: what they say is kept with that reply. -> the task, as the list gives
+    it. It is `working` where an agent asks for work, and else it stays what it is until one does
+    (`jobos.server.looks`).
+
+    A task that is part of another one is looked at with that one. Where somebody is at work on a
+    look at the task and nothing is said, nothing changes. Refused are 400 `bad_request` and 400
+    `too_long`, for what is no `word`; 404 `no_task`; 409 `closed`, for a task that is off the list;
+    and 409 `not_allowed` for a word where no reply is that they could mean."""
+    said = _text({"word": word}, "word") or ""
+    _short_enough("`word`", "text", said)
+    with store.transaction() as db:
+        row = _found(store, job, task)
+        if row["part_of"] is not None:
+            row = _found(store, job, row["part_of"])
+        if row["state"] in ("aside", "closed"):
+            raise Refused(409, "closed", f"Task {row['id']} is off the list. Open it again, and "
+                                         "then ask for a reply.")
+        if said and not _sent_back(db, row["id"], said, now):
+            raise Refused(409, "not_allowed",
+                          f"Task {row['id']} has no reply that could be sent back.")
+        if said or not store.looks.has(row["id"]):
+            store.looks.asked(db, row, now, anew=bool(said))
+            changes.made(db, now, way, "task_asked", job, str(row["id"]))
+        return tasks._task(_found(store, job, row["id"]))
+
 
 def wait(store, job: str, task: int | str, whom: str, now: float, way: str) -> dict:
     """Have the person wait for the answer of `whom` in a task, from whatever state. -> the task, as

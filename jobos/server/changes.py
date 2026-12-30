@@ -51,6 +51,7 @@ WHAT = {
     "task_closed": "closed the task {}",
     "task_taken": "took the task {}",
     "task_waiting": "put the task {} to wait for somebody",
+    "task_asked": "asked for a reply to the task {}",
     "task_chat": "set what counts in the chat of the task {}",
     "draft_wrong": "called the reply to the task {} wrong",
     "drafts_forgotten": "forgot the words of {} replies",

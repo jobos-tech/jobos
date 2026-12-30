@@ -1187,7 +1187,8 @@ class Tasks:
             raise ValueError(f"no state or no column of a task: {state}, {', '.join(columns)}")
         if state == "closed":
             columns = {"part_of": None, **columns}
-        if self._moved(db, identifier, at) and columns.get("was") == "working":
+        # One that waits is looked at by whoever has it to look at, also with the words of an edit.
+        if state != "new" and self._moved(db, identifier, at) and columns.get("was") == "working":
             columns["was"] = "new"      # nobody is at it any more when it comes back
         if state != "ready":
             self._retire(db, identifier, at)

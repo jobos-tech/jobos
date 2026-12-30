@@ -70,6 +70,9 @@ For the owner, with the owner token and from this computer only:
                                               set aside or closed
     POST /v1/owner/jobs/<job>/tasks/<id>/wait
                                               have the person wait for somebody's answer
+    POST /v1/owner/jobs/<job>/tasks/<id>/ask
+                                              have an agent write a reply to it, or another one than
+                                              the last
     POST /v1/owner/jobs/<job>/tasks/<id>/wrong
                                               say that the reply to it was wrong
     POST /v1/owner/jobs/<job>/drafts/forget   take out the words of the replies to one task, or of

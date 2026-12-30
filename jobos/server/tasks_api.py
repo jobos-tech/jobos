@@ -43,6 +43,9 @@ through its tools. It asks at the owner's addresses, behind the listener's gate 
                                                  was set aside or closed, `{}` (`Tasks.mine`)
     POST /v1/owner/jobs/<job>/tasks/<id>/wait    have the person wait for somebody's answer,
                                                  `{"whom"}` (`drafts.wait`)
+    POST /v1/owner/jobs/<job>/tasks/<id>/ask     have an agent write a reply to it, `{}`, or another
+                                                 one than the last, `{"word"}`. 202 where no agent
+                                                 asks for work: it waits for one (`drafts.ask`)
     POST /v1/owner/jobs/<job>/tasks/<id>/wrong   say that its reply was wrong, `{}` (`drafts.wrong`)
     POST /v1/owner/jobs/<job>/drafts/forget      take out the words of the replies to one task,
                                                  `{"task"}`, or of every one, `{"all": true}`. The
@@ -92,12 +95,12 @@ _TASK = re.compile(r"/v1/owner/jobs/([^/]+)/tasks/([^/]+)")
 _SETTLE = re.compile(r"/v1/owner/jobs/([^/]+)/tasks/settle")
 _FORGET = re.compile(r"/v1/owner/jobs/([^/]+)/drafts/forget")
 _CHANGE = re.compile(r"/v1/owner/jobs/([^/]+)/tasks/([^/]+)/"
-                     r"(draft|close|mine|wait|wrong|chat|card)")
+                     r"(draft|close|mine|wait|ask|wrong|chat|card)")
 _READER = re.compile(r"/v1/owner/jobs/([^/]+)/reader")
 
 # The keys that the body of each request that changes a task may hold.
 _KEYS = {"draft": ("text",), "close": ("why", "note"), "mine": (), "wait": ("whom",),
-         "wrong": (), "chat": ("follow",), "card": ("card", "state", "note")}
+         "ask": ("word",), "wrong": (), "chat": ("follow",), "card": ("card", "state", "note")}
 
 
 def plan(handler, client, query: str) -> tuple[int, dict]:
@@ -178,6 +181,10 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
         if change == "wait":
             return 200, {"task": drafts.wait(store, job, identifier, body.get("whom"),
                                              store.clock(), handler.way)}
+        if change == "ask":
+            now = store.clock()
+            task = drafts.ask(store, job, identifier, body.get("word"), now, handler.way)
+            return 200 if store.looks.asks(job, now) else 202, {"task": task}
         if change == "wrong":
             return 200, {"task": drafts.wrong(store, job, identifier, store.clock(),
                                               handler.way)}
