@@ -31,8 +31,10 @@ they are read. In every answer a *stretch* has
 - `times`, the counted parts as `[client, from, to]`, and `clients`, the pairings that spoke for
   them, in the order in which they first did;
 - `gaps`, what lies within it and does not count, as `[from, to, why]`. `why` is `not_recorded`,
-  `deleted`, `untouched`, for time in which nobody touched the computer, or `still`, for time in
-  which nothing happened on the screen.
+  `deleted` or `still`, for time in which nothing happened;
+- `untouched`, those of the gaps in which nothing happened because nobody touched the computer, as
+  `[from, to]`. It is missing where there are none. In `gaps` they are `still`, a word that a JobOS
+  on another computer knows also where it is older than this one (`_readable`).
 """
 
 from __future__ import annotations
@@ -283,6 +285,19 @@ def _sums(rows: list[dict], pieces: dict[int, dict], cut: dict) -> dict[str, int
     return sums
 
 
+def _readable(holder: dict, name: str) -> dict:
+    """A stretch or a day whose list `name` says what does not count, by the words of the cut, in
+    the form in which it is given away. An older plugin on another computer looks each reason up
+    in a table, so none may be there that this table does not have. Time in which nobody touched
+    the computer is `still` in the list, and stands under `untouched` beside it."""
+    untouched = [one[:2] for one in holder[name] if one[2] == "untouched"]
+    if not untouched:
+        return holder
+    return {**holder, "untouched": untouched, name: [
+        [*one[:2], "still" if one[2] == "untouched" else one[2], *one[3:]]
+        for one in holder[name]]}
+
+
 def _stretches(rows: list[dict], aside: list[list], apart: bool = False) -> list[dict]:
     """The stretches that these rows make: those of one piece, or with `apart` those of no piece.
 
@@ -492,7 +507,8 @@ class Work:
         - `out`, what somebody took out of every piece, as in `unnamed` but for `left`.
 
         `sums` has the minutes: `work` and `no_work` of the pieces, `unnamed` with those of `small`,
-        and `out`. `aside` is what does not count and lies outside of all these stretches.
+        and `out`. `aside` is what does not count and lies outside of all these stretches, and
+        `untouched` are those times of it in which nobody touched the computer, as in a stretch.
 
         `known` are the pieces that the day can go on with (`_known`), and `open` the earlier days
         that still have something to name (`_open`). They are told also where this day has nothing
@@ -543,17 +559,20 @@ class Work:
         inside = [(one["from"], one["to"])
                   for those in (*(piece["stretches"] for piece in found), unnamed, out)
                   for one in those]
-        return {"day": str(day), "from": first, "to": last,
-                "until": int(min(max(now, first), last)), "sums": sums, "pieces": found,
-                "unnamed": unnamed, "out": out, "small": cut["small"],
-                "aside": [one for one in cut["aside"]
-                          if not any(begins <= one[0] and one[1] <= ends
-                                     for begins, ends in inside)],
-                "known": [{**piece, "out": self._heads(job, piece["out"], settings, now)
-                           if words else []} for piece in known],
-                "open": self._open(job, week, by, every, settings, now) if words else [],
-                "naming": naming,
-                "reading": text_search.reading(self._store, job, settings, first, last)}
+        for piece in found:
+            piece["stretches"] = [_readable(one, "gaps") for one in piece["stretches"]]
+        unnamed, out = ([_readable(one, "gaps") for one in those] for those in (unnamed, out))
+        return _readable({
+            "day": str(day), "from": first, "to": last,
+            "until": int(min(max(now, first), last)), "sums": sums, "pieces": found,
+            "unnamed": unnamed, "out": out, "small": cut["small"],
+            "aside": [one for one in cut["aside"]
+                      if not any(begins <= one[0] and one[1] <= ends for begins, ends in inside)],
+            "known": [{**piece, "out": self._heads(job, piece["out"], settings, now)
+                       if words else []} for piece in known],
+            "open": self._open(job, week, by, every, settings, now) if words else [],
+            "naming": naming,
+            "reading": text_search.reading(self._store, job, settings, first, last)}, "aside")
 
     def hours(self, job: str, first: date, last: date, by: Clock, settings: dict,
               now: float) -> dict:
@@ -635,7 +654,8 @@ class Work:
             aside = self._between(job, its, rows, span, settings, now)
             days.append({"day": str(day), "minutes": _minutes(its),
                          "sentences": _given(sentences, piece, *span),
-                         "stretches": _stretches(its, aside)})
+                         "stretches": [_readable(one, "gaps")
+                                       for one in _stretches(its, aside)]})
         one = pieces[piece]
         return {"piece": {"id": piece, "title": one["title"], "was": one["was"],
                           "counts": bool(one["counts"]), "writer": one["writer"],

@@ -45,7 +45,7 @@ const UNSURE = { failed: "were not read", in_part: "were read only in part" };
 /* The refusals that the server words for a person, each a whole sentence. */
 const REFUSED = ["bad_title", "title_known", "bad_sentence", "not_recorded"];
 
-/* Why recorded time does not count, by the server's word for it. */
+/* Why recorded time does not count. */
 const QUIET = {
   untouched: "nobody touched the computer",
   still: "nothing changed on the screen",
@@ -644,13 +644,22 @@ function parted(one) {
   return all.concat([[from, one.to]]).filter(function (part) { return part[0] < part[1]; });
 }
 
+/* What does not count by a list of a stretch or of the day, with its reason. Of the time in which
+   nothing happened the server says beside that list where nobody touched the computer. */
+function reasons(holder, name) {
+  const untouched = (holder.untouched || []).map(String);
+  return holder[name].map(function ([from, to, why, ...more]) {
+    return [from, to, untouched.includes(String([from, to])) ? "untouched" : why, ...more];
+  });
+}
+
 /* What is not counted for one of these reasons: between the stretches, and inside of those of which
    the length says so. Each has its computer. */
-function uncounted(...reasons) {
-  return found.aside.concat(lengths().flatMap(function (one) {
-    return one.gaps.map(function (gap) { return gap.concat(one.clients[0]); });
+function uncounted(...these) {
+  return reasons(found, "aside").concat(lengths().flatMap(function (one) {
+    return reasons(one, "gaps").map(function (gap) { return gap.concat(one.clients[0]); });
   })).filter(function (one) {
-    return reasons.includes(one[2]);
+    return these.includes(one[2]);
   }).sort(function (one, other) { return one[0] - other[0]; });
 }
 

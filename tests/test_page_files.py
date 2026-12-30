@@ -55,7 +55,7 @@ SIZES = {
     "variables.js": 33_000,
     "stretch.js": 31_000,
     "work.css": 7_000,
-    "work.js": 54_000,
+    "work.js": 55_000,
     "front.css": 5_000,
     "front.js": 29_000,
     "answer.js": 4_000,

@@ -309,13 +309,25 @@ class AsTheCommandPrintsIt(Case):
         self.assertIn(", without 09:20 to 09:32, nobody touched the computer",
                       self.work()["without_a_name"])
 
-    def test_a_reason_of_a_newer_server_is_left_out_and_its_time_is_told(self):
-        self.log_windows(untouched="09:20-09:32")
-        given = json.loads(json.dumps(self.day()).replace('"untouched"', '"asleep"'))
-        with mock.patch.object(server_work.Work, "day", return_value=given):
-            found = self.work()
-        self.assertIn("Not counted: 09:20 to 09:32", found["list"].splitlines())
-        self.assertIn(", without 09:20 to 09:32, not counted", found["without_a_name"])
+    def test_a_plugin_from_before_can_read_a_day_with_such_a_time(self):
+        """A server can be newer than the plugin on another computer. That one looks each reason up
+        in a table of these three, and any other word ends its tool with an error."""
+        table = {"still": "nothing changed on the screen", "not_recorded": "not recorded",
+                 "deleted": "deleted"}
+        self.log_windows(untouched="09:20-09:32 13:20-13:32 13:54-14:10 14:20-14:32")
+        self.timed(None, "12:25 13:20", "13:32 13:54")
+        self.timed(None, "14:10 14:20", "14:32 15:05", writer="person")
+        number = self.piece("Booking rules", "09:02 09:20", "09:32 09:48")
+        day = self.day()
+        [piece], [its] = day["pieces"], self.one(number)["piece"]["days"]
+        for place, holders, name in (
+                ("a piece", piece["stretches"], "gaps"), ("its days", its["stretches"], "gaps"),
+                ("without a name", day["unnamed"], "gaps"), ("out", day["out"], "gaps"),
+                ("between them", [day], "aside")):
+            with self.subTest(place=place):
+                told = [table[why] for one in holders for _, _, why, *_ in one[name]]
+                self.assertIn("nothing changed on the screen", told)
+                self.assertTrue(any(one.get("untouched") for one in holders))
 
     def test_what_the_recorder_left_out_is_named_so(self):
         self.log_windows(left_out=("order",))

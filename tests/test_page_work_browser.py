@@ -22,7 +22,7 @@ from datetime import date
 from unittest import mock
 
 from jobos import ring
-from jobos.server import app, clock, engines, page, text_engines, work_names
+from jobos.server import app, clock, engines, page, text_engines, work, work_names
 from jobos.server.store import Store
 from tests import test_page_browser, work_case
 from tests.clock_case import CASES, NOBODYS_ZONE, signed
@@ -496,9 +496,10 @@ def span(times, clients=(DESK,), gaps=(), **more):
     is given in the same way with its reason behind it, `09:48-09:56 still`."""
     first, last = map(at, times.split("-"))
     lost = [[*map(at, gap.split()[0].split("-")), gap.split()[1]] for gap in gaps]
-    return {"from": first, "to": last, "clients": list(clients), "gaps": lost,
-            "minutes": (last - first - sum(end - begin for begin, end, _ in lost)) // MINUTE,
-            **more}
+    return work._readable({
+        "from": first, "to": last, "clients": list(clients), "gaps": lost,
+        "minutes": (last - first - sum(end - begin for begin, end, _ in lost)) // MINUTE,
+        **more}, "gaps")
 
 
 def loose(times, head=None, words="read", meeting=None, left=False, **more):
@@ -524,16 +525,17 @@ def answer(pieces=(), unnamed=(), out=(), small=(), aside=(), sentence=None, unr
         return sum(one["minutes"] for one in those)
     small = [[*map(at, one.split("-")), DESK] for one in small]
     crumbs = sum(end - begin for begin, end, _ in small) // MINUTE
-    return {"sums": {"work": minutes(one for one in pieces if one["counts"]),
-                     "no_work": minutes(one for one in pieces if not one["counts"]),
-                     "unnamed": minutes(unnamed) + crumbs, "out": minutes(out)},
-            "pieces": list(pieces), "unnamed": list(unnamed),
-            "out": [{"head": None, **one} for one in out], "small": small,
-            "aside": [[*map(at, times.split("-")), why, *(who or [DESK])]
-                      for times, why, *who in map(str.split, aside)],
-            "known": [], "open": [], "naming": False,
-            "reading": {"engine": "example 1.0", "sentence": sentence, "computers": [
-                {"client": DESK, "unread": list(unread), "failed": []}]}, **more}
+    return work._readable({
+        "sums": {"work": minutes(one for one in pieces if one["counts"]),
+                 "no_work": minutes(one for one in pieces if not one["counts"]),
+                 "unnamed": minutes(unnamed) + crumbs, "out": minutes(out)},
+        "pieces": list(pieces), "unnamed": list(unnamed),
+        "out": [{"head": None, **one} for one in out], "small": small,
+        "aside": [[*map(at, times.split("-")), why, *(who or [DESK])]
+                  for times, why, *who in map(str.split, aside)],
+        "known": [], "open": [], "naming": False,
+        "reading": {"engine": "example 1.0", "sentence": sentence, "computers": [
+            {"client": DESK, "unread": list(unread), "failed": []}]}, **more}, "aside")
 
 
 class Answered(Working):

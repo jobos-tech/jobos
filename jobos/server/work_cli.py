@@ -288,9 +288,12 @@ def _stretches(answer: dict) -> list[dict]:
 
 def _aside(answer: dict) -> list[list]:
     """What of a day does not count, each as `[from, to, why]`, between its stretches and in
-    them."""
-    return sorted([*(one[:3] for one in answer["aside"]),
-                   *(gap for one in _stretches(answer) for gap in one["gaps"])])
+    them. Where nobody touched the computer, why is `untouched`."""
+    return sorted([begins, ends, "untouched" if [begins, ends] in holder.get("untouched", ())
+                   else why]
+                  for holder, name in ((answer, "aside"), *((one, "gaps")
+                                                            for one in _stretches(answer)))
+                  for begins, ends, why, *_ in holder[name])
 
 
 def _what(stretch: dict, waits: bool) -> str:
