@@ -3,8 +3,8 @@ recorded.
 
 It is no part of the recorder, because it has to be there when the recorder is not, and because a
 fault in it must not end a recording. What it shows and says it has read from files that others
-write (`jobos.client.watch`), and it keeps nothing but a note of itself and which replies it has said
-to be ready (`SAID`). So it can be ended at any moment, and nothing is lost.
+write (`jobos.client.watch`). It keeps nothing but a note of itself and which replies it has said to
+be ready (`SAID`). So it can be ended at any moment, and nothing is lost.
 
 What the person sees is the work of a face, a program for each system that knows no rule and no word
 of JobOS. The two talk over pipes, in lines of one JSON object each:
