@@ -120,6 +120,9 @@ class ThePageItself(Noted):
         self.assertEqual(len(titles), 2)
         self.assertIn(SHEET, titles[0])
         self.assertNotIn("itself", titles[0])
+        self.assertEqual(self.seen["all"]["count"],
+                         "\u201cbudget\u201d stood on the screen 2 times, the newest first, "
+                         "this page last.")
         self.assertTrue(titles[1].endswith("JobOS: Acme Ltd, Search itself"), titles[1])
 
 

@@ -413,14 +413,18 @@ def _heading(args: argparse.Namespace, found: dict, by: clock.Clock, first: int 
         return (f"No {'older ' if args.next else ''}{thing} of {_whose(args)} {had} {said}"
                 f"{together}{within}.")
     stood = f"{said} {came}{together}"
+    # The places that show JobOS's own page stand behind the others, however new they are. Those of
+    # meetings are never of that kind.
+    kinds = {place.get("own", False) for place in found["places"]}
+    last = ", JobOS's own page last" if len(kinds) > 1 else ""
     if args.next:
-        return f"Older times at which {stood}{within}, the newest first:"
+        return f"Older times at which {stood}{within}, the newest first{last}:"
     if found["next"]:
         many, newest = ("once", "") if count == 1 else (f"{count} times", f" {count}")
-        return f"{stood} more than {many}{within}. The newest{newest}:"
+        return f"{stood} more than {many}{within}. The newest{newest}{last}:"
     if count == 1:
         return f"{stood} once{within}:"
-    return f"{stood} {count} times{within}, the newest first:"
+    return f"{stood} {count} times{within}, the newest first{last}:"
 
 
 def _how_far(name: str, numbers: dict, its: dict, job: str, settings: dict, by: clock.Clock,

@@ -875,10 +875,13 @@ function counted(list) {
   if (!number) {
     return [list.kind.none, ...named(), together, ...there, "."];
   }
+  /* The places that show this page stand behind the others, however new they are. */
+  const own = list.found.filter(function (one) { return one.place.own; }).length;
+  const last = own && own < number ? ", this page last" : "";
   return [...named(), list.kind.some + together + (list.next !== null
     ? " more than " + number + " times" : number === 1 ? " once" : " " + number + " times"),
-  ...there, list.next !== null ? ". These are the newest " + number + "."
-    : number === 1 ? "." : ", the newest first."];
+  ...there, list.next !== null ? ". These are the newest " + number + last + "."
+    : number === 1 ? "." : ", the newest first" + last + "."];
 }
 
 /* How many meetings have no transcript, and what the server lacks to make one. Where there is none

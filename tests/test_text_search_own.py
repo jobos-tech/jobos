@@ -142,9 +142,26 @@ class TheCommand(test_text_cli.CommandCase):
         self.shown(T0, (0, "north shelves"), (60, "-"), (120, "shelves"), ended=T0 + 300)
         self.store.front.take(self.studio.id, [front.Stretch(
             T0, T0 + 300, [(T0, *SHEET), (T0 + 119, *SEARCH)])])
-        said = [one for one in self.printed("search", "acme", "shelves") if "  studio  " in one]
+        whole = self.printed("search", "acme", "shelves")
+        said = [one for one in whole if "  studio  " in one]
         self.assertEqual([one.endswith("  (itself)") for one in said], [False, True])
         self.assertIn("JobOS: Acme Ltd, Search", said[1])
+        self.assertIn('"shelves" stood on the screen 2 times, the newest first, JobOS\'s own page '
+                      'last:', whole)
+
+    def test_the_order_is_told_only_where_both_kinds_are_there(self):
+        self.shown(T0, (0, "shelves"), (60, "-"), (120, "shelves"), (180, "-"), (240, "shelves"),
+                   ended=T0 + 300)
+        for turns, told in (([(T0, *SEARCH)], ""),
+                            ([(T0, *SHEET)], ""),
+                            ([(T0, *SHEET), (T0 + 119, *SEARCH)], ", JobOS's own page last")):
+            self.store.front.take(self.studio.id, [front.Stretch(T0, T0 + 300, turns)])
+            with self.subTest(turns=len(turns), told=told):
+                self.assertIn(f'"shelves" stood on the screen 3 times, the newest first{told}:',
+                              self.printed("search", "acme", "shelves"))
+        self.assertIn('"shelves" stood on the screen more than 2 times. The newest 2, '
+                      "JobOS's own page last:",
+                      self.printed("search", "acme", "shelves", "--limit", "2"))
 
 
 if __name__ == "__main__":
