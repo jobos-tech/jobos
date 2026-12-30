@@ -145,7 +145,9 @@ that go on or have ended within the last hour come first, in the order in which 
 fourth is another one for as long as one waits: one that is tried once more, or else one of the
 newest meeting among the older ones. The server's log says when a recording is begun and what became
 of it. The server also needs `ffprobe` beside `ffmpeg`, and `jobos server meetings` says so where it
-is missing.
+is missing. On Linux a recording waits while there is too little free memory for that process, and
+`jobos server meetings` says how much is free ([How much memory it
+takes](setup.md#how-much-memory-it-takes)).
 
 `faster-whisper` is given four threads, or as many as the server's computer has processors where
 these are fewer. While somebody is in a call at that computer it is given a quarter of the

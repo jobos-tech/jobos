@@ -14,6 +14,9 @@ installed there, with the programs of the system that the recorder works through
   ([Meetings and transcripts](meetings.md#meetings-and-transcripts), [The words on the
   screens](screen-words.md#the-words-on-the-screens)).
 - `ffmpeg`, on the server and on every recorded computer.
+- Memory: about 330 MB for the recorder and 100 MB for the server and the icon. On the computer that
+  has the server, what reads the words takes up to 720 MB more while it works, and waits where that
+  is not free ([How much memory it takes](setup.md#how-much-memory-it-takes)).
 - On a recorded computer, what its system needs for the screen and the sound:
 
 | System | Besides ffmpeg | Tried on |

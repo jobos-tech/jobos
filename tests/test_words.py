@@ -28,8 +28,9 @@ from unittest import mock
 from jobos import about, autostart, cli, files, own_files, paths, setup, update, words
 from jobos.client import pairing
 from jobos.client.recorder import supervisor
-from jobos.server import engines, run, text_engines
+from jobos.server import engines, memory, run, text_engines
 from jobos.server.store import Store
+from tests.test_low_memory import tells
 from tests.test_about import installed
 from tests.test_repairs8_server_install_line import JOBOS, SOURCE, receipt
 
@@ -240,6 +241,8 @@ class Case(unittest.TestCase):
                                                           str(self.tmp / "uv.py")]),
                 mock.patch.object(autostart, "runs", lambda role: self.runs),
                 mock.patch.object(autostart, "_system", lambda: self.system),
+                # A system that does not tell how much memory it has. A test of that writes it.
+                mock.patch.object(memory, "INFO", self.tmp / "meminfo"),
                 mock.patch.object(shutil, "disk_usage",
                                   lambda place: SimpleNamespace(free=self.free))):
             patch.start()
@@ -545,6 +548,17 @@ class Installs(Beside):
         self.assertNotIn(-1, places, out)
         self.assertEqual(places, sorted(places))
 
+    def test_a_computer_with_little_memory_is_told_what_that_means(self):
+        tells(self.tmp / "meminfo", 0)
+        for words, need in (((), "1.0"), (("install",), "1.0"), (("install", "screens"), "0.8")):
+            with self.subTest(words):
+                self.setUp()
+                tells(self.tmp / "meminfo", 0)
+                _, out, _ = self.run_command(*words)
+                self.assertIn("of the disk are taken. This computer has 4.1 GB of memory and no "
+                              f"swap, so the words are read only while {need} GB of it are free: ",
+                              out)
+
     def test_one_kind_alone(self):
         code, out, err = self.run_command("install", "screens")
         self.assertEqual((code, err), (0, ""), out)
@@ -631,6 +645,16 @@ class Installs(Beside):
         self.assertEqual(code, 1)
         self.assertIn("The process that tried the recognizer was ended by the signal SIGKILL. What "
                       f"it said last is in {self.dirs.state / 'words.log'}.", err)
+
+    @unittest.skipIf(os.name == "nt", "Windows has no signals that end a process")
+    def test_one_that_linux_ended_for_want_of_memory_says_so(self):
+        tells(self.tmp / "meminfo", 0)
+        with mock.patch.dict(os.environ, STAND_IN_CALLS="killed"):
+            code, out, err = self.run_command("install", "calls")
+        self.assertEqual(code, 1)
+        self.assertIn("Linux ended the process that tried the recognizer, because the memory of "
+                      "this computer ran out. With fewer programs open there is more of it.\n", err)
+        self.assertUntouched()
 
     def test_where_uv_cannot_put_them_beside_jobos_it_says_so(self):
         self.mode(beside="the disk is full")

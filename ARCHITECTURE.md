@@ -2717,6 +2717,10 @@ fill the memory. The picture and the sound of a period arrive in the same moment
 them both kinds of process would begin, when neither has taken any memory yet. So what the one may
 still take is not free for the other (`memory.Room`).
 
+On a computer with less than 6 gigabytes of memory and no swap the words can come hours later. The
+question of the setup says so before the person answers, and `jobos words install` before it fetches
+anything (`words.comes_late`).
+
 What waits says so in one sentence, with what is free and what is needed. The records keep that
 sentence for the screens where every other reason stands for which none is read, and for the calls
 it is the `reason` of a meeting that is `waiting`. `jobos words`, `jobos server text`, `jobos server

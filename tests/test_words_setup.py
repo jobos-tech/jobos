@@ -14,11 +14,16 @@ from jobos import setup, update, words
 from jobos.client.recorder import supervisor
 from jobos.server import engines
 from tests import test_setup, test_words
+from tests.test_low_memory import GB, tells
 from tests.test_setup import NOW
 from tests.test_words import AT_IT, CALLS, SCREENS
 
 ANSWERS = ["On this computer", "Acme Ltd", None, None]
 """Where the recordings go, the job, and whether the server and the recorder start at login."""
+
+LITTLE = ("This computer has 4.1 GB of memory and no swap, so the words are read only while {} GB "
+          "of it are free: beside a browser with many pages that can be hours later, and no "
+          "recording is lost by it.")
 
 FOUND = "The server finds them within half a minute, and begins with the newest recordings."
 
@@ -76,6 +81,33 @@ class Question(Case):
         self.assertRegex(said[195], "is on its way to the server.$", "both do not fit into a row")
         self.assertLess(max(map(len, said)), 80)
         self.assertNotIn("jobos words install", out)
+
+    def test_a_computer_with_little_memory_and_no_swap_is_told_before_the_answer(self):
+        """What it takes stands in the same question, so nobody says yes without it."""
+        for left, need in ((("Both", "Not now"), "1.0"), (("words on the screens",), "0.8")):
+            for answer in left:
+                with self.subTest(answer, need=need):
+                    self.setUp()
+                    if need == "0.8":
+                        self.puts("faster_whisper")
+                        self.holds('{ name = "faster-whisper" }')
+                    tells(self.tmp / "meminfo", 0)
+                    code, out, err = self.first_run([*ANSWERS, answer], wait=False)
+                    self.assertEqual((code, err), (0, ""), out)
+                    [question] = self.asked_about()
+                    self.assertTrue(question.endswith(
+                        " What it needs for that is fetched while the setup goes on. "
+                        f"{LITTLE.format(need)} Shall JobOS do that?"), question)
+                    self.assertEqual(out.count("no swap"), 1)
+
+    def test_no_other_computer_is_told_of_its_memory(self):
+        for more in ({"total": 16 * GB}, {"swap": GB}):
+            with self.subTest(more):
+                self.setUp()
+                tells(self.tmp / "meminfo", 0, **more)
+                _, out, _ = self.first_run([*ANSWERS, "Not now"], wait=False)
+                self.assertTrue(self.asked_about()[0].endswith(" goes on. Shall it?"))
+                self.assertNotIn("swap", out)
 
     def test_enter_takes_both(self):
         code, out, err = self.first_run([*ANSWERS, None], wait=False)
@@ -163,6 +195,11 @@ class WithoutAQuestion(Case):
                 self.assertInOrder(out, [
                     "Fetching what reads the words. About 730 MB are fetched for it, and 1.1 GB of "
                     "the disk are taken.", f"\n{SCREENS}\n{CALLS}\n{FOUND}\n"])
+
+    def test_the_option_says_what_little_memory_means(self):
+        tells(self.tmp / "meminfo", 0)
+        _, out, _ = self.first_run(job="Acme Ltd", yes=True, words=True, wait=False)
+        self.assertIn(f" 1.1 GB of the disk are taken. {LITTLE.format('1.0')}\n", out)
 
     def test_the_option_holds_on_a_computer_that_was_set_up_before(self):
         self.first_run(job="Acme Ltd", yes=True, wait=False)

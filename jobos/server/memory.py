@@ -49,6 +49,10 @@ GIGABYTE = 1_000_000_000
 INFO = Path("/proc/meminfo")
 """Where Linux says how much memory there is, and how much of it is free."""
 
+LITTLE = 6 * GIGABYTE
+"""With less memory than this, and no swap, a computer can have too little for a recognizer beside a
+browser. One that is sold with 4 GB says that it has a little more than 4 billion bytes."""
+
 AFTER = 900.0
 """For how many seconds no process is started after Linux has ended one because the memory ran out.
 What took the memory is seldom over at once, and each try costs the person's programs what they have
@@ -91,6 +95,16 @@ def free() -> int | None:
     if "MemAvailable" not in told:
         return None
     return told["MemAvailable"] + told.get("SwapFree", 0)
+
+
+def little() -> int | None:
+    """How many bytes of memory this computer has where they are so few that a recording can wait
+    long for what a recognizer needs: fewer than `LITTLE`, and no swap. None on every other
+    computer, and where the system does not tell."""
+    told = figures()
+    if told.get("SwapTotal") or not 0 < told.get("MemTotal", 0) < LITTLE:
+        return None
+    return told["MemTotal"]
 
 
 def was_ended(status: int | None) -> bool:

@@ -222,12 +222,30 @@ def size(megabytes: int) -> str:
 
 
 def amounts(plan: Plan) -> str:
-    """What the install takes, as a sentence."""
+    """What the install takes, as a sentence, and on a computer with little memory what that means
+    (`comes_late`)."""
     fetched, taken = plan.megabytes()
     unknown = plan.model is not None and plan.model not in MODELS
     said = f"About {size(fetched)} are fetched for it, and {size(taken)} of the disk are taken"
-    return said + (f", and with it the model {plan.model} that the settings name, whose size "
-                   "JobOS does not know." if unknown else ".")
+    said += (f", and with it the model {plan.model} that the settings name, whose size "
+             "JobOS does not know." if unknown else ".")
+    return " ".join(filter(None, [said, comes_late(plan.kinds)]))
+
+
+NEEDS = {"screens": text_engines.NEEDS["rapidocr"], "calls": engines.NEED}
+"""How many bytes of memory have to be free before a recognizer that is installed here begins."""
+
+
+def comes_late(kinds: tuple[str, ...]) -> str | None:
+    """What it means for the words of these kinds that this computer has little memory and no swap,
+    in one sentence for the person who is about to have them read. None on every other computer."""
+    total = memory.little()
+    if total is None:
+        return None
+    need = max(NEEDS[kind] for kind in kinds)
+    return (f"This computer has {size(total // 1_000_000)} of memory and no swap, so the words are "
+            f"read only while {need / memory.GIGABYTE:.1f} GB of it are free: beside a browser "
+            "with many pages that can be hours later, and no recording is lost by it.")
 
 
 def _free(place: Path) -> int | None:
@@ -553,6 +571,9 @@ class Install:
             # The engines speak of a package that is installed, and out of `aside` none is yet.
             return re.sub(" is installed,? and (?=could|reads)", " ", said, count=1) \
                 if said and aside else said
+        if memory.was_ended(status):
+            return ("Linux ended the process that tried the recognizer, because the memory of this "
+                    "computer ran out. With fewer programs open there is more of it.")
         if status < 0:
             what = f"was ended by the signal {signal.Signals(-status).name}"
         else:

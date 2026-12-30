@@ -11,6 +11,7 @@ that. It also says how one server takes the recordings of several computers.
 - [Starting at login](#starting-at-login)
 - [What reads the words](#what-reads-the-words)
   - [A JobOS that uv did not install](#a-jobos-that-uv-did-not-install)
+  - [How much memory it takes](#how-much-memory-it-takes)
 - [More computers](#more-computers)
 
 ```
@@ -472,6 +473,10 @@ that `jobos paths` prints.
 A server that runs finds a new recognizer within half a minute and begins with the newest
 recordings. `jobos update` keeps the recognizers.
 
+They need memory while they work ([below](#how-much-memory-it-takes)). On a computer with less than
+6 GB of it and no swap the question of the setup says what that means for the words, and so does the
+command before it fetches anything.
+
 On Windows nothing can be put beside a JobOS that runs. So the command opens a window for its last
 step, which ends the server and the recorder where an entry for the login had started them, and
 starts them again some seconds later. Leave the window open until it asks for Enter. What you
@@ -518,6 +523,39 @@ installed from: the address of an archive or its path, the path of a clone, or `
 address of a Git repository. Where JobOS cannot tell, it ends as above. Where uv keeps JobOS
 elsewhere than usual, as after an install with `UV_TOOL_DIR` set, the line begins with that variable
 and `UV_TOOL_BIN_DIR`: copy it whole.
+
+### How much memory it takes
+
+This was measured on Debian 13 with Xfce, with one screen of 1,920 by 1,080 pixels:
+
+| What runs | Memory |
+|---|---|
+| the recorder with its encoders | 330 MB |
+| the server | 40 MB |
+| the icon | 60 MB |
+| reading a recording of a screen, with `rapidocr` | up to 590 MB |
+| the same with Tesseract | up to 150 MB |
+| writing down a recording of a call, with the model `small` | up to 720 MB |
+
+The first three run all the time. The others run for one recording at a time, and their memory is
+given back in between.
+
+On Linux the server begins with a recording only where there is room for that: 0.8 GB for one of a
+screen, 0.4 GB with Tesseract, and 1.0 GB for one of a call. What is free of the swap counts as
+well. Until then the recording waits. `jobos words`, `jobos server text JOB`, `jobos server meetings
+JOB` and the page say what it waits for and how much is free. Nothing is lost by it, because the
+recordings are kept, and the server goes on by itself.
+
+On a computer with 4 GB and no swap a browser with a dozen pages left 0.4 GB. The words come there
+once the browser is closed. They come sooner with swap, with a server on another computer, or for
+the screens with [Tesseract](screen-words.md#the-words-on-the-screens).
+
+Where the memory runs out all the same, Linux ends a program. What reads the words has told it to
+be the first, before your browser and your desktop. The recorder and the server go on, and the
+server tries that recording again a quarter of an hour later at the earliest.
+
+Windows and macOS make their swap larger by themselves when the memory runs short, and the server
+does none of this there.
 
 ## More computers
 

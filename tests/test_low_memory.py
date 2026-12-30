@@ -144,6 +144,14 @@ class Figures(Told):
         self.info.write_text(f"MemAvailable: {GB // 1024} kB\n")
         self.assertEqual(memory.free(), GB, "a system that says nothing of a swap")
 
+    def test_a_computer_has_little_with_less_than_six_gigabytes_and_no_swap(self):
+        self.assertIsNone(memory.little(), "a system that does not tell")
+        for total, swap, little in ((4_110_606_336, 0, True), (6_000_000_000 - 1024, 0, True),
+                                    (6_000_000_000 + 1024, 0, False), (4 * GB, 1024, False)):
+            tells(self.info, GB, total=total, swap=swap)
+            with self.subTest(total=total, swap=swap):
+                self.assertEqual(memory.little(), total // 1024 * 1024 if little else None)
+
     @unittest.skipUnless(LINUX, "only Linux has the file")
     def test_linux_tells_them(self):
         with mock.patch.object(memory, "INFO", Path("/proc/meminfo")):

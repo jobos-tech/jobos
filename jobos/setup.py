@@ -1100,7 +1100,8 @@ class Setup:
 
         It is not asked where the server is another computer, because the words are read there, nor
         where nothing is missing, where the command could not install it, or where the disk has too
-        little room for it."""
+        little room for it. On a computer with little memory and no swap the question says what that
+        means for the words."""
         if not local:
             self.terminal.say("The words on the screens and in calls are read on the server's "
                               "computer: `jobos words` says there whether they are.")
@@ -1122,12 +1123,12 @@ class Setup:
             return
         wanted = lacks if self.wants_words else None
         if self.asks and not self.wants_words:
-            offers = list(plans)
+            offers, late = list(plans), words.comes_late(lacks)
             choice = self.terminal.choose(
                 "JobOS can read the words on your screens and write down what is said in your "
                 "calls, so that you and your agent find later what stood there and what was said. "
                 "That is done on this computer alone. What it needs for that is fetched while the "
-                "setup goes on. Shall it?",
+                f"setup goes on. {f'{late} Shall JobOS do that?' if late else 'Shall it?'}",
                 [WORDS_CHOICES[kinds].format(*map(words.size, plans[kinds].megabytes()))
                  for kinds in offers] + ["Not now."])
             wanted = offers[choice] if choice < len(offers) else None

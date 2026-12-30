@@ -55,7 +55,9 @@ whether it is there by now, and every ten minutes for one that is there and cann
 
 With what they need, the two packages take about 400 MB on the disk, and they took up to 590 MB of
 memory while they read, both measured on Debian 13. Not all of them are built for Windows on ARM.
-The models come in the package. JobOS holds them against the package's own checksums first: where
+On Linux a recording waits while there is too little free memory for them, and `jobos server text`
+says how much is free ([How much memory it takes](setup.md#how-much-memory-it-takes)). The models
+come in the package. JobOS holds them against the package's own checksums first: where
 one is missing or damaged, nothing is read and none is fetched, and `jobos server text acme` names
 the command that installs the package again.
 
