@@ -10,7 +10,8 @@ from tests.test_care_records_commands import CommandCase, Keyboard, at, span
 
 EMPTY = ("jobos server delete: error: --client takes the name of a computer of the job; leave the "
          "option out to delete for the whole job\n")
-NOTHING_WAS_THERE = "the server had no recording of that time, and turns away what comes of it later."
+NOTHING_WAS_THERE = ("the server had no recording of that time, and turns away what comes of it "
+                     "later.")
 
 
 class TheComputer(CommandCase):

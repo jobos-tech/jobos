@@ -1,5 +1,5 @@
-"""`jobos uninstall` and the entries that `jobos connect` made in the settings of AI agents: it takes
-them out before the tool goes, and says which stay and how a person takes those out."""
+"""`jobos uninstall` and the entries that `jobos connect` made in the settings of AI agents: it
+takes them out before the tool goes, and says which stay and how a person takes those out."""
 
 import contextlib
 import json
@@ -75,8 +75,8 @@ class Goes(Entries):
                                  ("cursor", "acme", "Cursor (Grok Build)")):
             self.assertIn(f"  the entry `jobos-{job}` in the settings of {name}, "
                           f"{self.home / FILES[agent]}\n", plan)
-        self.assertEqual(self.asked, ["Remove JobOS: JobOS's entries in AI agents, logs and working "
-                                      "files and the tool? [y/N] "])
+        self.assertEqual(self.asked, ["Remove JobOS: JobOS's entries in AI agents, logs and "
+                                      "working files and the tool? [y/N] "])
         self.assertEqual(self.all_there(), before)
 
     def test_a_yes_takes_them_out_and_leaves_all_else_in_the_settings(self):
@@ -117,8 +117,8 @@ class Goes(Entries):
             lines = self.ends(status=1)
         removed = self.group(lines, "Removed:")
         self.assertEqual(removed[0], self.out("cursor"))
-        self.assertTrue(removed[1].startswith("The logs and working files: 1 of 2 are removed from "),
-                        removed)
+        self.assertTrue(removed[1].startswith("The logs and working files: 1 of 2 are removed "
+                                              "from "), removed)
         there = dict.fromkeys(map(str, uninstall._three(self.dirs)))
         self.assertIn("JobOS's directories stay, with everything else that is in them: "
                       f"{uninstall._and(there)}.", self.group(lines, "Kept:"))
@@ -256,8 +256,8 @@ class Stays(Entries):
         left = self.group(self.ends(status=1), "Could not be removed:")
         self.assertEqual(left[0], (
             f"The entry `jobos-acme` could not be taken out of the settings of Gemini CLI, {file}. "
-            "`gemini mcp remove` failed: the disk is on fire, and the entry is still there. To take "
-            "it out yourself, run `gemini mcp remove --scope user jobos-acme`."))
+            "`gemini mcp remove` failed: the disk is on fire, and the entry is still there. To "
+            "take it out yourself, run `gemini mcp remove --scope user jobos-acme`."))
         self.assertEqual((self.became, len(connect.entries(self.dirs))), ([], 1))
         del os.environ["FAKE_AGENT"]
         self.assertIn(self.out("gemini"), self.group(self.ends(), "Removed:"))
@@ -272,8 +272,8 @@ class Stays(Entries):
         listed.symlink_to(there)
         before = file.read_bytes(), there.read_bytes()
         said = (f"The entry `jobos-acme` stays in the settings of Cursor (Grok Build), {file}: "
-                f"taking it out changes JobOS's list of its entries, and {listed} is a link. `jobos "
-                "disconnect acme cursor` takes it out.")
+                f"taking it out changes JobOS's list of its entries, and {listed} is a link. "
+                "`jobos disconnect acme cursor` takes it out.")
         status, out, _ = self.uninstall("--yes")
         plan, _, end = out.partition(NOT_WHOLLY)
         self.assertIn(f"\n{said}\n", plan)
@@ -335,9 +335,9 @@ class Stays(Entries):
         lines = self.ends(status=1)
         self.assertIn(self.out("cursor"), self.group(lines, "Removed:"))
         left = self.group(lines, "Could not be removed:")
-        self.assertTrue(left[0].startswith(f"{connect.entries_file(self.dirs)} stays, because the "
-                                           "system does not let it be removed from its directory: "),
-                        left)
+        self.assertTrue(left[0].startswith(
+            f"{connect.entries_file(self.dirs)} stays, because the system does not let it be "
+            "removed from its directory: "), left)
         self.assertNotIn("jobos-acme", " ".join(left))
         self.dirs.state.chmod(0o700)
         _, out, _ = self.uninstall("--yes")

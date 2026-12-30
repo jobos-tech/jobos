@@ -29,8 +29,8 @@ MISSING = {**READY, "program": None, "version": None, "connected": False,
            "error": "not_installed", "message": "The program chrome-use was not found."}
 
 WORDS = ("Message", "Ada", "Chat A", "Chat B", "@thread", "title of the page")
-"""What the page says, which no command repeats. Each conversation's id has the fifth. Its beginning,
-`19:`, can also be the time that a command prints."""
+"""What the page says, which no command repeats. Each conversation's id has the fifth. Its
+beginning, `19:`, can also be the time that a command prints."""
 
 
 class Case(Served):

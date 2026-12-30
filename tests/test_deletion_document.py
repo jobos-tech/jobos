@@ -1,6 +1,6 @@
 """What the documents say of the deletion of a stretch, held against the code: the names of the
-places where a person looks when something stays, the times that a sentence gives, and the words with
-which a record that comes too late is refused."""
+places where a person looks when something stays, the times that a sentence gives, and the words
+with which a record that comes too late is refused."""
 
 import tempfile
 import unittest

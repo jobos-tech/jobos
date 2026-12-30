@@ -86,7 +86,8 @@ class WhatIsKept(SettingsCase):
         self.settings.all("acme")["others"].append("Sam")
         self.assertEqual(self.settings.all("acme"), UNSET, "one answer is not the next one's")
         self.assertEqual(self.settings.revision("acme"), 0)
-        self.assertEqual([self.settings.changed("acme", name) for name in KINDS], [None] * len(KINDS))
+        self.assertEqual([self.settings.changed("acme", name) for name in KINDS],
+                         [None] * len(KINDS))
 
     def test_a_setting_is_set_changed_cleared_and_each_leaves_one_line_without_its_value(self):
         other = {"zone": "UTC", "description": "Another", "person": "Kim", "others": ["K."]}

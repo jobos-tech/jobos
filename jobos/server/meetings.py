@@ -67,8 +67,8 @@ of digital silence, and a second has 50. Recorders on Debian, macOS and Windows 
 45,176."""
 
 COMMON = 24
-"""A size of more than twice `SILENCE` is taken for that of silence once so many files have it, which
-is two hours of them. Those of a call or of music differ by tens of thousands of bytes."""
+"""A size of more than twice `SILENCE` is taken for that of silence once so many files have it,
+which is two hours of them. Those of a call or of music differ by tens of thousands of bytes."""
 
 WHOLE_SHARE = 0.9
 """A segment counts toward the floor only if it is at least this share of a period long. A
