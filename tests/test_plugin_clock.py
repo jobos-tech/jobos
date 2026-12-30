@@ -44,6 +44,15 @@ computer's time is a few seconds ahead of the server's."""
 AT = JOBS.change + 7 * HOUR + 17 * MINUTE + 5
 """17 minutes past ten by the job's clock, on the day before."""
 
+TASK = {"id": 12, "state": "yours", "why": "", "who": "you", "whom": "", "title": "Ben Sample",
+        "author": "Ben Sample", "message": f"{AT}000", "text": "Does QF hold?", "what": "",
+        "missing": "", "to_do": "", "by": None, "draft": None,
+        "own": {"sent": 1000 * (AT + 60), "text": "I'll look."}}
+"""What the server's list says of a task, as far as the tool reads it."""
+
+WEEKDAY = "%A %Y-%m-%d %H:%M"
+"""How the time of a message is written."""
+
 TWICE = JOBS.change - 30 * MINUTE, JOBS.change + 30 * MINUTE
 """The two moments at which the job's clock shows half past two on that day."""
 
@@ -173,7 +182,16 @@ def each_tool(case, now):
             {"work": {"day": [today]},
              "written": {"writer": "unattended", "day": today, "names": [], "left": []}},
             {"today": today, "job": "acme", "day": today, "named": [], "refused": [],
-             "list": listed})}
+             "list": listed}),
+        "jobos_tasks": (
+            {}, {JOB + "/tasks": (200, {"tasks": [TASK], "aside": {}, "last": NOW,
+                                        "as": "chat"})},
+            {"tasks": {"state": ["open"], "as": ["chat"]}},
+            {"today": today, "job": "acme", "tasks": [{
+                "task": 12, "from": "Ben Sample", "sent": shown(case, AT, WEEKDAY),
+                "asks": "Does QF hold?", "state": "the person's to do", "wrote": {
+                    "sent": shown(case, AT + 60, WEEKDAY), "text": "I'll look."}}],
+             "note": f"The chats were last read on {shown(case, NOW, WEEKDAY)}."})}
 
 
 class Clocks(Noting, Beside):
@@ -329,9 +347,10 @@ class TheHourThatComesTwice(Clocks):
             more = {"jobos_activity": {"from": at, "to": JOBS.written(moment + 60, ISO)},
                     "jobos_screen": {"at": at}}
             for name, args in EVERY_TOOL:
-                if name in ("jobos_add_statements", "jobos_work", "jobos_name_work"):
-                    # The first answers with a day and with no time. The others write their times
-                    # into a text, which `tests/test_work_plugin.py` holds.
+                if name in ("jobos_add_statements", "jobos_work", "jobos_name_work", "jobos_tasks"):
+                    # The first answers with a day and with no time. The next two write their times
+                    # into a text, which `tests/test_work_plugin.py` holds, and the last one with
+                    # the day of the week.
                     continue
                 with self.subTest(tool=name, at=at):
                     given = self.by_the_plugin(name, more.get(name, args))
@@ -346,6 +365,15 @@ class TheHourThatComesTwice(Clocks):
                         more[name]["to"] if (name, key) == ("jobos_activity", "to") else at
                         for key in times})
                     self.assertTrue(times)
+
+    def test_a_message_in_it_has_its_offset(self):
+        first, second = TWICE
+        task = TASK | {"message": f"{first}000", "own": {"sent": 1000 * second, "text": "Yes."}}
+        self.anew({JOB + "/tasks": (200, {"tasks": [task], "aside": {}, "last": NOW,
+                                          "as": "chat"})})
+        [one] = self.by_the_plugin("jobos_tasks", {})["tasks"]
+        self.assertEqual([one["sent"], one["wrote"]["sent"]],
+                         [JOBS.written(moment, WEEKDAY + " ") for moment in TWICE])
 
     def test_an_argument_in_it_is_refused_without_its_offset_and_with_both_ways_to_write_it(self):
         time, day = shown(JOBS, TWICE[0], "%H:%M"), JOBS.day

@@ -20,6 +20,7 @@ provides_tools:
   - jobos_add_statements
   - jobos_work
   - jobos_name_work
+  - jobos_tasks
 config_schema:
   job:
     type: str

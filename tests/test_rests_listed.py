@@ -142,8 +142,10 @@ class TheRequest(Case):
                 self.assertEqual(given["tasks"], self.listed(state or None))
                 self.assertTrue(given["tasks"])
                 _, whole = self.ask("GET", f"{LIST}?{asked}", OWNER)
-                self.assertEqual({key: given[key] for key in ("aside", "last")},
-                                 {key: whole[key] for key in ("aside", "last")})
+                # An older server passes over the word, and an agent has to see that.
+                self.assertEqual({key: given[key] for key in given if key != "tasks"},
+                                 {"as": "chat", **{key: whole[key] for key in ("aside", "last")}})
+                self.assertEqual(set(whole), {"tasks", "aside", "last"})
 
     def test_the_page_and_the_commands_have_it_as_it_was_read(self):
         for query in ("", "?state=open"):

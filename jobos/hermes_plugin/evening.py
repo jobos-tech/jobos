@@ -99,7 +99,9 @@ or with none, was paused by the person and stays paused."""
 
 SCREENS = ("jobos_activity", "jobos_search", "jobos_screen", "jobos_work", "jobos_name_work")
 """The tools that give an agent something of a recorded screen, its words or its picture. Every
-tool that does has to stand here, which a test holds to the source of the plugin."""
+tool that does has to stand here, which a test holds to the source of the plugin. One is missing:
+a task can have a passage of a screen on which its reply rests, and `jobos_tasks` leaves that out by
+itself (`no_screens` in `register`), because the pass needs the rest."""
 
 REFUSED = ("The daily pass of this agent is set to work without the screens, so this tool does not "
            "answer in it. Write the record of the day from the times of the recordings, which "

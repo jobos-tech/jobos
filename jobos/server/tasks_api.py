@@ -25,7 +25,10 @@ through its tools. It asks at the owner's addresses, behind the listener's gate 
                                                  (`Tasks.aside`), and `last`, when messages
                                                  of the job were last read (`Tasks.last`).
                                                  With `as=chat` they are for an agent, without
-                                                 what is secret in their texts (`rests.listed`)
+                                                 what is secret in their texts (`rests.listed`),
+                                                 and the answer says `as` as well: an older server
+                                                 passes over the word, and gives them as they were
+                                                 read
     GET  /v1/owner/jobs/<job>/tasks/<id>         one task, whole (`Tasks.task`)
     GET  /v1/owner/jobs/<job>/tasks/<id>?as=chat what an agent in a chat is given of it, before it
                                                  writes a reply (`drafts.for_chat`)
@@ -129,9 +132,11 @@ def owner(handler, method: str, path: str, query: str) -> tuple[int, dict] | Non
         if match:
             job, for_chat = store.job(match.group(1))["slug"], _for_chat(query)
             found = kept.tasks(job, _asked(query, "state"))
+            beside = {"aside": kept.aside(job), "last": kept.last(job)}
             if for_chat:
-                found = rests.listed(store, job, found, tasks.PREVIEW)
-            return 200, {"tasks": found, "aside": kept.aside(job), "last": kept.last(job)}
+                return 200, {"tasks": rests.listed(store, job, found, tasks.PREVIEW), **beside,
+                             "as": "chat"}
+            return 200, {"tasks": found, **beside}
         match = _TASK.fullmatch(path)
         if match:
             job = store.job(match.group(1))["slug"]

@@ -207,7 +207,7 @@ class Install(unittest.TestCase):
         self.assertEqual(self.tree(target), [
             "__init__.py", "clock.py", "evening.py", "following.py", "memory.py", "plugin.yaml",
             "schemas.py", "section.py", "skills/evening/SKILL.md", "skills/meeting/SKILL.md",
-            "statements.py", "tools.py", "usage.py", "words.py", "work.py"])
+            "statements.py", "tasks.py", "tools.py", "usage.py", "words.py", "work.py"])
         for name in self.tree(target):
             self.assertEqual((target / name).read_bytes(), (source / name).read_bytes(), name)
         self.assertEqual(json.loads((self.root / "enabled.json").read_text()), ["jobos"])

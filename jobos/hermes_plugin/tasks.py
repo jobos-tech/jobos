@@ -1,0 +1,226 @@
+"""The tasks of a job in the tools: what others ask of the person in their work chats.
+
+A reader delivers the messages of the chats, and the server makes a task of each one that asks
+something of the person. `tell` lists the tasks, or gives one whole: the message with the talk
+around it, where the task stands, the reply that is there, and what is known of the matter.
+
+An agent is given the words of a chat without what is secret in them, which the server leaves out
+where it is asked `as=chat`. An older one passes over that and gives them as they were read. So
+nothing is taken from an answer that does not show that it is for an agent.
+
+The server takes a reply to the conversation that its writer was given, and to no other: somebody
+may have written there since, or a message was edited. With each task it says what that was, and
+with the reply it is told that again. `GIVEN` keeps it, so that no model has to carry it from the
+one tool to the other.
+"""
+
+from __future__ import annotations
+
+import functools
+import json
+import threading
+from typing import Iterable
+
+from . import tools
+from .clock import Clock
+from .tools import No, Server, answering, dated
+
+LISTS = {"open": "Nothing is open.", "answered": "Nothing was set aside in the last 24 hours."}
+"""The lists that can be asked for, each with what is said of one that has nothing."""
+
+NEVER_READ = "No chat of this job was read yet, so nobody knows what was asked there."
+
+FIRST = ("you", "nobody", "agent", "other")
+"""Who has a task, by the server's word for it, in the order of the list. Those that the person has
+come first, and then those that nobody has looked at."""
+
+STATES = {"new": "nobody has looked at it yet", "working": "an agent works on it",
+          "ready": "a reply is ready", "yours": "the person's to do",
+          "waiting": "the person waits for somebody", "aside": "set aside"}
+"""Where a task stands, by the server's word for it. An agent would take `yours` for its own."""
+
+WHY = {"own_words": "the person wrote in that chat after it", "short": "it has a word or two"}
+"""Why a task is among those of `answered`, by the server's word for it."""
+
+NO_WORDS = "(no words: a picture, a file or a quote)"
+"""What is said of a message that has none."""
+
+ROOM, REPLY = 12_000, 300
+"""How many characters the tasks of a list have together, as they are given out, and how many a
+reply has there. One task by itself has its reply whole."""
+
+TIME = "%A %Y-%m-%d %H:%M"
+"""How the time of a message is written, with the day of the week, by which people name a day. The
+server writes those around one task in the same way."""
+
+FOR_AGENT = {"as": "chat"}
+"""What a question for tasks has beside the rest."""
+
+OLDER = ("This JobOS server does not hand the tasks of a job to an agent yet. `jobos update` on "
+         "its computer brings it up to date.")
+
+GIVEN: dict[tuple[str, str, int], str] = {}
+"""What the server said of a conversation as it was when a task of it was given, the newest last: by
+the chat of the agent, the job and the number of the task."""
+
+MOST_GIVEN = 500
+"""How many of them are kept."""
+
+GIVING = threading.Lock()
+"""Held while `GIVEN` is changed or gone through. Calls can run beside each other."""
+
+
+@answering
+def tell(settings: dict, args: dict) -> dict:
+    """`jobos_tasks`."""
+    return dated(functools.partial(_told, settings))(settings, args)
+
+
+def _told(settings: dict, server: Server, clock: Clock, args: dict) -> dict:
+    asked, which = args.get("task"), args.get("list") or "open"
+    if asked:
+        number = tools._number(asked)
+        if not number:
+            raise No(f"`task` is {asked!r}, which is not the number of a task.")
+        return _whole(settings, server, clock, number)
+    if not isinstance(which, str) or which not in LISTS:
+        raise No(f"`list` is {which!r}, and can be `open` or `answered`.")
+    return {"job": server.job} | _list(server, clock, which)
+
+
+def _shown(answer: bytes, mark: str) -> dict:
+    """An answer of the server that shows by the key `mark` that it is for an agent."""
+    found = json.loads(answer)
+    if mark not in found:
+        raise No(OLDER)
+    return found
+
+
+# Several tasks
+
+def _list(server: Server, clock: Clock, which: str) -> dict:
+    try:
+        found = _shown(server.about_job("tasks", state=which, **FOR_AGENT), "as")
+    except No as no:
+        if no.more.get("code") != "not_found":
+            raise
+        raise No(OLDER) from None
+    ones = [_entry(one, clock) for one in sorted(
+        found["tasks"], key=lambda one: (*FIRST, one["who"]).index(one["who"]))]
+    told, room = [], ROOM
+    for one in ones:
+        room -= len(tools.as_text(one))
+        if room < 0:
+            break
+        told.append(one)
+    if found["last"] is None:
+        return {"tasks": told, "note": NEVER_READ}
+    said = [f"The chats were last read on {clock.written(found['last'], TIME)}."]
+    if len(told) < len(ones):
+        said.insert(0, f"There is no room here for {len(ones) - len(told)} more.")
+    elif not ones:
+        said.insert(0, LISTS[which])
+    return {"tasks": told, "note": " ".join(said)}
+
+
+def _entry(one: dict, clock: Clock) -> dict:
+    """A task as a list has it. The id of a message is the time at which it was sent."""
+    own = one["own"]
+    return _kept({
+        "task": one["id"], "from": one["author"],
+        "chat": one["title"] if one["title"] != one["author"] else "",
+        "sent": clock.written(int(one["message"]) / 1000, TIME),
+        "asks": one["what"] or one["text"] or NO_WORDS, **_stands(one), "what": None,
+        "reply": _cut(one["draft"] or ""),
+        "wrote": own and {"sent": clock.written(own["sent"] / 1000, TIME), "text": own["text"]}})
+
+
+def _stands(one: dict) -> dict:
+    """Where a task stands. What `jobos_settle` can store of it has the same names here."""
+    state = STATES.get(one["state"], one["state"])
+    return {"state": f"{state}: {WHY.get(one['why'], one['why'])}" if one["why"] else state,
+            "waits_for": one["whom"],
+            **{key: one[key] for key in ("what", "missing", "to_do", "by")}}
+
+
+def _kept(told: dict) -> dict:
+    """What has something to say."""
+    return {key: value for key, value in told.items() if value}
+
+
+def _cut(text: str) -> str:
+    return text if len(text) <= REPLY else text[:REPLY - 3] + "..."
+
+
+# One task
+
+def _whole(settings: dict, server: Server, clock: Clock, number: int) -> dict:
+    """What an agent is given before it writes a reply. The server puts it together, and says the
+    times of the talk by the clock of the job."""
+    try:
+        found = _shown(server.about_job("tasks/" + str(number), **FOR_AGENT), "seen")
+    except No as no:
+        if no.more.get("code") != "not_found":
+            raise
+        _list(server, clock, "open")        # which says so of a server that has no tasks
+        raise No(f"This job has no task {number}.") from None
+    _keep(settings, server.job, {number, *(one["number"] for one in found["tasks"])},
+          found.pop("seen"))
+    resting = functools.partial(_resting, settings, server, clock)
+    stands = found["stands"]
+    found["stands"] = _kept(_stands(stands) | {"rests_on": resting(stands["rests_on"])})
+    beside = {"drafts": [_kept({"label": one["label"], "text": one["text"],
+                                "stands_nowhere": one["loose"]}) for one in found.pop("drafts")],
+              "rests_on": resting(found.pop("rests_on")), "word": found.pop("word")}
+    return found | _kept(beside)
+
+
+def _resting(settings: dict, server: Server, clock: Clock, things: list[dict]) -> list[dict]:
+    """What a reply or a result rests on, each as `jobos_settle` takes it: the person can ask for
+    another reply in a chat that knows nothing of this one."""
+    if settings.get("no_screens"):
+        things = [one for one in things if one["kind"] != "screen"]
+    return [_kept({
+        "from": one["kind"], "id": one["note"] or one["statement"] or _meeting(server, one),
+        "title": one["title"], "at": _at(one, clock), "quote": one["quote"]}) for one in things]
+
+
+def _at(one: dict, clock: Clock) -> str | None:
+    """When it was said or stood there. A picture is found again by its exact moment."""
+    if one["at"] is None:
+        return None
+    if one["kind"] == "screen":
+        return tools._exactly(tools._in_seconds(float(one["at"])), clock)
+    return tools._local(one["at"], clock)
+
+
+def _meeting(server: Server, one: dict) -> str | None:
+    """The identifier of the meeting in which something was said. The server keeps the computer and
+    the moment, because a transcript can be made anew and a meeting found anew."""
+    if one["kind"] != "meeting":
+        return None
+    found = json.loads(server.about_job("meetings", handed_on=False, open=1,
+                                        start=int(one["at"]) - 24 * 3600, end=int(one["at"]) + 1))
+    return next((meeting["id"] for meeting in found["meetings"]
+                 if meeting["client"] == one["client"] and meeting["end"] >= one["at"]), None)
+
+
+# What a chat was given
+
+def _keep(settings: dict, job: str, numbers: Iterable[int], was: str) -> None:
+    """Keep what the server said of the conversation of these tasks, for the chat of this call."""
+    with GIVING:
+        for number in numbers:
+            key = (settings.get("chat", ""), job, number)
+            GIVEN.pop(key, None)
+            GIVEN[key] = was
+        while len(GIVEN) > MOST_GIVEN:
+            del GIVEN[next(iter(GIVEN))]
+
+
+def seen(settings: dict, job: str, numbers: list[int]) -> str | None:
+    """What the server said when the chat of this call was given one of these tasks last. None where
+    it was given none of them."""
+    with GIVING:
+        return next((was for (chat, of, number), was in reversed(GIVEN.items())
+                     if (chat, of) == (settings.get("chat", ""), job) and number in numbers), None)

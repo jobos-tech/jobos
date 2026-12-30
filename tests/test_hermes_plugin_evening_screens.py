@@ -96,7 +96,8 @@ class InHermes(Beside):
             JOB + "/meetings/m": (200, {"meeting": MEETING, "turns": []}),
             JOB + "/notes": (200, {"notes": [], "more": False}), JOB + "/work": worked(),
             ("POST", JOB + "/work/names"): (200, {"names": [], "day": worked()[1]}),
-            JOB + "/settings": (200, {"switches": [{"name": "name_work", "on": True}]})}
+            JOB + "/settings": (200, {"switches": [{"name": "name_work", "on": True}]}),
+            JOB + "/tasks": (200, {"tasks": [], "aside": {}, "last": T, "as": "chat"})}
         self.now = T + 0.75
         patch = mock.patch.object(tempfile, "tempdir", str(self.where))
         patch.start()
@@ -336,12 +337,13 @@ class Written:
 
 
 NO_SCREEN = {"jobs", "clients", "clock", "deletions", "timeline", "meetings", "said", "notes",
-             "statements"}
+             "statements", "tasks"}
 """What the server is asked for that gives nothing of a screen: names, times, what was said, what
 was written down, and the time that it is by the clock of the job. `said` finds words in the
 transcripts of the meetings and nowhere else, which `test_hermes_plugin_words_said` holds with the
 same words on a screen. A statement rests on words of a meeting or of a document, or on what the
-person said."""
+person said. A task has what colleagues wrote. Its reply can rest on a passage of a screen, which
+`jobos_tasks` leaves out in a pass without the screens (`test_replies_plugin_tasks`)."""
 
 
 class TheList(unittest.TestCase):
@@ -384,7 +386,8 @@ class TheList(unittest.TestCase):
                 "jobos_remember": {"meetings", "notes"},
                 "jobos_add_statements": {"statements"},
                 "jobos_work": {"work", "clients", "settings", "text"},
-                "jobos_name_work": {"work", "clients", "settings", "text"}}.items():
+                "jobos_name_work": {"work", "clients", "settings", "text"},
+                "jobos_tasks": {"tasks", "meetings"}}.items():
             with self.subTest(tool=name):
                 self.assertEqual(asks[name], expected | {"clock"})
 

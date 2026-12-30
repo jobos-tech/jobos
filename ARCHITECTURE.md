@@ -3741,10 +3741,11 @@ as text, and the section is empty.
 Of the table's rows, three exist: the tools, one piece of recurring work, and the message with which
 that work ends. The tools are `jobos_computers`, `jobos_timeline`, `jobos_activity`, `jobos_search`,
 `jobos_screen`, `jobos_meetings`, `jobos_said`, `jobos_transcript`, `jobos_recall`,
-`jobos_remember`, `jobos_add_statements`, `jobos_work` and `jobos_name_work`. Those that write are
-`jobos_remember`, `jobos_add_statements` and `jobos_name_work`: through the owner API the first
-writes notes of the job, the second new statements and the third what the time of a day went to, and
-none of them anything else. The others read what the server has and change nothing there.
+`jobos_remember`, `jobos_add_statements`, `jobos_work`, `jobos_name_work` and `jobos_tasks`. Those
+that write are `jobos_remember`, `jobos_add_statements` and `jobos_name_work`: through the owner API
+the first writes notes of the job, the second new statements and the third what the time of a day
+went to, and none of them anything else. The others read what the server has and change nothing
+there.
 What a tool returns becomes part of the agent's conversation, and so it goes to the model provider
 that the profile uses, as everything does that an agent reads.
 
