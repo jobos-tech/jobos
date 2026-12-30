@@ -443,6 +443,9 @@ BROWSERS = [
             [["private", HERE, "Mail"], ["private", THERE, "News"]]),
     browser("where one is closed meanwhile the answer counts for nothing",
             [[MAIL, NEWS], [NEWS], [NEWS], [NEWS]], None),
+    browser("a place is told by its edges: the top, the left, the bottom and the right one",
+            [[[NORMAL, [300, 120, 1100, 780], "News"]]] * 4,
+            [["ordinary", [300, 120, 1100, 780], "News"]]),
     browser("a browser without a window has none", [[]] * 4, []),
 ]
 
