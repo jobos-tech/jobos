@@ -25,8 +25,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from jobos import about, autostart, cli, files, paths, setup, update, words
+from jobos import about, autostart, cli, files, own_files, paths, setup, update, words
 from jobos.client import pairing
+from jobos.client.recorder import supervisor
 from jobos.server import engines, run, text_engines
 from jobos.server.store import Store
 from tests.test_about import installed
@@ -487,6 +488,40 @@ class Installs(Beside):
         self.assertEqual(self.run_command("install", "calls")[0], 0)
         self.assertEqual(self.asked()[-1][2:5], ["--offline", "--python", "3.13"])
 
+    def test_what_a_killed_one_left_goes_with_the_next(self):
+        """However young it is: the system gave up the lock when that one ended."""
+        (self.dirs.state / "words-abcd_123" / "rapidocr").mkdir(parents=True)
+        (self.dirs.state / "words-of-somebody").mkdir()
+        self.assertEqual(self.run_command("install")[0], 0)
+        self.assertEqual([path.name for path in self.dirs.state.glob("words-*")],
+                         ["words-of-somebody"])
+
+    def test_only_one_works_at_a_time(self):
+        """Another one that works in its directory keeps that and its log."""
+        self.puts("rapidocr", "onnxruntime")
+        self.holds('{ name = "rapidocr", specifier = "==3.10.1" }', '{ name = "onnxruntime" }')
+        theirs, log = self.dirs.state / "words-abcd_123", self.dirs.state / "words.log"
+        theirs.mkdir(parents=True)
+        log.write_text("theirs", encoding="utf-8")
+        with supervisor.claim(self.dirs.state, words.LOCK):
+            code, out, err = self.run_command("install")
+        self.assertEqual((code, err), (1, (
+            "jobos: another `jobos words install` or a setup does the same on this computer now. "
+            "Nothing was begun beside it, and `jobos words` says how both stand once it has "
+            "ended.\n")))
+        self.assertEqual((self.asked(), theirs.is_dir(), log.read_text(encoding="utf-8")),
+                         ([], True, "theirs"))
+        self.assertEqual(self.run_command("install")[0], 0)
+
+    def test_the_uninstall_knows_everything_that_the_install_writes(self):
+        """Also the directory that is left where the command was killed."""
+        self.assertEqual(self.run_command("install")[0], 0)
+        first = (self.tmp / "asked").read_text(encoding="utf-8").splitlines()[0]
+        Path(json.loads(first)[3], "rapidocr").mkdir(parents=True)
+        found = {Path(one.path).name: one.what for one in own_files.walk(self.dirs)}
+        self.assertEqual(found["words.log"], own_files.Class.WORKING)
+        self.assertNotIn(own_files.Class.UNKNOWN, found.values(), found)
+
     def test_an_update_keeps_what_was_installed(self):
         """`jobos update` asks uv to upgrade JobOS. An install that does not name them would
         remove them."""
@@ -667,6 +702,7 @@ class BrokenOff(Beside):
                 if work.done.wait(0.01):
                     raise AssertionError(f"there was no step {step}")
             self.work = work
+            self.held = supervisor.claimed(self.dirs.state, words.LOCK)
             raise KeyboardInterrupt
 
         with mock.patch.object(words, "follow", follow), \
@@ -700,6 +736,7 @@ class BrokenOff(Beside):
             "\njobos: the install was broken off. What reads the words is beside JobOS by now, and "
             "`jobos words install` tries it.\n")))
         self.assertEqual(len(self.asked()), 2, "uv was not cut off and asked once more")
+        self.assertIs(self.held, True, "nobody else begins until the second step is done")
         self.assertTrue((self.site / "rapidocr").is_dir())
         self.assertIn("rapidocr", (self.tool / "uv-receipt.toml").read_text("utf-8"))
         self.assertEqual(self.run_command()[0], 0)

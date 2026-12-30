@@ -36,7 +36,6 @@ import sys
 import sysconfig
 import tempfile
 import threading
-import time
 import wave
 from pathlib import Path
 from typing import Callable, Iterator, NamedTuple
@@ -71,8 +70,9 @@ KEEP_FREE = 5000
 """How many millions of bytes stay free beside what is fetched. The recordings need the disk too,
 and a full one costs them."""
 
-STALE_SECONDS = 86400
-"""How old a directory of an earlier install is that nobody works in any more."""
+LOCK = "words.lock"
+"""The file in the state directory that an install holds a lock on. The system gives the lock up
+however the install ends, so that what a killed one left can be told from what another one uses."""
 
 END_SECONDS = 10
 """How long a process that was told to end has for it."""
@@ -388,17 +388,25 @@ class Install:
     # The first step.
 
     def begin(self, places: bool) -> None:
-        """Take the first step in a thread, and the second as well where `places` says so."""
+        """Take the first step in a thread, and the second as well where `places` says so. Only one
+        install at a time does that."""
+        from jobos.client.recorder import supervisor
+
         def work() -> None:
             try:
-                self.fetch()
-                if places and not self.stopped:
-                    self.place()
+                with supervisor.claim(self.dirs.state, LOCK):
+                    try:
+                        self.fetch()
+                        if places and not self.stopped:
+                            self.place()
+                    finally:
+                        self._sweep()
+            except supervisor.AlreadyRunning:
+                self.failures = dict.fromkeys(self.plan.kinds, AT_IT)
             except Exception as error:
                 why = _refusal(error) if isinstance(error, OSError) else engines._said(error)
                 self.failures = {**dict.fromkeys(self.plan.kinds, why), **self.failures}
             finally:
-                self._sweep()
                 self.done.set()
 
         self._thread = threading.Thread(target=work, name="words", daemon=True)
@@ -407,7 +415,6 @@ class Install:
     def fetch(self) -> None:
         """Lay the packages out aside and try each recognizer there. Nothing of JobOS changes."""
         try:
-            self._sweep()
             self.log.write_bytes(b"")
             if self.plan.lacks:
                 self.aside = Path(tempfile.mkdtemp(prefix="words-", dir=self.dirs.state))
@@ -439,14 +446,13 @@ class Install:
             _end(child)
         if self._thread is not None:
             self._thread.join()
-        self._sweep()
 
     def _sweep(self) -> None:
-        """Remove the directory of this install, and those of others that nobody ended."""
-        for old in self.dirs.state.glob("words-*"):
-            with contextlib.suppress(OSError):
-                if old == self.aside or time.time() - old.stat().st_mtime > STALE_SECONDS:
-                    shutil.rmtree(old, ignore_errors=True)
+        """Remove the directory of this install, and that of one that was killed. While this one
+        holds the lock there is no other. Eight characters are what `tempfile` puts behind the
+        prefix, and a directory with another name is not one of these."""
+        for left in self.dirs.state.glob("words-????????"):
+            shutil.rmtree(left, ignore_errors=True)
 
     def _run(self, words: list[str], line: Callable[[str], None], environment: dict | None = None,
              given: str | None = None, ends: bool = True) -> int:
@@ -755,6 +761,9 @@ def in_a_window() -> bool:
 
 UNTOUCHED = "Nothing of JobOS was changed, and what runs goes on."
 
+AT_IT = ("another `jobos words install` or a setup does the same on this computer now. Nothing was "
+         "begun beside it, and `jobos words` says how both stand once it has ended.")
+
 
 def follow(work: Install, terminal) -> None:
     """Say each step as it begins, and how far the work is, until it is done."""
@@ -773,6 +782,9 @@ def outcome(work: Install, terminal) -> int:
     from jobos import update
 
     lacks, failures, ready = work.plan.lacks, work.failures, work.ready()
+    if AT_IT in failures.values():
+        print(f"jobos: {AT_IT}", file=sys.stderr)
+        return 1
     works = [kind for kind in work.plan.kinds if kind not in failures and kind not in ready]
     for stand in stands(work.settings, work.dirs):
         if stand.kind in works:

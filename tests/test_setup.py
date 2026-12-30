@@ -392,9 +392,9 @@ class OnOneComputer(Computer):
         self.assertNotIn("Starting the", out, "what a question said is not said again")
         self.assertNotIn("Waiting for the recorder", out, "it recorded at the first look")
 
-    def test_the_commands_for_afterward_end_with_the_page_that_shows_a_day(self):
-        """The timeline says when the job was recorded and the page shows it. Both are
-        named, each with what it is for, and the page last."""
+    def test_the_commands_for_afterward_end_with_the_page_of_a_day_and_the_words(self):
+        """The timeline says when the job was recorded and the page shows it. Both are named, each
+        with what it is for. The command for the words is the last, where nothing reads them yet."""
         _, out, _ = self.first_run(job="Acme Ltd", yes=True, wait=False)
         rows = out[out.index("What you may need afterward:"):].splitlines()[1:]
         self.assertEqual([" ".join(row.split()) for row in rows], [

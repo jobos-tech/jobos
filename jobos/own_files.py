@@ -158,7 +158,9 @@ TABLE: dict[str, tuple[Row, ...]] = {
         _replaced(r"server\.json", Class.WORKING),
         Row(r"(?:server|client|icon)\.log(?:\.1)?", Class.WORKING),
         _replaced(r"(?:server|client|icon)\.log\.pid", Class.WORKING),
-        Row(r"(?:recorder|transcribe)\.log", Class.WORKING),
+        Row(r"(?:recorder|transcribe|words)\.log|words\.lock", Class.WORKING),
+        # Where `jobos words install` lays packages out. One that was killed leaves it.
+        _filled("words-[a-z0-9_]{8}", Class.WORKING),
         # One for each recording that is heard. An older JobOS made one for a whole meeting.
         _directory("transcribe", Class.WORKING,
                    _filled(rf"{_CLIENT}-{_SEGMENT}|{_JOB}-{_MEETING}", Class.WORKING)),
