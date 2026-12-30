@@ -296,6 +296,32 @@ class WrongForms(Case):
             self.refused(f"Entry 1 of `correct`: {said}", correct=[
                 {"piece": 14, "title": "Rules", **more}])
 
+    def test_a_yes_or_no_that_is_neither(self):
+        said = "`{}` is true or false."
+        for given in ("yes", "no", "", "1", "none", 1, 0, [], {}, [True]):
+            self.refused(f"Entry 2 of `work`: {said.format('out')}", work=[
+                {"stretches": ["10:09"], "piece": 14}, {"stretches": ["09:02"], "out": given}])
+            self.refused(f"Entry 1 of `correct`: {said.format('no_work')}", correct=[
+                {"piece": 14, "title": "Rules", "no_work": given}])
+
+    def test_a_yes_or_no_as_a_text_is_what_it_says(self):
+        self.name(*NAMED)
+        for no in (False, "false", "False", " FALSE "):
+            with self.subTest(no=no):
+                answer = self.name({"stretches": ["10:09"], "piece": 14, "out": no},
+                                   correct=[{"piece": 14, "title": f"Rules {no!r}", "no_work": no}])
+                self.assertEqual((answer["named"], answer["corrected"]), ([{"piece": 14}], [14]))
+                self.assertEqual({row["id"]: row["counts"] for row in self.held("work")}[14], 1)
+        for yes in (True, "true", "True", " TRUE "):
+            with self.subTest(yes=yes):
+                self.name({"stretches": ["10:09"], "piece": 14}, correct=[
+                    {"piece": 14, "no_work": "false"}])
+                answer = self.name({"stretches": ["10:09"], "out": yes},
+                                   correct=[{"piece": 14, "no_work": yes}])
+                self.assertEqual((answer["named"], answer["corrected"]), ([{"out": True}], [14]))
+                self.assertEqual(self.has("10:09"), {"10:09": (None, "chat")})
+                self.assertEqual({row["id"]: row["counts"] for row in self.held("work")}[14], 0)
+
     def test_a_correction_that_changes_nothing(self):
         for one in (None, "14", [], {}, {"piece": 14}, {"piece": 14, "title": ""},
                     {"title": "Rules"}, {"piece": 0, "title": "Rules"},

@@ -736,16 +736,15 @@ def _to_give(one: dict) -> dict:
     if not times or not all(map(TIME.fullmatch, times)):
         raise No("`stretches` is a list of the times at which they begin, such as 09:02.")
     entry = {"piece": _piece_in(one, "piece"), "title": _text_in(one, "title"),
-             "sentence": _text_in(one, "sentence"), "out": bool(one.get("out"))}
+             "sentence": _text_in(one, "sentence"), "out": _yes_in(one, "out")}
     return {"stretches": times, **{key: value for key, value in entry.items() if value}}
 
 
 def _to_correct(one: dict) -> dict:
     """An entry of `correct`."""
     entry = {"piece": _piece_in(one, "piece"), "title": _text_in(one, "title"),
-             "into": _piece_in(one, "into"), "no_work": one.get("no_work")}
-    if not entry["piece"] or not (entry["title"] or entry["into"]
-                                  or isinstance(entry["no_work"], bool)):
+             "into": _piece_in(one, "into"), "no_work": _yes_in(one, "no_work")}
+    if not entry["piece"] or not (entry["title"] or entry["into"] or entry["no_work"] is not None):
         raise No("it has `piece`, the number of a piece of work, and what is to change: `title`, "
                  "`into` or `no_work`.")
     return entry
@@ -766,6 +765,17 @@ def _text_in(one: dict, key: str) -> str:
     if given is not None and not isinstance(given, str):
         raise No(f"`{key}` is a text.")
     return given or ""
+
+
+def _yes_in(one: dict, key: str) -> bool | None:
+    """A yes or no that an entry has, also where it is written as a text, and None where it has
+    none. A text that is neither would count as a yes in Python."""
+    given = one.get(key)
+    if isinstance(given, str):
+        given = {"true": True, "false": False}.get(given.strip().lower(), given)
+    if given is not None and not isinstance(given, bool):
+        raise No(f"`{key}` is true or false.")
+    return given
 
 
 def _entry(one: dict, listing: Listing, writer: str) -> dict:
