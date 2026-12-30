@@ -95,10 +95,10 @@ window and ends about one and a half seconds after it. Windows goes on drawing a
 when it has gone, and JobOS records no picture that could still show it.
 
 So minimize or close your password manager when you have what you need. While it stands open in a
-corner, nothing else that you do is in the picture either, and from ten minutes on that time is
-missing in the hours of your work ([What is counted](work.md#what-is-counted)). A window that is
-minimized, wholly behind other windows, on another virtual desktop or on a monitor that is not
-recorded makes nothing gray.
+corner, nothing else that you do is in the picture either. In the hours of your work that time
+counts, also while you are away, and without a word on what was open ([What is
+counted](work.md#what-is-counted)). A window that is minimized, wholly behind other windows, on
+another virtual desktop or on a monitor that is not recorded makes nothing gray.
 
 The picture is gray as well while Windows shows the open windows in small, because the application
 can be one of them, also while it is minimized. That is so with Alt+Tab, in the task view and over a
@@ -121,10 +121,10 @@ the window and ends about three quarters of a second after it. Many desktops let
 gone fade out, and JobOS records no picture that could still show it.
 
 So minimize or close your password manager when you have what you need. While it stands open in a
-corner, nothing else that you do is in the picture either, and from ten minutes on that time is
-missing in the hours of your work ([What is counted](work.md#what-is-counted)). A window that is
-minimized, wholly behind other windows or on another desktop makes nothing gray. One that is rolled
-up to its title bar does.
+corner, nothing else that you do is in the picture either. In the hours of your work that time
+counts, also while you are away, and without a word on what was open ([What is
+counted](work.md#what-is-counted)). A window that is minimized, wholly behind other windows or on
+another desktop makes nothing gray. One that is rolled up to its title bar does.
 
 Some desktops show the open windows in small, and the application can be one of them, also while it
 is minimized:
@@ -202,6 +202,10 @@ jobos client leave-out titles on
 
 Either holds from the next window on. What was noted before stays, until you [delete that
 stretch](privacy.md#deleting-a-stretch).
+
+The list of a day goes by what was noted ([What a day went to](work.md)). It is cut where the
+windows become others, and a stretch has the title of the window that was in front the longest, or
+with the titles off its application alone.
 
 ## Where the list is kept
 

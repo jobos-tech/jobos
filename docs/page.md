@@ -189,9 +189,12 @@ Work says what a day went to. Its first line has the hours, as in `6 h 10 min of
 Below it stands each piece of work: its title, how long it took on this day, a sentence for what was
 done, and the times at which it was worked on. Every time is a link that opens the Timeline with it
 as the chosen stretch, so you can hold each length against the recording. What is in no piece stands
-under that: time without a name, with what stood on the screen then, and what you took out of a
-piece. Not counted is what was not recorded, and time in which nothing changed on the screen ([What
-is counted](work.md#what-is-counted)). A length says for how long the recordings show this work. It
+under that: time without a name, with the window that was in front the longest then, its application
+and for how long it was there, and what you took out of a piece. Without a log of the windows it is
+the title that stood on the screen for the longest time ([What a day went to](work.md)). Of time in
+which something was left out of the recording the view says that and no more. Not counted is what
+was not recorded, and time in which nothing changed on the screen ([What is
+counted](work.md#what-is-counted)). A length says for how long the recordings show this work. It
 says nothing about how well or how hard somebody worked.
 
 "Name it" beside a time opens a field that proposes the pieces of the last weeks. Choose one, or

@@ -7,12 +7,12 @@ import io
 import json
 import unittest
 from datetime import date, timedelta
-from pathlib import Path
 from unittest import mock
 
 from jobos import ring
 from jobos.server import work
-from tests import test_work_cli, work_case, work_records_case
+from jobos.server.front import Stretch
+from tests import work_case, work_records_case
 from tests.test_work_cli import CLOCK, CommandCase
 from tests.text_search_case import ENGINE, SIZE, line
 from tests.work_case import DAY, DESK, at
@@ -131,14 +131,6 @@ class Named(CommandCase, work_records_case.Tuesday):
                                              chosen=[[0, 0, 1000 * (ends - start), 1]])
 
 
-class TheGuide(unittest.TestCase):
-    def test_what_it_shows_is_what_is_printed(self):
-        page = (Path(__file__).parent.parent / "docs" / "work.md").read_text(encoding="utf-8")
-        for printed in (test_work_cli.TUESDAY, TUESDAY, WEEK, BOOKING):
-            with self.subTest(printed.splitlines()[0]):
-                self.assertIn(f"```\n{printed}```\n", page)
-
-
 class ADay(Named):
     def earlier(self) -> None:
         self.timed(14, "-1 13:20 15:00")
@@ -148,6 +140,8 @@ class ADay(Named):
     def test_the_print_is_that_of_the_design(self):
         self.earlier()
         self.assertEqual(self.printed("--day", "2026-03-10"), TUESDAY)
+        self.log_windows()
+        self.in_the_guide("--day", "2026-03-10")
 
     def test_it_is_what_a_program_is_given_too(self):
         self.assertEqual(json.loads(self.printed("--json")), json.loads(json.dumps(self.day())))
@@ -264,6 +258,7 @@ class SeveralDays(TheWeek):
         self.assertEqual(self.printed("--week"), WEEK, "without a day it is that of today")
         self.assertEqual(self.printed("--from", "2026-03-09", "--to", "2026-03-13"), WEEK)
         self.assertEqual(self.printed("--from", "2026-03-09"), WEEK, "until today")
+        self.in_the_guide("--week")
 
     def test_a_week_goes_to_today(self):
         self.now -= 2 * 86400
@@ -386,6 +381,18 @@ class APiece(Named):
     def test_the_print_is_that_of_the_design(self):
         self.assertEqual(self.printed("--piece", "booking rules"), BOOKING)
         self.assertEqual(self.printed("--piece", "14"), BOOKING)
+
+    def test_with_the_log_of_the_windows_it_names_the_window(self):
+        """The rules were in front until 16:31 on that Friday, and then their review."""
+        friday = 3 * 86400
+        self.store.front.take(DESK, [
+            Stretch(begins, begins + 60, [(begins, name.lower(), name, f"{title} - {name}")])
+            for first, last, title, name in (("15:40", "16:31", "booking-rules.md", "Editor"),
+                                             ("16:31", "16:50", "Pull request 118", "Browser"))
+            for begins in range(friday + at(first), friday + at(last), 60)])
+        self.assertIn("      On the screen then: booking-rules.md, Editor, 48 min",
+                      self.rows("--piece", "14"))
+        self.in_the_guide("--piece", "14")
 
     def test_the_picture_is_there_with_the_command_that_is_printed(self):
         [row] = [row for row in self.rows("--piece", "14") if "jobos server frame" in row]

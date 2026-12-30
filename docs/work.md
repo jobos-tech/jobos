@@ -23,17 +23,17 @@ today. While nothing of the day has a name, it is a list of stretches:
 ```
 Tuesday 2026-03-10, acme: 6 h 19 min without a name.
 
-  09:02 to 10:09 (59 min)  booking-rules.md - Editor
-  10:09 to 10:25           Pull request 118: Exception for damaged goods - Browser
+  09:02 to 10:09 (59 min)  booking-rules.md, Editor, 29 min
+  10:09 to 10:25           Pull request 118: Exception for damaged goods, Browser, 8 min
   10:25 to 11:00           a meeting: Weekly planning
-  11:00 to 11:40           booking-rules.md - Editor
-  12:25 to 13:20           north-shelves.csv - Table
-  13:20 to 13:45           Photographs of the shelves - Files
-  13:45 to 13:54           Mail - user@example.com
-  14:10 to 15:05           booking-rules.md - Editor
-  15:05 to 15:48           user@testserver: ~ - Terminal
-  15:48 to 16:12           nightly-import.log - Terminal
-  16:12 to 16:30           Re: Delivery note of Tuesday - Mail
+  11:00 to 11:40           booking-rules.md, Editor, 20 min
+  12:25 to 13:20           north-shelves.csv, Table, 37 min
+  13:20 to 13:45           Photographs of the shelves, Files, 13 min
+  13:45 to 13:54           Mail - user@example.com, Mail, 9 min
+  14:10 to 15:05           booking-rules.md, Editor, 20 min
+  15:05 to 15:48           user@testserver: ~, Terminal, 22 min
+  15:48 to 16:12           nightly-import.log, Terminal, 12 min
+  16:12 to 16:30           Re: Delivery note of Tuesday, Mail, 6 min
 
 Nobody has named this day yet.
 Not counted: 13:54 to 14:10, nothing changed on the screen
@@ -42,12 +42,17 @@ Times are acme's clock, Region/City.
 ```
 
 JobOS cuts a day by itself, from the recordings: where a meeting begins or ends, where nothing is
-counted for fifteen minutes or more, and where the words on the screen become others. Behind a
-stretch stands the title that was on the screen for the longest time, or that of the record of the
-meeting. The length in parentheses is what counts of a stretch, where that is less than lies between
-its two times. Two things that you do in one program can have nearly the same words on the screen,
-and JobOS takes them for one stretch then. The cut is only a proposal: you can name any time of the
-day.
+counted for fifteen minutes or more, and where the words become others that stand on the screen and
+in the titles of your windows. Behind a stretch stands the window that was in front the longest,
+with its application and for how long it was there, or the title of the record of a meeting. The
+length in parentheses is what counts of a stretch, where that is less than lies between its two
+times. Two things that you do in one program can have nearly the same words, and JobOS takes them
+for one stretch then. The cut is only a proposal: you can name any time of the day.
+
+JobOS notes which window is in front on a Mac, on Windows and on Linux with X11 ([What is noted of
+the windows](leave-out.md#what-is-noted-of-the-windows)). Where it has not noted that, a stretch has
+the title that stood on the screen for the longest time. Where the words on the screens are not read
+either, it has none.
 
 The view Work of the server's page shows the same list and changes the same names, and each time in
 it opens the recording ([Looking at a day](page.md)).
@@ -89,7 +94,7 @@ Tuesday 2026-03-10, acme: 6 h 10 min of work in 5 pieces.
       Answered three requests about delivery notes.
 
 Without a name: 9 min
-      13:45 to 13:54  Mail - user@example.com
+      13:45 to 13:54  Mail - user@example.com, Mail, 9 min
 Not counted: 13:54 to 14:10, nothing changed on the screen
 Not recorded: 09:48 to 09:56, 11:40 to 12:25
 Times are acme's clock, Region/City.
@@ -120,11 +125,11 @@ what was changed, with the number of the piece and never with a title.
 
 Where the job has an agent with the tools of JobOS ([Giving an agent the recordings](agents.md)),
 you can ask it in a chat what you have done today. One tool gives it the stretches without a name,
-with what stood on the screens, and the pieces that are there. With another it gives the stretches
-to pieces of work, and gets the list above for its answer. The numbers in that list are JobOS's: an
-agent says of a stretch when it begins and what it was, and JobOS counts how long it took. The agent
-is told to hand the lengths and times on as they stand there. That is an instruction to the model
-and no more, and the list of `jobos server work` is the one to go by.
+with your windows and what stood on the screens, and the pieces that are there. With another it
+gives the stretches to pieces of work, and gets the list above for its answer. The numbers in that
+list are JobOS's: an agent says of a stretch when it begins and what it was, and JobOS counts how
+long it took. The agent is told to hand the lengths and times on as they stand there. That is an
+instruction to the model and no more, and the list of `jobos server work` is the one to go by.
 
 You can also ask it to put something right: to give a stretch to another piece or to none, to give a
 piece another title, to join two pieces, or to say that one is no work. It can change what an agent
@@ -146,9 +151,11 @@ daily pass did not say what this was`, and you can still name it, or have it nam
 message at the end of a pass is to begin with the list of the day. No other scheduled job of the
 agent can name anything.
 
-For all of this the words that stood on your screens go to the agent's AI provider ([What is
-recorded, and where it goes](privacy.md)). Of time whose words are not read the agent learns only
-when it was, and it is told to say so. No model has named a day through these tools yet: they have
+For all of this the words that stood on your screens and the titles of your windows go to the
+agent's AI provider ([What is recorded, and where it goes](privacy.md)). Of time whose words are not
+read the agent has the titles alone, and can name it by them. Where there are none either it learns
+only when it was, and it is told to say so. Of time in which something was left out of the recording
+it learns that, and not what was open. No model has named a day through these tools yet: they have
 run with an invented day in the tests alone.
 
 ## A week, and a table for a spreadsheet
@@ -207,7 +214,7 @@ by its number:
 
 You stopped on Friday 2026-03-13 at 16:48, after 1 h 05 min:
       Took in the two remarks of the review; the paragraph on partial returns is still open.
-      On the screen then: booking-rules.md - Editor
+      On the screen then: booking-rules.md, Editor, 48 min
       The picture of that moment: jobos server frame acme --at 2026-03-13T16:47
 
   Friday 2026-03-13      2 h 05 min   09:10 to 10:10, 15:43 to 16:48
@@ -228,23 +235,28 @@ command lists them with their numbers.
 
 - **What was recorded, in whole minutes.** A minute counts where half of it or more was recorded,
   and it counts once, however many computers recorded it. Hours without a recording cannot be added.
-- **Not what stood still.** Where no line on the screen became another one for ten minutes or more,
-  outside of a meeting, the time is not counted. JobOS cannot tell whether you read or were away. It
-  does not see digits that change, because a clock would never stand still, and nothing of a drawing
-  without text. So time in which you filled numbers into a table can stand among what is not
-  counted. If you worked then, put that time into its piece of work. It counts from then on, because
-  you say so.
-- **Not ten minutes of a gray picture.** On Windows and on Linux with X11 the whole picture is plain
-  gray while an application can be seen that you leave out of the recording, such as your password
-  manager ([What is left out of the recording](leave-out.md)). No line changes in it, so JobOS takes
-  that time for one in which nothing happened, whatever you do beside that window.
+- **Not what stood still.** Where for ten minutes or more no line on the screen became another one
+  and no other window came to the front, outside of a meeting, the time is not counted. JobOS cannot
+  tell whether you read or were away. It does not see digits that change, because a clock would
+  never stand still, and nothing of a drawing without text. So time in which you filled numbers into
+  a table can stand among what is not counted. If you worked then, put that time into its piece of
+  work. It counts from then on, because you say so.
+- **What you leave out of the recording, as time.** While the recording leaves something out, such
+  as your password manager ([What is left out of the recording](leave-out.md)), the time counts, and
+  the list says of it that `something that is not recorded was in front`. Nobody can say whether you
+  sat there. On Windows and on Linux with X11 that is so for as long as the picture is gray,
+  whatever you do beside that window. So a password manager that stays open while you are away
+  counts as time as well.
 - **A meeting from its first word to its last.** Without a transcript JobOS does not know these
   moments exactly, and the list says `about`.
-- **Time that is not read, as a whole.** Whether something changed is seen in the words on the
-  screens. Where they are not read, all of the recorded time counts, and the list names it. Without
-  a recognizer ([The words on the screens](screen-words.md#the-words-on-the-screens)) that is so for
-  every day. The day is cut by the recordings and the meetings alone then, and no stretch has a
-  title but the meetings.
+- **Time that is not read, as a whole.** Whoever reads a long page changes no window, and only the
+  words on the screen can show that something moved. Where they are not read, all of the recorded
+  time counts. The list names the stretches in which no other window came for ten minutes or more:
+  nobody can say whether you were there. Without a recognizer ([The words on the
+  screens](screen-words.md#the-words-on-the-screens)) that is so for every day, and the day is cut
+  by the meetings and the titles of the windows. On Linux with Wayland, where JobOS cannot see the
+  windows, there are the recordings and the meetings alone then, and no stretch has a title but the
+  meetings.
 
 A length says how long something stood on your screen. It says nothing about how well or how hard
 you worked.

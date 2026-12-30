@@ -10,7 +10,7 @@ from unittest import mock
 
 from jobos import cli, files, paths, ring
 from jobos.server import text_engines, text_search, work_cli
-from tests import work_case
+from tests import documents, work_case
 from tests.text_search_case import ENGINE, SIZE, line
 from tests.work_case import DESK, MEETING, NOW, at
 
@@ -75,6 +75,10 @@ class CommandCase(work_case.Case):
 
     def rows(self, *words) -> list[str]:
         return self.printed(*words).splitlines()
+
+    def in_the_guide(self, *words) -> None:
+        """An example of the guide is what the command prints now, to the letter."""
+        self.assertIn(f"```\n{self.printed(*words)}```\n", documents.read("docs/work.md"))
 
     def refused(self, *words) -> str:
         """What a refusal prints: one line."""
@@ -177,6 +181,7 @@ class ADay(CommandCase):
     def test_with_the_log_of_the_windows_each_says_what_was_in_front(self):
         self.log_windows()
         self.assertEqual(self.rows()[2:13], BY_THE_WINDOWS)
+        self.in_the_guide()
 
     def test_where_nothing_reads_the_words_the_windows_make_the_day(self):
         """It has the same parts as with every word, but for the break after the mail: nobody can

@@ -145,12 +145,13 @@ words of the day's screens go there every day without anybody asking for them, a
 most 12,000 characters, or of about twice that on a day on which the clock is put forward or back,
 unless you keep the pass from the screens with `--evening-screens off` ([The daily
 pass](agents.md#the-daily-pass)). Where you have the pass name the work with `--name-work on`, they
-go there by the stretches of the day, with the titles of your pieces of work, in an answer of at
-most 17,000 characters, and those of one earlier day with something to name in another. Where the
-reader of your work chats is on, the first 200 characters of each message that was set aside in the
-last day, and of what you wrote after it, go there with the daily pass as well, unless you keep it
-from the screens. With the records of meetings switched on, the transcript of a meeting goes there a
-few minutes after its end, without anybody asking for it ([The record of each
+go there by the stretches of the day, with the titles of the windows that were in front, also where
+no words are read, and with the titles of your pieces of work, in an answer of at most 17,000
+characters, and those of one earlier day with something to name in another. Where the reader of your
+work chats is on, the first 200 characters of each message that was set aside in the last day, and
+of what you wrote after it, go there with the daily pass as well, unless you keep it from the
+screens. With the records of meetings switched on, the transcript of a meeting goes there a few
+minutes after its end, without anybody asking for it ([The record of each
 meeting](agents.md#the-record-of-each-meeting)). With the replies switched on, what somebody asks
 you in a work chat goes there a few minutes later, with what was said around it and what the agent
 finds for a reply, without anybody asking for that either ([Replies that come by
@@ -193,9 +194,9 @@ JobOS does not use it then. As JobOS runs it, it asked nobody on Debian 13, also
 missing or damaged, and that has not been looked at on macOS or Windows.
 
 The list of a day with its stretches, its pieces of work and their hours ([What a day went
-to](work.md#what-a-day-went-to)) is made on the server's computer, from the recordings and from
-these words. JobOS sends neither that list nor the titles and sentences that you write there to
-anybody.
+to](work.md#what-a-day-went-to)) is made on the server's computer, from the recordings, from these
+words and from the log of the windows. JobOS sends neither that list nor the titles and sentences
+that you write there to anybody.
 
 The library with which `faster-whisper` finds the voices, and on which `rapidocr` runs, reports to
 its maker, Microsoft, unless it is told not to. JobOS turns that off before it loads or starts any
