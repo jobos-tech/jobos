@@ -8,8 +8,19 @@
 //
 // While nothing of the list runs, `Judge` looks at the windows once a second and not ten times. So
 // the moment at which a window came is right to a second.
+//
+// The log also says when nobody touches the Mac. That is a time and nothing else: macOS is asked
+// for how long there has been no key or mouse event, and not which one there was.
 
+import CoreGraphics
 import Foundation
+
+/// For how many seconds nobody has touched a key or the mouse in this session.
+func secondsUntouched() -> Double? {
+    let any = CGEventType(rawValue: ~0)!        // kCGAnyInputEventType, for which Swift has no name
+    let seconds = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: any)
+    return seconds >= 0 ? seconds : nil
+}
 
 /// What is in front, or `leftOut` while something is left out.
 struct Shown: Equatable {
@@ -58,15 +69,20 @@ final class WindowLog {
     static let standsSeconds = 1.0      // how long a window is in front before it counts
     static let titleSeconds = 3.0       // the same of another title in the window that is there
     static let frontSeconds = 60.0      // how long the last one counts while none is in front
+    static let untouchedSeconds = 60.0  // how long nobody touches the Mac before a line says so
     static let lateSeconds = 5.0        // the longest time between two looks that the log bridges
     static let fileBytes: UInt64 = 64 * 1024    // the size at which a file is full
     /// Two looks that are a second apart are so only to some milliseconds.
     static let inexact = 0.05
 
+    /// What a line says before it is written: its moment, what is in front, and since when nobody
+    /// has touched the Mac, nil while somebody does.
+    private typealias Line = (at: Double, said: Shown, untouched: Double?)
+
     private final class File {
         var first: Double, last: Double         // the first line's moment and the last look's
         let until: Double                       // from when on nothing more goes into it
-        var lines: [(at: Double, said: Shown)] = []     // those that are not in the file yet
+        var lines: [Line] = []                  // those that are not in the file yet
         var path: String?                       // nil until it is made
         var size: UInt64 = 0                    // of all lines that are in it
 
@@ -76,6 +92,10 @@ final class WindowLog {
             until = ((first / 300).rounded(.down) + 1) * 300 + 10
         }
     }
+
+    /// For how many seconds nobody has touched a key or the mouse, and nil where that is not known.
+    /// To be set before the first look.
+    var idle: () -> Double? = { nil }
 
     private let directory: String, wall: () -> Double
     private let lock = NSLock()             // around everything below
@@ -87,6 +107,7 @@ final class WindowLog {
     private var said: Shown?                // what the last line says
     private var coming: Shown?              // what is in front and in no line yet
     private var since = 0.0                 // and since when
+    private var untouched: Double?          // since when nobody has touched the Mac
 
     /// `wall` is the clock of the lines, in seconds since 1970.
     init(_ directory: String, _ wall: @escaping () -> Double = { Date().timeIntervalSince1970 }) {
@@ -98,7 +119,8 @@ final class WindowLog {
     /// What is in front at this moment, nil while no window is. The answer says whether there is a
     /// line to write.
     func look(_ found: Shown?) -> Bool {
-        lock.withLock {
+        let idle = self.idle()
+        return lock.withLock {
             let at = wall()
             if at < last || at - last > WindowLog.lateSeconds { end() }     // it can be set back
             last = at
@@ -108,9 +130,12 @@ final class WindowLog {
                 end()
             }
             var isNew = false
-            if let said, file.map({ at >= $0.until }) ?? true {
-                file = nil
-                line(at, said)
+            let turns = turns(at, idle), goesOn = file.map { at >= $0.until } ?? true
+            if let said, turns || goesOn {
+                // The next touch ends such a time at its own moment, which has passed already.
+                let touched = turns && untouched == nil && !goesOn
+                if goesOn { file = nil }
+                line(touched ? at - (idle ?? 0) : at, said)
                 isNew = true
             }
             if let shown, counts(shown, at) {
@@ -142,13 +167,22 @@ final class WindowLog {
             >= (titleAlone ? WindowLog.titleSeconds : WindowLog.standsSeconds)
     }
 
+    /// Take for how long nobody has touched the Mac. The answer says whether a time begins or ends
+    /// by that of which the log is to say so.
+    private func turns(_ at: Double, _ idle: Double?) -> Bool {
+        let begun = idle.flatMap { $0 >= WindowLog.untouchedSeconds ? at - $0 : nil }
+        if (begun == nil) == (untouched == nil) { return false }
+        untouched = begun
+        return true
+    }
+
     private func line(_ at: Double, _ said: Shown) {
         let open = file ?? File(at)
         if file == nil {
             file = open
             unfinished.append(open)
         }
-        open.lines.append((at, said))
+        open.lines.append((at, said, untouched))
     }
 
     /// No window that was in front until now is known to be so any longer.
@@ -178,12 +212,12 @@ final class WindowLog {
     /// Write these lines to the end of a file: false where it is there no more, and nil where the
     /// disk does not take them. A deletion takes the log of its stretch away, and what was in front
     /// then does not come back with the next line.
-    private func put(_ file: File, _ lines: [(at: Double, said: Shown)], _ last: Double) -> Bool? {
+    private func put(_ file: File, _ lines: [Line], _ last: Double) -> Bool? {
         guard let path = file.path ?? create(file) else { return nil }
         let out = open(path, O_WRONLY)
         if out < 0 { return errno == ENOENT ? false : nil }
         defer { close(out) }
-        let data = lines.reduce(into: Data()) { $0 += text(max($1.at, file.first), $1.said) }
+        let data = lines.reduce(into: Data()) { $0 += text($1, file.first) }
         // Over a line of which a full disk took a part.
         let taken = data.withUnsafeBytes { pwrite(out, $0.baseAddress, $0.count, off_t(file.size)) }
         if taken != data.count { return nil }
@@ -215,19 +249,25 @@ final class WindowLog {
         }
     }
 
-    /// A line as it is written, with an escape for each character outside of ASCII, as in a
-    /// request. So a file is no larger in the request that takes it to the server.
-    private func text(_ at: Double, _ said: Shown) -> Data {
-        var fields: [String: Any] = ["at": (at * 10).rounded() / 10]
-        if said == .leftOut {
+    /// A line as it is written into the file that begins at `first`, with an escape for each
+    /// character outside of ASCII, as in a request. So a file is no larger in the request that
+    /// takes it to the server.
+    private func text(_ line: Line, _ first: Double) -> Data {
+        func tenths(_ moment: Double) -> Double { (moment * 10).rounded() / 10 }
+        var fields: [String: Any] = ["at": tenths(max(line.at, first))]
+        if line.said == .leftOut {
             fields["left_out"] = true
         } else {
-            fields["app"] = said.app
-            fields["name"] = said.name
-            fields["title"] = said.title    // no key where it is nil
+            fields["app"] = line.said.app
+            fields["name"] = line.said.name
+            fields["title"] = line.said.title       // no key where it is nil
         }
-        let line = try! JSONSerialization.data(withJSONObject: fields, options: .sortedKeys)
-        return Data(String(decoding: line, as: UTF8.self).utf16.map {
+        if let untouched = line.untouched {
+            // What was longer ago, the file before this one has said.
+            fields["untouched"] = tenths(max(untouched, first - WindowLog.untouchedSeconds))
+        }
+        let data = try! JSONSerialization.data(withJSONObject: fields, options: .sortedKeys)
+        return Data(String(decoding: data, as: UTF8.self).utf16.map {
             $0 < 0x80 ? String(UnicodeScalar(UInt8($0))) : String(format: "\\u%04x", Int($0))
         }.joined().utf8) + [0x0A]
     }
@@ -237,11 +277,14 @@ final class WindowLog {
 
 /// Write the log of a case into its directory `log`. Each of its `looks` has the moment, and behind
 /// it the application, its name and the title, or three times null where something is left out. It
-/// is the moment alone while no window is in front, and empty where nobody can tell.
+/// is the moment alone while no window is in front, and empty where nobody can tell. `idle` has for
+/// each look for how many seconds nobody has touched the Mac, null where that is not known.
 func logged(_ one: [String: Any]) -> [String: Any] {
-    var now = 0.0
+    var now = 0.0, untouched: Double?
     let log = WindowLog(one["log"] as? String ?? "") { now }
-    for look in one["looks"] as? [[Any]] ?? [] {
+    log.idle = { untouched }
+    for (look, idle) in zip(one["looks"] as? [[Any]] ?? [], one["idle"] as? [Any] ?? []) {
+        untouched = idle as? Double
         if let at = look.first as? Double {
             let words = look.dropFirst().map { $0 as? String }
             now = at

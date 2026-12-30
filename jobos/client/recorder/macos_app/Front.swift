@@ -792,6 +792,7 @@ func leaveOut(_ directory: String, of captures: [Capture]) {
         captures.map { CGDisplayBounds($0.display ?? CGMainDisplayID()) }
     }
     let first = places(), log = pictures ? WindowLog(directory) : nil
+    log?.idle = secondsUntouched
     let boxes = zip(captures, first).map { one, place in
         one.display == nil ? main.pixels : main.box(place) ?? main.pixels
     }

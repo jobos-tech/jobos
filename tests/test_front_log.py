@@ -37,6 +37,13 @@ def moment(seconds):
     return (START * 10 + round(seconds * 10)) / 10
 
 
+def idle(seconds, touched):
+    """For how many seconds nobody has touched the computer, by the moments at which somebody did.
+    None where none of them has come yet: nobody knows it then."""
+    last = max((one for one in touched if one <= seconds), default=None)
+    return None if last is None else round(seconds - last, 1)
+
+
 def lines(path):
     return [json.loads(line) for line in path.read_text("ascii").splitlines()]
 
@@ -62,9 +69,7 @@ class Case(unittest.TestCase):
         """Ten looks a second from `first` up to `until`, each of which is written at once.
         `touched` are the moments at which somebody touches a key or the mouse."""
         for tenth in range(round(first * 10), round(until * 10)):
-            last = max((one for one in touched if one <= tenth / 10), default=None)
-            (log or self.log).look(moment(tenth / 10), shown,
-                                   None if last is None else round(tenth / 10 - last, 1))
+            (log or self.log).look(moment(tenth / 10), shown, idle(tenth / 10, touched))
             (log or self.log).write()
 
     def files(self):

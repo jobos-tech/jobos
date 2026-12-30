@@ -816,16 +816,20 @@ class TheHelperItself(unittest.TestCase):
 
     def test_the_log_of_the_windows_is_the_one_of_the_other_systems(self):
         shown = {**noted.TABLE["shown"], "left out": [None] * 3, "nothing": []}
-        cases = noted.TABLE["cases"]
-        played = [{"looks": [look for first, until, what in one["looks"] for look in (
-            [[]] if what == "unknown" else
-            [[noted.moment(tenth / 10), *shown[what]]
-             for tenth in range(round(first * 10), round(until * 10))])]} for one in cases]
+        cases, played = noted.TABLE["cases"], []
+        for one in cases:
+            looks = [look for first, until, what in one["looks"] for look in (
+                [([], None)] if what == "unknown" else
+                [([noted.moment(tenth / 10), *shown[what]],
+                  noted.idle(tenth / 10, one.get("touched", ())))
+                 for tenth in range(round(first * 10), round(until * 10))])]
+            played.append({"looks": [found for found, _ in looks],
+                           "idle": [idle for _, idle in looks]})
         for one, files in zip(cases, self.logged(played)):
             with self.subTest(one["says"]):
                 self.assertEqual(files, [
                     (f"w-20260314T{name}.jsonl", noted.moment(last),
-                     [noted.line(at, tuple(shown[what])) for at, what in there])
+                     [noted.line(at, tuple(shown[what]), *since) for at, what, *since in there])
                     for name, last, there in one["files"]])
 
     def test_each_story_has_its_log(self):
