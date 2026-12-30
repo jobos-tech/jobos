@@ -345,10 +345,24 @@ class TheServer(Case):
                                         "is recorded waits on this computer.")
 
     def test_nothing_is_said_of_a_server_that_answers(self):
-        """Also of one that refuses what it is sent, of which `jobos client status` tells."""
         self.assertIsNone(self.second())
-        self.server_is_away(NOW - 60, refusal="its disk is full")
-        self.assertIsNone(self.second())
+
+    def test_a_server_that_refuses_the_recordings_is_said_with_its_reason(self):
+        """Such as one whose disk has too little room. Where the recorder writes to the same disk,
+        the person reads it here some gigabytes before the recorder stops as well."""
+        says = ("the server takes this recording when there is more room: 4.9 GB are free on its "
+                "disk, and it keeps 5 GB free")
+        second = (f"The server has refused the recordings since 09:15 and says: {says}. What is "
+                  "recorded waits on this computer.")
+        self.server_is_away(NOW - 5 * 3600, refusal=says)
+        self.assertMenu("recording", whole(
+            f"{RECORDS}\n{second}", PAUSE, f"Leave out Firefox from now on  [leave-out {FIREFOX}]",
+            LEFT_OUT, DELETE))
+        self.recorder_says("disk_full", disk_free_bytes=2 * 10 ** 9, disk_full={
+            "least": 2 * 1024 ** 3, "again": 9 * 1024 ** 3 // 4})
+        self.assertMenu("cannot", whole(
+            "The disk has less than 2.1 GB free, so nothing is recorded.\n" + second, PAUSE,
+            LEFT_OUT, DELETE))
 
     def test_the_page_is_offered_only_where_the_server_runs(self):
         """A server on this computer that does not run has no page, and the line about a server

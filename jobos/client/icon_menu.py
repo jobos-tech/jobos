@@ -156,9 +156,11 @@ class Menu:
         first = [_item(sentence)]
         if known is None:
             first.append(_item(NOT_PAIRED))
-        elif (since := run.unanswered_since(self.dirs, known)) is not None:
-            first.append(_item(f"The server has not answered since {_moment(since, now)}. What is "
-                               "recorded waits on this computer."))
+        elif (still := run.standstill(self.dirs, known)) is not None:
+            since = _moment(still.since, now)
+            what = (f"not answered since {since}" if still.refusal is None else
+                    f"refused the recordings since {since} and says: {still.refusal}")
+            first.append(_item(f"The server has {what}. What is recorded waits on this computer."))
         does = [self._way_on(state, status, known, paused), _pause(),
                 *self._what_is_left_out(state, status, front), _delete()]
         menu: list = []
