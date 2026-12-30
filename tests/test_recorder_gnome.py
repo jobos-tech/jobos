@@ -552,6 +552,12 @@ class Several(Program):
             self.assertIn(self.ends(), (linux.NO_PICTURE, linux.NEW_FILE))
         self.assertIn("nothing comes any more", self.complaints.getvalue())
 
+    def test_where_none_shows_anything_it_is_said_that_no_picture_came(self):
+        """The status has that for its error then, and none where a screen has another size now."""
+        self.commands = dict.fromkeys(self.commands, streams("form(64, 48); time.sleep(600)"))
+        with mock.patch.object(linux, "FIRST_PICTURE_SECONDS", 2):
+            self.assertEqual(self.ends(), linux.NO_PICTURE)
+
     def test_one_that_does_not_even_tell_its_size_is_named(self):
         self.commands[47] = streams("print('no such node', file=sys.stderr)")
         self.assertEqual(self.ends(), linux.NO_PICTURE)
