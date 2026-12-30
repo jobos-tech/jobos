@@ -36,12 +36,16 @@ struct There {
 /// `there` those of its process that macOS had in its list after that. `known` says what a window
 /// was known for before.
 ///
-/// A window is found in the list by its place. By its title it is where two have one place, and
-/// where it is at none that the browser tells: Stage Manager lists those at the side of the screen
-/// with the place of their small picture, and the browser tells where they are on the stage. A
-/// window can also be moved between the answer and the list. So none is taken for an ordinary one
-/// while a private one of the answer can be `lost`, and for nothing while its title is that of a
-/// window of the other kind elsewhere.
+/// A window is found in the list by its place. By its title it is where the place can be that of
+/// another, and where it is at none that the browser tells: Stage Manager lists those at the side
+/// of the screen with the place of their small picture, and the browser tells where they are on the
+/// stage.
+///
+/// Between the answer and the list a window can be moved, and a page can get another title, also
+/// the one that another window had. So of several at one place the titles say which is which only
+/// where the list has each that the browser tells there, and just as often. None is taken for an
+/// ordinary one while a private one of the answer can be `lost`, and for nothing while its title is
+/// that of a window of the other kind elsewhere. The browser is asked again a moment later.
 ///
 /// `nothingYet` stands for one that the browser does not count among its windows, as a sheet or a
 /// message. That is known only where none is lost and none has its title. A window that is not
@@ -57,9 +61,15 @@ func kinds(_ open: Set<CGWindowID>, _ told: [Told], _ there: [There],
     let new = there.filter { known($0.number) == nil }
     // Those that are known stand for themselves, and what is left is of the others.
     var rest = told, away: [There] = []
+    func listed(_ place: Box) -> [There] { new.filter { same($0.box, place) } }
     /// Whether the list has fewer windows at this place than the browser tells.
     func isLost(_ one: Told) -> Bool {
-        new.filter { same($0.box, one.box) }.count < rest.filter { same($0.box, one.box) }.count
+        listed(one.box).count < rest.filter { same($0.box, one.box) }.count
+    }
+    /// Whether it has fewer of this title there.
+    func isAway(_ one: Told) -> Bool {
+        listed(one.box).filter { $0.title == one.title }.count
+            < rest.filter { same($0.box, one.box) && $0.title == one.title }.count
     }
     for one in there where known(one.number) != nil {
         let isPrivate = known(one.number) == .itIsPrivate
@@ -73,26 +83,31 @@ func kinds(_ open: Set<CGWindowID>, _ told: [Told], _ there: [There],
     for one in away {
         let isPrivate = known(one.number) == .itIsPrivate
         if let place = rest.firstIndex(where: {
-            $0.isPrivate == isPrivate && $0.title == one.title && isLost($0)
+            $0.isPrivate == isPrivate && $0.title == one.title && isAway($0)
         }) { rest.remove(at: place) }
     }
     let isAnyLost = rest.contains(where: isLost)
     let isPrivateLost = rest.contains { $0.isPrivate && isLost($0) }
+    // The titles of those that are at none of these places, as at the side of the screen.
+    let aside = Set(new.filter { one in !rest.contains { same($0.box, one.box) } }.map(\.title))
     var found: [CGWindowID: Said] = [:]
     for one in new where open.contains(one.number) {
-        let here = rest.filter { same($0.box, one.box) }
-        let named = rest.filter { $0.title == one.title }
+        let there = listed(one.box), named = rest.filter { $0.title == one.title }
+        let here = rest.filter {
+            same($0.box, one.box) && !(aside.contains($0.title) && isAway($0))
+        }
         if here.isEmpty && named.isEmpty && !isAnyLost { found[one.number] = .nothingYet }
         let hereNamed = here.filter { $0.title == one.title }
-        let isOneKind = Set(here.map(\.isPrivate)).count == 1
-        let fits = isOneKind ? here : here.isEmpty ? named : hereNamed
+        let isByPlace = Set(here.map(\.isPrivate)).count == 1 && there.count <= here.count
+        let agree = here.allSatisfy { one in
+            there.filter { $0.title == one.title }.count
+                == here.filter { $0.title == one.title }.count
+        }
+        let fits = here.isEmpty ? named.filter(isAway) : isByPlace ? here : agree ? hereNamed : []
         guard Set(fits.map(\.isPrivate)).count == 1, let isPrivate = fits.first?.isPrivate,
               !hereNamed.isEmpty || !named.contains(where: { $0.isPrivate != isPrivate })
         else { continue }
-        if isPrivate { found[one.number] = .itIsPrivate }
-        else if !isPrivateLost && (!here.isEmpty || named.contains(where: isLost)) {
-            found[one.number] = .ordinary
-        }
+        if isPrivate || !isPrivateLost { found[one.number] = isPrivate ? .itIsPrivate : .ordinary }
     }
     return found
 }
