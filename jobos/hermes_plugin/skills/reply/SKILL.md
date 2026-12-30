@@ -38,8 +38,9 @@ order.
    `alone`: "the ten ants of unit 4" are its tenants, and the reply has the right word, or `[...]`
    where you cannot tell it. What was said last counts, also against `known`: before a day or a
    number goes into the reply, ask `jobos_said` for the matter by its one name, such as "pilot", and
-   read the newest place. Look three times at the most, with other words each time. What you have
-   not found by then is missing.
+   read the newest place. Where you asked for several words, `alone` also has what was said with one
+   of them after the newest place that has them all: read that too. Look three times at the most,
+   with other words each time. What you have not found by then is missing.
 
 5. **Where you do not know it, say so.** Never fill a gap with what is likely. If the reply hangs on
    something that you did not find, store `missing`: what has to be known, where you looked, and who

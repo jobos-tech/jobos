@@ -21,7 +21,9 @@ or back is asked for in parts, and their texts stand under each other.
 What was said is found in the transcripts of the meetings, and that answer has nothing of a screen.
 Its `note` says how many of the meetings have no transcript. A word that was misheard hides the
 place from a search for it and others, so where no place has them all, the answer says where each of
-them stands by itself (`_alone`).
+them stands by itself (`_alone`). It does so too where one of them was said again after the newest
+place that has them all: a later meeting can change what an older one said, and need not say every
+word of the question for that.
 """
 
 from __future__ import annotations
@@ -50,8 +52,11 @@ TURN = 500
 recognizer of the person's own can give a whole meeting as one turn."""
 
 ALONE, NEWEST = 4, 2
-"""How many words are looked for by themselves where no place has them all, and how many places are
-told of each."""
+"""Of how many words it is told where each was said by itself, and how many places of each."""
+
+LATER = 8
+"""How many words are looked for after the newest place that has them all. Each costs the server a
+search, and a question can have hundreds."""
 
 NOTE = 1000
 """How many characters a note has at the most."""
@@ -218,21 +223,38 @@ def spoken(settings: dict, args: dict) -> dict:
     clock, known, _, query = _looked_for(server, args)
     found = json.loads(server.about_job("said", **query))
     called = _called(server, known)
-    places = [_talk(place, called, clock, query["words"]) for place in found["places"]]
-    alone = {} if places or query["next"] else _alone(server, query, called, clock)
-    return {"job": server.job, "clock": clock.said, "places": places,
+    alone = {} if query["next"] else {
+        word: [_talk(place, called, clock, word) for place in places[:NEWEST]]
+        for word, places in _alone(server, query, found["places"]).items()}
+    return {"job": server.job, "clock": clock.said,
+            "places": [_talk(place, called, clock, query["words"]) for place in found["places"]],
             **({"alone": alone} if alone else {}),
             "next": found["next"], "note": _without(found["missing"])}
 
 
-def _alone(server: Server, query: dict, called: dict[str, str], clock: Clock) -> dict[str, list]:
-    """The newest places of each of the words by itself, and nothing for a single one."""
+def _alone(server: Server, query: dict, together: list[dict]) -> dict[str, list]:
+    """The places of each of the words by itself, the newest first, and nothing for a single one.
+
+    Where there are places that have them `together`, these are the ones after the end of the last
+    of those, and a word that was not said there is left out. Of more than `ALONE` words the ones
+    that were said the least often are told then: one that everybody says all the time tells little
+    of the matter and would push the others out."""
     words = list(dict.fromkeys(query["words"].split()))
     if len(words) == 1:
         return {}
-    return {word: [_talk(place, called, clock, word) for place in json.loads(
-        server.about_job("said", **query | {"words": word}))["places"][:NEWEST]]
-            for word in words[:ALONE]}
+    if together:
+        ended = max(place["to"] for place in together)
+        if query["end"] is not None and float(query["end"]) <= ended:
+            return {}       # the last turn went on for longer than what was asked for
+        query = query | {"start": _asked(ended)}
+    # All of it lies within the stretch of the question, which the person is told of as one search.
+    found = {word: json.loads(server.about_job(
+        "said", handed_on=False, **query | {"words": word}))["places"]
+             for word in words[:LATER if together else ALONE]}
+    if not together:
+        return found
+    rarest = sorted(filter(found.get, found), key=lambda word: len(found[word]))[:ALONE]
+    return {word: places for word, places in found.items() if word in rarest}
 
 
 def _looked_for(server: Server, args: dict) -> tuple[Clock, list[dict], tuple, dict]:

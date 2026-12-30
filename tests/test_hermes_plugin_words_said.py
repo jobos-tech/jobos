@@ -50,7 +50,11 @@ class Asked(screens.Searched):
 
 
 class TheQuestion(Asked, screens.TheQuestion):
-    """It takes the arguments of `jobos_search` and asks the server with them in the same way."""
+    """It takes the arguments of `jobos_search` and asks the server with them in the same way. What
+    it asks after that is for `test_hermes_plugin_words_later`."""
+
+    def asked(self, what):
+        return super().asked(what)[:1]
 
 
 class TheAnswer(Asked):
@@ -82,9 +86,9 @@ class TheAnswer(Asked):
         self.assertEqual([place["computer"] for place in self.search()["places"]],
                          ["laptop", "c_2", "c_9"])
 
-    def test_each_word_is_looked_for_by_itself_only_where_no_place_has_them_all(self):
+    def test_where_no_place_has_them_all_each_word_is_looked_for_by_itself(self):
         for places, question, words_, more in (
-                ((talk(),), "budget friday", [], {}), ((), "budget", [], {}),
+                ((talk(),), "budget", [], {}), ((), "budget", [], {}),
                 ((), "budget budget", [], {}), ((), "  ", [], {}),
                 ((), "budget friday", ["budget", "friday"], {}),
                 ((), "a b c d e f", list("abcd"), {}),

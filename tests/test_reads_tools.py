@@ -108,6 +108,16 @@ class ByHermes(Case):
                                                 title="The start", text="It is on Monday."))
         self.assertEqual(self.lines(), [])
 
+    def test_a_search_in_the_meetings_is_one(self):
+        """The tool looks for words by themselves as well, within the days of the question."""
+        self.meeting(self.t0, MONDAY, (200, "them", "Monday it is."), lasts=600)
+        for question, more in (("start Monday", {"start": 0, "Monday": 1}),
+                               ("start Tuesday", {"start": 1, "Tuesday": 0})):
+            with self.subTest(question=question):
+                alone = self.by_hermes("jobos_said", words=question)["alone"]
+                self.assertEqual({word: len(alone.get(word, ())) for word in more}, more)
+                self.assertEqual(self.lines(), [("Hermes", "search_said")])
+
     def test_a_look_into_the_memory_is_one(self):
         """The tool asks twice: for the statements that were accepted, and for the unread ones."""
         def stated(text):

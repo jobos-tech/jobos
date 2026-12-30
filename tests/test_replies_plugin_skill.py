@@ -154,6 +154,15 @@ class TheSkill(unittest.TestCase):
                       "goes into the reply, ask `jobos_said` for the matter by its one name, such "
                       "as \"pilot\", and read the newest place.", step("reply", 4))
 
+    def test_the_skill_and_the_tool_say_the_same_of_what_was_said_later(self):
+        """A model reads the one or the other first, and an answer has `alone` for both reasons."""
+        self.assertIn("Where you asked for several words, `alone` also has what was said with one "
+                      "of them after the newest place that has them all: read that too.",
+                      step("reply", 4))
+        for told in (step("reply", 4), schemas.SAID["description"]):
+            self.assertEqual(told.count("after the newest place that has them all"), 1)
+            self.assertIn("what was said last", told.lower())
+
     def test_a_promise_that_a_reply_only_tells_of_is_nothing_to_do(self):
         """What somebody asks for is on the list of the person, also where they had promised it in
         a meeting. A trial had it on no list: the promise counted as an old one."""
