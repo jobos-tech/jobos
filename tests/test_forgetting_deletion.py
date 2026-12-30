@@ -255,12 +255,16 @@ class WhatIsCounted(Case):
         self.asked = self.task()
         self.lost, self.kept = heard(self.meeting, 701), heard(self.meeting, 970)
 
-    def replied(self) -> dict:
-        """How much a deletion of the third recording would take."""
+    def would(self) -> dict:
+        """What a deletion of the third recording would take, and what it could not tell."""
         rows = [self.store.segment(self.client.id, row["name"]) for row in self.recordings(
                 self.meeting) if row["start"] == self.meeting["start"] + 2 * P]
         with self.store.transaction() as db:
-            gone = forgetting.gone_with(db, "acme", rows, [], [])
+            return forgetting.gone_with(db, "acme", rows, [], [])
+
+    def replied(self) -> dict:
+        """How much that is."""
+        gone = self.would()
         return {"replies": gone["replies"], "tasks": len(gone["tasks"]),
                 "unnamed": gone["unnamed"]}
 
@@ -311,6 +315,57 @@ class WhatIsCounted(Case):
         self.store.add_job("globex")
         self.reply(self.task(job="globex"), job="globex")
         self.assertEqual(self.replied(), {"replies": 0, "tasks": 0, "unnamed": 0})
+
+    def test_what_was_said_of_a_task_and_names_nothing_is_counted_and_stays(self):
+        """An agent alone says what is asked, what is missing and what is to be done. The note can
+        be the person's as well, and nothing in the records tells whose it is."""
+        said = {"what": "Whether May counts", "missing": "The day", "to_do": "Ask Ada",
+                "note": "Nobody asks anything"}
+        tasks = {name: self.task(number) for number, name in enumerate(said, 2)}
+        for counted, (name, task) in enumerate(tasks.items(), 1):
+            open = name in ("missing", "to_do")
+            self.says(task, *(["yours"] if open else ["closed"]), **{name: said[name]},
+                      **({} if open else {"why": "no_reply"}))
+            self.assertEqual(self.would()["unnamed_tasks"], counted, name)
+        self.reply(self.asked, self.lost)
+        self.assertEqual(self.replied(), {"replies": 1, "tasks": 0, "unnamed": 0})
+        self.gone(self.meeting, 701)
+        self.assertEqual({name: self.of(task)[name] for name, task in tasks.items()}, said)
+
+    def test_what_is_not_counted_with_it(self):
+        named, replied, waits, silent = (self.task(number) for number in (2, 3, 4, 5))
+        self.says(named, "yours", missing="The day")
+        self.rests(named, 0, self.kept)
+        self.says(replied, what="Whether May counts")
+        self.reply(replied)
+        self.says(waits, "waiting", whom="Ada Example")
+        self.store.add_job("globex")
+        self.says(self.task(job="globex"), to_do="Ask Ada")
+        self.assertEqual(self.would()["unnamed_tasks"], 0)
+        self.assertEqual(self.replied(), {"replies": 0, "tasks": 0, "unnamed": 1})
+        self.says(silent, note="Nobody asks anything")
+        self.assertEqual(self.would()["unnamed_tasks"], 1)
+
+    def test_what_is_said_of_a_task_after_its_reply_went_is_counted(self):
+        self.reply(self.asked, self.lost)
+        self.gone(self.meeting, 701)
+        self.assertEqual(self.would()["unnamed_tasks"], 0)
+        self.says(self.asked, to_do="Ask Ada")
+        self.assertEqual(self.would()["unnamed_tasks"], 1)
+
+    def test_the_parts_that_lose_what_was_said_of_them_are_among_the_tasks_that_do(self):
+        """They lose it with the task that leads them, so they are none of those that stay."""
+        part, silent, alone = self.task(2), self.task(3), self.task(4)
+        self.reply(self.asked, self.lost)
+        for one, said in ((part, {"what": "Whether May counts"}), (silent, {})):
+            self.says(one, "ready", part_of=self.asked, **said)
+        self.says(alone, what="Whether June counts")
+        gone = self.would()
+        self.assertEqual((gone["of"], gone["tasks"], gone["unnamed_tasks"]),
+                         ([self.asked], [part], 1))
+        self.gone(self.meeting, 701)
+        self.assertEqual([self.of(one)["what"] for one in (part, alone)],
+                         ["", "Whether June counts"])
 
     def test_the_log_of_the_server_counts_them_and_has_no_word_of_them(self):
         self.reply(self.asked, heard(self.meeting, 701, "so we start the pilot"),

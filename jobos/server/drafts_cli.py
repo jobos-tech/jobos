@@ -14,14 +14,15 @@ from jobos.server.store import Store
 
 def add_parsers(actions: argparse._SubParsersAction, guarded) -> None:
     drafts = actions.add_parser("drafts", help="take out the words of the replies that an agent "
-                                               "drafted for a job")
+                                               "drafted for a job, and what was said of its tasks")
     drafts.add_argument("job")
     drafts.add_argument(
         "--forget", metavar="NUMBER|all", required=True,
         help="take out the words of the replies to the task with this number, or of all replies of "
-             "the job, also of one that you have not sent yet. What they rest on goes with them, "
-             "and what was said of their tasks. The tasks stay, and so does how and when a reply "
-             "was sent")
+             "the job, also of one that you have not sent yet, and what was said of the task, or "
+             "of all tasks: what is asked, what is missing for an answer and what is to be done, "
+             "also a note that you gave one yourself. What they rest on goes with them. The tasks "
+             "stay with the messages of your colleagues, and so does how and when a reply was sent")
     drafts.set_defaults(run=guarded(_forget))
 
 
@@ -31,20 +32,26 @@ def _forget(args: argparse.Namespace) -> int:
     store = Store(run.store_path(paths.prepare(paths.dirs())))
     try:
         store.job(args.job)
-        replies = forgetting.forget(
+        gone = forgetting.forget_words(
             store, args.job, None if args.forget == "all" else int(args.forget), time.time(),
             "command")
         unsettled = store.unsettled()
     finally:
         store.close()
-    if not replies:
-        print("There is no reply whose words are left.")
+    replies, tasks = gone["replies"], gone["tasks"]
+    if not replies and not tasks:
+        print("There is no reply whose words are left, and nothing that was said of a task.")
         return 0
-    print("Forgot the words of 1 reply. Its numbers stay." if replies == 1 else
-          f"Forgot the words of {replies} replies. Their numbers stay.")
+    if replies:
+        print("Forgot the words of 1 reply. Its numbers stay." if replies == 1 else
+              f"Forgot the words of {replies} replies. Their numbers stay.")
+    if tasks:
+        print(f"Forgot what was said of {_tasks(tasks)}. "
+              f"The {'task stays' if len(tasks) == 1 else 'tasks stay'}.")
     if unsettled:
-        print("They can still be read in the files of the records, because another program had "
-              "them open. JobOS tries again at the next deletion and when the server next starts.")
+        print("The words can still be read in the files of the records, because another program "
+              "had them open. JobOS tries again at the next deletion and when the server next "
+              "starts.")
     return 0
 
 

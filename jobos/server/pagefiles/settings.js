@@ -63,6 +63,7 @@ const CHANGED = {
   work_left: "left time of {} in no piece of work",
   work_uncounted: "said that the piece of work {} is no work",
   work_counted: "said that the piece of work {} is work",
+  said_forgotten: "forgot what was said of {} tasks",
   reads_cleared: "cleared the list of what agents have read, lines in it: {}"
 };
 

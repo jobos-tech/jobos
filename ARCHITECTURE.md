@@ -1557,10 +1557,13 @@ of round 0 stands for what was said of the task before there was a draft, such a
 and where that goes, every round goes. One reply can answer several messages, and goes with what the
 task of any of them loses. The rows of the drafts stay, with how and when a reply was sent and when
 its words went (`gone_at`), and the task keeps the moment at which a deletion took them (`lost_at`).
-A reply that names nothing it rests on stays, because nobody can tell what it was written from. The
-plan has the number of those, and `jobos server drafts` takes their words out when the person asks
-for it. A note or a statement that is removed by itself takes the words of the replies that rest on
-it as well.
+A reply that names nothing it rests on stays, because nobody can tell what it was written from. So
+does what was said of a task that has no reply, where that names nothing. The plan has the number of
+both, and `jobos server drafts` takes them out when the person asks for it. An agent alone fills
+`what`, `missing` and `to_do` of a task. Its `note` can also be the person's, from when they closed
+the task, and nothing in the records tells whose it is, so it is counted and taken as the others
+are. A note or a statement that is removed by itself takes the words of the replies that rest on it
+as well.
 
 A quote is looked up in files before the reply is written, and a deletion can be carried out in
 between. `forgetting.gone` tells the transaction that writes the reply whether something it rests on

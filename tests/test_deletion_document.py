@@ -68,7 +68,8 @@ class Deletion(unittest.TestCase):
 
     def test_the_command_that_takes_the_words_of_the_replies_is_the_one_that_is_named(self):
         command = "jobos server drafts acme --forget all"
-        self.assertIn(f"`{command}` takes the words of all replies of the job", self.guide)
+        self.assertIn(f"`{command}` takes the words of all replies of the job and what was said of "
+                      "all its tasks", self.guide)
         for line in (command, command.replace("all", "12")):
             with self.subTest(line=line):
                 self.assertEqual(refused(line), "")

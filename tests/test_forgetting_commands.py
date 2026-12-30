@@ -13,7 +13,8 @@ from tests.statements_case import PILOT
 from tests.test_care_client_command import Deletes
 from tests.test_care_records_commands import CommandCase
 
-ALL = "`jobos server drafts acme --forget all` takes the words of all replies."
+ALL = ("`jobos server drafts acme --forget all` takes the words of all replies and what was said "
+       "of all tasks.")
 
 
 class AtTheServer(CommandCase, Case):
@@ -86,8 +87,24 @@ class AtTheServer(CommandCase, Case):
         self.assertEqual(self.of_replies(self.said()), [
             f"2 replies name nothing that they rest on, and stay. {ALL}"])
 
+    def test_what_was_said_of_tasks_and_names_nothing_stands_in_the_same_sentence(self):
+        tasks = [self.task(number) for number in (1, 2, 3, 4)]
+        for count, sentence in (
+                (1, "What was said of 1 task names nothing that it rests on, and stays."),
+                (2, "What was said of 2 tasks names nothing that it rests on, and stays.")):
+            self.says(tasks[count - 1], "yours", to_do="Ask Ada")
+            second = self.meeting["start"] + 300 * count
+            self.words = self.stretch(second, second + 1)
+            self.assertEqual(self.of_replies(self.said()), [f"{sentence} {ALL}"])
+        self.reply(tasks[2])
+        self.words = self.stretch(self.meeting["start"] + 969, self.meeting["start"] + 970)
+        self.assertEqual(self.of_replies(self.said()), [
+            "1 reply and what was said of 2 tasks name nothing that they rest on, and stay. "
+            f"{ALL}"])
+
     def test_where_nothing_was_recorded_none_of_them_can_rest_on_it(self):
         self.reply(self.task())
+        self.says(self.task(2), "yours", to_do="Ask Ada")
         self.words = self.stretch(T0 - 3 * P, T0 - 2 * P)
         self.assertEqual(self.of_replies(self.said()), [])
 
@@ -133,10 +150,12 @@ class AtTheServer(CommandCase, Case):
         self.reply(tasks[1], self.lost, text="On the 23rd.")
         self.rests(tasks[2], 0, self.lost)
         self.reply(tasks[0], text="Yes.")
+        for number in (4, 5):
+            self.says(self.task(number), "yours", to_do="Ask Ada for the 23rd")
         moment = int(self.meeting["start"]) + 700
         answer = self.plan(moment, moment + 1)
-        self.assertEqual(answer["plan"]["replies"],
-                         {"of": [tasks[1]], "tasks": [tasks[2]], "unnamed": 1})
+        self.assertEqual(answer["plan"]["replies"], {
+            "of": [tasks[1]], "tasks": [tasks[2]], "unnamed": 1, "unnamed_tasks": 2})
         self.assertNotIn("23rd", json.dumps(answer))
 
 

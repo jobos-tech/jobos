@@ -5,7 +5,7 @@ import threading
 import unittest
 from unittest import mock
 
-from jobos.server import deletion, forgetting
+from jobos.server import changes, deletion, forgetting
 from jobos.server.refused import Refused
 from tests.forgetting_case import Case, heard
 from tests.test_care_records_commands import CommandCase
@@ -71,11 +71,63 @@ class AtHisWord(Forgets):
                          [[""], [""], ["It did, all of them."]])
         self.assertEqual(self.lines(), [("page", "drafts_forgotten", "acme", "2")])
 
-    def test_a_task_that_has_no_reply_keeps_what_was_said_of_it(self):
-        self.says(self.asked, "yours", to_do="Ask Ada")
+    def words(self, task: int | None) -> tuple[int, list[int]]:
+        """How many replies lost their words, and the tasks without one that lost what was said."""
+        gone = forgetting.forget_words(self.store, "acme", task, self.now, "page")
+        return gone["replies"], gone["tasks"]
+
+    def test_what_was_said_of_a_task_goes_also_where_it_has_no_reply(self):
+        """Whether it names what it rests on or not."""
+        said = "Ask Ada for the day"
+        self.rests(self.asked, 0, {"kind": "chat", "message": "1", "quote": "counted twice over"})
+        for task in (self.asked, self.other):
+            self.says(task, "yours", to_do=said, note="Nobody asks anything")
         before = self.of(self.asked)
-        self.assertEqual((self.forget(self.asked), self.forget(None)), (0, 0))
+        self.assertEqual(self.words(self.asked), (0, [self.asked]))
+        self.assertEqual(self.of(self.asked), {**before, "to_do": "", "note": ""})
+        self.assertEqual((self.sources(self.asked), self.of(self.other)["to_do"]), ([], said))
+        self.assertEqual(self.words(None), (0, [self.other]))
+        self.assertEqual(self.holding(said, "Nobody asks anything", "counted twice over"), [])
+        self.assertEqual(self.lines(), [("page", "said_forgotten", "acme", "1")] * 2)
+        self.assertEqual((self.words(None), self.words(self.asked), len(self.lines())),
+                         ((0, []), (0, []), 2))
+
+    def test_whoever_asks_for_the_replies_alone_is_told_their_number(self):
+        """The request of the server has one number in its answer."""
+        self.quoted(self.asked)
+        self.says(self.other, "yours", to_do="Ask Ada")
+        self.assertEqual((self.forget(None), self.of(self.other)["to_do"]), (1, ""))
+        self.assertEqual(self.lines(), [("page", "drafts_forgotten", "acme", "1"),
+                                        ("page", "said_forgotten", "acme", "1")])
+        self.assertEqual([changes.WHAT[line["what"]].format(line["name"])
+                          for line in self.rows("changes") if line["what"] in changes.WHAT][-1],
+                         "forgot what was said of 1 tasks")
+
+    def test_with_a_task_go_its_parts_and_with_a_part_the_reply_to_all_of_them(self):
+        """A reply that one of the parts had before is that of another task."""
+        self.quoted(self.other, "An earlier one.")
+        self.quoted(self.asked, "For both.")
+        self.says(self.other, "ready", part_of=self.asked, what="Whether May counts")
+        self.assertEqual(self.words(self.asked), (1, [self.other]))
+        self.assertEqual((self.texts(self.asked), self.texts(self.other),
+                          self.of(self.other)["what"]), ([""], ["An earlier one."], ""))
+
+    def test_whom_the_person_waits_for_is_nothing_that_goes(self):
+        self.says(self.asked, "waiting", whom="Ada Example")
+        before = self.of(self.asked)
+        self.assertEqual((self.words(self.asked), self.words(None)), ((0, []), (0, [])))
         self.assertEqual((self.of(self.asked), self.lines()), (before, []))
+        self.says(self.asked, "closed", why="done")
+        self.says(self.other, "yours", to_do="Ask Ada")
+        before = self.of(self.asked)
+        self.assertEqual((self.words(self.asked), self.words(None)), ((0, []), (0, [self.other])))
+        self.assertEqual(self.of(self.asked), before)
+
+    def test_what_was_said_of_the_tasks_of_another_job_stays(self):
+        self.store.add_job("globex")
+        elsewhere = self.task(job="globex")
+        self.says(elsewhere, "yours", to_do="Ask Ada")
+        self.assertEqual((self.words(None), self.of(elsewhere)["to_do"]), ((0, []), "Ask Ada"))
 
     def test_what_is_gone_is_not_counted_again(self):
         self.quoted(self.asked)
@@ -147,6 +199,19 @@ class ByAge(Forgets):
         self.assertEqual(self.age(), 0)
         self.assertEqual([self.of(task)["note"] for task in (self.asked, self.other)], ["", ""])
         self.assertEqual((self.of(self.asked)["missing"], self.rows("draft_sources")), ("", []))
+
+    def test_what_names_nothing_goes_by_age_whichever_of_the_four_it_is(self):
+        said = {"what": "Whether May counts", "missing": "The day", "to_do": "Ask Ada",
+                "note": "Nobody asks anything"}
+        old = {name: self.task(number) for number, name in enumerate(said, 3)}
+        for name, task in old.items():
+            self.closed(task, 90, **{name: said[name]})
+        self.closed(self.asked, 89.99, **said)
+        self.says(self.other, "yours", **said)
+        self.assertEqual(self.age(), 0)
+        self.assertEqual([self.of(task)[name] for name, task in old.items()], [""] * 4)
+        for task in (self.asked, self.other):
+            self.assertEqual({name: self.of(task)[name] for name in said}, said)
 
     def test_it_reaches_every_job(self):
         self.store.add_job("globex")
@@ -233,10 +298,31 @@ class TheCommand(CommandCase, Forgets):
                          (0, "Forgot the words of 2 replies. Their numbers stay.\n", ""))
         self.assertEqual([line[0] for line in self.lines()], ["command"] * 2)
 
+    def test_it_says_of_how_many_tasks_it_forgot_what_was_said(self):
+        third = self.task(3)
+        for task in (self.asked, self.other, third):
+            self.says(task, "yours", to_do="Ask Ada")
+        self.assertEqual(self.command("drafts", "acme", "--forget", str(third)),
+                         (0, "Forgot what was said of 1 task. The task stays.\n", ""))
+        self.assertEqual(self.command("drafts", "acme", "--forget", "all"),
+                         (0, "Forgot what was said of 2 tasks. The tasks stay.\n", ""))
+        self.quoted(self.asked)
+        self.says(self.other, "yours", to_do="Ask Ada")
+        self.assertEqual(self.command("drafts", "acme", "--forget", "all"),
+                         (0, "Forgot the words of 1 reply. Its numbers stay.\n"
+                             "Forgot what was said of 1 task. The task stays.\n", ""))
+
+    def test_the_help_says_all_that_goes(self):
+        out = " ".join(self.command("drafts", "--help")[1].split())
+        for said in ("also of one that you have not sent yet", "and what was said of the task, or "
+                     "of all tasks", "also a note that you gave one yourself"):
+            self.assertIn(said, out)
+
     def test_where_there_is_none_it_says_so(self):
         for which in (str(self.asked), "all"):
             self.assertEqual(self.command("drafts", "acme", "--forget", which),
-                             (0, "There is no reply whose words are left.\n", ""))
+                             (0, "There is no reply whose words are left, and nothing that was "
+                                 "said of a task.\n", ""))
 
     def test_what_is_no_task_is_refused(self):
         for which in ("some", "-1", "1.5", ""):
@@ -248,10 +334,11 @@ class TheCommand(CommandCase, Forgets):
         self.assertEqual(self.command("drafts", "acme")[0], 2)
 
     def test_words_that_can_still_be_read_are_said_to_be(self):
-        self.quoted(self.asked)
-        with mock.patch("jobos.server.store.Store.unsettled", return_value=True):
-            _, out, _ = self.command("drafts", "acme", "--forget", "all")
-        self.assertIn("can still be read in the files of the records", out)
+        for says in (self.quoted, lambda task: self.says(task, "yours", to_do="Ask Ada")):
+            says(self.asked)
+            with mock.patch("jobos.server.store.Store.unsettled", return_value=True):
+                _, out, _ = self.command("drafts", "acme", "--forget", "all")
+            self.assertIn("The words can still be read in the files of the records", out)
 
     def test_the_plan_of_a_deletion_names_it_for_those_that_name_nothing(self):
         meeting = self.met()
@@ -260,7 +347,8 @@ class TheCommand(CommandCase, Forgets):
         first = meeting["start"] + 700
         _, out, _ = self.deletes(*self.stretch(first, first + 1), "--yes")
         self.assertIn("1 reply names nothing that it rests on, and stays. `jobos server drafts "
-                      "acme --forget all` takes the words of all replies.\n", out)
+                      "acme --forget all` takes the words of all replies and what was said of all "
+                      "tasks.\n", out)
 
 
 if __name__ == "__main__":

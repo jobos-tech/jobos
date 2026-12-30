@@ -16,7 +16,8 @@ That there was a reply stays, with how and when it was sent. The task stays, and
 message of the colleague. A task whose reply awaited the person is the person's then.
 
 A reply that names nothing can have been written from what the agent had read, and nobody can tell.
-Whoever deletes is told how many of them there are.
+The same holds for what an agent said of a task without naming anything. Whoever deletes is told how
+many of both there are.
 
 The same goes at the person's word (`forget`), and by itself `KEEP_DAYS` days after the task was
 closed (`age`).
@@ -68,6 +69,11 @@ CREATE TABLE IF NOT EXISTS draft_sources (
 
 KEEP_DAYS = 90
 """How many days after its task was closed the words of a reply go by themselves."""
+
+_SAID = "what || missing || to_do || note != ''"
+"""Whether something was said of a task in words. An agent alone fills the first three
+(`jobos.server.tasks`). The note can also be the person's, from when they closed the task, and
+nothing in the records tells whose it is."""
 
 SETTLE_SECONDS = 2
 """How long a request waits for another program that is reading the records, whose log cannot be
@@ -148,7 +154,8 @@ def gone_with(db: sqlite3.Connection, job: str, rows: list[dict], stated: Iterab
     of the drafts. `replies` is how many go. The drafts of one round are one reply, of which the
     person sends one. `of` has the numbers of their tasks, and `tasks` those of the tasks that have
     no such reply and lose what was said of them. `unnamed` is how many replies name nothing that
-    they rest on, and stay.
+    they rest on, and stay. `unnamed_tasks` is of how many tasks the same holds for what was said of
+    them, where no reply to them has words.
     """
     taken, removed = _taken(db, rows), {"statement": set(stated), "note": set(noted)}
     first: dict[int, int] = {}
@@ -156,7 +163,7 @@ def gone_with(db: sqlite3.Connection, job: str, rows: list[dict], stated: Iterab
         kind, task = source["kind"], source["task"]
         if taken(source) or kind in removed and source[kind] in removed[kind]:
             first[task] = min(first.get(task, source["round"]), source["round"])
-    return _counted(db, job, {**first, **_leading(db, job, first)}, first)
+    return _counted(db, job, {**first, **_leading(db, job, first)})
 
 
 def _leading(db: sqlite3.Connection, job: str, tasks: Iterable[int]) -> dict[int, int]:
@@ -168,12 +175,12 @@ def _leading(db: sqlite3.Connection, job: str, tasks: Iterable[int]) -> dict[int
             if row["id"] in tasks}
 
 
-def _counted(db: sqlite3.Connection, job: str, first: dict[int, int],
-             found: Iterable[int]) -> dict:
+def _counted(db: sqlite3.Connection, job: str, first: dict[int, int]) -> dict:
     """What `gone_with` answers where of each of the tasks in `first` the drafts go from that round
-    on. `found` is those of them that lose something also where they have no reply."""
+    on."""
     of: set[int] = set()
-    replies = unnamed = 0
+    kept: set[int] = set()                      # the tasks with a reply that stays
+    replies = unnamed = unnamed_tasks = 0
     for draft in db.execute(
             "SELECT task, round, EXISTS (SELECT 1 FROM draft_sources s WHERE s.task = d.task "
             "AND s.round = d.round) AS named FROM drafts d WHERE job = ? AND gone_at IS NULL "
@@ -181,10 +188,22 @@ def _counted(db: sqlite3.Connection, job: str, first: dict[int, int],
         if draft["round"] >= first.get(draft["task"], math.inf):
             replies += 1
             of.add(draft["task"])
-        elif not draft["named"]:
-            unnamed += 1
-    return {"rounds": first, "replies": replies, "of": sorted(of),
-            "tasks": sorted(set(found) - of), "unnamed": unnamed}
+        else:
+            kept.add(draft["task"])
+            unnamed += not draft["named"]
+    tasks = []
+    for task in db.execute(
+            "SELECT id, part_of, EXISTS (SELECT 1 FROM draft_sources s WHERE s.task = t.id "
+            f"AND s.round = 0) AS named FROM tasks t WHERE job = ? AND ({_SAID} OR named) "
+            "ORDER BY id", (job,)):
+        # What was said of a task goes with what was said of the one that leads it (`take_out`).
+        if task["id"] in first or task["part_of"] in first:
+            if task["id"] not in of:
+                tasks.append(task["id"])
+        elif not task["named"] and task["id"] not in kept:
+            unnamed_tasks += 1
+    return {"rounds": first, "replies": replies, "of": sorted(of), "tasks": tasks,
+            "unnamed": unnamed, "unnamed_tasks": unnamed_tasks}
 
 
 def take_out(store: Any, db: sqlite3.Connection, gone: dict, at: float, lost: bool = True) -> None:
@@ -223,25 +242,36 @@ def removed(store: Any, db: sqlite3.Connection, job: str, stated: Iterable[str] 
     return {key: gone[key] for key in ("replies", "of", "tasks") if gone[key]}
 
 
-def forget(store: Any, job: str, task: int | None, now: float, way: str) -> int:
-    """Take the words out of the replies to one task, or with None to every one of the job, because
-    the person wants it. -> how many replies. A task that has none with words keeps what was said of
-    it. Where there was one it leaves a line in the record of what was changed, and `way` is the way
-    by which it was asked for, as that names it (`jobos.server.changes`)."""
+def forget_words(store: Any, job: str, task: int | None, now: float, way: str) -> dict:
+    """Take the words out of the replies to one task and what was said of it, or with None of every
+    task of the job, because the person wants it. What names nothing it rests on goes as well.
+
+    -> `replies`, `of` and `tasks`, as `gone_with` gives them. Each of the two that has something
+    leaves a line in the record of what was changed. `way` is the way by which it was asked for, as
+    that record names it (`jobos.server.changes`)."""
     with store.transaction() as db:
-        if task is not None and db.execute("SELECT 1 FROM tasks WHERE job = ? AND id = ?",
-                                           (job, task)).fetchone() is None:
+        every = [number for number, in db.execute("SELECT id FROM tasks WHERE job = ?", (job,))]
+        if task is None:
+            gone = _counted(db, job, dict.fromkeys(every, 0))
+            gone["rounds"] = dict.fromkeys((*gone["of"], *gone["tasks"]), 0)
+        elif task in every:
+            gone = _counted(db, job, {task: 0, **_leading(db, job, [task])})
+        else:
             raise Refused(404, "no_task", f"the job {job} has no task {task}")
-        first = dict.fromkeys([task] if task is not None else [
-            number for number, in db.execute("SELECT DISTINCT task FROM drafts WHERE job = ? "
-                                             "AND gone_at IS NULL", (job,))], 0)
-        gone = _counted(db, job, {**first, **_leading(db, job, first)}, first)
-        if not gone["replies"]:
-            return 0
-        take_out(store, db, gone, now, lost=False)
-        changes.made(db, now, way, "drafts_forgotten", job, str(gone["replies"]))
-    store.settle(SETTLE_SECONDS)
-    return gone["replies"]
+        lost = {"drafts_forgotten": gone["replies"], "said_forgotten": len(gone["tasks"])}
+        if any(lost.values()):
+            take_out(store, db, gone, now, lost=False)
+        for what, count in lost.items():
+            if count:
+                changes.made(db, now, way, what, job, str(count))
+    if any(lost.values()):
+        store.settle(SETTLE_SECONDS)
+    return {key: gone[key] for key in ("replies", "of", "tasks")}
+
+
+def forget(store: Any, job: str, task: int | None, now: float, way: str) -> int:
+    """`forget_words` for a request whose answer has the replies alone. -> how many replies."""
+    return forget_words(store, job, task, now, way)["replies"]
 
 
 def age(store: Any, now: float) -> int:
@@ -257,7 +287,7 @@ def age(store: Any, now: float) -> int:
                 (now - KEEP_DAYS * 24 * 3600,)):
             due.setdefault(job, {})[task] = 0
         # A task that leads one of them can still be open, and keeps its reply.
-        found = [_counted(db, job, first, first) for job, first in due.items()]
+        found = [_counted(db, job, first) for job, first in due.items()]
         for gone in found:
             take_out(store, db, gone, now, lost=False)
     if found:

@@ -716,8 +716,9 @@ def _planned(answer: dict, args: argparse.Namespace, by: clock.Clock, first: int
         lines += _columns([(one["id"], tasks_cli._line(one["text"]))
                            for one in plan["statements"]])
     lines += drafts_cli.losing({**answer, **plan["replies"]}, "this time")
-    if removed is not None and plan["replies"]["unnamed"]:
-        lines.append(_unnamed(plan["replies"]["unnamed"], args.job))
+    replies, tasks = plan["replies"]["unnamed"], plan["replies"]["unnamed_tasks"]
+    if removed is not None and (replies or tasks):
+        lines.append(_unnamed(replies, tasks, args.job))
     lines += _of_the_work(plan["work"], args.job)
     within = [note for note in plan["day_notes"] if not note.get("near")]
     around = [note for note in plan["day_notes"] if note.get("near")]
@@ -745,11 +746,15 @@ def _planned(answer: dict, args: argparse.Namespace, by: clock.Clock, first: int
             *filter(None, [by.said()])]
 
 
-def _unnamed(replies: int, job: str) -> str:
-    """How many replies stay of which nobody can tell whether they rest on what goes."""
-    stay = ("1 reply names nothing that it rests on, and stays." if replies == 1 else
-            f"{replies} replies name nothing that they rest on, and stay.")
-    return f"{stay} `jobos server drafts {job} --forget all` takes the words of all replies."
+def _unnamed(replies: int, tasks: int, job: str) -> str:
+    """What stays of which nobody can tell whether it rests on what goes: so many replies, and what
+    was said of so many tasks that have none."""
+    said = " and ".join([*([_counted(replies, "reply", "replies")] if replies else []),
+                         *([f"what was said of {_counted(tasks, 'task')}"] if tasks else [])])
+    stay = ("names nothing that it rests on, and stays" if replies + bool(tasks) == 1 else
+            "name nothing that they rest on, and stay")
+    return (f"{said[0].upper()}{said[1:]} {stay}. `jobos server drafts {job} --forget all` takes "
+            "the words of all replies and what was said of all tasks.")
 
 
 def _of_each_computer(clients: list[dict], by: clock.Clock) -> list[str]:

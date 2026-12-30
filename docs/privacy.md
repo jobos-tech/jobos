@@ -419,12 +419,13 @@ it can have a word that you want to be gone. The hours that go cannot be had bac
 A reply that an agent drafted to a colleague loses its words where it rests on something that goes:
 on what was said or shown in one of these recordings, on a record or on a statement. What was said
 of its task goes with it, such as what is missing for an answer, and so does every later reply to
-the same message, because it was written from the earlier one. `--keep-notes` keeps no reply that
-rests on the recordings themselves. The message of your colleague and its task stay, and so do how
-and when a reply was sent. The command names these tasks before it asks. Where you remove a single
-note or statement, the replies that rest on it lose their words as well.
+the same message, because it was written from the earlier one. What was said of a task that has no
+reply goes by the same rule. `--keep-notes` keeps no reply that rests on the recordings themselves.
+The message of your colleague and its task stay, and so do how and when a reply was sent. The
+command names these tasks before it asks. Where you remove a single note or statement, the replies
+that rest on it lose their words as well.
 
-The words of a reply and what was said of its task also go by themselves, 90 days after the task was
+The words of a reply and what was said of a task also go by themselves, 90 days after the task was
 closed. The server looks for such tasks when it starts and once an hour.
 
 The record of a day is kept, because most of it is about other things, and the command names it. It
@@ -587,9 +588,11 @@ A deletion does not reach everything. These can stay:
   another account or has another temporary directory than the server.
 - **A reply that you sent.** It is a message of the chat, which your colleagues can read there, and
   it stays in what was read of the chat.
-- **A reply that names nothing it rests on.** Nobody can tell what it was written from. The command
-  says how many there are before it asks. `jobos server drafts acme --forget all` takes the words of
-  all replies of the job, and the number of a task in the place of `all` those of the replies to it.
+- **A reply that names nothing it rests on,** and what an agent said of a task that has no reply,
+  such as what is to be done, where that names nothing. Nobody can tell what these were written
+  from. The command says how many there are before it asks. `jobos server drafts acme --forget all`
+  takes the words of all replies of the job and what was said of all its tasks, also a note that you
+  gave one yourself. The number of a task in the place of `all` takes those of this task.
 - **What an agent writes later** from a transcript that it had read. The server refuses the record
   of a meeting whose words were deleted since, or made anew, and an agent's chat writes none of a
   transcript that it has not read since Hermes was started. Nobody can tell what an agent puts into
