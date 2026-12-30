@@ -6,7 +6,9 @@ of `WRITERS`:
 
 - `person`, by a command or on the page: everything, also over what an agent wrote.
 - `pass`, the daily pass that JobOS made: names for time that has none, while the setting
-  `name_work` of the job is on. It changes nothing that is there, whoever wrote it.
+  `name_work` of the job is on. It changes nothing that is there, whoever wrote it. What it left
+  without a name it can still name: a model can give its names in several calls, and the first of
+  them says of all the rest that it was left.
 - `chat` and `mcp`, an agent that the person talks to: the same without that setting, and changes
   to what an agent wrote. What the person did stays as it is.
 - `unattended`, every other scheduled run: nothing.
@@ -379,7 +381,8 @@ class _Change:
             row = held.get(minute)
             if row is None:
                 continue
-            if self.writer == "pass" or minute in named:
+            its_own = row["work"] is None and row["writer"] == "pass"
+            if minute in named or self.writer == "pass" and not its_own:
                 raise self._has_name(minute, row)
             his = self.writer != "person" and row["writer"] == "person"
             if his and not self._is_so(row, piece):
@@ -389,8 +392,6 @@ class _Change:
         if row["counts_to"] is not None:
             title = self.store.work.one(self.db, self.job, row["counts_to"])["title"]
             said = f"has a name by now: {row['counts_to']}, `{title}`"
-        elif row["writer"] == "pass":
-            said = "was left without a name before"
         else:
             said = "was taken out of every piece"
         return Refused(409, "named", f"The time from {self._clock(minute)} {said}. Leave it out.")

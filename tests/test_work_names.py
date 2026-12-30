@@ -495,12 +495,10 @@ class WhatIsRefused(NameCase):
         rules, mail = self.piece(RULES, "09:02 09:48"), self.piece(MAIL, "-1 9:00 9:30")
         self.join(mail, rules)
         self.timed(mail, "10:09 10:25", writer="person")
-        self.timed(None, "13:45 13:54", writer="pass")
         self.timed(None, "16:12 16:30", writer="chat")
         named = f"has a name by now: {rules}, `{RULES}`"
         for span, said in (("09:02 09:48", f"The time from 09:02 {named}"),
                            ("09:56 10:25", f"The time from 10:09 {named}"),
-                           ("13:45 13:54", "The time from 13:45 was left without a name before"),
                            ("16:10 16:30", "The time from 16:12 was taken out of every piece")):
             for more in ({"title": COUNT}, {"piece": rules}):
                 self.assertEqual(self.said(span, **more), ("named", said + ". Leave it out."))
@@ -591,6 +589,14 @@ class WhatThePassLeavesOut(NameCase):
         self.assertEqual([one["left"] for one in self.day()["unnamed"]
                           if one["from"] in (work_case.at("13:45"), work_case.at("16:12"))],
                          [True, True])
+
+    def test_a_later_call_of_it_can_still_name_that(self):
+        """A model can give its names one by one, and then the first call has left all the rest."""
+        self.name(self.entry("09:02 09:48", title=RULES), left=("13:45 13:54", "16:12 16:30"))
+        self.assertEqual(self.name(self.entry("13:45 13:54", title=COUNT)),
+                         [{"named": 2, "new": True}])
+        self.assertEqual(self.rows()[1:], [("13:45", "13:54", COUNT, "pass"),
+                                           ("16:12", "16:30", None, "pass")])
 
     def test_only_what_has_neither_a_name_nor_gone_is_left(self):
         """The person can have named a part of it since, and another can have been deleted. From
