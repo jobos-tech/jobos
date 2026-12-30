@@ -16,11 +16,12 @@ party, and the second half of the page says what that puts on your computer.
 - [What the reader needs](#what-the-reader-needs)
 
 JobOS can keep the list of what you owe an answer to. A reader on the recorded computer reads your
-work chats, and the server makes a task of each message that somebody sends there. What is not
-meant for you, what asks nothing and what you seem to have answered is set aside: it is counted
-beside the list with the reason, and you can bring it back. JobOS never types into a chat and never
-sends. Your agent drafts a reply when you ask it to, and where you have switched that on also by
-itself. You send it. JobOS reads your chats. The channels of a team are not read.
+work chats, and the server makes a task of each message that somebody sends there. What is not meant
+for you, what asks nothing and what you seem to have answered is set aside: it is counted beside the
+list with the reason, and you can bring it back. JobOS never types into a chat and never sends. Your
+agent drafts a reply when you ask it to, and by itself where you have [switched that
+on](agents.md#replies-that-come-by-themselves). You send it. JobOS reads your chats. The channels of
+a team are not read.
 
 The reader works in your own Google Chrome, in one tab that stays behind yours, and reads Microsoft
 Teams on the web, at the hosts of its commercial service, `teams.cloud.microsoft` and
@@ -196,9 +197,10 @@ of its own again.
 
 ### Why there is no reply yet
 
-This is for you once your agent looks at the chats by itself and drafts the replies. Before that,
-neither the page nor a command says anything of what follows. From then on the list says at each
-message why it has no reply yet, and under the list stands how many looks of the day are used:
+This is for you once your agent looks at the chats by itself and drafts the replies ([Replies that
+come by themselves](agents.md#replies-that-come-by-themselves)). Before that, neither the page nor a
+command says anything of what follows. From then on the list says at each message why it has no
+reply yet, and under the list stands how many looks of the day are used:
 
 ```
 New
