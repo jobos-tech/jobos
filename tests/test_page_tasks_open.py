@@ -1,6 +1,7 @@
 """A task opened in place on the page, as a headless Chrome shows it against a server of
-this test: the message whole, what was said before it and after it, its drafts with what
-became of each, and the command that dismisses it.
+this test: the message whole, what was said before it and after it, its earlier drafts with what
+became of each, and the command that dismisses it. The reply that awaits the person stands in
+`tests/test_page_tasks_reply.py`.
 
 The server, the Chrome and the lines of the test's own that press the page's buttons are
 those of `tests/test_page_tasks_browser.py`. Every conversation here is made up.
@@ -160,9 +161,7 @@ class Conversations(Tasked):
             "p.words: And the chart, please.",
             "h3: Drafts",
             f"p.by: {self.at('first')}, replaced by a newer draft, {self.at('second')}",
-            "p.words: It is attached.",
-            f"p.by: {self.at('second')}, waits for you to send it",
-            "p.words: " + WRITTEN]
+            "p.words: It is attached."]
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -182,6 +181,11 @@ class Named(Conversations):
         (found,) = [task for task in self.found(self.page, klass="task")
                     if self.one(task, klass="number").text() == str(number)]
         return found
+
+    def stands(self):
+        """What stands in the view of the report's task of the messages and the earlier drafts."""
+        return [part for klass in ("said", "drafts")
+                for part in self.one(self.task(self.report), klass=klass).walk()]
 
     def test_the_task_that_the_address_names_is_open_and_no_other(self):
         lines = [self.one(task, klass="line") for task in self.found(self.page, klass="task")]
@@ -204,13 +208,12 @@ class Named(Conversations):
     def test_it_shows_the_message_whole_what_was_said_around_it_and_its_drafts(self):
         """In the words of `jobos server task`. A message of the person's own says so in
         words."""
-        said = self.one(self.task(self.report), klass="said")
+        said = self.stands()
         shown = [(f"{part.tag}.{part.attrs['class']}" if "class" in part.attrs else part.tag)
-                 + ": " + raw(part) for part in said.walk() if part.tag in ("h3", "p")]
+                 + ": " + raw(part) for part in said if part.tag in ("h3", "p")]
         self.assertEqual(shown, self.said())
-        self.assertEqual([block.attrs["class"] for block in self.found(said, tag="div")
-                          if block is not said],
-                         ["message", "message", "message own", "message", "message", "message"])
+        self.assertEqual([block.attrs["class"] for block in self.found(said, tag="div")],
+                         ["message", "message", "message own", "message", "message"])
 
     def test_what_people_and_a_model_wrote_there_is_text_and_made_no_element(self):
         inside = {element.tag for element in self.one(self.page, id="view-tasks").walk()}
@@ -219,13 +222,13 @@ class Named(Conversations):
         self.assertTrue(title.text().startswith("JobOS: Acme Ltd"), "markup that ran")
 
     def test_what_is_quoted_there_stands_in_an_isolation_of_its_own(self):
-        said = self.one(self.task(self.report), klass="said")
+        said = self.stands()
         for klass in ("words", "quote"):
             for part in self.found(said, klass=klass):
                 self.assertEqual(part.attrs.get("dir"), "auto", raw(part))
         self.assertEqual([[name.text() for name in self.found(by, tag="bdi")]
                           for by in self.found(said, klass="by")],
-                         [["Ben Sample"], ["Ben Sample"], ["User Name"], ["Ada Example"], [], []])
+                         [["Ben Sample"], ["Ben Sample"], ["User Name"], ["Ada Example"], []])
         (files,) = self.found(said, klass="files")
         self.assertEqual([raw(name) for name in self.found(files, tag="bdi")], FILES)
 
@@ -240,8 +243,9 @@ class Named(Conversations):
         self.assertEqual([button.text() for button in self.found(dismiss, tag="button")],
                          ["Copy the command"])
         buttons = self.found(self.one(self.page, id="open"), tag="button")
-        self.assertEqual(len(buttons), 4 + 3, "a line for each task, the one that copies the "
-                                              "draft, and one for each of the two commands")
+        self.assertEqual(len(buttons), 4 + 4, "a line for each task, the one that copies the "
+                         "reply, the one that puts away what was typed, and one for each of the "
+                         "two commands")
 
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
@@ -374,7 +378,7 @@ class Walked(Conversations):
         self.assertEqual(seen["named"]["numbers"], [str(number) for number in (
             self.report, self.lost, self.lone, self.chart)])
         self.assertEqual(seen["named"]["view"], {
-            "stands": "a reply is ready", "open": "true", "draft": True,
+            "stands": "a reply is ready", "open": "true", "reply": True,
             "said": self.said(), "dismiss": f"jobos server dismiss acme {self.report}"})
 
     def test_the_button_under_a_task_copies_the_command_that_dismisses_it(self):
@@ -387,7 +391,7 @@ class Walked(Conversations):
     def test_a_click_on_the_line_of_the_open_task_closes_it(self):
         closed = self.driven()["closed"]
         self.assertEqual(closed["view"], {"stands": "a reply is ready", "open": "false",
-                                          "draft": True, "said": None, "dismiss": None})
+                                          "reply": False, "said": None, "dismiss": None})
         self.assertEqual(closed["wholes"], 0)
         self.assertNotIn("task", self.hash(closed["address"]), "taken out of the address")
         self.assertEqual(self.hash(closed["address"])["job"], "acme")
@@ -396,7 +400,7 @@ class Walked(Conversations):
         lone = self.driven()["lone"]
         self.assertEqual(self.hash(lone["address"])["task"], str(self.lone))
         self.assertEqual(lone["view"], {
-            "stands": "", "open": "true", "draft": False,
+            "stands": "", "open": "true", "reply": False,
             "said": ["h3: The message", f"p.by: {self.at('lone')}, from Dee Sample",
                      "p.pictures: pictures: 1",
                      "p.none: Nothing is stored of what was said before it.",
@@ -424,9 +428,9 @@ class Walked(Conversations):
         self.assertEqual((found["wholes"], found["place"]), (1, True),
                          "one task is open, and the keyboard's place is on its line")
         view = found["view"]
-        self.assertEqual((view["open"], view["draft"], view["dismiss"]),
+        self.assertEqual((view["open"], view["reply"], view["dismiss"]),
                          ("true", False, f"jobos server task acme {number} --mine"),
-                         "a closed task has no draft to copy, and can be opened again")
+                         "a closed task has no reply to copy, and can be opened again")
         by = [line for line in view["said"] if line.startswith("p.by: ")][-1]
         start = f"p.by: {self.at(name + ' drafted')}, "
         self.assertTrue(by.startswith(start), by)
@@ -479,7 +483,7 @@ class Walked(Conversations):
     def test_nothing_of_an_open_task_is_wider_than_a_screen_of_360_pixels(self):
         seen = self.driven()
         self.assertEqual(seen["outside"], [])
-        self.assertEqual(seen["parts"], 10, "four headings and six blocks")
+        self.assertEqual(seen["parts"], 7, "three headings and four blocks")
 
     def test_a_number_that_is_no_task_of_the_job_is_said_and_leaves_the_address(self):
         none = self.driven()["none"]
@@ -557,6 +561,7 @@ class OpenWhileAskedAgain(Tasked):
 
     await at(125000);
     seen.third = { view: view(REPORT), place: document.activeElement === command,
+                   reply: task.querySelector("textarea").value,
                    same: item(REPORT) === task && task.querySelector(".whole") === whole };
     await change();
 
@@ -624,10 +629,9 @@ class OpenWhileAskedAgain(Tasked):
         said = third["view"]["said"]
         self.assertEqual(said[said.index("h3: After it") + 2], "p.words: And the chart, please.")
         self.assertTrue(said[said.index("h3: After it") + 1].endswith(", from " + MARKUP))
-        self.assertEqual([line for line in said if line.startswith("p.words: It is")],
-                         ["p.words: " + DRAFT, "p.words: It is attached now."])
-        self.assertIn(", replaced by a newer draft, ", said[-4])
-        self.assertTrue(said[-2].endswith(", waits for you to send it"), said[-2])
+        self.assertEqual(said[-1], "p.words: " + DRAFT)
+        self.assertIn(", replaced by a newer draft, ", said[-2])
+        self.assertEqual(third["reply"], "It is attached now.")
 
     def test_a_task_that_is_closed_while_it_is_open_stays_and_says_that_it_is_closed(self):
         """It is no longer among the open tasks, so it stands last. Its draft and the
@@ -636,7 +640,7 @@ class OpenWhileAskedAgain(Tasked):
         fourth = self.driven()["fourth"]
         self.assertEqual(fourth["numbers"], [str(self.chart), str(self.memo), str(self.report)])
         view = fourth["view"]
-        self.assertEqual((view["stands"], view["open"], view["draft"], view["dismiss"]),
+        self.assertEqual((view["stands"], view["open"], view["reply"], view["dismiss"]),
                          ("closed: it was dismissed", "true", False,
                           f"jobos server task acme {self.report} --mine"))
         self.assertEqual((fourth["place"], fourth["same"], fourth["link"]), (True, True, "Tasks"))

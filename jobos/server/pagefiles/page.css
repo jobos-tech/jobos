@@ -771,9 +771,7 @@ h2 {
   margin-top: 0.625rem;
 }
 
-/* The tasks, under the headings that say whose they are. A task is a line, and under the line of
-   one that is ready stands its draft, set apart as the words to be sent, with the button that
-   copies it. */
+/* The tasks, under the headings that say whose they are. A task is a line that opens it. */
 
 .head {
   display: flex;
@@ -852,7 +850,7 @@ h3 {
   background: var(--surface);
 }
 
-/* Within the line, so that it does not lie over the draft below. */
+/* Within the line, so that it does not lie over what stands below. */
 .line:focus-visible {
   outline-offset: -2px;
 }
@@ -998,40 +996,14 @@ h3 {
   }
 }
 
-.draft {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 0.75rem 1rem;
-  /* A little under the line, so that the line's focus ring stands clear of the draft. */
-  padding: 0.25rem 0 1rem 2.5rem;
-}
-
-.draft .words {
-  flex: 1 1 20rem;
-  min-width: 0;
-  max-width: 46rem;
-  padding: 0.75rem 0.875rem;
-  border: 1px solid var(--line);
-  border-radius: 0.25rem;
-  background: var(--surface);
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
-.draft .trouble {
-  flex: 1 1 100%;
-  margin-top: 0;
-}
-
 .failing .trouble,
 .events li {
   overflow-wrap: anywhere;
 }
 
-/* A task that is open: its message whole, what was said before it and after it, and its
-   drafts, each in a block of its own. A message of the person's own says so in words and
-   stands further in. Under them, the command that dismisses the task. */
+/* A task that is open: its message whole, what was said before it and after it, the reply that
+   awaits the person, and the other drafts, each in a block of its own. A message of the person's
+   own says so in words and stands further in. Under them, the command that dismisses the task. */
 
 .whole {
   padding: 0 0 1.25rem 2.5rem;
@@ -1072,6 +1044,110 @@ h3 {
 
 .message.own {
   margin-left: 1.5rem;
+}
+
+/* The one to which what a reply rests on has just led. */
+.message:focus {
+  border-left-color: var(--accent);
+}
+
+/* What a reply rests on: the number of each thing, its place, and under that its words. */
+.rests {
+  max-width: 46rem;
+}
+
+.rests li {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr);
+  align-items: baseline;
+  margin-top: 0.5rem;
+}
+
+.rests .number {
+  color: var(--muted);
+  font: 0.8125rem var(--mono);
+}
+
+.rests .place {
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+
+.rests .words {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+/* The reply in its field. The same words stand behind the field, in the same type and on lines of
+   the same width, so that it is as high as they need. It has no bar to move them with, which would
+   make the lines shorter than those behind it. */
+.reply h3 {
+  margin-top: 1.25rem;
+}
+
+.paper {
+  display: grid;
+  max-width: 46rem;
+  margin-top: 0.375rem;
+}
+
+.paper > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--line);
+  border-radius: 0.25rem;
+  font: inherit;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.paper .behind {
+  visibility: hidden;
+}
+
+.paper textarea {
+  width: 100%;
+  height: 100%;
+  background: var(--surface);
+  overflow: hidden;
+  resize: none;
+}
+
+.paper textarea:hover {
+  border-color: var(--ink);
+}
+
+.reply .controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding-bottom: 0;
+}
+
+.over {
+  max-width: 46rem;
+  margin-top: 0.75rem;
+}
+
+.over .quiet {
+  margin-top: 0.5rem;
+}
+
+/* Two sentences in one place, of which one is in sight. The place has the height of the longer one,
+   so that nothing moves when they take turns. */
+.notes {
+  display: grid;
+}
+
+.notes > * {
+  grid-area: 1 / 1;
+}
+
+.notes:not(.news) > :last-child,
+.notes.news > :first-child {
+  visibility: hidden;
 }
 
 .message .by,

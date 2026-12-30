@@ -101,8 +101,9 @@ DRIVER = """
     return {
       stands: task.querySelector(".stands").textContent,
       open: task.querySelector(".line").getAttribute("aria-expanded"),
-      draft: Boolean(task.querySelector(".draft")),
-      said: whole && Array.from(whole.querySelectorAll(".said h3, .said p")).map(
+      reply: Boolean(task.querySelector("textarea")),
+      said: whole && Array.from(whole.querySelectorAll(
+        ".said h3, .said p, .drafts h3, .drafts p")).map(
         function (part) {
           return part.tagName.toLowerCase() + (part.className ? "." + part.className : "") +
             ": " + part.textContent;
@@ -324,20 +325,15 @@ class Shown(Tasked):
         self.assertEqual(self.one(self.page, id="awaited").text(), "")
         self.assertNotIn("Thank you.", self.one(self.page, id="view-tasks").text())
 
-    def test_a_draft_that_is_ready_stands_whole_under_its_task_with_its_line_breaks(self):
+    def test_a_task_whose_reply_is_ready_is_marked_and_has_no_word_of_it_in_the_list(self):
+        """Who wants the reply opens the task (`tests/test_page_tasks_reply.py`)."""
         tasks = self.found(self.page, klass="task")
-        drafts = [self.found(task, klass="draft") for task in tasks]
-        self.assertEqual([len(found) for found in drafts], [1, 1, 0, 0, 0, 0])
-        for (draft,), text in zip(drafts, (DRAFT, WRITTEN)):
-            words = self.one(draft, klass="words")
-            self.assertEqual(raw(words), text)
-            self.assertEqual(words.attrs.get("dir"), "auto")
-            self.assertEqual([button.text() for button in self.found(draft, tag="button")],
-                             ["Copy the draft"])
-        self.assertEqual(len(self.found(self.one(self.page, id="open"), tag="button")), 6 + 2,
-                         "the line of each task, and a button for each draft")
         self.assertEqual([task.attrs["class"] for task in tasks],
                          ["task ready"] * 2 + ["task"] * 4)
+        listed = self.one(self.page, id="open")
+        self.assertEqual(len(self.found(listed, tag="button")), 6, "the line of each task")
+        for text in (DRAFT, WRITTEN):
+            self.assertNotIn(text.splitlines()[0], raw(listed))
 
     def test_what_people_and_a_model_wrote_is_text_and_made_no_element(self):
         inside = {element.tag for element in self.one(self.page, id="view-tasks").walk()}
@@ -416,12 +412,27 @@ class Shown(Tasked):
 
 @unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
 class Pressed(Tasked):
-    """The buttons of the page, pressed, and the page held to a width of 360 pixels."""
+    """The button that copies the reply of an open task, pressed, and the page held to a width of
+    360 pixels."""
 
     STEPS = """
-    const task = one("#open .task.ready");
-    const button = task.querySelector(".draft button");
-    const refused = task.querySelector(".draft .trouble");
+    const [task, second] = all("#open .task.ready");
+    async function copies(ready) {
+      ready.querySelector(".line").click();
+      await sleep(300);
+      return ready.querySelector(".reply .controls button");
+    }
+    /* What is selected in the field that has the keyboard's place. */
+    function chosen() {
+      const field = document.activeElement;
+      return field.value.slice(field.selectionStart, field.selectionEnd);
+    }
+    (await copies(second)).click();
+    await sleep(20);
+    seen.other = wrote.pop();
+    await sleep(3000);
+    const button = await copies(task);
+    const refused = task.querySelector(".reply .trouble");
     seen.label = button.textContent;
     button.click();
     await sleep(20);
@@ -433,14 +444,11 @@ class Pressed(Tasked):
     button.click();
     await sleep(20);
     seen.refused = { wrote: wrote.length, says: button.textContent,
-                     said: refused.textContent, selected: selected() };
+                     said: refused.textContent, selected: chosen() };
     refuse = false;
     button.click();
     await sleep(20);
     seen.again = { wrote: wrote.length, said: refused.textContent };
-    all("#open .task.ready .draft button")[1].click();
-    await sleep(20);
-    seen.other = wrote[wrote.length - 1];
 
     button.click();
     await sleep(1500);
@@ -450,19 +458,15 @@ class Pressed(Tasked):
     await sleep(1200);
     seen.after = button.textContent;
 
-    window.getSelection().removeAllRanges();
+    document.activeElement.setSelectionRange(0, 0);
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
     button.click();
     await sleep(20);
-    seen.none = { says: button.textContent, said: refused.textContent, selected: selected() };
+    seen.none = { says: button.textContent, said: refused.textContent, selected: chosen() };
 
     seen.weights = all("#open .task .line .words").map(function (words) {
       return window.getComputedStyle(words).fontWeight;
     });
-    seen.shown = all("#open .task.ready .draft .words").map(function (words) {
-      return words.innerText;
-    });
-
     /* The Chrome's window is no narrower than 500 pixels, so the page is given the width
        of a small screen here. No rule of the style sheet asks for a width below 44rem. */
     document.documentElement.style.width = "360px";
@@ -493,19 +497,19 @@ class Pressed(Tasked):
 
     def test_the_button_puts_exactly_the_drafts_text_on_the_clipboard(self):
         seen = self.driven()
-        self.assertEqual(seen["label"], "Copy the draft")
+        self.assertEqual(seen["label"], "Copy")
         self.assertEqual(seen["copied"]["wrote"], [WRITTEN], "with its markup and line breaks")
-        self.assertEqual(seen["other"], DRAFT, "each button copies the draft it stands beside")
+        self.assertEqual(seen["other"], DRAFT, "each button copies the reply of its task")
 
     def test_the_button_says_for_a_moment_that_it_copied(self):
         seen = self.driven()
         self.assertEqual(seen["copied"]["says"], "Copied")
         self.assertEqual(seen["copied"]["said"], "The text is on the clipboard.")
-        self.assertEqual(seen["later"], {"says": "Copy the draft", "said": ""})
+        self.assertEqual(seen["later"], {"says": "Copy", "said": ""})
 
     def test_where_the_browser_refuses_the_page_says_so_and_selects_the_draft(self):
         seen = self.driven()
-        self.assertEqual(seen["refused"], {"wrote": 1, "says": "Copy the draft",
+        self.assertEqual(seen["refused"], {"wrote": 1, "says": "Copy",
                                            "said": REFUSED, "selected": WRITTEN})
         self.assertEqual(seen["again"], {"wrote": 2, "said": ""},
                          "the sentence goes when the next copy is made")
@@ -514,18 +518,14 @@ class Pressed(Tasked):
         """The button says that it copied for a whole moment after the last click: the end
         of the first click's moment does not take the word away."""
         seen = self.driven()
-        self.assertEqual((seen["twice"], seen["after"]), ("Copied", "Copy the draft"))
+        self.assertEqual((seen["twice"], seen["after"]), ("Copied", "Copy"))
 
     def test_a_browser_that_gives_the_page_no_clipboard_is_one_that_refuses(self):
-        self.assertEqual(self.driven()["none"], {"says": "Copy the draft", "said": REFUSED,
+        self.assertEqual(self.driven()["none"], {"says": "Copy", "said": REFUSED,
                                                  "selected": WRITTEN})
 
     def test_the_words_of_a_message_look_the_same_whatever_its_task_awaits(self):
         self.assertEqual(self.driven()["weights"], ["400"] * 4)
-
-    def test_a_draft_is_shown_with_its_line_breaks(self):
-        """What the page shows of a draft, and not only what its markup holds."""
-        self.assertEqual(self.driven()["shown"], [WRITTEN, DRAFT, UNBROKEN])
 
     def test_nothing_of_the_tasks_is_wider_than_a_screen_of_360_pixels(self):
         seen = self.driven()
@@ -560,16 +560,16 @@ class AskedAgain(Tasked):
     const report = item(REPORT);
     const memo = item(MEMO);
     const invoice = item(INVOICE);
-    const button = report.querySelector(".draft button");
+    const button = report.querySelector(".line");
     function words(task) {
-      return task.querySelector(".draft .words");
+      return task.querySelector(".line .words");
     }
     function kept() {
       return item(REPORT) === report && item(MEMO) === memo && item(INVOICE) === invoice;
     }
     seen.first = numbers();
     button.focus();
-    select(words(memo).firstChild, 13, 19);
+    select(words(memo).firstChild, 12, 16);
     seen.held = [document.activeElement === button, selected()];
 
     await at(65000);
@@ -581,10 +581,9 @@ class AskedAgain(Tasked):
     await at(125000);
     seen.third = { numbers: numbers(), place: document.activeElement === button,
                    link: link(),
-                   stands: invoice.querySelector(".stands").textContent,
-                   draft: words(invoice).textContent, kept: kept() };
+                   stands: invoice.querySelector(".stands").textContent, kept: kept() };
     button.blur();
-    select(words(report).firstChild, 3, 14);
+    select(words(report).firstChild, 8, 12);
     seen.heldThen = [document.activeElement === document.body, selected()];
     one("#again").click();
 
@@ -598,12 +597,12 @@ class AskedAgain(Tasked):
       configurable: true, get: function () { return "hidden"; } });
 
     await at(245000);
-    seen.hidden = { numbers: numbers(), draft: words(report).textContent };
+    seen.hidden = { numbers: numbers(), link: link() };
     delete document.visibilityState;
     seen.front = document.visibilityState;
 
     await at(302000);
-    seen.fifth = { numbers: numbers(), draft: words(report).textContent,
+    seen.fifth = { numbers: numbers(), link: link(),
                    selected: selected(), same: one("#failing p") === failing,
                    kept: kept() };
 
@@ -614,7 +613,7 @@ class AskedAgain(Tasked):
     seen.unreachable = { said: one("#awaited").textContent, numbers: numbers() };
     window.fetch = real;
     button.focus();
-    select(words(invoice).firstChild, 3, 11);
+    select(words(invoice).firstChild, 14, 21);
     one("#again").click();
 
     await at(306000);
@@ -712,40 +711,40 @@ class AskedAgain(Tasked):
         self.assertEqual(second["link"], "Tasks · 2 ready")
 
     def test_a_list_asked_for_by_itself_keeps_the_keyboards_place_and_what_is_selected(self):
-        """The keyboard's place is on the button of one task and a part of another task's
-        draft is selected. Neither task changed, and neither is touched."""
+        """The keyboard's place is on the line of one task and a part of another task's
+        message is selected. Neither task changed, and neither is touched."""
         seen = self.driven()
-        self.assertEqual(seen["held"], [True, "shared"])
+        self.assertEqual(seen["held"], [True, "find"])
         self.assertEqual((seen["second"]["place"], seen["second"]["selected"]),
-                         (True, "shared"))
+                         (True, "find"))
         self.assertTrue(seen["second"]["kept"], "a task that stays keeps its item")
 
     def test_the_task_with_the_keyboards_place_stays_where_another_goes_before_it(self):
-        """A task gets its draft and belongs before the one whose button has the keyboard's
+        """A task gets its draft and belongs before the one whose line has the keyboard's
         place. It is the one that is moved."""
         self.assertEqual(self.driven()["third"], {
             "numbers": self.numbered("invoice", "report", "memo", "chart"), "place": True,
-            "link": "Tasks · 3 ready", "stands": "a reply is ready",
-            "draft": "It was paid on Monday.", "kept": True})
+            "link": "Tasks · 3 ready", "stands": "a reply is ready", "kept": True})
 
     def test_look_again_asks_at_once_and_what_is_selected_stays_selected(self):
-        """The keyboard's place is nowhere in the list now, and a part of a draft is
+        """The keyboard's place is nowhere in the list now, and a part of a message is
         selected. The new task gets a draft and belongs under the same heading: the others stay
         where they are."""
         seen = self.driven()
-        self.assertEqual(seen["heldThen"], [True, "is attached"])
+        self.assertEqual(seen["heldThen"], [True, "send"])
         self.assertEqual(seen["fourth"], {
             "numbers": self.numbered("invoice", "report", "memo", "chart"),
-            "selected": "is attached", "link": "Tasks · 4 ready", "kept": True})
+            "selected": "send", "link": "Tasks · 4 ready", "kept": True})
 
     def test_nothing_is_asked_for_while_the_tab_is_hidden(self):
         seen = self.driven()
-        self.assertEqual(seen["hidden"], {"numbers": seen["fourth"]["numbers"], "draft": DRAFT},
+        self.assertEqual(seen["hidden"], {"numbers": seen["fourth"]["numbers"],
+                                          "link": "Tasks · 4 ready"},
                          "two minutes passed, and the page shows what it showed")
         self.assertEqual(seen["front"], "visible")
         fifth = seen["fifth"]
-        self.assertEqual((fifth["numbers"], fifth["draft"], fifth["kept"]),
-                         (self.numbered("invoice", "report", "memo"), "It is attached now.",
+        self.assertEqual((fifth["numbers"], fifth["link"], fifth["kept"]),
+                         (self.numbered("invoice", "report", "memo"), "Tasks · 3 ready",
                           True), "in front again, it asks at its next minute")
         self.assertEqual(sorted(self.asked), [("acme", "open")] * 8 + [("globex", "open")],
                          "for acme when the page loads, after one, two and five minutes, "
@@ -768,7 +767,7 @@ class AskedAgain(Tasked):
 
     def test_a_task_before_the_one_with_the_keyboards_place_keeps_what_is_selected_in_it(self):
         sixth = self.driven()["sixth"]
-        self.assertEqual((sixth["place"], sixth["selected"]), (True, "was paid"))
+        self.assertEqual((sixth["place"], sixth["selected"]), (True, "invoice"))
 
     def test_the_tasks_of_one_job_do_not_stay_under_another_that_gives_no_answer(self):
         self.assertEqual(self.driven()["away"], {"said": UNREACHABLE, "numbers": [],

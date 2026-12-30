@@ -1,5 +1,5 @@
 /* The JobOS page: what a JobOS server recorded of a job, in the last hours or on one day, and the
-   messages of the job's chats that await the person's reply, each with its draft.
+   messages of the job's chats that await the person, with the reply where an agent has written one.
 
    This is the entry module. It signs in, asks the server, writes the address and has the player.
    What the page shows of a job is in its views, each in a file of its own (`VIEWS`). A view gets
@@ -649,6 +649,10 @@ function given(view) {
       };
     },
 
+    /* Whether the person is typing in a field of several lines. What comes by itself is not shown
+       then, so that nothing moves under their hands. */
+    typing: typing,
+
     /* Call `pressed(event)` with every key that is pressed while this view is shown and no field
        has the keyboard's place. One that the view takes it keeps from the browser. */
     keys: function (pressed) {
@@ -791,9 +795,17 @@ function lacking(room) {
     "by itself when there is more room." : "";
 }
 
+/* Whether the keyboard's place is in a field of several lines, in a window that the person has in
+   front. A field of one line can keep the place for hours, as the one for the words of a search
+   does. */
+function typing() {
+  return document.hasFocus() && document.activeElement.matches("textarea");
+}
+
 /* Ask for the open tasks of the job and for the paired computers: when a job or a view is chosen,
    when a view asks for it, and by itself. The page says how many drafts are ready and whether the
-   server has room, and the view that is shown hears the answer. */
+   server has room, and the view that is shown hears the answer. While the person types the page's
+   own lines stay as they are: they stand above the field, and would move it. */
 async function look() {
   const mine = ++turn;
   let answers;
@@ -814,12 +826,14 @@ async function look() {
   if (mine !== turn) {
     return;
   }
-  counted(answers[0].tasks.filter(function (task) {
-    return task.state === "ready";
-  }).length);
-  put(byId("full"), lacking(answers[1].no_room));
-  /* The sentence stands above the picture, which gives way to it. */
-  fit();
+  if (!typing()) {
+    counted(answers[0].tasks.filter(function (task) {
+      return task.state === "ready";
+    }).length);
+    put(byId("full"), lacking(answers[1].no_room));
+    /* The sentence stands above the picture, which gives way to it. */
+    fit();
+  }
   if (state.view.heard) {
     state.view.heard(Object.assign({}, answers[0], {
       clients: answers[1].clients, newer: answers[1].newer

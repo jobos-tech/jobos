@@ -117,6 +117,7 @@ class Settled(Viewed):
     /* What stands in the view of the tasks. */
     function tasks() {
       return { clock: byId("clock").textContent, lines: all("#open .number"), by: all("#open .by"),
+               written: all("#open .reply h3 + .hint"), rests: all("#open .rests .place"),
                failing: all("#failing .trouble"), events: all("#events li"), words: words() };
     }
     /* Choose another job in the head. */
@@ -207,6 +208,12 @@ class Everywhere(Settled):
         super().records()
         tasks = cls.store.tasks
         tasks.draft("acme", cls.task, "It is attached.")
+        with cls.store.transaction() as db:
+            db.execute("UPDATE drafts SET writer = 'chat'")
+            db.execute("INSERT INTO draft_sources (task, round, number, job, kind, client, at, "
+                       "until, side, quote) VALUES (?, 1, 1, 'acme', 'meeting', ?, ?, ?, 'them', "
+                       "'It is attached to the plan.')",
+                       (cls.task, cls.who["laptop"], DAY + 8 * HOUR + 1020, DAY + 8 * HOUR + 1025))
         for _ in range(3):
             tasks.file("acme", cls.who["laptop"], delivery(
                 ok=False, error="signed_out", detail="It asks for a sign-in."))
@@ -232,7 +239,8 @@ class Everywhere(Settled):
     def test_every_time_on_the_page_is_the_jobs(self):
         """The hours under the bars and the meetings, the moment that is chosen in words, under the
         bars, for a screen reader and under the picture, the lines of a transcript, and in the view
-        of the tasks the messages, the drafts and what the readers reported."""
+        of the tasks the messages, when the reply was written and when that was said which it rests
+        on, and what the readers reported."""
         day, chosen, tasks = (self.seen[name] for name in ("day", "chosen", "tasks"))
         self.assertEqual(day["hours"], [self.writes(f"hour {number}", "hour")
                                         for number in range(24)])
@@ -245,7 +253,10 @@ class Everywhere(Settled):
         self.assertEqual(self.seen["line"], f"{self.writes('begins', 'minute')}, recorded without "
                                             f"sound, meeting {day['meetings'][0]}")
         self.assertEqual(chosen["turns"], [self.writes("turn", "time")])
-        for found, name in ((tasks["by"][0], "sent"), (tasks["by"][1], "drafted"),
+        for [found], name in ((tasks["written"], "drafted"), (tasks["rests"], "turn")):
+            with self.subTest(time=name):
+                self.assertIn(f" at {self.writes(name, 'minute')}", found)
+        for found, name in ((tasks["by"][0], "sent"),
                             (tasks["failing"][0].partition("last delivery ")[2], "last"),
                             (tasks["events"][0], "event")):
             with self.subTest(time=name):

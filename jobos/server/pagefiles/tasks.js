@@ -1,10 +1,12 @@
 /* The view of the tasks: the messages of the job's chats under the headings that say whose each of
-   them is, what was set aside and why, and what the job's readers reported.
+   them is, what was set aside and why, and what the job's readers reported. A task that is open has
+   the reply that an agent wrote, with what it rests on, in a field in which the person changes it
+   before they copy it. They send it themselves, in the chat: nothing here does.
 
    Its one word in the address is the task that is open. */
 
-import { SAYS, byId, copier, empty, joined, line, lines, make, ordered, pressed, put, quoted,
-         sentence, worded } from "./common.js";
+import { SAYS, byId, copier, copy, empty, joined, line, lines, make, ordered, pressed, put, quoted,
+         sentence, teller, worded } from "./common.js";
 import { dayOf, minute, nearDay, shortDay, when, whose } from "./clock.js";
 
 /* How many events of the job's readers are listed, the newest. */
@@ -84,6 +86,18 @@ const SENT = {
   quoted: "not sent: the message was answered in other words"
 };
 
+/* Who said something in a meeting, by the word that the server has for the side. */
+const SIDES = { me: "you", them: "the others" };
+
+/* What stands under the reply: what becomes of what is typed there, and in the same place that
+   something came meanwhile. And what is said of words that the person typed into a reply that
+   awaits them no longer, or in whose place there is a newer one. */
+const KEPT = "What you change here is kept nowhere. JobOS reads in the chat what you sent.";
+const NEWS = "Something new has come for this task. It is shown when you leave the field.";
+const STAYS = " What you typed stays here until you put it away.";
+const OVER = "This reply awaits you no longer." + STAYS;
+const NEWER = "Your agent has written a newer reply." + STAYS;
+
 /* The errors of a delivery that read nothing through nobody's fault: another program had
    the browser, or the person was looking at the reader's tab. */
 const NO_FAULT = ["busy", "shown"];
@@ -132,10 +146,18 @@ let left = 0;
 /* A request that is answered after a later one was made is dropped. */
 let turn = 0;
 
+/* Whether something came that is not shown yet, because the person was typing (`heard`). */
+let behind = false;
+
+/* What each part of the view of a task says, so that only a part that says something else is
+   written anew (`anew`). */
+let says = null;
+
 /* The view, as the entry module calls it */
 
 export function init(given) {
   page = given;
+  says = new WeakMap();
   again = page.minute(heard, missed);
   byId("again").addEventListener("click", look);
   toggle = pressed("Show", toggled, "quiet show");
@@ -200,11 +222,16 @@ function look() {
    is dropped, or it would take the sentence away. */
 function missed(trouble) {
   turn += 1;
-  byId("awaited").textContent = sentence(trouble);
+  behind = page.typing();
+  if (!behind) {
+    byId("awaited").textContent = sentence(trouble);
+  }
 }
 
 /* The open tasks and the computers have come. Ask for what the readers reported and for the task
-   that is open, and show all of it. */
+   that is open, and show all of it. While the person types, nothing of it is shown, because it
+   would move the field under their hands. The view says then that something is new of the open
+   task, in a place that is kept for that, and asks again when they leave the field (`replyOf`). */
 async function heard(found) {
   const mine = ++turn;
   const asked = opened;
@@ -237,6 +264,14 @@ async function heard(found) {
   /* An answer that comes when the page has asked anew, for this job or for another, is
      dropped, and so is the news that none came. */
   if (mine !== turn) {
+    return;
+  }
+  behind = page.typing();
+  if (behind) {
+    if (answers[1] && JSON.stringify(answers[1].task) !== listed[asked].whole.task) {
+      listed[asked].whole.reply.notes.classList.add("news");
+      page.aloud(NEWS);
+    }
     return;
   }
   shown = found.tasks;
@@ -390,7 +425,6 @@ function itemOf(number) {
     stands: make("span", "stands"),
     came: make("span", "came"),
     again: null,
-    draft: null,
     whole: null
   };
   row.line.type = "button";
@@ -405,7 +439,8 @@ function itemOf(number) {
 
 /* Write what the server says of a task into its item: who asked, or for whom the person waits, the
    conversation where it has a title of its own, what is asked, what there is to do, and when the
-   message came. Under the line stands the draft, while the task has one that awaits the person. */
+   message came. That a reply is ready stands there, and the reply itself in the open task alone:
+   whoever copies one has it before them with what it rests on. */
 function filled(row, task) {
   row.item.classList.toggle("ready", task.state === "ready");
   row.item.classList.toggle("aside", task.state === "aside");
@@ -417,35 +452,6 @@ function filled(row, task) {
   lines(row.stands, "span", "", [standing(task)].filter(function (parts) { return parts.length; }));
   put(row.came, came(task.filed));
   returned(row, task);
-  if (task.draft === null) {
-    if (row.draft) {
-      taken(row, row.draft.block);
-      row.draft = null;
-    }
-    return;
-  }
-  if (!row.draft) {
-    row.draft = drafted();
-    row.item.insertBefore(row.draft.block, row.line.nextSibling);
-  }
-  put(row.draft.words, task.draft);
-}
-
-/* The draft of a task, whole and with its line breaks, and beside it the button that
-   copies it. */
-function drafted() {
-  const block = make("div", "draft");
-  const words = make("p", "words");
-  const button = make("button", "button", "Copy the draft");
-  const denied = make("p", "trouble");
-  words.dir = "auto";
-  button.type = "button";
-  denied.setAttribute("role", "alert");
-  copier(button, words, denied, page.aloud);
-  block.appendChild(words);
-  block.appendChild(make("p", "copying")).appendChild(button);
-  block.appendChild(denied);
-  return { block: block, words: words };
 }
 
 /* The button that brings back a task which is set aside or closed, beside its line. */
@@ -570,12 +576,17 @@ function chatOf(task) {
 
 /* The view of an open task: what the server says of it, which `told` writes, and under that what
    the person can say of it. These are buttons where this sign-in may change something, in the
-   lighter style because they take the task away, and commands where it may not. */
+   lighter style because they take the task away, and commands where it may not. `messages` has the
+   block of each message by its identifier, and `task` what the server said last. */
 function viewOf(number) {
-  const view = { block: make("div", "whole"), said: make("div", "said"),
-                 dismiss: make("div", "dismiss"), denied: troubled(), stands: "", sent: null,
+  const view = { block: make("div", "whole"), task: "", said: make("div", "said"), messages: {},
+                 reply: replyOf(number), chats: make("p", "chat"),
+                 link: make("a", "button", "Open the chat"), drafts: make("div", "drafts"),
+                 dismiss: make("div", "dismiss"), denied: troubled(), sent: null,
                  open: null, own: null, again: null };
-  view.block.append(view.said, view.dismiss);
+  view.link.target = "_blank";
+  view.link.rel = "noopener noreferrer";
+  view.block.append(view.said, view.reply.block, view.chats, view.drafts, view.dismiss);
   if (page.changes()) {
     view.open = make("p", "controls");
     view.own = pressed("I do it myself", function () { return mine(view, number); });
@@ -592,6 +603,196 @@ function viewOf(number) {
   view.chat = followed(number);
   view.block.appendChild(view.chat.block);
   return view;
+}
+
+/* What a reply rests on */
+
+/* The address at which the page shows where a thing stands, or null where it has no place for it.
+   What was said is shown from its second on, as with a press on its turn there, and a screen at the
+   moment of the picture that was read, which a fraction alone can name. The record of a day leads
+   to that day. Any other note has no link: no view shows one by itself. The address keeps the task,
+   so that the link of this view leads back to it. */
+function leads(thing) {
+  const words = { task: opened };
+  if (thing.client) {
+    words.client = thing.client;
+    words.at = thing.kind === "screen" ? thing.at.toFixed(3) : Math.floor(thing.at);
+  } else if (thing.kind === "note" && thing.at !== null) {
+    words.day = dayOf(thing.at);
+  }
+  const gone = thing.kind === "note" && thing.title === null;
+  return !gone && (words.client || words.day) ? page.link("timeline", words) : null;
+}
+
+/* Where a thing stands, in words, as `worded` takes them. Of a note, and of the window that a
+   screen showed, the title is there as well. */
+function placeOf(thing) {
+  const said = thing.side ? " " + at(thing.at) + ", " + SIDES[thing.side] : "";
+  const title = thing.title ? [", ", { quoted: line(thing.title) }] : [];
+  if (thing.kind === "meeting") {
+    return ["In a meeting" + said];
+  }
+  if (thing.kind === "statement") {
+    return ["In a statement" + (said ? " from the meeting" + said : " of the memory")];
+  }
+  if (thing.kind !== "note") {
+    return [(thing.kind === "screen" ? "On your screen " : "In this chat ") + at(thing.at)]
+      .concat(title);
+  }
+  return [thing.at === null ? "In a note" : "In the record of " + (thing.client
+    ? "the meeting " + at(thing.at) : nearDay(dayOf(thing.at)))]
+    .concat(thing.title === null ? [", which is gone"] : title);
+}
+
+/* The same within this view: a message of the chat stands in it, if it is not older than those that
+   are shown. */
+function addressOf(view, thing) {
+  return view.messages[thing.message] ? page.link("tasks", { task: opened }) : leads(thing);
+}
+
+/* The things on which a reply rests, each with its number, its place and its words. The place is a
+   link to where the page shows it. */
+function restsOf(view, things) {
+  const list = make("ol", "rests");
+  things.forEach(function (thing) {
+    const address = addressOf(view, thing);
+    const place = worded(address ? "a" : "span", "place", placeOf(thing));
+    if (address) {
+      place.href = address;
+    }
+    const block = view.messages[thing.message];
+    if (block) {
+      place.addEventListener("click", function (event) {
+        event.preventDefault();
+        block.tabIndex = -1;
+        page.focus(block);
+      });
+    }
+    const item = list.appendChild(make("li"));
+    item.append(make("span", "number", String(thing.number)),
+      joined(make("div"), [place, passage("words", "\"" + thing.quote + "\"")]));
+  });
+  return list;
+}
+
+/* The reply */
+
+/* The replies of a task that await the person. One whose words were taken out is none that could be
+   sent. */
+function awaiting(task) {
+  return task.drafts.filter(function (draft) {
+    return draft.state === "ready" && draft.gone === null;
+  });
+}
+
+/* The part of the view with the replies that await the person: what they rest on, a field for each,
+   and what stands under them all. `which` names those that are shown. Once the person leaves a
+   field, what came meanwhile is asked for again. That waits a moment, because they can have left it
+   for a button, which has to stay where it is until it is pressed. */
+function replyOf(number) {
+  const part = { block: make("div", "reply"), which: "", rests: make("div"), list: make("div"),
+                 fields: [], over: make("div", "over"), notes: make("div", "notes") };
+  part.over.append(make("p"), pressed("Put it away", function () {
+    part.fields = [];
+    told(listed[number], whole);
+    page.focus(part.fields.length ? part.fields[0].field : listed[number].line);
+  }));
+  part.notes.append(make("p", "hint", KEPT), make("p", "hint", NEWS));
+  part.block.append(part.rests, part.list, part.over, part.notes);
+  part.block.addEventListener("focusout", function () {
+    setTimeout(function () {
+      if (behind) {
+        look();
+      }
+    }, PAUSE);
+  });
+  return part;
+}
+
+/* Show the replies that await the person, and what they rest on. A reply that is shown already is
+   left alone, and with it what the person has typed. Where another one takes its place, or none
+   awaits the person any more, what was typed and not copied stays until they put it away. */
+function replied(row, task) {
+  const part = row.whole.reply;
+  const ready = awaiting(task);
+  const which = ready.map(function (draft) { return draft.id; }).join(" ");
+  const other = which !== part.which;
+  part.over.hidden = !other || !part.fields.some(typed);
+  put(part.over.firstChild, ready.length ? NEWER : OVER);
+  if (part.over.hidden) {
+    const things = ready.length ? ready[0].rests_on : [];
+    const addresses = things.map(function (thing) { return addressOf(row.whole, thing); });
+    anew(row, part.rests, [which, things, addresses, dayOf()], function () {
+      return ready.length ? [make("h3", "", "What your reply rests on"), things.length
+        ? restsOf(row.whole, things) : make("p", "none", "It rests on nothing that is recorded.")]
+        : [];
+    });
+    if (other) {
+      part.which = which;
+      part.fields = ready.map(fieldOf);
+      anew(row, part.list, which, function () {
+        return part.fields.map(function (one) { return one.block; });
+      });
+    }
+  }
+  part.fields.forEach(function (one) {
+    put(one.written, "Written " + at(one.draft.created) + " by your agent.");
+  });
+  part.block.hidden = !part.fields.length;
+  part.notes.classList.remove("news");
+}
+
+/* Whether something stands in a field that is neither what the agent wrote nor what was copied. */
+function typed(one) {
+  return one.field.value !== one.safe;
+}
+
+/* A reply in a field in which the person can change it, and the button that copies what stands
+   there. The same words lie behind the field, in the same type and out of sight: they give it its
+   height, so that the whole reply is always in sight. The browser is asked neither to keep what is
+   typed nor to check it, because some have that done elsewhere. */
+function fieldOf(draft) {
+  const one = { draft: draft, block: make("div"), field: make("textarea"), safe: "",
+                behind: make("div", "behind"), written: make("p", "hint"),
+                controls: make("p", "controls"), denied: troubled() };
+  const label = make("label", "", "Your reply");
+  const button = make("button", "button");
+  const word = button.appendChild(make("span", "", "Copy"));
+  const told = teller(word, "Copied", SAYS.copied, page.aloud);
+  function filled() {
+    /* A line break at the end takes a line in the field, and none elsewhere without a sign. */
+    one.behind.textContent = one.field.value + "\u200b";
+  }
+
+  label.htmlFor = one.field.id = "reply-" + draft.id;
+  one.field.dir = one.behind.dir = "auto";
+  one.field.rows = 1;
+  one.field.autocomplete = "off";
+  one.field.setAttribute("spellcheck", "false");
+  one.behind.setAttribute("aria-hidden", "true");
+  one.field.value = draft.text;
+  /* The browser writes the breaks of the lines in one way. */
+  one.safe = one.field.value;
+  one.field.addEventListener("input", filled);
+  filled();
+  button.type = "button";
+  button.addEventListener("click", function () {
+    const text = one.field.value;
+    told(false);
+    one.denied.textContent = "";
+    copy(text).then(function () {
+      one.safe = text;
+      told(true);
+    }, function () {
+      one.denied.textContent = SAYS.not_copied;
+      page.focus(one.field);
+      one.field.select();
+    });
+  });
+  one.controls.appendChild(button);
+  one.block.append(joined(make("h3"), [label]), one.written,
+    joined(make("div", "paper"), [one.behind, one.field]), one.controls, one.denied);
+  return one;
 }
 
 /* What counts in the chat of a task, which holds for every task of that chat: a button for each of
@@ -728,13 +929,30 @@ function offers(row, part, shows) {
   }
 }
 
-/* Write what the server said of the open task into its view, unless it stands there: a
-   view that says the same is left alone, and with it what is selected in it. A task that
-   is set aside or closed can only be opened again. */
+/* Write a part of the view of a task anew, where it is to say something else than it does: `now` is
+   what, and `write` gives the elements that say it. A part that says the same is left alone, and
+   with it what is selected in it. Where the keyboard's place was in a part that is written anew, it
+   goes to the line of the task. */
+function anew(row, part, now, write) {
+  const text = JSON.stringify(now);
+  if (says.get(part) === text) {
+    return;
+  }
+  if (part.contains(document.activeElement)) {
+    row.line.focus();
+  }
+  says.set(part, text);
+  part.replaceChildren(...write());
+}
+
+/* Write what the server said of the open task into its view: the message and what was said around
+   it, the replies that await the person, and the other drafts. A task that is set aside or closed
+   can only be opened again. */
 function told(row, task) {
   const view = row.whole;
-  const now = JSON.stringify(task);
   const gone = task.state === "aside" || task.state === "closed";
+  const chat = chatOf(task);
+  view.task = JSON.stringify(task);
   offers(row, view.open, !gone);
   offers(row, view.own, !gone && task.state !== "yours");
   offers(row, view.again, gone);
@@ -748,47 +966,75 @@ function told(row, task) {
       put(view.chat.means, one.means);
     }
   });
-  if (view.stands === now) {
-    return;
+  const needs = gone ? [] : [["Something is missing: ", task.missing],
+    ["To do" + due(task) + ": ", task.to_do]].filter(function (part) { return part[1]; });
+  anew(row, view.said, [needs, task.asked, task.earlier, task.later], function () {
+    view.messages = {};
+    return needs.map(function (part) {
+      return worded("p", "needs", [part[0], { quoted: line(part[1]) }]);
+    }).concat(saidOf(view, task));
+  });
+  replied(row, task);
+  /* Beside the button that copies, where there is one reply. */
+  const place = view.reply.fields.length === 1 ? view.reply.fields[0].controls : view.chats;
+  view.chats.hidden = !chat || place !== view.chats;
+  if (!chat) {
+    view.link.remove();
+  } else {
+    view.link.href = chat;
+    if (view.link.parentNode !== place) {
+      place.append(" ", view.link);
+    }
   }
-  view.stands = now;
-  empty(view.said);
-  [["Something is missing: ", task.missing], ["To do" + due(task) + ": ", task.to_do]].forEach(
-    function (part) {
-      if (part[1] && !gone) {
-        view.said.appendChild(worded("p", "needs", [part[0], { quoted: line(part[1]) }]));
-      }
-    });
-  view.said.appendChild(make("h3", "", "The message"));
-  view.said.appendChild(task.asked
-    ? messageOf(task.asked) : make("p", "none", "It is no longer in the records."));
+  anew(row, view.drafts, [task.drafts, task.lost, task.closed, dayOf()], function () {
+    return draftsOf(task);
+  });
+}
+
+/* The message of a task, and what was said before it and after it. */
+function saidOf(view, task) {
+  const parts = [make("h3", "", "The message"), task.asked
+    ? shownOf(view, task.asked) : make("p", "none", "It is no longer in the records.")];
   [
     [task.earlier, "Before it", "Nothing is stored of what was said before it."],
     [task.later, "After it", "Nothing was said after it."]
   ].forEach(function (part) {
-    view.said.appendChild(part[0].length
-      ? make("h3", "", part[1]) : make("p", "none", part[2]));
-    part[0].forEach(function (said) {
-      view.said.appendChild(messageOf(said));
-    });
+    parts.push(part[0].length ? make("h3", "", part[1]) : make("p", "none", part[2]));
+    parts.push(...part[0].map(function (said) { return shownOf(view, said); }));
   });
-  view.said.appendChild(task.drafts.length
-    ? make("h3", "", "Drafts") : make("p", "none", "It has no draft yet."));
-  task.drafts.forEach(function (draft, index) {
-    const block = make("div", "message");
-    block.appendChild(make("p", "by", when(draft.created) + ", " +
-      became(draft, index === task.drafts.length - 1, task.closed)));
-    block.appendChild(passage("words", draft.text));
-    view.said.appendChild(block);
-  });
-  const chat = chatOf(task);
-  if (chat) {
-    const link = make("a", "button", "Open the chat");
-    link.href = chat;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    view.said.appendChild(make("p", "chat")).appendChild(link);
+  return parts;
+}
+
+/* A message in the view of a task, to which what a reply rests on can lead. */
+function shownOf(view, said) {
+  view.messages[said.id] = messageOf(said);
+  return view.messages[said.id];
+}
+
+/* The drafts of a task that await nobody, each with what became of it. Of one whose words were
+   taken out it says when, and so it does of a reply that a deletion took. */
+function draftsOf(task) {
+  const ready = awaiting(task);
+  const parts = [];
+  if (task.lost !== null) {
+    parts.push(make("p", "none", "A deletion took its reply " + at(task.lost) +
+      ", with what it rested on."));
   }
+  if (!task.drafts.length) {
+    parts.push(make("p", "none", "It has no draft yet."));
+  } else if (ready.length < task.drafts.length) {
+    parts.push(make("h3", "", "Drafts"));
+  }
+  return parts.concat(task.drafts.filter(function (draft) {
+    return ready.indexOf(draft) < 0;
+  }).map(function (draft) {
+    const block = make("div", "message");
+    block.append(make("p", "by", when(draft.created) + ", " +
+      became(draft, draft === task.drafts[task.drafts.length - 1], task.closed)),
+    draft.gone === null ? passage("words", draft.text)
+      : make("p", "none", "Its words were taken out " + at(draft.gone) + "."));
+    return block;
+  }));
 }
 
 /* Show a task as open or as closed. Its line says which, and while it is open its view

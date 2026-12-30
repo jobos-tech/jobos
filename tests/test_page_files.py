@@ -36,10 +36,10 @@ SIZES = {
     "downloads.css": 2_000,
     "downloads.js": 19_000,
     "index.html": 10_000,
-    "page.css": 28_000,
+    "page.css": 29_000,
     "page.js": 39_000,
     "settings.js": 14_000,
-    "tasks.js": 35_000,
+    "tasks.js": 46_000,
     "timeline.js": 58_000,
     "memory.css": 5_000,
     "memory.js": 36_000,
@@ -378,23 +378,24 @@ class Files(unittest.TestCase):
         (copy,) = re.findall(r"function copy\(text\) \{(.*?)\n\}", self.script, re.DOTALL)
         self.assertIn("return navigator.clipboard.writeText(text);", copy)
         # One function writes, and a button's click is all that calls it: with the text of
-        # the element that the button stands beside, or with the value of a variable that the
-        # server has just answered, which is in no element.
+        # the element that the button stands beside, with what stands in the field of a reply, or
+        # with the value of a variable that the server has just answered, which is in no element.
         self.assertEqual(re.findall(r"\bcopy\((.*?)\)", self.script),
-                         ["text", "source.textContent", "found.value"])
+                         ["text", "source.textContent", "text", "found.value"])
+        self.assertIn("    const text = one.field.value;\n", read("tasks.js"))
         self.assertIn("    await copy(found.value);\n", read("variables.js"))
         self.assertEqual(re.findall(r"\bcopier\((.*?)\)", self.script),
                          ["button, source, denied, aloud", "button, code, denied, page.aloud",
                           "button, parts.text, parts.denied, page.aloud",
                           "button, digest.text, denied, page.aloud",
-                          "button, words, denied, page.aloud",
                           "button, command, denied, page.aloud",
                           "button, command, denied, page.aloud",
                           "button, command, denied, page.aloud",
                           "button, source, denied, page.aloud"])
         # The texts: the statements for a chat as the server put them into one text, what stood on
-        # the screens in a stretch of time as the server tells it, the words of a draft as it gave
-        # them, the commands that dismiss a task and open it again, made of the job and the task's
+        # the screens in a stretch of time as the server tells it, the reply to a message, which the
+        # person can have changed, the commands that dismiss a task and open it again, made of the
+        # job and the task's
         # number, the one that starts a program with the variables of the job, the one after which
         # Hermes has what the job's agent asks counted, and those of the view of the computers. Of a
         # computer they have the identifier of its pairing, which the server made, and nothing that
@@ -405,7 +406,7 @@ class Files(unittest.TestCase):
             'jobos server invite " + page.job().slug), denied)',
             'jobos server revoke " + one.id),'])
         self.assertIn("  parts.text.textContent = found.text;\n", read("memory.js"))
-        self.assertIn("put(row.draft.words, task.draft);", self.script)
+        self.assertIn("  one.field.value = draft.text;\n", read("tasks.js"))
         self.assertIn('const command = make("code", "", "jobos server " + does);', self.script)
         self.assertIn('const named = page.job().slug + " " + number;', self.script)
         self.assertEqual(re.findall(r'commandOf\(\S+, (".*?), view\.denied\)', self.script),
