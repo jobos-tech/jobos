@@ -38,7 +38,9 @@ def code(path) -> str:
 
 class TheSources(unittest.TestCase):
     def setUp(self):
-        self.sources = {path.name: code(path) for path in sorted(HELPER.glob("*.swift"))}
+        # By the name as a text: Windows orders paths without regard to capitals.
+        self.sources = {path.name: code(path) for path in
+                        sorted(HELPER.glob("*.swift"), key=lambda path: path.name)}
         self.assertIn("Titles.swift", self.sources)
 
     def test_nothing_else_of_what_a_screen_reader_uses_is_called_or_asked_for(self):
