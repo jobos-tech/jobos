@@ -330,7 +330,11 @@ class ThisComputer(unittest.TestCase):
 
     def test_the_first_status_after_a_pause_and_after_its_end(self):
         """The recorder writes its status once in a pass, so what `status` finds a moment
-        after the command is the state from before it."""
+        after the command is the state from before it. On a computer that is not paired a recorder
+        neither records nor pauses."""
+        pairing.save(self.dirs, pairing.Pairing(
+            server="http://127.0.0.1:1", client="c_0123456789ab", token="a token",
+            job={"slug": "acme", "name": "Acme Ltd"}))
         self.recorder("recording")
         self.client("pause")
         paused = "Recording is paused. `jobos client resume` allows it again."

@@ -302,6 +302,21 @@ class TheStatus(Computer):
         self.recorder("paused")
         said = self.status()
         self.assertEqual(said[1], RESUME)
+
+    def test_in_the_seconds_after_the_computer_has_left_no_pause_is_told_of(self):
+        """`jobos client leave` pauses the recorder to have its last recordings delivered. The
+        person paused nothing, and nothing is recorded until the computer is paired again."""
+        self.recorder("paused")
+        self.assertEqual(self.status()[1], RESUME, "while it is paired somebody had paused it")
+        self.assertEqual(self.command("leave")[0], 0)
+        self.recorder("paused")
+        said = self.status()
+        self.assertTrue(said[0].startswith("Not paired. "), said)
+        self.assertEqual(said[1], "The recorder runs and waits for this computer to be paired.")
+        # A pause of the person's own is theirs also then.
+        self.command("pause")
+        self.recorder("paused")
+        self.assertEqual(self.status()[1], "The recorder runs and waits: recording is paused.")
         self.assertNotIn("Recording is paused", "\n".join(said))
 
 

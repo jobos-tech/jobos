@@ -801,7 +801,7 @@ def _status(args: argparse.Namespace) -> int:
                                left_out=(
                                    *screens_cli.in_the_status(dirs, found["recorder"], now),
                                    *leave_out_cli.in_the_status(dirs, found["recorder"], now)),
-                               unheard=unheard):
+                               unheard=unheard, paired=known is not None):
         print(line)
     # Of one that goes on as it is it is said where the next login does not start it.
     off = "" if to_start else _switched_off()

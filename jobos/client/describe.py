@@ -433,7 +433,7 @@ def _how_long(paused: str, now: float) -> str:
 def lines(status: object, now: float, system: str = sys.platform, entry: bool = False,
           held: bool | None = None, installed: str | None = None,
           paused: bool | None = None, left_out: Iterable[str] = (),
-          unheard: str = "") -> list[str]:
+          unheard: str = "", paired: bool = True) -> list[str]:
     """The state of the recorder in sentences: whether it runs, whether it records and why
     not, what it reports as wrong, what it had to delete, and whether it was started from
     another JobOS than the installed one.
@@ -449,7 +449,10 @@ def lines(status: object, now: float, system: str = sys.platform, entry: bool = 
     (`screens_cli.in_the_status`, `leave_out_cli.in_the_status`). `unheard` is what
     the system tells of a recorder that its entry has started and that has written no status
     (`autostart.unheard`). It is said in the place of the command that starts one, which has been
-    given already. The caller says all six, and nothing is asked here.
+    given already. `paired` is whether this computer is paired. `jobos client leave` pauses the
+    recorder to have its last recordings delivered, and for some seconds after that the status
+    tells of a pause that nobody has made. The recorder waits for a pairing by then, and that is
+    said. The caller says all seven, and nothing is asked here.
     """
     start = START_AT_LOGIN if entry else START
     if not isinstance(status, dict) or not status:
@@ -477,6 +480,8 @@ def lines(status: object, now: float, system: str = sys.platform, entry: bool = 
             said.append(f"Its recordings take {size(lack.ring)} of that disk. They make room once "
                         "the server has taken them, or once you delete some of them with `jobos "
                         "client delete`.")
+    elif not paired and paused is False and gate == "paused":
+        said = [_NOT_RECORDING["unbound"]]
     elif paused and gate in _TAKES_A_PAUSE or paused is False and gate == "paused":
         said = [_not_taken_up("pause" if paused else "end of the pause")]
     elif gate == "recording":
