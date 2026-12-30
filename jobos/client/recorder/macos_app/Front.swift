@@ -505,7 +505,8 @@ final class Judge {
     func runs(_ running: [pid_t: String]) {
         lock.withLock {
             // The filter goes on leaving out one that has ended, whose last window can be in the
-            // list a moment longer. It does not know another one that has the same number later.
+            // list a moment longer, a browser until its last picture is there (`misses`). It does
+            // not know another one that has the same number later.
             for process in cut.keys {
                 if self.running[process] != nil && running[process] == nil {
                     ended.insert(process)
@@ -593,6 +594,11 @@ final class Judge {
 
     /// The browsers whose windows the filter does not tell apart as the last look does, each with
     /// the windows that it is to let through or not to.
+    ///
+    /// A browser is to be let through again once its last private window has been gone for half a
+    /// second, as in `apart`, and that also where it has ended. macOS 27.2 leaves out an application
+    /// and not a process: with the old filter every window of the browser would be missing once it
+    /// is started again.
     private var misses: [pid_t: Set<CGWindowID>] {
         if !pictures { return [:] }
         var found: [pid_t: Set<CGWindowID>] = [:]
@@ -601,9 +607,8 @@ final class Judge {
             let other = windows.subtracting(there).union(there.intersection(privates))
             if !other.isEmpty { found[process] = other }
         }
-        for process in kept.keys where wanted[process] == nil && running[process] != nil {
-            found[process] = []
-        }
+        for process in kept.keys where wanted[process] == nil
+            && clock() - (last[process] ?? -.infinity) >= Judge.goneSeconds { found[process] = [] }
         return found
     }
 
