@@ -9,10 +9,12 @@ clock that the tests move.
 import json
 import time
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 from jobos import files, ring
+from jobos.client import uploader
 from jobos.client.recorder import supervisor as S
 from tests import test_recorder_listening as listening
 from tests import test_recorder_supervisor as recorders
@@ -41,6 +43,12 @@ class Asked(listening.WhatTheRecorderDoes):
         """The film and the sound of this second have so many bytes by now."""
         for track in ("v", "a"):
             recorders.put(self.root, track, T0 + at, size=size, mtime=self.t)
+
+    def films(self):
+        """The films that the uploader takes for finished, as it reads the status."""
+        found = ring.closed(ring.list_segments(self.root), self.t,
+                            writing=uploader.being_written(Path(self.root)))
+        return [segment.start - T0 for segment in found if segment.track == "v"]
 
     def rests(self, seconds, then=lambda: None, sig="screen 1"):
         """Let the recorder wait and make passes for so many seconds, as its loop does. `then`
@@ -255,26 +263,30 @@ class OfFilesThatFfmpegCuts(Asked):
 
     def test_a_film_left_to_that_end_for_a_question_is_sent_as_soon_as_the_next_one_is_there(self):
         """The upload loop would find it at its next pass alone, up to fifteen seconds later. The
-        recorder can also meet the question when that film is over and the next one runs already."""
+        end of the sound has a pass asked for too, but at another moment. And the recorder can meet
+        the question when the film is over and the next one runs already."""
         for asked_at, begins in ((290, 301), (299.75, 300)):
             with self.subTest(asked_at=asked_at):
                 self.setUp()
-                self.t = T0 + 270.0
+                self.t, sent = T0 + 270.0, []
+                self.made.wake = lambda sent=sent: sent.append((self.t - T0, self.films()))
                 self.one_pass()
                 self.grows(270)
-                self.rests(asked_at - 270)
-
-                def cut(begins=begins):      # which ffmpeg makes by itself
-                    if self.t >= T0 + begins:
-                        self.grows(begins)
-
+                self.rests(asked_at // 1 - 270)
                 self.t = T0 + asked_at
+
+                def cut(begins=begins):     # which ffmpeg makes by itself, of the film first
+                    for track, later in (("v", 0), ("a", 3)):
+                        if self.t >= T0 + begins + later:
+                            recorders.put(self.root, track, T0 + begins, size=1000, mtime=self.t)
+
                 self.asks(S.QUESTION)
-                self.assertEqual(self.rests(begins + 1.5 - asked_at, cut), [])
-                self.assertEqual(self.asked, [[270]])
+                self.assertEqual(self.rests(begins + 1 - asked_at, cut), [])
+                self.assertEqual(sent, [(begins, [270])])
                 self.assertFalse(self.request.exists())
-                self.assertEqual(self.rests(60, cut), [], "the next one is not closed for it")
-                self.assertEqual(self.asked, [[270]], "nor is it sent for twice")
+                self.assertEqual(self.rests(60, cut), [], "the next film is not closed for it")
+                self.assertEqual([films for _, films in sent], [[270], [270]],
+                                 "once more for the sound, and that is all")
 
     def test_a_pause_closes_the_film_as_well(self):
         self.one_pass()
