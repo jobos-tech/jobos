@@ -2397,8 +2397,11 @@ a time can be a plain one, which says nothing of what was on the screen.
 Every file of the log begins with the window that is in front, so a window that stays there for half
 an hour is in seven files. An answer has it once: two windows of a computer that agree in
 application, name and title are one where no more than ten seconds lie between them, which is the
-rule for two recordings as well. The page asks for the windows with every range that it shows
-(`front.js`): for the row under the bar of each computer, a chosen moment and a chosen stretch.
+rule for two recordings as well. In the same way an application came to the front once for as long
+as its windows follow each other. That is counted among all windows, also where one application is
+asked for, so two visits with another application between them are two, however short that one was
+in front. The page asks for the windows with every range that it shows (`front.js`): for the row
+under the bar of each computer, a chosen moment and a chosen stretch.
 
 ### Notes
 

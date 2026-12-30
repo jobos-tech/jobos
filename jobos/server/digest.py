@@ -185,7 +185,8 @@ def tell(asked: dict, room: int = ROOM) -> str:
     `asked` has the stretch, from `start` to `end`; `now`, after which nothing is missing yet; and
     `offset`, the distance of the asker's clock from UTC in minutes. All moments are in seconds
     since 1970. Where the text is about one application, `application` is the part of a name by
-    which that was asked for. `computers` are those that were asked for, each with
+    which that was asked for, and of the windows only its own are told and what was left out.
+    `computers` are those that were asked for, each with
 
     - `name`;
     - `pictures`, those that were read and whose stretch holds a moment of what was asked, in the
@@ -214,7 +215,7 @@ def tell(asked: dict, room: int = ROOM) -> str:
         ends - begins for begins, ends in computer["recorded"]))[:COMPUTERS]
     computers = [computer for computer in asked["computers"]
                  if any(computer is one for one in longest)]
-    entries = [_entries(computer, asked["start"], asked["end"])
+    entries = [_entries(computer, asked["start"], asked["end"], asked.get("application"))
                for computer in computers]
     _share(entries)
     last, others = [], len(asked["computers"]) - len(computers)
@@ -441,7 +442,7 @@ def plain(picture: dict, left_out: list[dict]) -> bool:
                    for one in left_out) > ends - begins)
 
 
-def _entries(computer: dict, start: float, end: float) -> list[_Entry]:
+def _entries(computer: dict, start: float, end: float, application: str | None) -> list[_Entry]:
     """The entries of one computer, cut to the stretch from `start` to `end`, before anything is
     told of them. A scene goes into the entry of the one before it where it has the same title and
     begins no more than `APART` seconds later.
@@ -452,6 +453,8 @@ def _entries(computer: dict, start: float, end: float) -> list[_Entry]:
     """
     pictures, windows = computer["pictures"], computer.get("windows") or []
     left_out = [window for window in windows if window["left_out"]]
+    if application is not None:
+        windows = front.named(windows, application)
     shown = [picture for picture in pictures if not plain(picture, left_out)]
     desktop = _desktop(_scenes(sorted([*(computer.get("around") or ()), *shown],
                                       key=lambda picture: picture["from"])))
@@ -611,11 +614,12 @@ def _in_front(windows: list[dict], application: str | None, in_part: bool) -> st
     text is about an `application` that never was, it says that, and with `in_part` that the log
     does not have all of the time."""
     named, left_out = [], []
+    its = None if application is None else front.having(application)
     for name, seconds, _ in front.lasting(windows):
         lasted = front.duration(seconds)
         if name is None:
             left_out.append(f"left out {lasted}")
-        else:
+        elif its is None or its(name):
             named.append(f"{_cut(_on_one_row(name) or front.NAMELESS, TITLE)} {lasted}")
     if not named and application is not None:
         named = [f'nothing with "{_cut(_on_one_row(application), TITLE)}" in its name'

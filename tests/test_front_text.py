@@ -395,6 +395,14 @@ class OfOneApplication(Listener):
             "  = one", "14:04:00 to 14:05:00  LibreOffice Calc: north-shelves-count.ods",
             "  = three"])
 
+    def test_two_visits_with_another_application_between_them_are_two(self):
+        """However short that one was in front. What follows each other is found among all windows,
+        and the application is taken out of that afterward."""
+        self.noted((0, SHEET), (20, MAIL), (28, SHEET), (48, MAIL), end=P)
+        self.assertEqual(self.rows("calc")[0], "In front: LibreOffice Calc 40 s")
+        self.assertEqual(self.text().split("\n")[0],
+                         "In front: Mail 4 min, LibreOffice Calc 40 s")
+
     def test_the_lines_of_the_desktop_are_learned_from_every_application(self):
         """What stands on each screen of one application is its own and not the desktop's."""
         self.client = self.paired("laptop")

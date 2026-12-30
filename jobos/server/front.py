@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import math
 import sqlite3
-from typing import Collection, Iterable, NamedTuple
+from typing import Callable, Collection, Iterable, NamedTuple
 
 from jobos import ring
 from jobos.server import notes, scrub
@@ -120,15 +120,25 @@ def joined(windows: Iterable[dict], *keys: str) -> list[dict]:
     return found
 
 
+def turns(windows: Iterable[dict]) -> list[dict]:
+    """The turns of the applications by these windows, which are in the order of time: from when to
+    when each was in front, for as long as its windows follow each other, whatever their titles
+    are. A time that was left out is a turn as well, without a name.
+
+    One application is taken out of the turns, and never out of the windows before they are made
+    turns: two of its windows with another one between them would follow each other then."""
+    return joined(windows, "name")
+
+
 def lasting(windows: Iterable[dict]) -> list[tuple[str | None, float, int]]:
     """For how long each application was in front by these windows and how often it came there: its
     name, the seconds and the times. The longest is the first, and what was left out is the last,
-    with None in the place of a name. An application came to the front once for as long as its
-    windows follow each other."""
+    with None in the place of a name. An application came to the front once for each of its
+    `turns`."""
     sums: dict[str | None, tuple[float, int]] = {}
-    for window in joined(windows, "name"):
-        seconds, times = sums.get(window["name"], (0, 0))
-        sums[window["name"]] = seconds + window["until"] - window["start"], times + 1
+    for turn in turns(windows):
+        seconds, times = sums.get(turn["name"], (0, 0))
+        sums[turn["name"]] = seconds + turn["until"] - turn["start"], times + 1
     return [(name, seconds, times) for name, (seconds, times) in sorted(
         sums.items(), key=lambda one: (one[0] is None, -one[1][0], one[0]))]
 
@@ -142,13 +152,19 @@ def duration(seconds: float) -> str:
     return f"{hours} h {minutes} min" if hours else f"{minutes} min"
 
 
-def named(windows: Iterable[dict], app: str) -> list[dict]:
-    """Those of the windows whose application has `app` in its name, whatever the case. One that was
-    left out has no name, so it is none of them. An `app` without a letter is refused."""
+def having(app: str) -> Callable[[str | None], bool]:
+    """A function that says of the name of an application whether it has `app` in it, whatever the
+    case. What was left out has no name, so it is none. An `app` without a letter is refused."""
     part = notes.compared(app.strip())
     if not part:
         raise Refused(400, "bad_query", "an application is asked for by a part of its name")
-    return [window for window in windows if part in notes.compared(window["name"] or "")]
+    return lambda name: name is not None and part in notes.compared(name)
+
+
+def named(windows: Iterable[dict], app: str) -> list[dict]:
+    """Those of the windows, or of the turns, whose application has `app` in its name."""
+    its = having(app)
+    return [window for window in windows if its(window["name"])]
 
 
 class Front:

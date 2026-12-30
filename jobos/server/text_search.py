@@ -121,7 +121,7 @@ def search(store: Store, job: str, question: str, start: float | None = None,
     words = looked_for(question)
     begun = _begun(after)
     if app is not None:
-        front.named((), app)        # refuses one without a letter, also where nothing is searched
+        front.having(app)       # refuses one without a letter, also where nothing is searched
     first, last = _ends(start, end)
     paired = [client for client in store.clients() if client.job == job]
     stands, gone = timeline.computers(paired), deleted(store, job)
@@ -225,8 +225,8 @@ def asked(store: Store, job: str, settings: dict, start: float, end: float, now:
     those that were in front, and are missing where the computer has no log of that time.
 
     With `app` nothing is told but the pictures that were taken while an application with that in
-    its name was in front, and of the windows its own and what was left out. Each computer then has
-    `unnoted` as well, what was recorded and has no log of the windows.
+    its name was in front. Each computer then has `unnoted` as well, what was recorded and has no
+    log of the windows.
 
     More of it is for the cut of a day into stretches of work, which counts minutes: `in_part`, as
     `reading` has it; `pairings`, the stretches in which each pairing of the computer recorded the
@@ -235,7 +235,7 @@ def asked(store: Store, job: str, settings: dict, start: float, end: float, now:
     the stretches in which its sound was recorded.
     """
     if app is not None:
-        front.named((), app)        # refuses one without a letter, also for a job without computers
+        front.having(app)       # refuses one without a letter, also for a job without computers
     missing = engines.choose(settings)[1]
     # The records give the meetings that begin in a stretch, so those of the day before are asked
     # for as well.
@@ -261,9 +261,6 @@ def asked(store: Store, job: str, settings: dict, start: float, end: float, now:
                 # What stood there when the stretch began counts by what was in front then.
                 at = max(picture["at"], start)
                 picture["told"] = any(window["start"] <= at < window["until"] for window in its)
-            if windows:
-                log["windows"] = sorted([*its, *(one for one in windows if one["left_out"])],
-                                        key=lambda window: window["start"])
             log["unnoted"] = unnoted(store, job, pairings, start, end)
         computers.append({
             "client": computer.id, "name": computer.name,

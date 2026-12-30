@@ -135,6 +135,16 @@ class Deleting(Case):
         self.assertIn("; 1 meeting loses the words of that time; 2 records are deleted.\n", out)
         self.assertEqual(self.store.notes.listed("acme")[0], [])
 
+    def test_the_time_between_two_visits_is_none_of_its(self):
+        """However short another application was in front there. In capitals it is the same one, and
+        is called as it was called last."""
+        self.noted((0, SHEET), (400, SIGNAL), (420, MAIL), (428, ("signal", "SIGNAL", "A call")),
+                   (448, SHEET), end=12 * P)
+        _, out, _ = self.deletes("--app", "Signal", keyboard=Keyboard("n"))
+        self.assertEqual(out.split("\n")[0],
+                         "SIGNAL was in front of laptop for 40 s, 2 times, from "
+                         f"{span(T0 + 400, T0 + 448, sure=True)}.")
+
     def test_a_download_that_is_made_of_two_of_the_stretches_is_named_once(self):
         """The first of them takes it, and the plan of the second has it as well."""
         asks = Downloads(self.store, self.archive).ask

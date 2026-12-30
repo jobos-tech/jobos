@@ -30,8 +30,8 @@ class _There:
     """What the computer is called."""
 
     pairings: list[str]
-    windows: list[dict]
-    """The windows of the application, in the order of time."""
+    visits: list[dict]
+    """The turns of the application (`front.turns`), in the order of time."""
 
     stretches: list[tuple[int, int]]
     """What is asked for: each from its first second up to the one after its last."""
@@ -54,7 +54,7 @@ def delete(args: argparse.Namespace, dirs: paths.Dirs, terminal, first: int, las
                   "clients": one.pairings} for one in there for begins, ends in one.stretches]
         plans = [cli._deletion(dirs, args.job, {**one, "dry": True})[1] for one in asked]
         whole = _as_one(plans)
-        for line in _planned(whole, there, unnoted, args, by):
+        for line in _planned(app, whole, there, unnoted, args, by):
             terminal.say(line)
         if args.yes:
             terminal.say("It cannot be undone.")
@@ -109,11 +109,16 @@ def _found(store: Store, args: argparse.Namespace, app: str, first: int, last: i
     unnoted = [text_cli._without_a_log(name, without, by) for name, pairings, _ in computers
                if (without := text_search.unnoted(store, args.job, pairings, first, last))]
     app, there = _meant(noted, app, args.job, unnoted), []
+    # The name can be written in two ways, and is one application all the same.
+    ways = {window["name"] for window in front.named(noted, app)
+            if notes.compared(window["name"]) == notes.compared(app)}
     for name, pairings, windows in computers:
-        its = [{**window, "name": app} for window in front.named(windows, app)
-               if notes.compared(window["name"]) == notes.compared(app)]
-        if its:
-            there.append(_There(name, pairings, its, _stretches(store, args.job, pairings, its)))
+        visits = [turn for turn in front.turns(
+                      {**window, "name": app} if window["name"] in ways else window
+                      for window in windows) if turn["name"] == app]
+        if visits:
+            there.append(_There(name, pairings, visits,
+                                _stretches(store, args.job, pairings, visits)))
     return app, there, unnoted
 
 
@@ -139,10 +144,11 @@ def _meant(windows: list[dict], asked: str, job: str, unnoted: list[str]) -> str
 
 
 def _stretches(store: Store, job: str, pairings: list[str],
-               windows: list[dict]) -> list[tuple[int, int]]:
-    """The stretches to delete for these windows of one computer. Those in one recording or in
+               visits: list[dict]) -> list[tuple[int, int]]:
+    """The stretches to delete for these visits on one computer. Those in one recording or in
     neighboring ones are one stretch, so that a day is not as many deletions as somebody went back
-    to a window. That is so only where the one stretch takes no recording that neither takes."""
+    to an application. That is so only where the one stretch takes no recording that neither
+    takes."""
     def held(first: int, last: int) -> set[tuple[str, str]]:
         return {(row["client"], row["name"]) for row in store.segments(
                     job, first - ring.PERIOD - ring.LATE_SECONDS, last)
@@ -151,8 +157,8 @@ def _stretches(store: Store, job: str, pairings: list[str],
 
     found: list[tuple[int, int]] = []
     goes: set[tuple[str, str]] = set()
-    for window in windows:
-        first, last = math.floor(window["start"]), math.ceil(window["until"])
+    for visit in visits:
+        first, last = math.floor(visit["start"]), math.ceil(visit["until"])
         rows = held(first, last)
         if found and (first // ring.PERIOD - (found[-1][1] - 1) // ring.PERIOD <= 1
                       and held(found[-1][0], last) <= goes | rows):
@@ -226,15 +232,15 @@ def _worked(plans: list[dict]) -> dict:
             "sentences": sorted({tuple(one) for plan in plans for one in plan["sentences"]})}
 
 
-def _planned(whole: dict, there: list[_There], unnoted: list[str], args: argparse.Namespace,
-             by: clock.Clock) -> list[str]:
-    """What the person is shown before anything is deleted, line by line, as for a stretch
-    (`cli._planned`)."""
-    cli, lines = text_cli._cli(), []
+def _planned(app: str, whole: dict, there: list[_There], unnoted: list[str],
+             args: argparse.Namespace, by: clock.Clock) -> list[str]:
+    """What the person is shown before anything of the application is deleted, line by line, as for
+    a stretch (`cli._planned`)."""
+    cli, app, lines = text_cli._cli(), tasks_cli._line(app) or front.NAMELESS, []
     for one in there:
-        [(name, seconds, times)] = front.lasting(one.windows)
-        app = tasks_cli._line(name) or front.NAMELESS
-        when = by.span(one.windows[0]["start"], one.windows[-1]["until"], sure=True)
+        seconds = sum(visit["until"] - visit["start"] for visit in one.visits)
+        times = len(one.visits)
+        when = by.span(one.visits[0]["start"], one.visits[-1]["until"], sure=True)
         lines.append(f"{app} was in front of {one.name} for {front.duration(seconds)}, "
                      f"{'once' if times == 1 else f'{times} times'}, from {when}.")
     lines.append("Whole recordings of five minutes are deleted, with all else that they show: "
