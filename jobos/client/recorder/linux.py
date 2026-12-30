@@ -203,7 +203,8 @@ time to the millisecond, and the time brings the key frames: `-g` counts picture
 bound that stays out of the way.
 
 `-fps_mode` is not among them. ffmpeg has it since its release 5.1, and distributions with an older
-one are in use. The supervisor adds the word that the ffmpeg here has (`supervisor.as_they_come`)."""
+one are in use. The supervisor adds the word that the ffmpeg here has
+(`supervisor.as_they_come`)."""
 
 NOWHERE = 0, 0, 0, 0
 """The box of a window of which nothing can be seen."""

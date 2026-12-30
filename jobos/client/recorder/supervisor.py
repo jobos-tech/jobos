@@ -637,7 +637,8 @@ def as_they_come(ffmpeg: str) -> tuple[str, str]:
     for a newer one."""
     try:
         said = subprocess.run([ffmpeg, "-version"], stdin=subprocess.DEVNULL, capture_output=True,
-                              text=True, errors="replace", timeout=30, **shared.HIDDEN).stdout
+                              encoding="utf-8", errors="replace", timeout=30,
+                              **shared.HIDDEN).stdout
     except (OSError, subprocess.SubprocessError):
         said = ""
     library = re.search(r"^libavutil +(\d+)\. *(\d+)\.", said, re.MULTILINE)

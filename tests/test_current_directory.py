@@ -205,7 +205,7 @@ class WhatAFeederIsGiven(AmongNamesakes):
     def test_each_writer_starts_its_feeder_in_the_environment_of_a_helper(self):
         command = recorder.helper("windows", "sound")
         capture = mock.Mock(**{"feeder_command.return_value": command,
-                               "video_arguments.return_value": ("a", []),
+                               "video_arguments.return_value": ("a", ["-fps_mode", "vfr"]),
                                "audio_inputs.return_value": []},
                             audio_maps=("far", "near"), lasting=())
         cfg = {**supervisor.defaults(), "root": str(self.tmp)}
