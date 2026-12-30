@@ -72,6 +72,9 @@ var kept: [Any] = []
 /// What this program records, once it does: a stream for each screen, or the one of the sound.
 var captures: [Capture] = []
 
+/// With what the program ends once nothing is left of its streams (`Capture.ended`).
+var endsWith: Int32 = 0
+
 /// On which every stream hands over what it has. One for all, because the streams of several
 /// screens write into one picture.
 let streams = DispatchQueue(label: "tech.jobos.capture", qos: .userInitiated)
@@ -144,6 +147,7 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
     var leaving = false
     var over = false        // it had to leave, and has
     var lost = false        // it does not run, while others do
+    var said = ""           // why it did not the last time
     // Read and changed on `queue`.
     var quiet = false
     // Set before the start, where anything is left out (Front.swift): what knows the windows, and
@@ -180,14 +184,14 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
         judge?.leave()
         queue.async { self.quiet = true }
         if stream == nil { return ended() }     // macOS was not asked for one yet
-        DispatchQueue.global().asyncAfter(deadline: .now() + stopSeconds) { exit(0) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + stopSeconds) { exit(endsWith) }
         if started { stop() }
     }
 
     /// Nothing of this stream is left. On the main queue.
     func ended() {
         over = true
-        if captures.allSatisfy(\.over) { exit(0) }
+        if captures.allSatisfy(\.over) { exit(endsWith) }
     }
 
     /// To be called on the main queue. A single picture or another filter that is under way is
@@ -239,9 +243,23 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
         let code = (error as NSError?)?.code ?? 0
         let text = "\(error?.localizedDescription ?? "no reason given") (\(code))"
         switch code {
-        case SCStreamError.userDeclined.rawValue: fail("macOS does not allow it: \(text)", notAllowed)
-        case SCStreamError.userStopped.rawValue: fail("Stopped in the menu bar: \(text)", stoppedByPerson)
+        case SCStreamError.userDeclined.rawValue:
+            end("macOS does not allow it: \(text)", notAllowed)
+        case SCStreamError.userStopped.rawValue:
+            end("Stopped in the menu bar: \(text)", stoppedByPerson)
         default: gone("The stream ended: \(text)")
+        }
+    }
+
+    /// This stream has ended for a reason that holds for all. Those of the other screens are
+    /// stopped first, as in `leave`.
+    func end(_ why: String, _ code: Int32) {
+        if captures.count == 1 { fail(why, code) }
+        DispatchQueue.main.async {
+            if endsWith != code { say(why) }
+            (endsWith, self.stream) = (code, nil)
+            captures.forEach { $0.leave() }
+            self.ended()
         }
     }
 
@@ -256,7 +274,8 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
             if self.lost { return }
             self.lost = true
             if captures.allSatisfy(\.lost) { fail(why) }
-            say(why)
+            if why != self.said { say(why) }        // it can be so for days
+            self.said = why
             (self.stream, self.filter, self.started, self.cutting) = (nil, nil, false, false)
             self.queue.async { self.film.map { $0.hide() } ?? self.gray() }
             DispatchQueue.main.asyncAfter(deadline: .now() + againSeconds) {
