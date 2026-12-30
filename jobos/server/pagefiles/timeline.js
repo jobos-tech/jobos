@@ -202,9 +202,10 @@ export async function show(words) {
   if (other) {
     stretch.open(named);
   }
-  if (words.client && at !== null &&
-      (words.client !== state.client || at !== state.written || state.offered)) {
-    await choose(words.client, at);
+  const client = words.client || recordedNear(at);
+  if (client && at !== null &&
+      (client !== state.client || at !== state.written || state.offered)) {
+    await choose(client, at);
   } else {
     note();
   }
@@ -318,13 +319,32 @@ async function load(day, client, at, named) {
   if (named) {
     stretch.open(named);
   }
-  if (client && at !== null && rowOf(client)) {
-    await choose(client, at);
+  const shown = client || recordedNear(at);
+  if (shown && at !== null && rowOf(shown)) {
+    await choose(shown, at);
   } else if (at === null && !named) {
     await newest();
   } else {
     note();
   }
+}
+
+/* The bar on which a moment is shown that comes without a computer, as a time in an answer of the
+   agent does: the one that was recorded then, or else the one that was recorded nearest to it. Null
+   without a moment, and where nothing was recorded. */
+function recordedNear(at) {
+  const moment = Number(at);
+  function far(row) {
+    return Math.min(...row.own.map(function (one) {
+      return Math.max(one.start - moment, moment - one.end, 0);
+    }));
+  }
+  const row = at === null ? null : state.rows.filter(function (one) {
+    return one.own.length;
+  }).sort(function (one, other) {
+    return far(one) - far(other);
+  })[0];
+  return row ? row.client : null;
 }
 
 /* Choose the last moment that has a picture on the bar of the computer that recorded last. So who

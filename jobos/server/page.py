@@ -227,6 +227,9 @@ FILES = {
     "/page/work.css": ("work.css", "text/css; charset=utf-8"),
     "/page/reads.js": ("reads.js", "text/javascript; charset=utf-8"),
     "/page/reads.css": ("reads.css", "text/css; charset=utf-8"),
+    "/page/ask.js": ("ask.js", "text/javascript; charset=utf-8"),
+    "/page/ask.css": ("ask.css", "text/css; charset=utf-8"),
+    "/page/answer.js": ("answer.js", "text/javascript; charset=utf-8"),
 }
 """The page's own addresses: the file behind each, and the kind it is sent as."""
 

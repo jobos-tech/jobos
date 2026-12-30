@@ -31,20 +31,20 @@ FILES = ROOT / "jobos" / "server" / "pagefiles"
 # beyond its line writes the new number there, so that somebody notices when the page grows. No
 # line has room in advance.
 SIZES = {
-    "clock.js": 16_000,
+    "clock.js": 17_000,
     "common.js": 12_000,
     "downloads.css": 2_000,
     "downloads.js": 19_000,
-    "index.html": 11_000,
+    "index.html": 12_000,
     "page.css": 32_000,
     "page.js": 43_000,
     "settings.js": 16_000,
     "tasks.js": 79_000,
-    "timeline.js": 60_000,
+    "timeline.js": 61_000,
     "memory.css": 5_000,
     "memory.js": 36_000,
     "reads.css": 2_000,
-    "reads.js": 14_000,
+    "reads.js": 13_000,
     "computers.js": 9_000,
     "computers.css": 1_000,
     "search.css": 5_000,
@@ -58,6 +58,9 @@ SIZES = {
     "work.js": 54_000,
     "front.css": 5_000,
     "front.js": 29_000,
+    "answer.js": 4_000,
+    "ask.css": 2_000,
+    "ask.js": 12_000,
 }
 NAMES = sorted(SIZES)
 SCRIPTS = [name for name in NAMES if name.endswith(".js")]
@@ -301,11 +304,9 @@ class Files(unittest.TestCase):
         self.assertEqual(named.pop("file"), "/v1/page/download/{pass}")
         # The server answers these for the page, and nothing on the page asks for them yet.
         later = (
-            "/v1/owner/jobs/acme/questions",
         )
         # The page may send these changes, and nothing on it does yet.
         sent_later = (
-            "/v1/owner/jobs/acme/questions", "/v1/owner/jobs/acme/questions/stop",
         )
         self.assertTrue(all(page.reads("GET", address) for address in later))
         lists = {"ask": list(page.READS), "change": [change.path for change in page.CHANGES]}
@@ -387,7 +388,8 @@ class Files(unittest.TestCase):
         self.assertIn("    const text = one.field.value;\n", read("tasks.js"))
         self.assertIn("    await copy(found.value);\n", read("variables.js"))
         self.assertEqual(re.findall(r"\bcopier\((.*?)\)", self.script),
-                         ["button, source, denied, aloud", "button, code, denied, page.aloud",
+                         ["button, command, denied, page.aloud",
+                          "button, source, denied, aloud", "button, code, denied, page.aloud",
                           "button, parts.text, parts.denied, page.aloud",
                           "button, digest.text, denied, page.aloud",
                           "button, command, denied, page.aloud",
@@ -402,7 +404,9 @@ class Files(unittest.TestCase):
         # Hermes has what the job's agent asks counted, and those of the view of the computers. Of a
         # computer they have the identifier of its pairing, which the server made, and nothing that
         # it said of itself. The first four of that view stand in sentences and have no button. The
-        # last ones are the hours of several days, as a table and as lines for a report.
+        # last ones are the hours of several days, as a table and as lines for a report. The first
+        # one is a command of the server's under a question to the agent: it has the job, the name
+        # of the agent, and the identifier that Hermes gave the chat, and no word of an answer.
         self.assertEqual(re.findall(r"jobos (?:client|server) .*", read("computers.js"))[4:], [
             'jobos client " + (one.state === "paused" ? "resume" : "pause"));',
             'jobos server invite " + page.job().slug), denied)',

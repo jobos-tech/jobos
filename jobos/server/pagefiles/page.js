@@ -46,6 +46,7 @@ const VIEWS = [
     lasting: [] },
   { name: "search", label: "Search", file: "./search.js", words: ["since", "until", "of"],
     lasting: [] },
+  { name: "ask", label: "Ask", file: "./ask.js", words: [], lasting: [] },
   { name: "tasks", label: "Tasks", file: "./tasks.js", words: ["task"], lasting: [] },
   { name: "memory", label: "Memory", file: "./memory.js", words: ["kind"], lasting: [] },
   { name: "variables", label: "Environment variables", file: "./variables.js",
@@ -67,8 +68,9 @@ const VIEWS = [
    At `set` it adds or changes a variable, at `remove` it removes one, and at `value` it is given
    the value of one. At `build` it is told what a file of a stretch would hold, or has it built, at
    `cancel` it takes a download back, at `delete` it deletes one, and at `pass` it gets what opens
-   the address of a file once. At `clear` it removes the list of what agents have read. A key reads
-   all the others. */
+   the address of a file once. At `clear` it removes the list of what agents have read. At
+   `question` it has the job's agent asked, and at `stop` it ends that. A key reads all the
+   others. */
 const ADDRESSES = {
   session: "/v1/page/session",
   jobs: "/v1/owner/jobs",
@@ -104,6 +106,9 @@ const ADDRESSES = {
   usage: "/v1/owner/jobs/{job}/usage",
   reads: "/v1/owner/jobs/{job}/reads",
   clear: "/v1/owner/jobs/{job}/reads/clear",
+  questions: "/v1/owner/jobs/{job}/questions",
+  question: "/v1/owner/jobs/{job}/questions",
+  stop: "/v1/owner/jobs/{job}/questions/stop",
   front: "/v1/owner/jobs/{job}/front",
   statements: "/v1/owner/jobs/{job}/statements",
   statement: "/v1/owner/jobs/{job}/statements/{statement}",

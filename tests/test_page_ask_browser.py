@@ -1,0 +1,428 @@
+"""The view Ask of the server's page, in a headless Chrome: a question and its answer, what becomes
+of an answer that a model wrote, and what stands there where nothing can be asked.
+
+The questions are held by `jobos.server.asking` as in a server that runs. In the place of the agent
+the steps say what it answers and when. The page is driven as in
+`tests/test_page_computers_browser.py`. The clock of the job is twelve hours behind the one of the
+browser, so a moment that was read by the wrong one is seen.
+
+Where no Chrome is found, or the one found does not start, the tests are skipped.
+"""
+
+import re
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from jobos import accounts, files, paths
+from jobos.hermes_plugin import section
+from jobos.server import asking
+from tests.test_page2_bars import DAY
+from tests.test_page_browser import chrome
+from tests.test_page_computers_browser import Paired
+from tests.test_page_files import read
+from tests.test_page_settings_browser import HOUR
+
+LINK = "[20:17](jobos:2026-03-13T20:17)"
+AT = DAY + 8 * HOUR + 17 * 60       # the same moment, of which the browser says 8:17 on the 14th
+
+ANSWER = f"""You had **one call** and wrote `pilot.txt`.
+It was short.
+
+- **{LINK}**: the pilot
+- {LINK} and [20:20](jobos:2026-03-13T20:21)
+  - further in
+1. first
+2. second
+
+# A heading | a | table
+<b>bold</b> <img src=x onerror=alert(1)> [here](https://example.com/a) **open `open
+
+7) seventh
+
+```
+**code** {LINK}
+
+  <i>stays</i>
+```
+[25:17](jobos:2026-03-14T25:17) [10:17](jobos:2026-02-31T10:17) [now](jobos:2026-03-13T20:17)"""
+
+
+class Played(asking.Asking):
+    """The questions of a server whose agent answers what a test gives it."""
+
+    def __init__(self, store, dirs):
+        super().__init__(store, dirs)
+        self.given, self.outcome = threading.Event(), None
+
+    def _answered(self, job, chat, one):
+        while not self.given.wait(0.01):
+            if one.stop.is_set():
+                return asking.STOPPED, "", asking.STOPPED
+        self.given.clear()
+        chat.session = "s-1"
+        return self.outcome
+
+    def answers(self, *outcome):
+        """End the question that is under way with this outcome."""
+        [one] = [one for asked in self._asked.values() for one in asked if one.is_under_way()]
+        self.outcome = outcome
+        self.given.set()
+        one.thread.join()
+
+
+class Asks(Paired):
+    """A page on which questions can be asked of `acme`, whose agent is a Hermes."""
+
+    HAS = ("acme",)
+
+    BEGIN = Paired.BEGIN + """
+    const room = byId("view-ask");
+    function field() {
+      return byId("asked-about");
+    }
+    function visible(selector) {
+      return Array.from(room.querySelectorAll(selector)).filter(function (one) {
+        return one.getClientRects().length > 0;
+      }).map(function (one) { return one.textContent; });
+    }
+    function button(label) {
+      return Array.from(room.querySelectorAll("button")).filter(function (one) {
+        return one.textContent === label && one.getClientRects().length > 0;
+      })[0];
+    }
+    /* What stands in the view. */
+    function asking() {
+      const place = document.activeElement;
+      return {
+        label: room.querySelector("label").textContent, off: field().disabled,
+        text: field().value, first: visible(".first button"), trouble: visible(".trouble"),
+        hindered: visible(".hindered > p:not(.command), .hindered code"),
+        keeps: visible(".keeps > p:not(.command), .keeps code"),
+        asked: Array.from(room.querySelectorAll(".asked > li")).map(function (one) {
+          return { question: one.querySelector("h2").textContent,
+                   at: one.querySelector(".hint").textContent,
+                   comes: texts(one, "div > p:not(.command):not(.controls), .command code")
+                     .filter(Boolean),
+                   stop: one.contains(button("Stop")) };
+        }),
+        place: place.id || place.textContent, aloud: byId("copied").textContent
+      };
+    }
+    /* A key as the browser gives it to a field. */
+    function enter(more) {
+      field().dispatchEvent(new KeyboardEvent("keydown",
+        Object.assign({ key: "Enter", bubbles: true, cancelable: true }, more)));
+    }
+    /* The page takes no second press within half a second, and it asks the server every second. */
+    async function later(act) {
+      await act();
+      await sleep(1600);
+      return asking();
+    }
+    """
+
+    @classmethod
+    def load(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(files.patiently, tmp.cleanup)
+        dirs = paths._under(Path(tmp.name))
+        paths.prepare(dirs)
+        files.write_json(dirs.config / "agents.json",
+                         [{"home": tmp.name, "profile": None, "job": job} for job in cls.HAS])
+        cls.instead(accounts, "hermes_command", lambda: ["hermes"])
+        cls.instead(cls.store, "clock", lambda: cls.NOW)
+        cls.service.asking = cls.asking = Played(cls.store, dirs)
+        cls.addClassCleanup(cls.asking.end)
+        cls.before()
+        super().load()
+
+    @classmethod
+    def before(cls):
+        """What was asked before the page is opened."""
+
+    @classmethod
+    def answers(cls):
+        cls.asking.answers(asking.ANSWERED, ANSWER, "")
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Asked(Asks):
+    """From the first question on, with the keyboard and with the mouse."""
+
+    BUDGET = 150000
+
+    STEPS = """
+    await begun();
+    seen.place = (await chosen("Ask")).place;
+    seen.opens = asking();
+    button("What did I do in the last hour?").focus();
+    seen.first = await later(function () { document.activeElement.click(); });
+    await happens("reads");
+    field().value = "And before that?";
+    seen.busy = await later(function () { enter(); });
+    seen.sent = sent.length;
+    await happens("answers");
+    seen.answered = await later(function () { });
+    const answer = room.querySelector(".answer");
+    answer.firstChild.marked = true;
+    seen.parts = Array.from(answer.children).map(function (one) {
+      return [one.localName, one.textContent, one.start || 0, one.dir];
+    });
+    seen.links = Array.from(answer.querySelectorAll("a")).map(function (one) {
+      return [one.textContent, one.getAttribute("href"), Boolean(one.title)];
+    });
+    seen.bold = texts(answer, "strong");
+    seen.code = texts(answer, "code");
+    seen.deeper = texts(answer, ".deeper");
+    seen.markup = answer.querySelectorAll("b, i, img, h1, h2, table").length;
+    seen.composing = await later(function () { enter({ isComposing: true }); });
+    seen.second = await later(function () { enter(); });
+    seen.stays = Boolean(answer.isConnected && answer.firstChild.marked);
+    button("Stop").focus();
+    await later(function () { button("Stop").click(); });
+    await happens("ends");
+    seen.stopped = await later(function () { });
+    field().value = "What fails?";
+    await later(function () { button("Ask").click(); });
+    await happens("fails");
+    seen.fails = await later(function () { });
+    await later(function () { room.querySelector(".comes button").click(); });
+    seen.wrote = wrote.slice();
+    field().value = "half a question";
+    await chosen("Timeline");
+    await chosen("Ask");
+    seen.back = asking();
+    await after(function () { room.querySelector(".answer a").click(); });
+    seen.moment = [byId("moment").textContent].concat(["at", "client"].map(function (word) {
+      return new URLSearchParams(location.hash.slice(1)).get(word);
+    }));
+    await chosen("Ask");
+    await happens("elsewhere");
+    await sleep(60000);
+    seen.elsewhere = asking().asked[0].question;
+    await command({ zone: "UTC" });
+    await chosen("Timeline");
+    await after(function () { handed.timeline().renew(); });
+    await chosen("Ask");
+    seen.moved = room.querySelector(".asked > li:last-child a").getAttribute("href");
+    await job("globex");
+    seen.other = await chosen("Ask").then(asking);
+    """
+
+    @classmethod
+    def records(cls):
+        super().records()
+        # A computer whose bar stands above the one of the laptop, and that recorded an hour later.
+        cls.paired("desk", "desk", "808080")
+        cls.recorded("desk", "09:00", "10:00")
+
+    @classmethod
+    def reads(cls):
+        cls.store.reads.leave("acme", "Hermes", "said", DAY + 22 * HOUR + 120, DAY + 22.5 * HOUR,
+                              None)
+        cls.store.reads.write()
+
+    @classmethod
+    def fails(cls):
+        cls.asking.answers(asking.FAILED, "", "nothing")
+
+    @classmethod
+    def elsewhere(cls):
+        """A question of another tab, with its answer."""
+        cls.asking.ask("acme", "Who called?")
+        cls.answers()
+
+    @classmethod
+    def ends(cls):
+        """What was stopped has ended. The time of the page does not wait for that by itself."""
+        for one in cls.asking._asked["acme"]:
+            one.thread.join()
+
+    def test_the_view_has_a_field_for_the_job_and_questions_to_press(self):
+        opens = self.seen["opens"]
+        self.assertEqual(self.seen["place"], "title", "as in every view")
+        self.assertEqual((opens["label"], opens["off"], opens["asked"], opens["hindered"]),
+                         ("Ask about Acme Ltd", False, [], []))
+        self.assertEqual(opens["first"], ["What did I do in the last hour?",
+                                          "What was said in my last call?",
+                                          "Who waits for an answer of mine?"])
+
+    def test_a_question_that_is_pressed_is_asked_and_the_field_has_the_keyboard(self):
+        first = self.seen["first"]
+        [asked] = first["asked"]
+        self.assertEqual((asked["question"], asked["comes"], asked["stop"]),
+                         ("What did I do in the last hour?", ["Your agent is looking ..."], True))
+        self.assertRegex(asked["at"], r"^Asked at (12:30|00:30|0:30)")
+        self.assertEqual((first["first"], first["place"]), ([], "asked-about"))
+
+    def test_it_says_what_the_agent_has_read_by_the_clock_of_the_job(self):
+        [asked] = self.seen["busy"]["asked"]
+        self.assertRegex(asked["comes"][1],
+                         r"^Read so far: what was said in the meeting of .*10:02")
+
+    def test_a_second_question_waits_in_the_field(self):
+        busy = self.seen["busy"]
+        self.assertEqual((busy["text"], len(busy["asked"])), ("And before that?", 1))
+        self.assertEqual(self.seen["sent"], 1, "the server is not asked for what it would refuse")
+        self.assertEqual(busy["trouble"], ["Your agent is at the question before this one. "
+                                           "Wait for its answer, or stop it."])
+        second = self.seen["second"]
+        self.assertEqual([one["question"] for one in second["asked"]],
+                         ["And before that?", "What did I do in the last hour?"], "newest first")
+        self.assertEqual((second["text"], second["trouble"]), ("", []))
+
+    def test_an_input_method_takes_enter_for_itself(self):
+        self.assertEqual(len(self.seen["composing"]["asked"]), 1)
+
+    def test_the_answer_is_paragraphs_lists_bold_words_and_code(self):
+        self.assertEqual(self.seen["parts"], [
+            ["p", "You had one call and wrote pilot.txt.\nIt was short.", 0, "auto"],
+            ["ul", "20:17: the pilot" "20:17 and [20:20](jobos:2026-03-13T20:21)" "further in", 0,
+             "auto"],
+            ["ol", "firstsecond", 1, "auto"],
+            ["p", "# A heading | a | table\n<b>bold</b> <img src=x onerror=alert(1)> "
+                  "[here](https://example.com/a) **open `open", 0, "auto"],
+            ["ol", "seventh", 7, "auto"],
+            ["pre", f"**code** {LINK}\n\n  <i>stays</i>", 0, "auto"],
+            ["p", "[25:17](jobos:2026-03-14T25:17) [10:17](jobos:2026-02-31T10:17) "
+                  "[now](jobos:2026-03-13T20:17)", 0, "auto"]])
+        self.assertEqual(self.seen["bold"], ["one call", "20:17"])
+        self.assertEqual(self.seen["code"], ["pilot.txt", f"**code** {LINK}\n\n  <i>stays</i>"])
+        self.assertEqual(self.seen["deeper"], ["further in"])
+        self.assertEqual(self.seen["markup"], 0)
+
+    def test_a_moment_is_a_link_to_the_timeline_and_nothing_else_is_one(self):
+        self.assertEqual([(text, titled) for text, _, titled in self.seen["links"]],
+                         [("20:17", True)] * 2)
+        for _, address, _ in self.seen["links"]:
+            self.assertEqual(address, f"#job=acme&view=timeline&at={AT}")
+
+    def test_the_link_leads_to_that_moment_on_the_computer_that_recorded_it(self):
+        moment, at, client = self.seen["moment"]
+        self.assertRegex(moment, r"^laptop, .*(20:17|8:17)")
+        self.assertEqual((at, client), (str(AT), self.who["laptop"]))
+
+    def test_what_has_been_answered_is_not_written_anew(self):
+        self.assertTrue(self.seen["stays"], "what is selected in it stays selected")
+
+    def test_a_screen_reader_hears_of_the_answer(self):
+        self.assertEqual(self.seen["first"]["aloud"], "Your agent is looking.")
+        self.assertEqual(self.seen["answered"]["aloud"], "Your agent has answered.")
+
+    def test_stop_ends_it_and_the_keyboard_goes_to_the_field(self):
+        stopped = self.seen["stopped"]
+        self.assertEqual((stopped["asked"][0]["comes"], stopped["asked"][0]["stop"]),
+                         (["You stopped this question."], False))
+        self.assertEqual(stopped["place"], "asked-about")
+
+    def test_a_question_without_an_answer_says_what_to_do_and_copies_the_command(self):
+        said = asking.SAYS["nothing"][0]
+        self.assertEqual(self.seen["fails"]["asked"][0]["comes"], [said, "hermes -p default chat"])
+        self.assertEqual(self.seen["wrote"], ["hermes -p default chat"])
+
+    def test_the_way_to_delete_the_chat_stands_there_once_there_is_one(self):
+        self.assertEqual(self.seen["first"]["keeps"], [])
+        self.assertEqual(self.seen["answered"]["keeps"], [
+            "This deletes the chat in Hermes:", "hermes -p default sessions delete s-1"])
+
+    def test_the_questions_and_the_words_in_the_field_are_there_when_the_view_comes_back(self):
+        back = self.seen["back"]
+        self.assertEqual([one["question"] for one in back["asked"]],
+                         ["What fails?", "And before that?", "What did I do in the last hour?"])
+        self.assertEqual(back["text"], "half a question")
+
+    def test_a_question_of_another_tab_comes_in_with_the_minute(self):
+        self.assertEqual(self.seen["elsewhere"], "Who called?")
+
+    def test_a_moment_is_read_by_the_clock_that_the_job_has_now(self):
+        self.assertTrue(self.seen["moved"].endswith(f"&at={AT - 12 * HOUR}"), self.seen["moved"])
+
+    def test_another_job_has_its_own_questions_and_says_that_no_agent_has_it(self):
+        other = self.seen["other"]
+        self.assertEqual((other["label"], other["asked"], other["text"], other["off"]),
+                         ("Ask about globex", [], "", True))
+        self.assertEqual(other["hindered"], [asking.SAYS["no_agent"][0],
+                                             "jobos hermes install globex"])
+        self.assertEqual(other["first"], [])
+
+    def test_the_form_of_a_moment_is_the_one_that_the_agent_is_told_of(self):
+        [form] = re.findall(r"const MOMENT_OF = /(.*?)/;", read("answer.js"))
+        [example] = re.findall(r"\[[^\]]*\]\(jobos:[^)]*\)", section.PAGE)
+        self.assertIsNotNone(re.fullmatch(form, example))
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class OnlyLooks(Asks):
+    """A sign-in that only reads. The chats of the job are read, and one question was asked."""
+
+    READ_ONLY = True
+
+    STEPS = """
+    await begun();
+    seen.opens = await chosen("Ask").then(asking);
+    seen.buttons = texts(room, "button:enabled");
+    """
+
+    @classmethod
+    def before(cls):
+        cls.asking.ask("acme", "What was said?")
+        cls.answers()
+        cls.asking.ask("acme", "And then?")
+
+    def test_the_field_is_off_and_a_sentence_says_why(self):
+        opens = self.seen["opens"]
+        self.assertEqual((opens["off"], opens["first"]), (True, []))
+        self.assertEqual(opens["hindered"][1], "jobos server page")
+        self.assertIn("only reads", opens["hindered"][0])
+
+    def test_the_answers_are_there_and_nothing_can_be_stopped(self):
+        then, before = self.seen["opens"]["asked"]
+        self.assertEqual((then["comes"][0], before["question"]),
+                         ("Your agent is looking ...", "What was said?"))
+        self.assertTrue(before["comes"][0].startswith("You had one call"))
+        self.assertEqual(set(self.seen["buttons"]), {"Copy the command"}, "also none is hidden")
+
+
+@unittest.skipUnless(chrome(), "needs a Chrome; JOBOS_TEST_CHROME names one")
+class Narrow(Asks):
+    """Long words of a person and of a model, in a window as wide as a telephone."""
+
+    STEPS = """
+    await begun();
+    const frame = document.documentElement;
+    frame.style.width = "360px";
+    await chosen("Ask");
+    seen.wide = Array.from(room.querySelectorAll("*")).filter(function (one) {
+      return one.getBoundingClientRect().right > 360;
+    }).map(function (one) { return one.localName + "." + one.className; });
+    seen.buttons = Array.from(room.querySelectorAll("button")).filter(function (one) {
+      return one.getClientRects().length > 0 && one.getBoundingClientRect().height < 40;
+    }).length;
+    seen.first = Array.from(room.querySelectorAll(".first button")).map(function (one) {
+      return one.hidden;
+    });
+    """
+
+    @classmethod
+    def before(cls):
+        cls.instead(cls.store.tasks, "reader", lambda job: None)
+        long = "w" * 300
+        cls.asking.ask("acme", f"What is {long}?")
+        cls.asking.answers(asking.ANSWERED, f"{long}\n- {long}\n\n```\n{long}\n```\n`{long}`", "")
+        cls.asking.ask("acme", "And then?")
+
+    def test_nothing_is_wider_than_the_window(self):
+        self.assertEqual(self.seen["wide"], [])
+
+    def test_every_button_is_large_enough_for_a_finger(self):
+        self.assertEqual(self.seen["buttons"], 0)
+
+    def test_the_question_about_the_chats_is_for_a_job_whose_chats_are_read(self):
+        self.assertEqual(self.seen["first"], [False, False, True])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -15,7 +15,9 @@
    of the command (`jobos.server.reads_cli`). */
 
 import { byId, empty, joined, make, pressed, put, quoted, sentence } from "./common.js";
-import { dayOf, fromTo, longDay, minute, moved, span, startOf, when } from "./clock.js";
+import {
+  dayOf, longDay, minute, moved, span, startOf, timeOfReading, wholeDays
+} from "./clock.js";
 
 /* The periods to choose from: how many days up to today each has, and what its button says. The
    last one is as long as a line is kept. The view opens on the one that has `USUAL` days. */
@@ -163,41 +165,6 @@ async function clear() {
 
 /* What the view says */
 
-/* The time of a line as it stands in its sentence. A time of `day` is told without that day, which
-   the person has before them. Whole days are told as days, and so is the time of a search. */
-function timeOf(one, day) {
-  if (one.form === "moment" || one.form === "start") {
-    return dayOf(one.first) === day ? minute(one.first) : when(one.first);
-  }
-  const ends = dayOf(one.last - 1);
-  if (one.first === null) {
-    return "every day up to " + spanned(ends, ends);
-  }
-  const begins = dayOf(one.first);
-  if (one.form === "days" || whole(one)) {
-    return spanned(begins, ends);
-  }
-  if (begins !== day || dayOf(one.last) !== day) {
-    return fromTo(one.first, one.last);
-  }
-  const both = [minute(one.first), minute(one.last)];
-  return both[0] === both[1] ? both[0] : both.join(" to ");
-}
-
-/* The days from one to another. They have their year where it is not the one that runs. */
-function spanned(first, last) {
-  if (first.slice(0, 4) === dayOf().slice(0, 4)) {
-    return span(first, last);
-  }
-  return first === last ? longDay(first) : longDay(first) + " to " + longDay(last);
-}
-
-/* Whether the time of a line is made of whole days. */
-function whole(one) {
-  return one.first === startOf(dayOf(one.first)) &&
-    one.last === startOf(moved(dayOf(one.last - 1), 1));
-}
-
 /* The address at which the timeline shows the film of a line: the moment, the stretch, or the day.
    Null for a line of several days, or of all days up to one. A stretch without a computer, as of
    pictures of two, has its first moment alone. What is chosen here stays in the address, as it does
@@ -207,7 +174,7 @@ function filmed(one) {
     return null;
   }
   const words = chosen();
-  if (one.form === "days" || one.form === "span" && whole(one)) {
+  if (one.form === "days" || one.form === "span" && wholeDays(one)) {
     const day = dayOf(one.first);
     return dayOf(one.last - 1) === day
       ? page.link("timeline", Object.assign(words, { day: day })) : null;
@@ -226,7 +193,7 @@ function lineOf(one, day) {
   const said = make("span", "said-of");
   said.append(quoted("who", one.agent), ": " + before);
   if (after !== undefined) {
-    const time = timeOf(one, day);
+    const time = timeOfReading(one, day);
     const address = filmed(one);
     if (address) {
       const link = make("a", "", time);

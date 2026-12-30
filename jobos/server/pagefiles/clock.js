@@ -382,3 +382,39 @@ export function span(first, last) {
       ? " to " : part.value;
   }).join("");
 }
+
+/* The time of something that an agent has read, a line of the server (`jobos.server.reads`), as it
+   stands in its sentence. A time of `day` is told without that day, which the person has before
+   them. Whole days are told as days, and so is the time of a search. */
+export function timeOfReading(one, day) {
+  if (one.form === "moment" || one.form === "start") {
+    return dayOf(one.first) === day ? minute(one.first) : when(one.first);
+  }
+  const ends = dayOf(one.last - 1);
+  if (one.first === null) {
+    return "every day up to " + spannedDays(ends, ends);
+  }
+  const begins = dayOf(one.first);
+  if (one.form === "days" || wholeDays(one)) {
+    return spannedDays(begins, ends);
+  }
+  if (begins !== day || dayOf(one.last) !== day) {
+    return fromTo(one.first, one.last);
+  }
+  const both = [minute(one.first), minute(one.last)];
+  return both[0] === both[1] ? both[0] : both.join(" to ");
+}
+
+/* The days from one to another. They have their year where it is not the one that runs. */
+function spannedDays(first, last) {
+  if (first.slice(0, 4) === dayOf().slice(0, 4)) {
+    return span(first, last);
+  }
+  return first === last ? longDay(first) : longDay(first) + " to " + longDay(last);
+}
+
+/* Whether the time of such a line is made of whole days. */
+export function wholeDays(one) {
+  return one.first === startOf(dayOf(one.first)) &&
+    one.last === startOf(moved(dayOf(one.last - 1), 1));
+}

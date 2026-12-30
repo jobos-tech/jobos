@@ -1,0 +1,130 @@
+/* The view that asks the agent. The colors and the type are those of `page.css`. */
+
+#view-ask label {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+#view-ask .asks {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+#view-ask .asks input {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  margin-top: 0;
+}
+
+#view-ask .asks input:disabled {
+  background: var(--line);
+  color: var(--muted);
+}
+
+.hindered,
+.keeps {
+  max-width: 46rem;
+  margin-top: 0.75rem;
+}
+
+.keeps {
+  margin-top: 2rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.hindered:empty,
+.keeps:empty {
+  display: none;
+}
+
+.first {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  max-width: 46rem;
+  margin-top: 0.75rem;
+}
+
+.first + .hint {
+  margin-top: 0.75rem;
+}
+
+.first .quiet {
+  padding-block: 0.375rem;
+  text-align: start;
+}
+
+/* Each question is a heading, which leads from one to the next. It has the type of the text,
+   because it can be long. */
+.asked {
+  max-width: 46rem;
+}
+
+.asked > li {
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+
+.asked h2 {
+  font: 600 1.0625rem/1.4 var(--sans);
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+
+.comes,
+.answer {
+  margin-top: 0.75rem;
+}
+
+/* The lines of an answer stay the lines that they are. */
+.answer p,
+.answer li,
+.answer pre {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.answer > * + * {
+  margin-top: 0.75rem;
+}
+
+.answer ul,
+.answer ol {
+  padding-inline-start: 1.5rem;
+}
+
+.answer ul {
+  list-style: disc;
+}
+
+.answer ol {
+  list-style: decimal;
+}
+
+.answer li + li {
+  margin-top: 0.25rem;
+}
+
+.answer .deeper {
+  margin-inline-start: 1.5rem;
+}
+
+.answer code {
+  font: 0.875em var(--mono);
+}
+
+.answer pre {
+  margin-block: 0.75rem 0;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--line);
+  border-radius: 0.25rem;
+  background: var(--surface);
+}
+
+.answer a {
+  color: inherit;
+}
