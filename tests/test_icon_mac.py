@@ -156,9 +156,13 @@ func click(_ menu: NSMenu) {
     }
 }
 
-/// Let the main queue work for so long.
+/// Let the main queue work for so long and take what comes for the program, as `NSApplication.run`
+/// does. macOS 15 tells a program by an event alone that its icon has another place.
 func wait(_ seconds: Double) {
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds))
+    let end = Date(timeIntervalSinceNow: seconds)
+    while let event = app.nextEvent(matching: .any, until: end, inMode: .default, dequeue: true) {
+        app.sendEvent(event)
+    }
 }
 
 var sent: [[String: Any]] = []
