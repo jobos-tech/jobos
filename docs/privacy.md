@@ -433,8 +433,11 @@ it can have a word that you want to be gone. The hours that go cannot be had bac
 A reply that an agent drafted to a colleague loses its words where it rests on something that goes:
 on what was said or shown in one of these recordings, on a record or on a statement. What was said
 of its task goes with it, such as what is missing for an answer, and so does every later reply to
-the same message, because it was written from the earlier one. What was said of a task that has no
-reply goes by the same rule. `--keep-notes` keeps no reply that rests on the recordings themselves.
+the same message, because it was written from the earlier one. One reply can answer several
+messages. It goes with what any of them loses, but not where that message was edited, deleted or
+settled by itself after the reply was written: it is a task of its own then. What was said of a task
+that has no reply goes by the same rule. `--keep-notes` keeps no reply that rests on the recordings
+themselves.
 The message of your colleague and its task stay, and so do how and when a reply was sent. The
 command names these tasks before it asks. Where you remove a single note or statement, the replies
 that rest on it lose their words as well.

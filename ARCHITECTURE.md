@@ -1566,8 +1566,9 @@ The words of a meeting go by the rule that holds for the quote of a statement
 rounds of a task's drafts go with the first one that goes, because they were written from it. A row
 of round 0 stands for what was said of the task before there was a draft, such as what is missing,
 and where that goes, every round goes. One reply can answer several messages, and goes with what the
-task of any of them loses. The rows of the drafts stay, with how and when a reply was sent and when
-its words went (`gone_at`), and the task keeps the moment at which a deletion took them (`lost_at`).
+task of any of them loses, as long as that is part of the task with the reply. The rows of the
+drafts stay, with how and when a reply was sent and when its words went (`gone_at`), and the task
+keeps the moment at which a deletion took them (`lost_at`).
 A reply that names nothing it rests on stays, because nobody can tell what it was written from. So
 does what was said of a task that has no reply, where that names nothing. The plan has the number of
 both, and `jobos server drafts` takes them out when the person asks for it. An agent alone fills
@@ -1638,8 +1639,10 @@ the order they are being built:
    One is closed at once where it is certain: the person sent its draft or quoted its message, or
    its author deleted the message. Nothing is made of a meeting. JobOS writes no reply itself: an
    agent or a pass can store one (`jobos/server/drafts.py`). It names what it rests on, and is
-   refused where a quote does not stand there or somebody has written meanwhile. What an agent took
-   and said nothing of for a day is the person's again.
+   refused where a quote does not stand there, where somebody has written meanwhile and where one of
+   its texts looks like a password or a key. Several messages that one reply answers are one task,
+   and one of them that is closed by itself is a task of its own again. What an agent took and said
+   nothing of for a day is the person's again.
 5. **The words on the screens**: the text that the recorded pictures show, with its place on the
    screen and the time for which it stood there ([The words on the
    screens](#the-words-on-the-screens)), and what is asked of it ([Asking for the
