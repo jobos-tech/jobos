@@ -328,8 +328,10 @@ middle of a question ended the agent's work and left the gateway running. The ch
 the command of the view, and the next question began another one. The sentences for a missing
 sign-in, a missing network, an agent without the tools and one of another job were seen there too,
 and those for a refused key, for a plan and a credit that are used up and for too many requests with
-a program in the place of the provider. Not tried: macOS and Windows, a sign-in to a plan, another
-model, and a question about a meeting, a message or a reply, of which there was none.
+a program in the place of the provider. That program was also given `/ping` and `/restart` as
+questions, and Hermes ran neither. Not tried: an answer of a model since JobOS puts its words before
+a question, macOS and Windows, a sign-in to a plan, another model, and a question about a meeting, a
+message or a reply, of which there was none.
 
 ### What the agent knows and remembers
 
