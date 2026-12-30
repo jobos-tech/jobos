@@ -73,8 +73,10 @@ class ByHermes(Case):
         meeting = self.meeting(self.t0, MONDAY, lasts=600)
         note = self.store.notes.write("acme", {"kind": "fact", "title": "Yards",
                                                "text": "Two of them."})[0]["id"]
-        for name, args in (("jobos_timeline", {}), ("jobos_activity", {"from": local(self.t0)}),
-                           ("jobos_search", {"words": "ledger"}), ("jobos_meetings", {}),
+        # The last hours can be those of yesterday.
+        for name, args in (("jobos_timeline", {"days": 2}),
+                           ("jobos_activity", {"from": local(self.t0)}),
+                           ("jobos_search", {"words": "ledger"}), ("jobos_meetings", {"days": 2}),
                            ("jobos_transcript", {"meeting": meeting}),
                            ("jobos_said", {"words": "Monday"}), ("jobos_recall", {"id": note})):
             with self.subTest(tool=name):
