@@ -204,9 +204,11 @@ Safari tells only a screen reader which of its windows are private. macOS lets a
 with one permission, and this permission reaches much further. macOS 27.3 calls it "System & App
 Protection Override" and says of it in System Settings: "Apps that override system and app
 protections can fully control your Mac and apps, which allows them to gain access to all of your
-data." macOS 27.2 calls it "Device Control and Data Access" and says of it in System Settings: "Apps
-with this access can view and send email, edit contacts and photos, monitor your keyboard, track
-websites, record your screen, control any app on your Mac, and more."
+data." The releases from 27.0 to 27.2 call it "Device Control and Data Access" and say of it in
+System Settings: "Apps with this access can view and send email, edit contacts and photos, monitor
+your keyboard, track websites, record your screen, control any app on your Mac, and more." macOS 26
+and those before it call it "Accessibility" and say of it in System Settings: "Allow the applications
+below to control your computer."
 
 JobOS does one thing with it: it reads the titles of Safari's windows. It asks no other application
 for them, and looks at nothing else in a window. Of what it hears it keeps whether the window is a
@@ -232,9 +234,11 @@ macOS shows a sign in the menu bar when JobOS asks Safari. To take the permissio
 in that list and press the minus sign.
 
 **On macOS 27.2 and older** the other answer is `Yes, macOS asks next.` macOS shows a window that
-says that JobOS would like to control this Mac and access your data. Choose Open System Settings
-there, turn JobOS on in the list and give the password of the account. To take it back, turn JobOS
-off in the same list: System Settings, Privacy & Security, Device Control and Data Access.
+says that JobOS would like to control this Mac and access your data. On macOS 26 and older it says
+that JobOS would like to control this computer using accessibility features. Choose Open System
+Settings there, turn JobOS on in the list and give the password of the account. To take the
+permission back, turn JobOS off in the same list: System Settings, Privacy & Security, Device Control
+and Data Access, which is Accessibility on macOS 26 and older.
 
 Nothing has to be started again in either case. Neither an update nor a start of JobOS has macOS ask
 for this permission. Before your yes JobOS does not even look whether it has it, because macOS puts
@@ -259,7 +263,8 @@ its menus are missing from the picture as well, because a menu does not say to w
 belongs, and a new ordinary window of that browser comes into the picture a moment late. In Firefox
 an ordinary window whose page has a title that ends in ` — Private Browsing`, or in the same words
 of another language, counts as a private one: Firefox puts nothing behind the title of a page there.
-So does Safari, where the title ends in `, Private Browsing`.
+So does Safari, where the title ends in `, Private Browsing`, and there it does so until the window is
+closed, because JobOS asks each window of Safari once.
 
 ## What the recording of a Windows computer shows
 

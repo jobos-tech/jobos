@@ -76,14 +76,21 @@ class ThePrivateWindows(unittest.TestCase):
 
     def test_what_macos_says_of_the_permission_stands_there_as_the_question_has_it(self):
         text = flat("docs/leave-out.md")
-        for this in (private_mac.DEVICE_CONTROL, private_mac.OVERRIDE):
-            self.assertIn(f"calls it \"{this.name}\" and says of it in System Settings: "
+        for this, releases in ((private_mac.OVERRIDE, "macOS 27.3 calls"),
+                               (private_mac.DEVICE_CONTROL, "The releases from 27.0 to 27.2 call"),
+                               (private_mac.ACCESSIBILITY, "macOS 26 and those before it call")):
+            says = "says" if releases.endswith("calls") else "say"
+            self.assertIn(f"{releases} it \"{this.name}\" and {says} of it in System Settings: "
                           f"\"{this.says}\"", text)
             for answer in (private_mac.NOT_NOW, this.yes):
                 self.assertIn(f"`{answer}`", text)
-        window = "JobOS would like to control this Mac and access your data. Choose Open System "
-        for says in (text, private_mac.DEVICE_CONTROL.then):
-            self.assertIn(window, says)
+        for this, would in ((private_mac.DEVICE_CONTROL, "control this Mac and access your data"),
+                            (private_mac.ACCESSIBILITY,
+                             "control this computer using accessibility features")):
+            for says in (text, this.then):
+                self.assertIn(f"JobOS would like to {would}. ", says)
+        self.assertIn("System Settings, Privacy & Security, Device Control and Data Access, which "
+                      "is Accessibility on macOS 26 and older.", text)
 
     def test_the_steps_of_macos_27_3_are_those_that_the_question_gives(self):
         """Each thing that the person presses there has the same words in the same order."""
@@ -118,6 +125,9 @@ class ThePrivateWindows(unittest.TestCase):
             one = front.Window("com.apple.Safari", "Safari", "News", (0, 0, 9, 9), False, True,
                                mark=title)
             self.assertIs(front.is_private(one, listed), private)
+        # A window of Safari is asked for its title once, one of Firefox is judged at each look.
+        self.assertRegex(flat("docs/leave-out.md"),
+                         "in `, [^`]+`, and there it does so until the window is closed")
 
 
 if __name__ == "__main__":
