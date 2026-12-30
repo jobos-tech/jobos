@@ -457,19 +457,20 @@ def before_install(system: str | None = None) -> str | None:
 
     The line for pip adds the recognizer to the environment that JobOS runs in. The line
     for uv does so only where uv keeps that environment, and uv makes it anew where JobOS
-    runs on another Python than `PYTHON`. The recorder and the server run from that
-    environment, so they are to be ended before and started again afterward.
+    runs on another Python than `PYTHON`. The recorder, the server and the icon run from
+    that environment, so they are to be ended before and started again afterward.
 
     On Windows that holds for every Python. A program that runs cannot be replaced there,
-    so an environment that uv makes anew under a running recorder or server is removed in
-    part only, and no `jobos` command is left. uv was seen there to make an environment
-    anew for an install that asked for no other Python.
+    so an environment that uv makes anew while one of them runs is removed in part only,
+    and no `jobos` command is left. uv was seen there to make an environment anew for an
+    install that asked for no other Python.
 
     `system` names the system as `sys.platform` does.
     """
     if _importable("pip"):
         return None
-    end = "end the recorder and the server with `jobos client stop` and `jobos server stop`"
+    end = ("end the recorder, the server and the icon with `jobos client stop`, `jobos server "
+           "stop` and `jobos client icon off`")
     if (sys.platform if system is None else system) == "win32":
         return (f"Before you run that line, {end}, because Windows cannot replace a program "
                 "that runs, and start them again afterward.")

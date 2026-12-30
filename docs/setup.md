@@ -425,11 +425,11 @@ the packages. Otherwise it is a line for uv:
 uv tool install --python 3.13 --with rapidocr==3.10.1 --with onnxruntime --with faster-whisper https://github.com/jobos-tech/jobos/archive/refs/heads/main.tar.gz
 ```
 
-End the recorder and the server before you run it, with `jobos client stop` and `jobos server stop`,
-and start them again afterward. uv can remove the environment of JobOS for such a line and make a
-new one, and **an install that breaks off there can leave no JobOS.** The [install
-line](install.md#installing) brings it back then. Your recordings, records and settings are
-not touched.
+End the recorder, the server and the icon before you run it, with `jobos client stop`, `jobos server
+stop` and `jobos client icon off`, and start them again afterward. uv can remove the environment of
+JobOS for such a line and make a new one, and **an install that breaks off there can leave no
+JobOS.** The [install line](install.md#installing) brings it back then. Your recordings, records and
+settings are not touched.
 
 Leave the version of `rapidocr` in the line: JobOS is made for that one. uv installs what the line
 names beside JobOS and removes every other package, so the line that JobOS prints also names what uv

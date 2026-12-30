@@ -31,14 +31,14 @@ recognizer's packages are built on every system. What JobOS was installed from f
 
 REPOSITORY = "https://github.com/jobos-tech/jobos/archive/refs/heads/main.tar.gz"
 
-ANEW = ("That line installs JobOS anew on Python 3.13: before you run it, end the recorder and "
-        "the server with `jobos client stop` and `jobos server stop`, and start them again "
-        "afterward.")
+ANEW = ("That line installs JobOS anew on Python 3.13: before you run it, end the recorder, the "
+        "server and the icon with `jobos client stop`, `jobos server stop` and `jobos client icon "
+        "off`, and start them again afterward.")
 """What follows the line for uv where JobOS runs on another Python than the line names."""
 
-HELD = ("Before you run that line, end the recorder and the server with `jobos client stop` "
-        "and `jobos server stop`, because Windows cannot replace a program that runs, and "
-        "start them again afterward.")
+HELD = ("Before you run that line, end the recorder, the server and the icon with `jobos client "
+        "stop`, `jobos server stop` and `jobos client icon off`, because Windows cannot replace a "
+        "program that runs, and start them again afterward.")
 """What follows the line for uv on Windows, whatever Python JobOS runs on."""
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
@@ -348,8 +348,8 @@ class InstalledFrom(unittest.TestCase):
 
 
 class BeforeTheLine(unittest.TestCase):
-    """The sentence that follows the line for uv where the recorder and the server have to be
-    ended before the line is run: uv then makes the environment anew that both run from."""
+    """The sentence that follows the line for uv where the recorder, the server and the icon have
+    to be ended before the line is run: uv then makes the environment anew that they run from."""
 
     def said(self, system, python, pip=False):
         """What follows the line on that system, for a JobOS on that Python."""
